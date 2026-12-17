@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit eb00ea941b832a1dd17547884695d21e0c5cffee
+Built from commit 7133f6b946d8ebd11cc24736db2f54bd4bd07a06
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -277,6 +277,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `merge-needs-current-base` | The merge queue moves main, and only a green run of the live head counts | [`docs/decisions/merge-needs-current-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-needs-current-base.md) |
 | `merge-phase-timing` | Coordinator, 2026-11-14 06:51 CST, folded from step `merge-tool-phase-timing`: one merge run shows where its time goes. | [`docs/decisions/merge-phase-timing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-phase-timing.md) |
 | `merge-practices` | Owner, page item 150, pick a, 2026-11-06 12:58 CST ("Build the small proof"): decision `test-practices` stays the testing chapter. | [`docs/decisions/merge-practices.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-practices.md) |
+| `merge-split-by-family` | owner, 2026-12-12 (time 13:53 CST from the asking lane's note, not checked in the repo): asked why `merge/merge.py` is one file, and whether that makes sense. | [`docs/decisions/merge-split-by-family.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-split-by-family.md) |
 | `merge-union-reads-lost` | Mistake: the builder merge check refused a correct merge. | [`docs/decisions/merge-union-reads-lost.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-union-reads-lost.md) |
 | `mistake-means-missing-guard` | Owner, 2026-11-06 11:38 CST: AI sometimes assumes it broke something by accident. | [`docs/decisions/mistake-means-missing-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/mistake-means-missing-guard.md) |
 | `mockup-home` | Git is each artifact's home (owner ruling fb-1458-1, 2026-11-02 14:58 CST, option A). | [`docs/decisions/mockup-home.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/mockup-home.md) |
