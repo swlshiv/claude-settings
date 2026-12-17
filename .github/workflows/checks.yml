@@ -976,7 +976,7 @@ jobs:
         run: python3 lint/test_rm_shim.py
 
       - name: gh shim App token suite
-        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_gh_shim.py ')) }}
         run: python3 lint/test_gh_shim.py
 
       - name: Landed-directory check fixture suite
@@ -1508,7 +1508,7 @@ jobs:
         run: python3 hooks/test_checks_never_raise.py
 
       - name: Deny checks never raise reach suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_checks_never_raise_reach.py ')) }}
         run: python3 hooks/test_checks_never_raise_reach.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
