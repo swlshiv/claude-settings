@@ -15,7 +15,8 @@ a list kept here. The cases pin that:
       handle, merge.<handle>, names no name merge.py's own code reads, and a patch through merge.<x> names a name merge.py binds
       (side two);
   (f) the scan reads each way a name is set on merge or on a part of it: a patch, patch.multiple, setattr, an assignment, and a
-      patch string, with a literal name read through the module's string constants;
+      patch string, with a literal name read through the module's string constants, and a patch whose owner one tuple conditional
+      binds (each arm pairs its own owner and name);
   (g) merge.py loads the prose judge family, the second family the decision names. Red until that family moves.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
@@ -215,6 +216,36 @@ def literal_values(node, call, tree):
     return None
 
 
+def scope_of(tree, node):
+    """-> the innermost function that holds `node`, else the module."""
+    holders = [f for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and f.lineno <= node.lineno <= f.end_lineno]
+    return max(holders, key=lambda f: f.lineno, default=tree)
+
+
+def branch_list(value):
+    """-> the values one assignment can give: each arm of a conditional expression, nested arms included."""
+    if isinstance(value, ast.IfExp):
+        return branch_list(value.body) + branch_list(value.orelse)
+    return [value]
+
+
+def tuple_bound_pairs(tree, call, owner, name):
+    """-> (owner_expr, name_expr) pairs that one tuple assignment in the scope of `call` gives: `owner, name = (a, b)`, or with a conditional
+    value, `owner, name = (a, b) if c else (d, e)`. Each arm pairs its own two elements, so no arm mixes with another."""
+    pairs = []
+    for stmt in ast.walk(scope_of(tree, call)):
+        if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1 or not isinstance(stmt.targets[0], ast.Tuple):
+            continue
+        slots = [t.id if isinstance(t, ast.Name) else None for t in stmt.targets[0].elts]
+        if owner not in slots or name not in slots:
+            continue
+        i, j = slots.index(owner), slots.index(name)
+        for arm in branch_list(stmt.value):
+            if isinstance(arm, ast.Tuple) and len(arm.elts) == len(slots):
+                pairs.append((arm.elts[i], arm.elts[j]))
+    return pairs
+
+
 def merge_patch_targets(tree, path):
     """-> (targets, gaps). targets: (where, holder, name) for each set of a name on merge or on a part of it: a patch.object(<holder>, name),
     patch.multiple(<holder>, name=...), patch("merge.<...>.name"), an assignment `<holder>.name = ...` (also `+=` and annotated),
@@ -242,6 +273,16 @@ def merge_patch_targets(tree, path):
                 gaps.append(where + " patches a name this scan cannot read")
             else:
                 targets.extend((where, holder, v) for v in values)
+        elif isinstance(func, ast.Attribute) and func.attr == "object" and is_patch(func.value) and isinstance(first, ast.Name) \
+                and len(node.args) > 1 and isinstance(node.args[1], ast.Name):
+            for owner_arm, name_arm in tuple_bound_pairs(tree, node, first.id, node.args[1].id):
+                arm_holder = holder_of(owner_arm, aliases)
+                if arm_holder:
+                    values = literal_values(name_arm, node, tree)
+                    if values is None:
+                        gaps.append(where + " patches a name this scan cannot read")
+                    else:
+                        targets.extend((where, arm_holder, v) for v in values)
         elif is_patch(func) and isinstance(first, ast.Constant) and isinstance(first.value, str):
             parts = first.value.split(".")
             if parts[0] in aliases and len(parts) >= 2:
@@ -494,6 +535,16 @@ class PatchTargets(unittest.TestCase):
     def test_a_patch_string_through_a_family_handle_is_a_target(self):
         targets, gaps = self.targets("from unittest import mock\nmock.patch('merge._pj.X', 1).start()\n")
         self.assertIn(("t.py:2", "merge._pj", "X"), targets, "patch('merge._pj.X') is not read as a target: %r %r" % (targets, gaps))
+
+    def test_a_patch_owner_that_a_tuple_conditional_binds_is_a_target(self):
+        # test_merge.py binds its owner and name in one tuple: `owner, name = (decision_watch, "x") if c else (merge, "y")`. Each arm
+        # pairs its own two elements, so the decision_watch arm never pairs with merge's name.
+        text = ("import merge\nfrom unittest import mock\n"
+                "owner, name = (merge, 'prose_judge_lines') if where else (decision_watch, 'invoke_model')\n"
+                "with mock.patch.object(owner, name, fake):\n    pass\n")
+        targets, gaps = self.targets(text)
+        self.assertEqual(targets, [("t.py:4", "merge", "prose_judge_lines")],
+                         "a patch whose owner and name one tuple conditional binds is not read as a patch on merge: %r %r" % (targets, gaps))
 
     def test_a_read_of_merge_is_no_target(self):
         # The control: a read of a name on merge patches nothing.
