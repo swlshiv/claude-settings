@@ -41,9 +41,9 @@ Batches covers how lanes are batched and combined until the cutover. This page i
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a99f6ab77ea655fdcb2961beb522b1cf1de08380
+Built from store commit 39a1e8243676f1180e2985019026197d722406d9
 
-Built from records commit 25af72ec0490a3f700d945d262de99df3a016a91
+Built from records commit 0f5ff3546c3691fb7ed60bf4db54632bc65070f8
 
 - owner, 2026-11-15T18:24:00-06:00: `"this is correct. kind of. remember its either or depending on whats faster which is the isntruction u messaged batch runber a while ago, it applies conceptually here too"` — store own-merge-or-hand-off-by-speed, step lane-merges-own-pr-code
 - owner, 2026-11-15T14:12:00-06:00: `"x and y together was about doing either combinations or merging things alone and not having u decide only one route and instead either route is good u just need to judge off the outcome of speed so what the current situation decides whether to do x or y | kill these 7 after getting their handoff and hand them to ur subagents to resume"` — store own-merge-or-combine-by-speed, step rewrite-merge-decisions-for-lane-merge
@@ -75,7 +75,7 @@ Built from records commit 25af72ec0490a3f700d945d262de99df3a016a91
 - owner, 2026-11-07T22:25:00-06:00: `"a, b, c"` — store merge-follows-review-386, step merge-builds-batches
 - Coordinator message to triage 22:57 CST Nov 13 (relayed); filed by triage., 2026-11-13T22:59:00-06:00, store text: Owner 22:55 CST Nov 13 (relayed by the coordinator, from the consultant; triage did not see it): the wave-plan file on origin/roadmap is the one queue. It shows what is in CI, what is next in line, what is folding, and each lane row with its tracker and path. It is current at each merge. Runner 10 sends triage its fold state at each merge; triage updates the plan. — store own-plan-is-the-one-queue
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 26, 2026-11-12T14:05:00-06:00, store text: 14:05 CST (via retrospective, plan fbc11be): CI wall-time fixes join R55 express beside the merge-flow steps. Home: decision no-merge-during-batch-ci. CLOSED by the Dec 6 back-date sweep (own-ruled-entries-close-when-record-lands-a part 3): a duplicate of the 14:05 clause in r55. — store ow-26-q-max-past-rates-a
-- record, 2026-11-13: A batch's lane set freezes when its build starts, ruling text: `The batch runner freezes a batch's lane set when the build starts.` — batch-freeze-lane-set, no step
+- record, 2026-12-13: A batch's lane set freezes when its build starts, ruling text: `The batch runner freezes a batch's lane set when the build starts.` — batch-freeze-lane-set, no step
 - record, 2026-11-16: No merge while a batch's CI runs, ruling text: `` State: live until the cutover (decision `all-repos-switch-together`). `` — no-merge-during-batch-ci, no step
 - record, 2026-11-12: Ready express lanes share one express batch, ruling text: `Express lanes that are ready at the same time go to main in one express batch, ahead of every other lane (ruling R65).` — express-batch, no step
 <!-- concept-rulings:end -->
