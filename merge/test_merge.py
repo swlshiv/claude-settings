@@ -30,6 +30,12 @@ import _test_standin  # noqa: E402  the one home of a stand-in program and of pr
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
+import guard_load_brake  # noqa: E402  the brake's CPU judge: load_stand_in patches its reading, never the live load
+REAL_CPU_WAIT = guard_load_brake.wait_for_cpu  # captured before setUpModule's quiet stand-in (cpu_wait.start_quiet) replaces it
+
+
+def no_sleep(seconds):  # a case whose CPU reads under the limit never polls again: a sleep means the reading was over it
+    raise AssertionError("the CPU wait slept %r s in a case whose CPU is under the limit" % (seconds,))
 import merge_tool_copy  # noqa: E402  the merge tool and the family files it loads by path (testing/merge_tool_copy.py)
 import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): run_ready_checks reads the drives first
 from shards import iter_tests, select_shard as select_named_shard, shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
@@ -10061,6 +10067,12 @@ class ReadyChecksRun(unittest.TestCase):
         self.assertEqual(len(calls), 1, calls)
         argv = [a for a in calls[0][2:] if a != "--pinned"]
         self.assertEqual(argv, ["checks", "--step", "check invariants", "--step", "records page", "--base", "origin/main", "--scoped"], calls[0])
+
+    def test_a_row_the_draft_run_passed_waits_once_as_ready_checks_before_the_uncovered_row_runs(self):  # control: green on the old code, which waits as ready-checks
+        events = []
+        calls, stop = self.checks_run(["check invariants", "records page"], events=events, covered={"check invariants": ("pass", job_link(7, 3))})
+        self.assertIsNone(stop, "the ready checks refused: %s" % stop)
+        self.assertEqual(events, [("wait", "ready-checks"), "ci-job"], "the uncovered row did not run after one CPU wait as ready-checks: %r" % (events,))
 
     def test_a_row_the_draft_run_failed_refuses_before_any_ci_job_run(self):
         calls, stop = self.checks_run(["check invariants", "records page"], covered={"check invariants": ("fail", job_link(7, 3))})
@@ -33199,6 +33211,27 @@ LINT_STATES = {  # what ci-job answers for the batch head's lint, as ci_job_run 
     "unknown": ("unknown", ["unknown: lint-marker"], [], True),
 }
 
+def load_stand_in(case, per_cpu=None, limit=None, reads=None):
+    """Stands the brake's CPU reading in for `case`: `per_cpu` is the 5-minute load per CPU (None is unread, which judges ok), `limit` the
+    Busy limit the reading is judged by (the darwin row, on every platform), and the brake mode is normal. Each read of the load appends
+    to `reads` when given. The patches end with the case (addCleanup), so the live load is never read by a case that does not ask for it."""
+    def read():
+        if reads is not None:
+            reads.append("load")
+        return per_cpu
+
+    def mode():
+        if reads is not None:
+            reads.append("mode")
+        return guard_load_brake.MODE_NORMAL
+    stand_ins = [("read_load_per_cpu", read), ("brake_mode", mode)]
+    if limit is not None:
+        stand_ins.append(("cpu_limit", lambda platform=None, mode=None: limit))
+    for name, stand_in in stand_ins:
+        patch = unittest.mock.patch.object(guard_load_brake, name, stand_in)
+        patch.start()
+        case.addCleanup(patch.stop)
+
 class DraftReady(CloudSession):
     """A lane's draft, as merge --confirm readies it: the ready checks run first, and the mark ready follows only when they pass. The
     draft step never merges, so a failing check or a refused mark leaves the draft as it is. Each case's first assert names the
@@ -33208,6 +33241,7 @@ class DraftReady(CloudSession):
         super().setUp()
         self.heads = {}  # lane PR number -> its head sha on origin, as lane() leaves it
         self.check_reads = []  # one (tree, lane pushes so far) per ready check the run made: ready_check_answers appends it
+        load_stand_in(self)  # the ready run judges the CPU: unread, so every case here runs as it did before the judge read the load
 
     def lane(self, n, page=False, claim=False, debt=False, files=None, plain=False, workflow=False):
         """Lane PR #n: a branch on origin with one commit of its own, off origin/main, and an open pull request in the host. -> its head sha.
@@ -33730,6 +33764,117 @@ class DraftReady(CloudSession):
         self.assertEqual(self.host.readies, [], "a failing quick check marked #101 ready: " + out)
         self.assertEqual(self.lane_pushes(), [], "a failing quick check pushed to the lane: " + out)
 
+    def point_lane_at_base(self, name):
+        """Lane #101 names `name` as its base: a branch of origin at main's tip, so the base exists. Call after lane(), which sets the pull request."""
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "push", "-q", "origin", f"origin/main:refs/heads/{name}")  # a base other than the default, at main's tip
+        self.host.batch_pulls[101]["base"] = name
+
+    def busy_wait_with_quick_checks(self, checks_state="pass", touched="in_progress", checks_read=None, base=None):
+        """wait_with_quick_checks on a Mac over the Busy limit: the load reads 9.0 per CPU against a limit of 4.0, and the CPU wait is a
+        recorder. `touched` is the status of the lane-touched-tests row (in_progress: the draft run is not finished; completed: it passed).
+        `checks_read` replaces the host's read of the `checks` run (Host.draft_ready_rows), for a case that names its answer.
+        `base` names another base for the lane's pull request, for a case that runs on one (point_lane_at_base).
+        -> (rc, text in print order, the ready checks' ci-job calls, the caller of each CPU wait, the events of the run)."""
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched", status=touched)], workflow=True)
+        if base is not None:
+            self.assertNotEqual(base, CONFIG["defaultBranch"], "scope: the case names the default base, not another one")
+            self.point_lane_at_base(base)
+            self.assertEqual(self.host.batch_pulls[101]["base"], base, "scope: lane #101 does not name the base %s" % base)
+        if checks_read is not None:
+            self.host.draft_ready_rows = checks_read
+        events = []
+        waits = cpu_wait.Recorder(events)
+        load_stand_in(self, per_cpu=9.0, limit=4.0)
+        with cpu_wait.patched(waits), self.ready_check_answers(checks_state, events=events) as ran:
+            rc, out = self.ready_text()
+        return rc, out, ran, waits.callers, events
+
+    def test_a_busy_mac_with_an_unfinished_draft_run_runs_no_ready_check_and_waits_for_no_cpu(self):  # red on the old code: the quick checks run and wait
+        rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass")
+        self.assertEqual(ran, [], "a busy Mac with the draft run not finished ran a ready check, when it is refused at once: %s" % out)
+        self.assertEqual(waits, [], "a busy Mac with the draft run not finished waited for the CPU, when it is refused at once: %s" % out)
+        self.assertEqual(rc, 1, "a busy Mac with the draft run not finished exited %s, not 1: %s" % (rc, out))
+
+    def test_a_busy_mac_refusal_names_the_unfinished_run_and_the_limit(self):  # red on the old code: the refusal names no limit
+        rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass")
+        self.assertIn("is not finished", out, "the refusal does not say the draft run is not finished: %s" % out)
+        self.assertIn("limit", out, "the refusal does not say the Mac is over the limit: %s" % out)
+
+    def test_a_busy_mac_refusal_prints_no_ready_pass_line_for_the_ready_mark_guard(self):  # control: the new line is no ready pass for the guard
+        rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass")
+        self.assertEqual(merge_guard._ready_stood_shas(out, merge), set(), "the busy refusal prints a line the ready-mark guard reads as a pass for the head: %s" % out)
+
+    def test_a_busy_mac_with_an_unfinished_checks_run_refuses_at_once_with_no_worktree_wait_or_ci_job_run(self):  # red on the old code: the rows wait and run here
+        with unittest.mock.patch.object(merge, "open_worktree", side_effect=merge.Stop("a worktree was opened")) as opened:
+            rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass", touched="completed", checks_read=lambda sha, groups: None)
+        self.assertIn("the `checks` run of the draft", out, "scope: the refusal for the unfinished checks run was not printed: %s" % out)
+        self.assertNotIn("not finished, not a pass", out, "scope: the lane-touched-tests refusal was printed, not the busy one: %s" % out)
+        self.assertEqual(ran, [], "a busy Mac with an unfinished checks run ran a ready check, when it is refused at once: %s" % out)
+        self.assertEqual(waits, [], "a busy Mac with an unfinished checks run waited for the CPU, when it is refused at once: %s" % out)
+        self.assertEqual(opened.call_count, 0, "a busy Mac with an unfinished checks run opened a worktree, when it is refused at once: %s" % out)
+        self.assertEqual(rc, 1, "a busy Mac with an unfinished checks run exited %s, not 1: %s" % (rc, out))
+        self.assertIn("is not finished", out, "the refusal does not say the checks run is not finished: %s" % out)
+        self.assertIn("limit", out, "the refusal does not name the Mac's limit: %s" % out)
+
+    def test_a_busy_mac_on_another_base_with_an_unfinished_checks_run_refuses_at_once_with_no_worktree_wait_or_ci_job_run(self):  # red on the old code: the busy refusal is gated on the default base, so the rows wait and run here
+        with unittest.mock.patch.object(merge, "open_worktree", side_effect=merge.Stop("a worktree was opened")) as opened, \
+                unittest.mock.patch.object(merge, "open_merge_worktree", side_effect=merge.Stop("a worktree was opened")) as opened_merge:
+            rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass", touched="completed", checks_read=lambda sha, groups: None, base="other-base")
+        self.assertEqual(ran, [], "a busy Mac on another base with an unfinished checks run ran a ready check, when it is refused at once: %s" % out)
+        self.assertEqual(waits, [], "a busy Mac on another base with an unfinished checks run waited for the CPU, when it is refused at once: %s" % out)
+        self.assertEqual(opened.call_count, 0, "a busy Mac on another base with an unfinished checks run opened a worktree, when it is refused at once: %s" % out)
+        self.assertEqual(opened_merge.call_count, 0, "a busy Mac on another base with an unfinished checks run opened a merge worktree (open_merge_worktree), when it is refused at once: %s" % out)
+        self.assertEqual(rc, 1, "a busy Mac on another base with an unfinished checks run exited %s, not 1: %s" % (rc, out))
+        self.assertIn("the `checks` run of the draft", out, "the refusal for the unfinished checks run was not printed: %s" % out)
+        self.assertIn("is not finished", out, "the refusal does not say the checks run is not finished: %s" % out)
+        self.assertIn("limit", out, "the refusal does not name the Mac's limit: %s" % out)
+
+    def test_both_busy_lines_print_no_ready_pass_line_for_the_ready_mark_guard(self):  # red on the old code: a busy line the guard reads as a pass for the head
+        head = "e" * 40
+        fields = dict(busy="the Mac is over the load brake's limit (5-minute load 9.00 per CPU, limit 4.00)", sha=head[:9], n=101, checks="check invariants")
+        refusal = f"merge: the draft run of lane-touched-tests on {head[:9]} is not finished, not a pass, so #101 stays a draft and nothing was pushed."
+        for name, fmt in (("waiting", merge.READY_BUSY_WAITING_FMT), ("unfinished", merge.READY_BUSY_UNFINISHED_FMT)):
+            with self.subTest(line=name):
+                text = "\n".join([fmt.format(**fields), refusal])  # the full kwarg set: a mutant that adds a field still formats, and fails on its assert
+                self.assertIn(head[:9], text, "the text names no head, so an empty read of it proves nothing: %r" % text)
+                self.assertEqual(merge_guard._ready_stood_shas(text, merge), set(), "the %s busy line is read by the ready-mark guard as a pass for the head: %r" % (name, text))
+
+    def test_a_busy_mac_with_no_draft_run_waits_once_and_runs_the_rows_as_today(self):  # control: green on the old code, which waits and runs the rows
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([])  # no draft workflow on the head: no run is owed, so the rows run here
+        events = []
+        waits = cpu_wait.Recorder(events)
+        load_stand_in(self, per_cpu=9.0, limit=4.0)
+        with cpu_wait.patched(waits), self.ready_check_answers("pass", events=events) as ran:
+            rc, out = self.ready_text()
+        self.assertEqual(waits.callers, ["ready-checks"], "a busy Mac with no draft run did not wait once for the CPU as ready-checks: %r\n%s" % (waits.callers, out))
+        self.assertTrue(ran, "a busy Mac with no draft run ran no ready check: %s" % out)
+        self.assertEqual(rc, 0, "a busy Mac with no draft run and passing rows exited %s, not 0: %s" % (rc, out))
+
+    def test_a_waiting_draft_does_not_rerun_a_row_the_checks_run_already_passed(self):  # red on the old code: the waiting pass reruns the row
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched", status="in_progress")], workflow=True)
+        self.host.draft_ready_rows = lambda sha, groups: {"check invariants": ("pass", job_link(DRAFT_RUN, 2))}  # the checks run passed this head
+        with self.ready_check_answers("pass") as ran:
+            rc, out = self.ready_text()
+        self.assertEqual(ran, [], "the waiting draft reran a row the checks run already passed on this head: %r\n%s" % (ran, out))
+        self.assertEqual(rc, 1, "a waiting draft exited %s, not 1: %s" % (rc, out))
+
+    def test_a_ready_run_reads_the_load_for_its_rows_and_once_more_for_the_cpu_wait(self):  # cost pin: the real CPU wait runs here, so its first poll reads the load and the mode file again
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched")], workflow=True)
+        reads = []
+        load_stand_in(self, per_cpu=0.5, limit=4.0, reads=reads)
+
+        def real_wait(caller, **kwargs):  # the brake's own wait, not cpu_wait's quiet stand-in; a sleep fails the case, and a time cap bounds it
+            return REAL_CPU_WAIT(caller, sleep=no_sleep, limit_s=60)
+        with unittest.mock.patch.object(guard_load_brake, "wait_for_cpu", real_wait), self.ready_check_answers("pass"):
+            rc, out = self.ready_text()
+        self.assertEqual(reads.count("load"), 2, "a --ready run read the load %d times, want two (ready_load_word for the rows, then the CPU wait's first poll): %r\n%s" % (reads.count("load"), reads, out))
+        self.assertEqual(reads.count("mode"), 2, "a --ready run opened the brake mode file %d times, want two (one per load judge): %r\n%s" % (reads.count("mode"), reads, out))
+
     def test_a_waiting_draft_checks_the_tree_it_would_push_so_its_stale_catalog_passes(self):  # red on the old code: the waiting check reads the stale catalog as it stands
         self.use_fake_generator()
         self.hook_catalog_check_on_main()
@@ -33806,10 +33951,8 @@ class DraftReady(CloudSession):
     def test_a_waiting_draft_on_another_base_rebuilds_no_page_and_checks_the_head_as_it_stands(self):  # red on the old code: the waiting pass rebuilds the stale catalog for a base that is not the default
         self.use_fake_generator()
         self.ready_checks_on_main()
-        sh(self.other, "git", "fetch", "-q", "origin")
-        sh(self.other, "git", "push", "-q", "origin", "origin/main:refs/heads/other-base")  # a base other than the default, at main's tip
         head = self.lane(101, workflow=True, files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
-        self.host.batch_pulls[101]["base"] = "other-base"
+        self.point_lane_at_base("other-base")
         sh(self.co, "git", "fetch", "-q", "origin")
         self.assertEqual(self.page_at(head, merge.CATALOG_PAGE), "stale catalog", "scope: the head does not carry the stale catalog")
         rc, out = self.waiting_stale_catalog_refusal(head)
@@ -34875,19 +35018,28 @@ def unit_failed_line(name):
 READY_SHA = "e" * 40  # the head the draft_ready_rows and draft_ready_covered cases read
 
 class ReadyRunsHost(merge.Host):
-    """The real Host with the two reads draft_ready_rows makes scripted: `runs` answers the workflow runs of a head (`runs_of`: sha -> runs),
-    and `pages` answers the jobs of a run (`jobs_of`: run id -> jobs). Every other read answers []. The judge is merge.Host.draft_ready_rows itself."""
+    """The real Host with the reads the ready rows make scripted: `runs` answers the workflow runs of a head (`runs_of`: sha -> runs),
+    `pages` answers the jobs of a run (`jobs_of`: run id -> jobs) and the statuses of a head (`statuses_of`: sha -> statuses, newest first).
+    `statuses_error` is the Stop message a statuses read raises. Every other read answers []. The judges are the real Host methods."""
 
-    def __init__(self, runs_of, jobs_of):
+    def __init__(self, runs_of, jobs_of, statuses_of=None, statuses_error=None):
         super().__init__(required=["checks"], base="main", minute=60, now=lambda: 0.0, pause=lambda s: None)
         self.runs_of, self.jobs_of = runs_of, jobs_of
+        self.statuses_of, self.statuses_error = statuses_of or {}, statuses_error
 
     def runs(self, sha):
         return list(self.runs_of.get(sha, []))
 
     def pages(self, rel, key=None, fields=None):
         m = re.fullmatch(r"actions/runs/(\d+)/jobs", rel)
-        return list(self.jobs_of.get(int(m.group(1)), [])) if m else []
+        if m:
+            return list(self.jobs_of.get(int(m.group(1)), []))
+        m = re.fullmatch(r"commits/([0-9a-f]+)/statuses", rel)
+        if m:
+            if self.statuses_error:
+                raise merge.Stop(self.statuses_error)
+            return list(self.statuses_of.get(m.group(1), []))
+        return []
 
 def ready_run(rid, status="completed", name=merge.Host.READY_FLOW, event="pull_request"):
     """One workflow run of a head, as Host.runs lists it: the ready flow's own pull request run unless a case names another."""
@@ -34930,7 +35082,7 @@ class DraftReadyRowsJudge(unittest.TestCase):
             self.assertEqual(got, {}, "a passed step of a cancelled job was read as %r" % (got,))
         with self.subTest(case="a run not finished"):
             got = self.read([ready_run(7, status="in_progress")], {7: [ready_job(7, 70, "success", {self.ROW: "success"})]})
-            self.assertEqual(got, {}, "a run still in progress was read as %r" % (got,))
+            self.assertIsNone(got, "a run still in progress was read as %r, not as None (the run is unfinished, not a head with no run)" % (got,))
         with self.subTest(case="a step missing from a finished job"):
             got = self.read([ready_run(7)], {7: [ready_job(7, 70, "success", {"some other step": "success"})]})
             self.assertEqual(got, {}, "a finished job with no step of the row's name was read as %r, not left out for the ready pass to run" % (got,))
@@ -34940,6 +35092,11 @@ class DraftReadyRowsJudge(unittest.TestCase):
 
     def test_no_run_of_the_head_reads_nothing(self):  # control: the empty answer the ready pass runs every row for
         self.assertEqual(self.read([], {}), {}, "a head with no run read a row")
+
+    def test_a_run_still_running_reads_differently_from_no_run(self):  # red on the old code: both answer {}, so a busy Mac cannot tell them apart
+        running = self.read([ready_run(7, status="in_progress")], {})
+        none = self.read([], {})
+        self.assertNotEqual(running, none, "a ready run still running and a head with no run read the same (%r), so the busy Mac cannot wait on the one and run the rows for the other" % (running,))
 
     def test_the_newest_run_decides_and_another_workflow_or_a_push_run_is_ignored(self):
         with self.subTest(case="the newest run decides"):
@@ -34973,6 +35130,74 @@ class DraftReadyCovered(unittest.TestCase):
             got = merge.draft_ready_covered(unittest.mock.Mock(draft_ready_rows=read), {"head": READY_SHA}, ["check invariants"])
         self.assertEqual(got, {}, "a read that stopped left rows covered: %r" % (got,))
         self.assertIn("were not read from the draft run", out.getvalue(), "the stopped read was not named: %r" % out.getvalue())
+
+    # The records row is covered by the body-edit run's commit status on the head. These cases read it through the real Host.records_body_status,
+    # so a status by another creator, in another state, or for another body is read as the row not covered.
+    RECORDS_BODY = "Fixes the é case.\r\nsecond line\r\n"  # CRLF and a non-ASCII byte: the hash is of the body's bytes as held
+
+    def records_hash(self, body):
+        import hashlib
+        return "body-sha256:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+    def records_status(self, state, description, creator=None):
+        return {"context": merge.Host.RECORDS_BODY_CONTEXT, "state": state, "description": description,
+                "target_url": "https://x/records-body", "creator": {"login": creator or merge.Host.RECORDS_BODY_CREATOR}}
+
+    def records_read(self, statuses, body=None, error=None):
+        host = ReadyRunsHost({READY_SHA: []}, {}, statuses_of={READY_SHA: list(statuses)}, statuses_error=error)
+        return merge.draft_ready_read(host, {"head": READY_SHA, "body": self.RECORDS_BODY if body is None else body}, [merge.RECORDS_STEP])
+
+    def test_a_records_status_whose_hash_is_the_body_held_covers_the_row_as_pass_or_fail_with_its_link(self):
+        for state, verdict in (("success", "pass"), ("failure", "fail")):
+            with self.subTest(state=state):
+                covered, _ = self.records_read([self.records_status(state, self.records_hash(self.RECORDS_BODY))])
+                self.assertEqual(covered, {merge.RECORDS_STEP: (verdict, "https://x/records-body")}, "a %s records status of the body held read as %r" % (state, covered))
+
+    def test_a_records_status_of_another_body_reads_nothing(self):
+        covered, _ = self.records_read([self.records_status("success", self.records_hash(self.RECORDS_BODY + "edited\r\n"))])
+        self.assertEqual(covered, {}, "a records status of an edited body covered the row: %r" % (covered,))
+
+    def test_a_records_status_by_another_creator_reads_nothing(self):
+        covered, _ = self.records_read([self.records_status("success", self.records_hash(self.RECORDS_BODY), creator="someone-else")])
+        self.assertEqual(covered, {}, "a records status by another creator covered the row: %r" % (covered,))
+
+    def test_a_records_status_in_another_state_reads_nothing(self):
+        for state in ("pending", "error"):
+            with self.subTest(state=state):
+                covered, _ = self.records_read([self.records_status(state, self.records_hash(self.RECORDS_BODY))])
+                self.assertEqual(covered, {}, "a %s records status covered the row: %r" % (state, covered))
+
+    def test_no_records_status_reads_nothing(self):  # control: the row runs here
+        covered, _ = self.records_read([])
+        self.assertEqual(covered, {}, "a head with no records status covered the row: %r" % (covered,))
+
+    def test_a_records_status_read_that_stops_prints_one_line_and_reads_nothing(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            covered, _ = self.records_read([], error="the commit statuses could not be read")
+        lines = out.getvalue().splitlines()
+        self.assertEqual(covered, {}, "a stopped records read covered the row: %r" % (covered,))
+        self.assertEqual(len(lines), 1, "a stopped records read printed %d lines, not one: %r" % (len(lines), lines))
+        self.assertIn("the records row was not read", lines[0], "the stopped records read was not named: %r" % lines[0])
+
+    # draft_ready_read at the function level, with a host that answers what the draft run and the records read answer.
+    def test_a_draft_run_not_finished_gives_no_row_and_says_unfinished(self):
+        host = unittest.mock.Mock(draft_ready_rows=lambda sha, groups: None)
+        got = merge.draft_ready_read(host, {"head": READY_SHA}, ["check invariants"])
+        self.assertEqual(got, ({}, True), "a draft run not finished was read as %r, not as no row and unfinished" % (got,))
+
+    def test_a_head_with_no_draft_run_gives_no_row_and_is_not_unfinished(self):  # control
+        host = unittest.mock.Mock(draft_ready_rows=lambda sha, groups: {})
+        got = merge.draft_ready_read(host, {"head": READY_SHA}, ["check invariants"])
+        self.assertEqual(got, ({}, False), "a head with no draft run was read as %r, not as no row and not unfinished" % (got,))
+
+    def test_a_records_status_that_matches_the_body_covers_the_records_row_at_function_level(self):
+        body = "Fixes the é case.\r\nsecond line\r\n"
+        host = unittest.mock.Mock(draft_ready_rows=lambda sha, groups: {},
+                                  records_body_status=lambda sha: ("success", self.records_hash(body), "https://x/records-body"))
+        covered, unfinished = merge.draft_ready_read(host, {"head": READY_SHA, "body": body}, [merge.RECORDS_STEP, "check invariants"])
+        self.assertEqual(covered, {merge.RECORDS_STEP: ("pass", "https://x/records-body")}, "a records status matching the body held did not cover the records row: %r" % (covered,))
+        self.assertFalse(unfinished, "a finished draft run read as unfinished")
 
 class DraftRunJudge(unittest.TestCase):
     """merge.Host.draft_run_state judges one head's draft rows (decision lanes-run-no-full-ci-job; workflow lane-touched-tests.yml). A touched job

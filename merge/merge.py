@@ -12,7 +12,7 @@
                           across the claim commit. A confirm with nothing to claim merges in one run.
                           On a draft it is the records step and never merges: rebuild the page, push it, ask to mark the PR ready.
                           A repo that lists merge.readyChecks in its config (step names of the checks job, such as "check invariants",
-                          or `<job>:<step>` for a step of another job, such as "checks-rest:project-ops skill scaffold suite")
+                          or `<job>:<step>` for a step of another job, such as "checks-2:project-ops skill scaffold suite")
                           gets them run first: one `bin/ci-job <job> --step NAME ... --base origin/<base>` per job in a temporary worktree on the tree
                           the step would push, before any push and before the ready mark, on every path (default base, other base,
                           Record-claim head). A FAIL or an unknown stops the step with the step lines and the log: nothing pushed, not
@@ -2270,7 +2270,8 @@ class Host:
     READY_FLOW = "checks"  # the `name:` of .github/workflows/checks.yml: its lint jobs hold the ready rows, and a draft run runs them (ci-scope.sh: pr_full false on a draft)
 
     def draft_ready_rows(self, sha, groups):
-        """-> {declared row: (verdict, link)} for the ready rows the newest checks run of the head `sha` ran, from one runs read and one jobs read. `groups` is ready_job_groups of the
+        """-> {declared row: (verdict, link)} for the ready rows the newest checks run of the head `sha` ran, from one runs read and one jobs read, or None when that run is not finished
+        (a head with no run reads {}: the busy Mac refuses the one and runs the rows for the other, draft_step). `groups` is ready_job_groups of the
         rows asked for. A row is read when its job finished with success or failure and holds a step of the row's bare name: step success is "pass", failure is "fail", and skipped
         is "skip" only in a job that succeeded (CI's scope job skipped the step for the diff, as `ci-job --scoped` does here). Any other row is left out, so the caller runs it here:
         no run of the head, a run not finished, a job skipped, cancelled or missing, a step missing or cancelled, a skipped step in a failed job. A failed read is a Stop, never an empty answer."""
@@ -2279,7 +2280,7 @@ class Host:
             return {}
         run = max(runs, key=lambda r: r.get("databaseId") or 0)
         if run.get("status") != "completed":
-            return {}
+            return None
         jobs = {}
         for j in self.pages(f"actions/runs/{run['databaseId']}/jobs", "jobs"):  # a re-run's newest attempt counts, as in draft_run_state
             if j.get("name") not in jobs or (j.get("id") or 0) > (jobs[j["name"]].get("id") or 0):
@@ -2296,6 +2297,20 @@ class Host:
                 if verdict:
                     read[declared] = (verdict, j.get("html_url") or run.get("url") or "")
         return read
+
+    RECORDS_BODY_CONTEXT = "records-body"  # the commit status the body-edit workflow (.github/workflows/pr-body-records.yml) posts on the PR head: its description is `body-sha256:<hex>`
+    RECORDS_BODY_CREATOR = "github-actions[bot]"  # who posts it with the job's GITHUB_TOKEN; unverified against a live reply, and a wrong login only leaves the row to run here
+    RECORDS_BODY_HASH = "body-sha256:"
+
+    def records_body_status(self, sha):
+        """-> (state, description, link) of the newest commit status of context RECORDS_BODY_CONTEXT on `sha`, or None when it has none or its creator is not RECORDS_BODY_CREATOR. One read of the statuses list
+        (newest first, which carries `creator`; the combined status the other reads use does not). A newer status of that context from another author hides an older one of ours: the row then runs here. A failed read is a Stop."""
+        for s in self.pages(f"commits/{sha}/statuses"):
+            if s.get("context") == self.RECORDS_BODY_CONTEXT:
+                if (s.get("creator") or {}).get("login") != self.RECORDS_BODY_CREATOR:
+                    return None
+                return s.get("state"), s.get("description") or "", s.get("target_url") or ""
+        return None
 
     def superseded(self, items, sha):
         """`items` ((row, bucket) pairs) less the rows of an older workflow run, judged per check name against the newest run (largest id) of the same workflow on `sha`.
@@ -6420,7 +6435,8 @@ def fast_checks(root, cfg, n, host, info):
     `pass NAME`, `fail NAME: why` or `unknown NAME: why`, and returns 0 only when every line is a pass, else 1. A clash that is not a pass prints its row and `not run NAME` lines instead (pre_ready_rows). Takes no lock, pushes nothing, marks nothing ready,
     posts no comment, and builds no records page. A repo with no merge.readyChecks prints one line `unknown pre-ready: no merge.readyChecks declared` and exits 1:
     a run that checked nothing is not a pass (the draft step keeps its "runs none" line). Works on a draft or a ready PR.
-    It waits for the CPU first, as every run of run_ready_checks does (caller `ready-checks`, no time cap).
+    It waits for the CPU first, as every run of run_ready_checks does (caller `ready-checks`, no time cap). It keeps the wait and runs every row, with no `ready-rows` word and no read of the draft run: it is the run a person asks for to
+    see a failure here before the push (the head may have no draft run yet), so it never leaves a row to GitHub.
     Cost, "read-only" meaning no push, no lock, no ready mark, no comment, no ref: the fetch writes refs/remotes/origin/* and FETCH_HEAD (fetch_pr_head, merge_reason, cross_measure),
     the dry merge adds merge-tree and commit-tree objects to the object store, and `git worktree add` writes .git/worktrees/<name> (removed at the end). Starts: one ci-job run per job,
     one debt-close lint (a scratch worktree and one Retire test run for each closed debt: lint/check_debt_retire.py `scratch`), one open-PR clash (cross_measure's cost). Files: ci-job's log,
@@ -6501,21 +6517,74 @@ def draft_run_verdict(root, host, info, base, head, exempt=waits_on_no_check):
         no_draft_run = exempt(load_config(root, base, DEFAULT_CONFIG, " " + LANE_LINT_CITE, head=head)["merge"].get("requiredChecks"))
     return ("pass", []) if no_draft_run else host.draft_run_state(head)
 
-DRAFT_READY_NOT_READ = (RECORDS_STEP,)  # rows the draft run never stands for: the records step reads the PR body, which an edit changes with no new run, so it runs here
+# Rows the draft run of `checks.yml` never stands for: {bare step name: reason}. Each reason cites an existing decision (lint/test_ready_rows_lockstep.py reads the shape).
+DRAFT_READY_NOT_READ = {
+    RECORDS_STEP: "reads the PR body, which an edit changes with no new checks run; the body-edit workflow covers it, and draft_ready_read reads that run's status only when its hash is the body held now (decision `lanes-run-no-full-ci-job`)",
+}
+
+def bare_row(row):
+    """The step name of a readyChecks row: `<job>:<step>` names its job, any other row is the step."""
+    m = READY_JOB_PREFIX.match(row)
+    return m.group(2) if m else row
+
+ReadyLoad = collections.namedtuple("ReadyLoad", "word per_cpu limit mode")
+
+def ready_load_word():
+    """-> ReadyLoad(word, per_cpu, limit, mode): the load brake's word for the ready rows, from one read of the load and one open of the mode file (guard_load_brake.judge_cpu, caller `ready-rows`).
+    `word` is "ci" when the CPU is over the limit: the rows go to the draft run on GitHub, and no wait starts here. Any other word means the rows run here as before. An unread load, a platform with no limit row and a limits file that cannot be read judge ok.
+    `limit` is the limit in force, read only when the CPU is over. `merge --ready` and `bin/cheap-lints --diff` both ask this one helper."""
+    import guard_load_brake  # here, not at the top: it loads part of the guard set (as run_ready_checks does)
+    per_cpu = guard_load_brake.read_load_per_cpu()
+    judged = guard_load_brake.judge_cpu(per_cpu, "ready-rows")
+    limit = guard_load_brake.cpu_limit(None, judged["mode"]) if judged["cpu"] == "over" else None
+    return ReadyLoad(judged["action"], per_cpu, limit, judged["mode"])
+
+def ready_busy_text(load):
+    """The clause that names a busy Mac: the 5-minute load, the limit and the brake mode, as the brake's own lines give them."""
+    import guard_load_brake
+    return f"the Mac is over the load brake's limit (5-minute load {load.per_cpu:.2f} per CPU, limit {load.limit if load.limit is not None else '?'}{guard_load_brake.mode_note(load.mode)})"
+
+def records_body_covered(host, info):
+    """-> (verdict, link) for the records row from the body-edit workflow's commit status on the head, or None (the row runs here). Covered only when the status is by RECORDS_BODY_CREATOR and its
+    description is RECORDS_BODY_HASH plus the sha256 of the UTF-8 bytes of the PR body held now (info["body"], None as ""): a body edited since the run has another hash. success is "pass", failure is "fail".
+    A host that cannot read it, a status of any other state and a read that fails (one line, then the row runs here) give None."""
+    read = getattr(host, "records_body_status", None)
+    if not read:
+        return None
+    try:
+        got = read(info["head"])
+    except Stop as e:
+        say(f"merge: the records row was not read from the body-edit run of {info['head'][:9]} ({' '.join(str(e).split())[:200]}); it runs here.")
+        return None
+    if not isinstance(got, tuple) or len(got) != 3:
+        return None
+    state, description, link = got
+    if description != Host.RECORDS_BODY_HASH + hashlib.sha256((info.get("body") or "").encode("utf-8")).hexdigest() or state not in ("success", "failure"):
+        return None
+    return ("pass" if state == "success" else "fail"), link
+
+def draft_ready_read(host, info, checks):
+    """-> (covered, unfinished): `covered` is {declared row: (verdict, link)} of the `checks` the draft run of the head already ran on GitHub (Host.draft_ready_rows), so `merge --ready` runs only the others here,
+    and the records row when the body-edit run read the body held now (records_body_covered). `unfinished` is True when the `checks` run of the head has not finished (Host.draft_ready_rows says None).
+    A host that cannot read it, a read that fails (a Stop prints one line and runs every row here) and a row the run did not run give no entry: the row runs here as before.
+    The rows in DRAFT_READY_NOT_READ are never asked of the `checks` run."""
+    covered, unfinished = {}, False
+    read = getattr(host, "draft_ready_rows", None)
+    if read:
+        asked = [c for c in checks if bare_row(c) not in DRAFT_READY_NOT_READ]
+        try:
+            got = read(info["head"], ready_job_groups(asked))
+            covered, unfinished = got or {}, got is None
+        except Stop as e:
+            say(f"merge: the ready rows were not read from the draft run of {info['head'][:9]} ({' '.join(str(e).split())[:200]}); each runs here.")
+    for row in checks:
+        if bare_row(row) == RECORDS_STEP and (body_row := records_body_covered(host, info)):
+            covered[row] = body_row
+    return covered, unfinished
 
 def draft_ready_covered(host, info, checks):
-    """-> {declared row: (verdict, link)} of the `checks` the draft run of the head already ran on GitHub (Host.draft_ready_rows), so `merge --ready` runs only the others here.
-    A host that cannot read it, a read that fails (a Stop prints one line and runs every row here) and a row the run did not run give no entry: the row runs here as before.
-    The rows in DRAFT_READY_NOT_READ never get one."""
-    read = getattr(host, "draft_ready_rows", None)
-    if not read:
-        return {}
-    asked = [c for c in checks if (READY_JOB_PREFIX.match(c).group(2) if READY_JOB_PREFIX.match(c) else c) not in DRAFT_READY_NOT_READ]
-    try:
-        return read(info["head"], ready_job_groups(asked))
-    except Stop as e:
-        say(f"merge: the ready rows were not read from the draft run of {info['head'][:9]} ({' '.join(str(e).split())[:200]}); each runs here.")
-        return {}
+    """-> the `covered` half of draft_ready_read."""
+    return draft_ready_read(host, info, checks)[0]
 
 def head_has_draft_workflow(root, head):
     """True when the head's tree holds the draft workflow (Host.DRAFT_WORKFLOW), False when it does not. A read that fails or times out raises UnknownStop: a repo that may have the workflow is
@@ -6543,7 +6612,11 @@ def closes_a_debt(wt, base, info):
 READY_WAITING_REMEDY = "Fix it on the branch and push; nothing was changed by this run."
 READY_WAITING_PASS_FMT = "merge: the ready checks pass on {sha}, and the draft run is not finished: not a ready pass."  # no parenthesis: READY_PASS_FMT and READY_PASS_SKIPPED_FMT both need `(checks)`, so no pattern of the ready-mark guard matches it
 
-def ready_checks_while_waiting(root, checks, n, info, base, default):
+READY_BUSY_WAITING_FMT = "merge: {busy}, so the ready checks do not run here while the draft run is not finished. The `checks` run on GitHub covers them where the head has one; the rest run here, after the CPU wait, when you run this again once the draft run ends."
+READY_BUSY_UNFINISHED_FMT = ("merge: the `checks` run of the draft on {sha} is not finished and {busy}, so #{n} stays a draft and nothing was pushed. The run covers the ready rows on GitHub: "
+                             "run this again when it ends (no CPU wait, no tree and no ci-job run started here).")
+
+def ready_checks_while_waiting(root, checks, n, info, base, default, host=None, load=None):
     """The ready checks of `checks` (all of merge.readyChecks) on the head of pull request `n`, run while its draft run is not finished, so a failure shows now and not after the wait. On the default base they run on the tree the
     step would push: the generated pages are rebuilt and committed in the scratch worktree (rebuild_pages, commit_claim), as draft_step does, and never pushed. A stale page on the head then fails no check, since the tool's own page commit
     cures it, and a failure shown here is one the lane has to fix. A Record-claim head is not rebuilt (draft_step stops it after its checks). They make no push, no ready mark and no lock. The verdict lines print as the ready pass prints them. -> [] when they pass, else the lines of the refusal they raised, for the caller to put before its own:
@@ -6551,15 +6624,21 @@ def ready_checks_while_waiting(root, checks, n, info, base, default):
     A pass says READY_WAITING_PASS_FMT, never READY_PASS_FMT: the ready-mark guard reads that line as a ready pass for the head (guard_merge `_ready_stood_shas`), and a head whose draft run is not finished has none.
     The scratch commit (default base) and the dry merge commit (another base) carry fixed dates (merge_dates), so a poll on the same head, main and pages builds the same HEAD and ci-job's saved passes answer it (`PASS (cached)`); a changed head, a changed main or a changed page is a new tree and a new key.
     The verdict lines name the lane's head, never the scratch commit (run_ready_checks `named`).
+    `load` (ready_load_word) with the word "ci" runs no row: a busy Mac leaves them to the draft run, and the one line READY_BUSY_WAITING_FMT is the only output (no worktree, no wait, no read).
+    `host` (a repo with a draft run): on the default base with no rebuilt page, a row the `checks` run of the head already passed is read from it (draft_ready_covered) and not run again, on any load.
     Cost: the ready pass's ready checks once (one ci-job run per job, one worktree), with no open-PR clash read and no debt-close lint, and on the default base the page rebuild (rebuild_pages: its generator runs, unmeasured here). A poll that repeats a head, main and pages reads each saved pass (`PASS (cached)`) and runs no check: the page rebuild, two fetches and the worktree remain. Probe, Dec 12 2026, one machine, three checks (STE lint, Hook catalog check, Comment narration check) on a head with a stale page, n = 1 each: 47.3 s first poll, 23.8 s repeat; before the fixed dates 43.4 s and 46.1 s, no cache read. The full list's repeat is unmeasured; its first poll is about 215 s (reported to this lane, not measured here)."""
+    if load is not None and load.word == "ci":
+        return [READY_BUSY_WAITING_FMT.format(busy=ready_busy_text(load))]
     tmp = wt = None
     try:  # the open is inside the try: a conflict with the base is a line to print before the unfinished run's refusal, not a stop that hides it
         tmp, wt = open_worktree(root, info, base) if default else open_merge_worktree(root, info, base)
+        rebuilt = None  # None: no page was read here (another base, or a claim), so the draft run's rows are asked for only on the default base below
         if default and not head_claim(wt):
             rebuilt, ran, lines_dropped = rebuild_pages(wt, base)
             if rebuilt:
                 commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}", dropped=lines_dropped, env=merge_dates(wt, info["head"]))  # the lane's head dates the commit: a poll on one head, main and page builds one sha
-        run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks", named=info["head"])  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
+        covered = draft_ready_covered(host, info, checks) if host is not None and default and rebuilt is not None and not rebuilt else {}  # as draft_step: a row may read a rebuilt page, which the run did not see
+        run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks", named=info["head"], covered=covered)  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
         say(READY_WAITING_PASS_FMT.format(sha=info["head"][:9]))  # the lane's own head: the scratch page commit is never pushed
     except Stop as e:
         return [str(e)]
@@ -6577,7 +6656,10 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     Takes no lock, claims no number and merges no pull request: a claim stays at the ready confirm.
     A repo that declares merge.readyChecks also runs them first, on the tree the step would push, before any push and before the
     ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, and a second for a job that lists a suite check, in one worktree; the no-suite checks run first.
-    On the default base, a head with no rebuilt page does not run again a row the draft run of `checks.yml` already ran on GitHub (draft_ready_covered, run_ready_checks `covered`); a row it did not run or could not read runs here."""
+    On the default base, a head with no rebuilt page does not run again a row the draft run of `checks.yml` already ran on GitHub (draft_ready_covered, run_ready_checks `covered`); a row it did not run or could not read runs here.
+    The load brake's word for the rows (ready_load_word, caller `ready-rows`, one read by this helper per run; the CPU wait reads again): over the limit ("ci"), a draft run (lane-touched-tests) that is not finished leaves the ready rows to the `checks` run (ready_checks_while_waiting runs none), and a `checks` run that is not finished refuses the step at once, on any base, before any tree, CPU wait or ci-job run
+    (READY_BUSY_UNFINISHED_FMT). With that run finished, only the rows it did not cover wait for the CPU and run here. An idle Mac runs the rows here even while that run is unfinished: the duplicate is on purpose (decision machine-load-brake, who reads the CPU).
+    The records row is covered by the body-edit run's status when its hash is the body held now (records_body_covered), else it runs here."""
     base = info["base"]
     # A head that will not merge never goes ready; before any push. Under "first-proof" CI is live, so the read is made as a confirm makes it (needs_proof), and an
     # unread head is refused as well as a red one. Under "none" head_state reads nothing and is green.
@@ -6605,12 +6687,13 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     if draft == "unknown" and not head_has_draft_workflow(root, judged):
         draft = "pass"
     checks = cfg.get("merge", {}).get("readyChecks")
+    load = ready_load_word() if checks else None  # the helper's one read of the run (the CPU wait reads again): a busy Mac ("ci") leaves the ready rows to the draft run on GitHub
     if draft != "pass":
         word = {"fail": "failed", "wait": "not finished"}.get(draft, "unknown")
         remedy = {"fail": "Fix the failed job and push, then run again.", "wait": "Wait for the run to finish, then run again."}.get(
             draft, "If no `touched` job has run on this head, push a commit, or convert the pull request to a draft again, to start the draft run; then run again.")
         # The run takes long: the ready checks cost little, and a failure of theirs is worth showing now, before the refusal.
-        shown = ready_checks_while_waiting(root, checks, n, info, base, base == cfg["defaultBranch"]) if draft == "wait" and checks else []
+        shown = ready_checks_while_waiting(root, checks, n, info, base, base == cfg["defaultBranch"], host=host, load=load) if draft == "wait" and checks else []
         raise Stop("\n".join([*shown, f"the draft run of lane-touched-tests on {judged[:9]} is {word}, not a pass, so #{n} stays a draft and nothing was pushed {DRAFT_CITE}:",
                               *draft_lines, remedy]))
     if judged != head:
@@ -6618,6 +6701,11 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     if not checks:
         say(READY_NO_CHECKS_LINE)
     default = base == cfg["defaultBranch"]
+    read_rows = None  # (covered, unfinished) of the `checks` run, read before any tree on a busy Mac; the ready rows below reuse it
+    if checks and load.word == "ci":
+        read_rows = draft_ready_read(host, info, checks)
+        if read_rows[1]:  # an unfinished run refuses at once: the lane is free, and no poll reads GitHub again. A head with no `checks` run at all is not this: its rows wait for the CPU and run here, as before
+            raise Stop(READY_BUSY_UNFINISHED_FMT.format(sha=info["head"][:9], busy=ready_busy_text(load), n=n) + f" {READY_CHECKS_CITE}")
     sent = False  # this run pushed a page commit
     if not default:
         say(f"merge: {base} is not the default branch ({cfg['defaultBranch']}). The records page is rebuilt only for it. Nothing was pushed.")
@@ -6661,7 +6749,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                     run_ready_checks(wt, n, base, checks, pre=pre, pushed=READY_PAGE_FIRST_FMT.format(branch=info["branch"], sha=sha[:9]), part="debt")
                     say(passed)
                 elif checks:  # a head with a rebuilt page runs every row here: a row may read a generated page, and the draft run saw the head without it
-                    covered = {} if rebuilt else draft_ready_covered(host, info, checks)
+                    covered = {} if rebuilt else (read_rows[0] if read_rows else draft_ready_covered(host, info, checks))
                     run_ready_checks(wt, n, base, checks, pre=pre, covered=covered)  # the ci-job steps read the final tree in wt; the debt-close lint (its diff and each Retire test's scratch worktree) and the open-PR clash read the head in info
                 if rebuilt and not sent:
                     send()

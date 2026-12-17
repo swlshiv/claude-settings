@@ -1503,7 +1503,9 @@ class LeaseFetchTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
         self.run_hook()
         self.assertIsNotNone(self.tracking_ref("triage"), "scope: the triage lease ref is not fetched, so the deletion is unproven")
         self.assertIsNone(self.tracking_ref("consultant"), "the consultant tracking ref survives a listing that does not hold it")
-        self.assertIsNotNone(self.tracking_ref("compile-x"), "a compile lease's tracking ref goes with a listing that does not hold it")
+        self.assertIsNotNone(self.tracking_ref("compile-x"),
+                             "a compile lease's tracking ref must stay when a listing does not hold it: it is no hat's, "
+                             "so the stale-ref loop must not delete it")
 
     def test_a_failed_ls_remote_keeps_the_lease_refs_the_checkout_has(self):
         self.put_lease("triage", DEFAULT_LEASES["triage"])
@@ -1517,14 +1519,25 @@ class LeaseFetchTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
     def test_the_hook_lists_the_lease_ref_of_every_hat_in_lease_HATS(self):
         with open(HOOK, encoding="utf-8") as handle:
             lines = handle.read().splitlines()
-        # The code line only: the comment above it names the same refs, so a comment is no listing.
-        listing = [line for line in lines if "bounded_git" in line and "ls-remote" in line and "refs/heads/main" in line]
-        self.assertEqual(len(listing), 1, "scope: want one bounded ls-remote line that lists main, got %r" % listing)
-        listed = []
-        for match in re.finditer(r"refs/heads/lease/(\{[a-z,-]+\}|[a-z-]+)", listing[0]):
-            listed += match.group(1).strip("{}").split(",")
-        self.assertEqual(sorted(set(listed)), sorted(lease.HATS),
-                         "the start hook's ls-remote lists the lease refs %r, not the hats %r" % (sorted(set(listed)), sorted(lease.HATS)))
+        # The hat names live once, in the fetch_hats global that bounded_fetch reads for its ls-remote and its stale-ref case.
+        hat_line = re.compile(r'^fetch_hats="([a-z -]+)"$')
+        hat_lines = [line for line in lines if hat_line.match(line)]
+        self.assertEqual(len(hat_lines), 1, "scope: want one fetch_hats=\"...\" line that names the hats, got %r" % hat_lines)
+        names = hat_line.match(hat_lines[0]).group(1).split()
+        self.assertEqual(sorted(names), sorted(lease.HATS),
+                         "the hook's fetch_hats names the hats %r, not lease.HATS %r" % (sorted(names), sorted(lease.HATS)))
+        starts = [i for i, line in enumerate(lines) if line == "bounded_fetch() {"]
+        self.assertEqual(len(starts), 1, "scope: want one bounded_fetch() definition, got %d" % len(starts))
+        ends = [i for i in range(starts[0] + 1, len(lines)) if lines[i] == "}"]
+        self.assertTrue(ends, "scope: bounded_fetch has no closing line")
+        # A comment line may name the hats; only code lines count.
+        body = [line for line in lines[starts[0]:ends[0]] if not line.lstrip().startswith("#")]
+        literal = [(hat, line) for hat in lease.HATS for line in body
+                   if re.search(r"(?<![A-Za-z-])%s(?![A-Za-z-])" % re.escape(hat), line)]
+        self.assertEqual(literal, [], "bounded_fetch names a hat as a literal, not through $fetch_hats (hat, line): %r" % literal)
+        uses = sum(line.count("$fetch_hats") for line in body)
+        self.assertGreaterEqual(uses, 2, "bounded_fetch reads $fetch_hats %d times, want at least two: "
+                                         "the ls-remote refs and the stale-ref case" % uses)
 
 
 class SessionStartLivePinNoticeTests(SessionStartAgentWorktreeNoticeTests):
