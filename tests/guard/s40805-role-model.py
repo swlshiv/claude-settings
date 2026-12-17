@@ -1852,8 +1852,9 @@ add("prior-work: an Explore spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Explore", "haiku", "Find where X is defined."))
 # A designer makes something, so its spawn names its prior work as a builder's does. A record-writer writes notes, debts and
 # decisions, which get no write-time gate (owner, 08:54 CST Dec 17 2026), so it passes with no line, as the readers below do.
+# Sent raw: decide() adds a default Prior work line to a build spawn sent any other way, which would hide the exemption.
 add("prior-work: a record-writer spawn with no Prior work line is allowed", "allow",
-    config=ROLE_REAL_CFG, tool="Agent", **role_input("record-writer", "haiku", "Record the decision."))
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("record-writer", "haiku", "Record the decision."))
 add("prior-work: a designer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("designer", "opus", "Draw the mockup."))
 add("prior-work: a designer spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
@@ -1863,7 +1864,7 @@ add("prior-work: a refuter spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(REFUTER, "opus", "Refute the plan."))
 add("prior-work: a design-reviewer spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "sonnet", "Review the mockup."))
-# Only a reader's spawn is exempt (rule spawn-searches-existing-builds). A Plan spawn and a spawn with no subagent_type are
+# Only an exempt role's spawn is exempt (rule spawn-searches-existing-builds). A Plan spawn and a spawn with no subagent_type are
 # judged, since neither is a reader. A `plugin:` prefix does not hide a reader's role, and a `plugin:` builder is still judged.
 add("prior-work: a Plan spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Plan", "opus", "Plan the change."))
@@ -2214,6 +2215,17 @@ add("prior-work: a builder spawn whose Prior work line names a pull request is r
 add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run used words the brief does not share",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+# The unbacked-named and unbacked-none refusals print the ready command too, and it skips the command's own words.
+READY_CMD = "Ready command: `bin/item-search --prior-work "
+add("prior-work: an unbacked named line's refusal prints the ready --prior-work command", "deny", PW_RULE, carries=READY_CMD,
+    config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: an unbacked none's refusal prints the ready --prior-work command", "deny", PW_RULE, carries=READY_CMD,
+    config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
+add("prior-work: the ready command leaves out the command's own words", "deny", PW_RULE, carries=READY_CMD + "start fix run first then edit`",
+    config=ROLE_REAL_CFG, tool="Agent",
+    **role_input("builder", "sonnet", PW_BUILD + "\nRun ~/.claude/bin/item-search --prior-work first, then edit."))
 add("prior-work: a builder spawn whose Prior work line names a branch is refused when its --prior-work run left a source unknown and the line names no pull request",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-gap-two"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\nPrior work: branch lane-step-dup"))
