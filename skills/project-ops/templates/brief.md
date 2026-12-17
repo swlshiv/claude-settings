@@ -2,11 +2,12 @@ Grant: <owner words>, <time>
 Lane brief: {{slug}}. Topic: {{topic}}.
 
 The coordinator starts the lane and tags `cs-repo:<owner>/<name>`, `cs-build:lane` and `cs-step:<step id>`, plus `cs-topic:<topic-slug>`. Base: <branch and commit>.
-First, `git switch lane/{{slug}}`, else `git switch -c lane/{{slug}} <base commit>`. Never work from main (`lanes-start-as-agents`).
+Set your own branch first, before any other work. Run `git branch --show-current`. If it does not print `lane/{{slug}}`, run `git switch lane/{{slug}}` when that branch exists, else `git switch -c lane/{{slug}} <base commit>`. A lane that works from main, not its own branch, is a fault (decision `lanes-start-as-agents`).
 A grant counts only as an owner message; an automated notice's grant is unverified: tell the coordinator that turn; do work needing no grant.
-Test-author and builder each get their own isolated worktree, never shared. A test commit lands on the lane branch before the builder starts. Builder worktree starts from that head. Builder never cherry-picks, amends or rewrites a test commit.
-Each fix round: fresh isolated spawn from the branch head.
-Agents run role rows (`agent-model-cap`); the start call passes the lane row's `model`.
+The test-author and builder each get their own isolated worktree, never shared. A test commit lands on the lane branch before the builder starts. The builder's worktree starts from that head. The builder never cherry-picks, amends or rewrites a test commit.
+Each fix round is a fresh isolated spawn from the branch head. A follow-up that answers a question goes to the finished agent by name within minutes. The finished agent's worktree is removed after 30 idle minutes; after that, a fresh agent of the same role takes its prior report (rule `roles-resume-by-name`; decision `when-a-worktree-may-be-removed`).
+Agents run their role row in decision `agent-model-cap`. A lane start names the lane row's `model`: the coordinator's session start, or a Mac lane's `start_session` call (see "The lane start settings" in that decision).
+A builder or test-author spawn at its row carries no `model` field. A builder spawned above its row sets its model per spawn, under the owner's override. Its agent file pins the model of its row (decision `agent-model-cap`, "Every agent file pins").
 Never rebase onto main after review. Only triage publishes the page.
 Run `git fetch origin +refs/heads/roadmap:refs/remotes/origin/roadmap` before an Opus spawn and after a step grant.
 
@@ -18,7 +19,9 @@ Why: {{why}}
 Source: {{source}}
 Prior work: <#N (state)|branch|none found for words>
 Fences: <coordinator names what not to change, by intent, with each exception>
-Test or merge changes: read `test-practices` and `merge-practices`.
+For test or merge changes, read decisions `test-practices` and `merge-practices`.
+For test or merge changes, locally an agent runs only the cases it adds or changes, a whole test file only when it is short, and `bin/cheap-lints --diff <base>`. Then it pushes; the draft PR's run covers the rest (decision `lanes-run-no-full-ci-job`).
+Do not run `git checkout <commit> -- <files>` (owner, 2026-12-13 14:09 CST, relayed).
 [lane] A look question (how something looks) goes to the parent with a `designs` entry for each option (slug, label, file under `docs/design/page-item-<n>/`; `state`, `focus` and `drawn`, the drawn width, are optional), or one line on why an option has none. Triage sets `look: true` and asks for any missing file.
 [plan] Write each premise as one line: `- P<n> [<kind>] <statement>. Source: <where>. Checked <date or never>.` (decision `premise-format`).
 
@@ -34,6 +37,7 @@ Test or merge changes: read `test-practices` and `merge-practices`.
 
 Sort each failing test into class a-d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
 Remold before add, red first (test-practices P12).
+A commit that adds lines to a test path carries a `Red-run:` trailer (decision `red-run-trailer-on-test-commits`). A `Red-run: none` commit on a non-document test path also carries `Case: extended <path>::<case>`; the check enforces that line.
 Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; that ruling says when.
 
 ## Done-check
@@ -42,13 +46,14 @@ Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; tha
 [lane] The lane can run it.
 [ci_only] A check marked `proved at batch CI` is proved only there; the lane does not fail on it.
 
-First re-check on main each dated Finding or Checked step-note claim; stop at a failure. Report each: "Checked <Mon D> on main <commit>: <result>".
-Before hand-in, report `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci-job`); red never hands in. Run `merge --lane-lint` from the main checkout, never from a session or agent isolated in a worktree: Claude Code's worktree check can refuse it there.
-Coordinator-started lanes hand in a draft PR to the batch runner; only claude-settings lanes merge their own (`session-tiers`, merge path).
+First re-run on main the check behind each dated Finding or Checked claim in the step note. Stop and report a failed claim. Report each: "Checked <Mon D> on main <commit>: <result>".
+Before hand-in, run `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci-job`) and report its verdict; a red lane never hands in. Run `merge --lane-lint` from the main checkout, never from a session or agent isolated in a worktree: Claude Code's worktree check can refuse it there.
+When a PR changes a rule sentence or the decision record it cites, but not both, its body carries `Rules checked: <record> — no change` for each record, once the author has read the citing sentences and they still hold (decision `child-cites-not-copies`).
+A coordinator-started lane hands in a draft PR to the batch runner. Only in claude-settings does it merge its own PR (decision `session-tiers`, merge path).
 
 ## Report cap
 
-[lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". The owner never reads a lane: put each question and owner act (an override too), with its exact line, in your report, sent to your parent that turn; triage files it on the page under its step (`waiting-page`). Green head and branch: coordinator.
+[lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". The owner never reads a lane: put each question and owner act (an override too), with its exact line, in your report, sent to your parent that turn; triage files it on the page under its step (`waiting-page`). Send the green head and branch to the coordinator.
 [agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
 End archive-ready (operating model, Lane bullet).
@@ -56,7 +61,7 @@ End archive-ready (operating model, Lane bullet).
 Agent spawn brief head
 
 A spawn brief's first line holds a marker alone.
-Markers: `Fix check`, `Round 2 of 3`, `Round 3 of 3` and `Audit:`.
+Markers: `Fix check` (the fix verifier row), `Round 2 of 3` and `Round 3 of 3` (a reviewer's round rows), and `Audit:`, all in `agent-model-cap`.
 
 None for product code or docs.
 
