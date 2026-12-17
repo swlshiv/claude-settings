@@ -137,7 +137,6 @@
 - install-lock-stale-by-age: the 10-minute stale lock can wedge the wait loop, let two waiters both break it, and let two runs overlap (install.sh, install.ps1, post-merge hook) Fix: none — rare and harmless. Until: 2026-11-23
 - install-lock-trap-no-id: the EXIT trap removes the install lock without an id check, so an old run can free a later holder's lock (install.sh, post-merge hook text) Fix: none — rare and harmless. Until: 2026-11-24
 - install-ps1-counts-store-alias: install.ps1 passes when the only python is the Windows Store alias, which then refuses every guarded call (install.ps1) Fix: none — rare and harmless. Until: 2026-11-25
-- install-reader-can-die-silent: two lines in HookReader sit outside its try, so a throw ends the test with no output (install-no-gap.test.ps1) Fix: none — rare and harmless. Until: 2026-11-19
 - install-sh-no-python-warning: a Mac without python3 gets no install.sh warning; every guarded call is refused with the no-python remedy (install.sh) Fix: none — rare and harmless. Until: 2026-11-20
 - install-sh-renames-no-retry: five mv calls outside put_file run once, so a Windows reader holding the file fails them (install.sh) Fix: none — rare and harmless. Until: 2026-11-21
 - install-sh-retries-every-error: mv_retry retries any mv error where install.ps1 retries only codes 5 and 32; a real failure costs about 2.4 s (install.sh) Fix: none — rare and harmless. Until: 2026-11-22
@@ -145,7 +144,6 @@
 - install-skill-copy-nests-dir: in Install-Dir's in-place refresh, `Get-ChildItem -LiteralPath $Src -Force | Copy-Item -Destination $Dest -Recurse -Force` may nest a source subfolder inside an existing one of the same name. The prune then removes the nested copy and keeps the old file, and the run still reports "copied" (install.ps1). Unverified. Fix: none — needs a Windows run. Until: 2026-11-21
 - install-skill-fail-exits-0: a failed skill folder copy is not retried and exits 0 (install.ps1). Fix: step:install-skill-fail-exit
 - install-skill-fail-log-kept: the log can say settings.json=kept after a recovery (install.ps1). Fix: none — rare and harmless. Until: 2026-11-21
-- install-skill-recover-untested: no case covers a skill folder that recovers on retry; deleting the retry loop in Resolve-Failures keeps skillfail1 green (install-no-gap.test.ps1). Fix: step:install-skill-recover-test
 - install-lane-fetch-cite-stale: a lane-fetch cite to install.sh:482 points at use_main_mirror on main, not at the lane fetch (install.sh use_main_mirror). Fix: none — a stale cite; the rule itself is unchanged. Until: 2026-11-21
 - install-worktree-check-gaps: four small gaps in the installer's worktree check, including an empty catch that hides other errors (install.ps1) Fix: none — rare and harmless. Until: 2026-11-24
 - install-writes-in-place: CLAUDE.md pointer, settings.json, skills folder, log and marker are written in place; non-guard hooks import guard modules with no reload (install.sh, install.ps1) Fix: none — rare and harmless. Until: 2026-11-25
@@ -325,7 +323,6 @@
 - sweep-anchor-first-match: mutate_sweep apply path replaces the first anchor match, so a second copy in one file passes silently (janitor/mutate_sweep.py) Fix: none — rare and harmless. Until: 2026-11-22
 - sweep-no-deadline-many-trees: SessionEnd sweep calls already running are not capped by the deadline; a kill mid worktree remove can leave a half-removed tree (janitor/sweep.py, session_end_sweep.py) Fix: none — rare and harmless. Until: 2026-11-22
 - sweep-test-symlink-privilege: two tests in janitor/test_sweep.py error with WinError 1314 on a Windows host with no symlink right instead of skipping (janitor) Fix: none — needs a Windows run. Until: 2026-11-22
-- symrun-link-gap-unmeasured: the symrun case needs a mixed-id window; the link route's gap is unmeasured and may flake on a loaded runner (install-no-gap.test.ps1, install.ps1) Fix: none — needs a Windows run. Until: 2026-11-23
 - test-guard-posix-blocks-no-skip: two platform-only case blocks (nt, darwin) print no SKIP row when dropped (hooks/test_guard.py near lines 2847 and 3167) Fix: none — rare and harmless. Until: 2026-11-23
 - test-utils-name-refused: `echo x > src/test_utils.py` is refused by name, as the Edit path refuses it. The file may be product code, so this may be a false alarm (hooks/guard.py is_test_rel) Fix: none — owner decides. Until: 2026-11-23
 - trigger-call-unchecked: whether a change touches a guard or check is the reviewer's reading; no check reads that call (agents/reviewer.md) Fix: none — owner decides. Until: 2026-11-23
