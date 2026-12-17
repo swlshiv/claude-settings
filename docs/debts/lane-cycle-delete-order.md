@@ -6,4 +6,4 @@
 
 **Decision.** `merge-deletes-batch-lanes` (a merge deletes its own branch only).
 
-**Retire.** Runnable: `merge/test_merge.py`, case `CutLanes.test_a_lane_whose_tip_the_pr_head_merged_is_kept_and_only_the_pr_branch_is_cut`, which keeps two lanes after a merge and cuts only the PR's branch. The file runs whole. A merge that cuts a lane branch reads red.
+**Retire.** Runnable: `merge/test_merge.py::CutLanes.test_a_lane_whose_tip_the_pr_head_merged_is_kept_and_only_the_pr_branch_is_cut`, which keeps two lanes after a merge and cuts only the PR's branch. A merge that cuts a lane branch reads red.

@@ -27,7 +27,7 @@ It is not a second judge. It sits in `merge/merge.py` beside the prose judge, pl
 
 ## Caps
 
-- The prompt holds at most `WHERE_ELSE_MAX_RECORDS` (10) decision records. `WHERE_ELSE_MAX_CHARS` (30000) bounds the instruction head and the landed texts: each landed text is cut to its share of what the head and the evidence tail leave (read merge/merge.py where_else_prompt).
+- The prompt holds at most `WHERE_ELSE_MAX_RECORDS` (10) decision records (read merge/merge.py where_else_landed; `merge/merge.py: WHERE_ELSE_MAX_RECORDS = 10`). `WHERE_ELSE_MAX_CHARS` (30000) bounds the instruction head and the landed texts: each landed text is cut to its share of what the head and the evidence tail leave (read merge/merge.py where_else_prompt; `merge/merge.py: WHERE_ELSE_MAX_CHARS = 30000`).
 - The evidence tail is outside that bound. It has one line per section file, 88 files and 4539 characters today (measured with `where_else_evidence`). The whole prompt passes 30000 characters only past about 450 section files.
 - A range with more records than that judges the first 10 by path and prints one line: "too many records, judged first 10, N not judged". The cap never goes silent.
 - The plan reads a path only when the path's kind needs it: two `git diff` calls cover every decision record, and one `git show` per rule or guard file that the range changed.
