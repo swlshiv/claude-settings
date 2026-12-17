@@ -102,10 +102,6 @@ BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAW
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
 EXPLORE_AUDIT_MARKER = "Audit:"
 
-# A reviewer's brief for a guard or check diff has a line that starts with this text (rule agent-role-model); the guard then
-# reads the `1 guard` round row of the model record for it. It is the review record's field line for such a change, which
-# merge/merge.py review_body writes, so the record and the brief carry one text.
-REVIEW_GUARD_MARKER = "Guard or check: yes"
 # A reviewer may run Sonnet, above its Haiku row, when its brief's first non-blank line starts with this marker: the brief is a fix check.
 FIX_CHECK_MARKER = "Fix check"
 
@@ -136,8 +132,8 @@ BRIEF_MARKERS = (
     ("fixcheck", r"^[ \t]*" + re.escape(FIX_CHECK_MARKER) + r"\b", "first-line"),
 )
 
-# The owner's two gh logins on his computer. A gh command handed to him switches to the default first;
-# the fallback serves only a repo the default cannot reach (decision act-in-place, rule gh-login-switch).
+# The owner's two gh logins on his computer. A gh command handed to him takes its login through GH_TOKEN,
+# the default first; the fallback serves only a repo the default cannot reach (decision act-in-place, rule gh-login-switch).
 GH_DEFAULT_LOGIN = "shivinate7"
 GH_FALLBACK_LOGIN = "ssemwal-cdc"
 # The repo that holds the shared waiting-page template, and the folder of it (rule page-form-to-template: a page

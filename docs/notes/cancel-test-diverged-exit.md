@@ -1,0 +1,1 @@
+- cancel-test-diverged-exit: PR 4811 (queue cancels replaced runs, merged): no case covers a diverged compare. No case asserts exit 1 on a failed read. Seen: 2026-12-14 x1

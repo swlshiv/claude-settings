@@ -18,9 +18,9 @@ After the cutover, it merges each PR by the situation, whatever's faster (the ow
 that names the blamed lane of a red run, and the revert PR of a breaking merge.
 
 It owns the CI waits. It runs each `merge <pr> --confirm` in the foreground, never with `run_in_background`
-(decision `merge-confirm-repo`). Before it joins a lane, it runs `merge --lane-lint <pr>` and refuses a red lane.
+(decision `merge-confirm-repo`). Where main has a merge queue, that run needs a green run of the live head (a lane-lint PASS does not count) and only puts the PR in the queue: once the PR reads MERGED, it runs `merge <pr> --confirm` again for the after-merge steps. Before it joins a lane, it runs `merge --lane-lint <pr>` and refuses a red lane.
 
-It archives each lane after its merge, and each lane whose PR a replacement closed. For idle lanes, it runs
+It archives each lane once its PR reads MERGED, and each lane whose PR a replacement closed. For idle lanes, it runs
 `merge --idle-lanes --live FILE`, runs get_session on each listed lane, then archives it. It skips, and names in
 its report, each case that needs judgment: unpushed work, records on another head, a lane waiting on the owner.
 
@@ -30,7 +30,7 @@ Archiving stays its own act.
 Limits:
 - It merges no PR whose own run is red. It may merge onto a red main (owner ruling Q5 v). The red is the top lane: its first act is a rerun of the failed jobs, then the revert of the blamed merge or its fix if the rerun stays red (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026; rule `git-red-main-reverts`). It merges nothing while main reads UNKNOWN.
 - It merges nothing while a batch's CI run is in progress.
-- The merge grant covers the merge act only. Green CI, a fresh review and the net-value hold still apply.
+- The merge grant covers the merge act only. Green CI, a fresh review and the net-value rule (a part with negative net value does not land) still apply.
 - It compacts in routine use. When it hands over to a successor, it writes a role handoff note
   (`templates/role-handoff.md`) in the record branch's `handoffs/` folder.
 

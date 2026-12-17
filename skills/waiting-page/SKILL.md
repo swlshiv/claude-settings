@@ -145,7 +145,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     with no shell label. A step that presses in a web app needs a link in `links` (guard rule `press-link`).
     A step never sends the owner to a file for a command and never holds one: put it in `command` and say "paste the
     command below". The writer refuses a step with a shell line in backticks, and a `command` without both shells
-    (guard rule `command-in-item`). Each shell in `command` opens with the gh login switch of rule `style-hand-off-gh-login`, before any other gh line (guard rule `gh-login-switch`). A `str_replace` on `command` that adds a gh line carries the switch in its `new_str`.
+    (guard rule `command-in-item`). Each shell in `command` takes its gh login through GH_TOKEN, in the form of rule `style-hand-off-gh-login`, before any other gh line, with its check that stops on an empty token (guard rule `gh-login-switch`). A `str_replace` on `command` that adds a gh line carries the token in its `new_str`.
   - A task carries a line in `context` that starts "Why yours: <why only the owner can do it, and the check that showed it>".
     When the cloud refused the act, the session first asks a session on the owner's computer
     (`list_computer_folders`, then `request_computer_folder`), and the line names that outcome.
@@ -270,7 +270,7 @@ Each page has one writer: whoever holds `lease/triage`, which the standing triag
 wears triage's hat and writes it (owner, 2026-11-10 14:33 CST). The page's name for it is `writer` in `meta/page`. Find
 it with `ArtifactData get meta/page`. With no `writer`, the session that makes the page writes it
 into `meta/page`. The writer watches the page ("Read the answers"). A repo may name the writer's session id in its
-extras key `page-writer`; the pick guard uses it when the transcript has no `meta/page` read. A repo with no page writer sets the key to `none`. The pick guard then asks a session that faces the owner for no send and no page item, and prints a note that the question was not sent. A lane still sends its question to its parent (see below). The key send counts only on a delivered result, or on a failure of `session_inactive` (the writer is gone; the report names the failed send). A rotation updates it.
+extras key `page-writer`; the pick guard uses it when the transcript has no `meta/page` read and no live `lease/triage` record gives a send id, which comes first. A repo with no page writer sets the key to `none`. The pick guard then asks a session that faces the owner for no send and no page item, and prints a note that the question was not sent. A lane still sends its question to its parent (see below). A send to the lease's id or the key's id counts only on a delivered result, or on a failure of `session_inactive` (the writer is gone; the report names the failed send). A rotation updates it.
 
 - Every other session sends its question to the writer, which writes the item. A lane sends its question
   to its parent in the same turn, and the page writer writes the item ("Add an item", step 0). Not built: the route from a lane to triage.
