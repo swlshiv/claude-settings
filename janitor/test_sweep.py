@@ -4420,6 +4420,21 @@ class PreviewCacheTests(unittest.TestCase):
             sys.modules["git_reads"]._git = real
         self.assertEqual(len(seen), 4)
 
+    def test_a_preview_passes_a_reads_keywords_to_the_real_reader_on_both_paths(self):
+        seen = []
+        real = sys.modules["git_reads"]._git
+        sys.modules["git_reads"]._git = lambda where, *args, **read: seen.append((where, args, read))
+        try:
+            self.begin()
+            sys.modules["git_reads"]._git("a", "rev-parse", "HEAD", timeout=7, why=[])
+            sys.modules["git_reads"]._git("a", "worktree", "list", "--porcelain", timeout=7)
+        finally:
+            self.undo()
+            self.undo = None
+            sys.modules["git_reads"]._git = real
+        self.assertEqual(seen, [("a", ("rev-parse", "HEAD"), {"timeout": 7, "why": []}),
+                                ("a", ("worktree", "list", "--porcelain"), {"timeout": 7})])
+
     def test_session_records_are_read_once_per_preview(self):
         seen = []
         real = sys.modules["git_reads"].session_records

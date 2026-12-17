@@ -29,6 +29,8 @@ Lane's design, kept by the owner (item 1131): Every check surface calls the same
 
    S5 built (lane `grant-asks-read-claude-md`): `past_rulings` in `hooks/question_form.py` (`_claude_md_lines`) also reads each rule sentence (the text before a `<!-- rule:<id> -->` marker) and each Standing grants bullet of `CLAUDE.md` and `.claude/CLAUDE.md`, as candidates `claude-md/rule-<rule id>` and `claude-md/grant-<name>`. No new refusal rule. The over-asks it stops are the 13:13 and 13:47 CST Dec 6 ones. Cost: at most two file reads inside a call that already makes a model call; no file written. Measured on this repo's tree, Dec 11 2026, three grant questions (n=3): the right Standing grants bullet ranked 9, 9 and 68 of the 1256 to 1457 candidates that share a word with the question (about 1,700 before the share filter). Test: `case_past_rulings_reads_claude_md_rules_and_standing_grants`, red on the old reader (2 checks fail), green now.
 
+   Second change (owner page pick 1169 a, saved 20:00 CST Dec 11 2026: "A: Also read the claude-settings CLAUDE.md"; ruling `own-1169-a-past-ruling-check-reads-claude-settings`): `past_rulings` reads the CLAUDE.md files of the claude-settings pointer checkout (`guard_pointer` `pointer_checkout`) as well as the session repo's, so its Standing grants reach every repo. A repeated id is read once, the session repo's copy first. An unreadable CLAUDE.md in the pointer checkout refuses every judged question in every repo as Unvetted, as an unreadable decision folder there already does. Test: `case_past_rulings_reads_the_pointer_checkouts_claude_md`, red on the first change's reader (1 failed). Cost: at most two more file reads inside the same call.
+
 ## Slices (each red first, on a named old commit; one PR each, draft until reviewed)
 
 | Slice | Change | Stops (measured) | Cost |
@@ -42,6 +44,12 @@ Lane's design, kept by the owner (item 1131): Every check surface calls the same
 | S7 `question-reaches-writer` | A box from a non-writer session is refused unless the same turn sends the question to the page writer or the parent; calls `page_writer_id` (`lint/_transcript.py`), adds no resolver | two lanes missed it at 13:55 and 13:57 CST | no process; reads the transcript at the box |
 
 Left to existing steps, not slices here: tool pins wired into CI (steps `tool-pins-wiring`, `pr-3968-tool-pins-run-the`); `bin/ci-job` has one writer at a time, in the order the tool-pins step, then `ci-job-runs-remote-cites` (draft PR 3551 was closed on the owner's page pick, item 1007). Whether the question vetting checks that Goal, Gain and Lose are true is step `option-cost-read-from-code`.
+
+## S4, the question box (built)
+
+The mistake it stops: a question reached the owner that a settled pull request, branch or ruling already covered, because the box read no prior-work run. `call_judge.py` now refuses an AskUserQuestion box (rule `prior-work-at-answer`) when the session transcript holds no `bin/item-search --prior-work` run that backs the box's words, read by `prior_run_gap`, the spawn guard's own reader. The words are the box less the form's labels (Goal, Problem, Based on, Departs from, Gain, Lose), so a run of label words backs nothing. The one transcript reader is `search_claims.prior_gap_in_transcript`, which the spawn guard and the box both call. The ruling read stays the second step of the same vetting: `past_rulings` feeds the judge after the run check passes, and slice S5 widens its sources. The check covers the chat box only: a question relayed through the page writer holds no run in that session's transcript, so the page write is not refused. A missing or unreadable transcript allows, with one stderr line.
+
+Cost: at most one read of the session transcript per question of a box, from its end, stopping at the first run that backs; the agents' transcripts are read only when the session's own leave it unbacked. No process, no file written. Test: `case_question_box_prior_work_reads_the_transcript_once` in `hooks/test_call_judge.py`; red on the old box: `case_question_box_prior_work`.
 
 ## Open (a pick for the owner)
 
