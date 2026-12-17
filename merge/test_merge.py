@@ -22990,6 +22990,25 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertIn("wait", out, "the refusal does not say to wait for the run")
         self.assert_remedy_is_clean(out)
 
+    def test_a_pending_run_under_a_merge_queue_names_a_green_run_of_the_live_head_not_the_lint(self):
+        """Under a merge queue only a green run of the live head counts (decision merge-needs-current-base), and a lane-lint PASS does not. So the
+        refusal names that run and never tells the session to run `merge --lane-lint`. The head is a lane commit, not a base merge, so its own
+        pending run is the proof the remedy is about (the case above keeps the lint remedy for a repo with no queue)."""
+        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="first-proof"))))
+        self.set(main_rules=QUEUE_RULES)
+        self.on("feat", {"lane.txt": "lane work\n"})
+        head = self.head("feat")
+        self.set(checks_seq=[[("checks", "pass", "")]], runs_seq=[[("checks", "in_progress", "")]])
+        self.assertIsNotNone(self.gh_host(required="first-proof").queue_rule(), "scope: main has no merge queue, so the refusal is not under one")
+        rc, out = self.local_go()
+        self.assertNotIn(MERGE_CALL, self.calls(), "a pending run under a merge queue merged")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("a check is pending", out, "scope: the refusal does not name the pending run:\n" + out)
+        self.assertNotIn("--lane-lint", out, "under a merge queue the refusal tells the session to run the lint, which proves nothing there:\n" + out)
+        self.assertIn("green run", out, "under a merge queue the refusal does not name a green run:\n" + out)
+        self.assertIn(head[:9], out, "under a merge queue the refusal does not name the live head %s:\n%s" % (head[:9], out))
+        self.assert_remedy_is_clean(out)
+
     def test_a_green_rollup_on_the_parent_of_a_clean_merge_of_main_merges_under_first_proof(self):  # control: a green rollup on the carried proof is a proof
         self.workflow_base(parent_rows=[("all-jobs-passed", "pass", "")])
         self.set(checks_seq=[[("checks", "pass", "")]])
