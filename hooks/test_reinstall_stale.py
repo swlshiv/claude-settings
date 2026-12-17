@@ -1094,9 +1094,11 @@ class StaleInstall(unittest.TestCase):
         self.assertEqual(run.rc, 0, "the hook ended with exit %r; stderr: %s" % (run.rc, run.tail()))
         self.assertNotIn("hook error", run.out, "the cause did not print under cp1252, so the hook printed its error "
                          "line, not the failure line: %r" % run.out)
-        named = [line for line in run.lines if line.startswith(PREFIX + "reinstall failed (exit 1): ERROR: the target")]
-        self.assertEqual(len(named), 1, "the failure line is missing or repeated: %r" % run.lines)
-        self.assertIn("is not writable", named[0], "the failure line lost the end of the cause: %r" % named[0])
+        # The cause is ASCII-escaped, so the CJK characters print as their \u escapes, never as "?".
+        self.assertEqual(run.lines, [PREFIX + "reinstall failed (exit 1): ERROR: the target folder \\u4e2d\\u6587 "
+                                     "is not writable; fix that and run it again."],
+                         "the failure line does not carry the cause with its non-ASCII text escaped; stderr: %s"
+                         % run.tail())
 
     def test_installer_warning_line_is_named_over_an_earlier_warn(self):
         fx, old, new = behind(self._testMethodName)
