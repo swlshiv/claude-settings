@@ -92,10 +92,8 @@ any, bumps them is set per repo.
    mark the integration PR ready, with no rebuild between. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or a batch-head lane-lint PASS
    (decision `draft-until-reviewed`). A draft run skips every job, so never rebuild a draft batch
    only to close it. The
-   next batch builds and runs on top of the one in CI. While its head holds the running batch's head,
-   the running batch may merge (decision `no-merge-during-batch-ci`, the contains rule). A drop
-   changes the running batch's head, so the brake refuses that merge until the next batch is built
-   on the new head.
+   next batch builds and runs on top of the one in CI. A drop
+   changes the running batch's head, so the next batch is built on the new head before the running batch merges.
    A PR that merges alone uses `merge <pr> --confirm`, which takes one PR, with no batch to build, freeze, blame or stack.
    Never push to a ready PR while its CI run can still go green. A late lane joins the next batch.
    Once a job is red, push the lane drop or the lane fix at once. The push cancels the old run, and
@@ -127,8 +125,7 @@ any, bumps them is set per repo.
    `batch-freeze-lane-set`). Fix the dropped lane in its own lane. It joins the next batch after its fix. A lane that failed
    round 3 (rule `roles-review-cap-three`, three review rounds) is the exception. Drop it. Its part that works lands in its own
    pull request, and the rest goes in a new lane that starts at round 1 (decision `hold-unsafe-after-round-3`). Nothing waits for the owner.
-   Until the cutover, no merge to main while a batch's run is in progress. The owner is included. Decision
-   `no-merge-during-batch-ci` (no merge while a batch runs) holds the rule. A merge needs a green
+   Another ready PR's run holds no merge. A merge needs a green
    run, or a lane-lint PASS on a pending one, and a clean merge with the base tip (decision
    `merge-needs-current-base`). The head need not hold the tip.
    Ready express lanes share one express batch, ahead of every other lane (decision `express-batch`).

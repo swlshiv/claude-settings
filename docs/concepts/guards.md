@@ -63,7 +63,6 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: render-browser-no-keychain
 - record: lane-by-slug
 - record: brief-ids-in-roster
-- record: no-merge-during-batch-ci
 - record: start-session-not-pretooluse
 - record: answered-needs-source
 - record: answered-claims-match-page
@@ -142,9 +141,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 5bc4ed2e7ecf9fbb6f034251cd45c5f3fcd27c71
+Built from store commit 83122e6b12b7fb430b6150c19958928c40db4b3c
 
-Built from records commit d166060443a67299ac3ed07aa1ef567ab922a755
+Built from records commit eace21950c83ba2a6694f826a416cdd046467d75
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -306,7 +305,6 @@ Built from records commit d166060443a67299ac3ed07aa1ef567ab922a755
 - record, 2026-12-02: A test browser never asks for the owner's keychain, ruling text: `Two parts.` — render-browser-no-keychain, no step
 - record, 2026-10-13: A lane is named by its branch slug, not a session number, ruling text: `` Owner, 2026-10-13 14:13 CDT, relayed by the oversight session: the guard refuses a session number that names a lane, such as `N20` or `(N16)`. `` — lane-by-slug, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
-- record, 2026-11-16: No merge while a batch's CI runs, ruling text: `` State: live until the cutover (decision `all-repos-switch-together`). `` — no-merge-during-batch-ci, no step
 - record, no date: "The cause." — start-session-not-pretooluse, no step
 - record, no date: "The proof." — start-session-not-pretooluse, no step
 - record, no date: "The audit." — start-session-not-pretooluse, no step
