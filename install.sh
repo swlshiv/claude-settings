@@ -608,11 +608,13 @@ checkout_dirty() {
   [ -n "$cd_out" ] || return 1
   CHECKOUT_WHY="it has uncommitted changes"
 }
-# checkout_in_operation DIR: a merge, rebase, bisect, cherry-pick or revert is unfinished. A move resets HEAD and drops
+# checkout_in_operation DIR: a merge, rebase, bisect, cherry-pick or revert is unfinished. sequencer is the folder a multi-commit
+# cherry-pick or revert keeps between picks; git status reads it as that operation (wt_status_get_state calls
+# sequencer_get_last_command). git notes merge state (NOTES_MERGE_*) is not read by status and moves no checkout file, so it is not listed. A move resets HEAD and drops
 # what the operation holds. Each name is a file or folder under the git dir, read by `git rev-parse --git-path`, so a linked
 # worktree's own git dir is the one checked. The path is relative to DIR, as git prints it for -C.
 checkout_in_operation() {
-  for co_n in MERGE_HEAD rebase-merge rebase-apply BISECT_LOG CHERRY_PICK_HEAD REVERT_HEAD; do
+  for co_n in MERGE_HEAD rebase-merge rebase-apply BISECT_LOG CHERRY_PICK_HEAD REVERT_HEAD sequencer; do
     if ! co_p=$(git -C "$1" rev-parse --git-path "$co_n" 2>/dev/null); then
       CHECKOUT_WHY="its git state could not be read"; return 0
     fi
@@ -622,21 +624,37 @@ checkout_in_operation() {
   return 1
 }
 # checkout_ignored_clash DIR TARGET: moving DIR from its HEAD to TARGET would overwrite an ignored file. git status hides an
-# ignored file and a checkout overwrites it, so a path TARGET adds (HEAD has none) where a file already sits is a clash. DIR is
-# known clean before this runs, so a file on such a path is an ignored one.
+# ignored file and a checkout overwrites it, so a path TARGET adds (HEAD has none) where a file already sits is a clash. So is
+# a parent folder of such a path that sits there as a file or symlink HEAD does not track: git removes it to make the folder.
+# DIR is known clean before this runs, so such a file is an ignored one. The list is NUL-separated (-z), so a name with a
+# non-ASCII byte, a quote or a newline reads as it is. The list goes through a file, because bash holds no NUL in a variable.
 checkout_ignored_clash() {
-  if ! ic_list=$(git -C "$1" diff --name-only --no-renames --diff-filter=A HEAD "$2" 2>/dev/null); then
+  if ! ic_f=$(mktemp 2>/dev/null) || ! git -C "$1" diff -z --name-only --no-renames --diff-filter=A HEAD "$2" >"$ic_f" 2>/dev/null; then
+    [ -z "${ic_f:-}" ] || rm -f "$ic_f"
     CHECKOUT_WHY="the files $REF changes could not be listed"; return 0
   fi
   ic_n=0; ic_first=
-  while IFS= read -r ic_p; do
-    if [ -n "$ic_p" ] && [ -e "$1/$ic_p" ]; then
+  while IFS= read -r -d '' ic_p; do
+    ic_hit=
+    # Each parent folder of the path, outermost first, then the path itself.
+    ic_walk=
+    ic_rest=$ic_p
+    while [ -z "$ic_hit" ]; do
+      case $ic_rest in
+        */*) ic_walk="$ic_walk${ic_rest%%/*}"; ic_rest=${ic_rest#*/}
+             if { [ -f "$1/$ic_walk" ] || [ -L "$1/$ic_walk" ]; } && ! git --literal-pathspecs -C "$1" ls-files --error-unmatch -- "$ic_walk" >/dev/null 2>&1; then
+               ic_hit=$ic_walk
+             fi
+             ic_walk="$ic_walk/" ;;
+        *) { [ -e "$1/$ic_p" ] || [ -L "$1/$ic_p" ]; } && ic_hit=$ic_p; break ;;
+      esac
+    done
+    if [ -n "$ic_hit" ]; then
       ic_n=$((ic_n + 1))
-      [ -n "$ic_first" ] || ic_first=$ic_p
+      [ -n "$ic_first" ] || ic_first=$ic_hit
     fi
-  done <<EOT
-$ic_list
-EOT
+  done <"$ic_f"
+  rm -f "$ic_f"
   [ "$ic_n" -gt 0 ] || return 1
   CHECKOUT_WHY="it holds the ignored file $ic_first"
   [ "$ic_n" -eq 1 ] || CHECKOUT_WHY="$CHECKOUT_WHY and $((ic_n - 1)) more"
