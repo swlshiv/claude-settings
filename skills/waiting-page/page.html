@@ -1192,7 +1192,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .sh-undo .btn { flex: none; padding-inline: 12px; font-variant-numeric: tabular-nums; }
 /* The sheet's short form (tight padding and gaps, 12px of room above it instead of 80px, a lower list floor, a two-line box) takes in a phone up to 600px high, not only a screen 500px high or less.
    It keeps the Ask box, and with queued asks the first queued row, 25% or more in view beside an ask receipt. The long form leaves them under that at 520 to 560 high (the box 7% at 520, the row 3%),
-   measured at 360 to 412 wide, and at 580 high it leaves the row 35%, 10 points over the line. 600 adds one 20px step over that. From 520 to 600 high the short form holds the box at 81% or more and the row at 33% or more.
+   measured at 360 to 412 wide, and at 580 high it leaves the row 35%, 10 points over the line. 600 adds one 20px step over that. The page cases hold the box and the row at 25% or more from 520 to 600 high.
    The cost is that the sheet covers the repo bar at these heights. The width limit (the page's 520px phone width) leaves wider screens as they were. */
 @media (max-height: 500px), (max-height: 600px) and (max-width: 520px) {
   .asksheet { bottom: calc(100% + 4px); max-height: calc(100dvh - var(--bar-h, 0px) - 12px); padding-block: 8px; gap: 8px; }
