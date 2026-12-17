@@ -1,0 +1,12 @@
+{
+  "id": "commit-refuses-foreign-merge-head",
+  "title": "A commit is refused while another session's unfinished merge is in the tree",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-17T09:20:45-06:00",
+  "why": "Lane grant-asks-read-claude-md (S5), relayed 09:1x CST Dec 17 (not reproduced by triage): no guard stops a session's git commit from completing another session's half-done merge. Its first commit swallowed an unfinished merge of PR 4645's branch into its own branch (commit a7fc6878f9 on the closed PR 4660), so the PR showed foreign files and failed review.",
+  "note": "Suggested guard (the lane's): refuse a commit while .git/MERGE_HEAD exists unless this session started that merge. Open for the builder: how a session proves it started the merge (a marker written when its own merge runs) and what the refusal prints. Kin, not the same: step orchestrator-mixed-merge-refused (a lane's edits to product and test files while MERGE_HEAD is set) and step builder-diff-merge-commit (done; test paths counted against MERGE_HEAD). Red case first: a commit in a tree whose MERGE_HEAD another session set; control: the session's own merge commit passes. Guard or check: yes. Not started, no builder.",
+  "source": "message from lane grant-asks-read-claude-md, 09:1x CST Dec 17 2026 (relayed; PR states read on GitHub)"
+}
