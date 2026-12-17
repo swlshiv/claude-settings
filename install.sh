@@ -1655,6 +1655,24 @@ if [ "$CLOUD" != 1 ] && [ -f "$SRC/package-lock.json" ]; then
       log "npm ci ran in $SRC"
       # The browser build that the pinned playwright wants, for bin/shoot. Once per install; playwright skips a build it holds.
       # PLAYWRIGHT_BROWSERS_PATH, when set, passes through to it unchanged. Run from the clone root so npx finds this playwright.
+      # One log line says where the browsers land. Read-only: this install never sets the variable (decision
+      # playwright-browsers-path). The rules are read from playwright-core 1.64.1 (the version package-lock.json pins), its
+      # coreBundle.js computeDefaultCacheDirectory and registryDirectory: "0" means <playwright-core>/.local-browsers; any other
+      # value is the folder; else <cache>/ms-playwright, where <cache> is XDG_CACHE_HOME or ~/.cache on Linux,
+      # ~/Library/Caches on macOS, LOCALAPPDATA (else ~/AppData/Local) on Windows. The XDG branch stays: the source reads it,
+      # though playwright.dev/docs/browsers does not mention it. A newer playwright may differ: unverified for any other version.
+      if [ "${PLAYWRIGHT_BROWSERS_PATH:-}" = 0 ]; then
+        pw_where="$SRC/node_modules/playwright-core/.local-browsers (PLAYWRIGHT_BROWSERS_PATH=0)"
+      elif [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then
+        pw_where="$PLAYWRIGHT_BROWSERS_PATH (PLAYWRIGHT_BROWSERS_PATH)"
+      elif [ "$IS_WINDOWS" = 1 ]; then
+        pw_where="${LOCALAPPDATA:-$HOME/AppData/Local}/ms-playwright (Playwright default)"
+      elif [ "$(uname -s)" = Darwin ]; then
+        pw_where="$HOME/Library/Caches/ms-playwright (Playwright default)"
+      else
+        pw_where="${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright (Playwright default)"
+      fi
+      log "playwright browsers land in $pw_where"
       if pw_out=$(cd "$SRC" && npx playwright install chromium-headless-shell 2>&1); then
         log "playwright chromium-headless-shell installed for $SRC"
       else

@@ -234,8 +234,8 @@ MUTATIONS = [
      'BRANCH_DELETE_FLAGS = {"-D", "--delete"}', "guard",
      'branch: -d over the same only-copy branch still denies'),
     ("branch-delete: the ancestor test asks the question backwards",
-     '    answer = _git(where, "merge-base", "--is-ancestor", branch, base)',
-     '    answer = _git(where, "merge-base", "--is-ancestor", base, branch)', "guard",
+     '    answer = _git(where, "merge-base", "--is-ancestor", branch, base, **read)',
+     '    answer = _git(where, "merge-base", "--is-ancestor", base, branch, **read)', "guard",
      'branch: a commit found nowhere else is the only copy, and the rule denies'),
     ("branch-delete: a shallow clone's unknown ancestry stops the proof, so -D over the only copy is allowed",
      '        ancestor = False\n    if ancestor:\n        return "ancestor"',
@@ -755,10 +755,11 @@ MUTATIONS = [
      '    return next((hit for text, _in_message in texts if (hit := _verdict_pipe_in(text))), "")',
      '    return _verdict_pipe_in(stripped)',
      "guard", "verdict-pipe: a pipe in a double-quoted substitution, to tail"),
+    # The nested reader reads one level below a shell, so the depth-2 case is the killer.
     ("verdict-pipe: a shell script handed to bash -c or sh -c is no longer read",
      '        hit = tokens and next((h for inner in inner_commands(tokens)',
      '        hit = tokens and next((h for inner in ()',
-     "guard", "verdict-pipe: a pipe in bash -c, to tail"),
+     "guard", "verdict-pipe: a pipe in bash -c inside bash -c, to tail"),
     ("verdict-pipe: command -v names a lookup, but it is read as a run of verdict",
      '        if at is None and _is_lookup(tokens):\n            continue\n',
      '',
@@ -785,7 +786,7 @@ MUTATIONS = [
      '    return last.endswith(")") and last[:-1].endswith("&")',
      '    return False', "guard", "detached: a subshell background job is refused though echo $! follows it"),
     ("detached-launch: setsid no longer denies as a bare wrapper",
-     '    if basename(word) != "setsid":\n        return ""',
+     '    if index is None or basename(tokens[index]) != "setsid":\n        return ""',
      '    return ""', "guard", "detached: setsid with no -w starts its own session"),
     ("detached-launch: setsid -w no longer passes as a foreground wait",
      '        if arg == "--wait" or (not arg.startswith("--") and "w" in arg):\n            return ""',
@@ -809,10 +810,11 @@ MUTATIONS = [
      '    if j < len(tokens) and basename(tokens[j]) == "disown":\n        return "disown"',
      '    if False:\n        return "disown"', "guard",
      "detached: disown on its own line, even with a pid printed first"),
+    # The nested reader (guard_core nested_shell_texts) reads one level below a shell, so the depth-2 case is the killer.
     ("detached-launch: a background job inside sh -c no longer denies",
      '        script = inline_script(tokens)\n        if script and',
      '        script = ""\n        if script and', "guard",
-     "detached: a background job inside sh -c"),
+     "detached: sh -c two shells down, a background job, denies"),
     ("detached-launch: an ampersand in a python heredoc body denies again",
      '    cmd = _strip_heredoc_bodies_unconditionally(cmd)\n    jobs, captures = [], 0',
      '    jobs, captures = [], 0', "guard",
@@ -2564,7 +2566,7 @@ MUTATIONS = [
     ("test-author: the merge route covers a conflicted workflow, test config or manifest",
      '    return [path for path in conflicts if not (is_workflow_rel(path) or author_path_ok(path))]',
      '    return list(conflicts)', "guard",
-     "test-author: Edit of a workflow that changes a non-test step in a mixed merge is refused"),
+     "a Write that resolves a conflicted workflow to the lane side"),
     ("role-diff: a flag on a line that calls a runner is not read",
      'any(TEST_RUNNER_CONTEXT.search(near) for near', 'any(False for near', "guard", "builder-test: addopts --deselect added to pytest.ini is refused"),
     ("role-diff: --deselect no longer disables tests",
@@ -2972,7 +2974,7 @@ MUTATIONS = [
     ("push-calls-substitution: _push_calls reads only the wrapped script, so a force push inside a bash -c substitution passes",
      '            for each in (stripped, *substitution_commands(text, stripped)):\n                for part in split_segments(each):\n                    yield from _push_calls(',
      '            for each in (stripped,):\n                for part in split_segments(each):\n                    yield from _push_calls(',
-     "guard", "ask-step-hidden: a force push in a bash -c substitution denies"),
+     "guard", "ask-step-hidden: a force push in a bash -c substitution two shells down denies"),
     ("ask-step-hidden: the trailing paren or backtick stays on the path word, so a subshell write hides its path",
      '                word = _typed(word.rstrip(")`") or word, word)   # keeps the PowerShell type of the word\n',
      '                word = _typed(word, word)   # keeps the PowerShell type of the word\n',
@@ -3479,12 +3481,15 @@ MUTATIONS = [
      '            if read_verb("push", args):\n                continue',
      '            if False:\n                continue', "guard",
      "a lane's dry run of a push to roadmap with --dry-run is allowed"),
+    # The nested reader reads one level below a shell. The shape-variant case two levels down (nested-bash-c) is the killer.
     ("roadmap-one-writer: a push handed to a shell, eval or ssh is not read",
      '    inner = inner_commands(tokens) if tokens else []',
-     '    inner = []', "guard", "a push to roadmap inside bash -c is refused"),
+     '    inner = []', "guard", "shape: roadmap-one-writer, nested-bash-c"),
+    # The nested reader reads one level below a shell, so the depth-2 case with the cd inside the inner shell is the killer.
     ("roadmap-one-writer: a wrapped push runs in the call's folder, not its segment's cd",
      '        inner_cwd = push_target(segment, script, cwd)[0] or cwd',
-     '        inner_cwd = cwd', "guard", "a push inside bash -c after a cd is judged by the folder it moved to"),
+     '        inner_cwd = cwd', "guard",
+     "a push two shells down, after a cd in the outer script, is judged by the folder it moved to"),
     ("record-reason: the folder refusal reads the generic record reason",
      '    if matched.startswith(RECORD_FOLDER_MATCH):', '    if False:', "guard", "naming the folder"),
     ("roadmap-one-writer: a set_session_tags call on another session voids the own proof",
@@ -4868,7 +4873,7 @@ _PATH_NAMES = frozenset(("Path", "PurePath", "PurePosixPath", "PureWindowsPath",
 _PATH_METHODS = frozenset(("Path", "PurePath", "joinpath", "abspath", "realpath", "normpath", "with_name"))
 _FILE_CALLS = frozenset(("open", "copy", "copy2", "copyfile", "copytree", "move", "run", "call", "check_call",
                          "check_output", "Popen", "read_text", "read_bytes"))
-_LOADERS = frozenset(("spec_from_file_location", "SourceFileLoader", "run_path"))
+_LOADERS = frozenset(("spec_from_file_location", "SourceFileLoader", "run_path", "load_family"))  # load_family: merge.py's loader of a family file, by its first argument (decision merge-split-by-family)
 
 
 class _Profile(tuple):
@@ -4913,8 +4918,8 @@ def _load_profile(source: str):
     """(stems, loads, reads) of one Python text, read from its `ast` tree (never its text, so a comment, a string or a
     docstring that names a file is not a load). `stems` are the modules it imports or loads by name: `import`, `from ...
     import`, `importlib.import_module` and `__import__` with a literal name. `loads` are the basenames of the string
-    constants in the path argument of a file loader (`spec_from_file_location`, `SourceFileLoader`, `runpy.run_path`, never
-    the module-name argument). `reads` are the basenames of the string constants of each path expression that copies, opens
+    constants in the path argument of a file loader (`spec_from_file_location`, `SourceFileLoader`, `runpy.run_path`,
+    `load_family` (its first argument), never the module-name argument). `reads` are the basenames of the string constants of each path expression that copies, opens
     or runs a file: an argument of `open`, `shutil.copy*`, `subprocess.run` and the like (`_FILE_CALLS`), and a `os.path.join`,
     `Path` or `/` expression (`_PATH_NAMES`, `_PATH_METHODS`). A text that does not parse has an empty profile.
 
@@ -5256,7 +5261,7 @@ def _load_profile(source: str):
                 if isinstance(first, ast.Constant) and isinstance(first.value, str):
                     stems.add(last(first.value))
             elif func in _LOADERS:
-                skip = 0 if func == "run_path" else 1  # the first argument of the other two is the module name
+                skip = 0 if func in ("run_path", "load_family") else 1  # the first argument of the other two is the module name
                 parts = list(node.args[skip:]) + [kw.value for kw in node.keywords if kw.arg not in ("name", "fullname")]
                 scope = scope_of(node)
                 for part in parts:
@@ -5372,6 +5377,48 @@ def _glob_hit(path: str, reader: str, record) -> bool:
     return head.count("/") == folder.count("/") and fnmatch.fnmatchcase(head, folder) and fnmatch.fnmatchcase(name, base)
 
 
+def _loads_family(loader: str, path: str, profile_of) -> bool:
+    """True when the module `loader` loads the family file `path` by path (decision merge-split-by-family): the family file is
+    `<loader>_<family>.py` beside the loader, and the loader's profile reads its basename (`load_family` in merge.py)."""
+    folder, name = os.path.split(path)
+    prefix = os.path.splitext(os.path.basename(loader))[0] + "_"
+    return os.path.splitext(name)[0].startswith(prefix) and os.path.dirname(loader) == folder and name in profile_of(loader)[1]
+
+
+def _by_stem(tracked) -> dict:
+    """A module stem -> the tracked .py files with that stem."""
+    by_stem = {}
+    for item in tracked:
+        if item.endswith(".py"):
+            by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
+    return by_stem
+
+
+def _family_loaders(path: str, by_stem: dict, profile_of) -> set:
+    """The tracked loaders of the family file `path` (see _loads_family)."""
+    return {loader for files in by_stem.values() for loader in files if _loads_family(loader, path, profile_of)}
+
+
+def family_loaders_in(path: str, tracked, root: str, cache: dict) -> set:
+    """The tracked loaders of the family file `path`, each profile read through `cache` (see _family_loaders)."""
+    return _family_loaders(path, _by_stem(tracked), lambda item: _profile_of(item, root, cache))
+
+
+def _family_suite(item: str, path: str, by_stem: dict, profile_of) -> bool:
+    """True when the suite `item` is the suite of the family file `path` (decision merge-split-by-family). The suite is
+    `test_<family>.py` beside the family file and imports its loader. A family file takes the loader's whole set as well
+    (reading_suites), so this suite is one more pick, not the only one."""
+    folder = os.path.dirname(path)
+    stem = os.path.splitext(os.path.basename(path))[0]
+    for loader_stem in profile_of(item)[0]:
+        for loader in by_stem.get(loader_stem, []):
+            prefix = os.path.splitext(os.path.basename(loader))[0] + "_"
+            if _loads_family(loader, path, profile_of) \
+                    and os.path.basename(item) == "test_%s.py" % stem[len(prefix):] and os.path.dirname(item) == folder:
+                return True
+    return False
+
+
 def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
     """The tracked `test_*.py` suites that test any of `paths`. Per path: each one beside it (`test_<stem>.py`,
     `test_<stem>_*.py`), whether or not it parses, and each one whose profile (`_load_profile`) reads it. A suite loads a
@@ -5389,10 +5436,7 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
     is the folder the tracked paths open from, and `cache` maps each tracked path to its profile, so each file is read and
     parsed once. A file that cannot be read has an empty profile."""
     import re
-    by_stem = {}  # a module stem -> the tracked .py files with that stem
-    for item in tracked:
-        if item.endswith(".py"):
-            by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
+    by_stem = _by_stem(tracked)
 
     def profile_of(item):
         return _profile_of(item, root, cache)
@@ -5451,6 +5495,11 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
             reached[suite] = seen
             reached_stems[suite] = followed
     names = set()
+    # A family file takes every suite its loader takes (merge.py loads merge_lane_lint.py, so a change to the family runs what a
+    # change to merge.py runs), and its own suite on top (_family_suite). The loader's picks are worked out by this same function.
+    loaders = set().union(*(_family_loaders(path, by_stem, profile_of) for path in paths))
+    if loaders:
+        names |= reading_suites(sorted(loaders), tracked, chain, root, cache)
     for path in paths:
         folder, name = os.path.split(path)
         stem, extension = os.path.splitext(name)
@@ -5460,7 +5509,8 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
                     or _profile_loads(profile_of(item), stem, extension) \
                     or reads_match(item, path) \
                     or path in reached.get(item, ()) \
-                    or (extension == ".py" and stem in reached_stems.get(item, ())):
+                    or (extension == ".py" and stem in reached_stems.get(item, ())) \
+                    or (extension == ".py" and _family_suite(item, path, by_stem, profile_of)):
                 names.add(item)
     return names
 
@@ -5597,12 +5647,15 @@ def tests_for_main(argv) -> int:
         if tracked is None:
             print("ERROR %s" % reason)
             return 2
-        names = suites_for_paths([path], tracked, union=False)
+        cache = {}
+        names = suites_for_paths([path], tracked, union=False, cache=cache)
         stem, extension = os.path.splitext(os.path.basename(path))
-        # The runner reads each guard section file, so it stands for a section file that loads the module. A path with a
-        # family row drops that name below, so its section scan is not run.
+        # A family file also stands for its loaders (their suites are in names through reading_suites), so a section file that
+        # loads a loader counts for it too. The runner reads each guard section file, so it stands for a section file that loads
+        # the module. A path with a family row drops that name below, so its section scan is not run.
+        stems = {stem} | {os.path.splitext(os.path.basename(loader))[0] for loader in family_loaders_in(path, tracked, os.curdir, cache)}
         if extension == ".py" and path not in GUARD_MODULE_FAMILIES \
-                and any(_loads_module(source, stem) for source in _guard_section_sources(tracked)):
+                and any(_loads_module(source, name) for source in _guard_section_sources(tracked) for name in stems):
             names.add("hooks/test_guard.py")
         if path in GUARD_MODULE_FAMILIES:
             # The whole `hooks/test_guard.py` loads every guard module and takes minutes per mutant, so only its families run.
@@ -5784,6 +5837,7 @@ GUARD_READ_FOLDERS = ("lint", "janitor", "skills", "testing")
 # without this entry, and the read fails.
 # lay_out_guard_reads copies them, and the saved-verdict key digests the same files.
 GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "merge.py"),
+                    os.path.join("merge", "merge_lane_lint.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),
