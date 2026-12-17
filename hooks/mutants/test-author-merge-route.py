@@ -78,6 +78,10 @@ ROWS = [
      'elif keep_bodies and inside and line.startswith("|||||||"):',
      'elif keep_bodies and inside and False:',
      "guard", "is refused while hunk 2 holds a base label"),
+    ("test-author merge route: a diff3 base section's body is kept in the step read, so its run line counts as the step's",
+     "elif keep_bodies and inside and base:",
+     "elif keep_bodies and inside and False:",
+     "guard", "is allowed when both sides run another path"),
     ("test-author merge route: any indented comment in the raw before text refuses a resolution, so a resolution to main's side "
      "beside an indented hunk comment is refused",
      "return workflow_builder_refused(before_read, after) or workflow_builder_refused(baseline, after)",

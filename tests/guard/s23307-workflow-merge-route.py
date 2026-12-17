@@ -604,4 +604,37 @@ add("test-author: an Edit that resolves an unrelated hunk of a diff3 workflow is
     "open base section", "allow", tool="Edit", file_path=TW_PATH_CI, old_string=PATH_HUNK1,
     new_string="      - name: Test lane\n", **_tw_auth(TW_PATH_MID))
 
+# A diff3 hunk whose base section holds a test path alone. The base runs tests/test_a.py, and both sides run tests/test_b.py
+# under their own step names, so the name and run lines form one conflict. Resolving the hunk to the lane side keeps the path
+# both sides run, so nothing is dropped and the Edit is allowed. Reading the base section into `before` would count test_a as
+# dropped and refuse it.
+NB_HUNK = ("<<<<<<< HEAD\n      - name: Test lane\n        run: python3 tests/test_b.py\n||||||| base\n      - name: Test a\n"
+           "        run: python3 tests/test_a.py\n=======\n      - name: Test main\n        run: python3 tests/test_b.py\n>>>>>>> main\n")
+NB_BASE_CI = TW_TWO_HEAD + "      - name: Test a\n        run: python3 tests/test_a.py\n" + TW_D3_SHARED
+NB_LANE_CI = TW_TWO_HEAD + "      - name: Test lane\n        run: python3 tests/test_b.py\n" + TW_D3_SHARED
+NB_MAIN_CI = TW_TWO_HEAD + "      - name: Test main\n        run: python3 tests/test_b.py\n" + TW_D3_SHARED
+NB_CONFLICTED = TW_TWO_HEAD + NB_HUNK + TW_D3_SHARED
+
+
+def _tw_diff3_both_mid(w):
+    """The diff3 merge whose one hunk holds the base's test path alone. Its workflow must be exactly NB_CONFLICTED, or the
+    setup stops the suite."""
+    _tw_mid(w, [(TEST_A, LANE_TEXT), (CI, NB_LANE_CI)], [(TEST_A, TW_MAIN_TEST), (CI, NB_MAIN_CI)], [TEST_A, CI], style="diff3")
+    path = os.path.join(w, CI)
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    labelled = "".join("||||||| base\n" if line.startswith("||||||| ") else line for line in text.splitlines(True))
+    if labelled != NB_CONFLICTED:
+        sys.exit("fixture setup failed: the workflow in %r is not the one hunk NB_CONFLICTED names" % w)
+    write(path, NB_CONFLICTED)
+
+
+NB_MID = diff_repo("tw-diff3-both-mid", _tw_diff3_both_mid, files={**TW_FILES, CI: NB_BASE_CI})
+NB_CI = os.path.join(NB_MID, CI)
+# Case NB (control, green today): the base-holding hunk resolved to the lane side. Both sides run tests/test_b.py, so no path
+# either side runs is dropped, and the Edit is allowed.
+add("test-author: an Edit that resolves a diff3 hunk whose base holds a test path alone "
+    "is allowed when both sides run another path", "allow", tool="Edit", file_path=NB_CI, old_string=NB_HUNK,
+    new_string="      - name: Test lane\n        run: python3 tests/test_b.py\n", **_tw_auth(NB_MID))
+
 FAMILY = _TW_PRIOR_FAMILY
