@@ -23,7 +23,7 @@ Rule `page-writer-only` refuses an item write of this repo's waiting page unless
 
 - Mistake it stops: an agent, or a session that does not hold `lease/triage`, writes an item of this repo's waiting page.
 - Harm: a second writer changes the one page the owner reads, against the one-holder lock.
-- Incident class: owner ask (rule `building-guard-needs-incident`: his ask is its record). No incident is cited.
+- Incident class: owner ask (rule `building-guard-needs-mistake-or-grant`: his ask is its record). No incident is cited.
 
 ## Cost
 
