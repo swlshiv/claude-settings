@@ -288,4 +288,91 @@ LOG_CHECKS_EXTRA.append(("builder-refuse: a test-author merge commit that resolv
 LOG_CHECKS_EXTRA.append(("builder-refuse: a test-author merge commit that changes a conflicted package.json build script "
                          "logs author-diff", logged_case("tw-pkg-done", "test-author", "auth1", "author-diff")))
 
+# Two hunks, one step: the two-write hole of debt merge-route-hunk-by-hunk. The lane adds `if: false` under the step's
+# name and changes its run line. Main renames the step and changes the run line too. Four lines of the step are common to
+# both sides; git joins two conflicts with three or fewer common lines between them into one hunk, so four keeps them
+# apart. Hunk 1 holds the disabler, hunk 2 holds the run line. Resolving hunk 1 alone to the lane side builds a disabled
+# test step whose run line sits outside that hunk. `_tw_two_hunk_mid` stops the suite unless git wrote exactly the text
+# TW_TWO_CONFLICTED names, so a different split fails the setup, not a case.
+TW_TWO_HEAD = "on: push\njobs:\n  check:\n    steps:\n" + CI_LINT
+TW_TWO_SHARED = "        shell: bash\n        working-directory: .\n        timeout-minutes: 10\n        id: test-a\n"
+TW_TWO_BASE = TW_TWO_HEAD + "      - name: Test a\n" + TW_TWO_SHARED + "        run: python3 tests/test_a.py\n"
+TW_TWO_LANE_STEP = "      - name: Test a\n        if: false\n" + TW_TWO_SHARED + "        run: python3 tests/test_a.py --quiet\n"
+TW_TWO_MAIN_STEP = "      - name: Test a main\n" + TW_TWO_SHARED + "        run: python3 tests/test_a.py --verbose\n"
+TW_TWO_HUNK1 = "<<<<<<< HEAD\n      - name: Test a\n        if: false\n=======\n      - name: Test a main\n>>>>>>> main\n"
+TW_TWO_HUNK2 = "<<<<<<< HEAD\n        run: python3 tests/test_a.py --quiet\n=======\n        run: python3 tests/test_a.py --verbose\n>>>>>>> main\n"
+TW_TWO_CONFLICTED = TW_TWO_HEAD + TW_TWO_HUNK1 + TW_TWO_SHARED + TW_TWO_HUNK2
+TW_TWO_HUNK2_UNCLOSED = TW_TWO_HUNK2.replace(">>>>>>> main\n", "")
+
+
+def _tw_two_hunk_mid(w):
+    """The two-hunk merge, in progress. Its workflow must be exactly TW_TWO_CONFLICTED, or the setup stops the suite."""
+    _tw_mid(w, [(TEST_A, LANE_TEXT), (CI, TW_TWO_HEAD + TW_TWO_LANE_STEP)],
+            [(TEST_A, TW_MAIN_TEST), (CI, TW_TWO_HEAD + TW_TWO_MAIN_STEP)], [TEST_A, CI])
+    with open(os.path.join(w, CI), encoding="utf-8") as handle:
+        if handle.read() != TW_TWO_CONFLICTED:
+            sys.exit("fixture setup failed: the workflow in %r is not the two hunks TW_TWO_CONFLICTED names" % w)
+
+
+def _tw_two_hunk_unclosed_mid(w):
+    """The two-hunk merge with hunk 2's closing marker cut, so hunk 2 runs to the end of the file."""
+    _tw_two_hunk_mid(w)
+    write(os.path.join(w, CI), TW_TWO_HEAD + TW_TWO_HUNK1 + TW_TWO_SHARED + TW_TWO_HUNK2_UNCLOSED)
+
+
+def _tw_two_hunk_crlf_mid(w):
+    """The two-hunk merge with its conflicted workflow in CRLF, as a Windows checkout holds it."""
+    _tw_two_hunk_mid(w)
+    _crlf_workflow(w)
+
+
+TW_TWO_MID = diff_repo("tw-two-hunk-mid", _tw_two_hunk_mid, files={**TW_FILES, CI: TW_TWO_BASE})
+TW_TWO_UNCLOSED_MID = diff_repo("tw-two-hunk-unclosed-mid", _tw_two_hunk_unclosed_mid, files={**TW_FILES, CI: TW_TWO_BASE})
+TW_TWO_CRLF_MID = diff_repo("tw-two-hunk-crlf-mid", _tw_two_hunk_crlf_mid, files={**TW_FILES, CI: TW_TWO_BASE})
+TW_TWO_CI = os.path.join(TW_TWO_MID, CI)
+TW_TWO_UNCLOSED_CI = os.path.join(TW_TWO_UNCLOSED_MID, CI)
+TW_TWO_CRLF_CI = os.path.join(TW_TWO_CRLF_MID, CI)
+TW_TWO_LANE_RESOLVED = "      - name: Test a\n        if: false\n"
+
+# Case W23 (red today): hunk 1 resolved alone to the lane side. The step's run line sits in hunk 2, below the marker that
+# opens it. The step read on main ends at that marker, so the disabler is read with no run line and the Edit is allowed.
+# The verdict must read the step across the marker lines, so the disabled test step is refused.
+add("test-author: an Edit that resolves hunk 1 of a two-hunk workflow to the lane side, with if false on a test step "
+    "whose run line is in hunk 2, is refused", "deny", rule=TA, tool="Edit", file_path=TW_TWO_CI,
+    old_string=TW_TWO_HUNK1, new_string=TW_TWO_LANE_RESOLVED, carries=("builder", "Report"), **_tw_auth(TW_TWO_MID))
+# Case W24 (pin, control): hunk 1 resolved to main's side keeps no disabler, so the Edit is allowed. A verdict that refuses
+# every partial resolution of a two-hunk workflow fails this one.
+add("test-author: an Edit that resolves hunk 1 of a two-hunk workflow to main's side is allowed", "allow", tool="Edit",
+    file_path=TW_TWO_CI, old_string=TW_TWO_HUNK1, new_string="      - name: Test a main\n", **_tw_auth(TW_TWO_MID))
+# Case W25 (red today): the same Edit where hunk 2 has no closing marker, so it runs to the end of the file. The marker
+# that opens hunk 2 stops the step read the same way. A fix that strips only matched marker pairs passes W23 and fails this.
+add("test-author: an Edit that resolves hunk 1 of a two-hunk workflow with hunk 2 unclosed to the lane side, with if false "
+    "on a test step, is refused", "deny", rule=TA, tool="Edit", file_path=TW_TWO_UNCLOSED_CI,
+    old_string=TW_TWO_HUNK1, new_string=TW_TWO_LANE_RESOLVED, carries=("builder", "Report"),
+    **_tw_auth(TW_TWO_UNCLOSED_MID))
+# Case W26 (red today, CRLF): W23 in a CRLF workflow. The markers end in CRLF on disk, and the strings are LF.
+add("test-author: an Edit that resolves hunk 1 of a two-hunk workflow to the lane side, with if false on a test step, is "
+    "refused in a CRLF workflow", "deny", rule=TA, tool="Edit", file_path=TW_TWO_CRLF_CI,
+    old_string=TW_TWO_HUNK1, new_string=TW_TWO_LANE_RESOLVED, carries=("builder", "Report"),
+    **_tw_auth(TW_TWO_CRLF_MID))
+# Case W27 (pin, control): the same two resolutions in one Write. The result holds the disabled test step, and it is refused.
+add("test-author: a Write that resolves both hunks of a two-hunk workflow to the lane side, with if false on a test step, "
+    "is refused", "deny", rule=TA, tool="Write", file_path=TW_TWO_CI, content=TW_TWO_HEAD + TW_TWO_LANE_STEP,
+    carries=("builder", "Report"), **_tw_auth(TW_TWO_MID))
+
+# A run block whose body holds a line that looks like a conflict marker, after its indent. Git writes markers at column 0
+# only, so the line is text. The untouched step below it runs `-k "not slow"`, which is a deselect, so a reader that cuts
+# the baseline at that line reads the step as added and refuses the write.
+TW_HEREDOC_STEP = "      - name: Notes\n        run: |\n          cat <<'EOF' > notes.txt\n          <<<<<<< HEAD\n          EOF\n"
+TW_HEREDOC_BASE = TW_BASE_CI + TW_HEREDOC_STEP + TW_SLOW_STEP
+TW_HEREDOC_MID = diff_repo("tw-heredoc-mid", lambda w: _tw_mid(
+    w, [(TEST_A, LANE_TEXT), (CI, TW_HEREDOC_BASE + TW_LANE_STEP)],
+    [(TEST_A, TW_MAIN_TEST), (CI, TW_HEREDOC_BASE + TW_MAIN_STEP)], [TEST_A, CI]), files={**TW_FILES, CI: TW_HEREDOC_BASE})
+TW_HEREDOC_CI = os.path.join(TW_HEREDOC_MID, CI)
+# Case W28 (pin): a Write that keeps both test steps is allowed, though the untouched step's `-k "not slow"` runs below a
+# marker-like line inside a `run: |` block. Mutant `line.lstrip().startswith("<<<<<<<")` in without_conflict_hunks kills it.
+add("test-author: a Write that keeps both test steps of a conflicted workflow is allowed when a run block holds a marker-like "
+    "line above an untouched -k not slow step", "allow", tool="Write", file_path=TW_HEREDOC_CI,
+    content=TW_HEREDOC_BASE + TW_LANE_STEP + TW_MAIN_STEP, **_tw_auth(TW_HEREDOC_MID))
+
 FAMILY = _TW_PRIOR_FAMILY

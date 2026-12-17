@@ -47,4 +47,8 @@ ROWS = [
      "old, new = lf_text(old), lf_text(new)",
      "old, new = old, new",
      "guard", "strings carry CRLF line ends in a CRLF conflicted workflow is allowed"),
+    ("test-author merge route: an indented marker-like line opens a conflict hunk, so the untouched step below it counts as added",
+     'if not inside and line.startswith("<<<<<<<"):',
+     'if not inside and line.lstrip().startswith("<<<<<<<"):',
+     "guard", "marker-like line above an untouched -k not slow step"),
 ]
