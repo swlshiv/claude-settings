@@ -9654,7 +9654,7 @@ class ConfigFile(Env):
                 self.refused_at_preview(self.config_text({"lintSuites": value}), "merge.lintSuites")
 
     def test_a_valid_lintSuites_list_is_accepted_at_preview(self):
-        for names in ([], ["Listed scanner suite"], ["checks:Record stamp engine fixture suite", "Scanner trap lint"]):  # empty, bare, qualified
+        for names in ([], ["Listed scanner suite"], ["checks:Record stamp engine fixture suite", "Scanner trap suite"]):  # empty, bare, qualified
             with self.subTest(names=names):
                 self.setUp()
                 put_base_config(self, self.config_text({"lintSuites": names}))
