@@ -67,6 +67,7 @@ STDIN_PATHS = ("-", "/dev/stdin", "/dev/fd/0")  # a --body-file value that means
 BODY_FLAG = "--body-file"
 PRINTF_SPEC = re.compile(r"%(?:%|[-+ #0]*\d*(?:\.\d+)?[a-zA-Z])")
 ESCAPE = re.compile(r"\\(x[0-9a-fA-F]{1,2}|[0-7]{1,3}|.)", re.S)
+# copy-of: hooks/guard_core.py: the printf subset (no E, no ?) of ANSI_C_SIMPLE; importing guard_core would load the whole guard family and git_reads into a reader
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f", "v": "\v", "e": "\x1b", "\\": "\\",
            '"': '"', "'": "'"}
 # A PowerShell here-string is literal text over several lines; it is made a quoted printf so the shell lexer reads it whole.
