@@ -1131,6 +1131,12 @@ CB_POINTER = "Read /private/tmp/refute/plan.md and refute the plan. Give one ver
 CB_OTHER_BRIEF = "Refute the rename of the queue reader in lib/queue.py. Give one verdict first."
 CB_FULL_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which of these two options "
                  "holds: Ship it (Recommended), or Hold it.")  # both option labels fall after the twelfth word
+CB_YES_NO = [{"label": "Yes (Recommended)", "description": "Gain: the change lands today. Lose: nobody reads it first."},
+             {"label": "No", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]  # a Yes/No box
+# Two briefs that hold the words yes and no. The first holds them as parts of other phrases, so it does not back the box.
+CB_YES_PATH_BRIEF = "Refute the change to the guard file: check the yes path and the no rollback. Give one verdict first."
+CB_YES_OR_NO_BRIEF = ("Refute the change to the guard file before the owner sees it, and say which option holds: Yes or No. "
+                      "Give one verdict first.")
 
 
 def cb_refuter_call(tool_id, prompt):
@@ -1220,6 +1226,12 @@ def case_question_box_consult_before_ask():
          pw_transcript("cb-pointer", pw, before=cb_refuter_run("cb-r-ptr", CB_RUN, CB_REPORT, CB_POINTER)), PAGE_REPO),
         ("no id cited, and a finished refuter's full brief holds every option label", "allowed", good_box(),
          pw_transcript("cb-brief", pw, before=cb_refuter_run("cb-r-brief", CB_RUN, CB_REPORT, CB_FULL_BRIEF)), PAGE_REPO),
+        ("a Yes/No box, and a finished refuter whose brief holds yes path and no rollback", "refused",
+         good_box(options=CB_YES_NO), pw_transcript("cb-yes-path", pw,
+                                                    before=cb_refuter_run("cb-r-yes", CB_RUN, CB_REPORT, CB_YES_PATH_BRIEF)), PAGE_REPO),
+        ("a Yes/No box, and a finished refuter whose brief reads Yes or No", "allowed",
+         good_box(options=CB_YES_NO), pw_transcript("cb-yes-or-no", pw,
+                                                    before=cb_refuter_run("cb-r-yesno", CB_RUN, CB_REPORT, CB_YES_OR_NO_BRIEF)), PAGE_REPO),
         ("a delivered send to the consultant", "allowed", good_box(),
          pw_transcript("cb-consultant", pw, before=cb_consultant_sent()), cb_consult_repo()),
         ("a box with one option", "allowed", good_box(options=good_options()[:1]), pw_transcript("cb-one", pw), PAGE_REPO),
