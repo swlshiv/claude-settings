@@ -1,0 +1,12 @@
+{
+  "id": "merge-judge-flags-saved",
+  "title": "The merge tool saves what its post-merge judges flag, as one comment on the merged PR",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-17T02:29:16-06:00",
+  "why": "The prose judge and where-else rows are printed once by the merge tool and then lost, so nobody can read them later.",
+  "note": "Filed 02:2x CST Dec 17 from lane push-check-for-unposted-review-logs (relayed). Today merge/merge.py only prints these flags (say). Wanted: the tool saves them, for example as one comment on the merged PR. Prior-work check by the lane at origin/main 7f3fb0f129 on Dec 16: no PR in any state, branch, step or ruling does this; the stale-cite flag that prompted it is gone from main. PRs 4864 (notes) and 4820 (late-log line) are merged (not re-read by triage). Rule: a log needs a named reader; the where-else record names triage as the reader of the printed line. Open owner question: who reads the saved comment (page item 1188, merge-flags-reader; asked in the lane's chat at 23:58 CST Dec 16, unanswered). Build waits on his answer; nothing else depends on it. No lane started.",
+  "source": "message from lane push-check-for-unposted-review-logs, 02:28 CST Dec 17 2026 (relayed)"
+}
