@@ -1119,6 +1119,17 @@ class StaleInstall(unittest.TestCase):
                          "a line with no script prefix was named in the failure line; stderr: %s" % run.tail())
         self.assertNotIn("tok123", run.out, "the failure line carries the credential from the unprefixed line")
 
+    def test_installer_error_kept_over_a_plain_prefixed_line(self):
+        fx, old, new = behind(self._testMethodName)
+        self.assertNotEqual(fx.origin_tip("main"), fx.record_sha(), "scope: origin is not ahead of the record")
+        text = "claude-settings: ERROR: %s\nclaude-settings: made the pinned checkout\n" % OUT_CAUSE
+        out = fx.installer_text("installer-out.txt", text)
+        run = fx.run_hook(stub_exit="1", stub_out=out)
+        self.assertEqual(fx.installer_runs(), ["--cloud"], "scope: the installer did not run once with --cloud")
+        self.assertEqual(run.lines, [PREFIX + "reinstall failed (exit 1): ERROR: " + OUT_CAUSE],
+                         "a prefixed line with no ERROR or WARN word replaced the cause in the failure line; stderr: %s"
+                         % run.tail())
+
     # A failed reinstall is not retried for the same head, and a later prompt on that head still reports the install as
     # stale. A fixture installer that exits 1 stands in for a reinstall that cannot run (a held lock, a mirror that
     # cannot refresh).
