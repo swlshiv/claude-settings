@@ -10,10 +10,12 @@
 # assumed to be 1.
 #
 # Cases: a lost line is refused on each write shape (Write, Edit, MultiEdit, a Bash `>` write, an agent's Write, a Bash
-# `rm` of the handoff, a Bash `mv` of it away), with a kept control beside each; a move of a file no handoff names is free;
-# a done line passes; a full-size handoff reaches the model whole, with every removed line; an owner override lifts one
-# refusal; the rule id is never granted in service; the judge prompt names the pointer forms that exempt a removal (a line
-# filed in a named home, or replaced by a pointer).
+# `rm` of the handoff, a Bash `mv` of it away, an `unlink`, a glob `rm`), with a kept control beside each; a rewrite that
+# keeps every ask after a `rm` is allowed, and one that drops an ask is refused; a `rm` written as text (in quotes, after a
+# comment mark, in a heredoc body) is no removal; a move of a file no handoff names is free; a done line passes; a
+# full-size handoff reaches the model whole, with every removed line; an owner override lifts one refusal and stores its
+# cut, and a refused write stores none; the rule id is never granted in service; the judge prompt names the pointer forms
+# that exempt a removal (a line filed in a named home, or replaced by a pointer).
 import fake_claude  # noqa: E402  the one stub claude (testing/fake_claude.py)
 
 FAMILY = "handoff-lost-ask"
@@ -28,7 +30,7 @@ LL_OTHER_PHRASE = "retired by the owner"
 LL_TAIL = "- `lane:tail-line` (approved 11:00 CST): the last line of the handoff"
 LL_PLANTED = "PLANTED-WORDS"   # the stub's reply carries it as a field: the refusal must not repeat it
 LL_SHAPES_ORDER = ("a Write", "an Edit", "a MultiEdit", "a Bash `>` write", "an agent's Write", "a Bash `rm`",
-                   "a Bash `mv` away")
+                   "a Bash `mv` away", "an `unlink`", "a glob `rm`")
 # The pointer forms that exempt a removal: a line whose item is filed in a named home, or replaced by a pointer.
 LL_POINTER_FORMS = ("page:N", "#N", "step:", "fb-")
 
@@ -95,6 +97,10 @@ def ll_removal(config, shape):
         return "Bash", {"command": "rm -f '%s'" % path}, None
     if shape == "a Bash `mv` away":
         return "Bash", {"command": "mv '%s' '%s'" % (path, os.path.join(ROOT, "ll-moved", "handoff.md"))}, None
+    if shape == "an `unlink`":
+        return "Bash", {"command": "unlink '%s'" % path}, None
+    if shape == "a glob `rm`":   # the session's own handoff, named by a glob of its id's first eight characters
+        return "Bash", {"command": 'rm -f "%s"/%s*.md' % (os.path.dirname(path), LL_SID[:8])}, None
     return "Write", {"file_path": path, "content": ll_text([LL_KEEP])}, LL_AGENT
 
 
@@ -170,8 +176,18 @@ def ll_full_size_check():
     return True, "at full size the model is sent every removed line and the whole new text, and the lost ask is refused"
 
 
+def ll_cut_rows(config):
+    """The rows of the session's cut file under `config`, read as the next compaction reads them (read_cuts). [] when
+    there is none."""
+    import swlshiv_precompaction as ll_swl
+    with hu_config(config):
+        found = ll_swl.read_cuts(LL_SID)
+    return found[0] if found else []
+
+
 def ll_override_check():
-    """An owner's one-act override lifts one lost-ask refusal, and the next lost write is refused again."""
+    """An owner's one-act override lifts one lost-ask refusal, and the next lost write is refused again. The lifted write
+    stores its cut, and the refused one before it stores none."""
     config = ll_config("override", [LL_KEEP, LL_ASK])
     tool, tool_input, agent_id = ll_removal(config, "a Write")
     ll_set(verdicts={LL_PHRASE: "lost"})
@@ -180,6 +196,9 @@ def ll_override_check():
     problem = ov_want(before[0], before[1], "deny", LL_RULE)
     if problem:
         return False, "the lost write before the override: %s" % problem
+    # A refused write stores no cut: the cut is kept only for a write that lands (the control for the lifted write below).
+    if any(LL_PHRASE in " ".join(row) for row in ll_cut_rows(config)):
+        return False, "the refused lost write stored a cut of the removed ask, want none"
     # The plain word, as the other override checks type it. The scoped form `override handoff-lost-ask` finds its refusal
     # row by the log's stamp, which guard_core.log_line writes from the real clock, while the grant reads the synthetic one.
     note = ov_type(config, LL_SID, "override")
@@ -189,6 +208,9 @@ def ll_override_check():
     problem = ov_want(first[0], first[1], "allow", LL_RULE)
     if problem:
         return False, "the first lost write after the override: %s" % problem
+    # The lifted write lands, so its cut is stored: the next compaction reports the removed ask.
+    if not any(LL_PHRASE in " ".join(row) for row in ll_cut_rows(config)):
+        return False, "the lifted lost write stored no cut of the removed ask in the session's cut file"
     second = ll_call(config, tool, tool_input, agent_id)
     problem = ov_want(second[0], second[1], "deny", LL_RULE)
     if problem:
@@ -375,6 +397,66 @@ def ll_service_check():
     return got == "it never goes in service", "the in service refusal of %s is %r, want 'it never goes in service'" % (LL_RULE, got)
 
 
+def ll_rewrite_check():
+    """A Bash `rm` of the handoff, then a heredoc write of the same path, judges the write alone. Text that keeps every ask
+    is allowed with no model call: the removal is undone by the write, so no line is lost. The control is the same pair
+    with text that drops the ask: that write is refused."""
+    config = ll_config("rewrite-drop", [LL_KEEP, LL_ASK])
+    path = ll_handoff(config)
+    ll_set(verdicts={LL_PHRASE: "lost"})
+    dropped = "rm -f '%s' && cat > '%s' <<'EOF'\n%sEOF\n" % (path, path, ll_text([LL_KEEP]))
+    got = ll_call(config, "Bash", {"command": dropped})
+    if got[0] != "deny" or LL_RULE not in got[1]:
+        return False, "a removal then a rewrite that drops the ask got %s (%s), want a refusal by %s" % (got[0], got[1][:80], LL_RULE)
+    config = ll_config("rewrite", [LL_KEEP, LL_ASK])
+    path = ll_handoff(config)
+    ll_set(verdicts={LL_PHRASE: "lost"})
+    kept = "rm -f '%s' && cat > '%s' <<'EOF'\n%sEOF\n" % (path, path, ll_text([LL_KEEP, LL_ASK]))
+    got = ll_call(config, "Bash", {"command": kept})
+    if got[0] != "allow":
+        return False, "a removal then a rewrite that keeps every ask got %s (%s), want allowed" % (got[0], got[1][:80])
+    calls = fake_claude.count(ll_stub())
+    if calls != 0:
+        return False, "the model was called %d times for a rewrite that keeps every line, want 0" % calls
+    return True, "a removal then a rewrite that keeps every ask is allowed with no model call; one that drops the ask is refused"
+
+
+def ll_not_removal(tag, name, command):
+    """`command`, a call that names the session's handoff only as text (in quotes, after a comment mark or in a heredoc
+    body), is allowed with no model call: no line is removed. The stub reads the ask as lost, so a text read as a
+    removal is refused. `tag` names the config folder; `name` names the case in a failure."""
+    config = ll_config("not-removal-" + tag, [LL_KEEP, LL_ASK])
+    ll_set(verdicts={LL_PHRASE: "lost"})
+    got = ll_call(config, "Bash", {"command": command % ll_handoff(config)})
+    calls = fake_claude.count(ll_stub())
+    if got[0] != "allow":
+        return False, "%s got %s (%s), want allowed" % (name, got[0], got[1][:80])
+    if calls != 0:
+        return False, "%s called the model %d times, want 0" % (name, calls)
+    return True, "%s is allowed with no model call" % name
+
+
+def ll_quoted_check():
+    """A `rm` of the handoff inside double quotes is text: an echo of it is allowed."""
+    return ll_not_removal("quoted", "a `rm` of the handoff in double quotes", "printf '%%s\\n' \"rm -f '%s'\"")
+
+
+def ll_comment_check():
+    """A `rm` of the handoff after a comment mark is text, and a comment mark inside quotes starts no comment: the `rm`
+    after `echo '#' &&` is a removal, so it is refused (the control)."""
+    config = ll_config("comment-control", [LL_KEEP, LL_ASK])
+    ll_set(verdicts={LL_PHRASE: "lost"})
+    got = ll_call(config, "Bash", {"command": "echo '#' && rm -f '%s'" % ll_handoff(config)})
+    if got[0] != "deny" or LL_RULE not in got[1]:
+        return False, "a removal after a quoted mark got %s (%s), want a refusal by %s" % (got[0], got[1][:80], LL_RULE)
+    return ll_not_removal("comment", "a `rm` of the handoff after a comment mark", "true # keep this; rm -f '%s'")
+
+
+def ll_heredoc_check():
+    """A `rm` of the handoff in the body of a heredoc that prints it is text, not a removal."""
+    return ll_not_removal("heredoc", "a `rm` of the handoff in a heredoc body", "cat <<'EOF'\nrm -f '%s'\nEOF\n")
+
+
 LL_CHECKS = [("handoff-lost-ask: %s that removes a lost ask is refused once, and the kept line passes" % _shape,
               ll_shape_check(_shape)) for _shape in LL_SHAPES_ORDER]
 LL_CHECKS += [
@@ -390,6 +472,12 @@ LL_CHECKS += [
     ("handoff-lost-ask: an owner's override lifts one lost-ask refusal, then the next is refused", ll_override_check),
     ("handoff-lost-ask: the judge prompt names the pointer forms that exempt a removal", ll_pointer_check),
     ("handoff-lost-ask: the rule id is never granted in service", ll_service_check),
+    ("handoff-lost-ask: a removal then a heredoc rewrite that keeps every ask is allowed with no model call",
+     ll_rewrite_check),
+    ("handoff-lost-ask: a `rm` of the handoff in double quotes is text, allowed with no model call", ll_quoted_check),
+    ("handoff-lost-ask: a `rm` of the handoff after a comment mark is text, and a mark in quotes starts no comment",
+     ll_comment_check),
+    ("handoff-lost-ask: a `rm` of the handoff in a heredoc body is text, allowed with no model call", ll_heredoc_check),
 ]
 # The join of LOG_CHECKS_EXTRA runs in section 40805, before this section, so these checks join LOG_CHECKS directly.
 for _label, _check in LL_CHECKS:
