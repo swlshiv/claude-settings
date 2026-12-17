@@ -12919,6 +12919,8 @@ QUEUE_HIGH_SECTION = "tests/guard/s43890-queue-high.py"  # QueueClash: an entry 
 QUEUE_RENUMBERED_TO = "tests/guard/s43885-hook-timeout-row.py"  # QueueClash: SECTION_ON_MAIN renamed to 43885 by an entry ahead, keeping its slug
 QUEUE_RENUMBER_HEAD = "tests/guard/s43885-queue-head.py"  # QueueClash: the head's section file, number 43885, the number the renamed file takes
 QUEUE_EDIT_HEAD = "tests/guard/s43880-queue-edit-head.py"  # QueueClash: the head's section file, number 43880, the number SECTION_ON_MAIN holds on main
+QUEUE_NEXT_SECTION = "tests/guard/s43883-queue-next.py"  # QueueClash: a section file the head adds beside a file it shares with an entry ahead, number 43883
+SECTION_TOP_ON_MAIN = "tests/guard/s43895-main-top.py"  # QueueClash: a section file main holds above every entry ahead, so the free number must clear it
 SECTION_BODY = "".join('FAMILY_%d = "body line %d of a section file"\n' % (i, i) for i in range(12))  # QueueClash: git pairs a renamed file with its old path only when it has a body, so a renumbered section file reads as a rename
 
 class QueueClash(RecordsEnv):
@@ -13093,20 +13095,22 @@ class QueueClash(RecordsEnv):
         self.assertIn(merge.SECTION_CLASH_CITE, out, "the refusal does not cite the section number decision:\n" + out)
 
     def test_the_refusal_names_the_next_free_number_above_every_section_held_or_added(self):
-        # main holds 43880. Entry #9 takes 43882, the number the head takes. Entry #10 adds a higher number, 43890, as its own file. The free number is one
-        # above the highest of main, the head and both entries: 43891. Reading main and the head only names 43883, and so does entry #9 alone.
-        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY})
+        # main holds 43880 and 43895, the highest number of all. Entry #9 takes 43882, the number the head takes. Entry #10 adds 43890 as its own file.
+        # The free number is one above the highest of main, the head and both entries: 43896. Reading the entries alone names 43891, so the case
+        # fails if the free number leaves main's sections out.
+        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY, SECTION_TOP_ON_MAIN: section_text(43895)})
         clash = self.queue_entry("queued-s", {QUEUE_ENTRY_SECTION: section_text(43882)})
         high = self.queue_entry("queued-h", {QUEUE_HIGH_SECTION: section_text(43890)})
         self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
         self.host.queue_ahead = [(9, clash), (10, high)]
         head = self.head()
-        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880, so the free number is not above main")
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
+        self.assertIn(SECTION_TOP_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43895, so the free number is not above main")
         self.assert_clean(head, clash)
         rc, out = self.run_merge("7", "--confirm", "--head", head)
         self.assertNotEqual(rc, 0, "a head adding section 43882, which entry #9 adds, was not refused:\n" + out)
         self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
-        self.assertRegex(out, r"(?i)next free number is 43891\b", "the refusal does not name 43891, one above the highest section of main, the head and both entries ahead:\n" + out)
+        self.assertRegex(out, r"(?i)next free number is 43896\b", "the refusal does not name 43896, one above the highest section of main (43895), the head and both entries ahead:\n" + out)
 
     def test_the_heads_own_entry_ahead_is_not_read_for_its_section_numbers(self):
         # The queue holds an older entry of this pull request, number 7, that adds section 43882 under another name. queue_clash leaves out an entry
@@ -13120,9 +13124,45 @@ class QueueClash(RecordsEnv):
         self.assertEqual(rc, 0, "a head whose own older entry holds its section number was refused:\n" + out)
         self.assertEqual(self.host.enqueued, [(7, head)], "the head did not enqueue behind its own older entry:\n" + out)
 
+    def test_a_head_that_already_holds_an_entry_aheads_section_file_enqueues(self):
+        # The head merged entry #9's branch: the head and #9 add the same section file, same path and same bytes, and the head adds one more section,
+        # 43883. Git merges the shared file clean. The two copies are one file, so no number is held twice, and the head enqueues.
+        # Read today as a clash of 43882 with itself, refused with 43884 as the free number.
+        entry = self.queue_entry("queued-held", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        self.on("feat", {QUEUE_ENTRY_SECTION: section_text(43882), QUEUE_NEXT_SECTION: section_text(43883)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertFalse([p for p in self.tree_names("origin/main") if p.startswith("tests/guard/")], "fixture: main holds a guard section file, so section_clash on main could be the cause")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(sh(self.co, "git", "rev-parse", "%s:%s" % (entry, QUEUE_ENTRY_SECTION)), sh(self.co, "git", "rev-parse", "%s:%s" % (head, QUEUE_ENTRY_SECTION)), "fixture: the head and the entry ahead do not hold the same bytes at the shared section file")
+        lines = sh(self.co, "git", "diff", "--name-status", "origin/main...%s" % head, "--", "tests/guard").splitlines()
+        self.assertEqual(lines, ["A\t%s" % QUEUE_ENTRY_SECTION, "A\t%s" % QUEUE_NEXT_SECTION], "fixture: the head does not add the shared file and its own section: %s" % lines)
+        self.assert_clean(head, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertEqual(rc, 0, "a head holding an entry ahead's section file, byte for byte, was refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [(7, head)], "the head did not enqueue behind an entry ahead that holds the same section file:\n" + out)
+
+    def test_an_entry_ahead_whose_section_diff_cannot_be_read_refuses_the_enqueue(self):
+        # The entry ahead adds section 43882 under another name, and the head adds 43882 too. The read of the entry's added section files exits 128,
+        # so a clash of 43882 cannot be ruled out: the enqueue is refused as UNKNOWN, and nothing enqueues. A build that reads the failure as an empty
+        # diff finds no clash and enqueues the head: that enqueue is the case's red.
+        entry = self.queue_entry("queued-u", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertFalse([p for p in self.tree_names("origin/main") if p.startswith("tests/guard/")], "fixture: main holds a guard section file, so section_clash on main could be the cause")
+        self.assert_clean(head, entry)
+        hits = fail_section_diff(self, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertTrue(hits, "fixture: the entry ahead's section read never ran, so no read failed: %s" % out)
+        self.assertNotEqual(rc, 0, "a head whose entry ahead's section read failed was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the head was enqueued although an entry ahead's section read failed:\n" + out)
+        self.assertRegex(out, "UNKNOWN", "the refusal does not report the failed read as UNKNOWN:\n" + out)
+
     def test_an_entry_ahead_that_only_edits_a_section_file_holds_no_number(self):
         # The entry ahead edits SECTION_ON_MAIN and adds no section file, so it holds no number: a head adding a different number enqueues.
-        # A control, green on the old code: a build that held the entry's edited file would refuse the head.
+        # A control, green on the old code. It proves that an edit alone blocks nothing: the clean-entry case covers an entry that adds a file, and this
+        # one covers the shape where the entry only edits one. Its head adds 43882, which SECTION_ON_MAIN's 43880 does not hold.
         self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY})
         entry = self.queue_entry("queued-m", {SECTION_ON_MAIN: section_text(43880) + SECTION_BODY + "FAMILY_EDIT = 1\n"})
         self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
@@ -13372,6 +13412,22 @@ def section_crlf(number):
     """section_text with CRLF line ends, as bytes: what a Windows editor saves, and what git keeps when core.autocrlf is false."""
     return section_text(number).replace("\n", "\r\n").encode("utf-8")
 
+def fail_section_diff(test, ref=None):
+    """Patch merge.git so the diff of added guard section files exits 128 for `ref` (for every ref when None): a read that cannot run. Only that call
+    fails; the merge's other reads run as git gives them. -> the calls it hit, read by the caller after the run."""
+    real = merge.git  # the claim-push wrapper of setUp, so its hook still runs
+    folder = os.path.dirname(SECTION_ON_MAIN)
+    hits = []
+    def git(cwd, *a, **k):
+        if a[:5] == ("diff", "--name-only", "--no-renames", "-z", "--diff-filter=A") and a[-1] == folder and (ref is None or a[-3].endswith("..." + ref)):
+            hits.append(a)
+            return 128, "fatal: simulated read failure"
+        return real(cwd, *a, **k)
+    patch = unittest.mock.patch.object(merge, "git", git)
+    patch.start()
+    test.addCleanup(patch.stop)
+    return hits
+
 class ClaimSectionNumber(RecordsEnv):
     """A guard test section file carries its number in its name and in its header. The claim numbers only pending records (the --claim pass of
     actions/stamp/stamp.mjs), and this repo's stamp config lists no kinds, so no claim touches a section file. The duplicate check reads the
@@ -13446,18 +13502,7 @@ class ClaimSectionNumber(RecordsEnv):
     def fail_section_read(self):
         """The section clash's read of the head's added section files exits 128: a read that cannot run. Only that call fails; the merge's
         other reads run as git gives them. -> the calls it hit, read by the caller after the run."""
-        real = merge.git  # the claim-push wrapper of setUp, so its hook still runs
-        folder = os.path.dirname(SECTION_ON_MAIN)
-        hits = []
-        def git(cwd, *a, **k):
-            if a[:5] == ("diff", "--name-only", "--no-renames", "-z", "--diff-filter=A") and a[-1] == folder:
-                hits.append(a)
-                return 128, "fatal: simulated read failure"
-            return real(cwd, *a, **k)
-        patch = unittest.mock.patch.object(merge, "git", git)
-        patch.start()
-        self.addCleanup(patch.stop)
-        return hits
+        return fail_section_diff(self)
 
     def test_a_head_adding_a_section_number_is_refused_when_its_section_read_fails(self):
         refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880)
