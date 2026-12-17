@@ -3100,24 +3100,17 @@ class CrossMeasure(LaneFixture):
                 skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
                 self.assertTrue(skipped, "scope %s printed no skipped-pages line naming %s: %s" % (scope, page, printed))
 
-    def test_a_concept_page_clash_on_its_hand_text_still_refuses_in_the_wide_scopes(self):  # a concept page is not skipped: its hand text is the lane's own
-        page = f"{CONCEPTS_DIR}/lane-note.md"
-        self.push_main({page: "Main's hand text.\n"})  # the page is on main, so the lane head and PR 8 both edit main's copy
-        self.merge_into_feat("origin/main")  # the lane head holds main's page before it edits it
-        head = self.own_writes({page: "Lane 7's hand text.\n"})
-        sib = self.pr_writes(8, {page: "Lane 8's hand text.\n"}, lane_body(OTHER), start="origin/main")  # another session's open PR: the same line, edited
-        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated index page, so the case probes nothing" % page)
-        self.assertEqual(self.clash(head, "origin/main"), "clean", "precondition: the lane head does not merge clean with main")
-        self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
-        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+    def test_a_concept_page_with_broken_markers_clashing_on_its_hand_text_still_refuses_in_the_wide_scopes(self):  # the broken-marker path: a page with no marker pair has no block to skip, so its hand text is the lane's own
+        head, sib = self.concept_clash("Main's hand text.\n", "Lane 7's hand text.\n", "Lane 8's hand text.\n")  # the page has no marker pair, on main or in either edit
+        self.assertNotIn(CONCEPT_BEGIN, self.merged_concept_page(head, sib), "precondition: the merged page holds a begin marker, so the case probes the block path, not the broken one")
         for scope in ("all", "ready"):
             with self.subTest(scope=scope):
                 fails, reports, stop, printed = self.wide_measure(scope)
                 self.assertTrue(names_pr(fails, 8), "a clash on a concept page's hand text did not refuse in scope %s: %s" % (scope, fails))
-                self.assertIn(page, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, page, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
                 self.assertEqual(stop, "", "a clash on a concept page's hand text stopped in scope %s: %s" % (scope, stop))
-                skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
-                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, whose hand text is no generated index: %s" % (scope, page, printed))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, whose hand text is no generated index: %s" % (scope, CONCEPT_PAGE, printed))
 
     def test_a_clash_only_inside_a_concept_block_passes_in_the_wide_scopes(self):  # the drop: the generator rebuilds the block, so a conflict that lies only between its markers is no clash
         head, sib = self.concept_clash(concept_text(BLOCK_MAIN), concept_text(BLOCK_LANE7), concept_text(BLOCK_LANE8))
