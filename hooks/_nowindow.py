@@ -161,10 +161,11 @@ def _flags(kwargs):
 
 
 def _run_is_patched():
-    """True when `subprocess.run` is not the standard library's own. Read from the function's module, not by identity against a copy taken at import:
-    a patch installed before this module loads (a sitecustomize stand-in) would otherwise be taken for the real run, and the tree path would start the
-    real program past the stand-in."""
-    return getattr(subprocess.run, "__module__", None) != "subprocess"
+    """True when `subprocess.run` is not the standard library's own function. The real run's globals are the subprocess module's dict. A wrapper
+    made with functools.wraps copies `__module__` but keeps the globals of the module that defined it, and a Mock or partial has none. Read when
+    the call runs, not against a copy taken at import: a stand-in in place before this module loads would otherwise be taken for the real run, and
+    the tree path would start the real program past it."""
+    return getattr(subprocess.run, "__globals__", None) is not vars(subprocess)
 
 
 def run(*args, tree=False, **kwargs):
