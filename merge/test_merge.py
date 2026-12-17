@@ -31539,7 +31539,7 @@ class ProseJudgeFixture(Env):
         def interrupt(*args, **kwargs):
             reached.append(args)
             raise exc
-        owner, name = (decision_watch, "invoke_model") if where == "model" else (merge, "prose_judge_lines")
+        owner, name = (decision_watch, "invoke_model") if where == "model" else (merge._pj, "prose_judge_lines")
         before, out, err = self.head("main"), io.StringIO(), io.StringIO()
         with unittest.mock.patch.object(owner, name, interrupt):
             try:
