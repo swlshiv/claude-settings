@@ -947,11 +947,11 @@ def transcript_file(name, records):
     return path
 
 
-def sc_box_transcript(name, results):
+def sc_box_transcript(name, results, sent=True):
     """A session transcript file of `name`: the user's ask, the turn's delivered send to the page writer (so the route
     check passes and the search-claim check is what a case tests), then one Bash call per (command, result, error) of
     `results`."""
-    records = [ask_record(), *writer_sent_records()]
+    records = [ask_record(), *(writer_sent_records() if sent else [])]
     for index, (command, text, error) in enumerate(results):
         use = "sc%d" % index
         records.append({"type": "assistant", "message": {"role": "assistant", "content": [
@@ -1042,12 +1042,12 @@ PW_PARTIAL = ("ship change today guard touches needs word", "sources searched: 1
               "sources searched: 10/11\n0 hits in docs/decisions for ship change today guard")
 
 
-def pw_transcript(name, runs, with_zero_sheet=False):
+def pw_transcript(name, runs, with_zero_sheet=False, sent=True):
     """A session transcript with one `bin/item-search --prior-work <words>` call per (words, result) of `runs`."""
     results = [("bin/item-search --prior-work " + words, text, False) for words, text in runs]
     if with_zero_sheet:
         results.append(('bin/item-search "merge queue"', "0 hits in %s for merge queue" % SC_BOX_SHEET, False))
-    return sc_box_transcript(name, results)
+    return sc_box_transcript(name, results, sent)
 
 
 def pw_refused(r):
@@ -1070,7 +1070,7 @@ def case_question_box_prior_work():
                                                                problem="Problem (risk): the rename moves the queue reader across every lane",
                                                                based=("Based on (read): the reader has two callers (lib/queue.py:9)",),
                                                                departs="Departs from: lib/queue.py:read_queue — the reader gets a new name",
-                                                               options=[{"label": "Rename it", "description": "Gain: one name for the reader. Lose: old links break."},
+                                                               options=[{"label": "Rename it (Recommended)", "description": "Gain: one name for the reader. Lose: old links break."},
                                                                         {"label": "Keep it", "description": "Gain: links stay. Lose: two names for the reader."}])["questions"][0]]}
     r = run_hook(question_input(box=two, transcript=pw_transcript("pw-two", [PW_BACKING])), answer=ALLOW)
     check("question box prior work: a run that backs one question of two refuses the box", pw_refused(r), detail(r))
@@ -1107,7 +1107,8 @@ def case_question_box_prior_work_reads_the_transcript_once():
 # and the same turn with a delivered send to the writer.
 ROUTE_RULE_TEXT = "Pick guard: a question to the owner was not sent to the page writer"
 ROUTE_NO_SEND = transcript_file("route-no-send", [ask_record()])
-ROUTE_SENT = transcript_file("route-sent", [ask_record(), *writer_sent_records()])
+ROUTE_NO_SEND_RUN = pw_transcript("route-no-send-run", [PW_BACKING], sent=False)  # a prior-work run, no send to the writer
+ROUTE_SENT = pw_transcript("route-sent", [PW_BACKING])  # the writer send, plus a prior-work run so the box passes the S4 check too
 
 
 def case_box_route_refuses_a_main_box_with_no_send_to_the_writer():
@@ -1129,7 +1130,7 @@ def case_box_route_sent_box_reaches_the_model_judge():
 
 def case_box_route_skips_an_agent_box():
     # Control: an agent's box (agent_id set) is not this session's question, so the route check does not run on it.
-    r = run_hook(question_input(agent="agent_route1", transcript=ROUTE_NO_SEND), answer=ALLOW)
+    r = run_hook(question_input(agent="agent_route1", transcript=ROUTE_NO_SEND_RUN), answer=ALLOW)
     check("question box: an agent's box with no send to the page writer is not refused by the route check",
           r.code == 0 and not r.deny(), detail(r))
 
