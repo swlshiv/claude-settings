@@ -1,0 +1,1 @@
+- install-tmpdir-space-split: `under_temp` in `install.sh` loops over its temp-root list unquoted (`for ut_r in $ut_roots`), so a `TMPDIR` that holds a space splits into two words and a clone under it is not seen as under a temp folder. Not testable on this machine. Decision: roles-findings-are-debts-or-notes.
