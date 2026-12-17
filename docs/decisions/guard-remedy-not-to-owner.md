@@ -182,7 +182,7 @@ Text: `OWNER_REFUSAL`. Owner ruling, 2026-11-01 23:31 CST.
 
 Text: `ON_PAGE_FORM_REASON`. Owner ruling own-713-a, 2026-11-15 11:57 CST (page item plus option lines), for a reply with options; the wording for a reply with no options is a lane pick of 17:26 CST Dec 10, 2026, as decision `questions-go-to-owner` says.
 
-- Once the question is on the page (a counted send, or an items write), the reply takes the chat form. A reply with options holds `Page item: <id>` and one `a) <label>` line per option, and nothing longer; a Departs from line may sit with it. Every cite sits above its options, or every cite below them. A reply with no options holds `Page item: <id>` alone.
+- Once the question is on the page (a counted send, or an items write), the reply takes the chat form. `on_page_form_problem` reads two line shapes and refuses no other line. A reply with options holds `Page item: <id>` and one `a) <label>` line per option. Every cite sits above its options, or the last cite sits below them all. A reply with no options holds one cite line, `Page item: <id>`. The Goal, Problem, Based on, Departs from and Unvetted lines are judged by `form_problem` and the past-ruling check, so this check keeps no list of allowed lines. No code check stops a long evidence paragraph in chat: that rests on the one-sentence rule (ruling own-1122-c) as prose. Ruling for the lines a pick keeps: owner, Dec 12, 2026 21:56 CST (the Goal, Problem and Based on lines on every reply with a pick), in decision `question-form`.
 - The refusal names the form and what was sent, never an item number, which only the page writer knows. A lane keeps its own route.
 
 ### Lane pick guard (lane sessions)

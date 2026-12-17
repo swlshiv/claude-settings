@@ -2115,9 +2115,9 @@ NO_WRITER_NOTE = "question not sent: this repo has no page writer"
 ON_PAGE_FORM_REASON = owner_line(
     "Pick guard",
     "a send to the page writer or an items write went out this turn, so the question is on the page, and the reply "
-    "takes the chat form: with options, `Page item: <id>` and one `a) <label>` line per option, and nothing longer "
-    "but a `Departs from:` line; "
-    "with no options, `Page item: <id>` alone (owner ruling own-713-a, a page item plus option lines)")
+    "takes the chat form: with options, `Page item: <id>` and one `a) <label>` line per option, each on its own line; "
+    "with no options, `Page item: <id>` alone on its line (owner ruling own-713-a, a page item plus option lines). "
+    "The form check reads those lines only; the Goal, Problem, Based on and Departs from lines keep their own checks")
 PARENT_TARGETS = set(layout.PARENT_TARGETS)
 # The pick refusal's lease remedy, on the key path with no usable key: a held lease/triage row with no send id, or no row.
 NO_ID_REMEDY = "lease/triage is held with no send id, so its holder gives it back and takes it once"
@@ -2622,11 +2622,13 @@ LANE_QUEUED_REFUSAL = owner_line(
 
 
 def on_page_form_problem(text):
-    """ON_PAGE_FORM_REASON unless the reply's Input Needed item is the chat form of a question already on the page.
-    With options: cite lines and option lines, plus a Departs from line. The cites sit above the options, or
-    one sits below them (the cites rule in skills/waiting-page/SKILL.md): a reply with a cite after an option line
-    has no option line after its last cite. With none: the cite line alone. A cite line holds the cite and no other words.
-    The three line shapes are hooks/question_form.py's, the one home of each."""
+    """ON_PAGE_FORM_REASON unless the reply's Input Needed item holds the chat form of a question already on the page.
+    It reads two line shapes and refuses no other line: the cite line (`Page item: <id>`, with no other words on it) and
+    the option lines. With options, the cites sit above them, or the last cite sits below them all (the cites rule in
+    skills/waiting-page/SKILL.md): a reply with an option line after its last cite is refused. With none, one cite line
+    is enough. Every other line (Goal, Problem, Based on, Departs from, Unvetted, evidence) is form_problem's and the
+    past-ruling check's to judge, so this check keeps no list of allowed lines. The two line shapes are
+    hooks/question_form.py's, the one home of each."""
     _hooks_on_path()
     import question_form
     lines = [x.strip() for x in input_needed_section(text).splitlines() if x.strip()]
@@ -2637,12 +2639,10 @@ def on_page_form_problem(text):
             cites.append(n)
         elif question_form.CHAT_OPTION_LINE.match(line):
             options.append(n)
-        elif not question_form.DEPARTS_LINE.match(line):
-            return ON_PAGE_FORM_REASON
     if not cites:
         return ON_PAGE_FORM_REASON
     if not options:
-        return "" if len(lines) == 1 else ON_PAGE_FORM_REASON
+        return ""
     # Every cite sits above the options, or the last cite sits below them all.
     return "" if cites[-1] < options[0] or options[-1] < cites[-1] else ON_PAGE_FORM_REASON
 
