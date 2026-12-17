@@ -2588,6 +2588,15 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assert_unattended_env(lines, "ls-remote")
         self.assert_unattended_env(lines, "fetch")
 
+    def test_a_caller_value_does_not_reach_the_hook_git_at_ls_remote_or_fetch(self):
+        # bounded_git's env prefix overrides a caller's values for its git child: a caller that sets GCM_INTERACTIVE=always
+        # (and GIT_TERMINAL_PROMPT=1) still gives ls-remote and fetch the forced values.
+        folder, lines = self.unattended_env_run(caller={"GIT_TERMINAL_PROMPT": "1", "GCM_INTERACTIVE": "always"})
+        self.assert_stub_reached(folder, "ls-remote")
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_unattended_env(lines, "ls-remote")
+        self.assert_unattended_env(lines, "fetch")
+
     def test_a_session_worktree_and_its_pin_share_one_store_and_one_fetch(self):
         # The session is a linked worktree of the pinned clone: both name one store, so the start refreshes it once.
         lane = self.add_lane_worktree()
