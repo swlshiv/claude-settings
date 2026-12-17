@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit ac127c688f9a9f568a780340800137663f2a26c4
+Built from commit 7500592513a178eb77fbaeaccfd9c1f141cc8087
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -763,6 +763,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `scoped-green-hides-late-red` | A full push run that was unfinished when a newer scoped run started, and that the scoped run passed over, can end red, cancelled or timed out later from a cause with no diff (a flake, a time-pinned test, an unmapped file). | [`docs/debts/scoped-green-hides-late-red.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/scoped-green-hides-late-red.md) |
 | `secret-patterns-bare-prefixes` | `SECRET_SHAPES` has no pattern for a bare Hugging Face (`hf_`), PyPI (`pypi-`), npm (`npm_`), Google OAuth client secret (`GOCSPX-`) or SendGrid (`SG.`) token. | [`docs/debts/secret-patterns-bare-prefixes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/secret-patterns-bare-prefixes.md) |
 | `section-clash-no-renumber` | Two PRs that take the same guard test section number clash. | [`docs/debts/section-clash-no-renumber.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/section-clash-no-renumber.md) |
+| `section-header-reads-as-comment` | `lint/comment_only.py` drops a Python file's line-1 comment, so a push after a green head that only changes a guard section file's `# section <n>` line reads as comment-only. | [`docs/debts/section-header-reads-as-comment.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/section-header-reads-as-comment.md) |
 | `selector-misses-script-tests` | `candidates()` maps no test to some scripts that a test runs, where neither the test's name nor the selector's read of Python tests finds the link, such as some extensionless files and shell scripts. | [`docs/debts/selector-misses-script-tests.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/selector-misses-script-tests.md) |
 | `send-tool-lists-drift` | `lint/_transcript.py` SEND_TOOLS names the desktop session send tool, `mcp__ccd_session_mgmt__send_message`. | [`docs/debts/send-tool-lists-drift.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/send-tool-lists-drift.md) |
 | `session-home-lane-visit` | A top-level session whose `cwd` enters a non-agent lane tree gets a session-home record naming it, and a return to the primary does not clear it. | [`docs/debts/session-home-lane-visit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/session-home-lane-visit.md) |
