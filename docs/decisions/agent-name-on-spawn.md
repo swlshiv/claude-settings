@@ -37,7 +37,7 @@ The send half, under rule `sendmessage-session-id` (the rule that judges a SendM
 
 ## Cost
 
-- No process, no network, no file written. Only for a built-in `SendMessage` with a non-empty `to`: one transcript read for the lane check. When the lane check passes, one more read finds the spawns.
+- No process, no network, no file written. Only for a built-in `SendMessage` with a non-empty `to`: a transcript read for the lane check, and another read for the spawns when the lane check passes.
 
 ## Limits
 
