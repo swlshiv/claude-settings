@@ -173,6 +173,14 @@ export CLAUDE_SETTINGS_FETCH_TIMEOUT=30
 # runs every case below for real.
 probe_dir=$(mktemp -d "$work/probe.XXXXXX")
 printf 'probe\n' > "$probe_dir/target"
+# Git Bash makes a real link only with MSYS=winsymlinks:nativestrict. The suite sets it as install.sh does: the person's
+# own value stays and the setting is appended after it. Exported, so the probe and every fixture's own ln see it too:
+# a bare ln -s in a fixture copies the target unless MSYS is set, and then the fixture's link check fails.
+case " ${MSYS:-} " in
+  *" winsymlinks:nativestrict "*) ;;
+  *) MSYS="${MSYS:+$MSYS }winsymlinks:nativestrict" ;;
+esac
+export MSYS
 ln -sfn "$probe_dir/target" "$probe_dir/link" 2>/dev/null
 if [ -L "$probe_dir/link" ]; then
   SYMLINK_CAPABLE=1
