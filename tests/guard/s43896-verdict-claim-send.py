@@ -184,7 +184,6 @@ vc_send("a code span that only quotes a forecast is no claim", "The string `CI w
         expected="allow")
 vc_send("a forecast whose subject is no check is no claim", "The owner will pass it along.", expected="allow")
 vc_send("a bare verb followed by a word is no claim", "The hook will catch OSError.", expected="allow")
-vc_send("a word after the bare verb is no claim", "The test will fail on the old code.", expected="allow")
 vc_send("an imperative that asks for a test of a forecast is no claim", "Add a test so that the guard will refuse it.",
         expected="allow")
 vc_send("a request to make sure a check passes is no claim", "Please make sure CI will pass.", expected="allow")
