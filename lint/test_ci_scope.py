@@ -2379,6 +2379,23 @@ class WholeTreeCensus(unittest.TestCase):
         unlisted = "import os\n\n\ndef test_root():\n    root = os.path.dirname(__file__)\n    return root\n"
         self.assertEqual(census_hits({"hooks/test_d.py": unlisted}), set(), "a root that no listing reads is no read")
 
+    # Named failure: four suites list the repository through a root bound inside a def, and the census saw none of them. A root bound in
+    # a def reaches the repository as its value does.
+    def test_a_root_bound_in_a_def_from_the_file_lists_the_repository(self):
+        walk = "import os\n\n\ndef test_walks():\n    root = os.path.dirname(__file__)\n    return list(os.walk(root))\n"
+        self.assertEqual(census_hits({"hooks/test_c.py": walk}), {"hooks/test_c.py"},
+                         "a listing of a root bound in the def from __file__ reads the repository")
+        helper = ("import os\nHERE = os.path.dirname(__file__)\n\n\ndef tree(folder):\n    repo = os.path.dirname(HERE)\n"
+                  "    return os.listdir(os.path.join(repo, folder))\n\n\ndef test_names():\n    return tree('hooks')\n")
+        self.assertEqual(census_hits({"lint/test_e.py": helper}), {"lint/test_e.py"},
+                         "a listing of a root bound in the def from a module anchor (HERE) reads the repository")
+
+    # Control: a root named ROOT that a run folder binds is no repository root, so a listing under it reads no repository file.
+    def test_a_root_named_root_from_a_run_folder_is_no_hit(self):
+        run = "import os\nROOT = make_run_folder()\n\n\ndef test_lists():\n    base = os.path.join(ROOT, 'x')\n    return os.listdir(base)\n"
+        self.assertEqual(census_hits({"hooks/test_f.py": run}), set(),
+                         "a listing under a root named ROOT that a run folder binds reads no repository file")
+
 
 def successor_tree(name, selector_text=None):
     """A scratch tree with the scope script as the successor of this one, and a selector stub: the script finds its selector by its own
