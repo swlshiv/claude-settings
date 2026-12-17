@@ -29,6 +29,8 @@ Lane's design, kept by the owner (item 1131): Every check surface calls the same
 
    S5 built (lane `grant-asks-read-claude-md`): `past_rulings` in `hooks/question_form.py` (`_claude_md_lines`) also reads each rule sentence (the text before a `<!-- rule:<id> -->` marker) and each Standing grants bullet of `CLAUDE.md` and `.claude/CLAUDE.md`, as candidates `claude-md/rule-<rule id>` and `claude-md/grant-<name>`. No new refusal rule. The over-asks it stops are the 13:13 and 13:47 CST Dec 6 ones. Cost: at most two file reads inside a call that already makes a model call; no file written. Measured on this repo's tree, Dec 11 2026, three grant questions (n=3): the right Standing grants bullet ranked 9, 9 and 68 of the 1256 to 1457 candidates that share a word with the question (about 1,700 before the share filter). Test: `case_past_rulings_reads_claude_md_rules_and_standing_grants`, red on the old reader (2 checks fail), green now.
 
+   Second change (owner page pick 1169 a, saved 20:00 CST Dec 11 2026: "A: Also read the claude-settings CLAUDE.md"; ruling `own-1169-a-past-ruling-check-reads-claude-settings`): `past_rulings` reads the CLAUDE.md files of the claude-settings pointer checkout (`guard_pointer` `pointer_checkout`) as well as the session repo's, so its Standing grants reach every repo. A repeated id is read once. Test: `case_past_rulings_reads_the_pointer_checkouts_claude_md`, red on the first change's reader (1 failed). Cost: at most two more file reads inside the same call.
+
 ## Slices (each red first, on a named old commit; one PR each, draft until reviewed)
 
 | Slice | Change | Stops (measured) | Cost |
