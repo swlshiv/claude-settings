@@ -2071,7 +2071,8 @@ class SuiteSteps(Job):
         self.make_repo({"merge/merge.py": 'def load_family(name):\n    return name\n_ll = load_family("merge_lane_lint.py")\n',
                         "merge/merge_lane_lint.py": "X = 1\n",
                         "merge/test_lane_lint.py": "import merge\n",
-                        "merge/test_merge.py": "import merge\n"}, {})
+                        "merge/test_merge.py": "import merge\n",
+                        "merge/test_no_import.py": "X = 2\n"}, {})
         loader = subprocess.run([sys.executable, self.MUTATE_GUARD, "--tests-for", "merge/merge.py"],
                                 cwd=self.root, capture_output=True, text=True, env=ENV)
         self.assertIn("merge/test_merge.py", loader.stdout.split(),
@@ -2085,6 +2086,9 @@ class SuiteSteps(Job):
                       "a family file takes the suites of its loader too: --tests-for merge/merge_lane_lint.py omits merge/test_merge.py, "
                       "which merge/merge.py takes, so a change to the family skips a suite a change to the loader runs\n"
                       + done.stdout + done.stderr)
+        self.assertEqual(set(done.stdout.split()), set(loader.stdout.split()) | {"merge/test_lane_lint.py"},
+                         "--tests-for merge/merge_lane_lint.py must name the loader's suites and the lane lint suite, and no other\n"
+                         + done.stdout + done.stderr)
         self.assertLessEqual(set(loader.stdout.split()), set(done.stdout.split()),
                              "--tests-for merge/merge_lane_lint.py must name every suite --tests-for merge/merge.py names\n"
                              + done.stdout + done.stderr)
