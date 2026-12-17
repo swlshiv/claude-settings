@@ -6037,8 +6037,9 @@ def git_lines(env, since=0):
     return read_or_empty(env["GIT_START_LOG"]).splitlines()[since:]
 
 
-def grep_starts(lines):
-    return sum(1 for ln in lines if "grep" in ln.split())
+def cat_file_starts(lines):
+    """The git starts that read the step folder: one `git cat-file --batch` per step read (lint/ruled_store.py step_records)."""
+    return sum(1 for ln in lines if "cat-file" in ln.split())
 
 
 def plain_folder(base):
@@ -6252,7 +6253,7 @@ def case_repeat_cost_one_call_one_grep_and_two_files():
     check("cost: one model call covers both new items",
           len(calls1) == 1 and ITEM_ID in prompt and ITEM_ID_2 in prompt
           and MSG_ONE.split("\n")[0] in prompt and MSG_TWO.split("\n")[0] in prompt, len(calls1))
-    check("cost: the judging Stop starts exactly one git grep", grep_starts(lines1) == 1, lines1)
+    check("cost: the judging Stop starts exactly one git cat-file, the step read", cat_file_starts(lines1) == 1, lines1)
     files1 = written_between(before, snapshot(cfg))
     check("cost: a flagged judging Stop writes the turn state and the inbox, nothing else",
           files1 == {turns_rel(sid), inbox_rel(sid)}, sorted(files1))
@@ -6260,12 +6261,12 @@ def case_repeat_cost_one_call_one_grep_and_two_files():
     p2, calls2 = stop(cfg, sid, root, answer=repeat_answer(ITEM_ID), extra_env=env)
     lines2 = git_lines(env, mid_start)
     check("cost: a Stop with no new item makes zero model calls", calls2 == [], len(calls2))
-    check("cost: a Stop with no new item starts no git grep", grep_starts(lines2) == 0, lines2)
+    check("cost: a Stop with no new item starts no git cat-file", cat_file_starts(lines2) == 0, lines2)
     check("cost: a Stop with no new item writes the turn state only",
           written_between(mid, snapshot(cfg)) <= {turns_rel(sid)}, sorted(written_between(mid, snapshot(cfg))))
-    extra = len(lines1) - len(lines2) - grep_starts(lines1)
-    check("cost: the judging Stop starts at most one non-grep git process beyond a Stop with nothing to judge",
-          extra <= 1, "judging=%d quiet=%d grep=%d" % (len(lines1), len(lines2), grep_starts(lines1)))
+    extra = len(lines1) - len(lines2) - cat_file_starts(lines1)
+    check("cost: the judging Stop starts at most one non-cat-file git process beyond a Stop with nothing to judge",
+          extra <= 1, "judging=%d quiet=%d cat-file=%d" % (len(lines1), len(lines2), cat_file_starts(lines1)))
 
 
 def candidates_part(prompt):
@@ -7802,12 +7803,12 @@ class CostTests(unittest.TestCase):
         changed = bytes_written(before, snapshot(cfg))
         return (captured.code, stopped.code), calls, git_lines(env, start), changed
 
-    def test_the_judging_stop_starts_one_grep_and_one_other_git_process(self):
+    def test_the_judging_stop_starts_one_cat_file_and_one_other_git_process(self):
         codes, calls, lines, _ = self.judging_stop("cost-argv")
         self.assertEqual(codes, (0, 0), "the capture and the judging Stop both exit 0; got %r" % (codes,))
         self.assertEqual(len(calls), 1, "the judging Stop makes one model call; got %d" % len(calls))
-        self.assertEqual(grep_starts(lines), 1, "the judging Stop starts one git grep; got %r" % lines)
-        others = [ln for ln in lines if "grep" not in ln.split()]
+        self.assertEqual(cat_file_starts(lines), 1, "the judging Stop starts one git cat-file, the step read; got %r" % lines)
+        others = [ln for ln in lines if "cat-file" not in ln.split()]
         self.assertEqual(len(others), 1, "one other git start; got %r" % others)
         self.assertIn("rev-parse", others[0].split(), "the other start reads the repo root: %r" % others)
         self.assertIn("--show-toplevel", others[0].split(), "the other start reads the repo root: %r" % others)
