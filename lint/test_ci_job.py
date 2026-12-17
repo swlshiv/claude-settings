@@ -2065,15 +2065,29 @@ class SuiteSteps(Job):
     def test_a_family_file_gets_the_suite_of_the_module_that_loads_it(self):
         # merge/merge.py loads merge/merge_lane_lint.py by path (load_family, decision merge-split-by-family), and the lane lint
         # suite imports merge. No import names the family file, so the selector must read the load to pick that suite.
+        # The family file also takes each suite its loader takes (merge/test_merge.py imports merge, and merge.py takes it), so a
+        # change to the family runs what a change to merge.py runs, and the lane lint suite on top.
         # Named failure: --tests-for names no suite for the family file, so a change to lane lint runs no lane lint suite.
         self.make_repo({"merge/merge.py": 'def load_family(name):\n    return name\n_ll = load_family("merge_lane_lint.py")\n',
                         "merge/merge_lane_lint.py": "X = 1\n",
-                        "merge/test_lane_lint.py": "import merge\n"}, {})
+                        "merge/test_lane_lint.py": "import merge\n",
+                        "merge/test_merge.py": "import merge\n"}, {})
+        loader = subprocess.run([sys.executable, self.MUTATE_GUARD, "--tests-for", "merge/merge.py"],
+                                cwd=self.root, capture_output=True, text=True, env=ENV)
+        self.assertIn("merge/test_merge.py", loader.stdout.split(),
+                      "the fixture: --tests-for names no suite for merge/merge.py that imports merge\n" + loader.stdout + loader.stderr)
         done = subprocess.run([sys.executable, self.MUTATE_GUARD, "--tests-for", "merge/merge_lane_lint.py"],
                               cwd=self.root, capture_output=True, text=True, env=ENV)
         self.assertIn("merge/test_lane_lint.py", done.stdout.split(),
                       "the fixture: --tests-for names no suite that loads merge/merge_lane_lint.py through merge.py\n"
                       + done.stdout + done.stderr)
+        self.assertIn("merge/test_merge.py", done.stdout.split(),
+                      "a family file takes the suites of its loader too: --tests-for merge/merge_lane_lint.py omits merge/test_merge.py, "
+                      "which merge/merge.py takes, so a change to the family skips a suite a change to the loader runs\n"
+                      + done.stdout + done.stderr)
+        self.assertLessEqual(set(loader.stdout.split()), set(done.stdout.split()),
+                             "--tests-for merge/merge_lane_lint.py must name every suite --tests-for merge/merge.py names\n"
+                             + done.stdout + done.stderr)
 
     PREP_WIRING = step("Wiring suite", "echo prep\npython3 hooks/test_wiring.py")
     WIRING_WITH_ARG = step("Wiring suite", "python3 hooks/test_wiring.py -v")
