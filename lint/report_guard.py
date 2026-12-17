@@ -2110,7 +2110,7 @@ LANE_REFUSAL = owner_line(
     "its parent")
 NO_PAGE_NOTE = "pick not sent: this repo has no waiting page"
 NO_WRITER_NOTE = "question not sent: this repo has no page writer"
-# Once the question is on the page, the reply cites the item by the id the session sent and names no item number,
+# Once the question is on the page, the reply cites the item by its id and names no item number,
 # which only the page writer knows ("Chat first" in the waiting-page skill holds the form).
 ON_PAGE_FORM_REASON = owner_line(
     "Pick guard",
@@ -2627,26 +2627,27 @@ def on_page_form_problem(text):
     the option lines. With options, each cite owns its own option lines (the cites rule in skills/waiting-page/SKILL.md):
     cites above own the option lines after them, up to the next cite; cites below own the lines before them, back to
     the cite before. The side is the reply's: cites below when an option line comes before the first cite and none after
-    the last. An option line after the last cite is refused only when no cite owns it: when an option line comes before
-    the first cite as well, or when that cite repeats an earlier cite's id (it is then that question's cite below its
-    options, and owns none). The last cite may sit below every option. A letter that repeats under one cite is a second
-    block with no cite of its own, and the reply is refused. With no options, one cite line is enough.
+    the last. An option line after the last cite is refused when no cite owns it: when an option line comes before the
+    first cite as well (a cite below earlier options owns the lines before it, so the line after it has no owner). The
+    last cite may sit below every option. A letter in the `a)` or `a.` list form that repeats under one cite is a second
+    block with no cite of its own, and the reply is refused; a pick line such as `A - x` does not count as a letter.
+    With no options, one cite line is enough.
     Every other line (Goal, Problem, Based on, Departs from, Unvetted, evidence) is form_problem's and the
     past-ruling check's to judge, so this check keeps no list of allowed lines. The two line shapes are
     hooks/question_form.py's, the one home of each."""
     _hooks_on_path()
     import question_form
     lines = [x.strip() for x in input_needed_section(text).splitlines() if x.strip()]
-    cites, ids, options = [], [], []
+    cites, options = [], []
     for n, line in enumerate(lines):
         cite = question_form.PAGE_ITEM_CITE.search(line)
         if cite and not re.sub(r"[\s*_`.,;:()\-]+", "", line[:cite.start()] + line[cite.end():]):
             cites.append(n)
-            ids.append(cite.group(1).rstrip(".,;:)"))
         else:
             option = question_form.CHAT_OPTION_LINE.match(line)
             if option:
-                options.append((n, option.group(1).lower()))
+                listed = line[option.end(1):].lstrip("*")[:1] in (")", ".")
+                options.append((n, option.group(1).lower(), listed))
     if not cites:
         return ON_PAGE_FORM_REASON
     if not options:
@@ -2656,13 +2657,11 @@ def on_page_form_problem(text):
         return ON_PAGE_FORM_REASON  # option lines before the first cite and after the last: no cite owns the first ones
     # The option letters between each pair of cites: a block before a cite is that cite's (cites below), after it too (above).
     blocks = [[] for _ in range(len(cites) + 1)]
-    for n, letter in options:
-        blocks[sum(c < n for c in cites)].append(letter)
-    for i, block in enumerate(blocks):
+    for n, letter, listed in options:
+        if listed:
+            blocks[sum(c < n for c in cites)].append(letter)
+    for block in blocks:
         if len(block) != len(set(block)):
-            return ON_PAGE_FORM_REASON
-        # With cites above, a cite that repeats an earlier cite's id is that question's cite below its options: it owns none.
-        if not below and i and block and ids[i - 1] in ids[:i - 1]:
             return ON_PAGE_FORM_REASON
     return ""
 
