@@ -13261,8 +13261,8 @@ class QueueClash(RecordsEnv):
 
     def test_a_head_holding_an_entry_aheads_section_file_refuses_a_second_file_with_its_number(self):
         # The head holds entry #9's section file, the same path and bytes, and adds a second section file with the same number, 43882, under another name.
-        # The head's own tree holds 43882 twice, and git merges the two clean. queue_section_clash skips every entry file whose path the head also adds, so the
-        # second file is never compared with #9's file, and the head enqueues. The refusal must name both files and #9.
+        # The head's own tree holds 43882 twice, and git merges the two clean. queue_section_clash skips an entry file only against the head file at the same path,
+        # so the second file is compared with #9's file. The refusal must name both files and #9.
         entry = self.queue_entry("queued-dup", {QUEUE_ENTRY_SECTION: section_text(43882)})
         self.on("feat", {QUEUE_ENTRY_SECTION: section_text(43882), QUEUE_HEAD_SECTION: section_text(43882)})
         self.host.queue_ahead = [(9, entry)]
