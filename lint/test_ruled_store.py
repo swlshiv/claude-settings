@@ -2179,6 +2179,21 @@ class StepReadersOneHome(unittest.TestCase):
             self.assertEqual(proc.returncode, 2, "--base with a ref git cannot read exited %d, not 2; stdout %r; stderr %r"
                              % (proc.returncode, proc.stdout, proc.stderr))
             self.assertTrue(proc.stdout.startswith("unknown:"), "--base with a ref git cannot read printed no unknown line: %r" % proc.stdout)
+        root, scratch = growth_repo("unreadable-kept")
+        base = point_ref(root, "refs/heads/main", {RULED_FILE: "KEPT = {}\n"}, scratch, message="base")
+        shapes = (
+            ("an annotated KEPT", 'KEPT: dict = {("c.py", "h"): "r"}\n'),
+            ("no KEPT statement", "x = 1\n"),
+            ("a KEPT that is not a literal", "KEPT = dict(c=1)\n"),
+        )
+        for n, (label, src) in enumerate(shapes):
+            with self.subTest(label):
+                point_ref(root, "refs/heads/pr-%d" % n, {RULED_FILE: src}, scratch, parents=[base], message="Test: an unnamed pair")
+                try:
+                    state = growth_check(root, "refs/heads/main", "refs/heads/pr-%d" % n)[0]
+                except Exception as err:  # the red names the cause: the check raised where it should say unknown
+                    state = "raised %s" % type(err).__name__
+                self.assertEqual(state, "unknown", "KEPT as %s reads %s, not unknown" % (label, state))
 
     def test_a_base_with_no_kept_list_counts_every_pair_as_added(self):
         kept = {("c.py", "h"): "r", ("d.py", "i"): "r"}
