@@ -1,4 +1,4 @@
-# A CI or lane lint step stops only on a hang
+# A CI or lane lint step stops only on a hang, or on a full disk outside CI
 
 Question: when may CI or lane lint stop a running step?
 
@@ -11,6 +11,8 @@ Owner ruling R2, 2026-11-23 10:49 CST, typed in the consultant's chat, as the co
 Owner, 2026-11-23 21:21 CST: "Yeah R2 can get worked on now we've built a good amount since then that i trust you to tackle it". The consultant reads this as covering the hang stop, a standard way to resume, and cap sizing. That reading is the consultant's, not the owner's words.
 
 Ruling: only on a hang. A hang is no new output byte and no CPU advance in any process under the step, for N seconds. This is the rule that decision `stall-watch` (the session stall watch) uses to report.
+
+A full disk is a second stop, with its own home: outside CI it also stops a step run under `bin/verdict` (decision `machine-load-brake`). `DiskWatch.__init__` in `hooks/_nowindow.py` turns that stop off when `CI` or `GITHUB_ACTIONS` is `true`.
 
 - Limit on every platform: a silent step that keeps starting short processes (a poll loop) is not stopped by the hang stop, and a CI step falls back to its job cap, where its job has one. The ci-job run of lane lint and its touched tests have no time cap: the merge tool's time bound is removed (owner ruling `own-lint-bound-c-4115-first`, 00:51 CST Dec 6, 2026, option c), so nothing stops such a loop there. The mutation shard that lane lint runs for a head that touches `hooks/mutate_*` keeps its CI job's cap. On Linux, reaped children's CPU counts as work (`hooks/_nowindow.py` `tree_cpu`). On macOS, where that CPU cannot be read (no `/proc`), a process under the step that was not in the baseline sample also counts as work. On Windows, the job's total time counts the CPU of every process that has ended, so a short busy child between two checks is work.
 - macOS gap: `bin/verdict` `hang_check`, through the `_nowindow.reaped_readable()` branch, can read a hang when a child that used CPU has exited and the parent sleeps. A healthy suite quiet for N seconds in that shape would stop. No stretch of the six suites has that shape, by reading; unmeasured.
