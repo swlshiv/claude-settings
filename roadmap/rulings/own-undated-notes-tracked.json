@@ -1,0 +1,11 @@
+{
+  "id": "own-undated-notes-tracked",
+  "at": "2026-12-17T08:55:00-06:00",
+  "title": "The undated notes are tracked, not expired or deleted",
+  "ruling": "Owner, 08:55 CST Dec 17, typed in lane backlog-health's chat (relayed by that lane, message 08:56 CST Dec 17): the 839 undated notes \"are to be tracked\". The lane reads it as: they stay, are not expired or deleted, and are listed to be dated. The 839 count is the lane's and was not re-run by triage.",
+  "quote": "are to be tracked",
+  "source": "Message from lane backlog-health to triage, 08:56 CST Dec 17 2026, quoting the owner typed in its chat (relayed; the effects are the lane's reading and were not checked by triage).",
+  "status": "open",
+  "supersedes_none": "answers the open question in step notes-expiry-has-an-actor on what to do with undated notes (re-date or treat as expired); decision notes-sightings-expiry already says an undated note is never expired",
+  "step": "notes-expiry-has-an-actor"
+}

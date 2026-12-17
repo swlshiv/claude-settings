@@ -1,0 +1,11 @@
+{
+  "id": "own-notes-tracked-not-solved",
+  "at": "2026-12-17T08:42:00-06:00",
+  "title": "Notes are tracked, not all done or solved",
+  "ruling": "Owner, 08:42 CST Dec 17, typed in lane backlog-health's chat (relayed by that lane, message 08:56 CST Dec 17): \"I dont think the goal though is for notes to all be done/solved moreso just tracked\". The lane reads it as: a note's Step line is a label, closing a step need not delete its notes, and the expiry plan's delete lists become the small part. The lane's reading is not his ruling; his pick on who acts, on what the Step line means and on the clock stays on the page.",
+  "quote": "I dont think the goal though is for notes to all be done/solved moreso just tracked",
+  "source": "Message from lane backlog-health to triage, 08:56 CST Dec 17 2026, quoting the owner typed in its chat (relayed; the effects are the lane's reading and were not checked by triage).",
+  "status": "open",
+  "supersedes_none": "narrows the aim of step notes-expiry-has-an-actor (notes need not all be deleted or solved); decision notes-sightings-expiry is not edited",
+  "step": "notes-expiry-has-an-actor"
+}

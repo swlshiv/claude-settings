@@ -1,0 +1,11 @@
+{
+  "id": "own-relayed-override-whole-record-quote",
+  "at": "2026-12-17T08:58:00-06:00",
+  "title": "A relayed override quote must equal one whole typed record of his",
+  "ruling": "Owner, 08:58 CST Dec 17, typed in the relayed-owner-words lane's chat (relayed by that lane, message 08:58 CST Dec 17), choosing between \"Newest turn\" and \"Whole-record quote\": \"Whole-record quote\". The lane reads it as: the relayer sends a quote and it must equal one whole typed record of his in the sender's chat, and the check fails closed when the chat is unreadable. The refuter's conditions come with it as build requirements, not his rulings: bind the sender chat to the harness frame's from-session, add a spend-once or binding act against replay of old overrides with no clock, and name the source value passed to the chain. Still open for him: who builds it, and whether an override typed for session A may be relayed to session B.",
+  "quote": "Whole-record quote",
+  "source": "Message from the relayed-owner-words lane to triage, 08:58 CST Dec 17 2026, quoting the owner (relayed; the effects are the lane's reading and were not checked by triage).",
+  "status": "open",
+  "supersedes_none": "refines own-relayed-override-checked-quote: how the receiver matches the quote; supersedes nothing",
+  "step": "relayed-owner-words-count"
+}
