@@ -186,3 +186,4 @@ A name in the first column may not appear in any tracked file or path. `lint/che
 | `HARNESS_SCOPE` (inside words) | `CI_SCOPE` | — |
 | `red proof` (inside words) | `red run` | — |
 | `red-proof` (inside words) | `red run` | — |
+| `building-guard-needs-incident` | `building-guard-needs-mistake-or-grant` | — |
