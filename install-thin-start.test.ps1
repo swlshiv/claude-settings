@@ -231,6 +231,24 @@ $rc = Invoke-Start $fx @()
 Check 'hook5: a post-merge hook without the install.ps1 marker is still there' (Test-Path -LiteralPath $fx.Hook)
 Check 'hook5: and its bytes are unchanged' ((Test-Path -LiteralPath $fx.Hook) -and ([IO.File]::ReadAllText($fx.Hook) -ceq $own))
 
+# ---- hook6: a marked post-merge hook that the start cannot delete stays; the start prints one WARN line and runs install.sh
+# Windows will not delete a file another handle holds without FILE_SHARE_DELETE. This handle shares read only, so the start can
+# still read the hook to find its marker, and its delete fails. A failed delete prints one WARN line and the run goes on.
+if ($IsWin -and $CanRecord) {
+    $fx = New-Fixture 'hook6'
+    Set-GitShell $fx
+    Write-Utf8 $fx.Hook ("#!/bin/sh`n$Marker`nexit 0`n")
+    $held = [IO.File]::Open($fx.Hook, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try { $rc = Invoke-Start $fx @('--cloud', 'beta') } finally { $held.Close() }
+    $childOut = Get-Content -Raw -LiteralPath (Join-Path $fx.Root 'child.out')
+    Check 'hook6: a marked post-merge hook that cannot be deleted is still there' (Test-Path -LiteralPath $fx.Hook)
+    Check 'hook6: the start prints one WARN line that names the failed delete' (@([regex]::Matches([string]$childOut, 'WARN: could not remove the post-merge hook')).Count -eq 1)
+    Check 'hook6: the run goes on: the start exits 0' ($rc -eq 0)
+    Check 'hook6: and Git Bash runs install.sh with the arguments' ($null -ne (Read-Argv $fx))
+} else {
+    Skip 'hook6: a failed post-merge hook delete' 'needs Windows PowerShell 5.1 on Windows, where a held file cannot be deleted'
+}
+
 }
 
 } finally {
