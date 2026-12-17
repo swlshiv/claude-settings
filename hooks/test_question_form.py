@@ -2380,6 +2380,36 @@ def case_past_rulings_finds_a_note_and_a_todo_item():
     check("past rulings todo: a ruling in docs/todo.md reaches the candidates", TODO_MARK in text, text[:300])
 
 
+def case_past_rulings_finds_a_todo_item_at_a_legacy_path():
+    # A repo whose todo list sits at its layout.json legacy-repos path keeps its items there, so the judge must read
+    # that path. The judge reads docs/todo.md only, so the item is missing. The path is the layout's own entry, read
+    # here, never copied. The origin is the GitHub URL repo_name reads; an insteadOf rewrite keeps any fetch on this
+    # run's bare. The default-layout case above is the green control.
+    import layout  # lint/layout.py, the one home of where each kind lives and of the legacy-repos map
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings legacy todo: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("past-legacy-todo", decisions={"quartz-control": CONTROL_RULING})
+    bare = os.path.join(tcj.ROOT, "legacy-origin", "q-max.git")
+    if not os.path.isdir(bare):
+        os.makedirs(bare)
+        tcj.git(bare, "init", "-q", "--bare")
+    tcj.git(repo, "remote", "add", "origin", "https://github.com/swlshiv/q_max.git")
+    tcj.git(repo, "config", "url.%s.insteadOf" % bare, "https://github.com/swlshiv/q_max.git")
+    where = os.path.join(repo, *layout.legacy_repos()["swlshiv/q_max"]["todo"].split("/"))
+    os.makedirs(os.path.dirname(where), exist_ok=True)
+    with open(where, "w", encoding="utf-8") as handle:
+        handle.write(TODO_TEXT)
+    candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
+    text = "\n".join(candidates)
+    check("past rulings legacy todo: the decision that shares a word is still found (control)",
+          CONTROL_MARK in text, text[:300])
+    check("past rulings legacy todo: a todo item at the layout's legacy-repos path reaches the candidates",
+          TODO_MARK in text, "unknown: %s" % ", ".join(unknown))
+
+
 CLAUDE_MD_TEXT = ("# Rules\n\nA quartzrule sentence stays as written.<!-- rule:quartz-rule -->\n\n## Standing grants\n\n"
                   "- **Zephyr grant** (owner, 2026-12-01 09:00 CST). Any session may do the zephyrgrant act.\n"
                   "- **Other grant** (owner). Something else. " + ("filler " * 150) + "tailclausemark ends here.\n\n## Next\n\n- **Not a grant** bullet outside Standing grants.\n")
@@ -6117,7 +6147,8 @@ def main():
                  case_past_rulings_caps_and_ranks, case_past_rulings_reads_debts, case_key_overlap,
                  case_key_overlap_resend_and_fact_lists, case_key_overlap_similar_questions_clash,
                  case_past_rulings_skips_the_debt_notes_file,
-                 case_past_rulings_finds_a_note_and_a_todo_item, case_past_rulings_reads_claude_md_rules_and_standing_grants,
+                 case_past_rulings_finds_a_note_and_a_todo_item, case_past_rulings_finds_a_todo_item_at_a_legacy_path,
+                 case_past_rulings_reads_claude_md_rules_and_standing_grants,
                  case_past_rulings_empty_or_absent_stores_never_refuse,
                  case_past_rulings_full_notes_store_keeps_the_rare_word_inside_the_cap,
                  case_past_rulings_one_common_word_record_survives_a_flood_under_the_cap, case_past_rulings_finds_a_ledger_gripe,
