@@ -65,7 +65,7 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 from app_notice_fixture import app_block, app_prompt, app_owner_content  # noqa: E402  the one app block (testing/app_notice_fixture.py)
-from shared_names import RELAY_LINE, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice tag and the relay line (hooks/shared_names.py)
+from shared_names import DESKTOP_CHECKIN_TOOLS, RELAY_LINE, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice tag, the relay line and the check-in tools (hooks/shared_names.py)
 MODULE_PATH = os.environ.get("LOCAL_TIME_UNDER_TEST") or os.path.join(HERE, "local_time.py")
 sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
@@ -4072,11 +4072,13 @@ RELAY_UNREAD, RELAY_UNMATCHED, RELAY_SPENT = "relay-unread", "relay-unmatched", 
 RELAY_KEY_DIR = os.path.join("state", "relay")
 
 
-def relay_text(words, uuid=RELAY_UUID, when="21:35 CST Dec 16", act="rm-guard for /x"):
+def relay_text(words, uuid=RELAY_UUID, when="21:35 CST Dec 16", act="rm-guard for /x", frame=None):
     """The relayed prompt: the peer frame from the sender's desktop session, then the one Grant line. The line is written
-    with RELAY_LINE, the one home of its shape (hooks/shared_names.py); the frame stays a literal here."""
+    with RELAY_LINE, the one home of its shape (hooks/shared_names.py); the frame stays a literal here. `frame`, when given,
+    is the opening tag as written (a uds frame names its sender in from-session)."""
     line = RELAY_LINE.format(words=words, when=when, act=act)
-    return '<cross-session-message from="local_%s">\n%s\n</cross-session-message>' % (uuid, line)
+    opening = frame if frame is not None else '<cross-session-message from="local_%s">' % uuid
+    return '%s\n%s\n</cross-session-message>' % (opening, line)
 
 
 def relay_sender(cfg, records, cli=RELAY_CLI, prior=(), project="-relay-sender", uuid=RELAY_UUID):
@@ -4104,6 +4106,17 @@ def relay_run(cfg, prompt, remote=None):
 def relay_logged(cfg, decision):
     """True when guard.log holds a line that names `decision` (RELAY_UNREAD, RELAY_UNMATCHED or RELAY_SPENT)."""
     return any(decision in line for line in ov_log(cfg))
+
+
+def relay_refusal_logged(cfg):
+    """True when guard.log holds a line under the relay rule whose decision is a relay- decision: a refusal of a relay."""
+    override_module, _ = hooks_modules()
+    return any(override_module.RELAY_RULE in line and "relay-" in line for line in ov_log(cfg))
+
+
+def refusal_lines(out):
+    """How many lines of the receiver's stdout are the relayed refusal line, the one line a refused relay prints."""
+    return sum("a relayed grant counts nothing" in line for line in out.splitlines())
 
 
 def unreadable_file(path):
@@ -4253,8 +4266,8 @@ def case_relay_peer_or_system_record_grants_nothing():
 def case_relay_unreadable_chat_grants_nothing():
     """the sender's chat is missing, unreadable, one of two matches, or named by an id that leaves the projects folder:
     grants nothing and is logged relay-unread"""
-    def refused(name, cfg):
-        relay_run(cfg, relay_text("override 15m"))
+    def refused(name, cfg, prompt=None):
+        relay_run(cfg, prompt if prompt is not None else relay_text("override 15m"))
         check("relay: %s grants nothing" % name, not ov_pass_files(cfg), "files %r" % (ov_pass_files(cfg),))
         check("relay: %s is logged relay-unread" % name, relay_logged(cfg, RELAY_UNREAD), "log %r" % (ov_log(cfg),))
 
@@ -4284,6 +4297,12 @@ def case_relay_unreadable_chat_grants_nothing():
     with open(os.path.join(cfg, "projects", "escape.jsonl"), "w", encoding="utf-8") as handle:
         handle.write(owner_turn("override 15m") + "\n")
     refused("a sender id with ../ that names the escape file", cfg)
+
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("override 15m")])  # the desktop record of the id in from-session holds the words
+    frame = '<cross-session-message from="uds:/tmp/relay.sock" from-session="local_%s">' % RELAY_UUID
+    refused("a frame from a uds socket that names the desktop id in from-session", cfg,
+            relay_text("override 15m", frame=frame))
 
 
 def case_relay_cloud_receiver_grants_nothing():
@@ -4325,6 +4344,59 @@ def case_relay_app_block_before_the_frame_grants():
     got = ov_pass(cfg)
     check("relay: a relay that follows the app block grants the 15 minute override",
           relay_granted_timed(cfg), "got %r; files %r" % (got, ov_pass_files(cfg)))
+
+
+def case_relay_scheduled_prompt_grants_nothing():
+    """a relay whose whole prompt equals a prompt the sender session scheduled (CronCreate or ScheduleWakeup, in the sender's
+    chat) grants nothing. The same relay beside a scheduled prompt of other text still grants: session_wrote reads the full
+    relayed prompt against the sender's chat."""
+    for tool in DESKTOP_CHECKIN_TOOLS:
+        cfg = ov_cfg()
+        relay_sender(cfg, [owner_turn("override 15m"), scheduled_call(tool, relay_text("override 15m"))])
+        relay_run(cfg, relay_text("override 15m"))
+        check("relay: a relay whose whole prompt is a %s prompt the sender scheduled grants nothing" % tool,
+              not ov_pass_files(cfg), "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
+        cfg = ov_cfg()
+        relay_sender(cfg, [owner_turn("override 15m"), scheduled_call(tool, "check the batch and report back")])
+        relay_run(cfg, relay_text("override 15m"))
+        check("relay: the same relay beside a %s prompt of other text still grants the 15 minute override" % tool,
+              relay_granted_timed(cfg), "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
+
+
+def case_relay_judge_no_keeps_the_record_spent():
+    """a judge no on a matched relayed `use opus for builders` refuses once, with one guard.log line under the relay rule and
+    one line to the receiver, and keeps the record spent: the same record with a judge yes grants nothing, is not asked
+    again, and is logged relay-spent"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("use opus for builders")])
+    _, calls, out, _ = opus_type(relay_text("use opus for builders"), answer={"ok": False}, cfg=cfg)
+    check("relay: a judge no on a matched record asks the judge once", len(calls) == 1, "judge calls %d" % len(calls))
+    check("relay: a judge no on a matched record prints one refusal line to the receiver", refusal_lines(out) == 1,
+          "stdout tail %r" % (out[-300:],))
+    check("relay: a judge no on a matched record is logged under the relay rule", relay_refusal_logged(cfg),
+          "log %r" % (ov_log(cfg),))
+    _, calls, _, _ = opus_type(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
+    check("relay: the same record after a judge no grants nothing", opus_override(cfg) is None,
+          "got %r" % (opus_override(cfg),))
+    check("relay: the same record after a judge no is not asked again", len(calls) == 0, "judge calls %d" % len(calls))
+    check("relay: the same record after a judge no is logged relay-spent", relay_logged(cfg, RELAY_SPENT),
+          "log %r" % (ov_log(cfg),))
+
+
+def case_relay_grant_not_on_its_own_line_is_refused_and_logged():
+    """a Grant line that shares its line with other words grants nothing, is logged under the relay rule, and prints one
+    refusal line to the receiver"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("override 15m")])
+    line = RELAY_LINE.format(words="override 15m", when="21:35 CST Dec 16", act="rm-guard for /x")
+    prompt = '<cross-session-message from="local_%s">\nnoted: %s\n</cross-session-message>' % (RELAY_UUID, line)
+    _, _, out, _ = opus_type(prompt, cfg=cfg)
+    check("relay: a Grant line on a line with other words grants nothing", not ov_pass_files(cfg),
+          "files %r" % (ov_pass_files(cfg),))
+    check("relay: a Grant line on a line with other words is logged under the relay rule", relay_refusal_logged(cfg),
+          "log %r" % (ov_log(cfg),))
+    check("relay: a Grant line on a line with other words prints one refusal line to the receiver", refusal_lines(out) == 1,
+          "stdout tail %r" % (out[-300:],))
 
 
 def case_override_ask_judge_yes_grants():
@@ -5716,6 +5788,9 @@ def suite_cases():
         case_relay_cloud_receiver_grants_nothing,
         case_relay_unwritable_key_store_grants_nothing,
         case_relay_app_block_before_the_frame_grants,
+        case_relay_scheduled_prompt_grants_nothing,
+        case_relay_judge_no_keeps_the_record_spent,
+        case_relay_grant_not_on_its_own_line_is_refused_and_logged,
         case_override_ask_judge_not_yes_keeps_the_main_result,
         case_override_ask_not_asked_grants_nothing,
         case_override_ask_off_word_leaves_the_override_standing,
