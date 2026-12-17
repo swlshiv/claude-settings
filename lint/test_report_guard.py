@@ -5201,21 +5201,19 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     def test_qm_green_cite_below_the_options_after_the_send_passes(self):
         # Catches: the form check judging the last cite against every option line at once. A two-question reply with each
         # cite above its own options is then refused, though the cites rule in skills/waiting-page/SKILL.md says each cite
-        # owns the option lines after it, up to the next cite. Also catches: a second question's options with no cite of
-        # their own passing. Its letters restart at `a)` under the first cite, so the writer reads them as that question's
-        # options too; a letter that repeats under one cite is that second block, and the reply is refused.
-        # The cite below its options is the control: an option line after the last cite still blocks, so the pass comes
-        # from the cite's order alone.
-        options = chat_form_lines(["fold the guard", "add a second hook"])
+        # owns the option lines after it, up to the next cite. Also catches: an option line after the last cite passing when
+        # the cite sits below some options. Then no cite owns the options before it, and the reply is refused.
+        # The cite below its options, with no option line after it, is the control: it passes, so the `c)` line alone
+        # makes the refusal.
         q1 = ["Page item: q1", "a) fold the guard", "b) add a second hook"]
         q2 = ["Page item: q2", "a) keep the guard", "b) drop the hook"]
         with self.subTest(part="cite_below_passes"):
-            body = PICK_FORM_LINES + options + ["Page item: q1", self.DEPARTS]
+            body = PICK_FORM_LINES + q1[1:] + ["Page item: q1", self.DEPARTS]
             out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
                              assistant_text(self.reply(body))])
             self.assertIsNone(out, "the cite below its options was refused after a counted send: %r" % out)
         with self.subTest(part="option_after_the_cite_blocks"):
-            body = PICK_FORM_LINES + options + ["Page item: q1", "c) drop it"]
+            body = PICK_FORM_LINES + q1[1:] + ["Page item: q1", "c) drop it", self.DEPARTS]
             out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
                              assistant_text(self.reply(body))])
             assert_on_the_page(self, out, OPTIONS_FORM)
