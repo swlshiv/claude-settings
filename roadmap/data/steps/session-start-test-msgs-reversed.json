@@ -1,0 +1,12 @@
+{
+  "id": "session-start-test-msgs-reversed",
+  "title": "Two failure messages in a session-start test say the opposite of what the assert checks",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-16T21:01:39-06:00",
+  "why": "A reader of a red run is told the opposite of the claim.",
+  "note": "Filed 21:01 CST Dec 16 from lane derive-not-hand-kept (relayed, read-only). Triage read it on origin/main ef84de80c5, hooks/test_session_start.py: in test_a_hat_the_listing_does_not_hold_loses_its_tracking_ref (line 1497), line 1506 asserts the compile lease ref is not None but its message says the ref \"goes with\" the listing; line 1505 asserts the consultant ref is None but its message says it \"survives\". Also from the lane, unchecked by triage: no product code reads a compile lease tracking ref, so the outcome the test protects is unmeasured. No fix lane: his grant is needed (he answered B at 20:59 CST Dec 16 on a related question, no fix lanes yet).",
+  "source": "message from session Derive, never hand-keep: ruling draft, 21:01 CST Dec 16 2026"
+}
