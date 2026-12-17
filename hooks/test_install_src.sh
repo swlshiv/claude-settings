@@ -2646,6 +2646,27 @@ tools_playwright5() {
   fi
   rm -rf "$h"
 }
+# ---- playwright, Linux: with XDG_CACHE_HOME set, the browsers line names the folder under it ----
+# The Linux branch: its cache folder is XDG_CACHE_HOME, else HOME/.cache. This case sets the variable, so a line that names HOME/.cache fails.
+tools_playwright6() {
+  name="tools_playwright6: a Linux install with XDG_CACHE_HOME set logs one line that names XDG_CACHE_HOME/ms-playwright"
+  h=$(new_home); co="$work/tools_playwright6-checkout"; want="$work/tools_playwright6-xdg"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright6 Linux "XDG_CACHE_HOME=$want"
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$want/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $want/ms-playwright, the XDG_CACHE_HOME folder"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
 
 # ---- skills backups, cloud mode: a repeat run replaces its own copy, and a needed backup lands outside skills/ ----
 # Each cloud run installs again, so a backup inside skills/ piled up and loaded as one more skill each.
@@ -8807,6 +8828,7 @@ run tools_playwright2
 run tools_playwright3
 run tools_playwright4
 run tools_playwright5
+run tools_playwright6
 run skills_bak1
 run skills_bak2
 run skills_bak3
