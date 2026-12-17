@@ -1,0 +1,51 @@
+# The merge tool splits into one module per family
+
+## The ruling
+
+- owner, 2026-12-12 (time 13:53 CST from the asking lane's note, not checked in the repo): asked why `merge/merge.py` is one file, and whether that makes sense.
+- owner, 2026-12-12 (time 14:02 CST from the asking lane's note, not checked in the repo): asked why the quick check, `lane_lint`, sits in a larger file while the test files are split out, as the decision records are.
+- owner, 2026-12-16 (time 19:41 CST from the asking lane's note, not checked in the repo): said it is time to split `merge.py`.
+- **Flat or folder: not ruled.** owner, 2026-12-16 (time 19:41 CST from the asking lane's note, not checked in the repo), asked this lane in chat what splitting into folders or files means; no answer yet. The owner may overrule the lane's flat reading in "What it means".
+
+## What it means
+
+The lane reads the owner's items this way (lane's reading, 2026-12-16 19:48 CST).
+
+- The lane's design, not an owner ruling: split the merge tool into one flat module per family, `merge/merge_<family>.py`, beside `merge/merge.py`. `merge.py` stays the entry point and keeps every name that another file imports from it.
+- The first family is `lane_lint`: the code `lane_lint` calls, not a line span. Its body (lines 5260 to 5497) calls these 18 functions, defined between lines 4191 and 5242 of `merge.py`: `add_lane_lint_worktree`, `combine_hint`, `drop_worktree`, `lane_head_and_base`, `refuse_unstacked_head`, `is_unknown_reason`, `cross_measure`, `ci_job_run`, `carried_count`, `lane_changes_the_tool`, `tool_key`, `saved_pass_read`, `saved_pass_write`, `mutate_run_check`, `run_touched_tests`, `refuse_incomplete_tree`, `mergeable_into_branch`, `refuse_full_disk`. Across its body, `lane_lint` calls 39 module-level names. The other 21 sit outside that range: 16 functions (`sh`, `git`, `merge_dates`, `ancestor`, `say`, `head_claim`, `head_config_refusal`, `fetch_pr_head`, `open_named`, `reopen_dropped`, `draft_run_verdict` at about line 7163, `lint_body` at about line 8251, `hand_off_pass`, `default_branch`, `merge_reason`, `is_integration_pr`) and 5 classes (`Stop`, `Liftable`, `UnknownStop`, `LintFail`, `Host`). The first PR's own plan settles the exact set. A line span is wrong: the span 4191 to 6230 holds functions `lane_lint` never calls, such as `base_verdict` (about line 6175).
+- Later families are chosen by the lane that moves each one.
+- Each split PR moves one family's code. It also moves that family's tests that sit in other files, into `merge/test_merge_<family>.py`. `merge/test_lane_lint.py` stays in place: it already holds the `lane_lint` tests. The full merge suites in CI prove the move. The case count must not drop.
+- A family PR lands after the open PRs that edit its lines, or takes their changes by a plain merge of main. No rebase.
+- A moved module never does `import merge`. Under the guard, the loaded module is named `merge_tool`, so that import would load a second copy. No circular import: a moved module imports no module that imports it back.
+- A plain `import merge_x` fails where `merge/` is not on `sys.path`. `hooks/guard_merge.py` loads `merge.py` by file path, which puts nothing on `sys.path`. How a moved module reaches the names that stay in `merge.py`, and how `merge.py` loads a sibling, is settled per family in that family's PR. The helper `sibling_module(name)` already exists.
+- A test that patches `merge.X` for a name that moved must still reach the call. A patch that reaches nothing passes silently, so that is the main risk. Each family PR carries a test that no patch on `merge` names a moved name. Today's census, counted by ast on origin/main (grep agrees): `merge/test_merge.py` has 152 lines with `patch.object(merge, ...)` (157 calls) and 10 lines with `patch.object(merge.<attr>, ...)` (12 calls). 9 of those lines hold 11 calls in all; line 2352 holds the twelfth, beside a `patch.object(merge, ...)` call. `merge/test_ready_pass.py` has 6 lines (7 calls), all `patch.object(merge, ...)`. `merge/test_lane_lint.py` has 48 lines: 47 with `patch.object(merge, ...)` (47 calls) and 1 with `patch.object(merge.<attr>, ...)` (1 call).
+- `.github/scripts/ci-scope.sh` has two arms for merge code. The arm `merge/merge.py)` sets `checks_windows_merge`, `checks_windows`, `checks_macos`, `code` and `guard`. The catch-all `merge/*)` sets `checks_windows_merge`, `shell_macos` and `code`. The flags of the `merge/merge.py)` arm must also cover each new `merge/merge_*.py`, so each family PR gives its new module those flags. A module left out falls to the catch-all.
+- Each move also reads and, where a name moved, edits `hooks/mutate_guard.py`, `.github/known-defects.json`, `docs/map` and `map.config.json`.
+
+Departs from: `docs/decisions/guard-split-by-family.md`. It gave "installers copy files" as the reason for flat files. This record reaches flat for a different reason: `merge/` is run from a checkout and is already flat.
+
+## Why flat
+
+- `merge/launch.py` runs `merge/merge.py` from a detached temporary worktree (`launch.py` line 4), and `bin/merge` starts `launch.py`. Line 34 of `launch.py` runs `import merge` with `sys.path[0]` set to that tree's `merge` folder (launch.py run). So a sibling module imports with no change.
+- No installer copies files from `merge/`. The reason in the guard record does not apply here. Flat is chosen for fit: `merge/` is already flat, with `combine_train.py`, `idle_prs.py` and `queue_runs.py` beside `merge.py`, and the guard split sets the precedent.
+- The `merge_` prefix keeps a sibling from hiding a standard module name. Under `launch.py`, `sys.path[0]` is the merge folder, so a sibling named `calendar.py` would hide the standard library.
+
+## The mistake and its harm
+
+- Read at origin/main commit `3a0b69b703`: `merge/merge.py` is 11,064 lines with 412 functions. `merge/test_merge.py` is 37,888 lines in 239 classes. `merge/test_lane_lint.py` is 9,995 lines. The quick check `lane_lint` starts at line 5260 of `merge.py`.
+- Harm: lanes clash on one file. A PR that changes only `merge/merge.py` lists no test class units (debt `merge-only-no-class-units`). A change to a widely imported file makes lane lint pick many suites (debt `lane-lint-hub-cost`).
+- Unmeasured: whether a split lowers the suites that lane lint picks. The debt counts 11 suites for a change to `merge/merge.py`.
+
+## State
+
+- Built: nothing yet. The owner asked for the split. The flat layout is the lane's pick, not an owner ruling.
+- Next: the `lane_lint` family PR, with its tests. One PR per family.
+
+## Related
+
+- Decision `guard-split-by-family`: the same split for `hooks/guard.py`.
+- Debt `merge-only-no-class-units`.
+- Debt `lane-lint-hub-cost`.
+
+Kind: process
+Home: merge/merge.py
