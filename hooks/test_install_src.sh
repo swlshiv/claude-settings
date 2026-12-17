@@ -7944,6 +7944,67 @@ fixture_clone() {
   git clone -q "$1/bare.git" "$2"
 }
 
+# ---- caseMR1-MR3: pins of mirror_refresh's three decisions: a mirror with no mirrorSha, a mirror with no local main, and an
+# is-ancestor check that errors. A change to any of them goes red here.
+
+# caseMR1: with no mirrorSha, a main that holds a local commit is not reset: the refresh reads the full history, keeps the
+# commit, and one WARN counts it.
+caseMR1() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseMR1" "jq not found"; return; fi
+  name="caseMR1: a mirror with no mirrorSha, whose main holds a local commit, keeps the commit, with one WARN that counts it"
+  if ! mirror_first_install mr1; then bad "$name" "FIXTURE $fix_why"; return; fi
+  git -C "$mirror" config --unset claude-settings.mirrorSha
+  git -C "$mirror" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "local commit on main"
+  mine=$(git -C "$mirror" rev-parse HEAD)
+  advance_github_fixture "$fx" mr1b claudemd
+  move_install
+  if [ "$(git -C "$mirror" rev-parse HEAD)" != "$mine" ]; then
+    bad "$name" "the mirror main is [$(git -C "$mirror" rev-parse HEAD)], not the local commit [$mine]: the local commit was reset"; return
+  fi
+  if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if ! printf '%s\n' "$out" | grep -q 'WARN: the clone .* has 1 local commits on main that main lacks'; then
+    bad "$name" "no WARN counts the local commit: $(install_problems)"; return
+  fi
+  ok "$name"
+}
+
+# caseMR2: a mirror with no local main (detached at its old tip) takes origin's main on the next install, with no WARN that
+# says it could not tell.
+caseMR2() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseMR2" "jq not found"; return; fi
+  name="caseMR2: a mirror with no local main, detached at its old tip, takes origin's main on the next install, with no could-not-tell WARN"
+  if ! mirror_first_install mr2; then bad "$name" "FIXTURE $fix_why"; return; fi
+  git -C "$mirror" checkout -q --detach
+  git -C "$mirror" update-ref -d refs/heads/main
+  if git -C "$mirror" rev-parse -q --verify refs/heads/main >/dev/null; then bad "$name" "FIXTURE the mirror still has a local main"; return; fi
+  advance_github_fixture "$fx" mr2b claudemd; want=$(fixture_sha "$fx")
+  move_install
+  if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$mirror" rev-parse HEAD)" != "$want" ]; then
+    bad "$name" "the mirror is at [$(git -C "$mirror" rev-parse HEAD)], want origin's main [$want]"; return
+  fi
+  if printf '%s\n' "$out" | grep -q 'could not tell'; then bad "$name" "a WARN says it could not tell: $(install_problems)"; return; fi
+  ok "$name"
+}
+
+# caseMR3: when the is-ancestor check errors, the mirror is kept at its older main, with one WARN that says it could not tell.
+# The shim fails only merge-base calls, so the refresh's check is the one that errors.
+caseMR3() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseMR3" "jq not found"; return; fi
+  name="caseMR3: when the is-ancestor check errors, the mirror is kept at its older main, with one WARN that says it could not tell"
+  if ! mirror_ff_setup mr3; then bad "$name" "FIXTURE $fix_why"; return; fi
+  mr3_older=$(git -C "$mirror" rev-parse HEAD)
+  move_install_shimmed "$work/mr3-shim" "$work/mr3-git.log" 'case "$*" in *merge-base*) exit 128 ;; esac'
+  if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$mirror" rev-parse HEAD)" != "$mr3_older" ]; then
+    bad "$name" "the mirror moved to [$(git -C "$mirror" rev-parse HEAD)] though its check errored, want it kept at [$mr3_older]"; return
+  fi
+  if ! printf '%s\n' "$out" | grep -q 'WARN: could not tell whether the clone'; then
+    bad "$name" "no WARN says it could not tell: $(install_problems)"; return
+  fi
+  ok "$name"
+}
+
 # cloud_stale1 (green control): the hook input the reinstall passes names a source that no startup entry fires on.
 # Scope first: with no hook input both startup entries run, so a silent run with the input proves the input is the
 # cause, not a broken fixture.
@@ -8988,6 +9049,9 @@ run caseM17
 run caseM18
 run caseM19
 run caseM20
+run caseMR1
+run caseMR2
+run caseMR3
 run pinmove1
 run pinmove2
 run pinmove3
