@@ -2533,7 +2533,7 @@ class StepRecordsTests(RepoCase):
         """timeout bounds the whole read, not only the last communicate and the early-exit wait. A git that prints
         nothing before its tree header, here a child that sleeps 5 s, ends at the timeout of 1 s as "unreadable: git
         timed out" and leaves no child running. Without that bound the read waits out the sleep and answers "unreadable:
-        git gave no tree", so the state names the timer. Red on the old code. No clock is read: the answer is the state."""
+        git gave no tree", so the state names the timer. No clock is read: the answer is the state."""
         reader = self.reader()
         repo = self.make_repo("stalled", store=step_tree("alpha"))
         started, box = [], {}
@@ -2566,8 +2566,7 @@ class StepRecordsTests(RepoCase):
 
     def test_an_extras_file_that_is_no_utf8_reads_as_unreadable_not_a_raise(self):
         """layout.record_branch reads the extras file as UTF-8. A file that is not UTF-8 raises UnicodeDecodeError, which
-        is no LayoutError, so step_records must answer with an "unreadable" state and not raise. Red on the old code:
-        the call raises."""
+        is no LayoutError, so step_records must answer with an "unreadable" state and not raise."""
         import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
         reader = self.reader()
         repo = self.make_repo("bad-utf8", store=step_tree("alpha"))
