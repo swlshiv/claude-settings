@@ -175,7 +175,7 @@ States, one per session:
 
 - `queued`: the host took the prompt. It waits for the session's next turn.
 - `refused`: the host dropped the prompt.
-- `may have sent`: the ack still reads "sending". The prompt may have gone out, but its result was not saved.
+- `may be queued`: the ack still reads "sending". The prompt may have been submitted, but its result was not saved.
 - `waiting`: the due time has not come.
 - `not reached`: the due time came and the session wrote no final ack.
 
@@ -200,27 +200,24 @@ To drop it, type:
 /intercom cancel
 ```
 
-The list: one block per message, below four header rows that say what the list shows. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each state. The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago":
+The list: four header rows, then one block per message. The "Due" row reads "late" when one ack landed more than one beat past the due time. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each state. The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago". Two blocks, real output:
 
 ```
-From repo-a, due 09:11, wind down, late:
-  Says: Wifi cuts off in 30. Save work.
+From repo-a
+  Wind down.
+  Due 07:00.
+  Says: Wifi cuts off at 7:30. Save your work.
   Sessions:
     repo-b: queued
-    repo-c: refused
-    repo-d: may have sent
-    repo-e: queued
-    repo-f: not reached
-    repo-g: not reached
+    repo-c: may be queued
 
-From repo-a, due 09:42:
-  Says: Wifi cuts off soon
+From repo-a
+  Due 07:00 yesterday, late.
+  Says: Standup moved to 10
   Sessions:
-    repo-b: waiting
-
-From repo-a, due 07:00 yesterday:
-  Says: Wifi cuts off soon
-  No session was listed.
+    repo-b: refused
+    repo-c: queued
+    repo-d: not reached
 ```
 
 The refusals. A refused input writes nothing:
@@ -228,10 +225,11 @@ The refusals. A refused input writes nothing:
 ```
 Nothing was saved.
 Time not understood.
+
 Use one of:
-at 7am
-at 19:30
-in 30m
+/intercom at 7am <text>
+/intercom at 19:30 <text>
+/intercom in 30m <text>
 ```
 
 A session at or over the wind-down line, or with a stop mark, waits until it clears. A message sent after its due time reads "Message from <sender> sent late, was due <time>: <text>". When the due time is not on the day of the send, the line names the day: "yesterday", or "<n> days ago". It sends at the next beat, and nothing drops it for lateness. "Delivered" never appears.
