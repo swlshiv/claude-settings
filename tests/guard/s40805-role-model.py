@@ -2300,10 +2300,16 @@ add("prior-work: a builder spawn whose none found for prune is refused when its 
 # ---- the depth rule (decision shared-savings-every-surface, Read A): a none's every term needs its roots in the run, and the run
 # needs two roots of the brief, or every root of a brief with fewer. A stop word is no root. A transcript that exists and cannot
 # be opened backs nothing, and the spawn is allowed with a note that the transcript was unknown.
-# A one-word none backs on a run that holds its word, when the brief has one root.
-add("prior-work: a builder spawn whose none found for prune is allowed when its brief has one root and its --prior-work run holds prune",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+# A one-word none backs on a run that holds its word, when the brief has one root. Over a run that printed a hit, the none must name
+# that hit and say why it is unrelated: a bare none is refused over the run-full hit, docs/decisions/feed.md.
+add("prior-work: a builder spawn whose bare none found for prune is refused when its brief has one root and its --prior-work run printed a hit",
+    "deny", PW_RULE, carries=("docs/decisions/feed.md",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
     **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
+PW_NONE_PRUNE_HIT = ("Prior work: none found for prune (hit: docs/decisions/feed.md, "
+                     "unrelated because it is the feed prune, not this lane)")
+add("prior-work: a builder spawn whose none found for prune names the printed hit and says why it is unrelated is allowed when its brief has one root",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+    **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE_HIT))
 add("prior-work: a builder spawn whose none found for prune is refused when its brief has one root and its --prior-work run lacks prune",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
     **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
