@@ -277,15 +277,21 @@ def _safe(found, where):
 WAITING_PAGE = "waiting-page"  # the extras key that holds the repo's waiting page URL
 ARTIFACT_LINK = ("https://claude.ai/artifact/", "https://claude.ai/code/artifact/")
 # What a write accepts. A read keeps the looser ARTIFACT_LINK prefix: other repos hold keys written before this.
-# An account id is no label: the tracked extras file never holds one, in any spelling of a UUID: hyphenated, braced,
-# 32 hex digits with no hyphens, or urn:uuid: before the hyphenated form, in either case.
-ACCOUNT_UUID = re.compile(
-    r"(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-    r"|\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}"
-    r"|[0-9a-f]{32}"
-    r"|urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
-    re.IGNORECASE)
+# An account id is no label: the tracked extras file never holds one. `is_account_uuid` refuses every spelling that
+# uuid.UUID parses (braces, urn: and uuid: prefixes, hyphens anywhere among the 32 hex digits), in either case, and a label
+# that holds a hyphenated UUID.
+UUID_HEX = re.compile(r"[0-9a-f]{32}", re.IGNORECASE)
+UUID_HYPHENATED = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+UUID_PREFIX = re.compile(r"urn:|uuid:", re.IGNORECASE)
 ARTIFACT_URL = re.compile(r"https://claude\.ai/(?:code/)?artifact/[A-Za-z0-9_-]+")
+
+
+def is_account_uuid(label):
+    """True when `label` is an account UUID in any spelling, or holds a hyphenated one. The spellings are the ones
+    uuid.UUID parses: `urn:` and `uuid:` prefixes dropped, braces stripped from both ends, hyphens dropped, 32 hex digits
+    left. The prefixes match in either case, which uuid.UUID does not."""
+    bare = UUID_PREFIX.sub("", label).strip("{}").replace("-", "")
+    return bool(UUID_HEX.fullmatch(bare) or UUID_HYPHENATED.search(label))
 
 
 def _artifact_link(found, where):
@@ -366,7 +372,7 @@ def _links(found, where):
             raise LayoutError("%s: not an object with account and url, in links" % at)
         account, url = link["account"], link["url"]
         if (not isinstance(account, str) or not account.strip() or account != account.strip() or "@" in account
-                or ACCOUNT_UUID.fullmatch(account)):
+                or is_account_uuid(account)):
             raise LayoutError("%s: account is not a plain label, and never an email or an account UUID, in links" % at)
         if not isinstance(url, str) or not ARTIFACT_URL.fullmatch(url):
             raise LayoutError("%s: url is not a claude.ai artifact link with an id, in links" % at)
