@@ -59,8 +59,8 @@ The Stop check is `report_guard.consult_problem`, beside the Based-on check. Bot
 reader of the evidence. The question's own lines (cite, exempt line, option labels) are read in `hooks/question_form.py`.
 A missing or unreadable transcript allows, with one stderr line: unknown is not clear.
 
-Cost. No new process, file, log or timer. One transcript read per AskUserQuestion call, or per Stop whose Input
-Needed holds a pick asked through the box. `git for-each-ref` (one local read of the consultant lease) starts only when no
+Cost. No new process, file, log or timer. At most one transcript read per AskUserQuestion call, or per Stop whose Input
+Needed holds a pick asked through the box. `git for-each-ref` (at most one local read of the consultant lease) starts only when no
 refuter run backs the question.
 
 Known gaps. The exempt line is declared by the session; no code checks that the question is the owner's alone. A cited

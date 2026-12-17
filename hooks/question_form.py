@@ -4088,8 +4088,9 @@ def reply_option_texts(section) -> list:
 
 
 def folded_in(text, label) -> bool:
-    """True when the folded `label` is inside the folded `text`: the one comparison of an option against a brief."""
-    return bool(_fold(label)) and _fold(label) in _fold(text)
+    """True when the folded `label` is inside the folded `text`, as whole words: the one comparison of an option against a
+    brief. `No` is not found in `know`."""
+    return bool(_fold(label)) and bool(re.search(r"(?<!\w)%s(?!\w)" % re.escape(_fold(label)), _fold(text)))
 
 
 # ------------------------------------------------------------------ option keys: one letter, one question
