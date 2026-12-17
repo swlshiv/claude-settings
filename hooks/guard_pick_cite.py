@@ -26,8 +26,10 @@ Rule index:
 One statement test for every send tool (PICK_STATEMENT): only a labeled or first-person pick is judged. A bare noun, a
 question and an unlabeled imperative state no pick (`No pick is needed.`, `What is your pick?`, `Pick the next item`).
 
-Cost: a send with no pick statement stops at one regex and reads nothing. A send that states a pick with no cite reads
-the lease refs once: one local git process, no fetch. No process, file, log or timer beyond the refusal's own log line.
+Cost: every send goes through send_texts, which reads the text a message tool carries, or a mail send's body (a `--body-file`
+is read from disk, up to send_text's limit), then a few regex passes over each sentence. A send that states no pick, or
+cites one, stops there. Only a send with an uncited pick, or a mail send with no readable body, reads the lease refs: one local git
+process, no fetch. No other process, file, log or timer beyond the refusal's own log line.
 """
 import os
 import re
