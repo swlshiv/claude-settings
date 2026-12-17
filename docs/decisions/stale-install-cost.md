@@ -63,7 +63,7 @@ Unproven on Windows:
 - Git Bash found and started: `find_git_bash` (`hooks/git_bash.py`) returns Git Bash on Windows, never the System32 WSL launcher; off Windows, `bash` on PATH. With none on Windows, `run_script` prints one line, `reinstall not run (Git Bash not found)` or `pin refresh not run (Git Bash not found)`, and starts nothing. No case pins that line.
 - Forward-slash script path: `script_path` gives the pin script a forward-slash path on Windows.
 - `taskkill /T /F` ends the installer tree. The install lock then stays until its age limit clears it.
-- Hand-off to install.ps1: `merge/install_from_main.sh` runs install.ps1 under MINGW, MSYS and CYGWIN. A pin refresh on Windows ends there.
+- Hand-off to install.sh: `merge/install_from_main.sh` runs install.sh on every platform, including Windows under MINGW, MSYS and CYGWIN. A pin refresh on Windows ends there.
 - Follow-on, named and not built: a Windows-capable CI shard for `hooks/test_reinstall_stale.py`.
 
 Retry cost. A reinstall and a pin refresh run once per head, so a failed run is not retried on later prompts for that head:

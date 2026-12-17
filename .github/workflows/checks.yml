@@ -937,6 +937,10 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_checks_step_scope.py
 
+      - name: Workflow step reader suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_workflow_steps.py
+
       - name: Guard inputs list fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_guard_inputs.py
@@ -1642,6 +1646,10 @@ jobs:
       - name: Pointer encoding test, install.test.ps1
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: pwsh -NoProfile -File install.test.ps1
+
+      - name: Install thin start suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: pwsh -NoProfile -File install-thin-start.test.ps1
 
       - name: Record stamp engine fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
@@ -2434,15 +2442,15 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -File install.test.ps1
 
-      - name: Install no-gap test, Windows PowerShell 5.1
-        if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File install-no-gap.test.ps1
-
       - name: Install set test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File install-set.test.ps1
+
+      - name: Install thin start suite (Windows PowerShell 5.1)
+        if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File install-thin-start.test.ps1
 
       - name: Memory monitor test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
@@ -2960,8 +2968,8 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Cut F moved the guard suite out. Run time since the install.sh leg left is unmeasured; 10 min leaves room.
-    timeout-minutes: 10
+    # The job cap sits above the 20 min cap of the install.sh Windows cases step. Run time is unmeasured, so the cap is provisional (decision ci-job-caps).
+    timeout-minutes: 60 # provisional
     permissions:
       contents: read
       pull-requests: write
@@ -3052,13 +3060,17 @@ jobs:
         run: sh hooks/test_install_windows.sh
 
       # F1 and G1 run session_start.sh, which runs at each Windows session startup and resume. They run with a 30 s
-      # fetch bound (the CLAUDE_SETTINGS_FETCH_TIMEOUT export in hooks/test_install_src.sh). A hang fails this CI step in 3 min,
-      # by name, not the job's 10.
-      - name: Session start freshness cases (caseF1, caseG1) suite
+      # fetch bound (the CLAUDE_SETTINGS_FETCH_TIMEOUT export in hooks/test_install_src.sh). The next five are the bash twins of the
+      # whole-install PowerShell cases retired in migration step 4d of decision install-sh-stays-off-windows (putfile_nogap1: no
+      # gap in a refresh; winpath_*: the Windows user PATH). mvretry1 to mvretry3 pin the retry of a refused landing rename, and
+      # copyfallback1 pins the copy a run lands when no symlink can be made. copystall1 and linkstall1 pin a copy-mode rerun
+      # that keeps a file link present through a stalled rename. The cap is provisional and unmeasured, on a
+      # runner and on the owner's PC. A hang fails this CI step by name at its cap, not the job's.
+      - name: install.sh Windows cases (session start, no-gap, user PATH) suite
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.code == 'true' }}
         shell: bash
-        timeout-minutes: 3
-        run: sh hooks/test_install_src.sh caseF1 caseG1
+        timeout-minutes: 20 # provisional
+        run: sh hooks/test_install_src.sh caseF1 caseG1 putfile_nogap1 winpath_table winpath_twice1 winpath_override1 winpath_rc1 mvretry1 mvretry2 mvretry3 copyfallback1 copystall1 linkstall1
 
       - name: Mod and map-skill tests
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.mods == 'true' }}

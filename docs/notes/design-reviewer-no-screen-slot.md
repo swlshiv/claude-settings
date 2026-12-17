@@ -1,0 +1,1 @@
+- design-reviewer-no-screen-slot: PR 4686 (role-brief printer, merged): the printed design-reviewer brief has no labelled slot for the screens or routes to judge, the mockup path or the blind list (a path can go under Files), so the spawner types the rest by hand. Seen: 2026-12-16 x1
