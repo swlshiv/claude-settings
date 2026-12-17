@@ -85,9 +85,9 @@ Owner grants covers the permissions the owner gives, the owner's typed overrides
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
+Built from store commit 86b7201fb7242e0082516ecaa806ec2ea369a5d0
 
-Built from records commit 8d5b59c90887135aab3463c3dd1d3312a17a2413
+Built from records commit af74d14d4c675d3cc6ea6c2441432bedbc5da216
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
@@ -191,6 +191,7 @@ Built from records commit 8d5b59c90887135aab3463c3dd1d3312a17a2413
 - record, no date: "Wrong session." — session-tiers, no step
 - record, 2026-11-15: "Delegation duties" — session-tiers, no step
 - record, 2026-11-10: "Work follows size" — session-tiers, no step
+- record, 2026-11-16: "A spawner builds what the owner asks, and lands it on main" — session-tiers, no step
 - record, 2026-11-10: "The owner talks in two places" — session-tiers, no step
 - record, 2026-10-29: "Triage feeds the lanes" — session-tiers, no step
 - record, 2026-10-29: "No owner step for work he signed off" — session-tiers, no step
@@ -206,13 +207,16 @@ Built from records commit 8d5b59c90887135aab3463c3dd1d3312a17a2413
 - record, 2026-11-01: "Notices." — owner-feedback-inbox, no step
 - record, no date: "Burst." — owner-feedback-inbox, no step
 - record, no date: "Jot, not solve." — owner-feedback-inbox, no step
+- record, no date: "Spare items." — owner-feedback-inbox, no step
 - record, 2026-10-26: "Kinds and homes." — owner-feedback-inbox, no step
 - record, no date: "The guard." — owner-feedback-inbox, no step
 - record, 2026-10-30: "Pages." — owner-feedback-inbox, no step
 - record, 2026-11-01: "Repos." — owner-feedback-inbox, no step
 - record, 2026-11-02: "Page filing." — owner-feedback-inbox, no step
+- record, no date: "Page answer clears a queued send." — owner-feedback-inbox, no step
 - record, 2026-12-05: "Repeats." — owner-feedback-inbox, no step
 - record, 2026-11-02: "Closing an item." — owner-feedback-inbox, no step
+- record, no date: "An answered question needs a reply." — owner-feedback-inbox, no step
 - record, no date: "The audit hold defers the block." — owner-feedback-inbox, no step
 - record, no date: "No silent loss." — owner-feedback-inbox, no step
 - record, no date: "Compaction." — owner-feedback-inbox, no step

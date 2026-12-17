@@ -1,0 +1,1 @@
+- queue-merged-rewake-on-confirm: A second `merge N --confirm` on a PR the queue already merged re-wakes the watch with "merged". Seen: 2026-12-12 x1

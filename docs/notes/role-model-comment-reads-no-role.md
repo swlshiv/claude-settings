@@ -1,0 +1,1 @@
+- role-model-comment-reads-no-role: A comment in s40805-role-model.py says each call is judged by its loop's role, but no code reads that role (#4727 review). Seen: 2026-12-12 x1

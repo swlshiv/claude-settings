@@ -34,13 +34,14 @@ Background-waits covers how a session starts, watches, waits on or stops a backg
 - ruling: r32
 - record: windows-shell-job-keeper
 - record: time-limits-end-hangs-only
+- record: watching-costs-less
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 805523276f318f2c89458519ee518e191044de57
+Built from store commit 5101cf1fb39bdbdc89d5a7bcdcc4c2d068aeb19d
 
-Built from records commit cf0e4b743cbfb0407da9dc0a2e1652a1353cb2e7
+Built from records commit f65559c17be8160992a7a20cdfd9d3256be7b73c
 
 - owner, 2026-11-16T13:39:00-06:00: `"have consultant pick"` — store own-854-consultant-pick-keep, step ci-wait-stop-needs-checkin
 - owner, 2026-11-15T23:10:39-06:00: `"B: Overrule it"` — store own-584-b-second-300s-cap, step overage-reader-then-300s-cap
@@ -66,10 +67,11 @@ Built from records commit cf0e4b743cbfb0407da9dc0a2e1652a1353cb2e7
 - record, 2026-10-16: CI waits read the run status, ruling text: `` Owner, 2026-10-16 01:47 CDT ("Status read only") and 03:00 CDT ("Change them too"): no program and no agent runs `gh run watch`, in the foreground or the backgr… `` — ci-wait-reads-run-status, no step
 - record, no date: A CI check-in never waits past the cache cap, ruling text: `` The guard refuses a `send_later` call that waits on CI for longer than the cap (rule `ci-wait-cap`, in `hooks/guard.py`). `` — ci-wait-cap-guard, no step
 - record, 2026-11-07: A check runs through verdict, never into a filter, ruling text: `No owner ruling yet.` — background-check-through-verdict, no step
-- record, 2026-11-23: A CI or lane lint step stops only on a hang, ruling text: `Owner ruling R2, 2026-11-23 10:49 CST, typed in the consultant's chat, as the consultant recorded it: "no arbitrary time limits, only hangs". "In CI or lint" is…` — hang-stop, no step
+- record, 2026-11-23: A CI or lane lint step never stops on time, only on a hang or a full disk, ruling text: `Owner ruling R2, 2026-11-23 10:49 CST, typed in the consultant's chat, as the consultant recorded it: "no arbitrary time limits, only hangs". "In CI or lint" is…` — hang-stop, no step
 - record, 2026-11-26: The guard refuses a detached launch, ruling text: `` The `detached-launch` rule in `hooks/guard.py` refuses a command that starts a process and detaches it from the session. `` — detached-launch-refused, no step
 - record, no date: Agent-end reap stops what a finished agent left, ruling text: `The goal: when an agent ends, each process it left under its own worktree stops.` — agent-end-reap-stops-what-a-finished-agent-left, no step
 - record, 2026-11-06: Messages to and from sessions, in a form any harness can carry, ruling text: `Owner asks ask-mw5b3m9hl0 (2026-11-06 12:27 CST) and ask-mw5a0ekdlv (11:56 CST).` — session-messages, no step
 - record, 2026-11-30: On Windows a background call's children end with its shell, ruling text: `Lane pick, step stop-kills-child-tree, 04:36 CST Dec 4, 2026.` — windows-shell-job-keeper, no step
+- record, 2026-10-21: Watching costs less than what it watches, ruling text: `Owner, 2026-10-21.` — watching-costs-less, no step
 - unknown: record time-limits-end-hangs-only has no ruling section
 <!-- concept-rulings:end -->

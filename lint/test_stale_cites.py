@@ -533,6 +533,104 @@ class MoveTests(StaleCase):
         self.assert_passes(self.make_range(base_files(notes), change))
 
 
+GENERATED = "docs/catalog.md"  # a generated page that the range deleted off the tree
+
+
+class IgnoredPathTests(StaleCase):
+    """A deleted path that the head .gitignore lists exactly is no stale cite: the page left the tree on purpose, and its
+    ignore line is the record (decision records-index-at-merge; ruling 111c, Dec 4, 2026, and "exactly yes, please fix it",
+    15:13 CST Dec 12, 2026). A pattern in .gitignore excuses nothing, nor does a missing .gitignore."""
+
+    def ignored_range(self, ignore_text):
+        """A range that deletes GENERATED and commits a note that cites it. The head .gitignore is `ignore_text`, or the
+        file is removed when `ignore_text` is None."""
+        def change(repo):
+            git(repo, "rm", "-q", GENERATED)
+            if ignore_text is None:
+                git(repo, "rm", "-q", ".gitignore")
+            else:
+                write(repo, ".gitignore", ignore_text)
+            write(repo, NOTES, "# Notes\n\n- page in `%s`\n" % GENERATED)
+            commit(repo)
+        return self.make_range(base_files(extra={GENERATED: "# Catalog\n", ".gitignore": "node_modules/\n"}), change)
+
+    def test_a_deleted_page_that_gitignore_lists_exactly_is_no_stale_cite(self):
+        self.assert_passes(self.ignored_range("node_modules/\n%s\n" % GENERATED))
+
+    def test_a_deleted_page_that_gitignore_does_not_list_is_still_flagged(self):
+        self.assert_flags(self.ignored_range("node_modules/\n"), [(NOTES, 3, "STALE001")])
+
+    def test_a_pattern_in_gitignore_excuses_nothing(self):
+        for pattern in ("docs/", "docs/*.md", "*.md", "docs/catalog*"):
+            with self.subTest(pattern=pattern):
+                self.assert_flags(self.ignored_range("%s\n" % pattern), [(NOTES, 3, "STALE001")])
+
+    def test_a_missing_gitignore_excuses_nothing(self):
+        self.assert_flags(self.ignored_range(None), [(NOTES, 3, "STALE001")])
+
+    def test_tree_check_excuses_a_generated_page_only_when_the_revision_ignore_file_lists_it_exactly(self):
+        """--tree reads the same rule at its revision. Each row cites the paths in order from line 3; `dead` names the
+        cites (by index) that must still print STALE003."""
+        # No row lists `docs/` or `*.md`: either would ignore the NOTES page, and `git add -A` would not track it.
+        rows = (
+            ("a generated page the ignore file lists exactly is no dead cite", ["docs/records.md"], "docs/records.md\n", ()),
+            ("a concept page the ignore file lists exactly is no dead cite", ["docs/concepts/x.md"], "docs/concepts/x.md\n", ()),
+            ("a generated page the ignore file does not list is a dead cite", ["docs/records.md"], "node_modules/\n", (0,)),
+            ("a misspelt page the ignore file lists exactly is a dead cite", ["docs/recrds.md"], "docs/recrds.md\n", (0,)),
+            ("paths the ignore file lists that no generator writes are dead cites",
+             ["docs/node_modules/x.md", "docs/logs/a.md"], "docs/node_modules/x.md\ndocs/logs/a.md\n", (0, 1)),
+            ("a glob line that matches the page excuses nothing", ["docs/records.md"], "docs/*.md\n", (0,)),
+            ("a prefix glob that matches the page excuses nothing", ["docs/records.md"], "docs/rec*\n", (0,)),
+            ("a bare name that matches the page excuses nothing", ["docs/records.md"], "records.md\n", (0,)),
+            ("a revision with no ignore file excuses nothing", ["docs/records.md"], None, (0,)),
+            ("an empty ignore file excuses nothing", ["docs/records.md"], "", (0,)),
+        )
+        for label, cites, ignore_text, dead in rows:
+            with self.subTest(label):
+                notes = "# Notes\n\n" + "".join("- `%s`\n" % cite for cite in cites)
+                rng = self.tree(notes, extra=None if ignore_text is None else {".gitignore": ignore_text})
+                if dead:
+                    self.assert_tree_flags(rng, [(NOTES, 3 + i, "STALE003") for i in dead])
+                else:
+                    self.assert_tree_passes(rng)
+
+    def test_tree_check_reads_the_ignore_file_at_its_revision_not_the_working_copy(self):
+        """The base's ignore file lists the page and the head commit drops that line. --tree at the base reads the base's
+        listing, and --tree at HEAD reads HEAD's, so an uncommitted edit to the working copy moves neither verdict."""
+        def change(repo):
+            write(repo, ".gitignore", "node_modules/\n")
+            commit(repo)
+        rng = self.make_range(base_files("# Notes\n\n- the index is in `docs/records.md`\n",
+                                         extra={".gitignore": "docs/records.md\n"}), change)
+        with self.subTest("--tree at the base reads the base's listing"):  # the working copy holds HEAD's text
+            self.assert_tree_passes(rng, rev=rng.base)
+        write(rng.repo, ".gitignore", "docs/records.md\n")  # uncommitted: lists the page, HEAD does not
+        with self.subTest("--tree at HEAD ignores an uncommitted listing"):
+            self.assert_tree_flags(rng, [(NOTES, 3, "STALE003")])
+
+    def test_range_check_reads_the_head_ignore_file_not_an_uncommitted_working_copy(self):
+        """The range reads the ignore file that its head commits. An uncommitted edit to the working copy moves no verdict."""
+        with self.subTest("HEAD lists the deleted page, the working copy does not"):
+            rng = self.ignored_range("node_modules/\n%s\n" % GENERATED)
+            write(rng.repo, ".gitignore", "node_modules/\n")
+            self.assert_passes(rng)
+        with self.subTest("HEAD does not list the deleted page, the working copy does"):
+            rng = self.ignored_range("node_modules/\n")
+            write(rng.repo, ".gitignore", "node_modules/\n%s\n" % GENERATED)
+            self.assert_flags(rng, [(NOTES, 3, "STALE001")])
+
+    def test_a_listed_generated_page_that_the_range_renamed_is_still_reported_with_its_new_home(self):
+        """Only a deleted page is excused. A rename keeps its new home, even when the head ignore file lists the old path."""
+        def change(repo):
+            move(repo, GENERATED, "docs/index.md")
+            write(repo, ".gitignore", "node_modules/\n%s\n" % GENERATED)
+            write(repo, NOTES, "# Notes\n\n- page in `%s`\n" % GENERATED)
+            commit(repo)
+        rng = self.make_range(base_files(extra={GENERATED: "# Catalog\n", ".gitignore": "node_modules/\n"}), change)
+        found = self.assert_flags(rng, [(NOTES, 3, "STALE001")])
+        self.assertIn("docs/index.md", found[0][3])
+
+
 class ScanTests(StaleCase):
     def test_comment_openers_in_strings_and_a_multi_line_block_do_not_hide_later_lines(self):
         rows = [
@@ -1497,6 +1595,13 @@ class CostTests(StaleCase):
         rc, out, subs = self.run_tree_traced(rng)
         self.assertEqual(collections.Counter(subs), collections.Counter(["rev-parse", "ls-tree", "cat-file"]), subs)
         self.assertEqual(rc, 1, out)
+
+    def test_a_tree_run_with_a_listed_generated_cite_starts_no_git_process_past_the_one_cat_file(self):
+        """The excused generated page reads its ignore file through the run's cat-file, so no git process starts for it."""
+        rng = self.tree("# Notes\n\n- see `docs/records.md`\n", extra={".gitignore": "docs/records.md\n"})
+        rc, out, subs = self.run_tree_traced(rng)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(collections.Counter(subs), collections.Counter(["rev-parse", "ls-tree", "cat-file"]), subs)
 
     def test_a_tree_run_writes_no_file_in_the_repo_or_next_to_the_script(self):
         rng = self.tree("# Notes\n\n- see `hooks/gone.py`\n")
@@ -4280,6 +4385,21 @@ class AnchorSentenceTests(unittest.TestCase):
         self.assertEqual(len(prose.split()), self.BUDGET_WORDS, "scope: the fixture prose is not the budget long")
         self.assertEqual(found["short-rule"], prose,
                          "a pointer of %d words was cut: it resolves to %r" % (self.BUDGET_WORDS, found["short-rule"]))
+
+
+class RuleAuditAnchorHomeTests(unittest.TestCase):
+    """rule_audit is the one home of anchor_sentences, beside ANCHOR_RE, the anchor both the rule audit and the pointers
+    read. stale_cites uses that function, not a copy of it. Each case is in-memory text: no repo, no temp folder."""
+
+    def test_rule_audit_is_the_one_home_of_anchor_sentences(self):
+        import rule_audit  # the one home of the anchor reader (lint/rule_audit.py)
+        stale = load_module_under_test()
+        home = getattr(rule_audit, "anchor_sentences", None)
+        self.assertIsNotNone(home, "rule_audit has no anchor_sentences: the anchor reader has no home beside ANCHOR_RE")
+        self.assertIs(stale.anchor_sentences, home, "stale_cites keeps its own anchor reader: two readers of one anchor")
+        found = home("Read the home sentence first. <!-- rule:home-rule -->\n")
+        self.assertEqual(found.get("home-rule"), "Read the home sentence first.",
+                         "rule_audit's reader gives other prose for the anchor home-rule: %r" % (found,))
 
 
 if __name__ == "__main__":

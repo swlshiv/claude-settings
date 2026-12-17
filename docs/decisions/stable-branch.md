@@ -1,10 +1,26 @@
-# The stable branch follows each green push run of main
+# Stable moves on a green nightly full run of main
 
-## The ruling
+## The design
 
-Sessions and installers run from a branch named `stable` on origin. Restart plan entry R42 part 2 sets this. The owner approved that design 2026-11-12 09:48 CST, relayed by the coordinator at 09:50 CST.
+- owner, 2026-12-11 23:39 CST: the intention is that stable moves only on a green full run of main. That is not how it works yet.
+- owner, 2026-12-12 15:38 CST: today any green run on main moves stable. That gap is his to patch himself, and the patch makes the nightly run pass before stable moves (feedback item fb-1538-1).
+- owner, 2026-12-14 01:18 CST: the plan is a nightly full run of main that stable takes. If that run goes red, fixing it comes first. Main's own runs cover what a change touches, plus some mandatory suites that the CI session knows.
 
-Stable follows each green push run of main. Owner, 12:59 CST Nov 16: "Just keep stable matching main for now then if that's easiest / Probably is easiest" and "Like keep that as a match every time main merges stable goes ahead too".
+Under the design, stable moves only to the head of a green nightly full run. A red nightly leaves it where it is. A push run does not move it. The nightly is the daily schedule run.
+
+## Today's behaviour
+
+Today differs from the design on one count. It is a gap being fixed, not the ruling.
+
+- Any green run on main moves stable: a push run or a schedule run. The move job reads both (`.github/workflows/stable.yml`, job `move`).
+
+A merge queue run follows the scope flags of its own diff, and the nightly run skips no job on a queue run's pass (owner, 2026-12-14 01:18 CST).
+
+Sessions and installers run from a branch named `stable` on origin. Restart plan entry R42 part 2 (the stable branch design) sets this. The owner approved that design 2026-11-12 09:48 CST, relayed by the coordinator at 09:50 CST.
+
+owner, 2026-11-16 12:59 CST: for now, stable matches main, so each green push run of main moves it. That rule is in force until the gap closes.
+
+How the move works now:
 
 - Trigger: `workflow_run` on the checks workflow's completion, for a run on main that ends in success. Two events count: `push` and `schedule` (the daily). A manual (`workflow_dispatch`) run moves nothing, since a manual run may not be the daily's head. Home of the move: `actions/stable-mover/run.sh`.
 - Move: fast-forward `stable` to that run's head sha. A move that is not a fast-forward is refused. The job never force-pushes.
@@ -25,8 +41,8 @@ The owner, 13:25 CST Nov 25: "I think I approved it though, as long as it accomp
 Route B, widened 13:58 CST Nov 25 by the Sim Manager under the owner's 13:25 grant. This is the Sim Manager's decision, not an owner quote.
 
 - The merge tool keeps running from `stable`. The recovery switch `CLAUDE_SETTINGS_REF=main` stays. It makes installers read main, not `stable`.
-- The PR check runs stable's readers on each pull request's tree. It covers every main file the installed copy reads: `.github/stamp.json`, `.github/workflows`, the records page, and the parsed config. Job `checks` runs it in two steps: a fixture suite for the check, and the check itself, `lint/check_stable_readers.py`. It fails when a stable reader refuses the tree, or reads it differently from the PR's own reader. It judges the records page only when the PR changed that page.
-- A PR that changes no data file gets each difference waived, with one printed line per key. The data files are `.github/stamp.json`, `.github/workflows` and the records page, compared with the base ref. If the PR changes any one of them, no difference is waived. A refusal is never waived.
+- The PR check runs stable's readers on each pull request's tree. It covers every main file the installed copy reads: `.github/stamp.json`, `.github/workflows`, the records page while the tree tracks it, and the parsed config. Job `checks` runs it in two steps: a fixture suite for the check, and the check itself, `lint/check_stable_readers.py`. It fails when a stable reader refuses the tree, or reads it differently from the PR's own reader. It judges the committed records page (`page_is_generated`) only when the tree tracks it and the PR changed that page. Claude-settings tracks no records page (ruling 111c, the generated pages leave main, Dec 4, 2026), so that judgment never runs there.
+- A PR that changes no data file gets each difference waived, with one printed line per key. The data files are `.github/stamp.json`, `.github/workflows` and the records page, compared with the base ref. A PR that deletes the records page changes it (`git diff --name-only` lists a deletion), so the change that removes the page waives no difference. A later PR on a base with no page leaves it unchanged (`probe` in `lint/check_stable_readers.py`). If the PR changes any one of them, no difference is waived. A refusal is never waived.
 - A PR head config value the stable tool cannot read is refused: `head_config_refusal` in `merge/merge.py`, under decision `config-lands-after-its-reader`. It runs in the lane lint, the ready path and confirm, before any claim or push. It does not run under `--fast-checks`.
 - One reader for the guard and the tool. This replaces the split at `hooks/guard_merge.py` lines 195-215.
 - Cost accepted: format changes wait for stable. Lag shortens through CI cuts and runner capacity.
@@ -50,7 +66,7 @@ Owner, 11:46 CST Dec 3, 2026, ruling 70a, in reply to the option "70a (my pick, 
 
 - First half: fix the guard shards that stay red, and split the three slowest full-run jobs for wall time. Lane `win-rest-split` takes the Windows part: it splits `checks-windows-rest-2` into `checks-windows-rest-2` and `checks-windows-rest-3`. It touches no macOS job.
 - Stable keeps following each green push run, as the sections above say, until the second half lands. The ruling orders that switch once the first half is done. `stable.yml` and `actions/stable-mover` are untouched until the second half.
-- Second half: switch stable to full runs only. Not built yet.
+- Second half: switch stable to full runs only. Not built yet. The design above names the nightly full run as the run stable takes (owner, 2026-12-14 01:18 CST).
 
 Owner, 13:05 CST Dec 3, 2026, on how the full run starts: "id say for now still just the overnight run" and "i have plans for expanding but ask me them later". The full run stays the daily schedule. No per-merge starter is added, and the schedule triggers in `checks.yml` do not change.
 

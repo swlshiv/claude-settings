@@ -5,8 +5,8 @@ Run: python3 hooks/test_hook_text.py -v
 
 Interface the helper must meet:
 - fit(head, items, tail, pointer, field) returns the text to show. The head comes first. Items are kept in order
-  from the first. When the text would pass the field's cap, fit keeps the first items that fit, says "N more" for
-  the items it left out, shows the pointer, and keeps the tail whole. Under the cap the text is unchanged.
+  from the first. When the text would pass the field's cap, fit keeps the first items that fit, ends the cut list with
+  "showing K of N" (K shown, N in all), shows the pointer, and keeps the tail whole. Under the cap the text is unchanged.
 - fit(..., printed="") takes the text already printed before it. Its size in UTF-16 units comes off the budget, and a
   cannot-cut fallback counts it too. The cases for it are the PrintedTest ones.
 - emit(event, text) prints the text and never cuts it.
@@ -132,9 +132,14 @@ class HookTextTest(FixtureCase):
         kept = [n for n, item in enumerate(ITEMS) if item in text]
         self.assertTrue(0 < len(kept) < len(ITEMS), "fit keeps no items, or keeps every item, from a list over the cap")
         self.assertEqual(kept, list(range(len(kept))), "fit does not keep the first items in order")
-        omitted = len(ITEMS) - len(kept)
-        self.assertRegex(text, r"(?<![0-9])%d more(?![0-9])" % omitted,
-                         "fit does not say how many items it left out")
+        # The cut list ends with its total: the line right above the tail says how many are shown, and of how many.
+        self.assertNotIn("\n", TAIL, "scope: the tail is one line, so the line above it is the list's last line")
+        lines = text.split("\n")
+        prefix = "showing %d of %d" % (len(kept), len(ITEMS))
+        self.assertIn(TAIL, lines, "fit does not keep the tail argument as a line of its own")
+        self.assertTrue(lines[lines.index(TAIL) - 1].startswith(prefix),
+                        "fit does not end the cut list with its total: the line above the tail is %r"
+                        % lines[lines.index(TAIL) - 1])
         self.assertIn(POINTER, text, "fit does not show the pointer")
 
     def test_head_first(self):
@@ -221,7 +226,7 @@ class PrintedTest(FixtureCase):
                            "scope: the list is under the cap, so no cut is due")
         alone = module.fit(HEAD, ITEMS, TAIL, POINTER, "stdout")
         self.assertLessEqual(units(alone), 10000, "scope: fit without printed is over the cap")
-        self.assertIn("more not shown", alone, "scope: fit without printed does not cut the list")
+        self.assertFalse(all(item in alone for item in ITEMS), "scope: fit without printed does not cut the list")
         with_printed = self.fit_printed(module, HEAD, ITEMS, TAIL, "stdout", printed)
         self.assertLessEqual(units(printed) + units(with_printed), 10000,
                              "fit with printed= leaves printed plus its text over the 10,000 cap")
@@ -281,8 +286,8 @@ class ShareTest(FixtureCase):
             with self.subTest(share=share):
                 room = (10000 - units(printed)) // share
                 text = self.fit_share(module, HEAD, ITEMS, TAIL, "stdout", printed, share)
-                self.assertIn("more not shown", text,
-                              "scope: fit(share=%d) keeps every item, so the room proves nothing" % share)
+                self.assertFalse(all(item in text for item in ITEMS),
+                                 "scope: fit(share=%d) keeps every item, so the room proves nothing" % share)
                 # A part given the whole room alone is the same cut: printed = cap - room makes its room exactly `room`.
                 whole_room = module.fit(HEAD, ITEMS, TAIL, POINTER, "stdout", printed="p" * (10000 - room))
                 self.assertEqual(text, whole_room,
