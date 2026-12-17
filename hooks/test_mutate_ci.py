@@ -1908,11 +1908,16 @@ CHAIN_LOADS = {"import": "import leaf\n\nVALUE = leaf.V\n",  # entry.py loads le
                "importlib": "import importlib\n\nleaf = importlib.import_module(\"leaf\")\n"}  # or by importlib
 
 
-def chain_repo(entry_text, lane):
-    """A repository whose base holds CHAIN_SUITE, hooks/entry.py (`entry_text`) and hooks/leaf.py. The branch `lane` then
-    writes `lane` (path -> text) and commits, so main...HEAD is the files `lane` names."""
+CHAIN_DATA = "data/table.json"  # a data file, read by hooks/leaf.py in the data-file case
+CHAIN_READS = ("import os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\nTAIL = (\"..\", \"data\", \"table.json\")\n"
+               "with open(os.path.join(HERE, *TAIL), encoding='utf-8') as handle:\n    handle.read()\n")  # the tuple spread
+
+
+def chain_repo(entry_text, lane, leaf="V = 1\n", base=None):
+    """A repository whose base holds CHAIN_SUITE, hooks/entry.py (`entry_text`), hooks/leaf.py (`leaf`) and the files `base`
+    names (path -> text). The branch `lane` then writes `lane` (path -> text) and commits, so main...HEAD is the files `lane` names."""
     repo = new_repo()
-    put(repo, {CHAIN_SUITE: CHAIN_OPENS, "hooks/entry.py": entry_text, "hooks/leaf.py": "V = 1\n"})
+    put(repo, dict({CHAIN_SUITE: CHAIN_OPENS, "hooks/entry.py": entry_text, "hooks/leaf.py": leaf}, **(base or {})))
     commit(repo, "base")
     git(repo, "checkout", "-qb", "lane")
     put(repo, lane)
@@ -1961,12 +1966,23 @@ class LintSuitesChainTests(unittest.TestCase):
                       "--lint-suites must pick %s for a diff that deletes hooks/leaf.py: entry.py, unchanged, imports it, and the "
                       "suite opens entry.py" % CHAIN_SUITE)
 
+    def test_a_diff_of_only_a_data_file_that_a_module_reads_picks_the_suite_that_loads_the_module(self):
+        # hooks/leaf.py reads CHAIN_DATA through a tuple of its parts, and entry.py, which CHAIN_SUITE opens, imports leaf.py.
+        repo = chain_repo(CHAIN_LOADS["import"], {CHAIN_DATA: '{"v": 2}\n'}, leaf=CHAIN_READS, base={CHAIN_DATA: "{}\n"})
+        self.assertEqual(self.changed(repo), [CHAIN_DATA], "the scope: the diff holds only the data file")
+        self.assertIn(CHAIN_SUITE, self.picked(repo),
+                      "--lint-suites must pick %s for a diff of only %s: hooks/leaf.py reads that file, and the suite reaches "
+                      "leaf.py through entry.py" % (CHAIN_SUITE, CHAIN_DATA))
+
     def test_a_diff_touching_no_hooks_file_picks_no_suite(self):  # the control: CHAIN_SUITE is a hooks suite in this repository
-        repo = chain_repo(CHAIN_LOADS["import"], {"docs/notes.md": "one\n"})
-        self.assertEqual(self.changed(repo), ["docs/notes.md"], "the scope: the diff holds only a file no hooks suite names")
-        self.assertEqual(self.picked(repo), [],
-                         "--lint-suites must pick no suite for a diff that touches no hooks file, though %s is in the repository"
-                         % CHAIN_SUITE)
+        # A data file that no module reads is no hooks file either, so it picks nothing: the same as a docs file.
+        for lane in ({"docs/notes.md": "one\n"}, {"data/unread.json": "{}\n"}):
+            with self.subTest(lane=sorted(lane)[0]):
+                repo = chain_repo(CHAIN_LOADS["import"], lane)
+                self.assertEqual(self.changed(repo), sorted(lane), "the scope: the diff holds only a file no hooks suite names")
+                self.assertEqual(self.picked(repo), [],
+                                 "--lint-suites must pick no suite for a diff that touches no hooks file, though %s is in the "
+                                 "repository" % CHAIN_SUITE)
 
 
 class GuardGlobSuites(unittest.TestCase):
@@ -2030,6 +2046,9 @@ class ChecksYmlSuites(unittest.TestCase):
     ATTRIBUTE_SUITE = "lint/test_attribute_paths.py"
     ATTRIBUTE_TEXT = ('import test_defining_paths as paths  # noqa: E402\n\n\ndef test_steps():\n'
                       '    with open(paths.CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    SPREAD_SUITE = "lint/test_spread_paths.py"
+    SPREAD_TEXT = PRELUDE + ('\nWORKFLOW_PARTS = (".github", "workflows", "checks.yml")\n\n\ndef test_steps():\n'
+                             '    with open(os.path.join(REPO, *WORKFLOW_PARTS), encoding="utf-8") as f:\n        assert f.read()\n')
     UNRELATED = "lint/test_unrelated.py"
     UNRELATED_TEXT = "def test_nothing():\n    assert True\n"
 
@@ -2060,6 +2079,12 @@ class ChecksYmlSuites(unittest.TestCase):
         self.assertIn(self.DEFINER, found, "the fixture: the defining suite is not listed, so this case probes nothing")
         self.assertIn(self.ATTRIBUTE_SUITE, found,
                       "suites_for_paths does not list %s, which opens paths.CHECKS, a module attribute" % self.ATTRIBUTE_SUITE)
+
+    def test_suites_for_paths_lists_the_suite_that_opens_checks_yml_by_a_tuple_spread_into_a_path_join(self):
+        found = self.selected({self.SPREAD_SUITE: self.SPREAD_TEXT})
+        self.assertIn(self.SPREAD_SUITE, found,
+                      "suites_for_paths does not list %s, which opens the workflow by os.path.join(REPO, *WORKFLOW_PARTS), "
+                      "a tuple of its parts" % self.SPREAD_SUITE)
 
     def test_suites_for_paths_does_not_list_a_suite_that_never_reads_checks_yml(self):  # the control
         found = self.selected({self.UNRELATED: self.UNRELATED_TEXT})

@@ -4908,7 +4908,9 @@ def _load_profile(source: str):
     constants in the path argument of a file loader (`spec_from_file_location`, `SourceFileLoader`, `runpy.run_path`, never
     the module-name argument). `reads` are the basenames of the string constants of each path expression that copies, opens
     or runs a file: an argument of `open`, `shutil.copy*`, `subprocess.run` and the like (`_FILE_CALLS`), and a `os.path.join`,
-    `Path` or `/` expression (`_PATH_NAMES`, `_PATH_METHODS`). A text that does not parse has an empty profile.
+    `Path` or `/` expression (`_PATH_NAMES`, `_PATH_METHODS`). A name bound to a tuple or list of parts (`TAIL = (".github",
+    "scripts", "table.json")`) reads its last part where the name is read in a path expression (`os.path.join(root, *TAIL)`). A
+    text that does not parse has an empty profile.
 
     A name in a path expression is followed to the expressions it is bound to by an assignment in any scope of the file
     (module, function or class level; one name bound in two scopes pools both values). The path argument of a loader that
@@ -5105,6 +5107,8 @@ def _load_profile(source: str):
         elif isinstance(expr, ast.IfExp):
             read_part(expr.body, seen, into, scope)
             read_part(expr.orelse, seen, into, scope)
+        elif isinstance(expr, (ast.Tuple, ast.List)) and expr.elts:  # a tuple of path parts, spread into a join: its last part
+            read_part(expr.elts[-1], seen, into, scope)
         elif isinstance(expr, ast.Call) and is_path_call(expr.func):
             for arg in list(expr.args) + [kw.value for kw in expr.keywords]:
                 read_part(arg, seen, into, scope)
@@ -5387,7 +5391,55 @@ def _glob_hit(path: str, reader: str, record) -> bool:
     return head.count("/") == folder.count("/") and fnmatch.fnmatchcase(head, folder) and fnmatch.fnmatchcase(name, base)
 
 
-def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
+def _by_stem(tracked) -> dict:
+    """Each module stem -> the tracked `.py` files with that stem."""
+    by_stem = {}
+    for item in tracked:
+        if item.endswith(".py"):
+            by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
+    return by_stem
+
+
+def _reads_of(item, by_stem: dict, root: str, cache: dict):
+    """(literal basenames, glob reads) a suite or module reads, each glob read with the folder it is read from: its own reads, the
+    reads of the names it imports from tracked modules, and the reads inside each def of a tracked module it calls through an
+    import (`test_ci_scope.run(...)`: the reads of run). A module imported alone reads nothing here."""
+    profile = _profile_of(item, root, cache)
+    literal = {entry for entry in profile[2] if not _is_glob(entry)}
+    globs = {(posixpath.dirname(item), record) for record in profile.glob_reads}
+    pulled = []  # (a tracked module file, the entries of it that the suite reads)
+    for stem, name in profile.imported_reads:
+        for file in by_stem.get(stem, []):
+            pulled.append((file, _profile_of(file, root, cache).name_reads(name)))
+    for stem, function in profile.calls:
+        for file in by_stem.get(stem, []):
+            pulled.append((file, _profile_of(file, root, cache).def_reads.get(function, ())))
+    for file, entries in pulled:
+        for entry in entries:
+            if isinstance(entry, str):
+                if not _is_glob(entry):
+                    literal.add(entry)
+            else:
+                globs.add((posixpath.dirname(file), entry))
+    return literal, globs
+
+
+def _data_readers(data, tracked, root: str, cache: dict) -> list:
+    """The tracked non-test `.py` modules that read one of `data`, the paths that are not `.py` (data files), sorted. The one hop
+    of a data file: a module reads it when its reads (`_reads_of`) name its basename or match its glob."""
+    by_stem = _by_stem(tracked)
+    readers = []
+    for item in tracked:
+        if not item.endswith(".py") or os.path.basename(item).startswith("test_"):
+            continue
+        literal, globs = _reads_of(item, by_stem, root, cache)
+        if any(posixpath.basename(path) in literal or any(_glob_hit(path, reader, record) for reader, record in globs)
+               for path in data):
+            readers.append(item)
+    return sorted(readers)
+
+
+def reading_suites(paths, tracked, chain: bool, root: str, cache: dict, hop: bool = True) -> set:
     """The tracked `test_*.py` suites that test any of `paths`. Per path: each one beside it (`test_<stem>.py`,
     `test_<stem>_*.py`), whether or not it parses, and each one whose profile (`_load_profile`) reads it. A suite loads a
     `.py` path when it imports or loads the path's module. It reads a path when a read basename is the path's basename, or
@@ -5402,44 +5454,20 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
     each file once, so a cycle ends. A deleted `.py` path is no longer tracked, so its stem is matched against the stems
     those files import. A stem or basename with no tracked `.py` is outside the repository and ends the chain there. `root`
     is the folder the tracked paths open from, and `cache` maps each tracked path to its profile, so each file is read and
-    parsed once. A file that cannot be read has an empty profile."""
+    parsed once. A file that cannot be read has an empty profile.
+    A data file (a path that is not .py) also picks the suites that test each tracked non-test module that reads it, as a change
+    to that module would pick them (the one hop of a data file). A data file that no module reads picks no suite here."""
     import re
-    by_stem = {}  # a module stem -> the tracked .py files with that stem
-    for item in tracked:
-        if item.endswith(".py"):
-            by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
+    by_stem = _by_stem(tracked)
 
     def profile_of(item):
         return _profile_of(item, root, cache)
-
-    def reads_of(item):
-        """(literal basenames, glob reads) a suite reads, each glob read with the folder it is read from: its own reads, the
-        reads of the names it imports from tracked modules, and the reads inside each def of a tracked module it calls through
-        an import (`test_ci_scope.run(...)`: the reads of run). A module imported alone reads nothing here."""
-        profile = profile_of(item)
-        literal = {entry for entry in profile[2] if not _is_glob(entry)}
-        globs = {(posixpath.dirname(item), record) for record in profile.glob_reads}
-        pulled = []  # (a tracked module file, the entries of it that the suite reads)
-        for stem, name in profile.imported_reads:
-            for file in by_stem.get(stem, []):
-                pulled.append((file, profile_of(file).name_reads(name)))
-        for stem, function in profile.calls:
-            for file in by_stem.get(stem, []):
-                pulled.append((file, profile_of(file).def_reads.get(function, ())))
-        for file, entries in pulled:
-            for entry in entries:
-                if isinstance(entry, str):
-                    if not _is_glob(entry):
-                        literal.add(entry)
-                else:
-                    globs.add((posixpath.dirname(file), entry))
-        return literal, globs
 
     read_sets = {}  # a suite -> (literal basenames, glob reads with their folders) it reads, worked out once
 
     def reads_match(item, path: str) -> bool:
         if item not in read_sets:
-            literal, globs = reads_of(item)
+            literal, globs = _reads_of(item, by_stem, root, cache)
             read_sets[item] = (literal, globs)
         literal, globs = read_sets[item]
         return posixpath.basename(path) in literal or any(_glob_hit(path, reader, record) for reader, record in globs)
@@ -5477,6 +5505,13 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
                     or path in reached.get(item, ()) \
                     or (extension == ".py" and stem in reached_stems.get(item, ())):
                 names.add(item)
+    # The one hop of a data file (a path that is not .py): each tracked module that reads it is scanned as if it changed, so the
+    # suites that test that module are picked as they are for a change to it. A suite that reads the file itself is picked above.
+    data = [path for path in paths if not path.endswith(".py")] if hop else []
+    if data:
+        readers = _data_readers(data, tracked, root, cache)
+        if readers:
+            names |= reading_suites(readers, tracked, chain, root, cache)
     return names
 
 
@@ -5546,10 +5581,10 @@ def reached_test_classes(src: str, changed_lines: set) -> set:
             if name in classes and derives_testcase(name) and has_test_method(name)}
 
 
-def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None) -> set:
+def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None, hop: bool = True) -> set:
     """The suites that test any of `paths`. A listed file (REPORT_TARGETS) adds its listed suites; with `union` False it gets
-    those only and no scan. Each other path gets the scan of `reading_suites`, with `chain` as that function takes it. `cache`
-    (optional) is the profile cache a caller shares with `scope_readers`."""
+    those only and no scan. Each other path gets the scan of `reading_suites`, with `chain` and `hop` as that function takes
+    them. `cache` (optional) is the profile cache a caller shares with `scope_readers`."""
     listed = dict(REPORT_TARGETS)
     names = set()
     scan = [path for path in paths if union or path not in listed]
@@ -5557,7 +5592,7 @@ def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=Non
         if path in listed:
             names.update(listed[path])
     if scan:
-        names |= reading_suites(scan, tracked, chain, os.curdir, {} if cache is None else cache)
+        names |= reading_suites(scan, tracked, chain, os.curdir, {} if cache is None else cache, hop)
     return names
 
 
@@ -5590,6 +5625,19 @@ def _guard_section_sources(tracked) -> list:
     return sources
 
 
+def _guard_family_names(module: str, found: set) -> set:
+    """`found`, the suites a change to `module` picks, with the guard families applied when `module` has a row in
+    GUARD_MODULE_FAMILIES. The whole `hooks/test_guard.py` loads every guard module and takes minutes per mutant, so only its
+    families run, and each suite of GUARD_MODULE_DROPPED_SUITES for the module is dropped. A module with no row keeps `found`."""
+    if module not in GUARD_MODULE_FAMILIES:
+        return found
+    found = set(found)
+    found.discard("hooks/test_guard.py")
+    found.update("hooks/test_guard.py::%s" % family for family in GUARD_MODULE_FAMILIES[module])
+    found.difference_update(GUARD_MODULE_DROPPED_SUITES.get(module, ()))
+    return found
+
+
 def tests_for_main(argv) -> int:
     """Print the suites that test one file, a line each, sorted, once each. A file listed in REPORT_TARGETS prints exactly its
     suites. Any other file prints `suites_for_paths` with no union: each tracked `test_<stem>.py` and `test_<stem>_*.py`
@@ -5612,18 +5660,21 @@ def tests_for_main(argv) -> int:
         if tracked is None:
             print("ERROR %s" % reason)
             return 2
-        names = suites_for_paths([path], tracked, union=False)
+        cache = {}  # one profile of each tracked file, shared by the direct scan and the data file's readers
+        names = suites_for_paths([path], tracked, union=False, cache=cache, hop=False)
         stem, extension = os.path.splitext(os.path.basename(path))
         # The runner reads each guard section file, so it stands for a section file that loads the module. A path with a
         # family row drops that name below, so its section scan is not run.
         if extension == ".py" and path not in GUARD_MODULE_FAMILIES \
                 and any(_loads_module(source, stem) for source in _guard_section_sources(tracked)):
             names.add("hooks/test_guard.py")
-        if path in GUARD_MODULE_FAMILIES:
-            # The whole `hooks/test_guard.py` loads every guard module and takes minutes per mutant, so only its families run.
-            names.discard("hooks/test_guard.py")
-            names.update("hooks/test_guard.py::%s" % family for family in GUARD_MODULE_FAMILIES[path])
-            names.difference_update(GUARD_MODULE_DROPPED_SUITES.get(path, ()))
+        if extension == ".py":
+            names = _guard_family_names(path, names)
+        else:
+            # A data file picks what a change to each module that reads it picks, with that module's guard families. Its own
+            # direct reads (`names` above, no hop) keep their suites: a family rule drops only what the module's change drops.
+            for module in _data_readers([path], tracked, os.curdir, cache):
+                names |= _guard_family_names(module, reading_suites([module], tracked, False, os.curdir, cache))
     for name in sorted(names):
         print(name)
     return 0
