@@ -577,13 +577,6 @@ class Closes(Case):
         self.change(write={"tests/test_noisy.py": noisy}, rm=["docs/debts/d-noisy.md"])
         self.assertEqual(pairs(self.findings()), [], "a case that printed its own `Ran 0 tests` line made a passing named run read as a finding")
 
-    def test_n9_a_whole_file_span_that_times_out_is_unknown_and_names_the_case_form(self):
-        self.repo(debts={"d-hang": retire_naming("tests/test_hang.py")})
-        self.change(write={"tests/test_hang.py": "import threading\nthreading.Event().wait()\n"}, rm=["docs/debts/d-hang.md"])
-        found = D.check(self.dir, self.base, head=self.head, timeout=1)  # the hang guard's cap: the child is killed at 1 s
-        self.assertEqual(pairs(found), [("d-hang", "unknown")], "a whole-file span past its timeout did not read as unknown")
-        self.assertRegex(found[0].text, r"tests/test_hang\.py::\S", "the timeout finding does not name the case form: %s" % found[0].text)
-
     def test_n8_a_named_span_that_is_not_a_runnable_span_is_prose_and_runs_nothing(self):
         debts = {
             "d-slash": retire_naming("tests/test_named.py::Good/test_one"),
@@ -845,6 +838,21 @@ class Exit77(Case):
         found = self.findings(pr_body="Retire-run: d-77 -- %s\n" % RUN_URL, run_state=runs)
         self.assertEqual(self.names_ran(), ["test_exit_77.sh", "test_fail.py"], "scope: the exit-77 span or the failing span after it did not run")
         self.assertEqual(pairs(found), [("d-77", "red")], "a red span after an exit-77 span, with a green cite, did not read as red: %s" % [f.text for f in found])
+
+
+class HangStop(Case):
+    """A Retire span that the hang stop ends (silent and idle for VERDICT_HANG_SECONDS) did not finish, so its close reads unknown,
+    never red: the stop is a stall, not a failed assert (run_span, decision hang-stop). The span sleeps 600 s, so a run without the
+    stop would read as a stall here, not a verdict."""
+
+    HANG = "import time\ntime.sleep(600)\n"
+
+    def test_h1_a_retire_span_the_hang_stop_ends_reads_unknown_not_red(self):
+        self.repo(debts={"d-hang": "Delete the old helper. Check: `tests/test_hang.py`."})
+        self.change(write={"tests/test_hang.py": self.HANG}, rm=["docs/debts/d-hang.md"])
+        with unittest.mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "1"}):
+            found = self.findings()
+        self.assertEqual(pairs(found), [("d-hang", "unknown")], "a Retire span the hang stop ended did not read as unknown: %s" % [f.text for f in found])
 
 
 class TemplateExcuses(unittest.TestCase):

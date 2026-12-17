@@ -140,7 +140,7 @@ Stopgap hits, from `grep -rn -i stopgap` over the repo, measured today: 72 hits 
 | `docs/records.md` | 1 |
 | `docs/debts/lane-lint-hub-cost.md` | 1 |
 | `docs/debts/mutate-guard-split.md` | 1 |
-| `docs/debts/windows-shards-outgrow-caps.md` | 1 |
+| the Windows shard debt, closed since | 1 |
 | `docs/decisions/mutation-ci-report-and-replay.md` | 1 |
 | `docs/plans/restart-plan.md` | 1 |
 | `docs/plans/shared-merge-tool.md` | 1 |

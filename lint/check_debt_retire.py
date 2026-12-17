@@ -7,12 +7,12 @@ A debt is closed when its file is deleted, or renamed out of the debts folder (l
 check reads that debt's Retire paragraph from the base and runs what it names, on the head:
 
   runnable  a backticked span that is a test file the head tracks (test_*.py, *_test.py, *.test.mjs, test_*.mjs,
-            test_*.sh) runs as one argv, with no shell, from the head folder, under a timeout. Non-zero is red, except exit 77.
-            A missing interpreter, a failed start, a timeout, or exit 77 (the test says it could not run here) is unknown.
+            test_*.sh) runs as one argv, with no shell, from the head folder. Non-zero is red, except exit 77.
+            A missing interpreter, a failed start, or exit 77 (the test says it could not run here) is unknown.
             `<file>::<Name>` (a .py file only; Name = `Class` or `Class.test_method`) runs one case as `python3 <file> <Name>`:
             the run's output must hold unittest's `Ran N tests` line with N >= 1, else red ("ran no case"); a missing case is
             red; a run that only skipped is unknown. A file with no unittest.main( call is red at once ("cannot run one case").
-            Name cases, so a Retire runs only what it needs: a whole-file span can run past the timeout.
+            Name cases, so a Retire runs only what it needs: a whole-file span runs every case in the file.
   prose     a Retire that names no runnable check holds the close, unless the PR body cites a run:
             `Retire-run: <slug> -- <run URL>`, read as the Drops-lines line of check_silent_undo is. The run must be
             green and on the PR head or a commit above it. A cite also clears a check that could not run here (unknown);
@@ -41,7 +41,6 @@ from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash l
 Unknown = records.Unknown  # a git read failed, so the closes are not known
 CITE = "Retire-run"
 CANNOT_RUN = 77  # a test exits 77 to say it could not run on this machine (the automake skip code): unknown, never red or pass
-TIMEOUT = 1800  # per suite; interim stopgap (owner 12:11 CST Nov 10, decision ci-job-caps; ends with step time-pinned-tests-go)
 # Each runnable suffix with the argv that starts it. The check never runs anything else.
 INTERPRETERS = {".py": ["python3"], ".mjs": ["node"], ".sh": ["bash"]}
 TEST_NAME = re.compile(r"^(?:test_[^/]+\.(?:py|mjs|sh)|[^/]+_test\.py|[^/]+\.test\.mjs)$")
@@ -144,7 +143,7 @@ def installed_checkout(wt):
     return os.path.dirname(common) if os.path.basename(common) == ".git" else None
 
 
-def run_span(wt, span, timeout):
+def run_span(wt, span):
     """(kind, text) for one test: red on a non-zero exit, unknown when it could not run (exit 77 too), else None.
     A named span (`<file>::<Name>`) runs as `python3 <file> <Name>`: unittest.main() picks the case from argv."""
     path, name = split_span(span)
@@ -156,21 +155,21 @@ def run_span(wt, span, timeout):
         return "red", "%s cannot run one case: the file has no unittest.main( call to read the name from argv" % span
     env = {k: v for k, v in os.environ.items() if k not in CHILD_SECRETS}  # the PR head's test code never reads the CLI's token
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    # No time limit: only the hang stop ends a test (decision hang-stop). stderr joins stdout, as the unittest summary prints to stderr.
     try:
-        r = _nowindow.run([exe, *argv[1:], path] + ([name] if name else []), cwd=wt, capture_output=True, encoding="utf-8", errors="replace",
-                                  timeout=timeout, env=env)
-    except subprocess.TimeoutExpired:
-        hint = "" if name or not path.endswith(".py") else "; name cases as `%s::<Class.test>` so the Retire runs only what it needs" % path
-        return "unknown", "%s ran past %d s%s" % (span, timeout, hint)
+        code, output, hung = _nowindow.run_until_hang([exe, *argv[1:], path] + ([name] if name else []), cwd=wt, env=env, stdin=subprocess.DEVNULL,
+                                                      stderr=subprocess.STDOUT)
     except OSError as e:
         return "unknown", "%s did not start: %s" % (span, e)
-    if r.returncode == CANNOT_RUN:
+    if hung:
+        return "unknown", "%s printed nothing and used no CPU for %d s, so the hang stop ended it" % (span, _nowindow.hang_seconds_default())
+    if code == CANNOT_RUN:
         return "unknown", "%s could not run here, exit %d" % (span, CANNOT_RUN)
-    if r.returncode:
-        tail = " | ".join((r.stdout + r.stderr).strip().splitlines()[-5:])
-        return "red", "%s exited %d%s" % (span, r.returncode, ": " + tail[:400] if tail else "")
+    if code:
+        tail = " | ".join(output.strip().splitlines()[-5:])
+        return "red", "%s exited %d%s" % (span, code, ": " + tail[:400] if tail else "")
     if name is not None:
-        ran, skipped = unittest_counts(r.stdout + r.stderr)
+        ran, skipped = unittest_counts(output)
         if not ran:  # exit 0 proves nothing here: a file that never reaches unittest.main, or Python < 3.12 on a class with no tests, also exits 0
             return "red", "%s ran no case: the output has no unittest `Ran N tests` line with N >= 1" % span
         if skipped >= ran:
@@ -280,7 +279,7 @@ def closes(wt, base_ref, head):
     return debt, closed, head, mb, tracked
 
 
-def judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, timeout):
+def judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate):
     """The one judgment of a closed debt: a Finding, None when its Retire holds, or SKIP when the rename is no close."""
     slug = os.path.basename(old)[:-3]
     try:
@@ -296,7 +295,7 @@ def judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_stat
         got = None
         for span in (s for s in todo if s != proven):
             with scratch(wt, head) if isolate else contextlib.nullcontext(wt) as tree:
-                one = run_span(tree, span, timeout) if tree else ("unknown", "no scratch worktree for %s" % span)
+                one = run_span(tree, span) if tree else ("unknown", "no scratch worktree for %s" % span)
             if one and one[0] == "red":
                 got = one
                 break
@@ -320,7 +319,7 @@ def judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_stat
     return Finding(slug, *got)
 
 
-def check(wt, base_ref, head="HEAD", timeout=TIMEOUT, pr_body="", run_state=None, isolate=False):
+def check(wt, base_ref, head="HEAD", pr_body="", run_state=None, isolate=False):
     """[Finding] for each debt that `head` closes against `base_ref` and whose Retire step does not hold. Raises Unknown.
     run_state(url) -> (conclusion, head sha) of a workflow run, or raises.
     isolate: run each test in its own scratch worktree of `head` (the merge tool and the CLI do), so nothing it writes reaches `wt` or its main checkout but through a linked `node_modules` (link_packages);
@@ -332,13 +331,13 @@ def check(wt, base_ref, head="HEAD", timeout=TIMEOUT, pr_body="", run_state=None
     cited = cites(pr_body)
     found = []
     for old, new in closed:
-        one = judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, timeout)
+        one = judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate)
         if isinstance(one, Finding):
             found.append(one)
     return found
 
 
-def retired(wt, base_ref, head="HEAD", pr_body="", run_state=None, isolate=False, timeout=TIMEOUT, paths=None):
+def retired(wt, base_ref, head="HEAD", pr_body="", run_state=None, isolate=False, paths=None):
     """{debt path at base: reason} for each deleted debt whose slug the PR body cites and whose judgment gives no Finding (the
     silent-undo check excuses that path's delete). A rename out of the folder is no delete: the file's lines live on at the new
     path. paths, when given, limits the judged closes: an unflagged or uncited close is never judged, so its run is never read.
@@ -351,7 +350,7 @@ def retired(wt, base_ref, head="HEAD", pr_body="", run_state=None, isolate=False
     res = {}
     for old, new in closed:
         slug = os.path.basename(old)[:-3]
-        if new == old and slug in cited and (paths is None or old in paths) and judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, timeout) is None:
+        if new == old and slug in cited and (paths is None or old in paths) and judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate) is None:
             res[old] = "%s: %s -- %s, the debt-close check holds" % (CITE, slug, cited[slug])
     return res
 

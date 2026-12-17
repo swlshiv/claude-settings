@@ -82,6 +82,7 @@ def setUpModule():
 
 PASSING = [("PASS", "record slugs"), ("PASS", "ste lint")]
 FAILING = [("PASS", "record slugs"), ("FAIL", "comment narration")]
+DISK_TEXT = "DISK home: 3.0 GB free of 100 GB, under the stop floor: sweep with python3 ~/.claude/janitor/sweep.py --root <repo> --attended --fast"  # the line bin/verdict prints for its disk stop (exit 28): a stop, not a tool missing
 UNKNOWN = [("PASS", "record slugs"), ("unknown", "shellcheck")]
 HANG_TEXT = "HANG hang-probe rc=124 no output or CPU for 600s, stopped (601.2s) log=verdict.log"  # the line bin/verdict prints for its hang stop; the numbers are a stub's
 # The drift line bin/ste-changed prints under the pin note's variable: PIN_NOTE_MARKER, then this text.
@@ -932,6 +933,13 @@ class LaneLint(LaneFixture):
         self.assertEqual(pass_lines(out), [], "--lint-unknown-ok printed a PASS line beside a hang: " + out)
         self.assertIn("HANG hang-probe", out, "the refusal does not name the hang: " + out)
 
+    def test_a_disk_stop_in_lane_lint_is_not_lifted_by_an_unknown_reason(self):  # a disk stop is no tool missing: no unknown reason lifts it, as for a hang
+        self.use_ci_job([("unknown", "disk-probe")], 2, details={"disk-probe": DISK_TEXT})
+        rc, out = self.lint_run("--lane-lint", "7", "--lint-unknown-ok", "shellcheck is not on this box")
+        self.assertEqual(rc, 1, "--lint-unknown-ok lifted a disk stop in lane lint: " + out)
+        self.assertEqual(pass_lines(out), [], "--lint-unknown-ok printed a PASS line beside a disk stop: " + out)
+        self.assertIn("DISK home", out, "the refusal does not name the disk stop: " + out)
+
     def test_a_no_verdict_line_unknown_is_no_hang_so_an_unknown_reason_still_lifts_it(self):  # ci-job reads a step that exits 1 with no verdict line as unknown, with no HANG text
         self.use_ci_job([("unknown", "hang-exit1")], 2, details={"hang-exit1": "(verdict printed no verdict line)"})
         reason = "hang-exit1 printed no verdict line on this box"
@@ -1618,26 +1626,27 @@ class LaneLint(LaneFixture):
                          "the FAIL shows a stdout line after a readable report, where the report already names the cause: " + text)
         self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_run_that_times_out_after_printing_shows_the_stdout_tail_in_the_fail(self):  # TimeoutExpired carries the stdout read so far
-        """Why: a run that prints its cause and then hits its cap keeps that cause in the TimeoutExpired it raises (.output, bytes on POSIX).
-        The FAIL must show the line, not say the run printed no stdout."""
+    def test_mutation_test_run_that_hangs_after_printing_shows_the_stdout_tail_in_the_fail(self):  # the hang stop ends it with exit 124 and its output
+        """Why: a mutation run that prints its cause and then hangs keeps that cause in the output the hang stop returns with exit 124
+        (no time limit: the stop ends a run only on a hang). The FAIL must name the hang and show the line, not say the run printed no stdout."""
         marker = "ERROR early cause: guard-case-7 stopped before its report"
         body, script = real_mutate_job()
         self.use_ci_job(PASSING, 0)
         self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
         real_sh = merge.sh
 
-        def sh_timing_out_after_printing(args, *rest, **kwargs):
+        def sh_hanging_after_printing(args, *rest, **kwargs):
             if mutation_test_run(args):
-                raise subprocess.TimeoutExpired(args, kwargs.get("timeout"), output=(marker + "\n").encode())
+                return _nowindow.HANG_EXIT, marker
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", sh_timing_out_after_printing):
+        with unittest.mock.patch.object(merge, "sh", sh_hanging_after_printing):
             rc, text = self.run_lane("--lane-lint", "7")
-        self.assertEqual(rc, 1, "the lint did not FAIL a mutation test run that timed out after printing: " + text)
+        self.assertEqual(rc, 1, "the lint did not FAIL a mutation test run that hung after printing: " + text)
+        self.assertIn("hung", text, "the FAIL does not say the mutation run hung, so the hang stop's cause is not named: " + text)
         self.assertTrue(stdout_tail_shown(text, marker),
-                        "the FAIL does not show the line the run printed before its timeout, so its cause is not read: " + text)
-        self.assertNotIn("printed no stdout", text, "the FAIL says the run printed no stdout, though it printed a line before its timeout: " + text)
+                        "the FAIL does not show the line the run printed before its hang, so its cause is not read: " + text)
+        self.assertNotIn("printed no stdout", text, "the FAIL says the run printed no stdout, though it printed a line before its hang: " + text)
 
     def test_mutation_test_touched_mjs_file_starts_the_run(self):
         body, script = real_mutate_job()
@@ -3337,8 +3346,8 @@ class TouchedTests(LaneFixture):
         self.assertIsNone(kwargs.get("timeout"), "lint/test_one.py ran with a time limit of its own: %r" % (kwargs.get("timeout"),))
 
     def test_a_touched_test_whose_path_names_mutate_gets_the_hang_stop(self):
-        """HANG_DEFAULT_SKIP (bin/ci-job) names `mutate`. A touched test whose path names it runs through the tool's verdict with the same hang
-        stop as any test: a mutation suite's longest quiet stretch is under the idle stop, so it needs no skip."""
+        """A touched test whose path names `mutate` runs through the tool's verdict with the same hang stop as any test. No time cap or
+        skip word applies to a mutation step (owner, 23:30 CST Dec 13, 2026)."""
         self.push_commit("lane-x", {"lint/test_mutate_probe.py": logged_test(self.touched_log, "lint/test_mutate_probe.py")})
         timed = self.touched_test_calls("lane-x", "lint/test_mutate_probe.py")
         self.assertEqual(len(timed), 1, "lint/test_mutate_probe.py ran through sh %d times, want once" % len(timed))
@@ -3349,23 +3358,38 @@ class TouchedTests(LaneFixture):
         self.assertEqual((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"), str(_nowindow.HANG_SECONDS_DEFAULT),
                          "lint/test_mutate_probe.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default" % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
 
-    def test_an_hang_skip_the_tools_own_ci_job_does_not_read_is_unknown_and_no_test_runs_bare(self):
-        """The skip word is read by ast from the tool's own bin/ci-job, the one home. A file that holds no readable word is unknown,
-        never a run of every touched test with no hang stop."""
-        self.push_commit("lane-e", {"lint/test_plain.py": logged_test(self.touched_log, "lint/test_plain.py")})
+    def test_a_bin_ci_job_with_no_skip_word_still_runs_a_mutate_test_with_the_hang_stop(self):
+        """The tool needs no skip word from bin/ci-job. A copy of the tool whose bin/ci-job has no HANG_DEFAULT_SKIP line runs a touched
+        test whose path names `mutate` with the same hang stop as any test, and reads no unknown."""
+        self.push_commit("lane-e", {"lint/test_mutate_plain.py": logged_test(self.touched_log, "lint/test_mutate_plain.py")})
         tree = self.merge_tree_copy()
         ci_job = os.path.join(tree, "bin", "ci-job")
         with open(ci_job, encoding="utf-8") as f:
             text = f.read()
-        edited = re.sub(r"^HANG_DEFAULT_SKIP = .*\n", "", text, count=1, flags=re.M)
-        self.assertNotEqual(edited, text, "precondition: the tool's bin/ci-job has no HANG_DEFAULT_SKIP line to remove")
+        edited = re.sub(r"^HANG_DEFAULT_SKIP = .*\n", "", text, count=1, flags=re.M)  # no line to remove once the word is gone: the copy is then unchanged
         with open(ci_job, "w", encoding="utf-8") as f:
             f.write(edited)
         module = self.load_merge_from(tree)
-        ran, skips, fails, unknowns = module.run_touched_tests(self.other, "main", "lane-e")
-        self.assertTrue(unknowns, "a tool whose bin/ci-job holds no readable HANG_DEFAULT_SKIP read its touched tests as a pass: ran %r" % (ran,))
-        self.assertEqual(self.ran("lint/test_plain.py"), [], "the touched test ran with no hang stop read: " + "; ".join(unknowns))
-        self.assertEqual(ran, 0, "a touched test was counted as run when the skip word was unreadable")
+        real_sh, calls = module.sh, []
+
+        def sh_recording(args, *rest, **kwargs):
+            if args[0] == "git":  # the diff and the listing run for real
+                return real_sh(args, *rest, **kwargs)
+            calls.append((list(args), kwargs))
+            return 0, ""
+
+        with unittest.mock.patch.object(module, "sh", sh_recording):
+            ran, skips, fails, unknowns = module.run_touched_tests(self.other, "main", "lane-e")
+        self.assertEqual(unknowns, [], "a bin/ci-job with no skip word read its touched tests as unknown: " + "; ".join(unknowns))
+        timed = [(args, kw) for args, kw in calls if args[-1] == "lint/test_mutate_plain.py"]
+        self.assertEqual(len(timed), 1, "lint/test_mutate_plain.py ran through sh %d times, want once" % len(timed))
+        args, kwargs = timed[0]
+        verdict = os.path.realpath(os.path.join(tree, "bin", "verdict"))
+        self.assertIn(verdict, [os.path.realpath(a) for a in args],
+                      "lint/test_mutate_plain.py did not run through the tool's own bin/verdict, so no hang stop watches it: %r" % (args,))
+        self.assertEqual((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"), str(_nowindow.HANG_SECONDS_DEFAULT),
+                         "lint/test_mutate_plain.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default" % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
+        self.assertIsNone(kwargs.get("timeout"), "lint/test_mutate_plain.py ran with a time limit of its own: %r" % (kwargs.get("timeout"),))
 
     def push_commit(self, branch, files):
         """Push one commit on `branch`, made from origin/main with `files` ({path: text}) written. -> the pushed sha."""
@@ -3612,6 +3636,28 @@ class TouchedTests(LaneFixture):
             self.assertEqual(rc, 1, "a hung touched test was lifted by a reason, and a hang is no flag's to lift (rc %r): %s" % (rc, text))
             self.assertIn("HANG", text, "the refusal after the reason does not name the hang: " + text)
             self.assertEqual(pass_lines(text), [], "a hung touched test printed a PASS line under a reason: " + text)
+
+    def test_a_disk_stop_in_a_touched_test_reads_unknown_and_no_reason_lifts_it(self):  # a disk stop reads as a hang does: unknown, never a FAIL
+        self.push_commit("lane-t", {"lint/test_slow.py": logged_test(self.touched_log, "lint/test_slow.py")})
+        self.use_ci_job(PASSING, 0)
+        real_sh = merge.sh
+
+        def disk_stop_the_touched_test(args, *rest, **kwargs):  # the verdict's disk stop: exit 28 and its one DISK line
+            if any(isinstance(a, str) and a.endswith("lint/test_slow.py") for a in args):
+                return 28, DISK_TEXT
+            return real_sh(args, *rest, **kwargs)
+
+        with unittest.mock.patch.object(merge, "sh", disk_stop_the_touched_test):
+            rc, text = self.flagged("--lane-lint", "lane-t", "--touched-tests")
+            self.assertEqual(rc, 1, "a disk-stopped touched test did not refuse (rc %r): %s" % (rc, text))
+            self.assertNotIn("FAIL lint/test_slow.py", text, "a disk-stopped touched test is named as a FAIL: " + text)
+            self.assertIn("are unknown, not a pass", text, "a disk-stopped touched test does not read as unknown: " + text)
+            self.assertIn("DISK home", text, "the unknown does not name the disk stop: " + text)
+            self.assertEqual(pass_lines(text), [], "a disk-stopped touched test printed a PASS line: " + text)
+            rc, text = self.flagged("--lane-lint", "lane-t", "--touched-tests", "--lint-unknown-ok", "the test box is slow")
+            self.assertEqual(rc, 1, "a disk-stopped touched test was lifted by a reason (rc %r): %s" % (rc, text))
+            self.assertNotIn("--lint-unknown-ok, reason: the test box is slow", text, "a reason was logged beside a disk stop: " + text)
+            self.assertEqual(pass_lines(text), [], "a disk-stopped touched test printed a PASS line under a reason: " + text)
 
     def test_a_long_touched_test_that_keeps_printing_is_never_cut_by_merge(self):
         """merge gives a touched test no time limit of its own. A run that goes on and prints is not cut: the tool's verdict stops only
@@ -4519,6 +4565,7 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
             super().setUp()
         self.use_fake_records()
         self.init_stub()
+        self.on("feat", {merge.RECORDS_PAGE: tm.page()})  # a current page: a draft with no debt rebuilds nothing, pushes nothing, and marks ready; a case that stales the page pushes on purpose
 
     def declare(self, names, stamp_kinds=False):
         """Put the base's stamp on main with merge.readyChecks `names` (None: no key). Stamp kinds stay off, so no claim,
@@ -4599,7 +4646,7 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(self.refs(), refs_before, "the ready run pushed a ref although the diff that judges the config could not be read: " + out)
         assert_unknown_config_line(self, out, head)
 
-    def test_declared_steps_that_pass_run_ci_job_once_on_the_tree_pushed_and_mark_ready(self):
+    def test_declared_steps_that_pass_run_ci_job_once_on_the_tree_pushed_and_do_not_mark_ready(self):
         names = ["check invariants", "records page"]  # two steps, one run
         self.declare(names)
         self.stale_feat()
@@ -4617,12 +4664,11 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(argv[argv.index("--base") + 1], "origin/main", out)
         self.assertEqual(runs[0]["head"], self.head(), "the ready check ran on a tree other than the one pushed")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.host.readies, [7], out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready: " + out)
         self.assertEqual(self.show("feat", merge.RECORDS_PAGE), tm.page("gap-one").strip())
 
     def test_a_declared_step_that_passes_on_a_current_page_runs_ci_job_on_the_pr_head(self):
-        self.declare(["check invariants"])
-        self.on("feat", {merge.RECORDS_PAGE: tm.page()})  # the page is current: nothing to rebuild or push
+        self.declare(["check invariants"])  # the setUp page is current: nothing to rebuild or push
         self.use_ci_job([("PASS", "check invariants")], 0)
         before = self.head()
         rc, out = self.draft_confirm()
@@ -4689,9 +4735,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(self.refs(), refs_before, out)
         self.assertEqual(self.host.readies, [], out)
 
-    def test_a_repo_that_declares_no_ready_checks_marks_ready_and_runs_no_ci_job(self):  # the control
+    def test_a_repo_that_declares_no_ready_checks_marks_ready_and_runs_no_ci_job(self):  # the control: the setUp page is current, so the draft is marked ready with no push
         self.declare(None)
-        self.stale_feat()
         self.use_ci_job([("PASS", "check invariants")], 0)
         rc, out = self.draft_confirm()
         self.assertEqual(self.lint_calls(), [], "ci-job ran with no ready checks declared")
@@ -8164,16 +8209,18 @@ class LaneLintDiskFloor(LaneFixture):
         with unittest.mock.patch.object(merge, "git", git):
             yield adds
 
-    def refusal_run(self, cloud, free_gib, total_gib=DISK_GIB):
-        """`merge 7 --lane-lint` with `free_gib` free on a `total_gib` drive, the lint stubbed to PASS. -> (rc, output, worktree adds)."""
-        self.assertLess(free_gib, full_floor_gib(total_gib), "the case reads %s GiB, not under the full floor; it proves nothing" % free_gib)
+    def refusal_run(self, cloud, free_gib, total_gib=DISK_GIB, floor=None):
+        """`merge 7 --lane-lint` with `free_gib` free on a `total_gib` drive, the lint stubbed to PASS. `floor` is the full floor the
+        case reads against, GiB; None reads the guard's live constants. -> (rc, output, worktree adds)."""
+        floor = full_floor_gib(total_gib) if floor is None else floor
+        self.assertLess(free_gib, floor, "the case reads %s GiB, not under the full floor of %s GiB; it proves nothing" % (free_gib, floor))
         self.use_ci_job(PASSING, 0)
         with self.disk_reading(free_gib=free_gib, total_gib=total_gib), self.worktree_adds() as adds:
             rc, text = self.run_lane("--lane-lint", "7", cloud=cloud)
         return rc, text, adds
 
-    def assert_refused_before_any_tree(self, rc, text, adds, free_gib, total_gib=DISK_GIB):
-        floor = full_floor_gib(total_gib)
+    def assert_refused_before_any_tree(self, rc, text, adds, free_gib, total_gib=DISK_GIB, floor=None):
+        floor = full_floor_gib(total_gib) if floor is None else floor
         self.assertEqual(rc, 1, "the lane lint went ahead with %s GiB free of %d GiB, under the full floor of %s GiB: %s"
                          % (free_gib, total_gib, floor, text))
         self.assertRegex(text, r"(?i)\bdisk\b", "the disk refusal does not name the disk: " + text)
@@ -8194,10 +8241,10 @@ class LaneLintDiskFloor(LaneFixture):
         self.assertIsNotNone(match, "the disk refusal names no full sweep, `sweep.py --root <repo> --confirm`: " + text)
         self.assertEqual(match.group(1), self.co, "the sweep the refusal names is for %s, not this checkout" % match.group(1))
 
-    def test_a_small_drive_refuses_under_its_five_percent_share(self):
-        """On a 40 GiB drive the floor is the 5% share, 2 GiB, which is the smaller term: 1.2 GiB free is full."""
-        rc, text, adds = self.refusal_run(cloud=True, free_gib=1.2, total_gib=40)
-        self.assert_refused_before_any_tree(rc, text, adds, 1.2, total_gib=40)
+    def test_a_small_drive_refuses_under_its_fifteen_percent_share(self):
+        """On a 30 GiB drive the floor is the 15% share, 4.5 GiB, which is the smaller term (the 5 GiB cap is larger): 4.0 GiB free is full."""
+        rc, text, adds = self.refusal_run(cloud=True, free_gib=4.0, total_gib=30, floor=4.5)
+        self.assert_refused_before_any_tree(rc, text, adds, 4.0, total_gib=30, floor=4.5)
 
     def test_fifty_gib_free_goes_ahead_in_a_cloud_and_a_local_session(self):  # the control
         self.use_ci_job(PASSING, 0)
@@ -8208,12 +8255,12 @@ class LaneLintDiskFloor(LaneFixture):
                 self.assertEqual(rc, 0, "50 GiB free on a %d GiB drive was refused: %s" % (DISK_GIB, out))
                 self.assertEqual(len(pass_lines(out)), 1, out)
 
-    def test_three_gib_free_on_a_small_drive_goes_ahead_because_the_share_is_the_smaller_term(self):  # the control of the share case
-        self.assertGreater(3.0, full_floor_gib(40), "the control reads under the full floor; it proves nothing")
+    def test_four_point_eight_gib_free_on_a_thirty_gib_drive_goes_ahead_because_the_share_is_the_smaller_term(self):  # the control of the share case
+        self.assertGreater(4.8, 4.5, "the control reads under the 15% share of 30 GiB, 4.5 GiB; it proves nothing")
         self.use_ci_job(PASSING, 0)
-        with self.disk_reading(free_gib=3.0, total_gib=40):
+        with self.disk_reading(free_gib=4.8, total_gib=30):
             rc, out = self.lint_run("--lane-lint", "7", cloud=True)
-        self.assertEqual(rc, 0, "3 GiB free on a 40 GiB drive was refused, though its floor is %s GiB: %s" % (full_floor_gib(40), out))
+        self.assertEqual(rc, 0, "4.8 GiB free on a 30 GiB drive was refused, though its floor is 4.5 GiB: %s" % out)
         self.assertEqual(len(pass_lines(out)), 1, out)
 
     def unknown_disk_run(self, cloud):

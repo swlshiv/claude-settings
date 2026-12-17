@@ -40,7 +40,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
-from workflow_steps import CHECKS_SUITE_JOBS, drop_comment, gating_text, job_block, job_names, run_body, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser, and of the map from a job id to its check name
+from workflow_steps import CHECKS_SUITE_JOBS, drop_comment, gating_text, job_block, job_names, run_body, shell_name, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser, and of the map from a job id to its check name
 from test_install_src_shards import list_cases  # noqa: E402  the one home of the install suite's case selection (--list)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 CHECKS = os.environ.get("CHECKS_YML") or os.path.join(HERE, "..", ".github", "workflows", "checks.yml")
@@ -1347,8 +1347,8 @@ def hardening_problems(text):
             pins = BASE_IF_PIN if shard_base(name) is None and cmd in BASE_IF_PIN else IF_PIN
             if cmd in pins and own_if != unwrap(pins[cmd]):
                 problems.append(f"{name}: {cmd!r} condition is not the pinned text: {step_if(st)}")
-            if st.get("shell") != SHELL.get(cmd):
-                problems.append(f"{name}: {cmd!r} shell is {st.get('shell')}, want {SHELL.get(cmd)}")
+            if shell_name(st.get("shell")) != SHELL.get(cmd):  # the shell a hang-shell line wraps, not the line
+                problems.append(f"{name}: {cmd!r} shell is {shell_name(st.get('shell'))}, want {SHELL.get(cmd)}")
     return problems
 
 

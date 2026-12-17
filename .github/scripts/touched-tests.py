@@ -2,11 +2,13 @@
 """Selects the test files a draft lane PR touches, for .github/workflows/lane-touched-tests.yml.
 
 The Linux and Windows lists hold only a test the pull request edits (owner, about 15:20 CST Dec 13, 2026). A test the change only
-reaches is named in the log and left to the merge queue's run, save one (owner, 17:45 CST Dec 13, 2026): a change that
-touches or deletes a guard module lists GUARD_FUZZ_SUITE on Linux. The macOS list holds each selected test that is a macOS
-subject, edited or reached: no other run before main is on macOS.
+reaches is named in the log and left to the merge queue's run, save the suites of REACHED_SUITES (owner, 17:45 and 18:30
+CST Dec 13, 2026): a change that touches or deletes a path such a suite builds its cases from lists it on Linux. The macOS
+list holds each selected test that is a macOS subject, edited or reached: no other run before main is on macOS. A change to the
+mutation test's mutants also gets one Linux entry that runs the mutants the change adds or alters (owner, 15:20 CST Dec 13, 2026).
 
-Input (env): BASE_SHA, the PR's base commit. The checkout is at HEAD.
+Input (env): BASE_SHA, the PR's base commit. The checkout is at HEAD. When HEAD is a merge of two parents (the pull request merged with
+current main), every diff starts at HEAD^1, the main tip, and BASE_SHA is not read (diff_base).
 Optional (env): GREEN_HEAD, the head of the PR's newest earlier green draft run (green-head.sh), and PR_HEAD, the PR's own head. When the
 change GREEN_HEAD..PR_HEAD only modifies or deletes .md files that select no test (green_head_skip), the run selects none: any=false,
 an empty matrix. Any doubt keeps the whole-diff pick below.
@@ -19,7 +21,9 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
                                 (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
                                 run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). Edited tests/guard
                                 section files add one Linux and one Windows entry (`ubuntu-latest, guard sections`), each for GUARD_SUITE
-                                with "env" ({"GUARD_SECTIONS": paths joined by commas} as JSON text) that the run job exports
+                                with "env" ({"GUARD_SECTIONS": paths joined by commas} as JSON text) that the run job exports. A diff that
+                                holds MUTATE_GUARD or a .py file directly under MUTANTS_DIR adds one Linux entry, `ubuntu-latest, added
+                                mutants`, for MUTATE_GUARD with "env" ({"MUTATE_SINCE": merge base} as JSON text) that the Linux run step reads
   commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
                                 with: sh, bash, node, node --test, python, python3, powershell or pwsh (mod-tests.sh files:
                                 `node` for a mods test, `node --test` for a map skill test). Each OS names its own, so a
@@ -63,11 +67,11 @@ Each selected test then lands in one of these places, each printed with its reas
                   skipped on the Linux leg only, with its reason: the leg installs no Playwright, node_modules or pinned tools, and
                   a line led by `VAR=value` would run without those variables. The full checks job runs it.
   per OS          listed for an OS when a job of checks.yml at HEAD runs on that OS and names it (see os_runs), and on
-                  Linux and Windows only when the pull request edits it (GUARD_FUZZ_SUITE: see above); skipped on each other OS,
-                  each skip with its reason
-An unreadable diff (no BASE_SHA, git fails) or a checks.yml it cannot read exits 1 and writes no output
+                  Linux and Windows only when the pull request edits it, save that Linux also lists a suite of REACHED_SUITES for a
+                  change to a path it is built from; skipped on each other OS, each skip with its reason
+An unreadable diff (no BASE_SHA on a HEAD with one parent, a base that names no commit, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
-flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
+flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block that is not a hang-shell `run.shell`, or a run line that names a test after anything but
 an interpreter (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
 The exit names the line. A Linux job's line may lead with `VAR=value` words before its interpreter: the leg skips that test
 with a reason, and a line with no interpreter after the words still exits 1. A trailing backslash joins a line to the next. A step with `shell: powershell` or `pwsh` is read
@@ -105,7 +109,7 @@ RUNNER_SCRIPTS = {
 
 GUARD_SUITE = "hooks/test_guard.py"
 # The modules of ruling 106a of decision draft-until-reviewed, whose change once ran the whole guard suite on the draft run's Linux
-# leg. Those shards are dormant: a reached suite gets no leg. A change to one still keeps the whole-diff pick (green_head_skip).
+# leg. Those shards are dormant: GUARD_SUITE, only reached, gets no leg. A change to one still keeps the whole-diff pick (green_head_skip).
 GUARD_TRIGGERS = (
     "hooks/guard_core.py",
     "hooks/guard.py",
@@ -125,20 +129,45 @@ GREEN_HEAD_REFUSED = (".github/scripts/touched-tests.py", ".github/workflows/lan
                       "hooks/mutate_guard.py", CI_PATH)
 FULL_SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 
-# The suite that fuzzes every guard check, so a new check reaches it without an edit to it. A change to a guard module (a
-# GUARD_TRIGGERS path, or one of GUARD_MODULES) lists it on the Linux leg.
+# The suite that fuzzes every guard check, so a new check reaches it without an edit to it. A guard module is a GUARD_TRIGGERS
+# path or one of GUARD_MODULES.
 GUARD_FUZZ_SUITE = "hooks/test_checks_never_raise.py"
 GUARD_MODULES = "hooks/guard*.py"
+# The modules GUARD_FUZZ_SUITE also fuzzes that are no guard module: its dispatch() reads them from the calls of hooks/guard.py.
+# ReachedSuiteList in lint/test_touched_tests.py reads that dispatch and goes red on a fuzzed module no reached path names.
+FUZZED_MODULES = (
+    "hooks/answered_claims.py",
+    "hooks/ci_wait_cap.py",
+    "hooks/cut_list.py",
+    "hooks/git_reads.py",
+    "hooks/local_time.py",
+    "hooks/own_session.py",
+    "hooks/reread_check.py",
+    "hooks/shared_names.py",
+    "hooks/swlshiv_precompaction.py",
+)
+
+# The suites that build their cases from product code, each with the product paths (a path or a glob) it is built from. A change
+# that touches or deletes one lists the suite on the Linux leg, edited or not. GUARD_FUZZ_SUITE's command there also names the
+# changed modules after `--modules`, unless the pull request edits the suite itself, which then runs whole.
+REACHED_SUITES = (
+    (GUARD_FUZZ_SUITE, GUARD_TRIGGERS + FUZZED_MODULES + (GUARD_MODULES,)),
+)
+
+# The mutation test of the guard, and the folder whose .py files hold more of its mutant rows. A change to either adds the
+# entry of mutate_entries.
+MUTATE_GUARD = "hooks/mutate_guard.py"
+MUTANTS_DIR = "hooks/mutants"
 
 # The section files of GUARD_SUITE, which runs them in its own globals.
 SECTION_GLOB = "tests/guard/*"
 
-# The suites checks.yml runs in shard jobs or under a step cap of its own (glob -> reason).
+# The suites checks.yml runs in shard jobs of their own (glob -> reason).
 HEAVY = {
     GUARD_SUITE: "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
     SECTION_GLOB: "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",
     "merge/test_merge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
-    "janitor/test_sweep.py": "heavy: runs in the batch's checks-windows-sweep job",
+    "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep and checks-windows-sweep-2 jobs",
     "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
 # The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them.
@@ -193,6 +222,7 @@ MACOS_SUBJECT = {
     "janitor/test_session_end_sweep.py": "tests the session-end sweep, whose process-start read has a darwin arm",
     "hooks/test_guard_load_os.py": "checks the guard's load reader against the macOS tools (its darwin arm)",
     "lint/test_rm_shim.py": "tests the rm shim over the real macOS rm (its darwin arm)",
+    "lint/test_gh_shim.py": "tests the gh shim over the real macOS openssl and git, beside the rm shim's suite",
     "hooks/test_sim_boot_record.py": "tests the iOS simulator boot record, which reads macOS launchd state",
 }
 
@@ -684,12 +714,13 @@ def shell_name(value):
 
 
 def defaults_run_the_hang_shell(lines, start):
-    """True when the workflow-level `defaults:` block that ends at line index `start` holds only `run.shell`, a hang-shell line with no shell name: a step that
-    names no shell then runs the runner's own default shell, as it does without the block. Any other default would change how a step reads."""
+    """True when the `defaults:` block (a workflow's, or a job's) whose key is the line before index `start` holds only `run.shell`, a hang-shell line with no
+    shell name: a step that names no shell then runs the runner's own default shell, as it does without the block. Any other default would change how a step reads."""
+    own = len(lines[start - 1]) - len(lines[start - 1].lstrip(" "))
     body = []
     for line in lines[start:]:
         if line.strip() and not line.lstrip().startswith("#"):
-            if not line.startswith(" "):
+            if len(line) - len(line.lstrip(" ")) <= own:
                 break
             body.append(line)
     if len(body) != 2 or body[0].strip() != "run:" or not body[1].strip().startswith("shell:"):
@@ -742,7 +773,7 @@ def ci_jobs(text):
         if indent == prop_indent and m and not m["dash"]:
             in_steps = m["key"] == "steps"
             step_indent, step_col, step_no = None, None, 0
-            if m["key"] == "defaults":
+            if m["key"] == "defaults" and not defaults_run_the_hang_shell(lines, i):
                 fail(f"{CI_PATH} line {i} sets job {job}'s defaults, which this cannot read: a default shell would change how a step reads")
             if in_steps and m["value"] and not m["value"].startswith("#"):
                 fail(f"{CI_PATH} line {i} writes job {job}'s steps on one line, which this cannot read: {line.strip()!r}")
@@ -901,9 +932,9 @@ def command_for(test, runs, env_ok=False):
 LABELS = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}
 
 # The draft run's Linux leg runs its pick in this many shards, one job each. Suite i of the pick, sorted by path, goes to shard i mod
-# LINUX_SHARDS: the split reads only the pick, so no list of suite times can go stale. One leg ran about 70 min against the run job's
-# 60-min cap (decision ci-job-caps); raise this when a shard nears the cap, with the measured shard times in that change. Two shards
-# were not enough: run 47372062971 lost shard 2 of 2 at the cap with 43 of 45 files passed in 57.6 min, while shard 1 took 40 min. Shard 2
+# LINUX_SHARDS: the split reads only the pick, so no list of suite times can go stale. One leg ran about 70 min, so the shards cut the wall
+# time of the run: no job has a time cap (decision hang-stop), and the shard count is a speed choice. Raise it when one shard is the slowest
+# job of the run. Two shards were uneven: run 47372062971 gave shard 2 of 2 57.6 min with 43 of 45 files passed, while shard 1 took 40 min. Shard 2
 # held hooks/test_mutate_ci.py (1058 s), hooks/test_refresh_whole.py (573 s) and hooks/test_checks_never_raise.py (456 s).
 LINUX_SHARDS = 3
 
@@ -964,6 +995,20 @@ def guard_section_entries(sections, texts, cmds):
         entries.append({"os": runner, "name": f"{runner}, guard sections", "files": json.dumps([GUARD_SUITE]),
                         "commands": json.dumps({GUARD_SUITE: cmd}), "env": json.dumps({"GUARD_SECTIONS": value})})
     return entries
+
+
+def mutate_entries(paths, base, deleted):
+    """The Linux matrix entry that runs MUTATE_GUARD on the mutants a change adds or alters, as a list of one, when `paths` (the
+    diff, deleted paths included) holds MUTATE_GUARD or a .py file directly under MUTANTS_DIR; else an empty list. A diff that
+    deletes MUTATE_GUARD has nothing to run. MUTATE_SINCE is the merge base of `base` and HEAD. A merge base that cannot be read
+    exits 1."""
+    if MUTATE_GUARD in deleted or not any(
+            p == MUTATE_GUARD or (os.path.dirname(p) == MUTANTS_DIR and p.endswith(".py")) for p in paths):
+        return []
+    since = git("merge-base", base, "HEAD").strip()
+    print(f"run {MUTATE_GUARD} with MUTATE_SINCE={since} on linux")
+    return [{"os": "ubuntu-latest", "name": "ubuntu-latest, added mutants", "files": json.dumps([MUTATE_GUARD]),
+             "commands": json.dumps({MUTATE_GUARD: "python3"}), "env": json.dumps({"MUTATE_SINCE": since})}]
 
 
 def flag(listed):
@@ -1030,10 +1075,25 @@ def green_head_skip(tracked, cache):
     return True
 
 
+def diff_base():
+    """The commit every diff of this run starts from. The job's checkout is the pull request merged with the current main, so HEAD has
+    two parents: HEAD^1 is the main tip it merged onto, and HEAD^2 the pull request's head. BASE_SHA is the commit the pull request
+    opened on, and main has moved past it, so a diff from BASE_SHA lists what main changed since as the pull request's edit. A merge
+    HEAD diffs from its first parent. Any other HEAD diffs from BASE_SHA. A base that is unset or names no commit stops the job."""
+    parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
+    if len(parents) == 2:
+        base = "HEAD^1"
+    else:
+        base = os.environ.get("BASE_SHA", "").strip()
+        if not base:
+            fail("BASE_SHA is not set: the diff is unknown, so no test list can be trusted")
+    if not quiet_git("cat-file", "-e", f"{base}^{{commit}}"):
+        fail(f"the diff base {base} names no commit in this checkout: the diff is unknown, so no test list can be trusted")
+    return base
+
+
 def main():
-    base = os.environ.get("BASE_SHA", "").strip()
-    if not base:
-        fail("BASE_SHA is not set: the diff is unknown, so no test list can be trusted")
+    base = diff_base()
     fields = git("diff", "--name-status", "--no-renames", "-z", f"{base}...HEAD").split("\0")  # status, path, status, path, ...
     status = {fields[i + 1]: fields[i] for i in range(0, len(fields) - 1, 2) if fields[i + 1]}
     tracked = set(git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0")) - {""}
@@ -1058,11 +1118,14 @@ def main():
         found = sorted(added_candidates(tracked, cache=cache))
         print(f"added {', '.join(added)} -> {', '.join(found) if found else 'no test file reads the scope script'}")
         selected |= set(found)
-    fuzz = GUARD_FUZZ_SUITE in tracked and any(p in GUARD_TRIGGERS or fnmatch.fnmatchcase(p, GUARD_MODULES) for p in touched + deleted)
-    # A guard change that does not reach the suite adds it for the Linux leg alone: macOS keeps its own pick.
-    fuzz_only = fuzz and GUARD_FUZZ_SUITE not in selected
-    if fuzz:
-        selected.add(GUARD_FUZZ_SUITE)
+    reached = {}  # suite of REACHED_SUITES -> the changed product paths it is built from
+    for suite, paths in REACHED_SUITES:
+        changed = sorted(p for p in touched + deleted if any(fnmatch.fnmatchcase(p, glob) for glob in paths))
+        if changed and suite in tracked:
+            reached[suite] = changed
+    # A reached suite that nothing else selects is added for the Linux leg alone: macOS keeps its own pick.
+    linux_only = set(reached) - selected
+    selected |= set(reached)
     texts = os_runs()
     lists = {word: [] for word in texts}
     cmds = {word: {} for word in texts}
@@ -1107,9 +1170,9 @@ def main():
                 print(f"skip {test} on {word}: {CI_PATH} runs it on no {LABELS[word]} job")
                 continue
             if word != "macos":
-                left = None if edited or (fuzz and word == "linux" and test == GUARD_FUZZ_SUITE) else UNEDITED_WHY
-            elif fuzz_only and test == GUARD_FUZZ_SUITE:
-                left = "listed for a guard module change on the Linux leg alone"
+                left = None if edited or (word == "linux" and test in reached) else UNEDITED_WHY
+            elif test in linux_only:
+                left = "listed for a change to a path it is built from, on the Linux leg alone"
             elif heavy:
                 left = heavy
             else:
@@ -1122,13 +1185,15 @@ def main():
                 listed.append(word)
         if listed:
             print(f"run {test} on {' and '.join(listed)}")
+        if test == GUARD_FUZZ_SUITE and test in reached and not edited and "linux" in listed:
+            cmds["linux"][test] = " ".join([cmds["linux"][test], "--modules", *reached[test]])
     if offences:
         for line in offences:
             print(f"touched-tests: {line}", file=sys.stderr)
         sys.exit(1)
     # After the offences: a section file that cannot be parsed stops the suite's load, and its offence line says why.
     guard = guard_section_entries(sections, texts, cmds) if sections else []
-    write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"], guard)
+    write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"], guard + mutate_entries(touched + deleted, base, deleted))
 
 
 if __name__ == "__main__":

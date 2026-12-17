@@ -958,9 +958,9 @@ class CacheFolder(unittest.TestCase):
 
 
 class StaleWorkFolders(unittest.TestCase):
-    """Before an install the check removes its own stage (.tmp-) and .old- folders that are older than four install
-    timeouts, so no run still uses them. A young one, a symlink, and a folder of another name stay. The clock is
-    synthetic: the sweep reads NOW, never the real time."""
+    """Before an install the check removes its own stage (.tmp-) and .old- folders that are older than STALE_AFTER,
+    so no run still uses them. A young one, a symlink, and a folder of another name stay. The clock is synthetic:
+    the sweep reads NOW, never the real time."""
 
     NOW = 2_000_000_000.0
 
@@ -968,7 +968,7 @@ class StaleWorkFolders(unittest.TestCase):
         self.parent = tempfile.mkdtemp(prefix="stale_", dir=RUN_FOLDER)
         self.cache = os.path.join(self.parent, "floor-cache")
         self.module = load_check_module()
-        self.old = 4 * self.module.TIMEOUT + 1  # just past the cutoff
+        self.old = self.module.STALE_AFTER + 1  # just past the cutoff
         self.young = 60
 
     def aged(self, path, age):

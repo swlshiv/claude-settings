@@ -17,9 +17,9 @@ Pinned here:
   7. each doc step (DOC_STEPS) carries the scope condition of its doc groups, one constant per group set, and the .md names
      its entry names are under a doc flag its `if:` reads (ALLOWED names aside).
   8. a docs-only change runs exactly the doc steps that list its group, or `any`, with no other step's change.
-  9. the six long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, sets its hang seconds and its
-     full-log switch to 1, and drops its step cap; no workflow job carries the 75-minute job cap (decision ci-job-caps).
-     The six short caps, the Windows jobs and the mutation jobs stay as they are.
+  9. the six long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, keeps its env, and sets
+     its full-log switch to 1; its hang stop is the 600 s default. No job or step in any workflow or action sets a time cap, the
+     Windows jobs and the mutation jobs included (decision time-limits-end-hangs-only).
   10. each mutation shard job (MutateVerdictCache) keeps its saved verdicts across a rerun of the same run: a restore step before
      its shard step and a save step after it, on the folder the shard step names under runner.temp.
 
@@ -481,6 +481,7 @@ MAIN_STEPS = [
     'Touched-test selector fixture suite',
     'Nightly skip fixture suite',
     'rm shim fixture suite',
+    'gh shim App token suite',
     'Mutation verdict fixture suite',
     'Mutation report-mode fixture suite',
     'Mutation JS engine fixture suite',
@@ -1667,8 +1668,8 @@ HANG_WRAP = (
     ("shell-macos-2", "install.sh checkout-detection suite (shard 2 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/2"}),
     ("checks-macos", "Guard fixture suite (macOS slice)", MACOS_GUARD, MACOS_SLICE_ENV),
 )
-# The idle stop is 600 s on every job (decision hang-stop): a step sets it to 600, or leaves it to the default.
-IDLE_STOP_SECONDS = "600"
+# The hang stop is 600 s on every job (decision hang-stop): a step sets it to 600, or leaves it to the default.
+HANG_STOP_SECONDS = "600"
 MUTATION_JOBS = (*MUTATE_JOBS, "mutation-report")  # the shard jobs, then the report job (lint/test_windows_split.py)
 
 
@@ -1707,7 +1708,7 @@ def workflow_job_caps():
 
 
 class HangStopWrap(unittest.TestCase):
-    """The six long CI steps run under the hang shell (test_hang_shell.py): each keeps its command and env, its idle stop is the 600 s
+    """The six long CI steps run under the hang shell (test_hang_shell.py): each keeps its command and env, its hang stop is the 600 s
     default, and no step or job carries a time cap. GitHub's own job limit is a job's net (decision hang-stop).
     The step parser reads the step keys. A job-level key is read by the one-line match lint/test_windows_split.py uses for a job's
     timeout-minutes, since the step parser has no job-level reader."""
@@ -1736,12 +1737,12 @@ class HangStopWrap(unittest.TestCase):
                     self.assertEqual(got.get(key), want, "%s: step %r env %s is %r, want %r (an argument the wrap must keep)"
                                      % (job, name, key, got.get(key), want))
 
-    def test_each_wrapped_step_keeps_the_idle_stop_at_600_seconds(self):
+    def test_each_wrapped_step_keeps_the_hang_stop_at_600_seconds(self):
         for job, name, _cmd, _env in HANG_WRAP:
             with self.subTest(step=name):
                 got = ws.step_env(self.step(job, name)).get("VERDICT_HANG_SECONDS")
-                self.assertIn(got, (None, IDLE_STOP_SECONDS), "%s: step %r VERDICT_HANG_SECONDS is %r, want none (the 600 s default) or %s: "
-                              "every job has the same idle stop" % (job, name, got, IDLE_STOP_SECONDS))
+                self.assertIn(got, (None, HANG_STOP_SECONDS), "%s: step %r VERDICT_HANG_SECONDS is %r, want none (the 600 s default) or %s: "
+                              "every job has the same hang stop" % (job, name, got, HANG_STOP_SECONDS))
 
     def test_each_wrapped_step_sets_the_full_log_switch_to_one(self):
         for job, name, _cmd, _env in HANG_WRAP:
@@ -1789,18 +1790,18 @@ class HangStopWrap(unittest.TestCase):
                 own = job_default_shell(ws.job_block(self.text, job) or "")
                 self.assertTrue(own is None or WRAPPER in own, "%s sets its own defaults.run.shell %r, which skips the hang shell" % (job, own))
 
-    def test_no_windows_job_step_sets_a_time_cap_or_a_stop_other_than_the_idle_stop(self):
-        # The Windows steps get the same idle stop as the rest: none sets it, or sets it to 600 (the stop works on Windows through the job object).
+    def test_no_windows_job_step_sets_a_time_cap_or_a_stop_other_than_the_hang_stop(self):
+        # The Windows steps get the same hang stop as the rest: none sets it, or sets it to 600 (the stop works on Windows through the job object).
         for job in sorted(windows_jobs(self.text)):
             with self.subTest(job=job):
                 for st in ws.step_blocks(ws.job_block(self.text, job) or ""):
                     got = ws.step_env(st).get("VERDICT_HANG_SECONDS")
-                    self.assertIn(got, (None, IDLE_STOP_SECONDS), "%s: step %r sets VERDICT_HANG_SECONDS %r, want none or %s, the idle stop on every job"
-                                  % (job, identity(st), got, IDLE_STOP_SECONDS))
+                    self.assertIn(got, (None, HANG_STOP_SECONDS), "%s: step %r sets VERDICT_HANG_SECONDS %r, want none or %s, the hang stop on every job"
+                                  % (job, identity(st), got, HANG_STOP_SECONDS))
 
-    def test_each_mutation_step_keeps_the_idle_stop_and_the_hang_shell(self):
+    def test_each_mutation_step_keeps_the_hang_stop_and_the_hang_shell(self):
         # A mutation step gets the same stop as every step: no output and no CPU for 600 s. Its longest quiet stretch on a full queue run
-        # was 199 s, so the idle stop never reaches it. Named failure: a mutation step sets its own idle stop, or names its own shell,
+        # was 199 s, so the hang stop never reaches it. Named failure: a mutation step sets its own hang stop, or names its own shell,
         # which skips the hang shell.
         for job in MUTATION_JOBS:
             with self.subTest(job=job):
@@ -1810,9 +1811,9 @@ class HangStopWrap(unittest.TestCase):
                 self.assertIn(WRAPPER, wrapper, "%s runs its steps through %r, not the hang shell %s" % (job, wrapper, WRAPPER))
                 for st in ws.step_blocks(body):
                     env = ws.step_env(st)
-                    self.assertIn(env.get("VERDICT_HANG_SECONDS"), (None, IDLE_STOP_SECONDS),
-                                  "%s: step %r has VERDICT_HANG_SECONDS %r, want none or %s, the idle stop every step has"
-                                  % (job, identity(st), env.get("VERDICT_HANG_SECONDS"), IDLE_STOP_SECONDS))
+                    self.assertIn(env.get("VERDICT_HANG_SECONDS"), (None, HANG_STOP_SECONDS),
+                                  "%s: step %r has VERDICT_HANG_SECONDS %r, want none or %s, the hang stop every step has"
+                                  % (job, identity(st), env.get("VERDICT_HANG_SECONDS"), HANG_STOP_SECONDS))
                     self.assertIsNone(ws.step_key(st, "shell"), "%s: step %r names its own shell, which skips the hang shell" % (job, identity(st)))
 
 
@@ -1959,8 +1960,6 @@ class MutateVerdictCache(unittest.TestCase):
 # suites: a whole-tree check can live in a test file (lint/test_no_window_spawn.py), and its name says check. A test-file step whose
 # name says neither is reported, so no step is skipped in silence.
 READY_LIST_SKIPS = {
-    ("checks", "Python 3.9 floor check"): "macOS deletes old files from its cache in the temp folder, and the check then exits 2 on every "
-                                          "ready run (debt floor-cache-purged-on-mac)",
     ("scope", "Detect which jobs and suites this change needs"): "CI's scope step: its flags come from the run's own base and green-head "
                                                                  "context (EVENT, BASE_SHA, GREEN_HEAD), and the ready pass runs ci-scope.sh itself",
     ("checks-debt-retire", "Compare the merge commit's tree with the PR head's"): "reads the merge commit CI builds for the pull request "

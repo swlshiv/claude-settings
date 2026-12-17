@@ -13,11 +13,19 @@ set -o pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 branch="${BRANCH:-main}"
 unknown() { echo unknown; echo "::warning::ci-alarm: $1"; exit 0; }
-# In-flight runs are fetched too (no --status): the judge needs a re-run in flight above an older run.
-runs="$(gh run list --repo "$GITHUB_REPOSITORY" --branch "$branch" \
-  --limit 100 --json workflowName,workflowDatabaseId,databaseId,conclusion,createdAt,url,event,headSha,status,attempt)" \
-  || unknown "gh run list failed"
-jq -e 'type == "array"' >/dev/null 2>&1 <<<"$runs" || unknown "gh run list gave no list of runs"
+# One list for each event of events.json, so newer runs of an event no judge reads (GitHub's own Pages build, `dynamic`) take no
+# place in a list. The `pages` workflow runs on push, so it does take a place on the push list.
+events="$(jq -er 'keys[]' "$here/events.json")" || unknown "events.json gave no event"
+lists=""
+while IFS= read -r event <&3; do
+  # In-flight runs are fetched too (no --status): the judge needs a re-run in flight above an older run.
+  list="$(gh run list --repo "$GITHUB_REPOSITORY" --branch "$branch" --event "$event" \
+    --limit 100 --json workflowName,workflowDatabaseId,databaseId,conclusion,createdAt,url,event,headSha,status,attempt)" \
+    || unknown "gh run list failed for event $event"
+  jq -e 'type == "array"' >/dev/null 2>&1 <<<"$list" || unknown "gh run list gave no list of runs for event $event"
+  lists+="$list"$'\n'
+done 3<<<"$events"
+runs="$(jq -s 'add' <<<"$lists")" || unknown "the run lists could not be joined"
 # Only workflow files under .github/workflows count, whatever their state but "deleted": clear_rule.py reads this list.
 wf="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows" --paginate)" || unknown "gh api workflows failed"
 flows="$(jq -e -s 'if length > 0 and all(.[]; (.workflows | type) == "array") then [.[].workflows[]] else empty end' <<<"$wf" 2>/dev/null)" \
@@ -38,5 +46,5 @@ case "$verdict" in
   *) unknown "clear_rule.py gave no verdict" ;;
 esac
 # issue.sh prints nothing on success and `unknown` plus a warning when the issue write fails.
-res="$(bash "$here/issue.sh" "CI red on $branch" "$(printf 'Latest run is red on %s:\n\n%s' "$branch" "$detail")")"
+res="$(bash "$here/issue.sh" "CI red on $branch" "$(if [ -n "${READER:-}" ]; then printf 'Reader: %s.\n' "$READER"; fi; printf 'Latest run is red on %s:\n\n%s' "$branch" "$detail")")"
 if grep -qx unknown <<<"$res"; then echo "$res"; else echo red; fi

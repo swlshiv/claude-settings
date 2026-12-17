@@ -39,6 +39,7 @@ SHELL_NAMES = ("bash", "pwsh", "powershell")
 PRE_CHECKOUT_EXCEPTIONS = {}
 HANG_CAP = 30  # a silent step is stopped at 2 s; 30 s sits well above that and well below a run that is never stopped
 HANG_SECONDS = "2"
+RUN_CAP = 120  # the one case that runs a script to its end on any runner: a pwsh start is seconds, so 120 s sits well above a run
 WIN_SKIP = "the controls run a POSIX bash script; Windows runs its steps in pwsh, which HangShellWiring pins"
 
 
@@ -84,6 +85,25 @@ def wrapped(value, shell):
     return bool(value) and WRAPPER in value and value.rstrip().endswith("{0}") and re.search(r"\b%s\b" % shell, value) is not None
 
 
+OWN_SHELL = re.compile(r"^(?:      - |        )shell:[ \t]*(.*?)[ \t]*$", re.M)  # the raw value: step_key reads only the shell a wrapper runs
+
+
+def own_shell_line(step):
+    """A step's own `shell:` value as written, or None. step_key gives the shell name a hang-shell line wraps, not the line."""
+    m = OWN_SHELL.search(step)
+    return m.group(1).strip("'\"") if m else None
+
+
+def own_shell_refusal(raw):
+    """None when a step's own shell value calls the hang shell with the shell it wraps and the script argument {0}; else why not."""
+    shell = ws.shell_name(raw)
+    if shell not in SHELL_NAMES:
+        return "has shell %r, which is not one of %s" % (raw, SHELL_NAMES)
+    if not wrapped(raw, shell):
+        return "has shell %r, which does not call %s with the step's own shell and the script argument {0}" % (raw, WRAPPER)
+    return None
+
+
 def run_steps(text):
     """(job, step name, step text, after a checkout) for each run step of each job of one workflow file."""
     rows = []
@@ -116,6 +136,66 @@ def composite_run_steps():
     return rows
 
 
+WINDOWS_LAUNCHER = "python"  # the one launcher every Windows runner has: setup-python puts python.exe on PATH, python3 is a Store alias there
+NOT_WINDOWS = re.compile(r"runner\.os\s*!=\s*'Windows'")  # an `if:` that keeps a step off Windows
+COPIED_PYTHON3 = re.compile(r"python3\.exe")  # the copy a Windows leg makes so that a `python3` launcher starts there (lane-touched-tests.yml)
+
+
+def launcher_of(value):
+    """The launcher a hang-shell line starts with: `python3` in `python3 -I -c ...`."""
+    return value.split()[0]
+
+
+def windows_capable(block):
+    """True when a job may run on a Windows runner: its runs-on names windows, or it runs a matrix that may hold one."""
+    m = re.search(r"^    runs-on:[ \t]*(.*)$", block, re.M)
+    return bool(m) and ("windows" in m.group(1).lower() or "matrix" in m.group(1))
+
+
+def python3_forms_windows_cannot_start(text):
+    """(job, step) for each run step of one workflow whose job may run on Windows and that starts the hang shell with `python3`,
+    where no step before it in the job copies python.exe to python3.exe and no `if:` keeps it off Windows."""
+    found = []
+    top = top_default_shell(text)
+    for job in jobs_of(text):
+        block = ws.job_block(text, job) or ""
+        if not windows_capable(block):
+            continue
+        copied, job_shell = False, job_default_shell(block)
+        for st in ws.step_blocks(block):
+            body = ws.run_body(st)
+            if body is None:
+                continue
+            value = own_shell_line(st) or job_shell or top
+            guarded = NOT_WINDOWS.search(ws.step_key(st, "if") or "") is not None
+            if value and WRAPPER in value and launcher_of(value) != WINDOWS_LAUNCHER and not (copied or guarded):
+                found.append((job, ws.step_key(st, "name") or ""))
+            copied = copied or COPIED_PYTHON3.search(body) is not None
+    return found
+
+
+def composite_python3_steps():
+    """(action folder, step title, the step's `if:` value or None) for each run step of each composite action under actions/ that
+    starts the hang shell with `python3`. Each step is read from its own chunk, the way composite_run_steps reads it."""
+    rows = []
+    for name in sorted(os.listdir(ACTIONS)):
+        if not os.path.isfile(os.path.join(ACTIONS, name, "action.yml")):
+            continue
+        text = read(os.path.join("actions", name, "action.yml"))
+        if "using: composite" not in text:
+            continue
+        for chunk in re.split(r"^    - ", text.split("  steps:", 1)[-1], flags=re.M)[1:]:
+            sh = re.search(r"^      shell:[ \t]*(.*?)[ \t]*$", chunk, re.M)
+            if not re.search(r"^      run:", chunk, re.M) or not sh or WRAPPER not in sh.group(1):
+                continue
+            if launcher_of(sh.group(1).strip("'\"")) == WINDOWS_LAUNCHER:
+                continue
+            title = re.search(r"^(?:    - )?name:[ \t]*(.*?)[ \t]*$", "    - " + chunk, re.M)
+            cond = re.search(r"^      if:[ \t]*(.*?)[ \t]*$", chunk, re.M)
+            rows.append((name, title.group(1) if title else "", cond.group(1) if cond else None))
+    return rows
+
+
 class HangShellWiring(unittest.TestCase):
     """Every run step reaches the hang stop: through the one top-level default, or through its own shell: line that calls the wrapper."""
 
@@ -142,6 +222,10 @@ class HangShellWiring(unittest.TestCase):
                                         "%s / %s: its own defaults.run.shell %r does not call %s" % (name, job, value, WRAPPER))
 
     def test_every_run_step_inherits_the_hang_shell_or_names_its_own_wrapped_shell(self):
+        # The control: a bare shell is refused, and a wrapped one is accepted, so the check is not a pass for every line.
+        self.assertIsNotNone(own_shell_refusal("bash"), "a bare `shell: bash` passes the check, so it would miss a step with no hang stop")
+        self.assertIsNone(own_shell_refusal('python3 -I -c "import runpy; runpy.run_path(\'bin/hang-shell\', run_name=\'__main__\')" pwsh {0}'),
+                          "a wrapped pwsh shell line is refused")
         top = {name: top_default_shell(text) for name, text in self.texts.items()}
         for name, text in self.texts.items():
             for job, step, st, after_checkout in run_steps(text):
@@ -151,15 +235,12 @@ class HangShellWiring(unittest.TestCase):
                         self.assertIn(key, PRE_CHECKOUT_EXCEPTIONS, "%s / %s / %r runs before checkout, so it cannot reach the wrapper, and no "
                                       "exception names it (PRE_CHECKOUT_EXCEPTIONS)" % key)
                         continue
-                    own = ws.step_key(st, "shell")
-                    if own is None:
+                    raw = own_shell_line(st)
+                    if raw is None:
                         self.assertTrue(top[name], "%s / %s / %r inherits a default shell that the workflow does not declare" % key)
                         continue
-                    shell = own.strip("'\"")
-                    if shell not in SHELL_NAMES:
-                        self.fail("%s / %s / %r has shell %r, which is not one of %s" % (key + (shell, SHELL_NAMES)))
-                    self.assertTrue(wrapped(own.strip("'\""), shell), "%s / %s / %r has shell %r, which does not call %s with the step's "
-                                    "own shell and the script argument {0}" % (key + (own, WRAPPER)))
+                    problem = own_shell_refusal(raw)
+                    self.assertIsNone(problem, "%s / %s / %r %s" % (key + (problem,)))
 
     def test_every_composite_action_run_step_calls_the_hang_shell(self):
         rows = composite_run_steps()
@@ -169,6 +250,49 @@ class HangShellWiring(unittest.TestCase):
                 self.assertIsNotNone(own, "%s / %r has no shell: line" % (path, step))
                 shell = own.strip("'\"")
                 self.assertTrue(wrapped(shell, "bash"), "%s / %r has shell %r, which does not call %s" % (path, step, shell, WRAPPER))
+
+    def test_a_python3_launcher_is_only_where_no_windows_runner_starts_it(self):
+        # The control: a Windows job's python3 step with no copy and no guard is found, so the check is not a pass for every line.
+        control = ("jobs:\n  win:\n    runs-on: windows-latest\n    steps:\n      - name: probe\n"
+                   "        shell: python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell', run_name='__main__')\" pwsh {0}\n        run: echo probe\n")
+        self.assertEqual(python3_forms_windows_cannot_start(control), [("win", "probe")],
+                         "the control job's python3 step with no copy and no guard is not found, so the check reads every line as fine")
+        for name, text in self.texts.items():
+            with self.subTest(workflow=name):
+                self.assertEqual(python3_forms_windows_cannot_start(text), [],
+                                 "%s: a step of a job that may run on Windows starts the hang shell with python3, which a Windows runner "
+                                 "does not have, with no python3.exe copy before it and no runner.os guard" % name)
+
+    def test_a_composite_python3_launcher_is_guarded_or_has_no_windows_caller(self):
+        callers = {}
+        for name, text in self.texts.items():
+            for job in jobs_of(text):
+                block = ws.job_block(text, job) or ""
+                for folder in set(re.findall(r"uses:\s*[\"']?\S*actions/([\w.-]+)", block)):
+                    callers.setdefault(folder, []).append((name, job, windows_capable(block)))
+        rows = composite_python3_steps()
+        self.assertTrue(rows, "no composite run step starts the hang shell with python3, so this case proves nothing about a composite")
+        for folder, title, cond in rows:
+            if cond is not None and NOT_WINDOWS.search(cond):
+                continue
+            with self.subTest(action=folder, step=title):
+                windows = [(name, job) for name, job, win in callers.get(folder, []) if win]
+                self.assertEqual(windows, [], "actions/%s / %r starts the hang shell with python3 with no runner.os guard, and %s calls it "
+                                 "from a job that may run on Windows" % (folder, title, windows))
+
+
+class HangShellOnEveryRunner(unittest.TestCase):
+    """bin/hang-shell with no shell name runs a script on the runner this runs on: bash -e on POSIX, pwsh on Windows (decision
+    hang-stop). It has no skip on Windows: it is the one behaviour case the Windows leg of the draft run can run."""
+
+    def test_a_script_runs_under_the_runner_shell_with_its_output_and_exit_code(self):
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            script = os.path.join(d, "step.sh")
+            with open(script, "w", encoding="utf-8", newline="\n") as f:
+                f.write("echo hang-shell-out\nexit 3\n")
+            r = subprocess.run([sys.executable, os.path.join(ROOT, WRAPPER), script], capture_output=True, text=True, timeout=RUN_CAP)
+        self.assertIn("hang-shell-out", r.stdout, "the step's output did not come through the wrapper: rc=%s err=%s" % (r.returncode, r.stderr))
+        self.assertEqual(r.returncode, 3, "the step's exit code did not come through the wrapper: stdout=%s err=%s" % (r.stdout, r.stderr))
 
 
 class HangShellBehaviour(unittest.TestCase):
