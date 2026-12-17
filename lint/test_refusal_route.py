@@ -7,11 +7,14 @@ git-remedy-never-names-target). The launcher, its role file and its batch-runner
 Stdlib and unittest. The reason texts are read with the ast module, so a comment or a docstring that names the route is not a reason.
 """
 import ast
+import glob
 import os
 import unittest
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-SOURCES = ("hooks/guard_merge.py", "merge/merge.py")
+# merge.py and each family file it loads (decision merge-split-by-family): a family file holds refusals too.
+MERGE_TOOL = tuple(os.path.relpath(p, REPO).replace(os.sep, "/") for p in sorted(glob.glob(os.path.join(REPO, "merge", "merge*.py"))))
+SOURCES = ("hooks/guard_merge.py",) + MERGE_TOOL
 REASON_NAMES = ("_REASON", "_REFUSAL", "_CITE")  # a refusal's text, and the citation that closes it
 FORBIDDEN = ("claude-role", "CS_SESSION_ROLE", "batch-runner launcher")
 
@@ -38,6 +41,7 @@ class RefusalRoute(unittest.TestCase):
         merge = reason_texts(os.path.join(REPO, "merge", "merge.py"))
         self.assertIn("REPO_REASON", guard, "the scan does not reach guard_merge.py's REPO_REASON")
         self.assertIn("ROLE_CITE", merge, "the scan does not reach merge.py's ROLE_CITE")
+        self.assertIn("merge/merge_lane_lint.py", SOURCES, "the scan does not read merge/merge_lane_lint.py, the lane lint family file")
 
     def test_no_refusal_reason_names_the_launcher_route(self):
         found = []
