@@ -2065,6 +2065,59 @@ class StepReadersOneHome(unittest.TestCase):
         hits, _ = scan({"hooks/x.py": src})
         self.assertEqual(sorted(hits), [("hooks/x.py", "<module>"), ("hooks/x.py", "g")])
 
+    def test_a_path_join_that_spells_a_step_folder_across_its_arguments_is_a_read(self):
+        cases = (
+            ("os.path.join across its arguments",
+             'import os\n\n\ndef f(root):\n    return os.path.join(root, "roadmap", "data", "steps")\n', "f"),
+            ("pathlib.Path across its arguments",
+             'from pathlib import Path\n\n\ndef g(root):\n    return Path(root, "roadmap", "data", "steps")\n', "g"),
+            ("control: a join of roadmap and briefs",
+             'import os\n\n\ndef h(root):\n    return os.path.join(root, "roadmap", "briefs", "x.md")\n', None),
+        )
+        for label, src, function in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                want = [("hooks/x.py", function)] if function else []
+                self.assertEqual(sorted(hits), want, ("the scan misses a read of the step folder in %s: %s" if function
+                                                      else "the scan flags a control, %s: %s") % (label, hits))
+
+    def test_a_data_root_joined_with_an_unnamed_folder_is_a_read(self):
+        cases = (
+            ("a path division",
+             'DATA = "roadmap/data"\n\n\ndef sync(repo, folder):\n    return (repo / DATA / folder).glob("*.json")\n', "sync"),
+            ("a percent format",
+             'DATA = "roadmap/data"\n\n\ndef names(repo, folder):\n    return "%s/%s/" % (DATA, folder)\n', "names"),
+            ("os.path.join with a folder taken from a tuple",
+             'import os\n\nDATA = "roadmap/data"\n\n\ndef load_all(repo):\n    for folder in ("steps", "topics"):\n'
+             '        yield os.path.join(repo, DATA, folder)\n', "load_all"),
+            ("control: the data root with a meta folder",
+             'DATA = "roadmap/data"\n\n\ndef meta(repo):\n    return repo / DATA / "meta" / "page-built.json"\n', None),
+        )
+        for label, src, function in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                want = [("hooks/x.py", function)] if function else []
+                self.assertEqual(sorted(hits), want, ("the scan misses a data-root read with an unnamed folder in %s: %s"
+                                                      if function else "the scan flags a control, %s: %s") % (label, hits))
+
+    def test_a_ref_or_a_step_folder_spelled_by_plus_is_a_read(self):
+        cases = (
+            ("a plus that spells the ref",
+             'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/" + "roadmap"))\n', "sync"),
+            ("a plus that spells the step folder",
+             'DATA = "roadmap/data"\n\n\ndef steps():\n    return DATA + "/steps"\n', "steps"),
+            ("adjacent literals that spell the ref",
+             'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/" "roadmap"))\n', "sync"),
+            ("control: a plus of the data root and meta",
+             'DATA = "roadmap/data"\n\n\ndef m():\n    return DATA + "/meta"\n', None),
+        )
+        for label, src, function in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                want = [("hooks/x.py", function)] if function else []
+                self.assertEqual(sorted(hits), want, ("the scan misses a read spelled by a plus or adjacent literals in %s: %s"
+                                                      if function else "the scan flags a control, %s: %s") % (label, hits))
+
 
 def tearDownModule():
     for folder in _RUN:
