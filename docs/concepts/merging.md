@@ -94,6 +94,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 - record: merge-needs-current-base
 - record: merge-phase-timing
 - record: merge-practices
+- record: merge-split-by-family
 - record: no-merge-onto-red-main
 - record: pr-ledger
 - record: pr-review-record
@@ -107,9 +108,9 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 6284690cbbcea65caa7b3527fadc45509a6e126b
+Built from store commit b67390ac61b12968bf4650f124bdfb9083d6aab3
 
-Built from records commit 2de1adde386bcf18af3d17c966f5ca01a0ea9c6d
+Built from records commit 7133f6b946d8ebd11cc24736db2f54bd4bd07a06
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -208,6 +209,7 @@ Built from records commit 2de1adde386bcf18af3d17c966f5ca01a0ea9c6d
 - record, no date: "Unlock." — merge-lock, no step
 - record, 2026-11-14: The merge tool prints a timed line at the start and end of each phase, ruling text: `` Coordinator, 2026-11-14 06:51 CST, folded from step `merge-tool-phase-timing`: one merge run shows where its time goes. `` — merge-phase-timing, no step
 - record, 2026-11-06: Merging practices that held up in more than one repo, ruling text: `` Owner, page item 150, pick a, 2026-11-06 12:58 CST ("Build the small proof"): decision `test-practices` stays the testing chapter. `` — merge-practices, no step
+- record, 2026-12-16: "Flat or folder: not ruled." — merge-split-by-family, no step
 - record, no date: A PR may merge onto a red main; UNKNOWN still refuses, ruling text: `Owner ruling Q5 v (chat, 10:42 CST Nov 20, 2026):…` — no-merge-onto-red-main, no step
 - record, 2026-11-07: Every open PR has one next act, ruling text: `Owner, 2026-11-07 12:22 CST, in chat to the coordinator.` — pr-ledger, no step
 - record, 2026-11-01: A pull request carries its review record on the PR, ruling text: `Owner, 2026-11-01 04:26 CST, waiting-page item 113 a.` — pr-review-record, no step
