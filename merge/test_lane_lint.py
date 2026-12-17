@@ -3402,36 +3402,45 @@ class TouchedTests(LaneFixture):
                          "lint/test_one.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default" % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
         self.assertIsNone(kwargs.get("timeout"), "lint/test_one.py ran with a time limit of its own: %r" % (kwargs.get("timeout"),))
 
-    def test_a_touched_test_whose_path_names_mutate_keeps_the_skip_and_gets_no_hang_stop(self):
-        """HANG_DEFAULT_SKIP (bin/ci-job) names `mutate`: a touched test whose path names it runs through the tool's verdict with no
-        silence limit, as a mutation step does."""
+    def test_a_touched_test_whose_path_names_mutate_gets_the_same_hang_stop_default(self):
+        """A mutation suite's path gets no special case: the tool's verdict runs it with the hang stop's default as its silence limit,
+        as it runs every other touched test."""
         self.push_commit("lane-x", {"lint/test_mutate_probe.py": logged_test(self.touched_log, "lint/test_mutate_probe.py")})
         timed = self.touched_test_calls("lane-x", "lint/test_mutate_probe.py")
         self.assertEqual(len(timed), 1, "lint/test_mutate_probe.py ran through sh %d times, want once" % len(timed))
         args, kwargs = timed[0]
         verdict = os.path.realpath(os.path.join(REPO, "bin", "verdict"))
         self.assertIn(verdict, [os.path.realpath(a) for a in args],
-                      "lint/test_mutate_probe.py did not run through the tool's own bin/verdict: %r" % (args,))
-        self.assertNotIn("VERDICT_HANG_SECONDS", kwargs.get("env") or {},
-                         "lint/test_mutate_probe.py got a hang stop, but its path names mutate, which keeps the skip")
+                      "lint/test_mutate_probe.py did not run through the tool's own bin/verdict, so no hang stop watches it: %r" % (args,))
+        self.assertEqual((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"), str(_nowindow.HANG_SECONDS_DEFAULT),
+                         "lint/test_mutate_probe.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default"
+                         % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
 
-    def test_an_hang_skip_the_tools_own_ci_job_does_not_read_is_unknown_and_no_test_runs_bare(self):
-        """The skip word is read by ast from the tool's own bin/ci-job, the one home. A file that holds no readable word is unknown,
-        never a run of every touched test with no hang stop."""
-        self.push_commit("lane-e", {"lint/test_plain.py": logged_test(self.touched_log, "lint/test_plain.py")})
+    def test_a_skip_word_left_in_the_tools_bin_ci_job_is_not_read(self):
+        """merge reads no skip word from the tool's bin/ci-job. A copy of that file that names `mutate` still gives a mutate-path touched
+        test the hang stop's default, so a skip word left in the tool cannot bring the skip back."""
+        self.push_commit("lane-e", {"lint/test_mutate_plain.py": logged_test(self.touched_log, "lint/test_mutate_plain.py")})
         tree = self.merge_tree_copy()
         ci_job = os.path.join(tree, "bin", "ci-job")
         with open(ci_job, encoding="utf-8") as f:
-            text = f.read()
-        edited = re.sub(r"^HANG_DEFAULT_SKIP = .*\n", "", text, count=1, flags=re.M)
-        self.assertNotEqual(edited, text, "precondition: the tool's bin/ci-job has no HANG_DEFAULT_SKIP line to remove")
+            text = re.sub(r"^HANG_DEFAULT_SKIP = .*\n", "", f.read(), count=1, flags=re.M)
         with open(ci_job, "w", encoding="utf-8") as f:
-            f.write(edited)
+            f.write(text + '\nHANG_DEFAULT_SKIP = "mutate"\n')
         module = self.load_merge_from(tree)
-        ran, skips, fails, unknowns = module.run_touched_tests(self.other, "main", "lane-e")
-        self.assertTrue(unknowns, "a tool whose bin/ci-job holds no readable HANG_DEFAULT_SKIP read its touched tests as a pass: ran %r" % (ran,))
-        self.assertEqual(self.ran("lint/test_plain.py"), [], "the touched test ran with no hang stop read: " + "; ".join(unknowns))
-        self.assertEqual(ran, 0, "a touched test was counted as run when the skip word was unreadable")
+        real_sh, calls = module.sh, []
+
+        def sh_recording(args, *rest, **kwargs):  # the diff and the listing run for real: the case reads only the test's own call
+            if args[0] == "git":
+                return real_sh(args, *rest, **kwargs)
+            calls.append((list(args), kwargs))
+            return 0, ""
+        with unittest.mock.patch.object(module, "sh", sh_recording):
+            module.run_touched_tests(self.other, "main", "lane-e")
+        timed = [kw for args, kw in calls if args[-1] == "lint/test_mutate_plain.py"]
+        self.assertEqual(len(timed), 1, "lint/test_mutate_plain.py ran through sh %d times, want once: %r" % (len(timed), [a for a, _ in calls]))
+        got = (timed[0].get("env") or {}).get("VERDICT_HANG_SECONDS")
+        self.assertEqual(got, str(_nowindow.HANG_SECONDS_DEFAULT),
+                         "a bin/ci-job that names mutate as its skip took the hang stop from lint/test_mutate_plain.py: its VERDICT_HANG_SECONDS is %r" % (got,))
 
     def push_commit(self, branch, files):
         """Push one commit on `branch`, made from origin/main with `files` ({path: text}) written. -> the pushed sha."""
@@ -3657,26 +3666,31 @@ class TouchedTests(LaneFixture):
 
     def test_a_touched_test_that_hangs_is_unknown_names_the_hang_and_no_reason_lifts_it(self):
         """The tool's own verdict stops a touched test that goes silent: its one HANG line, exit 124. The batch reads unknown, names
-        the hang, and no --lint-unknown-ok reason lifts it (decision hang-stop)."""
-        self.push_commit("lane-t", {"lint/test_slow.py": logged_test(self.touched_log, "lint/test_slow.py")})
+        the hang, and no --lint-unknown-ok reason lifts it (decision hang-stop). A mutation suite's path reads the same way."""
+        hung = ("lint/test_slow.py", "lint/test_mutate_slow.py")
+        self.push_commit("lane-t", {path: logged_test(self.touched_log, path) for path in hung})
         self.use_ci_job(PASSING, 0)
         real_sh = merge.sh
-        hang = "HANG lint/test_slow.py rc=124 no output or CPU for 600s, stopped (601.2s) log=verdict.log"
 
         def hang_the_touched_test(args, *rest, **kwargs):  # the verdict's stop: the test prints nothing and uses no CPU
-            if any(isinstance(a, str) and a.endswith("lint/test_slow.py") for a in args):
-                return 124, hang
+            for path in hung:
+                if any(isinstance(a, str) and a.endswith(path) for a in args):
+                    return 124, "HANG %s rc=124 no output or CPU for 600s, stopped (601.2s) log=verdict.log" % path
             return real_sh(args, *rest, **kwargs)
+
+        def assert_each_reads_unknown_with_its_hang(text, when):
+            for path in hung:  # an unknown line is "<path>: HANG <path> ..."; a FAIL line for a hung file reads "FAIL <path> (exit 124)"
+                self.assertIn(path + ": HANG", text, "%s: %s does not read unknown with its HANG line: %s" % (when, path, text))
 
         with unittest.mock.patch.object(merge, "sh", hang_the_touched_test):
             rc, text = self.flagged("--lane-lint", "lane-t", "--touched-tests")
             self.assertEqual(rc, 1, "a hung touched test did not refuse (rc %r): %s" % (rc, text))
             self.assertRegex(text, r"(?i)unknown", "a hung touched test does not read as unknown: " + text)
-            self.assertIn("HANG", text, "a hung touched test does not name the hang: " + text)
+            assert_each_reads_unknown_with_its_hang(text, "a hung touched test")
             self.assertEqual(pass_lines(text), [], "a hung touched test printed a PASS line: " + text)
             rc, text = self.flagged("--lane-lint", "lane-t", "--touched-tests", "--lint-unknown-ok", "the test box is slow")
             self.assertEqual(rc, 1, "a hung touched test was lifted by a reason, and a hang is no flag's to lift (rc %r): %s" % (rc, text))
-            self.assertIn("HANG", text, "the refusal after the reason does not name the hang: " + text)
+            assert_each_reads_unknown_with_its_hang(text, "a hung touched test under a reason")
             self.assertEqual(pass_lines(text), [], "a hung touched test printed a PASS line under a reason: " + text)
 
     def test_a_long_touched_test_that_keeps_printing_is_never_cut_by_merge(self):
