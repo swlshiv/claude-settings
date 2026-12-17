@@ -297,17 +297,21 @@ def app_read_repo(args, cwd):
 
 
 def run_as_owner(real, args):
-    """Runs the real gh as a child that shares this process's console and pipes, and returns its exit code. Never os.execv: on Windows it returns
-    before the child ends, so the caller would exit with the wrong code."""
-    # nowindow: the child is the caller's own gh and needs the caller's console and stdin as they are; the wrapper's no-window flag and empty stdin would break it
-    return subprocess.call([real, *args])
+    """Runs the real gh as the caller's own call and never returns. On POSIX it replaces this process (os.execv), so a caller that kills the shim at a
+    timeout kills the gh itself, and no gh is left to send a write. Windows has no exec that waits: os.execv there returns before the child ends. So on
+    Windows the real gh runs as a child that shares this console and pipes, and this process exits with its code. A kill of the shim there can leave
+    that gh running (decision gh-api-budget)."""
+    if os.name == "nt":
+        # nowindow: the child is the caller's own gh and needs the caller's console and stdin as they are; the wrapper's no-window flag and empty stdin would break it
+        sys.exit(subprocess.call([real, *args]))
+    os.execv(real, [real, *args])
 
 
 def main(real, args):
     """Run `real` (the real gh) with `args`: with an App's token when args are an App read (app_read_repo) and an App reads the repo, else as the owner.
     A failure that is a refusal (SHIM_REFUSED) runs the call again as the owner, and a 401 also drops the cached token. Never returns."""
     if os.environ.get(OWNER_ENV):
-        sys.exit(run_as_owner(real, args))
+        run_as_owner(real, args)
     token = None
     try:
         repo = app_read_repo(args, os.getcwd())
@@ -320,14 +324,14 @@ def main(real, args):
                          % (type(e).__name__, " ".join(str(e).split())[:200]))
         token = None
     if not token:
-        sys.exit(run_as_owner(real, args))
+        run_as_owner(real, args)
     r = _nowindow.run([real, *args], env={**os.environ, "GH_TOKEN": token}, capture_output=True)
     out, err = (b.replace(token.encode(), b"***") for b in (r.stdout, r.stderr))  # the bytes that are written carry no token, as merge.py's call does
     refused = SHIM_REFUSED.search((out + err).decode("utf-8", "replace")) if r.returncode else None
     if refused:
         if refused.group(1) == "401":
             drop_token(folder, token)
-        sys.exit(run_as_owner(real, args))
+        run_as_owner(real, args)
     sys.stdout.buffer.write(out)
     sys.stdout.buffer.flush()
     sys.stderr.buffer.write(err)

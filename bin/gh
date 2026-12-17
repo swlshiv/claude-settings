@@ -67,6 +67,8 @@ try:
     import gh_app
 except Exception as e:
     sys.stderr.write("gh shim: cannot judge this call (%s); running the real gh\n" % e)
-    sys.exit(subprocess.call([real, *args]))  # not os.execv: on Windows it returns before the child ends
+    if os.name == "nt":
+        sys.exit(subprocess.call([real, *args]))  # os.execv on Windows returns before the child ends
+    os.execv(real, [real, *args])
 gh_app.main(real, args)
 ' "$0" "$REAL" "$@"
