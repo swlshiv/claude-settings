@@ -9654,7 +9654,7 @@ class ConfigFile(Env):
                 self.refused_at_preview(self.config_text({"lintSuites": value}), "merge.lintSuites")
 
     def test_a_valid_lintSuites_list_is_accepted_at_preview(self):
-        for names in ([], ["Listed scanner suite"], ["checks:Record stamp engine fixture suite", "Scanner trap lint"]):  # empty, bare, qualified
+        for names in ([], ["Listed scanner suite"], ["checks:Record stamp engine fixture suite", "Scanner trap suite"]):  # empty, bare, qualified
             with self.subTest(names=names):
                 self.setUp()
                 put_base_config(self, self.config_text({"lintSuites": names}))
@@ -13506,7 +13506,7 @@ class RecordsRebuild(RecordsEnv):
         return self.head("main"), self.head()
 
     def merge_and_page_pushed_on(self):
-        """Push onto the head what `merge --ready` pushes on a head that lacks the base tip: the base merged in, then the page rebuilt on
+        """Push onto the head what a ready `merge --confirm` pushes on the default base when the head lacks the base tip: the base merged in, then the page rebuilt on
         that merge. The merge goes up from the other clone; the page is built in the tool's own checkout (tool_page). -> the page commit."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
@@ -13619,7 +13619,7 @@ class RecordsRebuild(RecordsEnv):
         self.assert_healed_merge(out, main_tip, before)
 
     def test_under_none_a_relayed_head_merges_across_the_merge_and_page_commits(self):
-        # The heal's commits are already on the head, as `merge --ready` pushes them. The relayed yes names the head before them, so the
+        # The heal's commits are already on the head, as a ready `merge --confirm` pushes them. The relayed yes names the head before them, so the
         # check must read a merge commit of the base as part of the relayed head (a head that moved in one run would pass it trivially).
         self.set_required("none")
         self.drop_pending_record()
@@ -14175,7 +14175,7 @@ class RecordsRebuild(RecordsEnv):
         self.assertTrue(getattr(self.host, "merged", False), out)
 
     def merge_and_page_over_a_draft_head(self):
-        """A draft head H whose page is current, then the tool's heal as `merge --ready` pushes it: main merged in, and the page rebuilt on that
+        """A draft head H whose page is current, then the tool's heal as a ready `merge --confirm` pushes it: main merged in, and the page rebuilt on that
         merge. -> (H, the live head L, main's tip). The heal's two commits are the tool's own, so the walk from L reaches H."""
         self.set_required(["all-jobs-passed"])
         self.drop_pending_record()
@@ -21168,8 +21168,8 @@ class ConfirmBatchHint(CloudSession):
     one read of the CI queue depth (Host.queued_runs), then one line. The queue depth gates only empty against not empty: an empty queue says the pull request goes alone and
     reads no ready list. A queue that is not empty reads the ready, reviewed pull requests (merge.reviewed_read) and names the set the build takes:
     combine_train.batch_rows, the lane lint rows (heads with no proof yet) but the front PR (the lowest number), which merges alone. #7 is named when it is a lane lint row. The count
-    of that set is judged by the verdict (combine_train.batch_verdict) on the measures of the integration history: a fold gives a batch runner the build command, and a lane is
-    handed to the batch runner. The hint is a hint: no verdict and no exit code changes. A role needs a cloud run and a role file, so those cases
+    of that set is judged by the verdict (combine_train.batch_verdict) on the measures of the integration history: a fold gives a batch runner the build command, and a lane gets
+    the verdict's reason and no session named to take them (decision session-tiers). The hint is a hint: no verdict and no exit code changes. A role needs a cloud run and a role file, so those cases
     use CloudSession.cloud and put_role; every case counts its reads."""
 
     def ready_pulls(self, others):
@@ -21388,7 +21388,7 @@ class ConfirmBatchHint(CloudSession):
         self.assertEqual(len(hint), 1, "a broken combine_train wants one failure line in the hint, got %d: %s" % (len(hint), text))
         self.assertIn("unknown", hint[0].lower(), "the hint does not say the read failed: " + hint[0])
 
-    def test_a_measured_lane_backlog_is_handed_to_the_batch_runner_with_the_verdict_reason(self):
+    def test_a_measured_lane_backlog_names_no_session_to_take_them_and_the_verdict_reason(self):
         self.put_role("lane", step="feat")
         self.host.repo = "swlshiv/claude-settings"  # ruling own-lanes-merge-claude-settings-prs: a lane merges its own pull request in this repo (LaneOwnMerge.setUp)
         rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=self.ready_pulls(4), cloud=True, history=folding_history())
@@ -21397,11 +21397,16 @@ class ConfirmBatchHint(CloudSession):
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "a lane with a measured backlog wants one hint line, got %d: %s" % (len(hint), text))
         line = hint[0]
-        self.assertIn("batch runner", line.lower(), "a lane with a measured backlog is not handed to the batch runner: " + line)
-        self.assertNotIn("--build", line, "a lane got the build command, which only the batch runner runs: " + line)
-        self.assertNotIn("combine_train", line, "a lane got the combine tool's path: " + line)
         reason = expected_reason(self, self.host, [7, 8, 9, 10])
         self.assertIn(reason, line, "the lane's hint does not carry the verdict's reason %r: %s" % (reason, line))
+        self.assertEqual(self.hint_names(line), {7, 8, 9, 10}, "the lane's hint does not name the ready pull requests that could fold: " + line)
+        self.assertNotIn("--build", line, "a lane got the build command, which only the batch runner runs: " + line)
+        self.assertNotIn("combine_train", line, "a lane got the combine tool's path: " + line)
+        self.assertNotRegex(line, r"(?i)hand (them|it|these)", "a lane's hint hands its pull requests to a target nobody fills: " + line)
+        self.assertIn("This hint shows the build command to a batch runner session only", line, "the lane's hint does not say it shows the build command to a batch runner session only: " + line)
+        self.assertIn("batch its own PRs by hand", line, "the lane's hint does not say a session may batch its own PRs by hand: " + line)
+        self.assertIn("does not build that yet", line, "the lane's hint does not say the tool does not build the by-hand batch yet: " + line)
+        self.assertIn("session-tiers", line, "the lane's hint does not cite decision session-tiers: " + line)
 
     def test_member_clashing_with_n_named(self):
         o = self.other  # a rival branch from main that writes docs/decisions/second.md, the file this pull request adds: the two heads clash
