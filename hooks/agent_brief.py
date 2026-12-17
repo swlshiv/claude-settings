@@ -59,11 +59,19 @@ except Exception as e:
     print(f"agent_brief: reset line not built: {e}", file=sys.stderr)
     RESET_BAN = None
 
+# One line for every agent type: the shapes the harness's worktree check has refused as too complex to verify. It holds
+# no braces, since the head of the brief goes through format().
+SPLIT_RULE = ("- When worktree isolation refuses a shell call as too complex, split it. In a shell call whose text holds git, avoid a loop, "
+              "heredoc, $(...), backticks, a subshell or $VAR in git arguments. Prefer one plain command per call "
+              "with literal absolute paths, and put each git command in its own shell call. "
+              "Never hide git in a string. A step that none of these can do is a need to report.")
+
 # Each line carries a flag: True = every type, False = only types that commit and push.
 COMMON = [
     (True, "Standing rules for this agent:"),
     (True, "- Never run git stash."),
     (True, RESET_BAN),
+    (True, SPLIT_RULE),
     (True, "- Never pipe a git write: run it alone, then the next command (guard rule pipe-hides-git-failure)."),
     (False, "- Start from the brief's branch head with git checkout --detach origin/<branch>, never git checkout -B <lane branch>: two worktrees never hold one branch (guard rule two-worktrees-one-branch)."),
     (False, "- Push only with: git push origin HEAD:<branch>."),
