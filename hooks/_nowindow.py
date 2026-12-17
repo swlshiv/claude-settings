@@ -160,14 +160,18 @@ def _flags(kwargs):
     return kwargs
 
 
-_REAL_RUN = subprocess.run
+def _run_is_patched():
+    """True when `subprocess.run` is not the standard library's own. Read from the function's module, not by identity against a copy taken at import:
+    a patch installed before this module loads (a sitecustomize stand-in) would otherwise be taken for the real run, and the tree path would start the
+    real program past the stand-in."""
+    return getattr(subprocess.run, "__module__", None) != "subprocess"
 
 
 def run(*args, tree=False, **kwargs):
     """subprocess.run through the wrappers. `tree=True`, on Windows and with a timeout, ends the child's whole process tree when the timeout
     fires: subprocess.run kills the child alone, and its own children then point at a dead parent that taskkill /T can no longer walk from.
     Elsewhere, with no timeout, and while `subprocess.run` is patched, `tree` changes nothing: a faked run sees every call."""
-    if tree and os.name == "nt" and kwargs.get("timeout") is not None and subprocess.run is _REAL_RUN:
+    if tree and os.name == "nt" and kwargs.get("timeout") is not None and not _run_is_patched():
         return _run_tree(*args, **kwargs)
     return subprocess.run(*args, **_flags(kwargs))
 
