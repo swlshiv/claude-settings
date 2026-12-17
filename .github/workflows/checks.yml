@@ -819,6 +819,21 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_verdict.py
 
+      # Ready rows (merge.readyChecks) a draft run must cover, so either run can stand in for the other (lint/test_ready_rows_lockstep.py).
+      # checks-2 is the shorter lint job (about 11 min a draft run, checks-3 12 to 19). The three steps add up to about 23 s here: Map check
+      # 1 s with node_modules present and up to 18 s on a bare checkout (npm ci), the scaffold suite 1 s, the scanner lint 4 s.
+      - name: Map check
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_map == 'true' || needs.scope.outputs.doc_other == 'true') }}
+        run: bash .github/scripts/map-check.sh
+
+      - name: project-ops skill scaffold suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 skills/project-ops/tests/test_scaffold.py
+
+      - name: Scanner trap lint
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
+        run: node lint/test_scanner_traps.mjs
+
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
         if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
@@ -1583,10 +1598,6 @@ jobs:
           [ -d node_modules/typescript ] || npm ci --ignore-scripts --no-audit --no-fund
           python3 hooks/test_mutate_replay.py
 
-      - name: Map check
-        if: ${{ needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_map == 'true' || needs.scope.outputs.doc_other == 'true' }}
-        run: bash .github/scripts/map-check.sh
-
       - name: Waiting page staleness fixture suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 skills/waiting-page/test_stale_pages.py
@@ -1619,10 +1630,6 @@ jobs:
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 skills/roadmap/test_derived_status.py
 
-      - name: project-ops skill scaffold suite
-        if: ${{ (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 skills/project-ops/tests/test_scaffold.py
-
       - name: project-ops brief tool suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 skills/project-ops/tests/test_brief_from_step.py
@@ -1650,10 +1657,6 @@ jobs:
       - name: Record stamp engine fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: node actions/stamp/test_stamp.mjs
-
-      - name: Scanner trap lint
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
-        run: node lint/test_scanner_traps.mjs
 
       - name: Record stamp action fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
