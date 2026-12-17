@@ -1,6 +1,6 @@
 # Concept: git-shared-trees
 
-Built from commit e1be5d60e34f798f6da09e60020d9e42391088b0
+Built from commit fbf37c147ceef48ae6ee8cb41ee2fdcd9f0c3ddc
 
 Git shared trees covers branches, worktrees, pushes, deletes and archive branches. A member implements a shared-trees rule (no destructive git, archive then delete, kill only yours, own ports and data, delete names an absolute path), or governs a branch, worktree, push or branch delete. Each ruling or record that does so is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -45,9 +45,9 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit d9da1d0db35e3c53e47c653a9ff88f4a0c28695f
+Built from store commit 00aa0f7cdeef4ba32b0e6ea8b87862366b639d94
 
-Built from records commit e1be5d60e34f798f6da09e60020d9e42391088b0
+Built from records commit fbf37c147ceef48ae6ee8cb41ee2fdcd9f0c3ddc
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
