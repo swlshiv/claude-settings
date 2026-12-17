@@ -34,6 +34,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 import test_nowindow  # noqa: E402  the one walker of the repo's Python files (hooks/test_nowindow.py repo_python_files)
+import check_red_run  # noqa: E402  the one reader of a commit range's messages (lint/check_red_run.py commits)
 
 # The store helpers. A store is the folder roadmap/rulings on origin/roadmap, one JSON file per ruling. The helpers
 # point refs with git plumbing only (hash-object, update-index on a temp index, write-tree, commit-tree, update-ref),
@@ -79,9 +80,10 @@ def git_time(iso):
     return "%d +0000" % int(datetime.fromisoformat(iso).timestamp())
 
 
-def point_ref(repo, ref, files, scratch, parents=(), when=None):
+def point_ref(repo, ref, files, scratch, parents=(), when=None, message=None):
     """Points `ref` at a new commit whose whole tree is `files` ({path: text}). `parents` (shas) make the commit a child
-    of those, the first one its first parent; `when` (an ISO time with a zone) sets its committer date. Returns it."""
+    of those, the first one its first parent; `when` (an ISO time with a zone) sets its committer date; `message` sets
+    its message, which a trailer can ride on. Returns it."""
     index = os.path.join(scratch, "index-" + ref.replace("/", "_"))
     if os.path.exists(index):
         os.remove(index)
@@ -90,7 +92,7 @@ def point_ref(repo, ref, files, scratch, parents=(), when=None):
         blob = git(repo, "hash-object", "-w", "--stdin", text=text, env=env)
         git(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, path), env=env)
     tree = git(repo, "write-tree", env=env)
-    args = ["commit-tree", tree, "-m", "fixture for " + ref]
+    args = ["commit-tree", tree, "-m", message or "fixture for " + ref]
     for parent in parents:
         args += ["-p", parent]
     commit_env = dict(env, GIT_COMMITTER_DATE=git_time(when)) if when else env
@@ -2014,10 +2016,14 @@ def tree_sources(rev):
     return sources
 
 
-def git_text(*args):
-    """stdout of one git start in REPO, or None when git fails. Never origin/main: the growth check reads HEAD~1."""
+RULED_FILE = "lint/test_ruled_store.py"  # the file whose KEPT a growth check compares, at each rev
+
+
+def git_show(root, rev, path):
+    """The text of `path` at `rev` in `root`, or None when git cannot give it. The growth check takes its base ref from its
+    caller: a test never names origin/main."""
     try:
-        return git(REPO, *args)
+        return git(root, "show", "%s:%s" % (rev, path))
     except (RuntimeError, OSError):
         return None
 
@@ -2030,20 +2036,48 @@ def kept_of(src):
     return None
 
 
-def growth_verdict(base_src, message, kept):
-    """-> ("unknown", why) when git gave no base copy of this file or no HEAD message; else ("checked", [the pairs in `kept`
-    that the base lacks and that no `Reader-added: <file>::<function>` line of `message` names])."""
-    if base_src is None or message is None:
-        return "unknown", "git cannot read HEAD~1's copy of this file or HEAD's message, so KEPT growth is not checked"
+def growth_verdict(base_src, messages, kept):
+    """-> ("unknown", why) when git gave no base copy of the file or no range messages; else ("checked", [the pairs in
+    `kept` that the base lacks and that no `Reader-added: <file>::<function>` line of any message names])."""
+    if base_src is None or messages is None:
+        return "unknown", "git cannot read the base's copy of this file or the commits of the range, so KEPT growth is not checked"
     base = kept_of(base_src) or {}
-    named = set(re.findall(r"^Reader-added: (\S+?)::(\S+)\s*$", message, re.M))
+    named = set()
+    for message in messages:
+        named.update(re.findall(r"^Reader-added: (\S+?)::(\S+)\s*$", message, re.M))
     return "checked", sorted(pair for pair in kept if pair not in base and pair not in named)
 
 
+def growth_check(root, base, head="HEAD"):
+    """The growth verdict for base..head in `root`: the KEPT pairs that head's copy of this file adds over base's, and that no
+    commit of the range names. The range is read by check_red_run.commits, the read the commit checks use. It leaves out
+    merge commits, so a trailer on a merge names nothing: a pair a merge adds needs a Reader-added line on another commit."""
+    try:
+        messages = [row[3] for row in check_red_run.commits(root, base, head, "", lambda rel: False)]
+    except check_red_run.Unknown as err:
+        return "unknown", str(err)
+    head_src = git_show(root, head, RULED_FILE)
+    if head_src is None:
+        return "unknown", "git cannot read %s at %s, so KEPT growth is not checked" % (RULED_FILE, head)
+    return growth_verdict(git_show(root, base, RULED_FILE), messages, kept_of(head_src) or {})
+
+
+def kept_source(pairs):
+    """A test file's source whose KEPT holds `pairs`, each with the reason 'r'."""
+    return "KEPT = {%s}\n" % ", ".join("(%r, %r): 'r'" % pair for pair in pairs)
+
+
+def growth_repo(name):
+    """-> (repo, scratch): a repo for one growth case under this run's folder. Its .git folder is point_ref's scratch."""
+    root = init_repo(os.path.join(run_folder(), name))
+    return root, os.path.join(root, ".git")
+
+
 class StepReadersOneHome(unittest.TestCase):
-    """Cost: runs only inside a test run. Starts git only for the growth check (two reads of HEAD) and the replay (one
-    `git archive` for each incident commit and for its parent, only when present). Reads each repo .py file once, from disk.
-    Writes no file and adds no timer. The growth check reads HEAD~1 because origin/main is never read by a test."""
+    """Cost: runs only inside a test run. Reads each repo .py file twice from disk, once for the scan and once for the KEPT
+    check. Starts git for the replay (one `git archive` for each incident commit and for its parent, four in all, only when
+    present) and for each growth case (its own repo under the run folder). Writes only into the run folder, which teardown
+    removes. Adds no timer. The growth check takes its base ref from its caller: a test never reads origin/main."""
 
     def test_no_read_of_a_step_or_ruled_store_folder_outside_kept(self):
         hits, unread = scan(live_sources())
@@ -2059,31 +2093,49 @@ class StepReadersOneHome(unittest.TestCase):
         self.assertEqual(dead, [], "KEPT holds an entry with no read of a step or ruled-store folder: " + ", ".join(dead))
 
     def test_kept_grows_only_with_a_reader_added_trailer(self):
-        state, detail = growth_verdict(git_text("show", "HEAD~1:lint/test_ruled_store.py"),
-                                       git_text("log", "-1", "--format=%B", "HEAD"), KEPT)
-        if state == "unknown":
-            self.skipTest("unknown: " + detail)
-        self.assertEqual(detail, [], "KEPT adds an entry that HEAD's message does not name in a Reader-added line: "
-                         + ", ".join("%s::%s" % pair for pair in detail))
+        """KEPT growth is judged over base..head. A pair that a commit of the range adds with no Reader-added line is flagged,
+        on any commit of the range; the same range with the line is clear. A merge of a base that already holds the pair
+        adds nothing over that base, so its message needs no line."""
+        root, scratch = growth_repo("grows")
+        pair = ("skills/x.py", "read_it")
+        base = point_ref(root, "refs/heads/main", {RULED_FILE: kept_source([])}, scratch, message="base")
+        bare = point_ref(root, "refs/heads/pr-bare", {RULED_FILE: kept_source([pair])}, scratch, parents=[base],
+                         message="Test: add a reader")
+        point_ref(root, "refs/heads/pr-bare", {RULED_FILE: kept_source([pair])}, scratch, parents=[bare], message="Test: tidy")
+        with self.subTest("an unnamed pair on an earlier commit of the range"):
+            self.assertEqual(growth_check(root, "refs/heads/main", "refs/heads/pr-bare"), ("checked", [pair]))
+        named = point_ref(root, "refs/heads/pr-named", {RULED_FILE: kept_source([pair])}, scratch, parents=[base],
+                          message="Test: add a reader\n\nReader-added: %s::%s" % pair)
+        point_ref(root, "refs/heads/pr-named", {RULED_FILE: kept_source([pair])}, scratch, parents=[named], message="Test: tidy")
+        with self.subTest("the same range with the line on the commit that adds the pair"):
+            self.assertEqual(growth_check(root, "refs/heads/main", "refs/heads/pr-named"), ("checked", []))
+        ahead = point_ref(root, "refs/heads/base-ahead", {RULED_FILE: kept_source([pair])}, scratch, parents=[base],
+                          message="Test: a reader on the base\n\nReader-added: %s::%s" % pair)
+        branch = point_ref(root, "refs/heads/pr-merge", {RULED_FILE: kept_source([])}, scratch, parents=[base],
+                           message="Test: unrelated")
+        point_ref(root, "refs/heads/pr-merge", {RULED_FILE: kept_source([pair])}, scratch, parents=[branch, ahead],
+                  message="Merge the base into pr-merge")
+        with self.subTest("a merge of a base that already holds the pair"):
+            self.assertEqual(growth_check(root, "refs/heads/base-ahead", "refs/heads/pr-merge"), ("checked", []))
 
     def test_growth_names_each_added_pair_that_no_trailer_names(self):
         base = "KEPT = {('a.py', 'f'): 'r'}\n"
         kept = {("a.py", "f"): "r", ("b.py", "g"): "r", ("c.py", "h"): "r"}
-        self.assertEqual(growth_verdict(base, "Subject\n\nReader-added: c.py::h\n", kept), ("checked", [("b.py", "g")]))
+        self.assertEqual(growth_verdict(base, ["Subject\n\nReader-added: c.py::h\n"], kept), ("checked", [("b.py", "g")]))
 
     def test_growth_trailer_must_name_the_pair_exactly(self):
         kept = {("c.py", "h"): "r"}
-        self.assertEqual(growth_verdict("KEPT = {}\n", "Reader-added: c.py::hh\n", kept), ("checked", [("c.py", "h")]))
-        self.assertEqual(growth_verdict("KEPT = {}\n", "Reader-added: c.py::h\n", kept), ("checked", []))
+        self.assertEqual(growth_verdict("KEPT = {}\n", ["Reader-added: c.py::hh\n"], kept), ("checked", [("c.py", "h")]))
+        self.assertEqual(growth_verdict("KEPT = {}\n", ["Reader-added: c.py::h\n"], kept), ("checked", []))
 
-    def test_growth_with_no_base_copy_or_no_message_is_unknown_not_clear(self):
+    def test_growth_with_no_base_copy_or_no_range_is_unknown_not_clear(self):
         kept = {("c.py", "h"): "r"}
-        self.assertEqual(growth_verdict(None, "Reader-added: c.py::h\n", kept)[0], "unknown")
+        self.assertEqual(growth_verdict(None, ["Reader-added: c.py::h\n"], kept)[0], "unknown")
         self.assertEqual(growth_verdict("KEPT = {}\n", None, kept)[0], "unknown")
 
     def test_a_base_with_no_kept_list_counts_every_pair_as_added(self):
         kept = {("c.py", "h"): "r", ("d.py", "i"): "r"}
-        self.assertEqual(growth_verdict("x = 1\n", "", kept), ("checked", [("c.py", "h"), ("d.py", "i")]))
+        self.assertEqual(growth_verdict("x = 1\n", [], kept), ("checked", [("c.py", "h"), ("d.py", "i")]))
 
     def assertReplayFlags(self, rev, rel):
         parent, commit = tree_sources(rev + "^"), tree_sources(rev)
@@ -2207,5 +2259,25 @@ def tearDownModule():
         shutil.rmtree(folder, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
 
+def growth_cli(argv):
+    """`--base REF`: the KEPT growth check of REF..HEAD in this repo, which CI runs on a pull request with REF = origin/<base>.
+    Exit 0 when clear, 1 when a pair is added that no commit of the range names, 3 when git cannot read the range."""
+    if len(argv) != 2 or argv[0] != "--base":
+        print("usage: test_ruled_store.py --base REF", file=sys.stderr)
+        return 2
+    state, detail = growth_check(REPO, argv[1])
+    if state == "unknown":
+        print("unknown: " + detail)
+        return 3
+    if detail:
+        print("KEPT adds a pair that no Reader-added line in %s..HEAD names: %s"
+              % (argv[1], ", ".join("%s::%s" % pair for pair in detail)))
+        return 1
+    print("KEPT growth is clear for %s..HEAD" % argv[1])
+    return 0
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--base"]:
+        sys.exit(growth_cli(sys.argv[1:]))
     unittest.main(verbosity=2)
