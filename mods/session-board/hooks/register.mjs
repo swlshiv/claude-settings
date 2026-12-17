@@ -225,7 +225,7 @@ export function register(on) {
       view = { id: null, detail: null }
       polls = 0
       await loadBoard($)
-      if (String(e.args).trim() === 'text') return { text: [boardText(), typeof usage === 'number' ? brakeText(await $.clock.now()) : ''].filter(Boolean).join('\n') } // no pane: plain text, also for -p
+      if (String(e.args).trim() === 'text') return { text: [boardText(), typeof usage === 'number' ? brakeText(await $.clock.now()) : ''].filter(Boolean).join('\n\n') } // no pane: plain text, also for -p
       watching = true
       const opened = await $.ui.open({ id: PANE, title: 'Session board' })
       $.ui.invalidate('ui.render')
@@ -277,7 +277,7 @@ export function register(on) {
       }
       await $.store.set(BRAKE_LEVELS_KEY, { levels: lines, at: await $.clock.now() })
       await readLines($)
-      return { text: 'Brake lines saved.\nEvery session picks them up at its next reading.\n\n' + brakeText(await $.clock.now()) }
+      return { text: 'Brake lines saved.\n\n' + brakeText(await $.clock.now()) }
     } catch (err) {
       return { text: 'brake: failed, nothing saved: ' + clean(err && err.message, 100) }
     }

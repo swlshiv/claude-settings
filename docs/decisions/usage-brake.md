@@ -27,7 +27,7 @@ The numbers in this table are the defaults, not the live numbers. The person can
 
 ## Saved lines
 
-The five lines are the defaults. The person can save others with `/brake 82 85 88 92 96` (owner, three Dec 10 2026 box answers, filed as ruling `own-usage-brake-slash-command-picks`, roadmap commit f1d5edfcd6). The mod keeps them in its store under the key `brake-levels` and reads that key at each `session.measure` reading, so a save reaches every session on the machine at its next reading, and nothing is read on a tool call. A save reads it too, as does a `/brake` or `/brake usage` read-out before the first reading. The forms of the one command (owner, typed 2026-12-13 14:14 CST: "One /brake command"):
+The five lines are the defaults. The person can save others with `/brake 82 85 88 92 96` (owner, three Dec 10 2026 box answers, filed as ruling `own-usage-brake-slash-command-picks`, roadmap commit f1d5edfcd6). The mod keeps them in its store under the key `brake-levels` and reads that key at each `session.measure` reading, so new lines reach every session on the machine at its next reading, and nothing is read on a tool call. A save reads it too, as does a `/brake` or `/brake usage` read-out before the first reading. The forms of the one command (owner, typed 2026-12-13 14:14 CST: "One /brake command"):
 
 - `/brake` shows both brakes: each usage line as its number, its word and the effects under it, and the load brake's mode (decision `machine-load-brake`, the modes).
 - `/brake usage` shows the usage lines.
@@ -36,7 +36,7 @@ The five lines are the defaults. The person can save others with `/brake 82 85 8
 
 Any other words are refused, and a refused input saves nothing and says why.
 
-The same reading is shown by `/brake`, `/brake usage` and `/board text`: each window's percent and reset time, the level in force, the next line, and the five lines with their effects and how to change them. Every line of the text has 60 characters or fewer. Lines that are not ascending numbers from 1 to 100 save nothing. A stored value that is missing, bad, out of order, not five numbers or unreadable gives the defaults, never no brake. The wind-down prompt marker `brake:<id>` records the line it was set under, and a crossing ends under the lower of that line and the line now, so moving the line mid-crossing sends no second prompt.
+The same reading is shown by `/brake`, `/brake usage` and `/board text`: each window's percent and reset time, the level in force, the next line, and the five lines with their effects and how to change them. Every line of the reading has 60 characters or fewer. The load line (built by `loadText`) and the board rows above the reading are not part of that limit. Lines that are not ascending numbers from 1 to 100 save nothing. A stored value that is missing, bad, out of order, not five numbers or unreadable gives the defaults, never no brake. The wind-down prompt marker `brake:<id>` records the line it was set under, and a crossing ends under the lower of that line and the line now, so moving the line mid-crossing sends no second prompt.
 
 Gap, accepted (ruling `own-usage-brake-slash-command-picks`, the self-edit pick): the store file is plain JSON at `~/.claude/plugins/store/session-board_<install>.json` with no guard on it. A session under 92% can still edit that file, and so move or loosen the lines, or change a saved reading, stop mark or resume request. The owner chose to add no guard.
 

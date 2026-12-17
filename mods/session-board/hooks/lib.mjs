@@ -430,17 +430,17 @@ const isNewWorkSpawn = (tool, input) => SPAWN_TOOLS.has(tool) && !(
 // effects: the read-out's lines under the row, one sentence each, in active voice.
 // call: { tool, input, sessionId, agentId }
 export const BRAKE_LEVELS = [
-  { at: 82, word: 'workflows', name: 'no Workflow', effects: ['Refuses Workflow.'], text: 'Start no Workflow.', refuses: c => c.tool === 'Workflow' },
-  { at: 85, word: 'sessions', name: 'no new session', effects: ['Refuses session starts too.'], text: 'Start no new session.', refuses: c => startsSession(c.tool) },
+  { at: 82, word: 'workflows', effects: ['Refuses Workflow.'], text: 'Start no Workflow.', refuses: c => c.tool === 'Workflow' },
+  { at: 85, word: 'sessions', effects: ['Refuses session starts too.'], text: 'Start no new session.', refuses: c => startsSession(c.tool) },
   {
-    at: 88, windDown: true, word: 'winddown', name: 'wind-down',
+    at: 88, windDown: true, word: 'winddown',
     effects: ['Refuses new-work Agent and Task spawns too.', 'Sends one /safe-stop prompt.'],
     text: 'Start no new-work Agent or Task spawn: only a reviewer, a refuter, Explore, or a brief that opens with Round 2 of 3, Round 3 of 3 or Fix check may start. Land the work that is open.',
     refuses: c => isNewWorkSpawn(c.tool, c.input),
   },
   {
-    at: 92, word: 'save', name: 'save, the saving step',
-    effects: ['Refuses every call.', 'In the main session it allows git push, status, add, commit, and your handoff read and write.'],
+    at: 92, word: 'save',
+    effects: ['Refuses every call, with one exception.', 'In the main session it allows git push, status, add, commit, and your handoff read and write.'],
     text: "Saving step: every call is refused, an agent's too, except in the main session one git push, status, add or commit line and the read and write of your own handoff. Commit and push your work, write your handoff, and stop.",
     refuses: c => {
       const git = c.tool === 'Bash' && c.input && typeof c.input.command === 'string' && BRAKE_GIT.test(c.input.command) && !chainsCommands(c.input.command)
@@ -448,7 +448,7 @@ export const BRAKE_LEVELS = [
     },
   },
   {
-    at: 96, word: 'hardstop', name: 'hardstop',
+    at: 96, word: 'hardstop',
     effects: ['Refuses every call.'],
     text: "Hardstop: every call is refused. Only the person's typed override lifts it.",
     refuses: () => true,
@@ -548,12 +548,13 @@ export function brakeReadout(windows, now, lines, custom) {
     `Lines (${custom ? 'saved with /brake' : 'default'}):`,
     ...rows.flatMap(r => [`${r.at}% ${r.word}`, ...r.effects.flatMap(e => wrapLines(e, EFFECT_INDENT, READOUT_WIDTH))]),
   ]
-  const set = ['Change the lines:', `/brake usage ${BRAKE_DEFAULT_LINES.join(' ')}`, '/brake usage <word> <n>', 'A save reaches every session at its next reading.']
-  if (!windows.length) return ['Usage brake: no reading yet.', 'Nothing is refused until one arrives.', '', ...table, '', ...set].join('\n')
+  const set = ['Change the lines (five ascending numbers):', `/brake usage ${BRAKE_DEFAULT_LINES.join(' ')}`, '/brake usage <word> <n>', '<word> is one of the names above.', 'New lines reach every session at its next reading.']
+  if (!windows.length) return ['Usage brake: no reading yet.', 'With no reading, the brake refuses no call.', '', ...table, '', ...set].join('\n')
   const { level } = brakeLevelAt(windows, now)
-  const read = windows.flatMap(w => {
+  const read = windows.flatMap((w, i) => {
     const ms = typeof w.resetsAt === 'string' ? Date.parse(w.resetsAt) : NaN
     return [
+      ...(i ? [''] : []),
       `Usage brake: ${Number(w.percentUsed.toFixed(1))}% of the ${BRAKE_WINDOWS.get(w.kind)} limit`,
       ...(Number.isFinite(ms) ? [`Resets ${shortTime(ms)}`] : []),
       ...(hasReset(w, now) ? ['That window has reset, so it sets no level.'] : []),
@@ -563,8 +564,8 @@ export function brakeReadout(windows, now, lines, custom) {
   const next = rows.find(r => level === null || level < r.at)
   return [
     ...read,
-    row ? `In force: ${row.at}% ${row.name}` : `In force: nothing (under the ${rows[0].at}% line)`,
-    next ? `Next at ${next.at}%: ${next.name}` : 'Next: none, this is the last line.',
+    row ? `In force: ${row.at}% ${row.word}` : `In force: nothing (under the ${rows[0].at}% line)`,
+    next ? `Next: ${next.at}% ${next.word}` : 'Next: none, this is the last line.',
     '',
     ...table,
     '',
