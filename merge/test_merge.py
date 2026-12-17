@@ -21169,7 +21169,7 @@ class ConfirmBatchHint(CloudSession):
     reads no ready list. A queue that is not empty reads the ready, reviewed pull requests (merge.reviewed_read) and names the set the build takes:
     combine_train.batch_rows, the lane lint rows (heads with no proof yet) but the front PR (the lowest number), which merges alone. #7 is named when it is a lane lint row. The count
     of that set is judged by the verdict (combine_train.batch_verdict) on the measures of the integration history: a fold gives a batch runner the build command, and a lane gets
-    the verdict's reason and no hand-off target (decision session-tiers). The hint is a hint: no verdict and no exit code changes. A role needs a cloud run and a role file, so those cases
+    the verdict's reason and no session named to take them (decision session-tiers). The hint is a hint: no verdict and no exit code changes. A role needs a cloud run and a role file, so those cases
     use CloudSession.cloud and put_role; every case counts its reads."""
 
     def ready_pulls(self, others):
@@ -21403,7 +21403,7 @@ class ConfirmBatchHint(CloudSession):
         self.assertNotIn("--build", line, "a lane got the build command, which only the batch runner runs: " + line)
         self.assertNotIn("combine_train", line, "a lane got the combine tool's path: " + line)
         self.assertNotRegex(line, r"(?i)hand (them|it|these)", "a lane's hint hands its pull requests to a target nobody fills: " + line)
-        self.assertIn("builds a train for a batch runner session only", line, "the lane's hint does not say the tool builds a train for a batch runner session only: " + line)
+        self.assertIn("Only a batch runner session is shown the command that builds a train", line, "the lane's hint does not say only a batch runner session is shown the build command: " + line)
         self.assertIn("batch its own PRs by hand", line, "the lane's hint does not say a session may batch its own PRs by hand: " + line)
         self.assertIn("does not build that yet", line, "the lane's hint does not say the tool does not build the by-hand batch yet: " + line)
         self.assertIn("session-tiers", line, "the lane's hint does not cite decision session-tiers: " + line)
