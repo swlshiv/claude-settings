@@ -1659,11 +1659,9 @@ def case_hook_key_other_failures_are_not_retried():
               len(attempts) == 1, "%d child start(s)" % len(attempts))
 
 
-# The login, billing and limit phrases: a child's error text that holds one of them moves the call to the next key. This is
-# the list the product classifies by, written out here so each phrase has its own row. The texts a provider really sends
-# are unmeasured; these rows pin the phrases, not the provider's wording.
-LIMIT_PHRASES = ("invalid api key", "authentication", "401", "403", "credit balance", "usage limit", "spend limit",
-                 "rate limit", "429", "quota", "billing", "insufficient")
+# The login, billing and limit phrases: a child's error text that holds one of them moves the call to the next key. The list is
+# the product's own (dw.FAILOVER_PHRASES), so each phrase has its own row. The texts a provider really sends are unmeasured;
+# these rows pin the phrases, not the provider's wording.
 
 
 # Controls: a whole-token code next to punctuation, and the words of a rate limit, are limit errors, so the call moves on. A reader
@@ -1672,7 +1670,7 @@ LIMIT_CONTROL_TEXTS = ("API Error (429): please retry", "status=401, not authori
 
 
 def case_hook_key_limit_phrases_fall_through():
-    for phrase in LIMIT_PHRASES:
+    for phrase in dw.FAILOVER_PHRASES:
         with scratch_config("phrase-" + phrase.replace(" ", "-"), hook_key_env=FAKE_KEY + "," + FAKE_KEY2):
             verdict, error, attempts = _run_attempts([(1, "", "Error: " + phrase + " for this key"), ANSWER])
         starts = [a["key"] for a in attempts]
