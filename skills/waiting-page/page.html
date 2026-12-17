@@ -570,6 +570,17 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) > .in { grid-column: 1 / -1; }
   .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) > .askrcpt .in { flex: 0 1 auto; max-height: none; }
 }
+/* While the Ask sheet is shut, the ask receipt gives way to the send receipts: they keep the room for the newest receipt's Undo, and the ask receipt scrolls inside what is left.
+   That room is 60px = the receipt's 16px of top padding + 44px, the Undo button's min-height (.btn): the list lands a receipt that does not fit at its own top edge (landSent), and
+   60px shows that edge down to the foot of its Undo. With two or more receipts the "earlier" row stands above the list, so the box also keeps its height. It is chosen from
+   those two values, not by eye, and the box floor beats the 5rem or quarter-screen cap above (a min-height wins over a max-height).
+   The send receipts shrink 1000 times faster than the ask receipt, so they give their extra room first and the ask receipt gives only what the floor still needs
+   (flex shares a shortfall by factor times size, so the ratio, not the value, sets the order). The side-by-side screens (600px wide, 500px high or less) keep their two columns: this media query is their complement. */
+@media (min-height: 501px), (max-width: 599px) {
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) > #askRcpt { flex: 0 1 auto; min-height: 0; }
+  .bar:has(> #askRcpt:not([hidden])) > #sent:not(.behind) { flex-shrink: 1000; min-height: calc(16px + 44px); }
+  .bar:has(> #askRcpt:not([hidden])) > #sent:not(.behind):has(> [data-earlier]:not([hidden])) { min-height: calc(var(--earlier-h) + 16px + 44px); }
+}
 /* Where the send receipts have a few lines only (a short screen, or a phone), their items come first, beside their Undo, and the stamp gives its room to them.
    750px high takes in a short phone held upright and 599px is one under the side-by-side width above: tuned on the "ask receipt" page tests' 375 by 667 and 360 by 640 screens. */
 @media (max-height: 500px), (max-height: 750px) and (max-width: 599px) {
@@ -4451,9 +4462,12 @@ function syncUndo() {
 }
 // The receipt row leaves the bar when the Undo count of a plain, told send ends. A failure, or a send no session was told of, stays.
 const showTray = () => {
-  const s = askState, a = s.sent;
+  const s = askState, a = s.sent, was = $("askRcpt").hidden;
   $("askTray").hidden = !$("askStack").firstChild;
   $("askRcpt").hidden = !$("askLine").firstChild || (!!a && a.where === "box" && !s.line && !s.busy && !a.busy && a.told === TOLD && undoLeft(a) <= 0);
+  // Send receipts that came first shrink when the ask receipt joins them, and the browser moves their list on its own as they do. The list then lands the newest receipt by the Send rule,
+  // once the frame has settled its size. The list's own scroll event, which sets sentPinned in that same frame, comes before this callback.
+  if (was && !$("askRcpt").hidden) requestAnimationFrame(() => { const sc = $("sentIn"), newest = sc.lastElementChild; if (newest && !$("sent").hidden && !$("askRcpt").hidden) { landSent(newest); sentPinned = atBottom(sc); updateEarlier(true); } });
 };
 // One ask not sent yet: idle, in edit, removed, in flight, saved, or not saved.
 function stackRow(r, i) {
