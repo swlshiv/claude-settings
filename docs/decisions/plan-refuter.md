@@ -31,6 +31,42 @@ word, and nothing else. It runs the refuter's model, as decision `agent-model-ca
 Practice, not ruled (Sim Manager's pick, not an owner ruling; roadmap step `refuter-runs-guard-on-main`, filed by Triage): a refuter or reviewer runs the guard on main for any premise about that guard's verdict, before it agrees.
 Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-ok`) was built on the premise that main refuses a plain `merge --review-record`; nobody ran the guard, and main never did.
 
+## A question gets a refuter, rule `consult-before-ask`
+
+The ask. Owner, 2026-12-07 18:55 CST, to a lane: "did these go through a pland refute round before being asked to me?"
+They had not. Owner, 2026-12-17 10:14 CST: "wait this hasn't been landed yet? land it then?" The second ask is the go
+for the guard below. Before it, the duty to consult before asking the owner lived in prose only.
+
+The rule. A question with two or more options, asked through the question box or as an Input Needed pick, reaches the
+owner only when the session holds one of these:
+
+- A finished refuter run that the question cites by agent id, on a labelled line (Based on or Problem): `Refuter: <agent id>`.
+  The id must be a finished refuter run of the session; a background run counts once it has finished. A refuter whose brief only
+  points at a file passes when its id is cited.
+- With no id cited: a finished refuter run whose whole brief holds every option label, compared folded.
+- A delivered send to the consultant's lease id (`own_session.lease_send_id`), which backs every question of the call.
+
+Exempt: a question with the line `Owner-only: meaning` (what he means) or `Owner-only: test` (a test only he can
+run). The reason comes from that list, in `question_form.CONSULT_EXEMPT_REASONS`; a grant is no reason, and free text does
+not pass. A write of a waiting-page item is exempt: a session relays it, and the page writer vets it (decision
+`shared-savings-every-surface`). A report pick that was never asked, with no box call in its turn, is left to the Pick guard.
+
+The refusal tells the session to spawn a refuter, or send to the consultant, with the question, its options and its lean,
+word for word, to read the report, to cite the refuter's agent id on a `Refuter:` line, and to ask again.
+
+Where. The box check is `guard_search_claim.consult_refusal`, called from `hooks/call_judge.py` after the prior-work check.
+The Stop check is `report_guard.consult_problem`, beside the Based-on check. Both read `guard_search_claim.consult_gap`, the one
+reader of the evidence. The question's own lines (cite, exempt line, option labels) are read in `hooks/question_form.py`.
+A missing or unreadable transcript allows, with one stderr line: unknown is not clear.
+
+Cost. No new process, file, log or timer. One transcript read per AskUserQuestion call, or per Stop whose Input
+Needed holds a pick asked through the box. `git for-each-ref` (one local read of the consultant lease) starts only when no
+refuter run backs the question.
+
+Known gaps. The exempt line is declared by the session; no code checks that the question is the owner's alone. A cited
+id is trusted: no code checks that the refuter's brief held this question. In a repo with no consultant lease, only a
+refuter counts. A pick relayed through the page writer is not judged here.
+
 ## Mechanism
 
 - Role file: `agents/refuter.md`.
@@ -45,6 +81,7 @@ Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-
 - Guard: the Opus spawn guard (`hooks/guard.py`, the standing Opus roles) lets a refuter spawn on its row's model.
   The role name has one home in code, `REFUTER_ROLE` in `hooks/guard_core.py`.
 - Check: pending in lane step-done-needs-check. It fails a plan record with no `Refuter:` line.
+- Question guard: rule `consult-before-ask`, above.
 
 ## Term
 

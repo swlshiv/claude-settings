@@ -2488,6 +2488,33 @@ def based_source_problem(records, text):
     return owner_line("Based-on guard (rule question-form)", "the Input Needed premise has a problem (%s)" % miss) if miss else ""
 
 
+def consult_problem(records, turn, text, hook):
+    """The refusal text when this turn asks a pick through the question box and the session holds no consult for it (rule
+    `consult-before-ask`), else ''. A consult is a refuter run that the pick cites by agent id or whose brief holds its options,
+    or a delivered send to the consultant (hooks/guard_search_claim.py consult_gap, the one reader, shared with the box). It
+    judges only a turn that holds the session's own AskUserQuestion call and no relay: a send in the turn, or a write of the
+    waiting page, hands the question to another session, and an unsent pick is left to the Pick guard. A pick that declares
+    `Owner-only: meaning` or `Owner-only: test` passes. Cost: one regex read of the item; the records are read only for such a
+    pick, and the lease read (one local git start) only when no refuter run backs it."""
+    section = reply_input_needed(text)
+    if not section.strip() or not reply_offers_a_pick(section):
+        return ""
+    uses, sends = _turn_acts(records, turn, {})
+    if not any(u.get("name") == ASK_TOOL for u in uses) or any(sends) or any(
+            str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(u.get("input"), dict)
+            and items_write(u["input"], tool_verb(u.get("name"))) for u in uses):
+        return ""
+    _hooks_on_path()
+    import guard_search_claim
+    import question_form
+    units = [(q, question_form.reply_option_texts(q)) for q in question_form.reply_questions(section) if reply_offers_a_pick(q)]
+    gap = guard_search_claim.consult_gap(records, units, repo_root(hook.get("cwd")) or "")
+    if not gap:
+        return ""
+    return owner_line("Consult guard (rule %s)" % guard_search_claim.CONSULT_RULE,
+                      "the Input Needed pick %s. %s" % (guard_search_claim.CONSULT_FACT, guard_search_claim.CONSULT_REMEDY))
+
+
 # building-mistake-names-its-guard: a Deviations admission ("I broke ...") must name the guard that would
 # have stopped it. Quoted text, fences and URLs are blanked first so a report can quote the owner. A clause
 # admits only when a first-person word comes before its fault word, so "The test was wrong so I re-pointed it"
@@ -5161,7 +5188,8 @@ def _stop_hook():
         except Exception:
             pass
         for name, check in (("question-form guard", form_problem),
-                            ("based-on guard", lambda t: based_source_problem(records, t))):
+                            ("based-on guard", lambda t: based_source_problem(records, t)),
+                            ("consult guard", lambda t: consult_problem(records, turn, t, hook))):
             try:
                 pick.append(check(text))
             except Exception as exc:
@@ -5224,7 +5252,8 @@ def _stop_hook():
     except Exception:
         pass
     for name, check in (("question-form guard", form_problem),
-                        ("based-on guard", lambda t: based_source_problem(records, t))):
+                        ("based-on guard", lambda t: based_source_problem(records, t)),
+                        ("consult guard", lambda t: consult_problem(records, turn, t, hook))):
         try:
             found = check(text)
             if found:
