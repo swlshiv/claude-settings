@@ -1,0 +1,14 @@
+{
+  "id": "prior-work-saved-index",
+  "title": "A saved prior-work index, one per repo (lane S2b)",
+  "status": "doing",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-16T22:26:54-06:00",
+  "pr": 4665,
+  "owner": "lane even-mechanization (S2b, PR 4665)",
+  "why": "Each prior-work search rebuilds its sources from scratch; one saved index per repo is the lane's S2b part of the even-mechanization plan.",
+  "note": "Filed 22:3x CST Dec 16 from lane even-mechanization (relayed; PR read on GitHub: open, ready, not a draft; the lane says it is in the merge queue, which triage did not read). The lane named this step but no step file existed, so triage made it. Branch claude/prior-work-saved-index-2-25734b, head d166060443. Kin steps (not read in full): prior-work-search-depth, prior-work-at-answer (S4, draft PR 4936), grant-asks-read-claude-md (S5, PR 4673), handoff-ruling-guard (S3, draft PR 4677).",
+  "source": "message from lane even-mechanization, 22:26 CST Dec 16 2026 (relayed; PR state read on GitHub by triage)"
+}
