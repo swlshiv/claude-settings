@@ -72,9 +72,9 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit b67390ac61b12968bf4650f124bdfb9083d6aab3
+Built from store commit e1faf9227a7fed0f80599536219a23180956606e
 
-Built from records commit 61fb0550b031733158ae27abfbeee385edfb341a
+Built from records commit 1a59643348dfcf26dcaaff39affccff4b4d80a7e
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
@@ -198,6 +198,8 @@ Built from records commit 61fb0550b031733158ae27abfbeee385edfb341a
 - record, 2026-11-15: "The lease replaces the tier file" — lease, no step
 - record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step
 - record, no date: "The lost-work list skips lease branches" — lease, no step
+- record, no date: "A lane proves itself by its branch" — lease, no step
+- record, no date: "The cloud lane probe passed" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
 - record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no… `` — spawn-searches-existing-builds, no step
