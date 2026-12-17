@@ -1,0 +1,12 @@
+{
+  "id": "notes-expiry-has-an-actor",
+  "title": "A named session or check deletes or re-dates notes past 30 days",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-16T21:33:12-06:00",
+  "why": "The 30-day notes expiry runs only when a note is added, and the upkeep row (PR 4472, merged) only counts expired and undated notes; no session owns acting on that row. The lane counts about 859 notes with no Seen: line on Dec 6; today's count is unmeasured.",
+  "note": "Filed 21:33 CST Dec 16 from lane backlog-health (relayed; its handover is backlog-health-children-handover.md in the Coordinator's notes folder). Done when: a named session or check deletes or re-dates notes past 30 days, with the sweep ledger docs/plans/notes-sweep-2026-12-07 as the guide. Past-Until: items stay re-check only (ruling own-until-past-date-recheck-only, filed; kin step until-past-date-means-recheck). No lane yet; he has not been asked for a pick. Kin: notes-sweep-cross-dedup.",
+  "source": "message from session ARCH - Lane backlog-health: backlog-health - C1, 21:32 CST Dec 16 2026"
+}
