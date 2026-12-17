@@ -32030,7 +32030,7 @@ class ProseJudge(ProseJudgeFixture):
         def recorder(args, **kwargs):
             started.append(list(args))
             return types.SimpleNamespace(returncode=0, stdout="", stderr="")
-        with unittest.mock.patch.object(sys.modules[__name__], "REAL_RUN", recorder):
+        with unittest.mock.patch.dict(guarded_run.__globals__, {"REAL_RUN": recorder}):  # guarded_run reads REAL_RUN from the module that defines it, whichever module holds this class
             with self.assertRaises(ModelStarted):
                 decision_watch._nowindow.run(["claude", "-p"])
         self.assertEqual(started, [], "the refused claude start still reached the runner")
