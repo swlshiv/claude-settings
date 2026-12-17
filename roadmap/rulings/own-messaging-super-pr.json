@@ -1,0 +1,11 @@
+{
+  "id": "own-messaging-super-pr",
+  "at": "2026-12-17T08:52:00-06:00",
+  "title": "The messaging lane's PRs merge first into one super PR, the old PRs close, and the super PR may be enqueued once its ready run is green",
+  "ruling": "Owner, 08:52 CST Dec 17, typed in the messaging lane's chat (relayed by that lane, message 08:54 CST), on page item 1187: \"The PRs of you and your children can be first merged into one super PR and their previous PRs closed and first see if that can get a green ready run if it does then you may enqueue it -- make sense?\" The one act he names is \"enqueue it\", for the super PR only, after a green ready run. The lane says the single-fixes lane builds the super PR from PRs 4973, 4963, 4974, 4978, 4982, 4947, 4960, 4969, 4977 and 4983 (the list is the lane's). His words name no option letter of item 1187; his answer is a fourth form beside the card's three. Not covered: merging any of those PRs on their own, or any PR outside the super PR. Also relayed at 08:52 CST: his \"yes\" to deleting the remote branch msg-pick-cite-tests; it was already gone, so nothing was done.",
+  "quote": "The PRs of you and your children can be first merged into one super PR and their previous PRs closed and first see if that can get a green ready run if it does then you may enqueue it -- make sense?",
+  "source": "Message from the messaging lane to triage, 08:54 CST Dec 17 2026, quoting the owner (relayed; the PR list and the reading are the lane's and were not checked by triage).",
+  "status": "open",
+  "supersedes_none": "answers page item 1187 once; it keeps ruling own-1073-a-route-22-five-lanes for every PR not in the super PR",
+  "step": "messaging-via-git-goes-to-the-ro"
+}
