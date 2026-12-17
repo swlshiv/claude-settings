@@ -459,6 +459,9 @@ class InWordsTests(unittest.TestCase):
 # verbs. Each case runs the tool in a fixture repo of this run's run folder, so no run reaches the network or a real origin.
 PRIOR_WORD = "prune"
 SOURCES = re.compile(r"^sources searched: (\d+)/(\d+)(?: \(closest: [^()\r\n]*\))?$")  # the line before the last may name the first closest step
+# The sources pattern an installed guard holds. A frozen copy of the pattern that lint/search_claims.py held at origin/main, not the
+# live constant: an installed guard reads the output of the tool it was installed with, so this copy must not move with the tool.
+OLDER_SOURCES = re.compile(r"^sources searched: (\d+)/(\d+)\r?$", re.M)
 NETWORK_VERBS = ("fetch", "ls-remote", "pull", "push", "clone")
 GH_PR_MARKER = "pr-marker-p1"
 BRANCH_MARKER = "marker-b1"  # the branch archive/prune-marker-b1: a branch of the archive/ kind, named in the run's branch read
@@ -879,6 +882,10 @@ class PriorWorkTests(unittest.TestCase):
                 self.assertEqual(len(found), 1, "the call pairs with %d searches, not its one last line: %r" % (len(found), text[-80:]))
                 self.assertTrue(any(SOURCES.match(line) for line in text.splitlines()),
                                 "the output of `%s` holds no `sources searched: N/N` line, so no run backs the line" % command)
+                # Version gap: an installed guard reads this output with the pattern it was installed with, so that pattern must
+                # still find the sources line in the output of each pipe, or the older guard counts no run.
+                self.assertIsNotNone(OLDER_SOURCES.search(text), "an older guard's reader finds no `sources searched: N/N` line in "
+                                     "the output of `%s`, so it counts no run" % command)
                 gap = search_claims.prior_run_gap(found, [PRIOR_WORD])
                 self.assertIsNone(gap, "the run through `%s` backs no line: %s" % (command, gap))
 
@@ -928,6 +935,84 @@ class PriorWorkTests(unittest.TestCase):
             _, gap = backing_gap(command, crlf(text), "PowerShell")
             self.assertIsNotNone(gap, "the run through `%s` backs its line, so the cut was not refused" % command)
             self.assertIn("Select-Object -First 20", gap, "the refusal does not name the pipe: %s" % gap)
+
+    def test_prior_work_prints_up_to_three_closest_steps_and_two_closest_records_best_first(self):
+        # Catches: a run with no hit that prints no closest roadmap step or record, so a none has no closest id to name. The contract:
+        # a closest line starts `closest step:` or `closest record:`. Four steps hold a word of CLOSEST_WORDS and three print,
+        # the one that holds two words first; three records hold one or two, and two print, the one that holds two first. No
+        # line holds all three words, so the run has no hit, and its count is 0 with the closest lines printed.
+        self.assert_tool()
+        repo = closest_repo()
+        self.addCleanup(shutil.rmtree, repo, True)
+        code, lines, _ = run_with(repo, self.env, "--prior-work", *CLOSEST_WORDS)
+        self.assertEqual(code, 0, "a run with no hit exited %d, which reads as a failed call" % code)
+        steps = [line for line in lines if line.startswith("closest step:")]
+        records = [line for line in lines if line.startswith("closest record:")]
+        self.assertEqual(len(steps), 3, "the run printed %d closest steps, not 3 of the 4 that hold a word: %s" % (len(steps), lines))
+        self.assertIn("beta-step", steps[0], "the first closest step is not beta-step, the one that holds two words: %r" % steps[:1])
+        self.assertEqual(len(records), 2, "the run printed %d closest records, not 2 of the 3 that hold a word: %s" % (len(records), lines))
+        self.assertIn("feed-queue", records[0], "the first closest record is not feed-queue, the one that holds two words: %r" % records[:1])
+        self.assertEqual(hit_count(lines), 0, "the closest lines changed the hit count of a run with no hit: %r" % lines[-1:])
+
+    def test_prior_work_sources_line_before_the_last_line_names_the_first_closest_step(self):
+        # Catches: a run whose first closest step id rides only on its closest line, which `tail -2` cuts, so a guard that reads the
+        # two lines the tail keeps finds no step named. The line before the last names it, and so does `tail -2` of the run.
+        self.assert_tool()
+        repo = closest_repo()
+        self.addCleanup(shutil.rmtree, repo, True)
+        _, whole = piped_run(repo, self.env, "", CLOSEST_WORDS)
+        lines = whole.splitlines()
+        self.assertRegex(lines[-2], r"^sources searched: \d+/\d+ \(closest: beta-step\)$",
+                         "the line before the last does not name the first closest step: %r" % lines[-2:])
+        _, tail = piped_run(repo, self.env, " | tail -2", CLOSEST_WORDS)
+        self.assertIn("(closest: beta-step)", tail, "`tail -2` of the run drops the closest id: %r" % tail)
+
+    def run_found(self, rows):
+        """(lines, searches) of a --prior-work run of PRIOR_WORD in the prior repo, with `rows` pull-request rows: the lines the run
+        printed and the searches its transcript holds."""
+        env, _, folder = stub_env(gh_rows=rows)
+        self.addCleanup(shutil.rmtree, folder, True)
+        command, text = piped_run(self.repo, env)
+        return text.splitlines(), search_claims.searches(bash_transcript(command, text))
+
+    def test_a_none_over_a_run_that_showed_fewer_hits_than_it_found_is_refused(self):
+        # Catches: a none that rests on a --prior-work run whose printed hits stop at 100 (`showing 100 of N`): the hits not shown may
+        # hold the work the none says is absent, so the none is refused. The run is the real output of 150 pull-request rows.
+        self.assert_tool()
+        lines, found = self.run_found(150)
+        self.assertTrue(any(re.match(r"^showing 100 of \d+$", line) for line in lines),
+                        "the run printed no `showing 100 of N` line, so the none is not over a cut run: %r" % lines[-3:])
+        gap = search_claims.prior_none_gap(search_claims.none_claim("none found for prune"), found, "Prune.")
+        self.assertIsNotNone(gap, "a none over a run that showed 100 of its hits is allowed, though its hits not shown may hold the work")
+
+    def test_a_none_over_a_run_that_showed_every_hit_is_allowed(self):
+        # Control, green on the old tool too: the same none over a run with no pull-request row, whose every hit prints (`total: N`).
+        self.assert_tool()
+        lines, found = self.run_found(0)
+        self.assertTrue(any(re.match(r"^total: \d+$", line) for line in lines), "the run printed no `total: N` line: %r" % lines[-3:])
+        gap = search_claims.prior_none_gap(search_claims.none_claim("none found for prune"), found, "Prune.")
+        self.assertIsNone(gap, "a none over a run that showed every hit is refused: %s" % gap)
+
+
+class WordWeightHomeTests(unittest.TestCase):
+    def weight_defs(self, path):
+        """The names of the functions of the Python file `path` that call math.log: the rare-word weight is a log of counts."""
+        import ast
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        return sorted(node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and any(
+            isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "log"
+            and isinstance(call.func.value, ast.Name) and call.func.value.id == "math" for call in ast.walk(node)))
+
+    def test_the_word_weight_formula_is_not_kept_in_question_form(self):
+        # Catches: the rare-word scorer copied, or left, in hooks/question_form.py beside its one home in lint/search_claims.py.
+        path = os.path.join(HERE, "..", "hooks", "question_form.py")
+        self.assertEqual(self.weight_defs(path), [], "hooks/question_form.py still holds the word-weight formula")
+
+    def test_the_word_weight_formula_is_in_search_claims(self):
+        # Catches: the scorer moved nowhere, so no one home holds it for hooks/question_form.py to call.
+        path = os.path.join(HERE, "search_claims.py")
+        self.assertTrue(self.weight_defs(path), "lint/search_claims.py holds no word-weight formula for hooks/question_form.py to call")
 
 
 def hit_count(lines):
