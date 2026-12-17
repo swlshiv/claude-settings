@@ -4091,15 +4091,26 @@ _PHRASE_OPEN = re.compile(r"(?:^|[:,;(\"'/-]\s*|\b(?:or|and|vs|either)\s+)$")  #
 _PHRASE_CLOSE = re.compile(r"^(?:$|\s*[,;.:)(\"'/?!-]|\s+(?:or|and|vs)\b)")  # what may stand after it
 
 
+def _without_option_key(line) -> str:
+    """`line` without the option key it starts with (`a) `, `(a) `, `a. `, `1. `: OPTION_KEY and _NUMBERED_OPTION, the one reader
+    of a key), else `line`. The key is no word of the label, and what follows it starts the label."""
+    line = _TAG_AFTER_KEY.sub(r"\1", line)
+    found = OPTION_KEY.match(line)
+    if found and not (found.group("bullet") and found.group("close") == ":"):
+        return line[found.end() - 1:]
+    numbered = _NUMBERED_OPTION.match(line)
+    return numbered.group(1) if numbered else line
+
+
 def folded_in(text, label) -> bool:
     """True when the folded `label` stands in the folded `text` as a phrase: whole words, set off before and after by the
     text's start or end, a mark (`: , ; ( " ' / -` before, `, ; . : ) ( " ' / ? ! -` after, each line's end counting as one) or
-    `or`, `and`, `vs`. The one comparison of an option against a brief: `Yes` is not found in `the yes path`, nor `No` in
+    `or`, `and`, `vs`; an option key (`a)`, `1.`) at a line start is no part of the line. The one comparison of an option against a brief: `Yes` is not found in `the yes path`, nor `No` in
     `no rollback`, nor `No` in `know`."""
     want = _fold(label)
     if not want:
         return False
-    flat = " ; ".join(_fold(line) for line in str(text).splitlines() if line.strip())
+    flat = " ; ".join(_fold(_without_option_key(line)) for line in str(text).splitlines() if line.strip())
     for found in re.finditer(r"(?<!\w)%s(?!\w)" % re.escape(want), flat):
         if _PHRASE_OPEN.search(flat[:found.start()]) and _PHRASE_CLOSE.search(flat[found.end():]):
             return True
