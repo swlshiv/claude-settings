@@ -923,7 +923,92 @@ def _dispatch_run_shown(host, head: str):
     return bool(runs), ""
 
 
+# ---- a pull request body left empty or a placeholder (rule pr-body-empty-edit-guard)
+#
+# Mistake: a session sends an empty body, or the lone word PLACEHOLDER, to `gh pr create`, `gh pr edit`, or the MCP
+# create or update tool (a lane sent "PLACEHOLDER" as #1969's whole body, Nov 8). Harm: the lines the merge tool and CI
+# read from the body (`Drops-lines:`, the session link) are lost. Decision blank-pr-body-refused holds the limits.
+# Cost: a substring test per shell call; a call with `gh` and `pr` text is split and tokenized; a `--body-file` call
+# reads at most MESSAGE_FILE_MAX characters of one file; an MCP create or update call tests its body string. No process,
+# no log beyond a refusal's line, no timer.
+PR_BODY_PLACEHOLDER = "placeholder"
+PR_BODY_REASON = (
+    "Rule (Git): this call leaves the pull request body empty or a lone placeholder, so the lines the body holds are lost. "
+    "Remedy: pass the whole new body (read the live one first), or leave the body out of the call. "
+    "(decision blank-pr-body-refused, a pull request body is never blanked)"
+)
+
+
+def _blank_body(text: str) -> bool:
+    return text.strip().casefold() in ("", PR_BODY_PLACEHOLDER)
+
+
+def blank_pr_body(segment: str, where, earlier) -> str:
+    """"create" or "edit" when a `gh pr create|edit` segment (or a `sh -c` script holding one) leaves the body blank,
+    else "". The last body value wins. A body file is read from `where`, and passes when it cannot be read, when `where`
+    is unknown and the name is relative, or when an `earlier` segment of the call names it (that segment may write it)."""
+    tokens = segment_tokens(segment) or []
+    script = inline_script(tokens) if tokens else ""
+    if script:
+        parts = split_segments(script)
+        for number, part in enumerate(parts):
+            found = blank_pr_body(part, where, list(earlier) + parts[:number])
+            if found:
+                return found
+        return ""
+    rest = gh_call_of(segment)
+    if rest is None or rest[:1] != ["pr"] or rest[1:2] not in (["create"], ["edit"]) or "--help" in rest:
+        return ""
+    import guard_cite  # a later family, read at call time: the one reader of a call's body flags
+    import guard_env  # a later family, read at call time: the one home of what an environment file is
+    texts, files, _stdin = guard_cite.message_sources(rest[2:], rest[1])
+    if texts and _blank_body(texts[-1]):
+        return rest[1]
+    name = files[-1] if files else ""
+    if not name or guard_env.is_env(name) or any(name in part for part in earlier):
+        return ""
+    if where is None and not os.path.isabs(name):
+        return ""
+    path = os.path.normpath(_absolute(name, where))
+    try:
+        if not os.path.isfile(path):
+            return ""
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return rest[1] if _blank_body(handle.read(guard_cite.MESSAGE_FILE_MAX)) else ""
+    except OSError:
+        return ""
+
+
+def pr_body_hit(call):
+    """Refuse a shell call that leaves a pull request body blank (rule pr-body-empty-edit-guard)."""
+    stripped = getattr(call, "stripped", None)
+    if not stripped or "gh" not in stripped or "pr" not in stripped:
+        return
+    ends = []
+    segments = split_segments(stripped, ends)
+    for number, segment in enumerate(segments):
+        found = blank_pr_body(segment, dir_before_segment(segments, number, call.cwd, ends), segments[:number])
+        if found:
+            guard_core.refuse(call.tool, "deny", "pr-body-empty-edit-guard", PR_BODY_REASON, "gh pr %s" % found)
+
+
+def hit(call):
+    """Refuse an MCP create or update call whose body field is blank (rule pr-body-empty-edit-guard). A call with no body
+    field passes, as a gh call with no body flag does."""
+    if call.tool not in (CREATE_PR_MCP_TOOL, READY_PAGE_MCP_TOOL) or not isinstance(call.tool_input, dict):
+        return
+    body = call.tool_input.get("body")
+    if isinstance(body, str) and _blank_body(body):
+        guard_core.refuse(call.tool, "deny", "pr-body-empty-edit-guard", PR_BODY_REASON, "blank body field")
+
+
 def shell_hit(call):
+    """The family's shell rules, in order."""
+    pr_body_hit(call)
+    dispatch_hit(call)
+
+
+def dispatch_hit(call):
     """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a run (rule dispatch-pr-head).
     A failed read, or a ref the guard cannot read, lets the call through with one stderr line."""
     stripped = getattr(call, "stripped", None)
@@ -1414,11 +1499,14 @@ RED_RUN_BELOW_FIX = (
     "-m \"<subject>\" -m \"Red-run: ...\"`, then `git -c sequence.editor=true -c core.editor=false rebase -i "
     "--autosquash --rebase-merges <sha>~1`, then `git push`."
 )
-# A branch rewritten since it was pushed: the remote holds an earlier form of the flagged commits, so a reword
-# changes pushed history, which no session does.
+# A branch rewritten since it was pushed: the remote holds an earlier form of the flagged commits, so the reword
+# changes pushed history. A lease that names the remote sha refuses when the remote moved, so the reword plus that
+# push is safe off the default branch (decision stale-safe-force-push) and needs no owner.
 RED_RUN_PUSHED_FIX = (
-    "These commits were pushed before, and the branch has been rewritten since, so a reword would rewrite "
-    "pushed history. This needs the owner: ask the owner to reword them."
+    "These commits were pushed before, and the branch has been rewritten since. Reword each flagged commit with "
+    "the Red-run trailer, then push with git push --force-with-lease=<ref>:<sha> origin HEAD:<branch>, where <sha> "
+    "is the remote's current sha of that branch: the push is refused if the remote moved. Use it off the default "
+    "branch only."
 )
 # A lone commit that has not landed: nothing is pushed or amended yet, so the fix is the same commit with the trailer.
 RED_RUN_COMMIT_REASON = (
@@ -1433,7 +1521,7 @@ OCTOPUS_PUSH_REASON = (
 OCTOPUS_PUSH_STALE = (" The remote's tracking refs could not be refreshed, so a merge the remote already holds may show as new."
                       " Run `git fetch <remote>` and push again. If that merge is still listed, redo it as two-parent merges.")
 # {hint} is check_silent_undo's own hint line (`hint_line`), so the wording lives in that one home. The remedy is a new commit
-# or a reworded message that is not pushed yet: no session rewrites a commit it has pushed. A key line with no ` -- <reason>`
+# or a reworded message that is not pushed yet: this remedy needs an unpushed commit. A key line with no ` -- <reason>`
 # names no path, so no trailer excuses it and an empty commit cannot clear it: only rewording its own message can.
 DROPS_LINES_PUSH_REASON = (
     "Rule (Git, drops-lines-trailer; decision silent-undo-check-design): this push would send a commit with a Drops-lines line git does not read. "
@@ -1703,7 +1791,7 @@ def red_run_reason(matched, commit=False):
     the first two lines of check_red_run's own (`REMEDY`); the third names a branch switch, which a refusal never
     names. A flagged commit that is not the tip (a commit under a merge at the tip included) prints the trailer line
     of `REMEDY` and RED_RUN_BELOW_FIX in place of the amend, which reaches only the tip. A rewritten branch
-    (`rewritten`) prints RED_RUN_PUSHED_FIX alone: no command rewrites pushed history."""
+    (`rewritten`) prints RED_RUN_PUSHED_FIX alone: the reword, then a --force-with-lease=<ref>:<sha> push, and no printed command."""
     try:
         found, tip, rewritten = matched
         found = [tuple(row) for row in found]
@@ -2981,6 +3069,8 @@ READY_MARK_BG_NOTE = (
     "wait for its completion notice, or Read that output file once the run finishes, then repeat the call. "
 )
 READY_OUTPUT_READ_MAX = 4_000_000  # bytes read from the end of a counted run's output file: the pass line is printed last
+READY_FAST_FLAG = "--fast-checks"  # a run with it builds no records page, so a call naming it stands for nothing, wrapper script or not
+READY_LINE_LEAD = "merge: "  # every READY_*_FMT line opens with this; a result with no such text holds no ready line, so the patterns run only on a result that has it
 
 
 def _ready_stood_shas(text: str, merge) -> set:
@@ -3044,13 +3134,21 @@ def _read_output_file(path: str):
         return None
 
 
-def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, shas: set, spawned=None) -> None:
+def _ready_scan_ends() -> float:
+    """The elapsed seconds at which the budget left is the head read's reserve (ready_head_reserve): the scan counts nothing more from then on. The caller has read the budget."""
+    return (ready_hook_budget() or 0.0) - ready_head_reserve()  # compared on the elapsed clock, in the terms the clock counts
+
+
+def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, shas: set, spawned=None, scripts: bool = False) -> None:
     """Add to `shas` the shas that the records of one transcript stand for (see _ready_pass_shas). `tools` is (the _transcript module, the stall_watch
     module). `outputs` and `read_paths` hold the background-run bookkeeping of that transcript and are filled here. A dict passed as `spawned` is filled
-    with the agent ids that this transcript's own Agent results carry."""
+    with the agent ids that this transcript's own Agent results carry. With `scripts` true, a Bash or PowerShell call whose text holds no ready flag (a wrapper
+    script that runs `merge <pr> --ready`) stands too, for the lines its own result or its background output file holds, unless its text already holds a
+    ready line: a line the call itself carries is typed text, not the merge tool's output."""
     from guard_rule9 import SPAWN_TOOLS  # lazy: guard_checkout imports this module
     _transcript, stall = tools
     ready_calls = {}  # ready call id -> its input: only a background start result names an output file
+    script_calls = set()  # ids of the ready calls that hold no ready flag in their text (`scripts` only): counted by their output, not by their text
     read_calls = set()
     spawn_calls = set()
     counted = set()  # output files that a completed notice already counted
@@ -3063,6 +3161,9 @@ def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, s
             shell = use.get("name") in ("Bash", "PowerShell") and isinstance(command, str)
             if shell and any(flag in command for flag in READY_RUN_FLAGS):
                 ready_calls[use["id"]] = tool_input
+            elif shell and scripts and READY_FAST_FLAG not in command and not any(path in command for path in outputs) and not _ready_stood_shas(command, merge):
+                ready_calls[use["id"]] = tool_input  # the output of any other shell call may hold a pass line
+                script_calls.add(use["id"])
             elif use.get("name") == "Read" and tool_input.get("file_path") in outputs:
                 read_calls.add(use["id"])
                 read_paths.add(tool_input["file_path"])
@@ -3076,7 +3177,8 @@ def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, s
             if result.get("tool_use_id") in read_calls:
                 shas |= _ready_stood_shas(text, merge)
             elif result.get("tool_use_id") in ready_calls:
-                shas |= _ready_stood_shas(text, merge)
+                if READY_LINE_LEAD in text or result.get("tool_use_id") not in script_calls:
+                    shas |= _ready_stood_shas(text, merge)
                 started = stall.RESULT_PATH.search(text) if _started_in_background(ready_calls[result["tool_use_id"]], rec, text) else None
                 if started:
                     outputs[started.group(1)] = ready_calls[result["tool_use_id"]].get("command")
@@ -3089,6 +3191,9 @@ def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, s
             status, named = stall.TASK_STATUS.search(note), stall.NOTICE_OUTPUT.search(note)
             path = named.group(1).strip() if named else ""
             if not status or status.group(1).strip().lower() != "completed" or path not in outputs or path in counted:
+                continue
+            script = not any(flag in (outputs[path] or "") for flag in READY_RUN_FLAGS)
+            if script and ready_elapsed() >= _ready_scan_ends():  # a call with no ready flag may be any of the session's background calls: it never spends the head read's share
                 continue
             counted.add(path)  # one read per file, a missing file included
             body = _read_output_file(path)  # the notice names the file, and a ready start of this transcript named the same path
@@ -3109,8 +3214,8 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
     Agent results carry, and the only file read for each is `agent-<id>.jsonl` in this session's folder (own_session.agent_transcript_path), from its last
     READY_OUTPUT_READ_MAX bytes only. The agent files are read newest first and only while the budget left (ready_budget_left()) is above ready_head_reserve(), so the head read
     that follows keeps its time: the scan stops and counts nothing more from agents, and the refusal stands.
-    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run of this transcript whose
-    file no notice and no call counted. That only feeds the refusal's text and never changes the shas."""
+    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background ready run of this transcript (its
+    start command holds a READY_RUN_FLAGS flag; a wrapper script's does not) whose file no notice and no call counted. That only feeds the refusal's text and never changes the shas."""
     from guard_core import lint_dir  # lazy: the one home of where lint/ is
     lint = lint_dir()
     if lint not in sys.path:
@@ -3126,11 +3231,12 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
     read_paths = set()
     shas = set()
     spawned = {}
-    _scan_ready_records(records, merge, tools, outputs, read_paths, shas, spawned)
+    _scan_ready_records(records, merge, tools, outputs, read_paths, shas, spawned, scripts=True)
     if unread is not None:
-        unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
+        unread.update((path, command) for path, command in outputs.items()
+                      if path not in read_paths and any(flag in command for flag in READY_RUN_FLAGS))
     from guard_checkout import AGENT_ID  # lazy: guard_checkout imports this module
-    scan_ends = (ready_hook_budget() or 0.0) - ready_head_reserve()  # elapsed seconds at which the budget left is the reserve: the stop is compared on the elapsed clock, in the terms the clock counts
+    scan_ends = _ready_scan_ends()
     for agent in reversed(list(spawned)):  # the newest agent first: it is the likeliest to hold the pass
         if ready_elapsed() >= scan_ends:  # keep back the head read's share: a call that runs past the hook's timeout is let through
             break
@@ -3619,6 +3725,9 @@ def trust_card_hit(tool: str, transcript: str) -> str:
 
 # ---- archive_session: a lane closes only after its records pull request has left the open list
 ARCHIVE_TOOL = "mcp__claude-code-remote__archive_session"
+ARCHIVE_DESKTOP_TOOL = "mcp__ccd_session_mgmt__archive_session"  # the desktop app's archive tool: the same act, the same checks
+ARCHIVE_TOOLS = (ARCHIVE_TOOL, ARCHIVE_DESKTOP_TOOL)
+ARCHIVE_SELF = "self"  # the desktop tool's session_id for the calling session
 ARCHIVE_LANE_TAG = LANE_TAG
 ARCHIVE_STEP_PREFIX, ARCHIVE_REPO_PREFIX = STEP_TAG, REPO_TAG
 ARCHIVE_CITE = (
@@ -3641,6 +3750,11 @@ ARCHIVE_TAGS_REASON = (
 ARCHIVE_READ_REASON = (
     "the open pull requests of the lane's repo could not be read, so the guard cannot tell whether its "  # glossary-ok: session-tiers is the decision's file name
     "records have landed. {remedy} (decision session-tiers, a lane closes only after its records pull request has landed)"  # glossary-ok: session-tiers is the decision's file name
+)
+ARCHIVE_SELF_REASON = (
+    "the archive names the session as self, and the guard cannot resolve self to this session's own id (a local session has "
+    "no remote session id for it to read), so it cannot read the own session's record. Pass the session's explicit id as "
+    "session_id instead of self: run get_session on that id in one message, then archive it in the next message. " + ARCHIVE_CITE
 )
 ARCHIVE_NO_PR_REASON = (
     "a branch of the lane is ahead of its repo's default branch and has no pull request that covers it, so closing "
@@ -3903,8 +4017,8 @@ def _archive_transcripts(transcript: str, agent_id):
 
 
 def _archive_records(transcript: str, target, agent_id):
-    """The `ccr` of the target's newest get_session record in each transcript of _archive_transcripts, None where one
-    holds none. Each transcript is read once, and the tags and the branch read both come from that read. An agent file
+    """The `ccr`, or the bare desktop record, of the target's newest get_session record in each transcript of
+    _archive_transcripts, None where one holds none.Each transcript is read once, and the tags and the branch read both come from that read. An agent file
     that does not exist holds no record; one that exists and cannot be read as a file (a folder, no read access)
     raises, because own_session_ccr reads it as no record. cost: one transcript read per transcript, no file written,
     no gh call."""
@@ -3927,6 +4041,54 @@ def _archive_tags(ccrs):
     return records[0] if records else None
 
 
+# A desktop record holds its pull request's state at the time it was read, and no repo name, so nothing is read with gh.
+# A lane on no pull request has its branch read locally, in the record's own folder.
+ARCHIVE_DESKTOP_DONE_STATES = ("MERGED", "CLOSED")
+ARCHIVE_DESKTOP_OPEN_REASON = (
+    ARCHIVE_OPEN_REASON + " The desktop record is a snapshot: run get_session on the target again before you retry."
+)
+ARCHIVE_DESKTOP_NO_PR_REASON = (
+    "a branch of the lane has no pull request on its desktop record and is not shown to be in origin/main, so closing "
+    "the lane now can strand that work. Open a pull request for that branch and hand it to the batch runner. Once it has "
+    "merged or closed, run get_session on the target again and retry. If the branch's work is already on main, or it has "
+    "no commit of its own, run git fetch origin in the lane's worktree, then retry. An archive copy, under another name "
+    "or under the stranded branch's own name, does not clear this refusal: the guard compares only the local branch with "
+    "the local origin/main, in the record's worktreePath or cwd, and also refuses when that compare could not run. "
+    + ARCHIVE_CITE
+)
+
+
+def _desktop_branch_landed(record) -> bool:
+    """True only when the local branch of the desktop `record` is behind or equal to the local origin/main, read in the
+    record's worktreePath, else its cwd. Ahead, diverged, no folder, and a read that cannot run are all False. Cost: one
+    git process (two on a shallow-clone check), no fetch, no gh."""
+    import git_reads  # branch_is_ancestor is the one home of the ancestry read and its shallow-clone unknown
+    branch = record.get("branch")
+    where = next((p for p in (record.get("worktreePath"), record.get("cwd")) if isinstance(p, str) and os.path.isdir(p)), None)
+    if not isinstance(branch, str) or where is None:
+        return False
+    return git_reads.branch_is_ancestor(where, "refs/remotes/origin/main", "refs/heads/" + branch) is True
+
+
+def _desktop_archive_hit(records):
+    """(matched, reason) when a desktop record of the target must stop its archive, else None. A record with a
+    parentSessionId is a lane; any other passes. A lane passes when its prState is MERGED or CLOSED. Any other
+    prState, or a prNumber with no state, is refused as open. With no pull request, a lane with a branch is
+    refused unless that branch is in the local origin/main (_desktop_branch_landed), and one with no branch passes. Each
+    record is judged, so any refusal wins."""
+    for record in records:
+        if record.get("parentSessionId") in (None, ""):
+            continue
+        state = record.get("prState")
+        if state in ARCHIVE_DESKTOP_DONE_STATES:
+            continue
+        if state is not None or record.get("prNumber") is not None:
+            return "archive of a desktop lane with an open pull request", ARCHIVE_DESKTOP_OPEN_REASON
+        if record.get("branch") and not _desktop_branch_landed(record):
+            return ARCHIVE_STRANDED_MATCH, ARCHIVE_DESKTOP_NO_PR_REASON
+    return None
+
+
 def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
     """Return (matched, reason) when this archive call must be refused, else None. A target whose newest
     get_session record in this session's transcript, or for an agent's call (`agent_id`, checked by the caller
@@ -3937,15 +4099,30 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
     repos' branches under its slug forms) is ahead of the repo's default branch with no covering pull request
     (_stranded_branch). Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails
     open. A failed open-list read (the list and the draft compares) and a failed branch read each refuse with their
-    own reason. All the gh reads share one MERGE_READ_TIMEOUT."""
-    if tool != ARCHIVE_TOOL:
+    own reason. All the gh reads share one MERGE_READ_TIMEOUT.
+    On the desktop tool, a target with no tagged record is judged by its desktop record alone
+    (_desktop_archive_hit), with no gh read."""
+    if tool not in ARCHIVE_TOOLS:
         return None
     target = tool_input.get("session_id") if isinstance(tool_input, dict) else None
+    if tool == ARCHIVE_DESKTOP_TOOL and target == ARCHIVE_SELF:
+        # The desktop tool's "self" is the calling session: resolve it as every other own-session read does, else refuse.
+        try:
+            from override import remote_session_id
+            target = remote_session_id()
+        except Exception:
+            target = None
+        if not target:
+            return "archive of self with no resolvable own session", ARCHIVE_SELF_REASON
     try:  # cost: one read of each transcript per archive call (two for an agent's call), for the tags and the branches
         ccrs = _archive_records(transcript, target, agent_id) if transcript and isinstance(target, str) and target else []
     except Exception:
         ccrs = []
     tags = _archive_tags(ccrs)
+    if tags is None and tool == ARCHIVE_DESKTOP_TOOL:
+        records = [c for c in ccrs if isinstance(c, dict) and "sessionId" in c]
+        if records:
+            return _desktop_archive_hit(records)
     if tags is None:
         return "archive with no record of the target", ARCHIVE_NO_RECORD_REASON
     if ARCHIVE_LANE_TAG not in tags:

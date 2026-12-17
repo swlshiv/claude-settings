@@ -51,6 +51,22 @@ def job_concurrency(block):
     return None if m is None else drop_comment(m.group(1))
 
 
+def job_map(block, key):
+    """The job's own `key:` map as {name: value}: its 6-space keys under the 4-space `key:` header, read to the next 4-space
+    key. A comment line is text, and an inline comment comes off a value. A body sits deeper, so it is no key."""
+    found, inside = {}, False
+    for line in block.split("\n"):
+        if line.strip().startswith("#"):
+            continue
+        if re.match(r"^    %s:[ \t]*(#.*)?$" % re.escape(key), line):
+            inside = True
+        elif inside and (m := re.match(r"^      ([\w-]+):[ \t]*(.*?)[ \t]*$", line)):
+            found[m.group(1)] = drop_comment(m.group(2))
+        elif inside and line.strip() and not line.startswith("      "):
+            inside = False
+    return found
+
+
 def job_if(block):
     """The job's own `if:` expression, a folded or literal body read by block_scalar; None when the job has none.
     A job key sits at 4 spaces, so a step's own `if:` (8 spaces) is never the job's."""
@@ -68,6 +84,16 @@ def if_clauses(expr):
     """The `&&` clauses of an `if:` expression, the `${{ }}` wrapper removed and each clause's spacing squeezed."""
     text = re.sub(r"\$\{\{|\}\}", " ", expr)
     return [" ".join(c.split()) for c in text.split("&&") if c.strip()]
+
+
+def outside_parens(expr):
+    """The `if:` expression with every parenthesised group removed, innermost first, so a group that holds another group
+    goes whole. An `||` left in the result sits outside every group."""
+    flat = expr
+    while True:
+        flat, count = re.subn(r"\([^()]*\)", "", flat)
+        if not count:
+            return flat
 
 
 def workflow(*lines):
@@ -107,6 +133,17 @@ class FileCases(unittest.TestCase):
             with self.subTest(term=term):
                 self.assertIn(term, expr, "the move job's if: has no `%s` term, so a green run of that event never reaches the mover" % term)
         self.assertIn("||", expr, "the push and schedule terms must be one or-clause, not two that both must hold")
+        self.assertEqual(set(re.findall(r"workflow_run\.event\s*(==|!=)\s*'([^']*)'", expr)), {("==", "push"), ("==", "schedule")},
+                         "the move job's if: has a workflow_run.event term other than `== push` and `== schedule`, so the runs it passes are not exactly push and schedule")
+        self.assertNotIn("||", outside_parens(expr),
+                         "the push and schedule terms are not one parenthesised or-clause, so a green push run of any branch can move stable")
+        nested = ("(github.event.workflow_run.conclusion == 'success' && ((github.event.workflow_run.event == 'push')"
+                  " || (github.event.workflow_run.event == 'schedule')))")
+        self.assertNotIn("||", outside_parens(nested),
+                         "a correct or-clause that nests a group inside a group is read as an || outside parentheses")
+        self.assertIn("||", outside_parens("(github.event.workflow_run.conclusion == 'success') && "
+                                           "github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule'"),
+                      "an || outside every parenthesised group is not seen, so a green push run of any branch can move stable")
 
     def test_concurrency_is_not_at_workflow_level(self):
         text = self.workflow_text()
@@ -116,6 +153,10 @@ class FileCases(unittest.TestCase):
     def test_concurrency_is_on_the_move_job(self):
         text = self.workflow_text()
         self.assertIsNotNone(job_concurrency(self.move_block(text)), "the move job has no concurrency: of its own")
+        concurrency = job_map(self.move_block(text), "concurrency")
+        self.assertIn("cancel-in-progress", concurrency, "the move job's concurrency: has no cancel-in-progress: key, so the setting is not stated")
+        self.assertEqual(concurrency["cancel-in-progress"], "false",
+                         "the move job's concurrency: cancels a run in progress, so a later run can cancel a move under way")
 
 
 class ScannerCases(unittest.TestCase):
@@ -222,17 +263,7 @@ class WithReaderCases(unittest.TestCase):
 def job_permissions(block):
     """The job's own `permissions:` map as {scope: value}: its 6-space keys under the 4-space header, read to the next 4-space
     key. A comment line is text, and an inline comment comes off a value. A body sits deeper, so it is no key."""
-    found, inside = {}, False
-    for line in block.split("\n"):
-        if line.strip().startswith("#"):
-            continue
-        if re.match(r"^    permissions:[ \t]*(#.*)?$", line):
-            inside = True
-        elif inside and (m := re.match(r"^      ([\w-]+):[ \t]*(.*?)[ \t]*$", line)):
-            found[m.group(1)] = drop_comment(m.group(2))
-        elif inside and line.strip() and not line.startswith("      "):
-            inside = False
-    return found
+    return job_map(block, "permissions")
 
 
 class CallerNoRunJobs(unittest.TestCase):
@@ -255,6 +286,8 @@ class CallerNoRunJobs(unittest.TestCase):
                           "scope: the move job has no permissions: block that grants contents, so no case judges its grants")
             self.assertNotEqual(perms.get("actions"), "read",
                                 "the move job asks for actions: read, which only a read of a run's jobs needs")
+            self.assertEqual(perms, {"contents": "write"},
+                             "the move job grants more than contents: write, and the move needs no other grant: %r" % perms)
 
 
 STEPS_TAIL = ["    steps:", "      - name: x", "        run: |", "          actions: read"]  # a run body that holds the text is no grant
@@ -271,6 +304,8 @@ class JobPermissionsReader(unittest.TestCase):
              ["      contents: write", "      actions: read  # don't"], {"contents": "write", "actions": "read"}),
             ("a comment at column 0 does not end the block",
              ["      contents: write", "# asks for no more", "      actions: read"], {"contents": "write", "actions": "read"}),
+            ("a comment opener inside a quoted value is kept, and the value keeps its quotes",
+             ["      contents: 'write # kept'"], {"contents": "'write # kept'"}),
             ("an empty block grants nothing", [], {}),
         )
         for label, lines, want in cases:

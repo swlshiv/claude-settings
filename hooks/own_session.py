@@ -148,8 +148,10 @@ def own_record_and_created(transcript, own_id):
 
 
 def own_session_ccr(transcript, own_id):
-    """The whole `ccr` dict of the newest get_session result whose ccr.id is own_id, else None. The
-    branch and source fields of the record are read from it (lane-closes-after-records).
+    """The whole `ccr` dict of the newest get_session result whose ccr.id is own_id. The branch and source fields
+    of the record are read from it (lane-closes-after-records). With no such result, the newest desktop record of
+    own_id: a bare object with no `ccr` and `sessionId` equal to own_id, whole. Else None. A desktop record feeds
+    no tag reader: own_session_read never returns it.
 
     Never raises, because the guard's checks must not crash on any input. A transcript it cannot read
     (no path, a missing file, a folder, bad text) is None, the same as "no record"; a caller that needs
@@ -173,9 +175,10 @@ def created_sessions(transcript):
 
 
 def _scan(transcript, own_id, created, made=None):
-    """(tags, tagged_after, parent, ccr): the one pass over the transcript behind both readers. With a `made` dict,
+    """(tags, tagged_after, parent, record): the one pass over the transcript behind both readers. With a `made` dict,
     it also fills it with the sessions the create results name (created_sessions)."""
     uses, newest, parent, tagged_after, newest_ccr = set(), None, None, False, None
+    newest_desktop = None
     creates = {}  # tool_use id -> (tags, parent) a create_session call set
     archived = {}  # session id -> tags of a created session an archive_session call named, for an unarchive
     with open(transcript, encoding="utf-8") as handle:
@@ -224,14 +227,18 @@ def _scan(transcript, own_id, created, made=None):
                     if not isinstance(body, str):
                         continue
                     try:
-                        ccr = _record_json(body)["ccr"]
+                        record = _record_json(body)
+                        if own_id and isinstance(record, dict) and "ccr" not in record and record.get("sessionId") == own_id:
+                            newest_desktop = record
+                            continue
+                        ccr = record["ccr"]
                         if ccr["id"] == own_id and isinstance(ccr["tags"], list):
                             newest, tagged_after, newest_ccr = ccr["tags"], False, ccr
                             found = ccr.get("parent_session_id")
                             parent = found if isinstance(found, str) and found else None
                     except (ValueError, KeyError, TypeError):
                         continue
-    return newest, tagged_after, parent, newest_ccr
+    return newest, tagged_after, parent, newest_ccr if newest_ccr is not None else newest_desktop
 
 
 # ---- The session roster (decision brief-ids-in-roster). Each hat lease on origin (decision lease) that is live is one row: the
