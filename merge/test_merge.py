@@ -31087,6 +31087,7 @@ PLAIN_DOC = "# Plain notes\n\nA note with no cite.\n"
 BACKING = "src/widget.py"
 BACKING_TEXT = "a = 1\nb = 2\nc = 3\nd = 4\n"
 CAP_NAME = "PROSE_JUDGE_MAX_CALLS"
+PJ_UNBOUND = "merge.py binds no _pj: the prose judge family has not moved to merge/merge_prose_judge.py, so a patch through merge._pj reaches nothing"
 PROSE_CAP = 2
 GONE_DOC = "# Cloud notes\n\nCloud sessions cannot push to main (read src/gone.py:4).\n"  # the cite is on line 3, and src/gone.py is not at head
 
@@ -31459,7 +31460,8 @@ class ProseJudgeFixture(Env):
         """The merge with the cap at `cap`, or at the default PROSE_JUDGE_MAX_CALLS when `cap` is None. -> (rc, out)."""
         if cap is None:
             return self.run_merge("7", "--confirm")
-        with unittest.mock.patch.object(merge, CAP_NAME, cap):  # no create=True: a renamed constant fails here, not passes
+        self.assertTrue(hasattr(merge, "_pj"), PJ_UNBOUND)
+        with unittest.mock.patch.object(merge._pj, CAP_NAME, cap):  # no create=True: a renamed constant fails here, not passes
             return self.run_merge("7", "--confirm")
 
     def judge(self, answer, cap=PROSE_CAP, stub_class=JudgeStub):
@@ -32107,7 +32109,8 @@ class ProseJudge(ProseJudgeFixture):
                 raise subprocess.TimeoutExpired(cmd=list(a), timeout=1)
             return real_git(cwd, *a, **kw)
         out, err = io.StringIO(), io.StringIO()
-        with unittest.mock.patch.object(merge, "git", base_times_out), unittest.mock.patch.object(merge, CAP_NAME, PROSE_CAP):
+        self.assertTrue(hasattr(merge, "_pj"), PJ_UNBOUND)
+        with unittest.mock.patch.object(merge, "git", base_times_out), unittest.mock.patch.object(merge._pj, CAP_NAME, PROSE_CAP):
             try:
                 rc, _ = self.run_merge("7", "--confirm", stdout=out, stderr=err)
             except subprocess.TimeoutExpired:  # a read that escapes confirm: the asserts below read the state it left
@@ -32413,7 +32416,8 @@ class ProseJudge(ProseJudgeFixture):
         # A plan-level failure: the selection raises before any call, so one UNKNOWN line stands for the merge and no count line follows.
         self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
         stub = JudgeStub(verdict_for(3, "holds"))
-        with unittest.mock.patch.object(merge, "prose_judge_lines", side_effect=RuntimeError("selection broke")), \
+        self.assertTrue(hasattr(merge, "_pj"), PJ_UNBOUND)
+        with unittest.mock.patch.object(merge._pj, "prose_judge_lines", side_effect=RuntimeError("selection broke")), \
                 unittest.mock.patch.object(decision_watch, "invoke_model", stub):
             rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(stub.prompts, [], "model calls: %d, want 0: the selection failed before any call" % len(stub.prompts))
@@ -32911,7 +32915,8 @@ class ProseJudgeVerdicts(ProseJudgeFixture):
             planned.extend(prompts)
             raise RuntimeError("the judge's thread pool could not start")
 
-        with unittest.mock.patch.object(merge, "prose_judge_calls", calls_that_cannot_start):
+        self.assertTrue(hasattr(merge, "_pj"), PJ_UNBOUND)
+        with unittest.mock.patch.object(merge._pj, "prose_judge_calls", calls_that_cannot_start):
             stub, rc, out = self.judge(holds_every_line, cap=None)
         self.assertEqual(len(planned), 3, "planned calls: %d, want 3 (%s)" % (len(planned), PACK_PICK))
         self.assertEqual(sum(len(judged_pairs(prompt)) for prompt in planned), 3 * CALL_LINES, "the planned calls do not hold every cited line (%s)" % PACK_PICK)
