@@ -14,6 +14,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 - record: start-checks-after-call
 - record: checks-share-the-clause-parser
 - record: haiku-prompt-hooks
+- record: judge-fail-alert
 - record: reply-judge-samples-never-refuses
 - record: stop-guardrail-became-a-command-hook
 - record: cloud-start-hooks-run-fresh
@@ -42,9 +43,9 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 17c064720d7028291049d4f2be72fe0f027d5d58
+Built from store commit a3f89e016a741c6184bc781eca9de05b38843704
 
-Built from records commit 9597164399756fa2e1f108ad8899a13808d4ec87
+Built from records commit bf64b42dea59604c9b32e366e09614281af0c94d
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
@@ -74,6 +75,7 @@ Built from records commit 9597164399756fa2e1f108ad8899a13808d4ec87
 - record, 2026-11-15: The start checks run in the started session, ruling text: `Every started session runs two checks on itself.` — start-checks-after-call, no step
 - record, 2026-11-08: Checks share the clause parser, ruling text: `` The checks that read prose by sentence and clause use one module, `lint/_clause.py`. `` — checks-share-the-clause-parser, no step
 - record, 2026-10-07: Haiku prompt hooks, ruling text: `**Prompt hooks judge rules that no script can parse.** Each refuses the call when it finds a breach (owner ruling 2026-10-07).` — haiku-prompt-hooks, no step
+- record, 2026-12-16: A failed judge call shows the owner one shared alert, ruling text: `Kind: build Plan: docs/decisions/judge-fail-alert.md#what-it-means (all) Home: hooks/decision_watch.py` — judge-fail-alert, no step
 - record, 2026-10-12: The reply judge reads every reply and never refuses, ruling text: `` The Stop reply judge is `hooks/reply_judge.py`, a command hook (owner ruling 2026-10-12), because a prompt hook cannot exit on a field in code. `` — reply-judge-samples-never-refuses, no step
 - record, no date: "The trigger is an ACTUAL on-disk change to a protected path." — stop-guardrail-became-a-command-hook, no step
 - record, no date: "Criteria." — stop-guardrail-became-a-command-hook, no step
