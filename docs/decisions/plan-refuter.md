@@ -42,7 +42,7 @@ owner only when the session holds one of these:
   The id must be a finished refuter run of the session; a background run counts once it has finished. A refuter whose brief only
   points at a file passes when its id is cited.
 - With no id cited: a finished refuter run whose whole brief holds every option label as a phrase, compared folded.
-  A label stands as a phrase when it is set off by punctuation, a line end, or `or`, `and`, `vs`: `Yes` is not in "the yes path".
+  A label stands as a phrase when it is set off by punctuation, a line end, `or`, `and`, `vs`, or an option key (`a)`, `1.`) at a line start: `Yes` is not in "the yes path".
 - A delivered send to the consultant's lease id (`own_session.lease_send_id`), which backs every question of the call.
 
 Exempt: a question with the line `Owner-only: meaning` (what he means) or `Owner-only: test` (a test only he can

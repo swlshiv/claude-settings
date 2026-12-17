@@ -2495,7 +2495,7 @@ def consult_problem(records, turn, text, hook):
     judges only a turn that holds the session's own AskUserQuestion call and no relay: a send to the page writer or the parent, or
     a write of the waiting page's items, hands the question to another session; a send to any other session does not, and an unsent pick is left to the Pick guard. A pick that declares
     `Owner-only: meaning` or `Owner-only: test` passes. Cost: one regex read of the item; the records are read only for such a
-    pick, and the lease read (one local git start) only when no refuter run backs it."""
+    pick, and the lease reads (one local git start each) only when no refuter run backs it."""
     section = reply_input_needed(text)
     if not section.strip() or not reply_offers_a_pick(section):
         return ""
@@ -2503,20 +2503,25 @@ def consult_problem(records, turn, text, hook):
     if not any(u.get("name") == ASK_TOOL for u in uses):
         return ""
     root = repo_root(hook.get("cwd"))
-    relay = {page_writer_id(records), _triage_send_id(root) if root else None,
-             layout.page_writer_key(root) if root else None} - {None, ""}
-    page = layout.waiting_page(root) if root else "unknown"
-    if any(t & (relay | PARENT_TARGETS) for t in sends) or any(
-            str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(u.get("input"), dict)
-            and items_write(u["input"], tool_verb(u.get("name")))
-            and (page == "unknown" or layout.is_waiting_page_url(root, str(u["input"].get("url", "")))) for u in uses):
+    writes = [u for u in uses if str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(u.get("input"), dict)
+              and items_write(u["input"], tool_verb(u.get("name")))]
+    if writes:
+        page = layout.waiting_page(root) if root else "unknown"
+        if any(page == "unknown" or layout.is_waiting_page_url(root, str(u["input"].get("url", ""))) for u in writes):
+            return ""
+    if any(t & ({page_writer_id(records)} - {None, ""} | PARENT_TARGETS) for t in sends):
         return ""
     _hooks_on_path()
     import guard_search_claim
     import question_form
     units = [(q, question_form.reply_option_texts(q)) for q in question_form.reply_questions(section) if reply_offers_a_pick(q)]
-    gap = guard_search_claim.consult_gap(records, units, root or "")
-    if not gap:
+    if not guard_search_claim.consult_gap(records, units):  # a refuter run backs it: no git read
+        return ""
+    if any(sends) and root:  # a send to the lease or key writer is a relay too
+        relay = {_triage_send_id(root), layout.page_writer_key(root)} - {None, ""}
+        if any(t & relay for t in sends):
+            return ""
+    if not guard_search_claim.consult_gap(records, units, root or ""):  # the consultant's lease: one local git read
         return ""
     return owner_line("Consult guard (rule consult-before-ask)",
                       "the Input Needed pick %s. %s" % (guard_search_claim.CONSULT_FACT, guard_search_claim.CONSULT_REMEDY))
