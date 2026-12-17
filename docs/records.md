@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 76a93c0285618cd6066084d2e9a1427e7d1fed17
+Built from commit 0ad3984464ef0bcbf82e0601df579af2ff22cb4a
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -652,6 +652,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `merge-reason-paren-cuts-args` | The merge-confirm-repo clause stops reading a merge's arguments at the first token that ends in `)` or `&`. | [`docs/debts/merge-reason-paren-cuts-args.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-reason-paren-cuts-args.md) |
 | `merge-records-stale-base` | `bin/merge` rebuilds the records page after the CI wait. | [`docs/debts/merge-records-stale-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-records-stale-base.md) |
 | `merge-remedy-hits-role-refusal` | The remedy text for `merge <pr> --confirm` now sends a cloud lane into the merge role refusal. | [`docs/debts/merge-remedy-hits-role-refusal.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-remedy-hits-role-refusal.md) |
+| `merge-route-hunk-by-hunk` | The merge route's write check trusts every line already on disk outside a conflict hunk, so hunk-by-hunk resolution can build a disabled test step. | [`docs/debts/merge-route-hunk-by-hunk.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-route-hunk-by-hunk.md) |
 | `merge-silent-exit` | Twice on 2026-10-20 (#527 in the afternoon, #538 at 00:08 CDT on 10-21), the background shell that ran `bin/merge <pr> --confirm` exited rc 1 mid-wait and printed no reason. | [`docs/debts/merge-silent-exit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-silent-exit.md) |
 | `merge-stale-texts-and-cites` | `merge/merge.py` still cites and prints removed things. | [`docs/debts/merge-stale-texts-and-cites.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-stale-texts-and-cites.md) |
 | `merge-test-func-rename-lost` | A parent's rename of a `test_*` function still reads `lost` in a builder merge. | [`docs/debts/merge-test-func-rename-lost.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-test-func-rename-lost.md) |
