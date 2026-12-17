@@ -21388,7 +21388,7 @@ class ConfirmBatchHint(CloudSession):
         self.assertEqual(len(hint), 1, "a broken combine_train wants one failure line in the hint, got %d: %s" % (len(hint), text))
         self.assertIn("unknown", hint[0].lower(), "the hint does not say the read failed: " + hint[0])
 
-    def test_a_measured_lane_backlog_gets_no_handoff_target_and_the_verdict_reason(self):
+    def test_a_measured_lane_backlog_names_no_session_to_take_them_and_the_verdict_reason(self):
         self.put_role("lane", step="feat")
         self.host.repo = "swlshiv/claude-settings"  # ruling own-lanes-merge-claude-settings-prs: a lane merges its own pull request in this repo (LaneOwnMerge.setUp)
         rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=self.ready_pulls(4), cloud=True, history=folding_history())
