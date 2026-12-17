@@ -22,10 +22,12 @@ VC_OWNER = "Check the send gate and report."
 VC_NAMED = "The check " + VC_FILE + " will refuse it."  # a forecast that names its file and has no run or cite
 VC_CI = "CI will pass."  # a forecast that names no file: only a cite can back it
 VC_MISSING = os.path.join(VC_TDIR, "missing.jsonl")  # never written: the unreadable transcript
+VC_DOC = "docs/backing-notes.md"  # a Markdown file at head: not Python, so a test cite to it matches by whole word
+VC_DOC_TEXT = "# Backing\n\nA claim is backed by a cite that names the Backing rule.\n"
 
 
 def build_vc_repo():
-    make_repo(VC_REPO, {VC_FILE: VC_FILE_TEXT, VC_BODY: VC_CI + "\n"})
+    make_repo(VC_REPO, {VC_FILE: VC_FILE_TEXT, VC_BODY: VC_CI + "\n", VC_DOC: VC_DOC_TEXT})
 
 
 lazy_fixture([VC_REPO], build_vc_repo)
@@ -143,6 +145,8 @@ vc_send("a read cite that names the claimed file backs the forecast",
         VC_NAMED + " (read %s)" % VC_FILE, expected="allow", cwd=VC_REPO)
 vc_send("a CI forecast with a test cite that names a test at head backs it",
         VC_CI + " (test %s::case_refuses_it)" % VC_FILE, expected="allow", cwd=VC_REPO)
+vc_send("a test cite to a non-Python file that holds its name backs the forecast",
+        VC_CI + " (test %s::Backing)" % VC_DOC, expected="allow", cwd=VC_REPO)
 vc_send("a run of the named file in this turn backs the forecast", VC_NAMED, expected="allow",
         transcript=vc_transcript("run"))
 vc_send("a unittest discover run of the file in this turn backs the forecast", VC_NAMED, expected="allow",
