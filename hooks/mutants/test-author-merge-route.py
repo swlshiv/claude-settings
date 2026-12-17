@@ -80,4 +80,13 @@ ROWS = [
      'elif keep_bodies and inside and (base or line.startswith("#")):',
      'elif keep_bodies and inside and (base):',
      "guard", "is refused while hunk 2 holds a column-0 comment"),
+    ("test-author merge route: any indented comment in a resolution refuses it, so a resolution to main's side beside an indented "
+     "hunk comment is refused",
+     "return workflow_builder_refused(before, after) or workflow_builder_refused(without_conflict_hunks(before), after)",
+     'return "      # " in after or workflow_builder_refused(before, after) or workflow_builder_refused(without_conflict_hunks(before), after)',
+     "guard", "with an indented comment to main"),
+    ("test-author merge route: the baseline is cut at an indented comment, so an untouched step below it counts as added",
+     "before, after = lf_text(before), without_conflict_hunks(after, keep_bodies=True)",
+     'before, after = lf_text(before).split("\\n      #")[0], without_conflict_hunks(after, keep_bodies=True)',
+     "guard", "when an indented comment sits between"),
 ]

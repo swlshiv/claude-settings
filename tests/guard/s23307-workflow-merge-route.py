@@ -511,4 +511,97 @@ add("test-author: after hunk 2 went to the run line, an Edit that resolves hunk 
     "deny", rule=TA, tool="Edit", file_path=TW_TWO_RUN_FIRST_CI, old_string=TW_TWO_HUNK1, new_string=TW_TWO_LANE_RESOLVED,
     carries=("builder", "Report"), **_tw_auth(TW_TWO_RUN_FIRST_MID))
 
+# A comment indented below a step's keys must not end the step read. A step's dash sits at six spaces and its keys at
+# eight, so a comment at six would end the read. Hunk 2's lane side holds `      # note` in place of the run line, and
+# main changes the run line.
+TW_MGI_LANE = TW_TWO_HEAD + "      - name: Test a\n        if: false\n" + TW_D3_SHARED + "      # note\n"
+TW_MGI_CONFLICTED = (TW_TWO_HEAD + TW_TWO_HUNK1 + TW_D3_SHARED
+                     + "<<<<<<< HEAD\n      # note\n=======\n        run: python3 tests/test_a.py --verbose\n>>>>>>> main\n")
+
+
+def _tw_indented_comment_mid(w):
+    """The merge-style merge whose hunk 2 keeps an indented comment on the lane side. Its workflow must be exactly
+    TW_MGI_CONFLICTED, or the setup stops the suite."""
+    _tw_mid(w, [(TEST_A, LANE_TEXT), (CI, TW_MGI_LANE)], [(TEST_A, TW_MAIN_TEST), (CI, TW_MG_MAIN)], [TEST_A, CI])
+    with open(os.path.join(w, CI), encoding="utf-8") as handle:
+        if handle.read() != TW_MGI_CONFLICTED:
+            sys.exit("fixture setup failed: the workflow in %r is not the two hunks TW_MGI_CONFLICTED names" % w)
+
+
+TW_MGI_MID = diff_repo("tw-indented-comment-mid", _tw_indented_comment_mid, files={**TW_FILES, CI: TW_D3_BASE})
+TW_MGI_CI = os.path.join(TW_MGI_MID, CI)
+# Case F4a (red today): hunk 1 resolved alone to the lane side. The indented comment in hunk 2 ends the step read below the
+# disabler, so the run line under the separator is not read and the Edit is allowed.
+add("test-author: an Edit that resolves hunk 1 of a merge-style workflow to the lane side, with if false on a test step, is "
+    "refused while hunk 2 holds an indented comment", "deny", rule=TA, tool="Edit", file_path=TW_MGI_CI,
+    old_string=TW_TWO_HUNK1, new_string=TW_TWO_LANE_RESOLVED, carries=("builder", "Report"), **_tw_auth(TW_MGI_MID))
+# Case F4c (pin, control): hunk 1 resolved to main's side, with the same indented comment in hunk 2. No side disables a step,
+# so the Edit is allowed. A fix that refuses every comment in a hunk fails this one.
+add("test-author: an Edit that resolves hunk 1 of a merge-style workflow with an indented comment to main's side is allowed",
+    "allow", tool="Edit", file_path=TW_MGI_CI, old_string=TW_TWO_HUNK1, new_string="      - name: Test a main\n",
+    **_tw_auth(TW_MGI_MID))
+
+# Case F4d (pin, control): an indented comment sits between two steps, and no step is disabled. The Write is allowed. W33 has
+# only a column-0 comment, so a fix that refuses every indented comment fails this one.
+TW_IBC_BASE = TW_BASE_CI + "      # nightly subset\n" + TW_SLOW_STEP
+TW_IBC_MID = diff_repo("tw-indented-between-mid", lambda w: _tw_mid(
+    w, [(TEST_A, LANE_TEXT), (CI, TW_IBC_BASE + TW_LANE_STEP)],
+    [(TEST_A, TW_MAIN_TEST), (CI, TW_IBC_BASE + TW_MAIN_STEP)], [TEST_A, CI]), files={**TW_FILES, CI: TW_IBC_BASE})
+TW_IBC_CI = os.path.join(TW_IBC_MID, CI)
+add("test-author: a Write that keeps both test steps is allowed when an indented comment sits between the steps, with no "
+    "disabler", "allow", tool="Write", file_path=TW_IBC_CI, content=TW_IBC_BASE + TW_LANE_STEP + TW_MAIN_STEP,
+    **_tw_auth(TW_IBC_MID))
+
+
+def _tw_merge_comment_run_first_mid(w):
+    """The merge-style merge after hunk 2 went to both sides: its comment and run line, with hunk 1 still open."""
+    _tw_merge_comment_mid(w)
+    write(os.path.join(w, CI), TW_TWO_HEAD + TW_TWO_HUNK1 + TW_D3_SHARED + "# note\n        run: python3 tests/test_a.py --verbose\n")
+
+
+TW_MG_RUN_FIRST_MID = diff_repo("tw-merge-comment-run-first-mid", _tw_merge_comment_run_first_mid,
+                                files={**TW_FILES, CI: TW_D3_BASE})
+TW_MG_RUN_FIRST_CI = os.path.join(TW_MG_RUN_FIRST_MID, CI)
+# Case F4b (red today): the shape of W32 in the other order. Hunk 2 went to both sides first, so its comment and run line sit
+# outside every hunk. Hunk 1 resolved to the lane side then leaves the comment between the disabler and the run line, and the
+# step read stops at the comment, so the Edit is allowed. It is refused.
+add("test-author: an Edit that resolves hunk 1 to the lane side, with if false on a test step, is refused after hunk 2 went "
+    "to its comment and run line", "deny", rule=TA, tool="Edit", file_path=TW_MG_RUN_FIRST_CI,
+    old_string=TW_TWO_HUNK1, new_string=TW_TWO_LANE_RESOLVED, carries=("builder", "Report"), **_tw_auth(TW_MG_RUN_FIRST_MID))
+
+# A test path held only by an open diff3 base section still counts as present, so an unrelated hunk must resolve. Hunk 2's
+# base holds `tests/test_a.py`, and each side runs another test (the lane runs test_b, main runs test_c), so test_a is in
+# neither side. Hunk 1 is an unrelated name conflict.
+PATH_HUNK1 = ("<<<<<<< HEAD\n      - name: Test lane\n||||||| base\n      - name: Test a\n=======\n      - name: Test main\n"
+              ">>>>>>> main\n")
+PATH_HUNK2 = ("<<<<<<< HEAD\n        run: python3 tests/test_b.py\n||||||| base\n        run: python3 tests/test_a.py\n"
+              "=======\n        run: python3 tests/test_c.py\n>>>>>>> main\n")
+PATH_BASE_CI = TW_TWO_HEAD + "      - name: Test a\n" + TW_D3_SHARED + "        run: python3 tests/test_a.py\n"
+PATH_LANE_CI = TW_TWO_HEAD + "      - name: Test lane\n" + TW_D3_SHARED + "        run: python3 tests/test_b.py\n"
+PATH_MAIN_CI = TW_TWO_HEAD + "      - name: Test main\n" + TW_D3_SHARED + "        run: python3 tests/test_c.py\n"
+PATH_CONFLICTED = TW_TWO_HEAD + PATH_HUNK1 + TW_D3_SHARED + PATH_HUNK2
+
+
+def _tw_diff3_path_mid(w):
+    """The diff3 merge whose hunk 2 holds its only test path in the base section. With each base label read as `base`, its
+    workflow must be exactly PATH_CONFLICTED, or the setup stops the suite."""
+    _tw_mid(w, [(TEST_A, LANE_TEXT), (CI, PATH_LANE_CI)], [(TEST_A, TW_MAIN_TEST), (CI, PATH_MAIN_CI)], [TEST_A, CI],
+            style="diff3")
+    path = os.path.join(w, CI)
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    labelled = "".join("||||||| base\n" if line.startswith("||||||| ") else line for line in text.splitlines(True))
+    if labelled != PATH_CONFLICTED:
+        sys.exit("fixture setup failed: the workflow in %r is not the diff3 hunks PATH_CONFLICTED names" % w)
+    write(path, PATH_CONFLICTED)
+
+
+TW_PATH_MID = diff_repo("tw-diff3-path-mid", _tw_diff3_path_mid, files={**TW_FILES, CI: PATH_BASE_CI})
+TW_PATH_CI = os.path.join(TW_PATH_MID, CI)
+# Case F7 (red today): hunk 1 resolved alone to the lane side. Nothing is dropped, since test_b and test_c stay, so the Edit is
+# allowed. The verdict reads hunk 2's base section in `before` and not in `after`, so test_a reads as dropped and it is refused.
+add("test-author: an Edit that resolves an unrelated hunk of a diff3 workflow is allowed while a test path sits only in an "
+    "open base section", "allow", tool="Edit", file_path=TW_PATH_CI, old_string=PATH_HUNK1,
+    new_string="      - name: Test lane\n", **_tw_auth(TW_PATH_MID))
+
 FAMILY = _TW_PRIOR_FAMILY
