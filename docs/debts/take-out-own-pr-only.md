@@ -6,6 +6,6 @@
 
 **Decision.** `session-tiers` (the 20:46 CST Dec 13 window rulings: a job outside the window "is free game for a session to batch together"; batching across sessions comes later, under a batch runner).
 
-**Retire.** Re-point `test_a_batch_runners_lease_refuses_a_pull_request_it_did_not_open` in `merge/test_merge.py::TakeOut` (red first): a session holding `lease/batch-runner` takes out a queued pull request it did not open, past the window, under the merge lock with one dequeue call. A pull request inside the window, and a lane that is not its own, still refuse. Not built: the case is not re-pointed, and the batch runner build that needs it is not built either.
+**Retire.** `merge/test_merge.py::TakeOut.test_a_batch_runner_takes_out_a_pull_request_it_did_not_open` (red first; it replaces `test_a_batch_runners_lease_refuses_a_pull_request_it_did_not_open`, which pins the refusal): a session holding `lease/batch-runner` takes out a queued pull request it did not open, past the window, under the merge lock with one dequeue call. A pull request inside the window, and a lane that is not its own, still refuse. Not built: the case is not re-pointed, and the batch runner build that needs it is not built either.
 
 Seen: 2026-12-16 x1
