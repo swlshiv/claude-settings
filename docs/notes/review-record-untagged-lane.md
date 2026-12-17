@@ -1,0 +1,1 @@
+- review-record-untagged-lane: allow entry "Merge Review Record" in `settings.json` now matches a session on a lane branch with no tag, which main refused. Ruling `own-1052-a-rekey-allow-120-121` covers the rekey, and the call posts and merges nothing. The entry says "its step's lane branches", which the classifier cannot check. Seen: 2026-12-17 x1
