@@ -1256,9 +1256,10 @@ def _creds_file(cfg):
     write(os.path.join(cfg, dw.CREDENTIALS_FILENAME), '{"fake": "login-credential"}')
 
 
-def _run_invoke(captured, returncode=0, stderr="", raises=None):
+def _run_invoke(captured, returncode=0, stderr="", raises=None, stdout=None):
     """invoke_model with a fake subprocess.run that records the child's argv and env, and whether the child's
-    config dir holds a copied credentials file (captured["creds"]) while the child runs."""
+    config dir holds a copied credentials file (captured["creds"]) while the child runs. `stdout` is the child's
+    stdout; None gives an ALLOW envelope."""
     def fake_run(argv, **kwargs):
         captured["argv"] = argv
         captured["env"] = kwargs.get("env") or {}
@@ -1270,7 +1271,8 @@ def _run_invoke(captured, returncode=0, stderr="", raises=None):
         for k, v in captured["env"].items():
             if "\x00" in k or "\x00" in v:
                 raise ValueError("embedded null character")
-        return _FakeCompletedProcess(returncode, json.dumps({"result": json.dumps(ALLOW)}), stderr)
+        out = json.dumps({"result": json.dumps(ALLOW)}) if stdout is None else stdout
+        return _FakeCompletedProcess(returncode, out, stderr)
     return _capture_invoke(fake_run)
 
 
@@ -1458,6 +1460,19 @@ def case_token_t5_failure_error_omits_token():
          {"returncode": 1, "stderr": "x" * 196 + FAKE_KEY}, None, None, None, "fk-t"),
         ("t5-list-straddle", "key_t5(list, straddle)", None, FAKE_KEY2,
          {"returncode": 1, "stderr": "x" * 196 + FAKE_KEY2}, None, None, FAKE_KEY + "," + FAKE_KEY2, "fk-t"),
+        # Catches: a rejected key's reason (the stdout JSON's result) reaches the error text with the key unscrubbed. The
+        # reason must show, with the key as the [key] marker; the leak check alone would pass on a reason that is not shown.
+        ("t5-key-json", "key_t5(json reason)", _key_file, FAKE_KEY,
+         {"returncode": 1, "stderr": "", "stdout": _json_failure(400, "API Error: 400 key " + FAKE_KEY + " is not scoped to a workspace")},
+         None, "[key]", None, FAKE_KEY),
+        # Catches: the same reason echoing the second key of a list, which the scrub covers, unscrubbed.
+        ("t5-key-json-list", "key_t5(json reason, list)", None, FAKE_KEY2,
+         {"returncode": 1, "stderr": "", "stdout": _json_failure(400, "API Error: 400 key " + FAKE_KEY2 + " is not scoped to a workspace")},
+         None, "[key]", FAKE_KEY + "," + FAKE_KEY2, FAKE_KEY2),
+        # Catches: the reason cut to 200 characters before the scrub, so a key that straddles the cut leaks its first four
+        # characters. The reason is 196 characters before the key.
+        ("t5-key-json-straddle", "key_t5(json straddle)", _key_file, FAKE_KEY,
+         {"returncode": 1, "stderr": "", "stdout": _json_failure(400, "x" * 196 + FAKE_KEY)}, None, None, None, "fk-t"),
     )
     for folder, label, store, secret, kwargs, raises, marker, key_list, leak in rows:
         captured = {}
@@ -1557,6 +1572,19 @@ LOGIN_FAILURE = (1, "", "Not logged in, please run /login")
 LIMIT_REPLY = (1, "", "Error: credit balance is too low to make this request")
 
 
+# A rejected key, as the messaging lane measured it (relayed 12:10 CST Dec 17, 2026; this suite does not re-run it): exit 1 with
+# empty stderr, and the reason in the stdout JSON envelope. The envelope holds the four fields the lane measured.
+def _json_failure(api_error_status, text):
+    return json.dumps({"is_error": True, "terminal_reason": "api_error", "api_error_status": api_error_status, "result": text})
+
+
+MEASURED_400 = ("API Error: 400 This API key is not scoped to a workspace, so this request must include the "
+                "anthropic-workspace-id header with the ID of the workspace to use. Add the header, or use an API key "
+                "that is scoped to a workspace.")
+# A 400 that does not name the key: the same envelope, with a bad request body as its reason.
+BAD_BODY_400 = "API Error: 400 messages: field required"
+
+
 def _run_attempts(script, timeout=None, burns=()):
     """Return (verdict, error, attempts) for one invoke_model call. `attempts` holds one dict per child start: its
     ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN (None when absent), `creds`, whether a credentials file is in its
@@ -1604,6 +1632,16 @@ def case_hook_key_falls_through_on_a_limit_error():
         # Catches: the walk stops after the second key, so a third key is never tried, or a key is tried twice.
         ("key env three keys two limited", lambda cfg: None, {"hook_key_env": ",".join((FAKE_KEY, FAKE_KEY2, FAKE_KEY3))},
          [LIMIT_REPLY, LIMIT_REPLY, ANSWER], [FAKE_KEY, FAKE_KEY2, FAKE_KEY3]),
+        # Catches: the measured 400 in stdout JSON, with empty stderr, is not a failover, so the second key is never tried.
+        ("key env 400 in stdout JSON", lambda cfg: None, {"hook_key_env": FAKE_KEY + "," + FAKE_KEY2},
+         [(1, _json_failure(400, MEASURED_400), ""), ANSWER], [FAKE_KEY, FAKE_KEY2]),
+        # Catches: a 400 whose result names an API key is not a failover. No phrase of the list is in this text, so only the
+        # status-and-key-name rule can move the call.
+        ("key env 400 names an api key", lambda cfg: None, {"hook_key_env": FAKE_KEY + "," + FAKE_KEY2},
+         [(1, _json_failure(400, "API Error: 400 The API key was rejected for this request"), ""), ANSWER], [FAKE_KEY, FAKE_KEY2]),
+        # Catches: the phrase "not scoped to a workspace" is not on the list, so a child that prints it on stderr is not failed over.
+        ("key env phrase on stderr", lambda cfg: None, {"hook_key_env": FAKE_KEY + "," + FAKE_KEY2},
+         [(1, "", "Error: not scoped to a workspace"), ANSWER], [FAKE_KEY, FAKE_KEY2]),
     )
     for label, setup, kwargs, script, keys in rows:
         with scratch_config("fall-" + label.replace(" ", "-").replace(",", ""), **kwargs) as cfg:
@@ -1644,12 +1682,24 @@ def case_hook_key_other_failures_are_not_retried():
         ("bad answer shape", [(0, json.dumps({"result": "no verdict here"}), "")]),
         ("crash", [(1, "", "segmentation fault")]),
         ("crash with digit runs in a stack line and a request id", [(1, "", STACK_CRASH)]),
+        # Catches: a 400 that does not name the key moves the call on, so a bad request body spends the next key.
+        ("400 that does not name the key", [(1, _json_failure(400, BAD_BODY_400), "")]),
+        # Catches: the 400 status is not part of the rule, so a 500 whose result names an API key moves the call on.
+        ("500 that names an api key", [(1, _json_failure(500, "API Error: 500 The API key was rejected for this request"), "")]),
     )
     # Scope first: the crash text holds the two digit runs and no word phrase, so only a digit run could move the call.
     check("key_other_failure(digit runs): the crash text holds 403 and 401 inside longer runs",
           "403" in STACK_CRASH and "401" in STACK_CRASH, STACK_CRASH)
     check("key_other_failure(digit runs): the crash text holds no word phrase",
           not any(p in STACK_CRASH.lower() for p in dw.FAILOVER_PHRASES if not p.isdigit()), STACK_CRASH)
+    # Scope first, for the 400 body: its text names no key and holds no word phrase of the list, and its JSON holds no code
+    # of the list, so only the 400 status could move the call.
+    bad_json = _json_failure(400, BAD_BODY_400)
+    check("key_other_failure(400 body): the text names no key and holds no word phrase of the list",
+          "api key" not in BAD_BODY_400.lower()
+          and not any(p in BAD_BODY_400.lower() for p in dw.FAILOVER_PHRASES if not p.isdigit()), BAD_BODY_400)
+    check("key_other_failure(400 body): its JSON holds no 401, 403 or 429",
+          not any(code in bad_json for code in ("401", "403", "429")), bad_json)
     for label, first in rows:
         with scratch_config("other-" + label.replace(" ", "-"), hook_key_env=FAKE_KEY + "," + FAKE_KEY2):
             verdict, error, attempts = _run_attempts(first + [ANSWER])
@@ -1707,6 +1757,52 @@ def case_hook_key_all_fail_goes_on_to_the_fallback():
         check("all_keys_fail(%s): the fallback start gets only its own auth" % label,
               all(attempts[-1].get(name) == value for name, value in want_last.items()),
               "fallback start: key=%s token=%s" % (attempts[-1]["key"] is not None, attempts[-1]["token"] is not None))
+
+
+# A rejected key with no next key: the call goes on to the stored token, as a limit failure does after its last key
+# (case_hook_key_all_fail_goes_on_to_the_fallback). That case stores two keys, so the one-key call has its own case here.
+def case_hook_key_rejected_400_reaches_the_token():
+    with scratch_config("rej-400-token", hook_key_env=FAKE_KEY) as cfg:
+        _token_file(cfg, FAKE_TOKEN + "\n")
+        verdict, error, attempts = _run_attempts([(1, _json_failure(400, MEASURED_400), ""), ANSWER])
+    check("key_rejected_400(token): two child starts, the stored key and then the stored token",
+          len(attempts) == 2, "%d child start(s)" % len(attempts))
+    check("key_rejected_400(token): the first start has the stored key; the second has the token and no key",
+          len(attempts) == 2 and attempts[0]["key"] == FAKE_KEY and attempts[1]["key"] is None
+          and attempts[1]["token"] == FAKE_TOKEN,
+          "starts as (key, token) present: %r" % [(a["key"] is not None, a["token"] is not None) for a in attempts])
+    check("key_rejected_400(token): the token answers, so the call returns ALLOW",
+          verdict == ALLOW and error is None, "verdict=%s error=%s" % (verdict, error))
+
+
+# A rejected key's reason reaches the error text. With only that key stored there is no next route, so the error is the reason
+# of the one start. The no-key-in-the-error check is in case_token_t5_failure_error_omits_token, with the echo rows.
+def case_hook_key_reject_reason_is_in_the_error():
+    with scratch_config("reason-only-key", hook_key_env=FAKE_KEY):
+        verdict, error, attempts = _run_attempts([(1, _json_failure(400, MEASURED_400), "")])
+    check("key_reason(only key): one child start, with the one stored key",
+          len(attempts) == 1 and attempts[0]["key"] == FAKE_KEY, "%d child start(s)" % len(attempts))
+    check("key_reason(only key): the call returns an error, not a verdict", verdict is None and bool(error),
+          "verdict=%s" % (verdict,))
+    check("key_reason(only key): the error shows the reason, the 'not scoped to a workspace' sentence",
+          "not scoped to a workspace" in (error or ""), "error=%r" % (error,))
+
+
+# A failure whose stdout is not a JSON envelope keeps its error as it was: "model exited <code>: " and the stderr text, cut to
+# 200 characters. Each row pins that text, so a change to how the reason is read must leave it as it is.
+def case_plain_failure_keeps_its_stderr_text():
+    rows = (
+        ("non-JSON stdout", "plain text, not JSON", "boom"),
+        ("no stdout", "", "segmentation fault"),
+        ("long stderr", "", "x" * 300),
+    )
+    for label, out, err_text in rows:
+        with scratch_config("plain-" + label.replace(" ", "-")):
+            verdict, error = _run_invoke({}, returncode=1, stderr=err_text, stdout=out)
+        check("plain_failure(%s): the failure is an error, not a verdict" % label, verdict is None and bool(error),
+              "verdict=%s" % (verdict,))
+        check("plain_failure(%s): the error is the exit code and the stderr text, cut to 200 characters" % label,
+              error == "model exited 1: " + err_text[:200], "error=%r" % (error,))
 
 
 # --------------------------------------------------------------------------- case E1
@@ -2736,6 +2832,9 @@ def main():
     case_hook_key_other_failures_are_not_retried()
     case_hook_key_limit_phrases_fall_through()
     case_hook_key_all_fail_goes_on_to_the_fallback()
+    case_hook_key_rejected_400_reaches_the_token()
+    case_hook_key_reject_reason_is_in_the_error()
+    case_plain_failure_keeps_its_stderr_text()
     case_main_ordinary_turn()
     case_main_prints_the_config_report()
     case_main_powershell_config_report()
