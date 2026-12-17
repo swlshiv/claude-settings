@@ -4271,6 +4271,15 @@ class CompactionCarryCostTests(unittest.TestCase):
 PICK_FORM_LINES = ["Goal: the stamp check runs in the lint job",
                    "Problem (risk): the pick needs your word",
                    "Based on (assumed): the report guard reads the Input Needed item"]
+# A pick asked through the box, with two or more options, needs a finished refuter run that it cites (rule consult-before-ask).
+# CITED_BASED is the Based on line that cites tcj's finished run; refuter_run_records() is that run's records for a turn.
+PICK_BASED = PICK_FORM_LINES[2]
+CITED_BASED = "Based on (assumed): refuter run (Refuter: %s) read the pick" % tcj.CB_RUN
+
+
+def refuter_run_records():
+    """The finished refuter run that CITED_BASED names: its records, for the turn's transcript."""
+    return tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, tcj.CB_POINTER)
 
 
 class PickGuardTests(unittest.TestCase):
@@ -4442,10 +4451,8 @@ class PickGuardTests(unittest.TestCase):
     def cited_box(self, pick):
         """The pick, its Based on line citing a finished refuter run, and the turn's records: that run, then the box. A pick
         asked through the box needs that evidence, or the consult rule refuses it."""
-        cited = pick.replace("Based on (assumed): the report guard reads the Input Needed item",
-                             "Based on (assumed): refuter run (Refuter: %s) read the pick" % tcj.CB_RUN)
-        run = tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, tcj.CB_POINTER)
-        return cited, run + [tool_use_msg("AskUserQuestion", {})]
+        cited = pick.replace(PICK_BASED, CITED_BASED)
+        return cited, refuter_run_records() + [tool_use_msg("AskUserQuestion", {})]
 
     def owner_pick(self, reason):
         """The pick, its Problem line declaring Owner-only: reason."""
@@ -4639,14 +4646,16 @@ class PickGuardTests(unittest.TestCase):
         hyphen = self.PICK_BARE.replace("> **Next** wait",
                                         "> Departs from: lint/report_guard.py pick check - it also needs a line\n"
                                         "> **Next** wait")
-        # The Departs from check is judged on its own; the box is the route only where no page exists.
+        # The Departs from check is judged on its own; the box is the route only where no page exists. The box's pick cites
+        # a finished refuter run, so the consult rule passes it (cited_box).
         bare = self.no_page_repo()
-        box = ("AskUserQuestion", {}, False)
+        cited, extra = self.cited_box(self.PICK)
+        hyphen_cited, hyphen_extra = self.cited_box(hyphen)
         for landed in (False, True):
             with self.subTest(landed=landed):
-                self.assertIsNone(self.verdict(self.PICK, [box], landed=landed, repo=bare))
+                self.assertIsNone(self.verdict(cited, extra=extra, landed=landed, repo=bare))
                 self.assertIsNone(self.verdict(self.PICK_LINKED, [self.page_set()], landed=landed))
-        self.assertIsNone(self.verdict(hyphen, [box], repo=bare))
+        self.assertIsNone(self.verdict(hyphen_cited, extra=hyphen_extra, repo=bare))
 
     def test_dp_green_no_pick_needs_no_line(self):
         # Catches: an Input Needed item with no pick refused for its missing line (out of scope).
@@ -4668,8 +4677,8 @@ class PickGuardTests(unittest.TestCase):
         bad = ["> Departs from:", "> Departs from: agent-model-cap — Opus above the row stays the existing ask"]
         for line in bad:
             with self.subTest(line=line):
-                reply = self.PICK_BARE.replace("> **Next** wait", line + "\n> **Next** wait")
-                out = self.verdict(reply, [("AskUserQuestion", {}, False)], repo=bare)
+                reply, extra = self.cited_box(self.PICK_BARE.replace("> **Next** wait", line + "\n> **Next** wait"))
+                out = self.verdict(reply, extra=extra, repo=bare)
                 box = {"questions": [{"question": "\n".join(self.FORM_LINES + [line[2:]]), "header": "Ship",
                                       "multiSelect": False,
                                       "options": [{"label": "Keep it", "description": "Gain: a. Lose: b."},
@@ -4678,8 +4687,8 @@ class PickGuardTests(unittest.TestCase):
                 self.assertIsNotNone(out, "the report passed a line the chat box refuses")
                 self.assertRegex(out["reason"], r"(?i)departs from")
         good = "> " + self.DEPARTS_LINE
-        self.assertIsNone(self.verdict(self.PICK_BARE.replace("> **Next** wait", good + "\n> **Next** wait"),
-                                       [("AskUserQuestion", {}, False)], repo=bare))
+        reply, extra = self.cited_box(self.PICK_BARE.replace("> **Next** wait", good + "\n> **Next** wait"))
+        self.assertIsNone(self.verdict(reply, extra=extra, repo=bare))
 
     def test_dp_no_copy_the_report_imports_question_form(self):
         # A presence check only: the verdict cases above pin the behaviour. The report reads the form's
@@ -4713,8 +4722,8 @@ class PickGuardTests(unittest.TestCase):
         for line in ("> - Departs from: " + text, "> **Departs from:** " + text, "> * Departs from: " + text):
             for landed in (False, True):
                 with self.subTest(line=line, landed=landed):
-                    reply = self.PICK_BARE.replace("> **Next** wait", line + "\n> **Next** wait")
-                    self.assertIsNone(self.verdict(reply, [("AskUserQuestion", {}, False)], landed=landed, repo=bare))
+                    reply, extra = self.cited_box(self.PICK_BARE.replace("> **Next** wait", line + "\n> **Next** wait"))
+                    self.assertIsNone(self.verdict(reply, extra=extra, landed=landed, repo=bare))
 
 
     # The form cases (rule question-form): the Stop hook reads the Input Needed item of a report, quoted, bulleted or
@@ -4994,6 +5003,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     PROMISE = (["Ask in chat; after 5 minutes unanswered it goes to the waiting page."] + PICK_FORM_LINES +
                ["A (my pick): fold the guard", "B: add a second hook", DEPARTS])
     LINKED = PICK + [PAGE]
+    CITED = [line.replace(PICK_BASED, CITED_BASED) for line in PICK]  # PICK, its Based on line citing a finished refuter run
     QUESTION = ["Close q_max #969 as replaced by #1010?"]
     NO_KEY = object()  # make_repo's writer default: the extras file holds no "page-writer" key
 
@@ -5107,9 +5117,10 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         self.assertEqual(self.written_files(), [])
 
     def test_qm_green_box_in_the_turn_passes(self):
-        # Catches: a box in the turn refused in a repo with no waiting page, where the box is the route.
+        # Catches: a box in the turn refused in a repo with no waiting page, where the box is the route. The box's pick cites
+        # a finished refuter run its turn holds, so the consult rule passes it.
         bare = self.make_repo("bare", page=False)
-        out = self.stop([human("decide"), *self.box(), assistant_text(self.reply(self.PICK))], repo=bare)
+        out = self.stop([human("decide"), *refuter_run_records(), *self.box(), assistant_text(self.reply(self.CITED))], repo=bare)
         self.assertIsNone(out)
 
     def test_qm_red_sidechain_box_does_not_count(self):
@@ -5241,8 +5252,8 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         # Catches: a session record with no lane tag and no parent read as a lane. A lane refuses the box, so a
         # pass in a repo with no waiting page shows the record reads as owner-facing.
         bare = self.make_repo("bare", page=False)
-        out = self.stop([human("decide"), *self.lane_record(tags=("coordinator",), parent=None), *self.box(),
-                         assistant_text(self.reply(self.PICK))], env_id=self.LANE_ENV, repo=bare)
+        out = self.stop([human("decide"), *self.lane_record(tags=("coordinator",), parent=None), *refuter_run_records(),
+                         *self.box(), assistant_text(self.reply(self.CITED))], env_id=self.LANE_ENV, repo=bare)
         self.assertIsNone(out)
 
     def test_qm_red_peer_only_session_with_no_lane_record_gets_the_owner_rule(self):
@@ -5741,7 +5752,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         # to the owner is refused for not going to a parent.
         record = self.lane_record(tags=("cs-build:consultant",))
         bare = self.make_repo("bare-consultant", page=False)
-        out = self.stop([*record, human("decide"), *self.box(), assistant_text(self.reply(self.PICK))],
+        out = self.stop([*record, human("decide"), *refuter_run_records(), *self.box(), assistant_text(self.reply(self.CITED))],
                         env_id=self.LANE_ENV, repo=bare)
         self.assertIsNone(out)
         out = self.stop([*record, human("decide"), assistant_text(self.reply(self.QUESTION))], env_id=self.LANE_ENV)
