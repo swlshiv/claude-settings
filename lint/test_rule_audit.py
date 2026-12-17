@@ -3284,6 +3284,11 @@ class FamilyFileStopTests(unittest.TestCase):
         self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["cited"],
                          "a cite the family file reads through `_m.NAME` is a cite, as in merge.py")
 
+    def test_a_family_call_to_a_name_that_is_no_stop_is_no_site(self):
+        src = 'def helper(x):\n    return _m.git(x, "status")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), [],
+                         "a family file's `return _m.git(...)` is no refusal site: git is no stop class of merge.py")
+
 
 class RefusePrintTests(unittest.TestCase):
     """A refuse print is a refusal site: a decision "block" that reaches the output, whatever its shape: a dict literal,
