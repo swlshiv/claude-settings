@@ -464,9 +464,9 @@ def handoff_ruling_hit(result, cwd, before=None):
         folders = [layout.path(root, kind).strip("/") + "/" for kind in ("decisions", "debts", "plans")]
         prefixes = tuple(folders) + RULING_ROADMAP_PREFIXES
         templates = [folders[0] + "%s.md", folders[1] + "%s.md"] + list(RULING_ROADMAP_FILES)
-        old = swlshiv_precompaction.premise_stamps(before if isinstance(before, str) else "", name)
+        old = swlshiv_precompaction.premise_stamps(before if isinstance(before, str) else "", name)  # glossary-ok: calls the existing premise_stamps
         wanted = {}   # id -> candidate paths of its Source tokens
-        for pid, (kind, source, _stamp) in swlshiv_precompaction.premise_stamps(result[1], name).items():
+        for pid, (kind, source, _stamp) in swlshiv_precompaction.premise_stamps(result[1], name).items():  # glossary-ok: calls the existing premise_stamps
             if kind != swlshiv_precompaction.PREMISE_KINDS[0] or (pid in old and old[pid][:2] == (kind, source)):
                 continue
             if RULING_NO_HOME.search(source):
