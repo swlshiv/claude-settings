@@ -1,0 +1,12 @@
+{
+  "id": "ci-hygiene-queue-merge-line",
+  "title": "Skill ci-hygiene still says a PR merges on a green rollup or a lane-lint PASS, with no merge-queue qualifier",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-16T22:01:32-06:00",
+  "why": "A lane that reads the skill may hand off a PR on a lane-lint PASS while the queue is on, where only a green run of the live head counts (decision merge-needs-current-base).",
+  "note": "Filed 21:5x CST Dec 16 from the Coordinator (relayed). Triage read origin/main: skills/ci-hygiene/SKILL.md lines 79 to 80 say the PR merges on whichever proof of its head arrives first, a green all-jobs-passed rollup or a lane-lint PASS. Root CLAUDE.md and decision merge-needs-current-base say a lane-lint PASS merges only where main has no queue. Draft PR 4482 (prose fix for stale lint-time prose) does not touch these lines, per the Coordinator. Prose fix, record-writer lane; no builder started.",
+  "source": "message from the Coordinator, 21:50 CST Dec 16 2026 (relayed; PR states read on GitHub by triage)"
+}

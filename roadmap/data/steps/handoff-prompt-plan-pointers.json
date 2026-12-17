@@ -5,8 +5,9 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-13T15:01:29-06:00",
+  "updatedAt": "2026-12-16T22:01:32-06:00",
   "why": "The new plan re-read checks fire only when a session happens to add a plan pointer to its handoff.",
-  "note": "19:54 CST Dec 11 (lane Lucidity, relayed; a refuter found it while checking slice 5; not checked by triage): nothing tells a session to write plan:<slug> pointers into its handoff: hooks/precompact_handoff_prompt.md section 6 says only 'named plan file', and hooks/swlshiv_precompaction.py:724 prints only pointers already in the handoff. Related gap: a pointer cannot name a plan in a subfolder such as plans/restart/x.md, because PLAN_ID has no slash. Slice 5 deletes the old HANDOFF rule, which has not run since Dec 6, so the delete removes nothing that runs today. Lane Lucidity does not take this step. No builder. Dec 13 (compaction-settings lane): only partly covered.",
-  "source": "Lucidity lane message 19:54 CST Dec 11"
+  "note": "19:54 CST Dec 11 (lane Lucidity, relayed; a refuter found it while checking slice 5; not checked by triage): nothing tells a session to write plan:<slug> pointers into its handoff: hooks/precompact_handoff_prompt.md section 6 says only 'named plan file', and hooks/swlshiv_precompaction.py:724 prints only pointers already in the handoff. Related gap: a pointer cannot name a plan in a subfolder such as plans/restart/x.md, because PLAN_ID has no slash. Slice 5 deletes the old HANDOFF rule, which has not run since Dec 6, so the delete removes nothing that runs today. Lane Lucidity does not take this step. No builder. Dec 13 (compaction-settings lane): only partly covered. 21:5x CST Dec 16: claimed by lane lucidity (local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5). The lane relays that he said at 21:47 CST to take it after checking (his words not quoted, so no ruling filed); it read 11 of 11 sources, found no live session on the step and no overlapping open PR. Triage did not recheck.",
+  "source": "message from lane lucidity, 21:5x CST Dec 16 2026 (relayed)",
+  "owner": "lane lucidity (local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5)"
 }
