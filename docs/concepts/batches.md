@@ -5,7 +5,6 @@ Batches covers how lanes are batched and combined until the cutover. This page i
 ## Members
 
 - record: batch-freeze-lane-set
-- record: no-merge-during-batch-ci
 - record: express-batch
 - ruling: own-self-merge-and-combine
 - ruling: own-merge-or-combine-by-speed
