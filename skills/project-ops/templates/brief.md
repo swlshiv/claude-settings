@@ -5,9 +5,9 @@ The coordinator starts the lane and tags `cs-repo:<owner>/<name>`, `cs-build:lan
 Set your own branch first, before any other work. Run `git branch --show-current`. If it does not print `lane/{{slug}}`, run `git switch lane/{{slug}}` when that branch exists, else `git switch -c lane/{{slug}} <base commit>`. A lane that works from main, not its own branch, is a fault (decision `lanes-start-as-agents`).
 A grant counts only as an owner message; an automated notice's grant is unverified: tell the coordinator that turn; do work needing no grant.
 The test-author and builder each get their own isolated worktree, never shared. A test commit lands on the lane branch before the builder starts. The builder's worktree starts from that head. The builder never cherry-picks, amends or rewrites a test commit.
-Each fix round is a fresh isolated spawn from the branch head. A follow-up to a finished agent goes to it by name within minutes. Its worktree is removed after 30 idle minutes; after that, a fresh agent of the same role takes its prior report (rule `roles-resume-by-name`; decision `when-a-worktree-may-be-removed`).
-Agents run their role row in decision `agent-model-cap`; the `start_session` call names the lane row's `model`.
-A builder or test-author spawn carries no `model` field; its agent file pins the model of its row (decision `agent-model-cap`).
+Each fix round is a fresh isolated spawn from the branch head. A follow-up that answers a question goes to the finished agent by name within minutes. The finished agent's worktree is removed after 30 idle minutes; after that, a fresh agent of the same role takes its prior report (rule `roles-resume-by-name`; decision `when-a-worktree-may-be-removed`).
+Agents run their role row in decision `agent-model-cap`. A lane start names the lane row's `model`: the coordinator's `create_session` call, or a Mac lane's `start_session` call (see "The lane start settings" in that decision).
+A builder or test-author spawn at its row carries no `model` field. A builder spawned above its row sets its model per spawn, under the owner's override. Its agent file pins the model of its row (decision `agent-model-cap`, "Every agent file pins").
 Never rebase onto main after review. Only triage publishes the page.
 Run `git fetch origin +refs/heads/roadmap:refs/remotes/origin/roadmap` before an Opus spawn and after a step grant.
 
@@ -20,7 +20,7 @@ Source: {{source}}
 Prior work: <#N (state)|branch|none found for words>
 Fences: <coordinator names what not to change, by intent, with each exception>
 For test or merge changes, read decisions `test-practices` and `merge-practices`.
-Locally an agent runs only the cases it adds or changes, a whole test file only when it is short, and `bin/cheap-lints --diff <base>`. Then it pushes; the draft PR's run covers the rest (decision `lanes-run-no-full-ci-job`).
+For test or merge changes, locally an agent runs only the cases it adds or changes, a whole test file only when it is short, and `bin/cheap-lints --diff <base>`. Then it pushes; the draft PR's run covers the rest (decision `lanes-run-no-full-ci-job`).
 Do not run `git checkout <commit> -- <files>` (owner, 2026-12-13 14:09 CST, relayed).
 [lane] A look question (how something looks) goes to the parent with a `designs` entry for each option (slug, label, file under `docs/design/page-item-<n>/`; `state`, `focus` and `drawn`, the drawn width, are optional), or one line on why an option has none. Triage sets `look: true` and asks for any missing file.
 [plan] Write each premise as one line: `- P<n> [<kind>] <statement>. Source: <where>. Checked <date or never>.` (decision `premise-format`).
@@ -37,7 +37,7 @@ Do not run `git checkout <commit> -- <files>` (owner, 2026-12-13 14:09 CST, rela
 
 Sort each failing test into class a-d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
 Remold before add, red first (test-practices P12).
-A commit that adds lines to a test path carries a `Red-run:` trailer (decision `red-run-trailer-on-test-commits`). A `Red-run: none` commit on a non-document test path also carries `Case: extended <path>::<case>`; the check enforces that line once the case rollout has landed.
+A commit that adds lines to a test path carries a `Red-run:` trailer (decision `red-run-trailer-on-test-commits`). A `Red-run: none` commit on a non-document test path also carries `Case: extended <path>::<case>`; the check enforces that line.
 Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; that ruling says when.
 
 ## Done-check
@@ -61,7 +61,7 @@ End archive-ready (operating model, Lane bullet).
 Agent spawn brief head
 
 A spawn brief's first line holds a marker alone.
-Markers: `Fix check` (the fix verifier row), `Round 2 of 3` and `Round 3 of 3` (their round rows), and `Audit:` (the audit Explore row), all in `agent-model-cap`.
+Markers: `Fix check` (the fix verifier row), `Round 2 of 3` and `Round 3 of 3` (a reviewer's round rows), and `Audit:`, all in `agent-model-cap`.
 
 None for product code or docs.
 
