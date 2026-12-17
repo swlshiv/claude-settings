@@ -80,7 +80,9 @@ def pick_mail(name, expected, command, env=PICK_COORD_ENV, cwd=ROSTER_REPO, stde
 HEREDOC = "bin/mail send --to " + PICK_PEER + " <<'EOF'\n%s\nEOF"
 PIPED = 'echo "%s" | bin/mail send --to ' + PICK_PEER
 HERE_STRING = 'bin/mail send --to ' + PICK_PEER + ' <<< "%s"'
-BODY_FILE = "bin/mail send --to " + PICK_PEER + " --body-file " + PICK_BODY_FILE
+# A Bash command reads a backslash as an escape (the reader lexes the command as Git Bash does), so a Windows path goes in with
+# forward slashes: `C:/...` is absolute on Windows and reads whole, where `C:\...` reads as a relative path that is not there.
+BODY_FILE = "bin/mail send --to " + PICK_PEER + " --body-file " + slash(PICK_BODY_FILE)
 UNREADABLE_BODY = ('echo "' + PICK_MESSAGE + '" > pick-written.txt && bin/mail send --to ' + PICK_PEER
                    + " --body-file pick-written.txt")  # the command writes its own body file, so the reader cannot read it
 
