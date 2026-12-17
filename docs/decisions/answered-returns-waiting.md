@@ -92,9 +92,11 @@ text, and a follow-up, are never named.
   receipt with `read`, and delete `answers/<id>` (pinned). Put all three in one `batch` call.
 
 `stale_pages.py` reads the same test (`asks_back`) for `--unread` (`answer-needs-reply`) and for
-`--close-batch`. The close does not use that test: it refuses every answer that holds a note (not the legacy note, not a
-park, not a close), whatever the pick and whether a task is done. The writer answers a note with `--reply-batch`; only the owner's
-That answers it closes the item (owner, 22:05 CST Dec 13, "keep that press"). A close is also refused while a message in the
+`--close-batch`. The close does not use that test: it refuses a pick's comment (an answer that holds a note, not the legacy note, not a
+park, not a close, on a pick, a done task or a comment with no pick). The writer answers it with `--reply-batch`; only the owner's
+That answers it closes the item (owner, 22:05 CST Dec 13, "keep that press"). A decision's plain "None of these" with a note
+(no follow-up, no comment-only mark, no uncovered message) is no comment on a pick: it closes with `--reply`, as decision
+`rework-leaves-page` rules (owner, 2026-11-01 17:44 CST). An item a chat answer already closed is not refused. A close is also refused while a message in the
 answer has no reply at or after it, whether or not `--reply` is passed: a reply never closes a question (owner, 22:05 CST Dec 13). A reply already on the item does not stand in for the
 note's reply, since a wait that ends moves `replied`. A follow-up whose note box was cleared on Change still asks while it
 holds a message. Owner, 13:09 CST Dec 13: "My problem was that on questions I'd pick an answer and answer the question but in the comments
