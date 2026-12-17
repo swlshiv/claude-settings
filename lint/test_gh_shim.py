@@ -543,10 +543,10 @@ class GhAppTokenRace(GhCase):
 
 
 class GhRunAsOwner(unittest.TestCase):
-    """run_as_owner runs the real gh as a child and returns its exit code, so the caller can exit with it. It never execs:
-    os.execv replaces the process, so nothing can read the child's exit code after it, and on Windows it does not wait for
-    the child. A stub gh that exits 7 stands in for the real one. No Git Bash or POSIX-only fixture here, so it runs on
-    every host."""
+    """run_as_owner runs the real gh as the caller's own call. On POSIX it replaces the process with os.execv, so a killed shim
+    kills gh. On Windows os.execv returns before the child ends, so gh runs as a child and the process exits with its code.
+    Both arms run on every host: os.name is patched, the POSIX arm mocks os.execv, and the stub gh (a script on POSIX, a .cmd
+    on Windows, which subprocess starts directly) exits 7."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="gh-owner-", dir=run_root())
@@ -563,15 +563,28 @@ class GhRunAsOwner(unittest.TestCase):
         os.chmod(p, 0o755)
         return p
 
-    def test_run_as_owner_returns_the_real_gh_exit_code_and_execs_nothing(self):
+    def test_run_as_owner_execs_on_posix_and_exits_with_the_child_code_on_windows(self):
         stub = self.stub_gh()
-        with mock.patch.dict(os.environ), mock.patch("os.execv") as execv:
-            for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_REPO", "CLAUDE_GH_OWNER"):
-                os.environ.pop(name, None)
-            rc = gh_app.run_as_owner(stub, ["api", "-X", "GET", "repos/%s/pulls" % REPO])
-        self.assertEqual(execv.call_count, 0,
-                         "run_as_owner handed the call to os.execv, which replaces the process; it must run the real gh as a child and return its exit code")
-        self.assertEqual(rc, 7, "run_as_owner returned %r, want the child's exit code 7" % (rc,))
+        args = ["api", "-X", "GET", "repos/%s/pulls" % REPO]
+        with self.subTest("posix"):
+            with mock.patch.dict(os.environ), mock.patch("os.name", "posix"), mock.patch("os.execv") as execv:
+                for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_REPO", "CLAUDE_GH_OWNER"):
+                    os.environ.pop(name, None)
+                gh_app.run_as_owner(stub, args)
+            self.assertEqual(execv.call_args_list, [mock.call(stub, [stub, *args])],
+                             "on POSIX run_as_owner called os.execv %r, want once with the real gh and its arguments" % (execv.call_args_list,))
+        with self.subTest("nt"):
+            exit_code = None
+            with mock.patch.dict(os.environ), mock.patch("os.name", "nt"), mock.patch("os.execv") as execv:
+                for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_REPO", "CLAUDE_GH_OWNER"):
+                    os.environ.pop(name, None)
+                try:
+                    gh_app.run_as_owner(stub, args)
+                except SystemExit as e:
+                    exit_code = e.code
+            self.assertEqual(execv.call_count, 0,
+                             "on Windows run_as_owner called os.execv, which returns before the child ends; it must run gh as a child")
+            self.assertEqual(exit_code, 7, "on Windows run_as_owner exited with %r, want the child's exit code 7" % (exit_code,))
 
 
 if __name__ == "__main__":
