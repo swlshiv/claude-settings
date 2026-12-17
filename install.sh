@@ -111,27 +111,33 @@ checkout_at() {
 
 # True when DIR sits under a temp folder, or has a "scratchpad" component, by its physical path. A clone
 # there is a session's scratch copy: taking it as the source would point ~/.claude at a folder that is
-# swept away. CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces the production list when set; the
+# swept away. $TMPDIR is always tested, as one whole path: it may hold a space, so it stays out of the split
+# list. CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces only the fixed roots when set, never TMPDIR; the
 # scratchpad rule holds either way. Each root is tried as written and by its physical path (macOS /tmp is
 # a link to /private/tmp).
 under_temp() {
   UT_SCRATCH=0
   ut_p=$(cd "$1" 2>/dev/null && pwd -P) || return 1
   case "/$ut_p/" in */scratchpad/*) UT_SCRATCH=1; return 0 ;; esac
+  under_root_of "$ut_p" "${TMPDIR:-}" && return 0
   if [ -n "${CLAUDE_SETTINGS_TEMP_ROOTS:-}" ]; then
     ut_roots="$CLAUDE_SETTINGS_TEMP_ROOTS"
   else
-    ut_roots="${TMPDIR:-} /tmp /var/tmp /private/tmp /private/var/folders"
+    ut_roots="/tmp /var/tmp /private/tmp /private/var/folders"
   fi
   for ut_r in $ut_roots; do
-    ut_r="${ut_r%/}"
-    [ -n "$ut_r" ] || continue
-    ut_c=$(cd "$ut_r" 2>/dev/null && pwd -P) || ut_c=""
-    case "$ut_p" in "$ut_r"/*) return 0 ;; esac
-    if [ -n "$ut_c" ]; then
-      case "$ut_p" in "$ut_c"/*) return 0 ;; esac
-    fi
+    under_root_of "$ut_p" "$ut_r" && return 0
   done
+  return 1
+}
+
+# under_root_of PHYS ROOT: true when the physical path PHYS sits under ROOT, as written or by ROOT's physical path.
+under_root_of() {
+  ur_r="${2%/}"
+  [ -n "$ur_r" ] || return 1
+  case "$1" in "$ur_r"/*) return 0 ;; esac
+  ur_c=$(cd "$ur_r" 2>/dev/null && pwd -P) || return 1
+  case "$1" in "$ur_c"/*) return 0 ;; esac
   return 1
 }
 
