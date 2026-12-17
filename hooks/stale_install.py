@@ -14,7 +14,7 @@ installs nothing. Unknown is never reported as current.
   the record again. A record now at the target prints one line naming both 7-character shas. A record still at another
   sha prints "reinstall did not reach <target> (record at <sha>)", never "reinstalled". A second line follows when a
   changed path needs a new session to read it again: CLAUDE.md, output-styles/, and the settings.json keys model and
-  effortLevel. An installer that exits non-zero prints "reinstall failed (exit N)" and is not retried for that head. An
+  effortLevel. An installer that exits non-zero prints "reinstall failed (exit N)[: cause]" and is not retried for that head. An
   installer past its timeout gets SIGTERM, so install.sh's EXIT trap releases its lock, then SIGKILL after a short
   wait; it prints "reinstall failed (timed out after N s)".
 - source on a detached HEAD, the live pin, that holds merge/install_from_main.sh: runs it once per new head and prints
