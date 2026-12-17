@@ -4073,8 +4073,9 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
         # The desktop tool's "self" is the calling session: a cloud session by its remote session id, else a desktop
         # session by the host's local id (lease.host_local_id), else refuse.
         try:
-            from override import remote_session_id
-            target = remote_session_id() or lease.host_local_id()
+            from override import LANE_ENV, remote_session_id
+            # A cloud id that is set but malformed gives no id; it never falls through to the host's id (as lease.holder_id).
+            target = remote_session_id() if os.environ.get(LANE_ENV) else lease.host_local_id()
         except Exception:
             target = None
         if not target:
