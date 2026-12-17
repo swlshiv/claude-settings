@@ -1420,6 +1420,11 @@ def _unparse(node):
     return ast.unparse(node)
 
 
+def _is_family_attr(node):
+    """True for `_m.<name>`, how a family file (decision merge-split-by-family) reads merge.py's names."""
+    return isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "_m"
+
+
 def _union(parts):
     """Join the alternatives of several branches. None when a branch is read only at run time, so
     the reason is not read at all. A branch that is [] never yields text, and adds nothing."""
@@ -1558,6 +1563,8 @@ class _Reasons:
             return _union([self.alts(expr.body, mod, locs, d), self.alts(expr.orelse, mod, locs, d)])
         if isinstance(expr, ast.Name):
             return self._name(expr, mod, locs, d, None)
+        if _is_family_attr(expr):
+            return self._family_name(expr.attr, d)  # a family file's `_m.NAME`: merge.py's module-level value of NAME
         if isinstance(expr, ast.Subscript):
             if isinstance(expr.slice, ast.Constant) and isinstance(expr.slice.value, int) and expr.slice.value >= 0:
                 return self._elt(expr.value, expr.slice.value, mod, locs, d)  # `reason[0]` of a tuple-valued name
@@ -1649,7 +1656,7 @@ class _Reasons:
             options = _dict_get_options(expr)
             if options is not None:
                 return _union([self._elt(o, i, mod, locs, d) for o in options])
-            if isinstance(expr.func, ast.Name):
+            if isinstance(expr.func, ast.Name) or _is_family_attr(expr.func):
                 return self._call(expr, mod, locs, d, i)
             return None
         if isinstance(expr, ast.Name):
@@ -1675,6 +1682,14 @@ class _Reasons:
         hmod, values = home
         return _union([self._value(v, None, index, hmod, self._no_locals, depth) for v in values])
 
+    def _family_name(self, name, depth):
+        """The text of merge.py's module-level `name`, read through a family file's `_m` (decision merge-split-by-family)."""
+        home = self._home(self.world["merge"], name) if "merge" in self.world else None
+        if home is None:
+            return None
+        hmod, values = home
+        return _union([self._value(v, None, None, hmod, self._no_locals, depth) for v in values])
+
     def _home(self, mod, name, depth=0):
         """(module, values) where a module-level name is bound, following `from` imports."""
         if name in mod.values:
@@ -1699,9 +1714,15 @@ class _Reasons:
                                lambda: self._call_of(call, mod, locs, depth, index))
 
     def _call_of(self, call, mod, locs, depth, index):
-        if not isinstance(call.func, ast.Name) or depth > MAX_DEPTH:
+        if depth > MAX_DEPTH:
             return None
-        found = self._function(call.func.id, mod)
+        if _is_family_attr(call.func):
+            # A family file's `_m.func(...)` calls merge.py's def (decision merge-split-by-family), so its returns read here too.
+            found = self._function(call.func.attr, self.world["merge"]) if "merge" in self.world else None
+        elif isinstance(call.func, ast.Name):
+            found = self._function(call.func.id, mod)
+        else:
+            return None
         if found is None:
             return None
         fmod, fdef = found
@@ -1982,11 +2003,12 @@ def _base_name(base):
     return base.attr if isinstance(base, ast.Attribute) else None
 
 
-def _stop_classes(mod):
+def _stop_classes(mod, inherited=frozenset()):
     """The names of the exception classes of a module that stops its run: `Stop` and each class that
-    derives from one, by a plain or an attribute base. Empty when the module defines no `Stop`."""
+    derives from one, by a plain or an attribute base. Empty when the module defines no `Stop`. `inherited` holds the
+    stop classes of merge.py, which a family file reads as `_m.<name>` and so counts here too."""
     classes = [n for n in mod.tree.body if isinstance(n, ast.ClassDef)]
-    names = {"Stop"} if any(c.name == "Stop" for c in classes) else set()
+    names = set(inherited) | ({"Stop"} if any(c.name == "Stop" for c in classes) else set())
     grown = True
     while grown:
         grown = False
@@ -2016,6 +2038,8 @@ def _stop_reason(node, stops, kinds=frozenset()):
     if not (isinstance(call, ast.Call) and call.args):
         return None
     func = call.func
+    if _is_family_attr(func):  # `_m.Stop(...)`: a family file raises a stop class of merge.py through `_m`
+        return call.args[0] if func.attr in stops else None
     named = [n.id for n in ast.walk(func) if isinstance(n, ast.Name)] if isinstance(func, (ast.Name, ast.IfExp)) else []
     return call.args[0] if named and all(n in stops or n in kinds for n in named) else None
 
@@ -2338,6 +2362,10 @@ def refusal_status(sources, homes, scope, guards=None):
     is no guard module (a judge hook) prints its refusal in its own refuse(), so only that print counts there.
     unattributed: the calls whose id the scan cannot read."""
     world = {name: _Module(name, text) for name, text in sources.items()}
+    family = world["merge"].stops if "merge" in world else frozenset()
+    for mod in world.values():
+        if "_m" in mod.name_loads:  # a family file reads merge.py's names through `_m` (decision merge-split-by-family)
+            mod.stops = _stop_classes(mod, family)
     reasons = _Reasons(world)
     statuses, unattributed = {}, []
     guards = scope if guards is None else guards
@@ -2476,11 +2504,11 @@ def settings_scripts(root=rule_audit.ROOT):
 
 
 def _hooks_world():
-    """The text of every hooks module but the tests, the merge tool, and each .py script that settings.json wires
-    (lint/report_guard.py, janitor/*.py). The scan reads all of them, so a judge hook or a new module that prints a
-    refusal is in scope with no list of its own."""
+    """The text of every hooks module but the tests, the merge tool (merge/merge*.py: merge.py and each family file it loads,
+    which holds refusals too), and each .py script that settings.json wires (lint/report_guard.py, janitor/*.py). The scan
+    reads all of them, so a judge hook or a new module that prints a refusal is in scope with no list of its own."""
     root = rule_audit.ROOT
-    paths = glob.glob(os.path.join(root, "hooks", "*.py")) + [os.path.join(root, "merge", "merge.py")]
+    paths = glob.glob(os.path.join(root, "hooks", "*.py")) + glob.glob(os.path.join(root, "merge", "merge*.py"))
     paths += [os.path.join(root, rel) for rel in settings_scripts(root)]
     return {os.path.splitext(os.path.basename(p))[0]: rule_audit.read(p)
             for p in paths if not os.path.basename(p).startswith("test_")}
@@ -2502,7 +2530,9 @@ class RefusalCiteRepoTests(unittest.TestCase):
         self.assertEqual(problems, [], "\n".join(problems))
 
     def test_the_repo_scope_reads_the_judge_hooks_and_the_merge_tool(self):
-        self.assertLessEqual({"blind_brief", "call_judge", "prose_judge", "sendmessage_state", "merge"},
+        # merge_lane_lint is the family file that holds the lane lint refusals (moved out of merge.py): a scope that reads merge.py alone
+        # leaves them out of the cite scan.
+        self.assertLessEqual({"blind_brief", "call_judge", "prose_judge", "sendmessage_state", "merge", "merge_lane_lint"},
                              set(_hooks_world()))
 
     def test_settings_wires_the_scripts_outside_hooks(self):
@@ -3286,6 +3316,35 @@ class RefusalKindParameterTests(unittest.TestCase):
     def test_a_stop_subclass_with_an_attribute_base_is_a_stop(self):
         src = body_src('    raise Lift("no cite")\n', 'class Lift(stops.Stop):\n    """A refusal."""\n')
         self.assertEqual(status_of(src, "merge:go", module="merge"), ["no cite"])
+
+
+FAMILY_MERGE = merge_src("pass", defs='class UnknownStop(Stop):\n    """A lane refusal that stops the run."""\n')  # merge.py's stop classes
+
+
+class FamilyFileStopTests(unittest.TestCase):
+    """A family file (decision merge-split-by-family) reads merge.py's names through `_m`. Its refusals are `raise _m.Stop(...)`
+    and `raise _m.UnknownStop(...)`, the stop classes of merge.py, so each is a refusal site: a cite it drops is no cite, and a
+    cite it keeps through `_m.NAME` passes."""
+
+    def test_a_family_stop_with_no_cite_is_no_cite(self):
+        src = 'def helper(x):\n    raise _m.Stop("cannot do the thing")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["no cite"],
+                         "a family file's `raise _m.Stop(...)` with no cite is a refusal site, read as a Stop")
+
+    def test_a_family_unknown_stop_with_no_cite_is_no_cite(self):
+        src = 'def helper(x):\n    raise _m.UnknownStop("the lint is unknown")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["no cite"],
+                         "a family file's `raise _m.UnknownStop(...)` is a Stop of merge.py's classes, read as a Stop")
+
+    def test_a_family_stop_that_keeps_its_cite_through_m_passes(self):
+        src = 'def helper(x):\n    raise _m.Stop(f"cannot do the thing {_m.LOCK_CITE}")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["cited"],
+                         "a cite the family file reads through `_m.NAME` is a cite, as in merge.py")
+
+    def test_a_family_call_to_a_name_that_is_no_stop_is_no_site(self):
+        src = 'def helper(x):\n    return _m.git(x, "status")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), [],
+                         "a family file's `return _m.git(...)` is no refusal site: git is no stop class of merge.py")
 
 
 class RefusePrintTests(unittest.TestCase):
