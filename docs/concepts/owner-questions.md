@@ -13,6 +13,7 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 - record: option-keys-are-letters
 - record: item-field-rendered
 - record: page-item-design
+- record: page-ask-sheet-bar
 - record: page-check-at-export
 - record: page-never-preselects
 - record: page-stale-publish
