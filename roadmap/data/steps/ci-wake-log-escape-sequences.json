@@ -1,0 +1,12 @@
+{
+  "id": "ci-wake-log-escape-sequences",
+  "title": "The CI-red report cannot read a failed job's log when it holds terminal escape codes, so it names no failing step",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-16T22:24:46-06:00",
+  "why": "A red run then reads as \"log unread\", and the reader must go to the jobs API to find the failing step.",
+  "note": "Filed 22:25 CST Dec 16 from lane derive-not-hand-kept (relayed; found on PR 4921 at 22:22 CST; not fixed by the lane). The PostToolUse hook that prints \"CI red on <sha>\" got the error \"the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\" when it read the failed job's log, so it named no step; the lane found it by REST (jobs API: \"Rules checked\", the claude-md-cites probe). Likely cause, per the lane: the log fetch lacks --allow-escape-sequences or strips no codes; how often it happens is unmeasured. Triage read origin/main: the CI-red line is tested in hooks/test_ci_wake.py (lines 1507 and 1517), and the string allow-escape-sequences appears nowhere under hooks, lint or bin. Done when: a test with a log holding escape codes shows the report naming the failing step, red on today's code. This is a defect a session will meet in normal work, so it can become a debt record by PR; no lane yet.",
+  "source": "message from session Derive, never hand-keep: ruling draft, 22:22 CST Dec 16 2026 (relayed)"
+}
