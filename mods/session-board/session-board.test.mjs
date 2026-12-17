@@ -1687,8 +1687,8 @@ await test('usage brake read-out names each window it reads, and the level follo
   const h = await brakeHost()
   await measure(h, [{ kind: 'five_hour', percentUsed: 91, resetsAt: '2027-02-13T22:30:00Z' }, { kind: 'seven_day', percentUsed: 8, resetsAt: '2027-02-20T15:00:00Z' }])
   const t = (await fire(h, 'command.run', { command: 'brake', args: '' })).text
-  assert.match(t, /91% of the five-hour limit, resets Feb 1[34]/, 'the five-hour line')
-  assert.match(t, /8% of the seven-day limit, resets Feb 2[01]/, 'the seven-day line')
+  assert.match(t, /91% of the five-hour limit\nResets Feb 1[34]/, 'the five-hour line')
+  assert.match(t, /8% of the seven-day limit\nResets Feb 2[01]/, 'the seven-day line')
   assert.match(t, /88%[^\n]*wind/i, 'level in force follows the higher window')
 })
 
@@ -1703,7 +1703,7 @@ await test('usage brake reset: a window whose reset time has passed no longer se
   expectRuns(await attempt(h, 'Read', { file_path: '/x' }), 'Read after the five-hour reset, with no new reading')
   expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow still refused by seven_day at 89%')
   const t = (await fire(h, 'command.run', { command: 'brake', args: '' })).text
-  assert.match(t, /five-hour[^\n]*has reset/i, 'the read-out says the window has reset')
+  assert.match(t, /five-hour limit\nResets[^\n]*\nThat window has reset/, 'the read-out says the window has reset')
   assert.match(t, /88%[^\n]*wind/i, 'level in force follows the live window')
 })
 
