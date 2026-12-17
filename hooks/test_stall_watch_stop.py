@@ -5201,13 +5201,21 @@ def watched_block_problems(source, pr=CI_PR):
     does not say no check-in is set, which would be false here. A check-in does not turn Auto-fix on, so the block
     stays."""
     run_problems, out = ci_run(source)
+    return run_problems + watched_out_problems(out, pr)
+
+
+def watched_out_problems(out, pr=CI_PR):
+    """The problems with out as the one block of a desktop wait that has a check-in and no Auto-fix on (see
+    watched_block_problems, which runs the check). A case that stubs pr_state runs the check in process and reads out
+    here. pr is the PR the block names, or THIS_BRANCH for a wait from a bare ready call."""
     if out.strip() == "":
-        return run_problems + ["no CI block printed, want one naming PR %s and Auto-fix" % pr]
-    problems = list(run_problems)
+        return ["no CI block printed, want one naming %s and Auto-fix" % pr]
+    problems = []
     reason = block_reason(out, problems)
     if reason is None:
         return problems
-    problems += expect(re.search(r"\b%s\b" % pr, reason) is not None, f"block reason does not name PR {pr}: {reason!r}")
+    problems += expect(re.search(r"(?<!\w)%s(?!\w)" % re.escape(pr), reason) is not None,
+                       f"block reason does not name {pr}: {reason!r}")
     problems += expect("Auto-fix" in reason, f"block reason does not name Auto-fix: {reason!r}")
     problems += expect("no check-in is set" not in reason,
                        f"block reason says no check-in is set, though one is: {reason!r}")
@@ -6031,6 +6039,61 @@ def CI200_push_anchored_wait_costs_the_transcript_alone():
     return reads_only_the_transcript([prompt("push the lane branch")]
                                      + opened("gh", head=OWN_HEAD, check_in=False)
                                      + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
+
+
+CI_CREATED_PR = "4773"  # a draft PR a session opens while CI_PR's ready wait is open (CI201); no fixture holds it
+RET_B = "5c1e0a22"  # the id of the CronCreate check-in on CI_CREATED_PR (CI201)
+THIS_BRANCH = "(this branch)"  # how a wait from a bare ready call, which names no PR number, appears in a block (CI202)
+
+
+def names_problems(out, text):
+    """The problems with the one block out prints when its reason does not hold text."""
+    problems = []
+    reason = block_reason(out, problems)
+    if reason is None:
+        return problems
+    return problems + expect(text in reason, f"block reason does not name {text!r}: {reason!r}")
+
+
+@case
+def CI201_draft_create_of_another_pr_keeps_the_ready_wait_auto_fix_ask():
+    """CI201. Finding F1: a draft create of another PR replaces a desktop ready wait and drops its Auto-fix ask."""
+    recs, _ = cron_set(RET_A)
+    # Scope: the ready wait with its CronCreate check-in alone prints the Auto-fix block naming CI_PR.
+    problems = ["scope: " + p for p in watched_out_problems(ci_in_process(desktop_wait(*recs)), CI_PR)]
+    # Subject: the create opens CI_CREATED_PR, which gets its own check-in. The ready wait on CI_PR is still open,
+    # with Auto-fix off, so the block naming CI_PR must still print.
+    draft_recs, _ = cron_set(RET_B, pr=CI_CREATED_PR)
+    records = desktop(desktop_wait(*recs) + opened("gh", number=CI_CREATED_PR, check_in=False) + draft_recs)
+    return problems + ["after the draft create: " + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
+
+
+@case
+def CI202_bare_ready_with_checkin_asks_auto_fix_for_this_branch():
+    """CI202. Finding F2: an open desktop wait from a bare `gh pr ready` with a check-in gets no Auto-fix ask."""
+    bare = ready(command="gh pr ready")
+    # Scope: the same bare ready with no check-in prints a block naming (this branch).
+    run_problems, out = ci_run(desktop_wait(ready_rec=bare))
+    problems = ["scope: " + p for p in run_problems + names_problems(out, THIS_BRANCH)]
+    # Subject: the same wait with a CronCreate check-in set. The block must name (this branch) and Auto-fix.
+    recs, _ = cron_set(RET_A)
+    return problems + ["with a check-in: " + p
+                       for p in watched_out_problems(ci_in_process(desktop_wait(*recs, ready_rec=bare)), THIS_BRANCH)]
+
+
+@case
+def CI203_fired_checkin_on_a_pr_merged_or_closed_by_hand_prints_no_auto_fix_block():
+    """CI203. Finding F3: a desktop ready wait with fired check-ins still asks for Auto-fix once its PR is merged or closed."""
+    recs, _ = cron_set(RET_A, fires_in=FIRED_AHEAD)
+    records = desktop_wait(*recs)
+    # Scope: with the PR open, the block naming CI_PR prints.
+    problems = ["scope: " + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
+    # Subject: pr_state reads the PR as merged, then as closed. The PR has no run to wait on, so Stop prints nothing.
+    for state in ("merged", "closed"):
+        _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(state, [])})
+        problems += expect(out.strip() == "",
+                           f"PR {CI_PR} is {state} by hand and its check-in has fired, Stop printed: {out[:200]!r}")
+    return problems
 
 
 def paused_job(job_id, command):
