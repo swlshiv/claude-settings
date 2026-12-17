@@ -8284,24 +8284,28 @@ copyfallback1() {
   rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$mv_bin"
 }
 
-# ---- copystall1: a copy-mode rerun under a Windows uname with every link refused keeps every hooks name present through a stalled rename ----
-# Run 1 lands the set as copies. Run 2 refreshes it from changed sources, with the make_swap_bin mv stall before its second guard
-# rename, and reads every hooks name while the stall holds. A landing that removes its destination before the rename (the mutant
-# rm -rf "$ll_dest" in land_link's copy-mode branch) leaves that name absent for the whole stall. The shipped rename never does.
-copystall1() {
-  name="copystall1: a copy-mode rerun under a Windows uname with every link refused holds every hooks name present while a guard rename is stalled, and lands the new copies"
-  co="$work/copystall1-checkout"
-  make_checkout "$co" "# copystall1 content"
+# ---- copystall1, linkstall1: a copy-mode rerun under a Windows uname with every link refused keeps each hooks name present through a stalled rename ----
+# Run 1 lands the set as copies. Run 2 refreshes it from changed sources, held before its second guard rename by the make_swap_bin
+# mv stall. Every hooks name is read in a loop while the hold lasts. A landing that removes its destination first (the mutant
+# rm -rf "$ll_dest" in land_link's copy-mode branch) leaves that name absent for the whole hold. The shipped rename never does.
+# linkstall1 first makes guard_core.py at DEST a link to a file, so the rename replaces a file link. The mutant that drops the
+# [ -d ] test removes that link before the rename, so the name goes absent during the hold. copystall1 has no link, so it does
+# not catch that mutant. A machine that cannot make a real link skips linkstall1 (NO_SYMLINK_REASON).
+stall_rerun_case() {
+  sr_name="$1"; sr_link="$2"
+  co="$work/$sr_name-checkout"
+  make_checkout "$co" "# $sr_name content"
   cp "$INSTALL_SH" "$co/install.sh"
   printf '# guard one v1\n' > "$co/hooks/guard.py"
   printf '# guard two v1\n' > "$co/hooks/guard_core.py"
   printf '# plain hook v1\n' > "$co/hooks/notify.sh"
-  ( cd "$co" && git add -A && git commit -q -m copystall1 )
+  ( cd "$co" && git add -A && git commit -q -m "$sr_name" )
   h=$(new_home); cfg="$h/.claude-cfg"
-  uname_bin="$work/copystall1-uname"; make_uname_stub "$uname_bin" MINGW64_NT-10.0-26200
-  ln_bin="$work/copystall1-ln"; make_fake_ln_bin "$ln_bin" '*'
-  swap_bin="$work/copystall1-swap"; make_swap_bin "$swap_bin"
-  ev="$work/copystall1-events"; : > "$ev"
+  uname_bin="$work/$sr_name-uname"; make_uname_stub "$uname_bin" MINGW64_NT-10.0-26200
+  ln_bin="$work/$sr_name-ln"; make_fake_ln_bin "$ln_bin" '*'
+  swap_bin="$work/$sr_name-swap"; make_swap_bin "$swap_bin"
+  ev="$work/$sr_name-events"; : > "$ev"
+  target="$work/$sr_name-target"
   names=""; for f in "$co"/hooks/*; do names="$names ${f##*/}"; done
 
   out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
@@ -8311,19 +8315,37 @@ copystall1() {
   printf '# guard one v2\n' > "$co/hooks/guard.py"
   printf '# guard two v2\n' > "$co/hooks/guard_core.py"
   printf '# plain hook v2, longer\n' > "$co/hooks/notify.sh"
-  ( cd "$co" && git add -A && git commit -q -m copystall2 )
-  # Run 2 uses the shims. Its mv holds once, SWAP_PAUSE seconds, before the second guard rename, and logs "paused" first.
-  ( cd "$co" && env -i "$REG_STUB_ENV" PATH="$swap_bin:$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" SWAP_EVENTS="$ev" SWAP_PAUSE=6 bash ./install.sh ) > "$work/copystall1-run2" 2>&1 &
+  ( cd "$co" && git add -A && git commit -q -m "$sr_name-2" )
+  # The suite's probe runs without MSYS, so it reads a copy as no link. MSYS=winsymlinks:nativestrict makes a real link on a
+  # Developer Mode account; install.sh sets the same value before its own first ln.
+  if [ "$sr_link" = 1 ]; then
+    printf '# guard two linked\n' > "$target"
+    rm -f "$cfg/hooks/guard_core.py"
+    MSYS=winsymlinks:nativestrict ln -sfn "$target" "$cfg/hooks/guard_core.py" 2>/dev/null
+    if [ ! -L "$cfg/hooks/guard_core.py" ]; then
+      skip "$name" "$NO_SYMLINK_REASON"
+      rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$swap_bin" "$ev" "$target"
+      return
+    fi
+  fi
+
+  ( cd "$co" && env -i "$REG_STUB_ENV" PATH="$swap_bin:$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" SWAP_EVENTS="$ev" SWAP_PAUSE=6 bash ./install.sh ) > "$work/$sr_name-run2" 2>&1 &
   p2=$!
-  # Bounded poll until run 2 is held, then read every hooks name while the hold lasts.
+  # Bounded poll until run 2 is held. Then read every hooks name in a loop until the hold ends: reads counts the passes made
+  # while paused and not yet resumed, and absent collects each name missing in one of them.
   n=0
   while ! grep -q '^paused' "$ev" && kill -0 "$p2" 2>/dev/null && [ "$n" -lt 3000 ]; do
     n=$((n + 1))
     sleep 0.05
   done
-  held=$(grep -c '^paused' "$ev")
-  absent=""; for f in $names; do [ -e "$cfg/hooks/$f" ] || absent="$absent $f"; done
-  resumed=$(grep -c '^resumed' "$ev")
+  reads=0; absent=""; n=0
+  while grep -q '^paused' "$ev" && ! grep -q '^resumed' "$ev" && kill -0 "$p2" 2>/dev/null && [ "$n" -lt 3000 ]; do
+    n=$((n + 1)); reads=$((reads + 1))
+    for f in $names; do
+      [ -e "$cfg/hooks/$f" ] || case " $absent " in *" $f "*) ;; *) absent="$absent $f" ;; esac
+    done
+    sleep 0.05
+  done
   wait "$p2"; rc2=$?
   stale2=""; for f in $names; do copy_of "hooks/$f" "$co" "$cfg" || stale2="$stale2 $f"; done
 
@@ -8331,20 +8353,28 @@ copystall1() {
     bad "$name" "setup: run 1 exit $rc1, or a hooks name did not land as a copy of its source:$stale1: $out1"
   elif [ "$refused1" -lt 1 ]; then
     bad "$name" "scope: ln refused no link in run 1, so the run took no copy path and the case proves nothing"
-  elif [ "$held" -lt 1 ]; then
-    bad "$name" "precondition: the stall never fired, so the case proves nothing; run 2 exit $rc2: $(tail -n 3 "$work/copystall1-run2")"
-  elif [ "$resumed" -ne 0 ]; then
-    bad "$name" "precondition: the stall ended during the read, so the read proves nothing"
+  elif [ "$reads" -lt 1 ]; then
+    bad "$name" "precondition: the stall never held a read, so the case proves nothing; run 2 exit $rc2: $(tail -n 3 "$work/$sr_name-run2")"
   elif [ -n "$absent" ]; then
     bad "$name" "hooks name(s) absent while the guard rename was held:$absent"
   elif [ "$rc2" -ne 0 ]; then
-    bad "$name" "run 2 exit $rc2: $(tail -n 3 "$work/copystall1-run2")"
+    bad "$name" "run 2 exit $rc2: $(tail -n 3 "$work/$sr_name-run2")"
   elif [ -n "$stale2" ]; then
     bad "$name" "run 2 did not land the new copies of:$stale2"
   else
     ok "$name"
   fi
-  rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$swap_bin" "$ev" "$work/copystall1-run2"
+  rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$swap_bin" "$ev" "$target" "$work/$sr_name-run2"
+}
+
+copystall1() {
+  name="copystall1: a copy-mode rerun under a Windows uname with every link refused holds every hooks name present while a guard rename is stalled, and lands the new copies"
+  stall_rerun_case copystall1 0
+}
+
+linkstall1() {
+  name="linkstall1: a copy-mode rerun under a Windows uname with every link refused replaces a file link at a hooks name without that name going absent: the link stays present through the stalled rename"
+  stall_rerun_case linkstall1 1
 }
 
 # ---- winlink_set1..3: a copy-mode run under a Windows uname, with every link refused, lands the guard set whole and stamped ----
@@ -8769,6 +8799,7 @@ run mvretry2
 run mvretry3
 run copyfallback1
 run copystall1
+run linkstall1
 run winlink_set1
 run winlink_set2
 run winlink_set3
