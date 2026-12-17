@@ -2120,6 +2120,29 @@ class HookFile(unittest.TestCase):
         missing = [name for name, pattern in COST_TERMS if not re.search(pattern, doc)]
         self.assertEqual(missing, [], "the cost record does not state: %s" % ", ".join(missing))
 
+    def test_python_script_prefixes_match_their_bash_homes(self):
+        """The hook's copies of the installers' prefixes equal the bash text they stand for. Bash and Python share no
+        source, so this read is the only check that they agree. The prefixes come from the hook, read by a child
+        process as InstallBound does, so this process imports nothing from it."""
+        done = subprocess.run([sys.executable, "-c",
+                               "import json, stale_install; print(json.dumps([stale_install.PREFIX, "
+                               "stale_install.SCRIPT_PREFIXES[1], stale_install.FAIL_PREFIX]))"],
+                              cwd=HERE, capture_output=True, text=True, timeout=HOOK_GUARD)
+        self.assertEqual(done.returncode, 0, "scope: the hook did not import to read its prefixes: %s"
+                         % done.stderr.strip()[-200:])
+        prefix, installer_prefix, fail_prefix = json.loads(done.stdout)
+        install_sh = read_text(os.path.join(REPO, "install.sh"))
+        from_main = read_text(os.path.join(REPO, "merge", "install_from_main.sh"))
+        self.assertTrue(install_sh.strip() and from_main.strip(), "scope: a bash home has no text to read")
+        # assertTrue, not assertIn: a failed assertIn prints the whole installer script into the message.
+        self.assertTrue("printf '" + prefix + "%s\\n'" in install_sh,
+                        "install.sh's log() does not print the prefix the hook reads, %r" % prefix)
+        self.assertTrue('echo "' + installer_prefix + 'WARN:' in from_main,
+                        "install_from_main.sh's WARN line does not start with the prefix the hook reads, %r"
+                        % installer_prefix)
+        self.assertTrue('echo "' + fail_prefix + '$1" >&2' in from_main,
+                        "install_from_main.sh's fail() does not print the prefix the hook reads, %r" % fail_prefix)
+
 
 class Harness(unittest.TestCase):
     """Controls: they pass on any tree, so a red elsewhere belongs to the hook, not to the fixture."""
