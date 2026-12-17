@@ -1,1 +1,0 @@
-- install-src-fixed-tmp-names: hooks/test_install_src.sh sends stderr to ten fixed names under /tmp (such as /tmp/c4err and /tmp/cF2err), then removes each one. Two runs at once share one file. Decision `test-temp-standard` (test temp folders) says each test run writes only to its own run folder. Seen: 2026-12-14 x1
