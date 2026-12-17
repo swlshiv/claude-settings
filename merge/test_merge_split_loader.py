@@ -132,9 +132,9 @@ def literal_values(node, call, tree):
 
 
 def merge_patch_targets(tree, path):
-    """-> (targets, gaps). targets: (where, name) for each set of a name on the merge module: a patch.object(<merge>, name), patch("merge.name"),
+    """-> (targets, gaps). targets: (where, name) for each set of a name on the merge module: a patch.object(<merge>, name), patch.multiple(<merge>, name=...), patch("merge.name"),
     an assignment `<merge>.name = ...` (also `+=` and annotated), or setattr(<merge>, name, ...), where <merge> is `merge` or an
-    `import merge as x` name. gaps: each such set whose name literal_values cannot read."""
+    `import merge as x` name. gaps: each such set whose name literal_values cannot read, and each patch.multiple ** dict."""
     aliases = {"merge"} | {a.asname for node in ast.walk(tree) if isinstance(node, ast.Import) for a in node.names if a.name == "merge" and a.asname}
     targets, gaps = [], []
     for node in ast.walk(tree):
@@ -159,6 +159,12 @@ def merge_patch_targets(tree, path):
             head, _, rest = first.value.partition(".")
             if head in aliases and rest:
                 targets.append((where, rest.split(".")[0]))
+        elif isinstance(func, ast.Attribute) and func.attr == "multiple" and is_patch(func.value) and isinstance(first, ast.Name) and first.id in aliases:
+            for kw in node.keywords:
+                if kw.arg is None:
+                    gaps.append(where + " patches names through a ** dict this scan cannot read")
+                else:
+                    targets.append((where, kw.arg))
         elif isinstance(func, ast.Name) and func.id == "setattr" and isinstance(first, ast.Name) and first.id in aliases and len(node.args) > 1:
             values = literal_values(node.args[1], node, tree)
             if values is None:
@@ -312,6 +318,15 @@ class PatchTargets(unittest.TestCase):
     def test_setattr_on_merge_with_a_name_the_scan_cannot_read_is_a_gap(self):
         targets, gaps = self.targets("import merge\nsetattr(merge, pick(), fake)\n")
         self.assertTrue(gaps, "setattr(merge, <a name this scan cannot read>, ...) is not reported as a gap: %r %r" % (targets, gaps))
+
+    def test_patch_multiple_on_merge_names_each_keyword_as_a_target(self):
+        targets, gaps = self.targets("import merge\nfrom unittest import mock\nwith mock.patch.multiple(merge, lane_lint=fake):\n    pass\n")
+        self.assertIn(("t.py:3", "lane_lint"), targets,
+                      "patch.multiple(merge, lane_lint=...) is not read as a patch, so a sibling name patched that way passes the scan: %r %r" % (targets, gaps))
+
+    def test_patch_multiple_on_merge_with_a_dict_of_names_is_a_gap(self):
+        targets, gaps = self.targets("import merge\nfrom unittest import mock\nwith mock.patch.multiple(merge, **names):\n    pass\n")
+        self.assertTrue(gaps, "patch.multiple(merge, **names) is not reported as a gap, so a ** dict of patched names is silent: %r %r" % (targets, gaps))
 
     def test_a_read_of_merge_is_no_target(self):
         # The control: a read of a name on merge patches nothing.
