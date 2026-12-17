@@ -1,0 +1,1 @@
+- cap-agent-test-no-allow-cases: `tests/guard/s43892-cap-agent-refuse.py` pins five agent refusal cases and two no-agent ask controls, but no allowed case for an agent: a non-cap settings write, an empty-string `agent_id` (`cap_verdict` reads it as no agent), and a MultiEdit or PowerShell write by an agent. Seen: 2026-12-16 x1
