@@ -14,6 +14,7 @@ import calendar
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -77,6 +78,7 @@ def net_method(args):
 
 def _sign(args, input=None, raw=True, timeout=None):
     """-> (code, stdout bytes) of one signing call. The merge tool passes its own `sh` in its place, so its timeouts and its spy hold."""
+    args = [_nowindow.resolve_program(args[0]), *args[1:]]  # by full path: on Windows a bare `openssl` is found only when PATH lists Git's usr/bin
     r = _nowindow.run(args, input=input, capture_output=True, timeout=timeout)
     return r.returncode, r.stdout
 
@@ -129,7 +131,8 @@ def lists_all(app):
 # --- the gh shim ---
 
 def apps_dir():
-    return os.environ.get(APPS_ENV) or os.path.join(os.path.expanduser("~"), ".config", "claude-gh-apps")
+    # HOME first, as bin/gh reads it: on Windows expanduser reads USERPROFILE, which can name another folder than the shell's HOME
+    return os.environ.get(APPS_ENV) or os.path.join(os.environ.get("HOME") or os.path.expanduser("~"), ".config", "claude-gh-apps")
 
 
 def pick_app(apps, repo):
@@ -294,14 +297,17 @@ def app_read_repo(args, cwd):
 
 
 def run_as_owner(real, args):
-    os.execv(real, [real, *args])
+    """Runs the real gh as a child that shares this process's console and pipes, and returns its exit code. Never os.execv: on Windows it returns
+    before the child ends, so the caller would exit with the wrong code."""
+    # nowindow: the child is the caller's own gh and needs the caller's console and stdin as they are; the wrapper's no-window flag and empty stdin would break it
+    return subprocess.call([real, *args])
 
 
 def main(real, args):
     """Run `real` (the real gh) with `args`: with an App's token when args are an App read (app_read_repo) and an App reads the repo, else as the owner.
     A failure that is a refusal (SHIM_REFUSED) runs the call again as the owner, and a 401 also drops the cached token. Never returns."""
     if os.environ.get(OWNER_ENV):
-        run_as_owner(real, args)
+        sys.exit(run_as_owner(real, args))
     token = None
     try:
         repo = app_read_repo(args, os.getcwd())
@@ -314,14 +320,14 @@ def main(real, args):
                          % (type(e).__name__, " ".join(str(e).split())[:200]))
         token = None
     if not token:
-        run_as_owner(real, args)
+        sys.exit(run_as_owner(real, args))
     r = _nowindow.run([real, *args], env={**os.environ, "GH_TOKEN": token}, capture_output=True)
     out, err = (b.replace(token.encode(), b"***") for b in (r.stdout, r.stderr))  # the bytes that are written carry no token, as merge.py's call does
     refused = SHIM_REFUSED.search((out + err).decode("utf-8", "replace")) if r.returncode else None
     if refused:
         if refused.group(1) == "401":
             drop_token(folder, token)
-        run_as_owner(real, args)
+        sys.exit(run_as_owner(real, args))
     sys.stdout.buffer.write(out)
     sys.stdout.buffer.flush()
     sys.stderr.buffer.write(err)
