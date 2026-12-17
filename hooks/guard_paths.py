@@ -502,6 +502,33 @@ def workflow_pairs(tool_input, full: str):
     return pairs
 
 
+def written_pair(tool_input, full: str):
+    """`(before, after)`: the whole text of the file at `full` and the whole text it holds once a Write, Edit or
+    MultiEdit makes its change; None when the call is none of these, the file is unreadable, or an edit's old
+    text is not in the file. `workflow_pairs` reads only the strings of an edit, so a lone added line has no
+    run line near it; this reads the file the edit lands in."""
+    if not isinstance(tool_input, dict):
+        return None
+    try:
+        with open(full, encoding="utf-8", errors="replace", newline="") as handle:
+            before = handle.read()
+    except Exception:
+        return None
+    if "content" in tool_input:
+        return (before, tool_input["content"]) if isinstance(tool_input["content"], str) else None
+    edits = tool_input.get("edits")
+    if not isinstance(edits, list):
+        edits = [tool_input]
+    after = before
+    for edit in edits:
+        old = edit.get("old_string") if isinstance(edit, dict) else None
+        new = edit.get("new_string") if isinstance(edit, dict) else None
+        if not isinstance(old, str) or not isinstance(new, str) or not old or old not in after:
+            return None
+        after = after.replace(old, new) if edit.get("replace_all") else after.replace(old, new, 1)
+    return before, after
+
+
 def design_folder():
     """The repo-relative design folder, lower case, from the `design` kind of lint/layout.json (the
     file RECORD_LAYOUT_FILE names), or None when no settings clone holds a readable layout. The
@@ -785,6 +812,13 @@ def role_write_hit(role: str, tool_input, target: str, cwd: str, session_id: str
             where = where[:len(where) - len(rel)] if rel and where.endswith(rel) else ""
             if where and norm(rel).lstrip("/") in merge_route_paths(merge_conflicts(where) or ()):
                 return ""
+            # A conflicted workflow is the author's when the whole file after the write passes the builder's check
+            # (ruling B). An edit's own strings are no proof: a lone `if: false` line has no run line near it.
+            if where and is_workflow_rel(rel) and norm(rel).lstrip("/") in merge_workflow_paths(
+                    merge_conflicts(where) or ()):
+                whole = written_pair(tool_input, full)
+                if whole is not None and not workflow_builder_refused(*whole):
+                    return ""
         return target
     if role == WRITER_ROLE:
         return "" if rel.lower().endswith(".md") else target
@@ -887,10 +921,19 @@ def merge_route_paths(conflicts):
     """The paths a test-author owns in a merge that left `conflicts` (decision builders-cannot-edit-tests).
     The route needs a test path or a mutation test (`AUTHOR_MUTATION_TESTS`) among the conflicts, and covers
     product paths only: a workflow, test config or manifest keeps its own content check (`role_offences`),
-    so it is no product path."""
+    so it is no product path. A conflicted workflow of such a merge is `merge_workflow_paths`'s."""
     if not any(is_test_rel(path) or is_mutation_test_rel(path) for path in conflicts):
         return []
     return [path for path in conflicts if not (is_workflow_rel(path) or author_path_ok(path))]
+
+
+def merge_workflow_paths(conflicts):
+    """The conflicted workflow paths a test-author may write in a merge that left `conflicts` (decision
+    builders-cannot-edit-tests, ruling B). Like `merge_route_paths`, it needs a test path or a mutation test among
+    the conflicts. A workflow git merged clean is no conflict, so it is none of these."""
+    if not [path for path in conflicts if is_test_rel(path) or is_mutation_test_rel(path)]:
+        return []
+    return [path for path in conflicts if is_workflow_rel(path)]
 
 
 def merge_conflicts(root: str):
@@ -1627,7 +1670,13 @@ def role_offences(root: str, top: str, role: str, paths, old: str, new=None, con
             continue
         if role == AUTHOR_ROLE and is_workflow_rel(rel) and all(
                 is_workflow_rel(n) or author_path_ok(n) for n in names):
-            bad = not workflow_test_steps_only(text_at(root, old, rel, top), text_at(root, new, rel, top))
+            before, after = text_at(root, old, rel, top), text_at(root, new, rel, top)
+            # A conflicted workflow of a test-conflict merge: `old` holds git's markers, so the check reads the
+            # whole file, as the write gate does.
+            if all(norm(n) in merge_workflow_paths(conflicts) for n in names):
+                bad = workflow_builder_refused(before, after)
+            else:
+                bad = not workflow_test_steps_only(before, after)
         elif role == AUTHOR_ROLE:
             bad = not all(author_path_ok(n) for n in names)
             if not bad and basename(rel) == "package.json":
