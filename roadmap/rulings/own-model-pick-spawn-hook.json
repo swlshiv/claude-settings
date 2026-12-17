@@ -1,0 +1,11 @@
+{
+  "id": "own-model-pick-spawn-hook",
+  "at": "2026-12-17T12:00:00-06:00",
+  "title": "The spawn hook picks the agent model from the role and the review round",
+  "ruling": "Owner, 12:00 CST Dec 17, typed in the messaging lane's chat (relayed by that lane, message 12:03 CST Dec 17), replying to option a of page item 1180, the spawn hook picks the model from the role and the review round: \"this is correct, if no active session is on this then spawn a session for it and have it do a bin prior work search on it first and then land this fix\". The pick is option a. He also said: if no active session is on it, spawn a session for it, run a prior-work search first, then land the fix. The lane reports no session was on it and started spawn-model-pick (local_379e0e5c-621c-4ca5-851a-429238934d63), which runs the search first (the lane's report, not checked by triage). The Dec 11 hold on step agent-model-drift-guard (his 21:58 CST words that models should not be dictated in briefs) is lifted by this pick.",
+  "quote": "this is correct, if no active session is on this then spawn a session for it and have it do a bin prior work search on it first and then land this fix",
+  "source": "Message from the messaging lane to triage, 12:03 CST Dec 17 2026, quoting the owner typed in its chat at 12:00 CST (relayed; the lane's readings were not checked by triage).",
+  "status": "open",
+  "supersedes_none": "answers page item 1180; lifts the 22:00 CST Dec 11 hold on step agent-model-drift-guard",
+  "step": "agent-model-drift-guard"
+}
