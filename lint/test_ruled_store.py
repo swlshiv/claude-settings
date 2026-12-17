@@ -2067,11 +2067,31 @@ def git_show(root, rev, path):
         return None
 
 
+class KeptUnreadable(ValueError):
+    """A test file whose KEPT cannot be read: it does not parse, or its KEPT is not a literal dict."""
+
+
 def kept_of(src):
-    """The KEPT dict in a test file's source, read with ast and never imported. None when the file holds no KEPT."""
-    for stmt in ast.parse(src).body:
+    """The KEPT dict in a test file's source, read with ast and never imported. None when the file has no KEPT statement;
+    KeptUnreadable when the file does not parse or its KEPT is not a literal dict."""
+    try:
+        body = ast.parse(src).body
+    except SyntaxError as err:
+        raise KeptUnreadable("the file does not parse at line %s" % err.lineno)
+    for stmt in body:
         if isinstance(stmt, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "KEPT" for t in stmt.targets):
-            return ast.literal_eval(stmt.value)
+            value = stmt.value
+        elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.target.id == "KEPT":
+            value = stmt.value
+        else:
+            continue
+        try:
+            kept = ast.literal_eval(value)
+        except (ValueError, TypeError):  # a non-literal node, or a bare `KEPT: dict` with no value
+            kept = None
+        if not isinstance(kept, dict):
+            raise KeptUnreadable("KEPT is not a literal dict")
+        return kept
     return None
 
 
@@ -2080,7 +2100,10 @@ def growth_verdict(base_src, messages, kept):
     `kept` that the base lacks and that no `Reader-added: <file>::<function>` line of any message names])."""
     if base_src is None or messages is None:
         return "unknown", "git cannot read the base's copy of this file or the commits of the range, so KEPT growth is not checked"
-    base = kept_of(base_src) or {}
+    try:
+        base = kept_of(base_src) or {}  # no KEPT in the base is a base with no list, so every pair counts as added
+    except KeptUnreadable as err:
+        return "unknown", "KEPT in the base's copy of this file is unreadable (%s), so KEPT growth is not checked" % err
     named = set()
     for message in messages:
         named.update(re.findall(r"^Reader-added: (\S+?)::(\S+)\s*$", message, re.M))
@@ -2098,7 +2121,13 @@ def growth_check(root, base, head="HEAD"):
     head_src = git_show(root, head, RULED_FILE)
     if head_src is None:
         return "unknown", "git cannot read %s at %s, so KEPT growth is not checked" % (RULED_FILE, head)
-    return growth_verdict(git_show(root, base, RULED_FILE), messages, kept_of(head_src) or {})
+    try:
+        kept = kept_of(head_src)
+    except KeptUnreadable as err:
+        return "unknown", "KEPT in %s at %s is unreadable (%s), so KEPT growth is not checked" % (RULED_FILE, head, err)
+    if kept is None:
+        return "unknown", "%s at %s has no KEPT statement, so KEPT growth is not checked" % (RULED_FILE, head)
+    return growth_verdict(git_show(root, base, RULED_FILE), messages, kept)
 
 
 def kept_source(pairs):
@@ -2182,18 +2211,21 @@ class StepReadersOneHome(unittest.TestCase):
         root, scratch = growth_repo("unreadable-kept")
         base = point_ref(root, "refs/heads/main", {RULED_FILE: "KEPT = {}\n"}, scratch, message="base")
         shapes = (
-            ("an annotated KEPT", 'KEPT: dict = {("c.py", "h"): "r"}\n'),
-            ("no KEPT statement", "x = 1\n"),
-            ("a KEPT that is not a literal", "KEPT = dict(c=1)\n"),
+            ("an annotated KEPT counts its pairs", 'KEPT: dict = {("c.py", "h"): "r"}\n', ("checked", [("c.py", "h")])),
+            ("no KEPT statement", "x = 1\n", "unknown"),
+            ("a KEPT that is not a literal", "KEPT = dict(c=1)\n", "unknown"),
         )
-        for n, (label, src) in enumerate(shapes):
+        for n, (label, src, want) in enumerate(shapes):
             with self.subTest(label):
                 point_ref(root, "refs/heads/pr-%d" % n, {RULED_FILE: src}, scratch, parents=[base], message="Test: an unnamed pair")
                 try:
-                    state = growth_check(root, "refs/heads/main", "refs/heads/pr-%d" % n)[0]
-                except Exception as err:  # the red names the cause: the check raised where it should say unknown
-                    state = "raised %s" % type(err).__name__
-                self.assertEqual(state, "unknown", "KEPT as %s reads %s, not unknown" % (label, state))
+                    got = growth_check(root, "refs/heads/main", "refs/heads/pr-%d" % n)
+                except Exception as err:  # the red names the cause: the check raised where it should answer
+                    got = "raised %s" % type(err).__name__
+                if want == "unknown":
+                    self.assertEqual(got[0] if isinstance(got, tuple) else got, "unknown", "KEPT as %s gives %r" % (label, got))
+                else:
+                    self.assertEqual(got, want, "KEPT as %s gives %r" % (label, got))
 
     def test_a_base_with_no_kept_list_counts_every_pair_as_added(self):
         kept = {("c.py", "h"): "r", ("d.py", "i"): "r"}
