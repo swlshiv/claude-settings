@@ -105,7 +105,20 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   saved, and the skip does nothing there. Also unmeasured: whether the hook payload carries an origin field.
 - **Burst.** A turn's messages are the ones captured since the last Stop. They are a burst when there
   are two or more, or when one message has three or more non-blank lines or two or more bullet lines.
-  Only a burst's messages need items. A lone message of one or two plain lines never triggers the guard.
+  Only a burst's messages need items. A lone message of one or two plain lines never triggers the guard,
+  except a message the owner typed while the session ran (owner, 16:17 CST Dec 12, 2026, ruling relayed
+  through the handoff-audit lane). Capture sees it as a `queued_command` attachment
+  that `override._owner_text` accepts, and leaves its key (`local_time.mid_key`: the stamp and a hash of its
+  words) in `<session_id>.inbox.mid`. The guard adds each message whose key is there to the burst
+  (`feedback_guard.burst_indexes`, argument `mid`). Cause of the old gap, read Dec 12, 2026 in one
+  session's transcript: capture was never the loss. Of its 54 saved messages, 2 owner messages and 3 saved check-ins had no item. Each of 29 queued owner messages in it has an inbox block,
+  and each one's UserPromptSubmit hook record follows the attachment. The loss was the burst test. A Stop
+  between two messages leaves each alone in its own window, and a lone short message needs no item. Cost: no
+  added read, since the record comes from the tail read the check-in skip makes. At most one line is written per mid-turn
+  message. At most one read of the small file per Stop that has an inbox. No timer, no process, no new hook.
+  Known limits: a record not on disk when the hook runs leaves no key, and the message is judged as before.
+  A typed message that opens a turn and stands alone is still a lone message (Departs from: the owner named
+  mid-turn messages only).
   Owner, 16:02 CST Dec 12: "i think just hte logging needs to get fixed". At 18:00 CST Dec 12 he approved merging that fix ahead of the parked messaging change (PR #4442): "Approved".
   The guard keeps its turn count in `<session_id>.inbox.turns`, beside the inbox. A missing or damaged
   count makes every saved message this turn's, so it fails toward asking.
@@ -113,8 +126,11 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   and a home. The work can wait. The jotting cannot.
 - **Spare items.** An item appended later sits under a later heading. A burst message with no items
   takes one spare item from below it: an item whose id minute (`fb-HHMM-`) is the message's heading
-  minute. Its heading is of another minute, and under 12 hours after the message, because the id holds no
-  date. A later heading of the same minute keeps all its items. One item covers one message. An item
+  minute. Its heading is of another minute, not before the message, and its date and local clock time are
+  before the message's clock minute on the next calendar day. The id holds no date, so from that minute on
+  "2341" could mean either message (owner, 12:58 CST Dec 13 2026, "approved": a late line for a 23:41
+  message counts until 23:41 the next day; no chosen number). A later heading of the same minute keeps all
+  its items. One item covers one message. An item
   above its message never counts. The guard judges a spare item as the covered message's own item, so its
   home, send and grant checks apply. A heading that loses its only item to an earlier message then has
   none. A message outside a burst takes no spare. Cost: in memory, it copies each block's item list once
@@ -193,7 +209,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   answer, and `1 y, 2 n` is none. Risk kind: named incident. F46 (the answer "143 b" never reached the
   page writer) and F43 ("99 a (done)", the same shape), same audit. Landed 2026-11-02. Cost: for each
   such block, one `git rev-parse` and one transcript read, inside the Stop process (unmeasured). The transcript is
-  read only for such a block in a repo with a waiting page, or for an open page item. No file written (a
+  read only for such a block in a repo with a waiting page, or for an open page item or an open answered question. No file written (a
   case proves it). Known gap: an answer
   to a page item inside a longer message, or in prose, is not caught: the guard cannot know which prose
   answers a page item.
@@ -308,6 +324,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   (a closed item with no step, record or answer behind it) is the related incident, not a measured one.
   Landed 2026-11-02. Cost: the home reads of the guard bullet above, inside the Stop process. No file written. When the folder is in no repo, the check
   passes and a systemMessage names the closed note homes.
+- **An answered question needs a reply.** An open `[question] -> answered` item blocks the Stop when the transcript shows no assistant text after the owner's message that holds it. Any text counts: no model judges whether it answers. The Stop payload's last reply counts too. A closed item is not checked. A missing or unreadable transcript passes. Mistake: a session marks a question answered and sends no answer, so the owner never gets it. Risk kind: likely risk (roadmap step `answered-mark-needs-sent-reply`, relayed and not measured). Cost: one transcript read per Stop that holds such an item, shared with the page check's, not pinned. No process, file or timer.
 - **The audit hold defers the block.** While the compaction-audit hold reads held (`reread_check.audit_held`), the Stop prints the reasons as a systemMessage that says it defers them and blocks nothing, because the hold refuses the Edits and sends that would file the items (owner, 11:26 CST Dec 1, 2026, on "The better route: during the hold, the Stop check prints a reminder and does not block. No guard opens at all. The cost is that items get filed up to 20 minutes later.": "yes thats fine approved"). The burst set stays in the turns file, so the first Stop after the hold opens blocks. Cost: at most one flag-file read per Stop, and a transcript read only while the flag reads sent.
 - **No silent loss.** A malformed item line is a block reason, never a crash. If capture cannot write a
   message, the hook tells the session, so it jots the message by hand.

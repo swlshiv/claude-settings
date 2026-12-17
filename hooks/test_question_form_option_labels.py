@@ -212,7 +212,8 @@ def guard_hook(name, call, transcript):
     env = dict(os.environ, CLAUDE_CONFIG_DIR=folder, CLAUDE_GUARD_ROOT_PID=str(os.getpid()))
     for key in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID"):
         env.pop(key, None)
-    payload = {"session_id": "label-session", "tool_name": "ArtifactData", "cwd": tcj.PAGE_REPO,
+    # The page writer writes the item (rule page-writer-only): the payload's session is the one that holds lease/triage on PAGE_REPO.
+    payload = {"session_id": tcj.PAGE_WRITER, "tool_name": "ArtifactData", "cwd": tcj.PAGE_REPO,
                "tool_input": dict(call, url=tcj.PAGE_URL)}
     if transcript is not None:  # None: the payload carries no transcript_path key at all
         payload["transcript_path"] = transcript

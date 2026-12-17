@@ -287,7 +287,6 @@ AL_NO_CASE_FILES = (
     ("python3 hooks/test_stall_watch_stop.py", "hooks/test_stall_watch_stop.py"),
     ("python3 hooks/test_scratchpad_owner.py", "hooks/test_scratchpad_owner.py"),
     ("python3 hooks/test_ci_wake.py", "hooks/test_ci_wake.py"),
-    ("python3 hooks/test_handoff_wave2.py", "hooks/test_handoff_wave2.py"),
     ("python3 actions/ste-lint/test_action.py", "actions/ste-lint/test_action.py"),
     ("node --test skills/roadmap/tests/page.test.mjs", "skills/roadmap/tests/page.test.mjs"),
 )
@@ -298,6 +297,15 @@ for _run, _path in AL_NO_CASE_FILES:
 # merge/test_install_from_main.sh takes case names (WANT="$*"), so a case name after it is a narrowing, not a whole-file run.
 al_suite_add("agent-full-lint: a run of merge/test_install_from_main.sh with a case name from an agent is allowed", "allow",
              "Bash", "sh merge/test_install_from_main.sh case5", False, cwd=AL_TABLE_CWD)
+# hooks/test_handoff_wave2.py takes case names (run_named in its __main__), so a case name after it is a narrowing. Its whole-file
+# run stays refused.
+al_suite_add("agent-full-lint: a run of hooks/test_handoff_wave2.py with a case name from an agent is allowed", "allow",
+             "Bash", "python3 hooks/test_handoff_wave2.py case_safe_stop_entry_pinned", False, cwd=AL_TABLE_CWD)
+al_suite_add("agent-full-lint: a whole-file run of hooks/test_handoff_wave2.py from an agent is refused", "deny", "Bash",
+             "python3 hooks/test_handoff_wave2.py", False, carries=("a whole-file run",), cwd=AL_TABLE_CWD)
+# Its row says `cases` true, so a word after the file narrows its run, --list included, and the guard allows it.
+al_suite_add("agent-full-lint: a run of hooks/test_handoff_wave2.py with --list from an agent is allowed, since its row says cases true",
+             "allow", "Bash", "python3 hooks/test_handoff_wave2.py --list", False, cwd=AL_TABLE_CWD)
 
 # A narrowing flag a file marked cases false names (`flags`) narrows its run, and --help on a unittest file only prints help.
 # A node whole-file run is refused, since page.test.mjs takes no case name.
@@ -440,6 +448,7 @@ al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py in a fold
 AL_LONG_TABLE = os.path.join(REPO, ".github", "scripts", "suite-seconds.json")
 AL_SELECTOR = os.path.join(REPO, ".github", "scripts", "touched-tests.py")
 AL_CHECKS_YML = os.path.join(REPO, ".github", "workflows", "checks.yml")
+AL_LANE_YML = os.path.join(REPO, ".github", "workflows", "lane-touched-tests.yml")
 
 
 def al_long_rows(table=AL_LONG_TABLE):
@@ -462,14 +471,24 @@ def al_load_selector(path=AL_SELECTOR):
         sys.dont_write_bytecode = kept
 
 
-def al_draft_answer(selector, texts, path):
-    """True when the selector's draft pick runs `path` whole, taking the pick's own steps in main's order: a HEAVY or NEEDS_SETUP
-    member is not run, a job's run line that names no interpreter, an env prefix or a LINUX_NEEDS_SETUP member skips the Linux
-    leg, and a shared macOS suite skips the macOS leg. The caller's cwd is the checkout, since shared_on_macos opens the file by its path."""
+def al_kept_legs(selector, text):
+    """The OS words the lane workflow's `legs` step keeps, read from its own `e["os"] in (...)` filter: the draft run starts only
+    these legs. The OS names map through the selector's OS_RUNNERS, so no name is copied here. An unreadable filter keeps none."""
+    found = re.search(r'\["os"\]\s*in\s*\(([^)]*)\)', text)
+    names = re.findall(r'"([\w-]+)"', found.group(1)) if found else []
+    return [word for name in names for prefix, word in selector.OS_RUNNERS.items() if name.startswith(prefix)]
+
+
+def al_draft_answer(selector, texts, path, kept):
+    """True when the selector's draft pick runs `path` whole on one of the legs `kept` names (al_kept_legs), taking the pick's own
+    steps in main's order: a HEAVY or NEEDS_SETUP member is not run, a job's run line that names no interpreter, an env prefix or a
+    LINUX_NEEDS_SETUP member skips the Linux leg, and a shared macOS suite skips the macOS leg. A leg the workflow drops is no answer
+    of True, so a flag set for a Linux-only file while the Linux leg is dropped reads false. The caller's cwd is the checkout, since
+    shared_on_macos opens the file by its path."""
     if selector.reason(path, selector.HEAVY) or selector.reason(path, selector.NEEDS_SETUP):
         return False
     listed = []
-    for word in texts:
+    for word in kept:
         cmd, env = selector.command_for(path, texts[word], env_ok=word == "linux")
         if cmd is None or (word == "linux" and (env or selector.reason(path, selector.LINUX_NEEDS_SETUP))):
             continue
@@ -537,23 +556,29 @@ def al_long_no_heavy_check():
 
 
 def al_long_draft_flags_check():
-    """Each row's draft flag equals the selector's own answer for that file, read from checks.yml at this checkout."""
+    """Each row's draft flag equals the selector's own answer for that file on the legs the lane workflow keeps, read from checks.yml
+    and lane-touched-tests.yml at this checkout."""
     selector = al_load_selector()
     with open(AL_CHECKS_YML, encoding="utf-8") as handle:
         jobs = selector.ci_jobs(handle.read())
     texts = {word: [] for word in selector.OS_RUNNERS.values()}
     for job, (runner, runs) in jobs.items():
         texts[selector.os_of(job, runner)].extend(runs)
+    with open(AL_LANE_YML, encoding="utf-8") as handle:
+        legs = al_kept_legs(selector, handle.read())
+    if not legs:
+        return False, "the legs step of lane-touched-tests.yml keeps no leg the check can read"
     rows = al_long_rows()
-    kept = os.getcwd()
+    cwd = os.getcwd()
     os.chdir(REPO)
     try:
-        wrong = [path for path in sorted(rows) if bool(rows[path]["draft"]) != al_draft_answer(selector, texts, path)]
+        wrong = [path for path in sorted(rows) if bool(rows[path]["draft"]) != al_draft_answer(selector, texts, path, legs)]
     finally:
-        os.chdir(kept)
+        os.chdir(cwd)
     if wrong:
-        return False, "the draft flag of %s disagrees with the selector's own answer" % ", ".join(wrong)
-    return True, "the draft flag of each of the %d rows equals the selector's answer" % len(rows)
+        return False, ("the draft flag of %s disagrees with the selector's own answer on the legs the lane workflow keeps (%s)"
+                       % (", ".join(wrong), ", ".join(legs)))
+    return True, "the draft flag of each of the %d rows equals the selector's answer on the legs %s" % (len(rows), ", ".join(legs))
 
 
 def al_long_bad_row_check():
