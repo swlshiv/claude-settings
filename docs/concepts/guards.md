@@ -66,6 +66,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: no-merge-during-batch-ci
 - record: start-session-not-pretooluse
 - record: answered-needs-source
+- record: no-self-written-notification
 - record: answered-claims-match-page
 - record: claims-carry-backing
 - record: verdict-claim-on-send
@@ -313,6 +314,7 @@ Built from records commit b9a7b6f2342a581ef6949e28a7dc3833498e5c4a
 - record, no date: "The audit." — start-session-not-pretooluse, no step
 - record, no date: "The test." — start-session-not-pretooluse, no step
 - record, 2026-11-02: A reply line that says "answered" cites its source, ruling text: `` The answered-source check, in the Stop hook `lint/report_guard.py` (rule `answered-needs-source`), refuses a reply when a line of it says "answered" and cites n… `` — answered-needs-source, no step
+- record, 2026-11-08: A reply holds no notification markup as an opening tag, ruling text: `` The notification-markup check, in the Stop hook `lint/report_guard.py` (rule `no-self-written-notification`), refuses a reply when a line of it holds notificati… `` — no-self-written-notification, no step
 - record, 2026-11-15: A claim that a waiting-page item is answered matches the page, ruling text: `The answered-claim check refuses a sent message or brief that says a waiting-page item is answered, when the page's data in git holds no owner answer for that i…` — answered-claims-match-page, no step
 - record, 2026-11-06: A definitive prose claim carries its backing or a route row, ruling text: `Owner goal, 2026-11-06 11:36 CST: every definitive prose claim is backed and verifiable.` — claims-carry-backing, no step
 - record, 2026-12-17: A send that forecasts a check's verdict carries its run or cite, ruling text: `` Coordinator pick, 2026-12-17 05:27 CST, process-only, reversible: the send rule for a verdict forecast has its own record, this one, and cites `claims-carry-bac… `` — verdict-claim-on-send, no step
