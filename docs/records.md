@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit b6eb0233437b2c18e32b425bdfc04c3125e99562
+Built from commit 6efaa737d4a114226c107ec8f74a143f776a5915
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -546,6 +546,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `decision-claims-unchecked` | A decision can say what `merge/merge.py` does ("enforces", "refuses", "prints") with no check that runs the named function. | [`docs/debts/decision-claims-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/decision-claims-unchecked.md) |
 | `departs-word-list-limits` | `question-departs` reads a no-change word in the first clause of the change side. | [`docs/debts/departs-word-list-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/departs-word-list-limits.md) |
 | `design-branch-deleted-unmerged` | An unmerged design branch was deleted, and its mockup is on no ref. | [`docs/debts/design-branch-deleted-unmerged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/design-branch-deleted-unmerged.md) |
+| `desktop-self-archive-refused` | The archive guard refuses a desktop `self` archive, the call `mcp__ccd_session_mgmt__archive_session` with `session_id: "self"`. | [`docs/debts/desktop-self-archive-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/desktop-self-archive-refused.md) |
 | `dirty-copy-loads-unchecked` | `skills/waiting-page/export_page.py` reads commits, not the working tree. | [`docs/debts/dirty-copy-loads-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/dirty-copy-loads-unchecked.md) |
 | `disk-busy-never-first-under-50gb` | PR 4827 (disk stop) is on main (commit bc5782f09e). | [`docs/debts/disk-busy-never-first-under-50gb.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/disk-busy-never-first-under-50gb.md) |
 | `duo-fold-pin-bump-stale-clone` | `duo_fold_fetch_hinge` skips the clone when `$work/hinge/.git` exists, then runs `git checkout` of the pinned sha. | [`docs/debts/duo-fold-pin-bump-stale-clone.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/duo-fold-pin-bump-stale-clone.md) |
