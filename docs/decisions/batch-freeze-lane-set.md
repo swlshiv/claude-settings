@@ -4,13 +4,13 @@
 
 The batch runner freezes a batch's lane set when the build starts.
 
-State: live until the cutover (decision `all-repos-switch-together`). After the cutover no batch is built, so this record is retired with the batches it governs.
+State: advice only: no code enforces the freeze, until the cutover (decision `all-repos-switch-together`). The record governs a batch's lane set until the batch locks (owner, 2026-12-13 21:44 CST, decision `session-tiers`).
 
 - A release or a drop that arrives after the build starts goes to the next batch. It never causes a rebuild. The one change after the freeze is the drop of a red run's blamed lane.
 - The next batch builds and runs on top of the batch in CI. While its head holds the running batch's head, the merge brake lets the running batch merge (decision `no-merge-during-batch-ci`, the contains rule). A drop changes the running batch's head, so the next batch is built on the new head before that merge.
 - A red run drops the one lane that blame names (one search per lane merge commit, pull request 2358), and any lane that depends on it, as step 8 already said. A lane red on form is dropped the same way, with no fix-and-re-merge. CI restarts at once. No lane that stays is linted again. Each lane was linted at hand-off and once at the join, before the build, and the batch head once, before the merge.
 - Carve-out (owner, 2026-11-13 21:52 CST, ruling `own-rolling-combine-train`, the combine-train ruling): batches keep folding, even if they did run their lints, until they lock, which replaces the end point of CI finishing on main (the owner's example named batches 3 and 4 and said "maybe not batch 2"; "behind the one next in line" is the consultant's reading, open). So the lines above that say "never causes a rebuild" and "no lane that stays is linted again" do not hold for those batches before their lock. Decision `session-tiers` (the session roles decision), bullet "Rolling combine train", holds the carve-out and the lock. Not built.
-- The batch is built as a draft. The integration PR goes ready, with no rebuild between. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or a batch-head lane-lint PASS (decision `draft-until-reviewed`). A draft run skips every job, so a draft batch is never rebuilt only to close it.
+- The batch is built as a draft. The integration PR goes ready, with no rebuild between. It enters the merge queue (decision `merge-needs-current-base`, plan `merge-queue-trial-day`). A draft run skips every job, so a draft batch is never rebuilt only to close it.
 
 Where it lives: step 8 (Batch lanes) of skill `ci-hygiene`, under its until-the-cutover part, the batch runner's one home for this. No second copy.
 
