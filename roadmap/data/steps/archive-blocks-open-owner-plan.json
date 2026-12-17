@@ -1,0 +1,12 @@
+{
+  "id": "archive-blocks-open-owner-plan",
+  "title": "A session that archives or stops a child first lists the child's open owner-asked work and refuses while any remains",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-16T22:16:51-06:00",
+  "why": "Lane backlog-health told a child session to stop its Plan agent so it could archive the child, and lost a plan the owner had asked for (\"id send a plan and refute first\").",
+  "note": "Filed 22:17 CST Dec 16 from lane backlog-health (relayed; no prior-work search by triage beyond a grep of step files for \"archive\"). Wanted check: before a session archives or stops a child, it lists the child's open owner-asked work and refuses while any remains. Done when: a test shows the check red on a child with an open owner-asked plan and green after. Kin: lane-no-pr-archiver (the archive guard) and the self-archive measure in page item 1154. A guard or check: needs a named incident, which this is. No lane yet.",
+  "source": "message from lane backlog-health, 22:16 CST Dec 16 2026 (relayed)"
+}
