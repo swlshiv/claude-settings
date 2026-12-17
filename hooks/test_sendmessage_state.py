@@ -488,7 +488,6 @@ def case_busy_receiver_never_starts_a_holding_reader():
 
 def case_model_failures_fail_open_with_no_deny():
     # The wording judge is the only model call a send makes. A failure of it fails open, and no busy call runs.
-    r = run_hook(hook_input(), rows=[row(SID_A, PEER, "busy")], model_fail=True)
     # A failed wording call prints the shared alert (decision judge-fail-alert, owner 23:32 CST Dec 16, 2026).
     r = run_hook(hook_input(), rows=[row(SID_A, PEER, "busy")], model_fail=True)
     check("busy receiver + model exits non-zero: exit 0, no deny, wording failed-open line, no busy call, shared alert",
