@@ -7015,17 +7015,18 @@ move_fixture() {
 }
 # move_install [file]: one cloud install in $co. With "file", the checkout's own install.sh runs by path, so the install
 # takes the checkout as its folder, as test_action.py runs it. Without it, install.sh is piped, as a cloud setup runs it.
+# MOVE_REF, when set in the caller's environment, is the ref the install is told to follow; it defaults to main.
 move_install() {
   if [ "${1:-}" = file ]; then
     out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
           CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
-          CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" GIT_CEILING_DIRECTORIES="$work" CLAUDE_SETTINGS_REF=main \
+          CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" GIT_CEILING_DIRECTORIES="$work" CLAUDE_SETTINGS_REF=${MOVE_REF:-main} \
           bash "$co/install.sh" --cloud 2>&1)
   else
     out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
           CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
           CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" GIT_CEILING_DIRECTORIES="$work" \
-          CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
+          CLAUDE_SETTINGS_REF=${MOVE_REF:-main} bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   fi
   rc=$?
 }
@@ -7088,6 +7089,45 @@ caseM2() {
   if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ] || [ "$(git -C "$co" status --porcelain)" != "$m2_status" ] \
      || [ "$(git -C "$co" diff HEAD)" != "$m2_diff" ]; then
     bad "$name" "the dirty checkout was moved or its change changed"; return
+  fi
+  ok "$name"
+}
+
+# caseM2s: a clean detached checkout whose status read fails is not moved. A checkout whose status cannot be read is not known
+# to be clean, so the move does not happen. The shim fails only the install's status calls; the fixture's own checks ran before
+# it.
+caseM2s() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseM2s" "jq not found"; return; fi
+  name="caseM2 (status fails): a clean detached checkout whose status read fails is not moved"
+  move_fixture m2s stale
+  if ! msg=$(stale_fixture_ok); then bad "$name" "FIXTURE $msg"; return; fi
+  if [ -n "$(git -C "$co" status --porcelain)" ]; then bad "$name" "FIXTURE the checkout is not clean before the install"; return; fi
+  move_install_shimmed "$work/m2s-shim" "$work/m2s-git.log" 'case "$*" in *status*) exit 128 ;; esac'
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ]; then
+    bad "$name" "the checkout moved from [$old] to [$(git -C "$co" rev-parse HEAD)] although its status read failed"; return
+  fi
+  ok "$name"
+}
+
+# caseM2i: an ignored file on a path main tracks. git status hides an ignored file and checkout overwrites it, so a move would
+# replace its content without a trace. The file keeps its content, and one WARN names it.
+caseM2i() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseM2i" "jq not found"; return; fi
+  name="caseM2 (ignored file): an ignored file on a path main tracks keeps its content, and a WARN names it"
+  move_fixture m2i stale
+  if ! msg=$(stale_fixture_ok); then bad "$name" "FIXTURE $msg"; return; fi
+  mkdir -p "$co/merge"
+  printf 'mine\n' > "$co/merge/cloud_allow.json"
+  printf 'merge/cloud_allow.json\n' >> "$(git -C "$co" rev-parse --absolute-git-dir)/info/exclude"
+  if [ -n "$(git -C "$co" status --porcelain)" ]; then bad "$name" "FIXTURE the ignored file shows in git status"; return; fi
+  move_install
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(cat "$co/merge/cloud_allow.json")" != mine ]; then
+    bad "$name" "the ignored file was overwritten: it now holds [$(cat "$co/merge/cloud_allow.json")]"; return
+  fi
+  if ! printf '%s\n' "$out" | grep -q 'WARN.*merge/cloud_allow.json'; then
+    bad "$name" "no WARN names the ignored file: $(install_problems)"; return
   fi
   ok "$name"
 }
@@ -7231,23 +7271,36 @@ caseM6() {
 }
 
 # caseM7: control. A clean, detached checkout at a commit main holds moves to origin/main and installs from it.
-caseM7() {
-  name="caseM7: control: a clean, detached checkout at a commit main holds moves to origin/main and installs its files"
-  if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
-  move_fixture m7 stale
-  if ! msg=$(stale_fixture_ok); then bad "$name" "FIXTURE $msg"; return; fi
+# m7_run FORM: a clean, detached checkout at old, the same fixture for both forms. FORM main: the install follows main. FORM
+# nostable: the install takes its default ref, stable, and origin has no stable branch, so the move falls back to main.
+# Prints the first failure and returns 1. Runs in a subshell, so MOVE_REF stays local to it.
+m7_run() {
+  move_fixture "m7$1" stale
+  if ! msg=$(stale_fixture_ok); then printf 'FIXTURE %s' "$msg"; return 1; fi
   if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ] || git -C "$co" symbolic-ref -q HEAD >/dev/null \
      || [ -n "$(git -C "$co" status --porcelain)" ]; then
-    bad "$name" "FIXTURE the checkout is not a clean detached checkout at old"; return
+    printf 'FIXTURE the checkout is not a clean detached checkout at old'; return 1
+  fi
+  if [ "$1" = nostable ]; then
+    if git -C "$fx/bare.git" rev-parse -q --verify refs/heads/stable >/dev/null; then printf 'FIXTURE origin has a stable branch'; return 1; fi
+    MOVE_REF=stable
   fi
   move_install
-  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ $rc -ne 0 ]; then printf 'install.sh exited %s: %s' "$rc" "$(install_problems)"; return 1; fi
   if [ "$(git -C "$co" rev-parse HEAD)" != "$want" ] || git -C "$co" symbolic-ref -q HEAD >/dev/null; then
-    bad "$name" "the checkout is not detached at origin/main [$want]: $(git -C "$co" rev-parse HEAD)"; return
+    printf 'the checkout is not detached at origin/main [%s]: %s' "$want" "$(git -C "$co" rev-parse HEAD)"; return 1
   fi
   mm=$(main_mismatch "$want" "$h/.claude-cfg" "$h")
-  if [ -n "$mm" ]; then bad "$name" "$mm"; return; fi
-  ok "$name"
+  if [ -n "$mm" ]; then printf '%s' "$mm"; return 1; fi
+  return 0
+}
+
+caseM7() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseM7" "jq not found"; return; fi
+  name="caseM7: control: a clean, detached checkout at a commit main holds moves to origin/main and installs its files"
+  if msg=$(m7_run main); then ok "$name"; else bad "$name" "$msg"; fi
+  name="caseM7 (no stable): a clean, detached checkout at a commit main holds moves to origin/main when origin has no stable branch, and installs its files"
+  if msg=$(m7_run nostable); then ok "$name"; else bad "$name" "$msg"; fi
 }
 
 # m8_check LABEL: after the install named LABEL, the mirror is at main ($want), refreshed in place (the sentinel survives),
@@ -7420,6 +7473,39 @@ caseM10() {
   if msg=$(m10_run stalefetch); then ok "$name"; else bad "$name" "$msg"; fi
   name="caseM10 (stalekeep): origin unreachable with HEAD at the origin/main record: one WARN names the failed fetch, the log says last fetched main, no tip is claimed, and the checkout is the source"
   if msg=$(m10_run stalekeep); then ok "$name"; else bad "$name" "$msg"; fi
+}
+
+# ---- caseM20: a checkout in an unfinished git operation is not moved. Each row plants one operation's state under the
+# checkout's git dir. A move resets HEAD and so drops what the operation holds. The rows are the operations git records as a
+# file or a folder under the git dir; the three that name a commit hold the old commit, so git reads them as valid.
+# m20_row OP KIND: prints the first failure and returns 1. Runs in a subshell, so the fixture globals stay local to it.
+m20_row() {
+  move_fixture "m20-$1" stale
+  if ! msg=$(stale_fixture_ok); then printf 'FIXTURE %s' "$msg"; return 1; fi
+  m20_gd=$(git -C "$co" rev-parse --absolute-git-dir)
+  case "$1" in
+    MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD) printf '%s\n' "$old" > "$m20_gd/$1" ;;
+    *) case "$2" in
+         dir) mkdir -p "$m20_gd/$1" ;;
+         *) printf 'x\n' > "$m20_gd/$1" ;;
+       esac ;;
+  esac
+  if [ -n "$(git -C "$co" status --porcelain)" ]; then printf 'FIXTURE the planted %s made the checkout dirty' "$1"; return 1; fi
+  move_install
+  if [ "$rc" -ne 0 ]; then printf 'install.sh exited %s: %s' "$rc" "$(install_problems)"; return 1; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ]; then
+    printf 'the checkout moved from [%s] to [%s] during an unfinished %s' "$old" "$(git -C "$co" rev-parse HEAD)" "$1"; return 1
+  fi
+  return 0
+}
+
+caseM20() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseM20" "jq not found"; return; fi
+  for row in MERGE_HEAD:file rebase-merge:dir rebase-apply:dir BISECT_LOG:file CHERRY_PICK_HEAD:file REVERT_HEAD:file; do
+    op=${row%%:*}; kind=${row#*:}
+    name="caseM20 ($op): a checkout in an unfinished $op operation is not moved by a cloud install"
+    if msg=$(m20_row "$op" "$kind"); then ok "$name"; else bad "$name" "$msg"; fi
+  done
 }
 
 # ---- caseM11-M14: the mirror refresh (install.sh mirror_refresh). A mirror whose main moved off mirrorSha without a local commit
@@ -8773,6 +8859,8 @@ run caseL3
 run caseL4
 run caseM1
 run caseM2
+run caseM2s
+run caseM2i
 run caseM3
 run caseM4
 run caseM5
@@ -8790,6 +8878,7 @@ run caseM16
 run caseM17
 run caseM18
 run caseM19
+run caseM20
 run pinmove1
 run pinmove2
 run pinmove3
