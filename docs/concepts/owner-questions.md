@@ -9,6 +9,7 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 - record: question-reviewer-agent-hook
 - record: owner-judge-test
 - record: decisions-reach-a-clickable-pick
+- record: pick-cites-ruling-before-send
 - record: cross-repo-question-checked
 - record: option-keys-are-letters
 - record: item-field-rendered
@@ -76,9 +77,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 237bfcc756247d58c119427fb6094b075ab59dff
+Built from store commit 5bc4ed2e7ecf9fbb6f034251cd45c5f3fcd27c71
 
-Built from records commit 20a1ba0113202d404809b3579b13b09453420004
+Built from records commit 2103c17ee62076bad68eaf9ad23becbe7da02e1a
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -146,6 +147,7 @@ Built from records commit 20a1ba0113202d404809b3579b13b09453420004
 - record, 2026-10-22: Code, then one Opus call, reviews each question before the owner sees it, ruling text: `Owner rulings, 2026-10-22 10:18 CDT:` — question-reviewer-agent-hook, no step
 - record, 2026-10-29: A waiting-page decision reaches the owner only when he can judge it, ruling text: `A session asks the owner a decision only when he can judge it from what he already knows.` — owner-judge-test, no step
 - record, 2026-10-27: A decision always reaches a pick you can click, ruling text: `` Roadmap step c118, 2026-10-27, rewritten under owner ruling 2026-11-01 23:31 CST (decision `questions-go-to-owner`, "Same turn to the page"). `` — decisions-reach-a-clickable-pick, no step
+- record, no date: A coordinator's pick cites a ruling before it is sent, ruling text: `` A coordinator's message that states a labeled pick cites the ruling it rests on, or says `no ruling found:` and what it searched. `` — pick-cites-ruling-before-send, no step
 - record, no date: A question on another repo is checked with that repo, ruling text: `An open decision or task on a repo's waiting page names the repo it is about.` — cross-repo-question-checked, no step
 - record, 2026-10-30: A waiting-page option's key is the letter the page shows, ruling text: `` The waiting page shows an option by its position, as a letter: the first option is A, the second B (`skills/waiting-page/page.html`, symbol `letterOf`). `` — option-keys-are-letters, no step
 - record, 2026-10-30: A waiting item names only fields the page renders, ruling text: `A field on a waiting item is for the owner to read.` — item-field-rendered, no step
