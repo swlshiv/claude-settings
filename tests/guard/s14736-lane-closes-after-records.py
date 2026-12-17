@@ -630,11 +630,17 @@ archive_allow("a desktop-shaped record of a session with no parentSessionId, not
               archive_steer_path("desk-not-lane"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS)
 # A desktop app session has no cloud id (CLAUDE_CODE_REMOTE_SESSION_ID unset) and names itself by its local id in
 # CLAUDE_CODE_HOST_SESSION_ID (decision lease, the desktop measure). A self archive of its merged lane is allowed. The guard
-# resolves self through override.remote_session_id, which reads the cloud id only, so it refuses the archive as an
-# unresolvable self. The control is the explicit-id merged case above, which passes.
+# resolves self to the host's local id when no cloud id is set, so the merged lane's record decides. The control is the
+# explicit-id merged case above, which passes.
 self_archive("a self archive on the desktop tool, by a desktop lane whose pull request was MERGED, with the host's local id and no cloud id, is allowed",
              "allow", archive_steer_path("desk-self-merged"), fake_gh_path(ARCHCLOSED),
              env={"CLAUDE_CODE_REMOTE_SESSION_ID": None, "CLAUDE_CODE_HOST_SESSION_ID": DESK_SELF})
+# A cloud id of another shape (no cse_ prefix) gives no own session, and the host's local id does not stand in for it, even
+# where that id names a merged lane. The refusal is the same unresolvable-self refusal.
+self_archive("a self archive on the desktop tool, with a malformed cloud id and the host's local id of a merged lane, is refused",
+             "deny", archive_steer_path("desk-self-merged"), fake_gh_path(ARCHCLOSED),
+             carries=(("self", "resolve", "own session"),),
+             env={"CLAUDE_CODE_REMOTE_SESSION_ID": "5a1e0d10-0000-4000-8000-00000000d504", "CLAUDE_CODE_HOST_SESSION_ID": DESK_SELF})
 archive_refuse("an incident lane: its branch is ahead of main in q_max, on no pull request, and claude-settings has no such branch: refused",
                role_path("archive-inc"), fake_gh_path(ARCHINC_NOPR), carries=ARCHIVE_NOPR_PIN, lacks=ARCHIVE_NO_BRANCH)
 # The numbered copy and the branch tip are two parts of the remedy. This case pins each on its own, so a refusal that
