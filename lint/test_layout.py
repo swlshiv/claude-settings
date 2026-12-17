@@ -87,6 +87,15 @@ ACCOUNT_ENV = "CLAUDE_CODE_ACCOUNT_UUID"  # the session's account UUID, read fro
 SESSION_UUID = "00000000-0000-4000-8000-000000000001"  # fake account UUIDs: this session's, and another account's
 OTHER_UUID = "00000000-0000-4000-8000-000000000002"
 HEX_UUID = "0000abcd-0000-4000-8000-00000000000c"  # a fake UUID with letters, so its case can be tried both ways
+# Every spelling of one account UUID that the label rule (layout.py _links) must refuse: hyphenated, braced, 32 hex digits
+# and urn:uuid:, each in upper and lower case (the urn scheme name too, as URN:UUID:).
+UUID_SPELLINGS = (
+    HEX_UUID, HEX_UUID.upper(),
+    "{%s}" % HEX_UUID, "{%s}" % HEX_UUID.upper(),
+    HEX_UUID.replace("-", ""), HEX_UUID.replace("-", "").upper(),
+    "urn:uuid:" + HEX_UUID, "urn:uuid:" + HEX_UUID.upper(), "URN:UUID:" + HEX_UUID.upper(),
+)
+PLAIN_LABELS = ("gmail", "dec7", "outlook", "work", "a1b2c3d4", "deadbeef")  # labels in use; the hex-like three are the over-refusal guard
 
 
 class Tree(unittest.TestCase):
@@ -1246,32 +1255,33 @@ class Registry(Tree):
                          "the link was not written as the session's account")
 
     def test_cli_never_writes_a_uuid_shaped_label_into_the_extras_file(self):
-        """A UUID-shaped account label never reaches the tracked extras file. set-waiting-page refuses it with exit 2 and
-        leaves the file as it was: when the map names this session by one, when account-label recorded one first, and
-        when it is given as the label."""
+        """A UUID-shaped account label never reaches the tracked extras file, in any spelling of UUID_SPELLINGS.
+        set-waiting-page refuses it with exit 2 and leaves the file as it was: when the map names this session by one,
+        when account-label recorded one first, and when it is given as the label."""
         extras = os.path.join(self.tree, *EXTRAS.split("/"))
-        account_label = [os.path.join(LINT, "layout.py"), "account-label", HEX_UUID]
 
         def page_cli(*label):
             return [os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.OTHER, *label]
 
-        states = (
-            ("a map that names this session by a UUID-shaped label", dict(labels={SESSION_UUID: HEX_UUID}), None, page_cli()),
-            ("account-label recorded a UUID, then set-waiting-page with no label", dict(), account_label, page_cli()),
-            ("a UUID-shaped label given to set-waiting-page", dict(), None, page_cli(HEX_UUID)),
-        )
-        for name, session, prepare, command in states:
-            with self.subTest(state=name):
-                self.registry([self.page_entry(links=[])])
-                self.set_session(**session)
-                if prepare is not None:
-                    run(prepare, self.tree)
-                with open(extras, "rb") as handle:
-                    before = handle.read()
-                code, out = run(command, self.tree)
-                self.assertEqual(code, 2, "%s: exit %d, not 2: %s" % (name, code, out))
-                with open(extras, "rb") as handle:
-                    self.assertEqual(handle.read(), before, "%s: the tracked extras file changed" % name)
+        for label in UUID_SPELLINGS:
+            account_label = [os.path.join(LINT, "layout.py"), "account-label", label]
+            states = (
+                ("a map that names this session by a UUID-shaped label", dict(labels={SESSION_UUID: label}), None, page_cli()),
+                ("account-label recorded a UUID, then set-waiting-page with no label", dict(), account_label, page_cli()),
+                ("a UUID-shaped label given to set-waiting-page", dict(), None, page_cli(label)),
+            )
+            for name, session, prepare, command in states:
+                with self.subTest(label=label, state=name):
+                    self.registry([self.page_entry(links=[])])
+                    self.set_session(**session)
+                    if prepare is not None:
+                        run(prepare, self.tree)
+                    with open(extras, "rb") as handle:
+                        before = handle.read()
+                    code, out = run(command, self.tree)
+                    self.assertEqual(code, 2, "label %r, %s: exit %d, not 2: %s" % (label, name, code, out))
+                    with open(extras, "rb") as handle:
+                        self.assertEqual(handle.read(), before, "label %r, %s: the tracked extras file changed" % (label, name))
 
     def test_page_for_an_account_with_no_link_reads_the_first_link(self):
         self.registry([self.page_entry(links=[{"account": "work", "url": self.PAGE},
@@ -1384,11 +1394,16 @@ class AccountLabel(Tree):
         return run([os.path.join(LINT, "layout.py"), "account-label", label], self.tree)
 
     def test_account_label_writes_this_sessions_uuid_under_its_label_and_exits_0(self):
-        self.set_session()
-        code, out = self.verb("work")
-        self.assertEqual(code, 0, "the CLI with a session UUID did not exit 0: %s" % out)
-        self.assertEqual(self.read_map(), {SESSION_UUID: "work"}, "the UUID was not written under its label")
-        self.assertFalse(os.path.exists(os.path.join(self.tree, "account-labels.json")), "the map was written in the working folder")
+        """Each plain label in use is written under this session's UUID and exits 0. The hex-like labels in PLAIN_LABELS
+        are the ones a fix that refuses any hex run would wrongly refuse too."""
+        for label in PLAIN_LABELS:
+            with self.subTest(label=label):
+                self.set_session()
+                code, out = self.verb(label)
+                self.assertEqual(code, 0, "label %r: the CLI with a session UUID did not exit 0: %s" % (label, out))
+                self.assertEqual(self.read_map(), {SESSION_UUID: label}, "label %r: the UUID was not written under its label" % label)
+                self.assertFalse(os.path.exists(os.path.join(self.tree, "account-labels.json")),
+                                 "label %r: the map was written in the working folder" % label)
 
     def test_account_label_keeps_the_other_accounts_entries(self):
         self.set_session(labels={OTHER_UUID: "outlook"})
@@ -1425,9 +1440,10 @@ class AccountLabel(Tree):
                     self.assertEqual(self.snapshot(), before, "label %r, %s: the map changed" % (label, name))
 
     def test_account_label_refuses_a_uuid_shaped_label_and_writes_nothing(self):
-        """A label that is an account UUID is refused, in either case: the map names an account by its label, and a UUID
-        there would reach the tracked extras file through set-waiting-page with no label."""
-        for label in (HEX_UUID, HEX_UUID.upper()):
+        """A label that is an account UUID is refused in every spelling of UUID_SPELLINGS: hyphenated, braced, bare hex and
+        urn:uuid:, each in upper and lower case. The map names an account by its label, and a UUID there would reach the
+        tracked extras file through set-waiting-page with no label."""
+        for label in UUID_SPELLINGS:
             for name, labels in (("no map", None), ("a map that holds another account", {OTHER_UUID: "outlook"})):
                 with self.subTest(label=label, state=name):
                     self.set_session(labels=labels)
