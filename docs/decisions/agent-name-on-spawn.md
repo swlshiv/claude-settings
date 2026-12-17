@@ -41,7 +41,7 @@ The send half, under rule `sendmessage-session-id` (the rule that judges a SendM
 - Scan result: 0 lane sessions proven, so 0 bare-id sends to a still-named spawn counted in lane sessions. Scope: 124 local main-session transcripts that hold a `SendMessage` and the lane tag.
 - Unmeasured for cloud lanes. The lane proof reads the session's own id from the environment, and local transcripts do not hold it.
 - Reviewer's count, not reproduced: 0 raw-id sends to a current name holder, against 61 sends by name.
-- Script: `count_bare_id.py`, a read-only scan kept in the agent's scratchpad, not in the repo. It calls the guard's `spawn_kinds`, `_own_record_is_lane` and `_AGENT_REF`.
+- Method: a read-only scan, not kept in the repo. It calls the guard's `spawn_kinds`, `_own_record_is_lane` and `_AGENT_REF`.
 
 ## Limits
 
