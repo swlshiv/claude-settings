@@ -68,6 +68,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: answered-needs-source
 - record: answered-claims-match-page
 - record: claims-carry-backing
+- record: verdict-claim-on-send
 - record: rewrite-cite-predates-ruling
 - record: cant-claim-needs-probe
 - record: item-field-rendered
@@ -144,7 +145,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit 5bc4ed2e7ecf9fbb6f034251cd45c5f3fcd27c71
 
-Built from records commit d166060443a67299ac3ed07aa1ef567ab922a755
+Built from records commit b9a7b6f2342a581ef6949e28a7dc3833498e5c4a
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -314,6 +315,7 @@ Built from records commit d166060443a67299ac3ed07aa1ef567ab922a755
 - record, 2026-11-02: A reply line that says "answered" cites its source, ruling text: `` The answered-source check, in the Stop hook `lint/report_guard.py` (rule `answered-needs-source`), refuses a reply when a line of it says "answered" and cites n… `` — answered-needs-source, no step
 - record, 2026-11-15: A claim that a waiting-page item is answered matches the page, ruling text: `The answered-claim check refuses a sent message or brief that says a waiting-page item is answered, when the page's data in git holds no owner answer for that i…` — answered-claims-match-page, no step
 - record, 2026-11-06: A definitive prose claim carries its backing or a route row, ruling text: `Owner goal, 2026-11-06 11:36 CST: every definitive prose claim is backed and verifiable.` — claims-carry-backing, no step
+- record, 2026-12-17: A send that forecasts a check's verdict carries its run or cite, ruling text: `` Coordinator pick, 2026-12-17 05:27 CST, process-only, reversible: the send rule for a verdict forecast has its own record, this one, and cites `claims-carry-bac… `` — verdict-claim-on-send, no step
 - record, 2026-11-01: A reply never says a record was rewritten for a ruling it predates, ruling text: `` The report guard (`lint/report_guard.py`) checks each landed turn's reply. `` — rewrite-cite-predates-ruling, no step
 - record, 2026-11-15: A cannot-claim for an act outside the table needs one probe, ruling text: `` A reply that says this session cannot do an act outside the table must run one probe in its turn, or say `unchecked`. `` — cant-claim-needs-probe, no step
 - record, 2026-10-30: A waiting item names only fields the page renders, ruling text: `A field on a waiting item is for the owner to read.` — item-field-rendered, no step
