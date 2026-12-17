@@ -2519,16 +2519,17 @@ playwright_checkout() {
   cp "$INSTALL_SH" "$1/install.sh"
   ( cd "$1" && printf '{}\n' > package-lock.json && git add -A && git commit -q -m lock )
 }
-# playwright_windows CO HOME NAME: a local install of CO on a Windows uname, with npm and npx stubs first on PATH and
-# LOCALAPPDATA in HOME's run folder. Sets pw_out (stdout and stderr), pw_rc and pw_calls (the npx stub's record).
-# No PLAYWRIGHT_BROWSERS_PATH is set: env -i strips it, and decision playwright-browsers-path forbids setting it.
+# playwright_windows CO HOME NAME [BROWSERS]: a local install of CO on a Windows uname, with npm and npx stubs first on PATH and
+# LOCALAPPDATA in HOME's run folder. BROWSERS, when given, is PLAYWRIGHT_BROWSERS_PATH for that install's child process only:
+# the install reads it, and this shell never sets it. Without BROWSERS, env -i strips the variable.
+# Sets pw_out (stdout and stderr), pw_rc and pw_calls (the npx stub's record).
 playwright_windows() {
   pw_bin="$work/$3-uname"; pw_npm="$work/$3-npm"
   make_uname_stub "$pw_bin" MINGW64_NT-10.0-26200
   npm_stub_bin "$pw_npm"
   mkdir -p "$2/AppData/Local"
   pw_out=$(cd "$1" && env -i "$REG_STUB_ENV" PATH="$pw_bin:$pw_npm:$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$2/.claude-cfg" \
-    LOCALAPPDATA="$2/AppData/Local" bash ./install.sh 2>&1); pw_rc=$?
+    LOCALAPPDATA="$2/AppData/Local" ${4+"PLAYWRIGHT_BROWSERS_PATH=$4"} bash ./install.sh 2>&1); pw_rc=$?
   pw_calls="$pw_npm/npx.calls"
 }
 # pw_land: the lines of pw_out that say where the browsers land. Sets land_n (how many) and land_line (the first one).
@@ -2574,6 +2575,48 @@ tools_playwright2() {
     bad "$name" "the install did not log that the browser build ran"
   else
     ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# PLAYWRIGHT_BROWSERS_PATH=0 is playwright's sentinel for the browsers inside node_modules/playwright-core, so the line
+# must name that folder and not the bare value 0.
+tools_playwright3() {
+  name="tools_playwright3: with PLAYWRIGHT_BROWSERS_PATH=0 a Windows install logs that the browsers land in node_modules/playwright-core/.local-browsers"
+  h=$(new_home); co="$work/tools_playwright3-checkout"
+  playwright_checkout "$co"
+  playwright_windows "$co" "$h" tools_playwright3 0
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "node_modules/playwright-core/.local-browsers"; then
+      bad "$name" "the line '$land_line' does not name node_modules/playwright-core/.local-browsers for PLAYWRIGHT_BROWSERS_PATH=0"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# With PLAYWRIGHT_BROWSERS_PATH set to a folder, the browsers land in that folder, so the line names it, not the platform default.
+tools_playwright4() {
+  name="tools_playwright4: with PLAYWRIGHT_BROWSERS_PATH set to a folder, a Windows install logs that the browsers land in that folder"
+  h=$(new_home); co="$work/tools_playwright4-checkout"; want="$work/tools_playwright4-browsers"
+  playwright_checkout "$co"
+  playwright_windows "$co" "$h" tools_playwright4 "$want"
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$want"; then
+      bad "$name" "the line '$land_line' does not name $want, the folder in PLAYWRIGHT_BROWSERS_PATH"
+    else
+      ok "$name"
+    fi
   fi
   rm -rf "$h"
 }
@@ -8735,6 +8778,8 @@ run cloud_startup9
 run cloud_startup10
 run tools_playwright1
 run tools_playwright2
+run tools_playwright3
+run tools_playwright4
 run skills_bak1
 run skills_bak2
 run skills_bak3
