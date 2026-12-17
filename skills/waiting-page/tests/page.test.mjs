@@ -7428,6 +7428,40 @@ test("ask sheet: with an ask receipt showing at 667 by 375, Add to list and Send
   assert.ok(at.add >= 0.9, `with an ask receipt showing, Add to list is ${Math.round(at.add * 100)}% in view at 667 by 375`);
   assert.ok(at.send >= 0.9, `with an ask receipt showing, Send ask is ${Math.round(at.send * 100)}% in view at 667 by 375`);
 });
+// The share of the Ask box's first line that a reader sees: the points across the box's top line that hit-test to it. installShown must have run.
+const askFirstLineShown = (page) => page.evaluate(() => {
+  const el = document.querySelector("#askText"), r = el.getBoundingClientRect(), x = r.left + r.width / 2;
+  const band = Math.min(parseFloat(getComputedStyle(el).lineHeight) || 16, r.height);
+  let n = 0, all = 0;
+  for (let y = r.top + 1; y < r.top + band; y += 1) { all++; const h = document.elementFromPoint(x, y); if (h && (h === el || el.contains(h))) n++; }
+  return all ? n / all : 0;
+});
+// After a refused send, the Ask box's first line is in view, Add to list and Send ask stay whole, and the bar stays within its cap (decision
+// page-ask-sheet-bar: 40%, with the 9.5rem floor on a screen 500 px high or less). 568 by 320 is not asserted: its cut is accepted (design note 8).
+for (const [width, height] of [[667, 375], [360, 480]]) {
+  test(`ask sheet: after a refused send at ${width} by ${height}, the Ask box's first line shows, Add to list and Send ask stay in view, and the bar stays within its cap`, async (t) => {
+    const page = await open(t, { items: [CARD_1130], failSetText: "Refused ask", viewport: { width, height } }); if (!page) return;
+    await openAskSheet(page);
+    await mustHave(page, ASK.box, "Ask box");
+    await page.fill(ASK.box, "Refused ask one");
+    await mustHave(page, ASK.send, "Send ask button");
+    await page.click(ASK.send);
+    const refused = await page.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((li) => li.textContent.includes("Not saved")), ASK.rows).then(() => true, () => false);
+    assert.equal(refused, true, `at ${width} by ${height} the refused send shows no Not saved row, so the refused state is not tested`);
+    await openAskSheet(page);
+    await mustHave(page, ASK.box, "Ask box");
+    await waitFrames(page);
+    await installShown(page);
+    const first = await askFirstLineShown(page);
+    assert.ok(first >= 0.9, `after a refused send at ${width} by ${height}, the Ask box's first line is ${Math.round(first * 100)}% in view`);
+    const at = await buttonsInView(page);
+    assert.ok(at.add >= 0.9, `after a refused send at ${width} by ${height}, Add to list is ${Math.round(at.add * 100)}% in view`);
+    assert.ok(at.send >= 0.9, `after a refused send at ${width} by ${height}, Send ask is ${Math.round(at.send * 100)}% in view`);
+    const bar = await page.evaluate(() => document.getElementById("bar").getBoundingClientRect().height);
+    assert.ok(bar <= barCap(height) + 0.5, `after a refused send at ${width} by ${height}, the bar is ${Math.round(bar)} px, over its ${Math.round(barCap(height))} px cap`);
+  });
+}
+
 // On a phone the hint spans the whole Ask row, so the buttons sit under it. A short screen (a phone on its side) keeps that: the hint is
 // at least 90% of the row's width. The control is the same phone width on a tall screen, which holds the layout today.
 for (const [h, what] of [[500, ""], [800, " (control)"]]) {
