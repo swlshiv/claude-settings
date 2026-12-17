@@ -3,8 +3,9 @@
 
 Run in a clone of the repo (origin is the repo) whose HEAD is the commit to describe: the pages workflow checks out the tip
 of the base branch, so a re-run of an old run builds the newest generated index, never an older one. The generator (lint/hook_catalog.py
-of the checkout) writes its pages under a folder outside the tree with `--link-base` and `--built-from`: each link of the
-records page then points at the base branch, and each page names the commit it was built from. One commit holds exactly those
+of the checkout) runs twice, each time writing under a folder outside the tree with `--built-from`. The first run writes the records page and the
+catalog, with `--link-base`: each link of the records page then points at the base branch. The second, `--concepts`, writes each concept page filled from the
+ruled store (the branch `roadmap`, fetched first at depth 1). Each page names the commit it was built from. One commit holds exactly those
 pages, so a page that the generator no longer writes is gone from the branch in the same commit. Its parent is the branch's tip, and the first commit has none.
 The commit message carries the line `Pages-source: <sha>`.
 
@@ -12,10 +13,10 @@ A run commits only when the pages differ from the tip's. The pages name their co
 gives a new page, and only a re-run of the same commit changes nothing. The push is never forced. A push that origin rejects
 is a red run: one workflow group runs one writer at a time, so a rejection means something else moved the branch, and the next
 run builds on the new tip. A read that cannot run is UNKNOWN (exit 2), never a pass. So are a missing LINK_BASE, a generator that exits 2, and a generator that
-writes no page while the pages branch stands: an empty output is more likely a fault than a fact.
+writes no page while the pages branch stands: an empty output is more likely a fault than a fact. The same holds for a generator that writes no concept page while the branch holds one.
 
-The token goes to the push alone: the reads of origin (`ls-remote`, the fetch) carry none, and the generator and every other child run without GH_TOKEN. The fetch takes the tip only
-(`--depth 1`): the run reads the tip's tree and parents the new commit on it. A network call that sends no byte for HANG_SECONDS_DEFAULT seconds ends by git's own silence stop
+The token goes to the push alone: the reads of origin (`ls-remote`, the fetches) carry none, and the generator and every other child run without GH_TOKEN. Each fetch takes the tip only
+(`--depth 1`): the run reads the pages tip's tree and parents the new commit on it, and reads the ruled store from the roadmap tip. A network call that sends no byte for HANG_SECONDS_DEFAULT seconds ends by git's own silence stop
 (`http.lowSpeedLimit` and `http.lowSpeedTime`: the hang rule of decision hang-stop, with the number of its one home, hooks/_nowindow.py). No wall-clock cap bounds a call: the job's own limit bounds the run.
 
 Environment:
@@ -37,7 +38,10 @@ import tempfile
 from base64 import b64encode
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lint"))
 from _nowindow import HANG_SECONDS_DEFAULT  # noqa: E402  the hang stop's one home: the seconds with no byte after which a call ends
+from hook_catalog import CONCEPTS_DIR  # noqa: E402  the folder of the concept pages: one home
+from ruled_store import STORE_REF  # noqa: E402  the ruled store's remote branch: one home
 
 IDENTITY = {
     "GIT_AUTHOR_NAME": "github-actions[bot]",
@@ -97,12 +101,14 @@ class Repo:
 
 
 def generate(root, generator, out, cfg, sha):
-    run = subprocess.run([sys.executable, generator, "--root", root, "--out", out, "--link-base", cfg["link_base"], "--built-from", sha],
-                         capture_output=True, text=True, check=False, env=without_token(os.environ))
-    sys.stdout.write(run.stdout)
-    if run.returncode != 0:
-        why = "the generator failed (exit %d): %s" % (run.returncode, (run.stderr or run.stdout).strip())
-        raise unknown(why) if run.returncode == 2 else failed(why)
+    """Run the generator for the records page and the catalog, then for the concept pages, both into `out`."""
+    for mode in (["--link-base", cfg["link_base"]], ["--concepts"]):
+        run = subprocess.run([sys.executable, generator, "--root", root, "--out", out, "--built-from", sha, *mode],
+                             capture_output=True, text=True, check=False, env=without_token(os.environ))
+        sys.stdout.write(run.stdout)
+        if run.returncode != 0:
+            why = "the generator failed (exit %d): %s" % (run.returncode, (run.stderr or run.stdout).strip())
+            raise unknown(why) if run.returncode == 2 else failed(why)
 
 
 def tree_of(repo, out, scratch):
@@ -123,13 +129,28 @@ def stands(repo, branch):
     return bool(listed.stdout.strip())
 
 
-def publish(repo, branch, sha, tree):
-    parent = None
-    if stands(repo, branch):
-        fetched = repo.git("fetch", "--no-tags", "--depth", "1", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch), net=True)
-        if fetched.returncode != 0:
-            raise unknown("fetch of %s failed: %s" % (branch, fetched.stderr.strip()))
-        parent = repo.out("rev-parse", "refs/remotes/origin/" + branch, why="cannot read the fetched " + branch)
+def fetch_tip(repo, branch):
+    """Fetch the tip of origin's `branch` (depth 1, no token) and return its commit, or None when origin has no such branch."""
+    if not stands(repo, branch):
+        return None
+    fetched = repo.git("fetch", "--no-tags", "--depth", "1", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch), net=True)
+    if fetched.returncode != 0:
+        raise unknown("fetch of %s failed: %s" % (branch, fetched.stderr.strip()))
+    return repo.out("rev-parse", "refs/remotes/origin/" + branch, why="cannot read the fetched " + branch)
+
+
+def fetch_store(repo):
+    """Fetch the ruled store's branch, which the concept pages are filled from. A repo with no such branch needs none."""
+    fetch_tip(repo, STORE_REF.partition("/")[2])
+
+
+def holds_concept_pages(repo, tip):
+    """True when the commit `tip` holds a concept page."""
+    return bool(repo.out("ls-tree", "-r", "--name-only", tip, "--", CONCEPTS_DIR, why="cannot read the tip's tree"))
+
+
+def publish(repo, branch, sha, tree, parent):
+    if parent:
         if repo.out("rev-parse", parent + "^{tree}", why="cannot read the tip's tree") == tree:
             print("pages: nothing changed (%s already holds the pages of %s)" % (branch, sha))
             return 0
@@ -156,14 +177,19 @@ def run(cfg):
     try:
         out = os.path.join(scratch, "pages")
         os.makedirs(out)
+        fetch_store(repo)
         generate(root, cfg["generator"] or os.path.join(root, "lint", "hook_catalog.py"), out, cfg, sha)
+        parent = fetch_tip(repo, branch)
         if not any(files for _folder, _dirs, files in os.walk(out)):
             # A generator that writes no page is more likely a fault than a fact. With the branch standing, the old pages would stay as if current.
-            if stands(repo, branch):
+            if parent:
                 raise unknown("the generator wrote no page, and %s still holds the pages of an older commit" % branch)
             print("pages: nothing to publish (the generator wrote no page, and %s has none)" % branch)
             return 0
-        return publish(repo, branch, sha, tree_of(repo, out, scratch))
+        if parent and holds_concept_pages(repo, parent) and not os.path.isdir(os.path.join(out, *CONCEPTS_DIR.split("/"))):
+            # The same fault, for the concept pages alone: the generator wrote the other pages, so the branch would drop its concept pages as if none were left.
+            raise unknown("the generator wrote no concept page, and %s still holds the concept pages of an older commit" % branch)
+        return publish(repo, branch, sha, tree_of(repo, out, scratch), parent)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
