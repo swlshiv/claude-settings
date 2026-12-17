@@ -1278,6 +1278,23 @@ def _presence(env, name=TOKEN_KEY):
     return "present" if name in env else "absent"
 
 
+def _key_file_reads(name, setup, **kwargs):
+    """Run one call with `setup` writing the stored keys, and count the reads of `state/hook-api-key` it makes.
+    Return (verdict, error, reads)."""
+    reads = []
+    real = dw._stored_secret
+
+    def counting(filename, label):
+        reads.append(filename)
+        return real(filename, label)
+
+    with scratch_config(name, **kwargs) as cfg:
+        setup(cfg)
+        with mock.patch.object(dw, "_stored_secret", counting):
+            verdict, error = _run_invoke({})
+    return verdict, error, reads.count("hook-api-key")
+
+
 # T1. Each stored credential reaches the child's env as the variable the child reads, one row per source. The token
 # row is the token route. A key row gives the child its key and no OAuth token: the child gets exactly one auth variable.
 def case_token_t1_file_reaches_child_env():
@@ -1311,6 +1328,20 @@ def case_token_t1_file_reaches_child_env():
         for name in absent:
             check("token_t1(%s): child env has no %s" % (label, name), name not in env,
                   "%s is %s" % (name, _presence(env, name)))
+
+    # The key file is read once for a call whose first key works: the call reads it to choose the key, and the child start takes
+    # that key with no second read. A key from the environment is read from the environment, so the file is not read at all.
+    rows = (
+        ("key file", lambda cfg: _key_file(cfg, FAKE_KEY + "\n"), {}, 1),
+        ("key file two lines", lambda cfg: _key_file(cfg, FAKE_KEY + "\n" + FAKE_KEY2 + "\n"), {}, 1),
+        ("key env", lambda cfg: None, {"hook_key_env": FAKE_KEY}, 0),
+        ("key env comma list", lambda cfg: None, {"hook_key_env": FAKE_KEY + "," + FAKE_KEY2}, 0),
+    )
+    for label, setup, kwargs, want in rows:
+        verdict, error, reads = _key_file_reads("reads-" + label.replace(" ", "-"), setup, **kwargs)
+        check("token_t1(%s, reads): the call returns ALLOW" % label, verdict == ALLOW and error is None, error)
+        check("token_t1(%s, reads): key file reads match the source of the key" % label, reads == want,
+              "hook-api-key read %d time(s), want %d" % (reads, want))
 
 
 # T3. The parent's own auth variables are never passed through: a stored file is the only source. The allowlist
