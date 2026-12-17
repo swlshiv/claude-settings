@@ -31,6 +31,11 @@ sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no te
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
 import guard_load_brake  # noqa: E402  the brake's CPU judge: load_stand_in patches its reading, never the live load
+REAL_CPU_WAIT = guard_load_brake.wait_for_cpu  # captured before setUpModule's quiet stand-in (cpu_wait.start_quiet) replaces it
+
+
+def no_sleep(seconds):  # a case whose CPU reads under the limit never polls again: a sleep means the reading was over it
+    raise AssertionError("the CPU wait slept %r s in a case whose CPU is under the limit" % (seconds,))
 import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): run_ready_checks reads the drives first
 from shards import iter_tests, select_shard as select_named_shard, shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 from proc_fixture import stop_group, wait_for  # noqa: E402  the one home of the process helpers (testing/proc_fixture.py)
@@ -33564,13 +33569,24 @@ class DraftReady(CloudSession):
         self.assertEqual(self.host.readies, [], "a failing quick check marked #101 ready: " + out)
         self.assertEqual(self.lane_pushes(), [], "a failing quick check pushed to the lane: " + out)
 
-    def busy_wait_with_quick_checks(self, checks_state="pass", touched="in_progress", checks_read=None):
+    def point_lane_at_base(self, name):
+        """Lane #101 names `name` as its base: a branch of origin at main's tip, so the base exists. Call after lane(), which sets the pull request."""
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "push", "-q", "origin", f"origin/main:refs/heads/{name}")  # a base other than the default, at main's tip
+        self.host.batch_pulls[101]["base"] = name
+
+    def busy_wait_with_quick_checks(self, checks_state="pass", touched="in_progress", checks_read=None, base=None):
         """wait_with_quick_checks on a Mac over the Busy limit: the load reads 9.0 per CPU against a limit of 4.0, and the CPU wait is a
         recorder. `touched` is the status of the lane-touched-tests row (in_progress: the draft run is not finished; completed: it passed).
         `checks_read` replaces the host's read of the `checks` run (Host.draft_ready_rows), for a case that names its answer.
+        `base` names another base for the lane's pull request, for a case that runs on one (point_lane_at_base).
         -> (rc, text in print order, the ready checks' ci-job calls, the caller of each CPU wait, the events of the run)."""
         self.ready_checks_on_main()
         self.draft_run_rows_on_lane_draft([draft_row("touched", status=touched)], workflow=True)
+        if base is not None:
+            self.assertNotEqual(base, CONFIG["defaultBranch"], "scope: the case names the default base, not another one")
+            self.point_lane_at_base(base)
+            self.assertEqual(self.host.batch_pulls[101]["base"], base, "scope: lane #101 does not name the base %s" % base)
         if checks_read is not None:
             self.host.draft_ready_rows = checks_read
         events = []
@@ -33607,6 +33623,17 @@ class DraftReady(CloudSession):
         self.assertIn("is not finished", out, "the refusal does not say the checks run is not finished: %s" % out)
         self.assertIn("limit", out, "the refusal does not name the Mac's limit: %s" % out)
 
+    def test_a_busy_mac_on_another_base_with_an_unfinished_checks_run_refuses_at_once_with_no_worktree_wait_or_ci_job_run(self):  # red on the old code: the busy refusal is gated on the default base, so the rows wait and run here
+        with unittest.mock.patch.object(merge, "open_worktree", side_effect=merge.Stop("a worktree was opened")) as opened:
+            rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass", touched="completed", checks_read=lambda sha, groups: None, base="other-base")
+        self.assertEqual(ran, [], "a busy Mac on another base with an unfinished checks run ran a ready check, when it is refused at once: %s" % out)
+        self.assertEqual(waits, [], "a busy Mac on another base with an unfinished checks run waited for the CPU, when it is refused at once: %s" % out)
+        self.assertEqual(opened.call_count, 0, "a busy Mac on another base with an unfinished checks run opened a worktree, when it is refused at once: %s" % out)
+        self.assertEqual(rc, 1, "a busy Mac on another base with an unfinished checks run exited %s, not 1: %s" % (rc, out))
+        self.assertIn("the `checks` run of the draft", out, "the refusal for the unfinished checks run was not printed: %s" % out)
+        self.assertIn("is not finished", out, "the refusal does not say the checks run is not finished: %s" % out)
+        self.assertIn("limit", out, "the refusal does not name the Mac's limit: %s" % out)
+
     def test_both_busy_lines_print_no_ready_pass_line_for_the_ready_mark_guard(self):  # red on the old code: a busy line the guard reads as a pass for the head
         head = "e" * 40
         fields = dict(busy="the Mac is over the load brake's limit (5-minute load 9.00 per CPU, limit 4.00)", sha=head[:9], n=101, checks="check invariants")
@@ -33638,15 +33665,18 @@ class DraftReady(CloudSession):
         self.assertEqual(ran, [], "the waiting draft reran a row the checks run already passed on this head: %r\n%s" % (ran, out))
         self.assertEqual(rc, 1, "a waiting draft exited %s, not 1: %s" % (rc, out))
 
-    def test_a_ready_run_reads_the_load_once_and_the_mode_file_once(self):  # red on the old code: the ready run reads no load (cost line pin)
+    def test_a_ready_run_reads_the_load_for_its_rows_and_once_more_for_the_cpu_wait(self):  # cost pin: the real CPU wait runs here, so its first poll reads the load and the mode file again
         self.ready_checks_on_main()
         self.draft_run_rows_on_lane_draft([draft_row("touched")], workflow=True)
         reads = []
-        load_stand_in(self, per_cpu=0.5, reads=reads)
-        with self.ready_check_answers("pass"):
+        load_stand_in(self, per_cpu=0.5, limit=4.0, reads=reads)
+
+        def real_wait(caller, **kwargs):  # the brake's own wait, not cpu_wait's quiet stand-in; a sleep fails the case, and a time cap bounds it
+            return REAL_CPU_WAIT(caller, sleep=no_sleep, limit_s=60)
+        with unittest.mock.patch.object(guard_load_brake, "wait_for_cpu", real_wait), self.ready_check_answers("pass"):
             rc, out = self.ready_text()
-        self.assertEqual(reads.count("load"), 1, "a --ready run read the load %d times, want once: %r\n%s" % (reads.count("load"), reads, out))
-        self.assertEqual(reads.count("mode"), 1, "a --ready run opened the brake mode file %d times, want once: %r\n%s" % (reads.count("mode"), reads, out))
+        self.assertEqual(reads.count("load"), 2, "a --ready run read the load %d times, want two (ready_load_word for the rows, then the CPU wait's first poll): %r\n%s" % (reads.count("load"), reads, out))
+        self.assertEqual(reads.count("mode"), 2, "a --ready run opened the brake mode file %d times, want two (one per load judge): %r\n%s" % (reads.count("mode"), reads, out))
 
     def test_a_waiting_draft_checks_the_tree_it_would_push_so_its_stale_catalog_passes(self):  # red on the old code: the waiting check reads the stale catalog as it stands
         self.use_fake_generator()
@@ -33724,10 +33754,8 @@ class DraftReady(CloudSession):
     def test_a_waiting_draft_on_another_base_rebuilds_no_page_and_checks_the_head_as_it_stands(self):  # red on the old code: the waiting pass rebuilds the stale catalog for a base that is not the default
         self.use_fake_generator()
         self.ready_checks_on_main()
-        sh(self.other, "git", "fetch", "-q", "origin")
-        sh(self.other, "git", "push", "-q", "origin", "origin/main:refs/heads/other-base")  # a base other than the default, at main's tip
         head = self.lane(101, workflow=True, files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
-        self.host.batch_pulls[101]["base"] = "other-base"
+        self.point_lane_at_base("other-base")
         sh(self.co, "git", "fetch", "-q", "origin")
         self.assertEqual(self.page_at(head, merge.CATALOG_PAGE), "stale catalog", "scope: the head does not carry the stale catalog")
         rc, out = self.waiting_stale_catalog_refusal(head)
