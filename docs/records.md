@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 7f3fb0f129a5a70b299ef7ba907d1454c967919d
+Built from commit 57dec1f4fd717f566da078e85b5ea13f9d8eb61a
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -546,6 +546,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `departs-word-list-limits` | `question-departs` reads a no-change word in the first clause of the change side. | [`docs/debts/departs-word-list-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/departs-word-list-limits.md) |
 | `design-branch-deleted-unmerged` | An unmerged design branch was deleted, and its mockup is on no ref. | [`docs/debts/design-branch-deleted-unmerged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/design-branch-deleted-unmerged.md) |
 | `dirty-copy-loads-unchecked` | `skills/waiting-page/export_page.py` reads commits, not the working tree. | [`docs/debts/dirty-copy-loads-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/dirty-copy-loads-unchecked.md) |
+| `disk-busy-never-first-under-50gb` | PR 4827 (disk stop) is on main (commit bc5782f09e). | [`docs/debts/disk-busy-never-first-under-50gb.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/disk-busy-never-first-under-50gb.md) |
 | `draft-confirm-merged-tree` | `merge <pr> --confirm` on a draft, and `merge <pr> --ready`, keep the head when it lacks main's tip but merges cleanly, and run the ready checks on the head alone. | [`docs/debts/draft-confirm-merged-tree.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/draft-confirm-merged-tree.md) |
 | `duo-fold-pin-bump-stale-clone` | `duo_fold_fetch_hinge` skips the clone when `$work/hinge/.git` exists, then runs `git checkout` of the pinned sha. | [`docs/debts/duo-fold-pin-bump-stale-clone.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/duo-fold-pin-bump-stale-clone.md) |
 | `duo-fold-test-trips-rm-shim` | Inside a Claude session, `lint/test_duo_fold.sh` fails 2 of its 38 cases. | [`docs/debts/duo-fold-test-trips-rm-shim.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/duo-fold-test-trips-rm-shim.md) |
