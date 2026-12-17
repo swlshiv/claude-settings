@@ -4045,13 +4045,17 @@ class CloseBatch(FolderCase):
                 self.assertIsNotNone(closed, "the close of %s has no single items write" % case)
                 self.assertEqual(closed.get("data", {}).get("status"), "closed", "the close of %s does not close the item: %r" % (case, closed))
 
-    # A cleared box leaves no note, but a message he sent still waits for a reply. A close is refused while a message is newer than the item's reply,
-    # with or without --reply: a reply never closes a question (owner, 22:05 CST Dec 13). A reply at or after every message covers them. The acts
-    # close and park close with no reply, and --reply-batch answers the message and keeps the item open (SKILL.md, "Route and close").
-    def test_a_close_with_an_owner_message_no_reply_covers_is_refused_even_with_an_empty_note(self):
+    # A cleared box leaves no note, but a message he sent still waits for a reply. A follow-up closes only on That answers it (act close) or a park,
+    # even when a reply at or after its message is on the item: a reply never closes a follow-up (decision answered-returns-waiting).
+    # The acts close and park close with no reply, and --reply-batch answers the message and keeps the item open (SKILL.md, "Route and close").
+    def test_a_follow_up_closes_only_on_that_answers_it_or_a_park_even_when_a_reply_covers_its_message(self):
         message = [{"text": "Blue too?", "at": CLOSE_AT}]
         for case, held in (("no reply on the item", item_data()),
-                           ("a reply older than the message", item_data(reply="Blue is not ready.", replied=CLOSE_EARLIER))):
+                           ("a reply older than the message", item_data(reply="Blue is not ready.", replied=CLOSE_EARLIER)),
+                           ("a reply one second before the message", item_data(reply="Blue is not ready.", replied=CLOSE_ONE_SECOND_BEFORE)),
+                           ("a reply at the message's own time", item_data(reply="Blue is not ready.", replied=CLOSE_AT)),
+                           ("a reply newer than the message", item_data(reply="Blue is not ready.", replied=REPLY_AFTER)),
+                           ("a reply with no time", item_data(reply="Blue is not ready."))):
             for passed in ((), ("--reply", "Red, not grey.")):
                 with self.subTest(case=case, passed=passed):
                     self.store(item=held, answer=answer_data(note="", followup=True, messages=message))
@@ -4059,21 +4063,6 @@ class CloseBatch(FolderCase):
                     self.assert_refused(r, CLOSE_ID)
                     self.assertTrue(any("owner message" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
                                     "the refusal of %s with %s does not name the owner message: %s" % (case, passed, r.stdout))
-        with self.subTest(case="a reply newer than the message covers it"):
-            self.store(item=item_data(reply="Blue is not ready.", replied=REPLY_AFTER), answer=answer_data(note="", followup=True, messages=message))
-            self.assertIsNotNone(self.write_for(self.good_payload(), "items"),
-                                 "a close whose reply is newer than every message has no single items write")
-        # The boundary: a reply at the message's own time is "at or after" it, so it covers it. One second earlier it does not.
-        with self.subTest(case="a reply at the message's own time covers it"):
-            self.store(item=item_data(reply="Blue is not ready.", replied=CLOSE_AT), answer=answer_data(note="", followup=True, messages=message))
-            self.assertIsNotNone(self.write_for(self.good_payload(), "items"),
-                                 "a close whose reply is stamped at its message's own time has no single items write")
-        with self.subTest(case="a reply one second before the message does not cover it"):
-            self.store(item=item_data(reply="Blue is not ready.", replied=CLOSE_ONE_SECOND_BEFORE), answer=answer_data(note="", followup=True, messages=message))
-            r = self.close()
-            self.assert_refused(r, CLOSE_ID)
-            self.assertTrue(any("owner message" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
-                            "a reply one second before its message is not refused for the owner message: %s" % r.stdout)
         for act in ("close", "park"):
             with self.subTest(case="act %s with an uncovered message closes it" % act):
                 self.store(item=item_data(), answer=answer_data(note="", followup=True, messages=message, act=act))
