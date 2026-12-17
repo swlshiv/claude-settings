@@ -32,7 +32,7 @@ This rule stops a pick with no cite. It does not stop a wrong cite.
 
 ## Cost
 
-A send with no pick statement stops at a regex and reads nothing. A send that states a pick reads the lease refs once (unmeasured), through a local `git for-each-ref` run by the lease reader `_lease_rows` in the own-session module. It needs no network access and leaves the disk alone. The model is not called, and the guard sets no timer. A refusal writes a guard log line, which is its only write.
+Every judged call runs `send_texts` in `hooks/send_text.py` first (unmeasured). For a Bash or PowerShell command, that step first searches for the word `send`. If the word is there, it parses the command with shlex. A `mail send --body-file` also reads its body file. Then the guard runs regex passes over the text (unmeasured): one search for `no ruling found:`, and, for each sentence, up to five cite patterns and one pick pattern. An agent's call pays the parse and the passes too. A send with no uncited pick, and any agent's call, reads no lease ref. A send with an uncited pick reads the lease refs once (unmeasured), through a local `git for-each-ref` run by the lease reader `_lease_rows` in the own-session module. It needs no network access and leaves the disk alone. The model is not called, and the guard sets no timer. A refusal writes a guard log line, which is its only write.
 
 ## Known limits
 
@@ -41,6 +41,7 @@ A send with no pick statement stops at a regex and reads nothing. A send that st
 - `decision: <hyphenated words>` passes as a cite.
 - An unlabeled pick passes: "going with", "my call is", "chose", "is on hold", "picks B", a bare `re-pick`, a bare `hold`, and "I'll pick B". A question is never judged, so "Should I pick B?" passes.
 - A missing or unreadable `--body-file` gives no text, so its pick passes. The guard does not read `body_unreadable` from `hooks/send_text.py`.
+- A body that the same command writes (a heredoc, `printf` or `echo`) and then sends with `--body-file "$f"` or a `VAR=literal` path is marked unreadable by the send reader, so its pick passes. The reader fix is the debt `send-text-written-body` (the send reader's fix for that case). A stderr line for this case is being added to the guard.
 - The local id is read from `CLAUDE_CODE_HOST_SESSION_ID`. Decision `lease`, limit (d): it is measured on the Mac desktop app only (roster plan, 14:44 CST Dec 11, 2026). Cloud, Windows and terminal are unmeasured. A desktop build that stops setting it fails open.
 - A nested `claude` process that a session starts inherits the host id and reads as the same session (unmeasured).
 - The lease roster reads the lease refs as the checkout last fetched them (`refs/remotes/origin/lease/`, `hooks/own_session.py`). A coordinator whose lease the last fetch did not bring in passes.
