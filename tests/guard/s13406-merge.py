@@ -1536,6 +1536,10 @@ record_refuse("a bare push inside bash -c is judged by the checkout the call run
               'bash -c "' + VCS + ' push"', LANE_TRANSCRIPT, cwd=RECROADMAP)
 record_refuse("a push inside bash -c after a cd is judged by the folder it moved to",
               "cd " + slash(RECROADMAP) + ' && bash -c "' + VCS + ' push"', LANE_TRANSCRIPT)
+# The cd is in the outer shell's script and the push in the inner shell's: the nested reader reads one level only, so
+# the inner push is judged by the reader that carries the folder down from the outer script.
+record_refuse("a push two shells down, after a cd in the outer script, is judged by the folder it moved to",
+              "bash -c 'cd " + slash(RECROADMAP) + " && bash -c \"" + VCS + " push\"'", LANE_TRANSCRIPT)
 record_allow("a push to lane/foo inside bash -c is allowed", 'bash -c "' + VCS + ' push origin lane/foo"',
              LANE_TRANSCRIPT)
 record_refuse("a triage tag is no proof: a push to roadmap inside bash -c is refused without a lease (ruling 992a)",
