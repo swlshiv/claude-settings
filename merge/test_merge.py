@@ -7579,7 +7579,12 @@ class NoneRequiredChecks(ScopedRepo, Env):
         cwd = os.getcwd()
         os.chdir(self.co)
         try:
-            with unittest.mock.patch.object(merge, "Host", lambda **kw: host), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            class StandInHost(type):  # main's `isinstance(h, Host)` gate needs a type: the stand-in builds `host` and answers as its own instance
+                def __call__(cls, **kw):
+                    return host
+                def __instancecheck__(cls, obj):
+                    return obj is host
+            with unittest.mock.patch.object(merge, "Host", StandInHost("Host", (), {})), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 rc = merge.main(list(args), lock=self.lock)
         finally:
             os.chdir(cwd)
@@ -7590,7 +7595,7 @@ class NoneRequiredChecks(ScopedRepo, Env):
         # stamp, with no flag. Main still pins protection, and that protection requires a check the head does not run.
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="protection"))))
         self.on("feat", {".github/stamp.json": json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none")))})
-        self.set(contexts=["checks"], checks_seq=[[]])
+        self.set(contexts=["checks"], checks_seq=[[]], issue_comments=[lint_comment(501, self.head("feat"))])  # under none the join needs a lane-lint comment that names the head (step pushdown-runs-child-lane-lint)
         self.assertEqual(self.gh_host(required="protection").required_names(), ["checks"], "scope: main's protection does not require checks")
         rc, out = self.run_main_with_gh_host("7", "--confirm")
         self.assertEqual(rc, 0, out)
@@ -7715,7 +7720,7 @@ class NoneRequiredChecks(ScopedRepo, Env):
         # Under none the tool reads no protection, so the refusal must name the cause itself: the branch protection, and the setting
         # that names no check.
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none"))))
-        self.set(contexts=["gate"], pr_raw={"mergeable_state": "blocked"})  # the protection requires gate; the head reports only checks
+        self.set(contexts=["gate"], pr_raw={"mergeable_state": "blocked"}, issue_comments=[lint_comment(501, self.head("feat"))])  # the protection requires gate; the head reports only checks; none owes a lane-lint PASS (step pushdown-runs-child-lane-lint)
         host = self.none_host()
         self.assertEqual(host.pr(7)["merge_state"], "BLOCKED", "scope: the pull request does not read BLOCKED")
         rc, out = self.run_merge("7", "--confirm", host=host)
@@ -23402,9 +23407,9 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertEqual(rc, 1, out)
         self.assert_remedy_is_clean(out)
 
-    def test_a_repo_with_no_workflow_merges_with_no_proof_under_none(self):  # control: green on the old code
+    def test_a_repo_with_no_workflow_merges_on_a_lane_lint_pass_under_none(self):  # control: green on the old code
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none"))))  # a stamp that says none, and no workflow file
-        self.set(checks_seq=[[("checks", "pass", "")]])
+        self.set(checks_seq=[[("checks", "pass", "")]], issue_comments=[lint_comment(501, self.head("feat"))])  # under none the join needs a lane-lint comment that names the head (step pushdown-runs-child-lane-lint)
         self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", ".github/workflows"), "", "scope: main has a workflow folder")
         rc, out = self.local_go(required="none")
         self.assertEqual(rc, 0, out)
@@ -23420,16 +23425,17 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertIn("not ready to join", out, "the cloud confirm no longer refuses before the lock when no lane-lint PASS names the head: " + out)
         self.assertNotIn(MERGE_CALL, self.calls())
 
-    def test_none_with_a_workflow_file_merges_with_no_proof_and_reads_no_ci(self):
+    def test_none_with_a_workflow_file_merges_on_a_lane_lint_pass_and_reads_no_ci_run(self):
         """Red on the branch head: the confirm asks for a proof when a workflow file sits on the base, whatever the stamp says. Under "none" no CI
-        is read (decision private-repos-no-ci), so a red head with no lane-lint PASS merges on main."""
-        self.workflow_base(required="none")
-        self.set(checks_seq=[[("checks", "fail", "")]], runs_seq=[[("checks", "completed", "failure")]])  # a red head: a read would refuse it
+        is read (decision private-repos-no-ci), so a red head with a lane-lint PASS merges on main. The PASS is owed under none (step pushdown-runs-child-lane-lint)."""
+        head = self.workflow_base(required="none")
+        self.set(checks_seq=[[("checks", "fail", "")]], runs_seq=[[("checks", "completed", "failure")]], issue_comments=[lint_comment(501, head)])  # a red head: a read would refuse it
         rc, out = self.local_go(required="none")
         self.assertEqual(rc, 0, out)
         self.assertIn(MERGE_CALL, self.calls(), "under none with a workflow file the confirm refused a head with no proof")
-        reads = [line for line in self.calls().splitlines() if "check-runs" in line or "/status" in line or "actions/runs" in line]
-        self.assertEqual(reads, [], "under none the confirm read CI of the head or of main")
+        # lint_check (owner pick 1025 b) reads the head's own check-runs and status once, to see whether CI already proved the head. Any other CI read is out.
+        reads = [line for line in self.calls().splitlines() if ("check-runs" in line or "/status" in line or "actions/runs" in line) and f"commits/{head}/" not in line]
+        self.assertEqual(reads, [], "under none the confirm read CI beyond the head's own check rows: a run, or something of main")
 
     def test_a_red_main_and_a_pending_head_with_a_lane_lint_pass_merge_under_first_proof(self):
         """Ruling own-merge-on-lint-pass and Q5 v: a lint-passed head merges at once, onto a red main too. Under first-proof no run of main is read
