@@ -2191,9 +2191,17 @@ class StepReadersOneHome(unittest.TestCase):
                                  "the read at line %d was not found: %s" % (line, hits))
 
     def test_a_module_level_name_bound_to_a_read_is_a_read_in_each_function_that_uses_it(self):
-        src = 'PATH = "roadmap/data/steps/%s.json"\n\n\ndef who(slug):\n    return PATH % slug\n'
-        hits, _ = scan({"hooks/x.py": src})
-        self.assertEqual(sorted(hits), [("hooks/x.py", "<module>"), ("hooks/x.py", "who")])
+        """A name bound to a string that spells a read, to a tuple that holds one, or to a call (re.compile) that holds one
+        is a read in each function that uses it."""
+        sources = {
+            "a string": 'PATH = "roadmap/data/steps/%s.json"\n\n\ndef who(slug):\n    return PATH % slug\n',
+            "a tuple": 'FOLDERS = ("roadmap/data/steps", "briefs")\n\n\ndef who():\n    return FOLDERS\n',
+            "a call": 'import re\nSTEP = re.compile(r"roadmap/data/steps/[^/]+")\n\n\ndef who(text):\n    return STEP.search(text)\n',
+        }
+        for label, src in sources.items():
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                self.assertEqual(sorted(hits), [("hooks/x.py", "<module>"), ("hooks/x.py", "who")])
 
     def test_an_attribute_or_an_import_of_a_folder_constant_is_a_read(self):
         src = 'from override import STEP_REF\n\n\ndef g():\n    return override.STEP_DIR\n'
