@@ -3028,8 +3028,10 @@ STOPWORDS = frozenset(("that", "this", "with", "from", "have", "will", "should",
                        "any", "all", "out", "who", "how", "why", "our", "did", "yet", "nor", "per", "via"))
 # The folder part of a candidate id `<folder>/<slug>` (records, notes, todo items, ledger gripes): its slug words count.
 RECORD_FOLDERS = ("decisions", "debts", "notes", "todo", "gripes")
-# An id a refusal may cite: `<folder>/<slug>` of a RECORD_FOLDERS folder.
-RECORD_REF = re.compile(r"(?<![\w/-])(?:%s)/[\w.-]*\w" % "|".join(RECORD_FOLDERS))
+CLAUDE_MD_FOLDER = "claude-md"  # the candidate ids of _claude_md_lines: `claude-md/rule-<id>`, `claude-md/grant-<name>`
+ID_FOLDERS = RECORD_FOLDERS + (CLAUDE_MD_FOLDER,)
+# An id a refusal may cite: `<folder>/<slug>` of an ID_FOLDERS folder.
+RECORD_REF = re.compile(r"(?<![\w/-])(?:%s)/[\w.-]*\w" % "|".join(ID_FOLDERS))
 # The folders whose records rank before a note, a todo item or a gripe line in _best_first.
 RANKED_FIRST_FOLDERS = ("decisions", "debts")
 
@@ -3319,8 +3321,25 @@ def _store_text(line) -> str:
     return " ".join(line.split())[:INDEX_CAP]
 
 
+def _store_path(root, kind, default, exists, label, unknown):
+    """Where `root` keeps the store of layout kind `kind`: the first of lint/layout.py candidates (the repo's legacy-repos
+    path, then the layout path) for which `exists` holds, so a repo that moved its store keeps being read. With none
+    present, or a layout that cannot be read (that adds an unreadable `label` source to `unknown`), `default`, the fixed
+    search_claims path."""
+    try:
+        layout = _layout()
+        for found in layout.candidates(root, kind):
+            if exists(os.path.join(root, *found.split("/"))):
+                return found
+    except ImportError:
+        unknown.append("%s (%s: layout)" % (label, UNREADABLE))
+    except (layout.LayoutError, KeyError) as exc:
+        unknown.append("%s (%s: layout %s)" % (label, UNREADABLE, type(exc).__name__))
+    return default
+
+
 def _note_lines(root, unknown):
-    """Candidate lines `notes/<slug>: <text>` for the files of root's notes store (search_claims.NOTES_STORE; one note per
+    """Candidate lines `notes/<slug>: <text>` for the files of root's notes store (layout kind `notes`; one note per
     file, `- <slug>: <text>`).
     An absent folder adds "notes (absent)"; a folder or file that cannot be read adds an unreadable source. An empty
     folder is no source failure."""
@@ -3328,7 +3347,7 @@ def _note_lines(root, unknown):
     if search_claims is None:
         unknown.append("notes (%s: search_claims)" % UNREADABLE)
         return []
-    path = os.path.join(root, *search_claims.NOTES_STORE.split("/"))
+    path = os.path.join(root, *_store_path(root, "notes", search_claims.NOTES_STORE, os.path.isdir, "notes", unknown).split("/"))
     if not os.path.isdir(path):
         unknown.append("notes (absent)")
         return []
@@ -3355,14 +3374,52 @@ def _note_lines(root, unknown):
     return lines
 
 
+CLAUDE_MD_FILES = ("CLAUDE.md", ".claude/CLAUDE.md")
+RULE_MARK = re.compile(r"<!--\s*rule:([\w-]+)\s*-->")
+GRANT_CAP = 2500  # a Standing grants bullet is kept whole: its later clauses are the grant, so INDEX_CAP would cut them  # time-pinned-ok: only sets how much of a grant a person reads
+GRANT_BULLET = re.compile(r"^- \*\*([^*]+)\*\*")
+
+
+def _claude_md_lines(root, unknown):
+    """Candidate lines `claude-md/<id>: <text>` from root's CLAUDE.md and .claude/CLAUDE.md: each rule sentence (the
+    text before a `<!-- rule:<id> -->` marker, back to the last marker) as `claude-md/rule-<id>` (a prefix, so a rule id never equals a decision slug), and each bullet under
+    `## Standing grants` (its bold name, then its lines to the next bullet) as `claude-md/grant-<name slug>`. So a
+    question about a grant the file already gives is found. An absent file adds nothing; one that cannot be read adds an
+    unreadable source."""
+    lines = []
+    for rel in CLAUDE_MD_FILES:
+        path = os.path.join(root, *rel.split("/"))
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as handle:
+                body = handle.read()
+        except (OSError, UnicodeDecodeError):
+            unknown.append("claude-md (%s: %s)" % (UNREADABLE, rel))
+            continue
+        start = 0
+        for mark in RULE_MARK.finditer(body):
+            text = body[start:mark.start()]
+            start = mark.end()
+            if text.strip():
+                lines.append("claude-md/rule-%s: %s" % (mark.group(1), _store_text(text)))
+        grants = re.search(r"^##[ \t]+Standing grants[ \t]*$(.*?)(?=^##[ \t]|\Z)", body, re.M | re.S)
+        for bullet in re.split(r"^(?=- )", grants.group(1), flags=re.M) if grants else []:
+            named = GRANT_BULLET.match(bullet)
+            if named:
+                slug = re.sub(r"[^a-z0-9]+", "-", named.group(1).lower()).strip("-")
+                lines.append("claude-md/grant-%s: %s" % (slug, " ".join(bullet[2:].split())[:GRANT_CAP]))
+    return lines
+
+
 def _todo_lines(root, unknown):
-    """Candidate lines `todo/<line number>: <text>` for each `- ` item of root's todo store (search_claims.TODO_STORE). No file adds
+    """Candidate lines `todo/<line number>: <text>` for each `- ` item of root's todo store (layout kind `todo`). No file adds
     "todo list (absent)"; one that cannot be read adds an unreadable source. An empty file is no source failure."""
     search_claims = _claims()
     if search_claims is None:
         unknown.append("todo list (%s: search_claims)" % UNREADABLE)
         return []
-    path = os.path.join(root, *search_claims.TODO_STORE.split("/"))
+    path = os.path.join(root, *_store_path(root, "todo", search_claims.TODO_STORE, os.path.isfile, "todo list", unknown).split("/"))
     if not os.path.isfile(path):
         unknown.append("todo list (absent)")
         return []
@@ -3443,7 +3500,7 @@ def _line_words(line) -> set:
         return _words(line, plurals=True)
     if ident.startswith("ruled:"):
         text = text.rsplit(" (owner ", 1)[0]
-    elif "/" in ident and ident.split("/", 1)[0] in RECORD_FOLDERS:
+    elif "/" in ident and ident.split("/", 1)[0] in ID_FOLDERS:
         slug = ident.rsplit("/", 1)[-1]
         if not re.fullmatch(r"(?:line-)?\d+", slug):  # a todo or gripe numbered by its line says nothing in its id
             text += " " + slug.replace("-", " ")
@@ -3451,21 +3508,21 @@ def _line_words(line) -> set:
 
 
 def _word_weights(words, records) -> dict:
-    """A weight for each word of `words`: 1 plus the log of how many times fewer records hold it than there are
-    records. A word every record holds weighs 1; a word one record holds weighs most. A word no record holds weighs as
-    one record's. Only a record's own words count (see _line_words)."""
-    total = max(len(records), 1)
-    held = dict.fromkeys(words, 0)
-    for line in records:
-        for word in _line_words(line) & words:
-            held[word] += 1
-    return {word: 1 + math.log(total / max(count, 1)) for word, count in held.items()}
+    """A weight for each word of `words`: the scorer of lint/search_claims.py (word_weights, its one home), over the words each
+    record holds (see _line_words). Without that file every word weighs 1, and the unreadable store it leaves behind refuses
+    the question (see unreadable_sources)."""
+    claims = _claims()
+    if claims is None:
+        return dict.fromkeys(words, 1.0)
+    return claims.word_weights(frozenset(words), records, _line_words)
 
 
 def _line_score(line, weights) -> float:
-    """The summed weight of the words of `weights` that a candidate line shares. Rounded, so equal sets score equal in
-    any order of summing."""
-    return round(sum(weights[word] for word in _line_words(line) & weights.keys()), 6)
+    """The summed weight of the words of `weights` that a candidate line shares (lint/search_claims.py line_score)."""
+    claims = _claims()
+    if claims is None:
+        return float(len(_line_words(line) & weights.keys()))
+    return claims.line_score(line, weights, _line_words)
 
 
 def _line_date(line) -> str:
@@ -3524,6 +3581,12 @@ def past_rulings(question_text, repo_root):
         if not found:
             unknown.append("%s (absent)" % label)
     records += _note_lines(repo_root, unknown) + _todo_lines(repo_root, unknown) + _gripe_lines(unknown)
+    claude_md_ids = set()
+    for root in roots:  # the pointer checkout's CLAUDE.md files too (its Standing grants reach every repo)
+        for line in _claude_md_lines(root, unknown):
+            if line.split(": ", 1)[0] not in claude_md_ids:
+                claude_md_ids.add(line.split(": ", 1)[0])
+                records.append(line)
     named = set(cited_rulings(question_text, [line.split(": ", 1)[0] for line in records]))
     weights = _word_weights(_words(question_text, plurals=True), records)
     candidates += _records_to_send(records, weights, named)

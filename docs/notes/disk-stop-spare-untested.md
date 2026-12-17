@@ -1,0 +1,1 @@
+- disk-stop-spare-untested: PR 4827 (disk stop) is on main. On origin/main 7133f6b946d8, the `DiskStopTest` class of `lint/test_verdict.py` now checks that the merge tool, `ci-job --lint` and `ci-job --plan` are spared from the disk stop (lines 3448 to 3463). Still untested: no case checks that a look-alike, such as `python3 merge/test_x.py`, is still stopped. Seen: 2026-12-13 x1
