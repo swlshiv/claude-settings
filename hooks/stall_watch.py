@@ -149,7 +149,7 @@ Stop: stall_watch.py --stop
   does not block. A gh pr close, a return to draft, a bin/merge with no --confirm and a PR closed by hand print none;
   a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files written. A
   numbered wait left open with a check-in not yet fired costs one `gh api` read of the PR's state, at most
-  PR_STATE_TIMEOUT (2 s), which with BUSY_BUDGET (6 s) stays under the Stop's 10 s; any other Stop starts no process
+  PR_STATE_TIMEOUT (2 s), which with BUSY_BUDGET (6 s) is a bound of our own: settings.json gives the Stop entry no timeout, so the app's command-hook limit applies; any other Stop starts no process
   and makes no network call. Any error prints nothing.
   A shell job about to be listed is dropped when a process under it burns CPU, the watcher's rule (posix with
   lsof only). The job has no pid at Stop, so its processes are the ones that hold its output file as stdout or
@@ -500,7 +500,7 @@ def job_state(pid):
 
 
 CPU_SAMPLE = 1.5  # seconds between the two ps reads at Stop: whole-second CPU time must tick in between
-BUSY_BUDGET = 6.0  # seconds for the whole busy check at Stop; the Stop hook is killed at 10 s (settings.json)
+BUSY_BUDGET = 6.0  # seconds for the whole busy check at Stop; settings.json gives the Stop entry no timeout, so the app's command-hook limit applies and this budget is our own bound
 
 
 def busy_outputs(paths):
@@ -1200,11 +1200,13 @@ CI_REMEDY_DESKTOP_WATCHED = ("Auto-fix is on for this PR: it covers red CI, merg
                              "minutes." % (DESKTOP_TIMER, DESKTOP_TIMER_CAUTION))
 
 
-def unquoted(command, keep_quoted=False):
+def unquoted(command, keep_quoted=False, powershell=False):
     """The command with quoted text, `#` comments and heredoc bodies dropped, so only shell words remain.
     A quote with no closer is a plain character (an apostrophe in a word), so it hides nothing after it.
     keep_quoted keeps a quoted run as part of its word, its spaces and `;&|` turned to `_` so it splits no word and
-    no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo."""
+    no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo.
+    A POSIX backslash-newline is dropped, so a continued line is one call (guard_core split_segments does the same); in
+    PowerShell a trailing backslash ends a path, so the newline stays."""
     text = strip_heredoc_bodies(command)
     out, i, n = [], 0, len(text)
     while i < n:
@@ -1218,7 +1220,8 @@ def unquoted(command, keep_quoted=False):
                 i = j + 1
                 continue
         elif c == "\\":
-            out.append(text[i:i + 2])
+            if powershell or text[i + 1:i + 2] != "\n":
+                out.append(text[i:i + 2])
             i += 2
             continue
         elif c == "#" and (not out or out[-1][-1] in " \t\n;&|("):
@@ -1230,10 +1233,10 @@ def unquoted(command, keep_quoted=False):
     return "".join(out)
 
 
-def shell_calls(command, keep_quoted=False):
+def shell_calls(command, keep_quoted=False, powershell=False):
     """The word lists of each simple command in a shell command line, quoted text and comments gone (kept inside its
-    word with keep_quoted, see unquoted)."""
-    return [seg.split() for seg in CI_SEGMENT.split(unquoted(command, keep_quoted)) if seg.strip()]
+    word with keep_quoted, see unquoted). powershell names the tool that ran the line."""
+    return [seg.split() for seg in CI_SEGMENT.split(unquoted(command, keep_quoted, powershell)) if seg.strip()]
 
 
 def pr_ref(words, extra_flags=()):
@@ -1267,6 +1270,11 @@ def merge_can_merge(args):
         elif merge_options.MERGE_OPTIONS is not None and (w == "-h" or not w.startswith("-C")):
             return False
     return True
+
+
+def merge_word(word):
+    """True when a command word runs the merge tool: the shim `merge`, by name or by path."""
+    return word == "merge" or word.replace("\\", "/").endswith("bin/merge")
 
 
 def lookup_prefix(prefix):
@@ -1373,7 +1381,7 @@ def git_sub(words):
     return (words[i], words[i + 1:]) if i < len(words) else None
 
 
-def track_events(command, call_id, cwd):
+def track_events(command, call_id, cwd, powershell=False):
     """The ('track', call id, kind, data, cwd) events of a shell command: the calls whose result shows an opened PR, a
     status read, or the branch and head sha that tie a read to a PR. The kinds and their data: 'create' (head branch,
     repo), 'checks' (the PR number, branch or '' it names, repo), 'check_runs' (repo, ref), 'run_view' (repo), 'headview'
@@ -1381,7 +1389,7 @@ def track_events(command, call_id, cwd):
     'push' and 'switch' (None). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
     read (keep_quoted)."""
     events = []
-    for shell_words in shell_calls(command, keep_quoted=True):
+    for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
         start = resolve_command(shell_words)
         if start is None:
             continue
@@ -1622,8 +1630,9 @@ def ci_events(rec):
                            (inp.get("head"), "%s/%s" % (inp["owner"], inp["repo"]) if inp.get("owner") and inp.get("repo") else None),
                            rec.get("cwd")))
         elif isinstance(inp.get("command"), str) and name in ("Bash", "PowerShell"):
-            events += track_events(inp["command"], b.get("id"), rec.get("cwd"))
-            for shell_words in shell_calls(inp["command"]):
+            powershell = name == "PowerShell"
+            events += track_events(inp["command"], b.get("id"), rec.get("cwd"), powershell)
+            for shell_words in shell_calls(inp["command"], powershell=powershell):
                 start = resolve_command(shell_words)  # `env -u A verdict merge 5 --confirm` runs merge
                 if start is None:
                     continue
@@ -1639,7 +1648,7 @@ def ci_events(rec):
                         merged = gh[0] == "merge"  # a close ends the wait but leaves its check-ins alone
                         events.append(("merge", pr, b.get("id"), "now", merged) if pr
                                       else ("mergeany", None, b.get("id"), "now", merged))
-                elif words[0] == "merge" or words[0].replace("\\", "/").endswith("bin/merge"):
+                elif merge_word(words[0]):
                     if not merge_can_merge(words[1:]) or lookup_prefix(shell_words[:start]):  # a check mode, an unknown flag or a lookup merges nothing
                         continue
                     pr = pr_ref(words[1:])
@@ -1901,8 +1910,9 @@ def cancel_line(cancels, now):
     return ("The CI wait of this turn is closed. " + "; ".join(parts) + ".") if parts else ""
 
 
-# The Stop hook is killed at 10 s (settings.json). Its two bounded reads, the busy check (BUSY_BUDGET, 6 s) and the one
-# gh call (PR_STATE_TIMEOUT), run one after the other, so their sum is 8 s and leaves 2 s for the python start and scans.
+# settings.json gives the Stop entry no timeout, so the app's command-hook limit applies, not a short cut. The two bounded
+# reads, the busy check (BUSY_BUDGET, 6 s) and the one gh call (PR_STATE_TIMEOUT), run one after the other, so their sum
+# is 8 s: our own bound on how long a Stop waits.
 PR_STATE_TIMEOUT = 2  # seconds the one gh call may take
 SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR with no named repo
 

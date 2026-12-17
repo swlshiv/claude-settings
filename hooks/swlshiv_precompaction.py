@@ -14,7 +14,7 @@ Modes:
   `--handoff <path>`. PreCompact also stores the handoff's `#N` and `fb-` ids in the state file, the baseline
   that reread_check --stop judges the rewritten handoff against. It stores the handoff's text there too, and the
   lines that text dropped at its last change between compactions, with the lines that handoff writes removed
-  (record_cuts), which the audit brief points at.
+  (record_cuts), which the audit brief points at until an audit has replied.
 - --session-end: At SessionEnd with reason clear, writes a pointer file that holds the old
   session id and the project folder, so the next session can find the old handoff.
 
@@ -568,30 +568,21 @@ def dropped_lines(before, after):
 
 def cuts_path(stem):
     """The lines that handoff writes removed from <stem>.md since its last compaction, one JSON value per line:
-    `[section, line]` (in a copy, `[section, line, old session id]`), or `{"more": N}` for N lines left out at the size
-    limit. Keyed by the handoff file's name, never a payload's session id: an agent's payload carries its parent's.
+    `[section, line]` (in a copy, `[section, line, old session id]`), or `{"more": N}` for N lines an older version left
+    out. Keyed by the handoff file's name, never a payload's session id: an agent's payload carries its parent's.
     PreCompact removes it once the state holds its lines; SessionEnd and sweep leave it."""
     return os.path.join(config_dir(), "state", "handoff", "%s.cuts" % stem)
 
 
 def append_cuts(stem, rows, more=0):
-    """Append `rows` to the cut file of `stem` while it estimates at or under the handoff size limit, then one line that
-    counts the rest, with `more` already left out. Nothing to add writes no file."""
+    """Append every one of `rows` to the cut file of `stem`, then one line for `more` rows already left out. The audit
+    reads the file, so no size cap cuts it. Nothing to add writes no file."""
     if not rows and not more:
         return
-    from reread_check import HANDOFF_MAX_TOKENS, estimate_tokens
-    path = cuts_path(stem)
-    size = os.path.getsize(path) if os.path.exists(path) else 0
-    out = []
-    for row in rows:
-        line = json.dumps(row) + "\n"   # ASCII, so its length is its size in bytes
-        if estimate_tokens(size + len(line)) > HANDOFF_MAX_TOKENS:
-            more += 1
-            continue
-        size += len(line)
-        out.append(line)
+    out = [json.dumps(row) + "\n" for row in rows]
     if more:
         out.append(json.dumps({"more": more}) + "\n")
+    path = cuts_path(stem)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "a", encoding="utf-8", newline="\n") as f:
         f.write("".join(out))
@@ -641,27 +632,62 @@ def _read_state(session_id):
         return {}
 
 
-COMPARE_KEYS = ("text", "dropped", "cut_from", "cut_left_out")
+COMPARE_KEYS = ("text", "dropped", "cut_from", "cut_left_out", "listed_bytes")
+_CUT_MARK = re.compile(r" \(cut in session [^()]*\)$")
 
 
-def _compare_fields(session_id, text):
+def _still_dropped(items, text):
+    """The stored `dropped` items (`<section>: <line>`) whose line `text` still lacks, in any section."""
+    held = {line for _, line in _tagged_lines(text)}
+    return [item for item in items if _CUT_MARK.sub("", item).split(": ", 1)[-1] not in held]
+
+
+def _audited(transcript, listed_bytes):
+    """True when an audit spawned after byte `listed_bytes` of `transcript`, the transcript's size at the last
+    PreCompact, has replied: it read the stored list."""
+    if not isinstance(listed_bytes, int):
+        return False
+    try:
+        from reread_check import audit_reply
+        return audit_reply(transcript, listed_bytes)[1] is not None
+    except Exception as e:
+        sys.stderr.write("swlshiv_precompaction: could not read the audit's reply: %s\n" % e)
+        return False
+
+
+def _compare_fields(session_id, text, transcript):
     """(fields, spent): the COMPARE_KEYS fields this compaction stores, from the handoff `text`, the state before and the
     cut file, and True when the fields hold what the cut file held. The stored fields are carried as they are when the
     handoff cannot be read or is missing, so the next readable handoff is still compared with the last one, and when
-    `text` is unchanged, so a repeated PreCompact does not empty `dropped`. A cut line that `text` lacks joins `dropped`;
-    a copied one names its old session, which `cut_from` lists. `cut_left_out` counts the cut lines not stored."""
+    `text` is unchanged, so a repeated PreCompact does not empty `dropped`. A changed `text` keeps each old `dropped`
+    item it still lacks, and adds the lines it lost since the last one. A cut line that `text` lacks joins `dropped`;
+    a copied one names its old session, which `cut_from` lists. `cut_left_out` counts the cut lines not stored.
+    Once an audit has replied after the last PreCompact (_audited), the old `dropped`, `cut_from` and `cut_left_out`
+    are not carried. `listed_bytes` stores the size of `transcript` for that test."""
     old = _read_state(session_id)
     before = old.get("text")
-    carried = {k: old[k] for k in COMPARE_KEYS if k in old}
+    if _audited(transcript, old.get("listed_bytes")):
+        old = {k: v for k, v in old.items() if k not in ("dropped", "cut_from", "cut_left_out")}
+    try:
+        listed = {"listed_bytes": os.path.getsize(transcript)}
+    except (OSError, TypeError):
+        listed = {}
+    carried = {k: old[k] for k in COMPARE_KEYS if k in old and k != "listed_bytes"}
+    carried.update(listed)
     missing = not text and not os.path.exists(handoff_path(session_id))   # an empty file that exists is a real read
     if text is None or missing:
         return carried, False
     if text == before:
         fields = carried
     else:
-        fields = {"text": text}
-        if isinstance(before, str):
-            fields["dropped"] = dropped_lines(before, text)
+        fields = dict(listed, text=text)
+        kept = _still_dropped(old.get("dropped", []), text)
+        if kept or isinstance(before, str):
+            new = dropped_lines(before, text) if isinstance(before, str) else []
+            fields["dropped"] = list(dict.fromkeys(kept + new))
+        origins = [sid for sid in old.get("cut_from", []) if any("(cut in session %s)" % sid in item for item in kept)]
+        if origins:
+            fields["cut_from"] = origins
     found = read_cuts(session_id)
     if found is None:
         return fields, False
@@ -678,7 +704,36 @@ def _compare_fields(session_id, text):
     return fields, True
 
 
-def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, foreign=None, words=None, compare=None):
+def extract_path(session_id):
+    """A new path for the extract of one compaction (handoff_extract.extract_text). The state file names the newest."""
+    return os.path.join(config_dir(), "state", "handoff", "%s.%d.words" % (session_id, time.time_ns()))
+
+
+def _audit_inputs(session_id, transcript, text):
+    """(extract path or None, [[span]] of owner quotes) for this compaction, from one read of the transcript: the extract
+    file holds every owner message, and each quote is a double-quoted span of the handoff `text` in his whole words
+    (handoff_extract.owner_quotes). A part that fails says so on stderr and yields none."""
+    try:
+        import handoff_extract
+        messages = handoff_extract.owner_messages(transcript)
+        path = extract_path(session_id)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", errors="replace") as f:
+            f.write(handoff_extract.extract_text(session_id, transcript, messages))
+    except Exception as e:
+        sys.stderr.write("swlshiv_precompaction: could not write the extract of the owner's words: %s\n" % e)
+        return None, []
+    try:
+        parents = [p for p in (find_transcript(sid) for sid in handoff_extract.inherited_ids(text or "")) if p]
+        found = handoff_extract.owner_quotes(messages, text or "", parents)
+        return path, [[span] for span in dict.fromkeys(span for span, _line in found)]
+    except Exception as e:
+        sys.stderr.write("swlshiv_precompaction: the owner's quotes could not be read, so none is stored: %s\n" % e)
+        return path, []
+
+
+def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, foreign=None, words=None, compare=None,
+                 extract=None, quotes=None):
     path = state_path(session_id)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     compare = compare or {}
@@ -699,6 +754,10 @@ def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, f
         state["foreign"] = foreign
     if words:
         state["words"] = words
+    if extract:
+        state["extract"] = extract
+    if quotes:
+        state["quotes"] = quotes
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         # Unescaped: the audit quotes a dropped line's words, and Stop matches them against the handoff.
@@ -747,12 +806,17 @@ def run_precompact(payload):
         base = _baseline_tokens(text, cwd)
         spent = False
         try:
-            compare, spent = _compare_fields(session_id, text)
+            compare, spent = _compare_fields(session_id, text, transcript_path)
         except Exception as e:
             compare = {}
             sys.stderr.write("swlshiv_precompaction: could not compare the handoff with the last one: %s\n" % e)
+        earlier = _read_state(session_id).get("extract")
+        extract, quotes = _audit_inputs(session_id, transcript_path, text)
         _write_state(session_id, digest_path_, repo_top, ok, failure,
-                     *(base if base is not None else (None, None, None)), compare=compare)
+                     *(base if base is not None else (None, None, None)), compare=compare,
+                     extract=extract, quotes=quotes)
+        if isinstance(earlier, str):
+            _remove(earlier)
         if spent:
             _remove(cuts_path(session_id))   # only once the state holds its lines
     except Exception as e:
@@ -963,6 +1027,9 @@ def run_session_end(payload):
             os.remove(flag)
         except OSError:
             pass
+    extract = _read_state(session_id).get("extract")
+    if isinstance(extract, str):
+        _remove(extract)
     drop_plan_reads(session_id)
     os.makedirs(pointer_dir(), exist_ok=True)
     path = os.path.join(pointer_dir(), "%s.json" % session_id)
@@ -1002,8 +1069,8 @@ def _boundary_lines(transcript):
 
 
 def audit_brief(session_id, transcript):
-    """The audit agent's brief (prompt step 3), with the transcript path, the compaction boundaries and the handoff
-    path filled in. Its first line carries the audit marker, and the transcript path is on a line of its own:
+    """The audit agent's brief (prompt step 3), with the transcript path, the compaction boundaries, the handoff path,
+    the extract of the owner's words and the feedback log filled in. Its first line carries the audit marker, and the transcript path is on a line of its own:
     reread_check.audit_spawn lets a spawn clear the audit only when its brief names the session's transcript path,
     and reread_check's Stop judgment reads the MISSING, STALE and DONE lists this brief asks for."""
     marks = _boundary_lines(transcript) if transcript else []
@@ -1014,12 +1081,13 @@ def audit_brief(session_id, transcript):
     state = state_path(session_id)
     stored = _read_state(session_id)
     dropped = ("the `dropped` list at the top of %s holds the handoff lines dropped at the handoff's last change "
-               "between compactions, and the lines that a handoff write removed; read it. Skip a dropped line when the handoff still says the same thing, or "
+               "between compactions, and the lines that a handoff write removed; read it. A line leaves that list once an "
+               "audit has replied after it was listed, so no later audit repeats your check. Skip a dropped line when the handoff still says the same thing, or "
                "when the window shows it landed, was answered or was withdrawn. Also skip it when an earlier "
                "audit reply in the window listed it DONE or STALE, or when `gh pr view N --json state` shows its "
                "PR merged or closed, but only when no other open work remains on that line. List every other "
-               "dropped line under MISSING, with one backticked token: 3 to 6 words of the lost part, verbatim, "
-               "never an id the handoff still holds."
+               "dropped line under MISSING, with one backticked token: a verbatim run of the lost words that names that "
+               "part alone, never an id the handoff still holds."
                % state) if stored.get("dropped") else (
                "no dropped lines are stored in %s." % state)
     for old in stored.get("cut_from", []):
@@ -1027,24 +1095,44 @@ def audit_brief(session_id, transcript):
             old, find_transcript(old) or "<config dir>/projects/<project>/%s.jsonl" % old)
     if stored.get("cut_left_out"):
         dropped += " %d more cut lines were not stored; read the handoff writes in the window." % stored["cut_left_out"]
+    extract = stored.get("extract")
+    import local_time
+    inbox = local_time.inbox_paths(session_id)
     return "\n".join([
-        "Audit: compare this session's handoff with its transcript and list what the handoff lacks. Read only.",
+        "Audit: compare this session's handoff with its transcript and the owner's messages, and list what the handoff "
+        "lacks. Read only.",
         "",
         "Transcript: %s" % (transcript or "<config dir>/projects/<project>/%s.jsonl" % session_id),
         "Handoff: %s" % handoff_path(session_id),
+        "Extract: %s" % (extract if isinstance(extract, str) and os.path.isfile(extract) else
+                         "none was written, so read every message the owner typed from the transcript itself"),
+        "Feedback log: %s" % (inbox[0] if inbox else "none"),
         "Boundary: %s. A boundary is a `compact_boundary` system record and the summary that follows it; "
         "a line that only quotes the text is no boundary." % where,
         "Dropped lines: %s" % dropped,
         "",
-        "Reply in 40 lines or fewer, as three lists, each under its own heading line `MISSING`, `STALE` or `DONE`. "
+        "The Extract file holds every message the owner typed in this session, from its start, each with its "
+        "transcript line and Central time. Read all of it, in pieces when it is long. Read the Feedback log too, when "
+        "it exists. Read the transcript from the Boundary on for what else happened.",
+        "",
+        "Reply as three lists, each under its own heading line `MISSING`, `STALE` or `DONE`. "
         "One item per line, each with exactly one backticked token that names it: a PR as `#N`, a feedback id "
         "as `fb-HHMM-N`, a step as `step:<slug>`, a lane as `lane:<slug>`, a plan as `plan:<slug>`, a background job or "
-        "agent by its id, a decision, rule or file by its name.",
+        "agent by its id, a decision, rule or file by its name. List every item. No line limit.",
         "- MISSING: rulings, open PRs, running jobs and agents, questions owed, and work in the transcript that the "
-        "handoff lacks.",
+        "handoff lacks. Also each ask or ruling of the owner, from any time in the session, that is not done, not "
+        "answered and not withdrawn and that the handoff does not state.",
+        "  For an ask of the owner, the token is a verbatim run of his words, more than one word, that names that ask alone and that the "
+        "handoff does not already hold. After it, on the same line, give his words in full, the Central time and "
+        "`L<transcript line>`.",
+        "  An id alone, such as a PR, lane or step name, does not hold an ask: the handoff must say what he asked.",
+        "  A handoff line that says done when only part is done: list the open part under MISSING.",
         "- STALE: handoff lines the transcript replaced.",
         "- DONE: handoff lines whose work landed on main, or whose question or feedback id is answered, closed or "
         "withdrawn. A step or lane whose work is finished is DONE too.",
+        "Each DONE line says in words how its work landed: `merged`, `landed`, `closed`, `answered` or `withdrawn`, "
+        "such as `merged`. A PR number alone says no landing. A STALE line frees no quote of the owner. A quote is "
+        "freed only by a DONE list item (`- `) that names no PR but the one its token names.",
         "",
     ])
 
@@ -1104,8 +1192,8 @@ def pointers():
 
 def sweep(cwd):
     """Drop records no session can use: a malformed pointer, a pointer for this dir whose
-    session has no handoff, and a .dir, .reread, .audit, .rewrite, .gone, .checkpoint, .plans or .planread record older than
-    STALE_AGE (a paused .audit excepted). Another dir's pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
+    session has no handoff, and a .dir, .reread, .audit, .rewrite, .gone, .checkpoint, .plans, .planread or .words record
+    older than STALE_AGE (a paused .audit excepted). Another dir's pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
     for path, (sid, pcwd) in pointers().items():
         if sid is None or (same_dir(pcwd, cwd) and not os.path.isfile(handoff_path(sid))):
             _remove(path)
@@ -1115,7 +1203,7 @@ def sweep(cwd):
         base, ext = os.path.splitext(name)
         path = os.path.join(sdir, name)
         flat = ext in (".dir", ".reread", ".audit", ".rewrite", ".gone", ".checkpoint", ".plans") and "." not in base
-        if (flat or ext == ".planread") and os.path.isfile(path):
+        if (flat or ext in (".planread", ".words")) and os.path.isfile(path):
             try:
                 old = now - os.path.getmtime(path) > STALE_AGE
             except OSError:
@@ -1318,6 +1406,10 @@ READ_MCP_WORDS = ("get", "list", "read", "query", "search", "view")
 WRITE_MCP_WORDS = ("write", "create", "update", "delete", "send", "set", "post", "add", "remove", "merge", "push",
                    "resolve", "submit", "edit", "put", "patch", "run", "trigger", "reply", "comment", "fork")
 SHELL_WRITES = ("rm", "mv", "cp", "touch", "mkdir", "tee", "chmod", "ln", "install", "truncate", "dd")
+# A PATH probe: the shell asks whether a tool is on PATH. A probe that finds nothing exits non-zero, and that failure is
+# the proof of an absence claim. `X --version` counts only as the whole command's first word: after `python -m`, `npx` or
+# `uvx` it asks a wrapper, not PATH.
+PATH_PROBE = re.compile(r"\bcommand\s+-v\b|\bwhere(?:\.exe)?\s+\S|\bwhich\s+\S|\bGet-Command\b|\A\s*\S+\s+--version\b", re.I)
 
 
 def source_tokens(source):
@@ -1434,7 +1526,7 @@ def _lint_transcript():
     return _transcript
 
 
-def read_call_texts(records, skip=None, agents=False):
+def read_call_texts(records, skip=None, agents=False, failed_probes=False):
     """The text of each evidence call in `records` (a transcript's records), in order: a read-type tool_use
     (`_is_read`; a shell call must not write) of the main session after the newest `compact_boundary` record (none: the
     whole transcript). The text of a call is the strings of its input, one per line. The one reader of what this
@@ -1443,7 +1535,9 @@ def read_call_texts(records, skip=None, agents=False):
     (`_transcript.SEND_TOOLS`), a Read of the path `skip`, and a call whose result failed
     (`_transcript.failed_tool_use_ids`, over all of `records`). `agents` True counts the reads of an agent's records
     too (the reply judge: a reply may relay what an agent read); the default keeps them out, as the handoff stamp and
-    the question's Based on line need. Reads no file."""
+    the question's Based on line need. `failed_probes` True keeps a failed shell call whose command is a PATH probe
+    (`PATH_PROBE`): a probe that finds nothing exits non-zero, and that is the proof of an absence claim (the reply
+    judge's absence check). Every other failed call stays out. Reads no file."""
     _transcript = _lint_transcript()
     failed = _transcript.failed_tool_use_ids(records)
     texts = []
@@ -1455,8 +1549,11 @@ def read_call_texts(records, skip=None, agents=False):
             continue
         for use in _transcript.tool_uses(rec):
             name, given = use.get("name"), use.get("input")
-            if not isinstance(given, dict) or use.get("id") in failed or name in _transcript.SEND_TOOLS \
-                    or not _is_read(name):
+            if not isinstance(given, dict) or name in _transcript.SEND_TOOLS or not _is_read(name):
+                continue
+            if use.get("id") in failed and not (
+                    failed_probes and name in SHELL_TOOLS and isinstance(given.get("command"), str)
+                    and PATH_PROBE.search(given["command"])):
                 continue
             if name in SHELL_TOOLS and not _shell_reads(given.get("command")):
                 continue
@@ -1950,7 +2047,7 @@ def owner_waits_gap(payload):
 # ci_wake.gh_json (5 s bound), cached in the nudge state file for GOAL_PR_TTL seconds; a closed or
 # merged PR is final and stays cached. A running lint is a `--lane-lint <target>` process in the local
 # process table (one `ps`), so a lint in another machine's session is not seen. The whole reminder
-# shares one GOAL_BUDGET, far under the Stop hook's 30 s, so a slow read never costs the checkpoint
+# shares one GOAL_BUDGET, far under the app's own limit for a command hook (600 s, `hooks/limits.json` row `command-hook-timeout`; we set none), so a slow read never costs the checkpoint
 # and owner-wait blocks or the cache write: run_nudge computes those first, and the walk goes silent
 # once the budget is spent.
 GOAL_PR_TTL = 300  # seconds an OPEN, NOTPR or UNKNOWN read is reused

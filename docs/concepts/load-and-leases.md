@@ -25,9 +25,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit f89ac3422419aa5701705dd8a0cd585d6f01b2aa
 
-Built from records commit d012b3aaeb889d1b03b0eca8b383f1113a5270d9
+Built from records commit 5b49aee4eac6a3539cc8789ee13778ec5ad3d973
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -39,7 +39,7 @@ Built from records commit d012b3aaeb889d1b03b0eca8b383f1113a5270d9
 - owner, 2026-11-06T15:24:00-06:00: `"a"` — store load-def-shared-304a, step one-load-definition
 - record, no date: "Readings." — machine-load-brake, no step
 - record, 2026-12-09: "The CPU limit (one home)." — machine-load-brake, no step
-- record, no date: "Modes" — machine-load-brake, no step
+- record, 2026-12-13: "Modes" — machine-load-brake, no step
 - record, 2026-12-04: "Who reads the CPU today." — machine-load-brake, no step
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
@@ -59,7 +59,7 @@ Built from records commit d012b3aaeb889d1b03b0eca8b383f1113a5270d9
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
 - record, no date: "How it reads." — machine-load-brake, no step
 - record, no date: "An owner override lifts a refusal, and a CPU wait" — machine-load-brake, no step
-- record, 2026-12-06: Usage brake: 88% no big work, 90% no new sessions, 92% wind-down, 95% hard stop, ruling text: `Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%, 88%, 90%, 92%, and 95%".` — usage-brake, no step
+- record, 2026-12-13: Usage brake: 82% no Workflow, 85% no new sessions, 88% wind-down, 92% saving step, 96% hardstop, ruling text: `Owner, 2026-12-13 21:47 CST: "Yes, build them", the five lines: 82, 85, 88, 92 and 96.` — usage-brake, no step
 - record, no date: "One lease family" — lease, no step
 - record, no date: "Triage is a lease" — lease, no step
 - record, no date: "The page writer holds the triage lease" — lease, no step
@@ -74,6 +74,8 @@ Built from records commit d012b3aaeb889d1b03b0eca8b383f1113a5270d9
 - record, no date: "The lost-work list skips lease branches" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, no date: "Measured limit." — gh-api-budget, no step
+- record, no date: "The App reads." — gh-api-budget, no step
+- record, no date: "The gh shim" — gh-api-budget, no step
 - record, no date: "Budget from each reply." — gh-api-budget, no step
 - record, no date: "Read kinds." — gh-api-budget, no step
 - record, no date: "The memo and its bypass." — gh-api-budget, no step

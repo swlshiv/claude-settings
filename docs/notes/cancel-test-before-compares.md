@@ -1,0 +1,1 @@
+- cancel-test-before-compares: PR 4811 (queue cancels replaced runs, merged): no case fails a cancel issued before the later compares in `.github/scripts/cancel_closed_pr_runs.py`. Seen: 2026-12-14 x1

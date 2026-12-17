@@ -4615,6 +4615,7 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
             super().setUp()
         self.use_fake_records()
         self.init_stub()
+        self.on("feat", {merge.RECORDS_PAGE: tm.page()})  # a current page: a draft with no debt rebuilds nothing, pushes nothing, and marks ready; a case that stales the page pushes on purpose
 
     def declare(self, names, stamp_kinds=False):
         """Put the base's stamp on main with merge.readyChecks `names` (None: no key). Stamp kinds stay off, so no claim,
@@ -4695,7 +4696,7 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(self.refs(), refs_before, "the ready run pushed a ref although the diff that judges the config could not be read: " + out)
         assert_unknown_config_line(self, out, head)
 
-    def test_declared_steps_that_pass_run_ci_job_once_on_the_tree_pushed_and_mark_ready(self):
+    def test_declared_steps_that_pass_run_ci_job_once_on_the_tree_pushed_and_do_not_mark_ready(self):
         names = ["check invariants", "records page"]  # two steps, one run
         self.declare(names)
         self.stale_feat()
@@ -4713,12 +4714,11 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(argv[argv.index("--base") + 1], "origin/main", out)
         self.assertEqual(runs[0]["head"], self.head(), "the ready check ran on a tree other than the one pushed")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.host.readies, [7], out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready: " + out)
         self.assertEqual(self.show("feat", merge.RECORDS_PAGE), tm.page("gap-one").strip())
 
     def test_a_declared_step_that_passes_on_a_current_page_runs_ci_job_on_the_pr_head(self):
-        self.declare(["check invariants"])
-        self.on("feat", {merge.RECORDS_PAGE: tm.page()})  # the page is current: nothing to rebuild or push
+        self.declare(["check invariants"])  # the setUp page is current: nothing to rebuild or push
         self.use_ci_job([("PASS", "check invariants")], 0)
         before = self.head()
         rc, out = self.draft_confirm()
@@ -4785,9 +4785,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(self.refs(), refs_before, out)
         self.assertEqual(self.host.readies, [], out)
 
-    def test_a_repo_that_declares_no_ready_checks_marks_ready_and_runs_no_ci_job(self):  # the control
+    def test_a_repo_that_declares_no_ready_checks_marks_ready_and_runs_no_ci_job(self):  # the control: the setUp page is current, so the draft is marked ready with no push
         self.declare(None)
-        self.stale_feat()
         self.use_ci_job([("PASS", "check invariants")], 0)
         rc, out = self.draft_confirm()
         self.assertEqual(self.lint_calls(), [], "ci-job ran with no ready checks declared")
