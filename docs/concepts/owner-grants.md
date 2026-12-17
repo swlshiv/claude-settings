@@ -1,6 +1,6 @@
 # Concept: owner-grants
 
-Owner grants covers the permissions the owner gives, the owner's typed overrides, and auto mode. A ruling or record belongs here when its subject is a permission the owner gives (standing, one-act or relayed; its scope, holder, head binding or expiry), a typed override (word, length, reach), or an auto-mode allow entry or prompt. Role powers go to roles, guard refusals to guards, and merge flow to merging. Each member below is a ruling by its id in the ruled store or a record by its slug. The rulings list is not kept here. CI writes it to the branch `pages`: `git show origin/pages:docs/concepts/owner-grants.md`.
+Owner grants covers the permissions the owner gives, the owner's typed overrides, and auto mode. A ruling or record belongs here when its subject is a permission the owner gives (standing, one-act or relayed; its scope, holder, head binding or expiry), a typed override (word, length, reach), or an auto-mode allow entry or prompt. Role powers go to roles, guard refusals to guards, and merge flow to merging. Each member below is a ruling by its id in the ruled store or a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
 ## Members
 

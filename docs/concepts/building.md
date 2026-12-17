@@ -1,6 +1,6 @@
 # Concept: building
 
-Building covers four principles: one home per capability, a port keeps behaviour, recovery independent of state, and uniform over variants. A record or ruling is a member below if it states, scopes or excepts one of the four, if its Home line names one, or if its stated reason is to merge duplicates into one home. Each ruling or record is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is not kept here. CI writes it to the branch `pages`: `git show origin/pages:docs/concepts/building.md`.
+Building covers four principles: one home per capability, a port keeps behaviour, recovery independent of state, and uniform over variants. A record or ruling is a member below if it states, scopes or excepts one of the four, if its Home line names one, or if its stated reason is to merge duplicates into one home. Each ruling or record is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
 ## Members
 
