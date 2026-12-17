@@ -644,8 +644,8 @@ class DiffFlag(unittest.TestCase):
         rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"], gh=("pr", PR_BODY_TEXT), extra_env={"CHEAP_LOAD": "5.0"})
         self.assertEqual(rc, 2, "exit %d for --diff over the CPU limit, want 2: a busy machine must not read as a pass" % rc)
         self.assertEqual(self.rows_ran(lines), [], "--diff over the CPU limit ran rows: %r" % lines)
-        self.assertTrue(any(line.startswith("unknown cheap-lints --diff: the CPU is over") for line in lines),
-                        "no `unknown cheap-lints --diff: the CPU is over` line: %r" % lines)
+        self.assertTrue(any(line.startswith("unknown cheap-lints --diff: the Mac is over the load brake's limit") for line in lines),
+                        "no `unknown cheap-lints --diff: the Mac is over the load brake's limit` line: %r" % lines)
         self.assertEqual(gh_calls(case), [], "--diff over the CPU limit read GitHub: %r" % gh_calls(case))
 
     def test_diff_under_the_cpu_limit_runs_its_rows(self):  # the control: the same fixture at a quiet load runs its rows
