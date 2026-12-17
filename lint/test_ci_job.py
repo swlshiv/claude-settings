@@ -656,6 +656,30 @@ class HangExitsOne(Job):
         self.assertIn("FAIL - case name", step_line(lines, "hang-exit1"), "a HANG-shaped line with exit 1 reads another line as the verdict: " + out)
 
 
+class DiskStopStep(Job):
+    """A verdict disk stop ends its child and exits 28 with one DISK line on stdout (decision disk-stop). ci-job reads that line as the
+    step's reason, as it reads the HANG line: the step line carries the DISK text and the step reads unknown, never a FAIL. The stub
+    prints the line itself, as the HangExitsOne stub does, so this checks the reader and not the verdict."""
+
+    DISK_LINE = ("DISK home: 3.0 GB free of 100 GB, under the stop floor: sweep with "
+                 "python3 ~/.claude/janitor/sweep.py --root <repo> --attended --fast")
+    VERDICT_DISK = "import sys\nprint(%r)\nsys.exit(28)\n" % DISK_LINE  # a verdict its disk stop ended: the DISK line, then exit 28
+
+    def test_a_disk_stop_reads_as_unknown_with_its_disk_line_in_the_step_line(self):  # red on the old code: a rc 28 with no verdict line reads its own note
+        rc, lines, out = self.run_job(step("disk-stop", "true"), launch=self.verdict_stub(self.VERDICT_DISK))
+        self.assertTrue(self.stub_ran(), "the stub verdict did not run: " + out)
+        self.assertEqual(by_step(lines), {"disk-stop": "unknown"}, "a disk stop does not read unknown: " + out)
+        self.assertEqual(rc, 2, "a disk stop does not exit 2, the unknown code: " + out)
+        self.assertIn("DISK home: 3.0 GB free of 100 GB", step_line(lines, "disk-stop"),
+                      "the step line does not carry the DISK line of the stop: " + out)
+
+    def test_control_a_disk_shaped_line_with_exit_1_and_a_fail_line_reads_that_fail(self):  # the control: verdict's own FAIL line is still the verdict
+        body = "import sys\nprint(%r)\nprint('FAIL - case name')\nsys.exit(1)\n" % self.DISK_LINE
+        rc, lines, out = self.run_job(step("disk-fail", "true"), launch=self.verdict_stub(body))
+        self.assertEqual(by_step(lines), {"disk-fail": "FAIL"}, "a DISK-shaped line with exit 1 beside a FAIL line does not read FAIL: " + out)
+        self.assertEqual(rc, 1, "a DISK-shaped line with exit 1 beside a FAIL line does not exit 1: " + out)
+
+
 def checks_hooks_if(name):
     """The `if:` of the checks-hooks step called `name`, read from checks.yml: the one read the samplers below share. A sampler names its
     step, so a step added to the job cannot change which one it samples."""
@@ -800,12 +824,12 @@ class Conditions(Job):
         self.assertEqual(by_step(lines).get("hooks gate"), "PASS",
                          "--lint did not run the checks-hooks || step (%s) with only its second arm true\n%s" % (cond, out))
 
-    def test_a_padded_suites_list_from_the_scope_script_takes_each_listed_suite_step(self):  # the pin of scope_flags: the padding stays
+    def test_a_padded_suites_list_from_the_scope_script_takes_each_listed_suite_step(self):  # the scope script's suites line keeps its padding
         script = 'echo "suites= lint/test_x.py lint/test_y.py " >> "$GITHUB_OUTPUT"\n'
         rc, lines, out = self.scope_lint(script, step("suite gate", "python3 %s sample" % ScopeLint.PROBE, **{"if": "${{ %s }}" % suites_term("lint/test_y.py")}))
         self.assertNotIn("UNKNOWN scope", out, "scope: the scope script gave no suites value\n" + out)
         self.assertEqual(by_step(lines).get("suite gate"), "PASS",
-                         "--lint skipped the step of a listed suite: the reader cut the padding off the suites value\n" + out)
+                         "--lint skipped the step of a listed suite, whose suite is in the scope script's padded suites line\n" + out)
 
 
 class Usage(Job):
@@ -6561,10 +6585,14 @@ class CarryUnmappedDelta(unittest.TestCase):
         mod.select_suites = lambda *args, **kwargs: ({"hooks/test_tidy.py"}, None)  # the selector would pick one suite
         return mod.carry_delta_read(root, a_head, a_tree, b_tree)["picked"]
 
-    # Named failure: an unmapped delta carries the selector's suite, because the two skip outputs read as flags off.
+    # Named failure: an unmapped delta carries the selector's suite, because an output an unmapped path does not set reads as a flag off:
+    # the skip outputs (UNMAPPED_FLAGS), pr_full (false on a draft pull request), and suites (a list, or `all`, which is not `true`).
     def test_an_unmapped_delta_with_the_skip_outputs_set_carries_no_suite(self):
-        picked = self.carried(UNMAPPED_FLAGS)
-        self.assertIsNone(picked, f"an unmapped delta carries {sorted(picked or ())}: the skip outputs are not in SCOPE_APART")
+        for label, flags in (("the skip outputs", UNMAPPED_FLAGS), ("pr_full false", {**UNMAPPED_FLAGS, "pr_full": "false"}),
+                             ("suites all", {**UNMAPPED_FLAGS, "suites": "all"})):
+            with self.subTest(label):
+                picked = self.carried(flags)
+                self.assertIsNone(picked, f"an unmapped delta with {label} carries {sorted(picked or ())}: that output is not in SCOPE_APART")
 
     # Control: a delta the script maps picks the selector's suite, as before.
     def test_a_mapped_delta_still_carries_the_selector_suite(self):
@@ -6634,8 +6662,8 @@ class SuitesTermCondition(unittest.TestCase):
         self.assertIs(self.read(flags, "lint/test_y.py"), True, "the second listed suite takes its own step")
         self.assertIs(self.read(flags, "lint/test_z.py"), False, "an unlisted suite does not take the step")
 
-    def test_a_padded_list_does_not_take_a_longer_name_that_starts_the_same(self):
-        self.assertIs(self.read({"suites": " lint/test_xy.py "}, "lint/test_x.py"), False, "the padding keeps lint/test_x.py out of lint/test_xy.py")
+    def test_a_padded_list_does_not_take_a_name_that_only_contains_the_suite(self):  # the term's padding: a name with `/` before the suite is no match
+        self.assertIs(self.read({"suites": " sub/lint/test_x.py "}, "lint/test_x.py"), False, "the padding keeps lint/test_x.py out of sub/lint/test_x.py")
 
     def test_a_missing_suites_flag_reads_unknown_and_the_step_runs(self):
         self.assertIs(self.read(None, "lint/test_x.py"), True, "no scope result: the term reads unknown, and the step runs (unknown T)")

@@ -3221,20 +3221,22 @@ PENDING_LINE = "lint\tpending\t0\thttps://github.com/%s/%s/actions/runs/%s/job/7
 PASS_LINE = "lint\tpass\t2m3s\thttps://github.com/%s/%s/actions/runs/%s/job/7001" % (CI_OWNER, CI_REPO, RUN_ID)
 
 
-def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None, repo=CI_REPO):
+def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None, repo=CI_REPO, check_in=True):
     """The call that opens a PR this session created, with its result. route 'gh' is a Bash `gh pr create`, whose
     stdout names the PR's URL. route 'mcp' is the GitHub create_pull_request, whose result is the PR object: its number,
     html_url, draft and head ref. ok False is a failed gh create: its error text holds the URL of a PR that already
     existed, and no PR is opened. out, when given, is the stdout of the call (a chained command prints more). repo is
-    the repo the PR is in, CI_REPO when left out."""
+    the repo the PR is in, CI_REPO when left out. check_in: a successful create is followed by one check-in, so the
+    wait a draft create opens is covered and a case reads only what it tests. check_in False leaves the create alone."""
     url = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, repo, number)
+    after = [checkin(SEND_LATER)] if check_in else []
     if route == "mcp":
         inp = {"owner": CI_OWNER, "repo": repo, "title": "Lane", "base": "main", "draft": draft}
         if head:
             inp["head"] = head
         rec = tool_call(MCP_CREATE, inp)
         body = json.dumps({"number": int(number), "html_url": url, "draft": draft, "head": {"ref": head}})
-        return [rec, tool_result(rec["message"]["content"][0]["id"], body)]
+        return [rec, tool_result(rec["message"]["content"][0]["id"], body)] + after
     cmd = command or 'gh pr create%s%s --title "Lane" --body "x"' % (" --draft" if draft else "",
                                                                     " --head " + head if head else "")
     rec = call(cid(), cmd, desc="Open the PR")
@@ -3242,7 +3244,7 @@ def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, ou
     if not ok:
         text = "Exit code 1\naborted: a pull request for this branch already exists: " + url
         return [rec, tool_result(call_id, text, is_error=True, tool_use_result="Error: " + text)]
-    return [rec, bash_result(call_id, out if out is not None else url + "\n")]
+    return [rec, bash_result(call_id, out if out is not None else url + "\n")] + after
 
 
 def status_read(form, target, state, tie=None, command=None):
@@ -3312,6 +3314,14 @@ def pushed(branch, old, new):
     shas git prints (seven characters)."""
     rec = call(cid(), "git push origin %s" % branch, desc="Push the lane branch")
     text = "   %s..%s  %s -> %s\n" % (old[:7], new[:7], branch, branch)
+    return [rec, bash_result(rec["message"]["content"][0]["id"], text)]
+
+
+def pushed_rejected(branch):
+    """A `git push origin <branch>` call and its result when the remote refuses it: git prints a `! [rejected]` line
+    with no old..new range, and no commit reaches the branch."""
+    rec = call(cid(), "git push origin %s" % branch, desc="Push the lane branch")
+    text = " ! [rejected]        %s -> %s (non-fast-forward)\nerror: failed to push some refs\n" % (branch, branch)
     return [rec, bash_result(rec["message"]["content"][0]["id"], text)]
 
 
@@ -5287,9 +5297,11 @@ def CI136_bind_outside_a_desktop_session_still_blocks():
 
 @case
 def CI137_open_wait_in_a_desktop_session_with_no_watcher_call_blocks():
-    """CI137. an open CI wait, no check-in and no app watcher call, in a desktop session: the block still fires. This
-    is the control for CI128 to CI131, and it passes on the code as it is"""
-    return desktop_block(desktop_wait())
+    """CI137. an open CI wait, no check-in and no app watcher call, in a desktop session: the block still fires. Two
+    waits: a ready PR's (desktop_wait), which passes on the code as it is and is the control for CI128 to CI131; and
+    a draft PR the session opened with no check-in, whose create opens the wait the same way (CI151)"""
+    draft = desktop([prompt("merge when green")] + opened("gh", head=OWN_HEAD, check_in=False))
+    return desktop_block(desktop_wait()) + ["draft create: " + p for p in desktop_block(draft, pr=CI_PR)]
 
 
 def monitor_off_text(ref):
@@ -5472,11 +5484,11 @@ def CI150_mcp_opened_pr_then_run_view_naming_its_head_branch_blocks():
 
 
 @case
-def CI151_opened_draft_pr_alone_starts_no_wait():
-    """CI151. a draft PR this session opened, with no read after it, starts no wait. Control: the same PR with a pending
-    checks read after it blocks and names the PR"""
-    run = opened("gh", head=OWN_HEAD)
-    return silent_with_control(run, run + status_read("checks", CI_PR, "pending"))
+def CI151_opened_draft_pr_alone_starts_a_wait():
+    """CI151. a draft PR this session opened, with no check-in and no read after it, starts a wait: Stop blocks and
+    names the PR. Control: the same create with a check-in after it is silent, since the check-in covers that wait"""
+    run = opened("gh", head=OWN_HEAD, check_in=False)
+    return expect_block(run) + ["control: " + p for p in expect_silent(run + [checkin(SEND_LATER)])]
 
 
 @case
@@ -5846,12 +5858,13 @@ def ci_in_process(records):
 
 @case
 def CI189_completed_read_of_another_pr_keeps_the_ready_wait_on_this_one():
-    """CI189. A ready call opens a wait on CI_PR, with no check-in. Then CI_OTHER_PR, which this session opened,
-    gets a pending read and a completed read. Both name another PR, so neither may close or replace the wait on CI_PR:
-    Stop blocks and names CI_PR. Scope first: the ready call alone blocks on CI_PR. Control: CI190"""
+    """CI189. A ready call opens a wait on CI_PR, with no check-in. Then CI_OTHER_PR, which this session opened with no
+    check-in, gets a pending read and a completed read. Both name another PR, so neither may close or replace the wait on
+    CI_PR: Stop blocks and names CI_PR. The other create has no check-in, since a check-in after it would cover the open
+    ready wait on CI_PR. Scope first: the ready call alone blocks on CI_PR. Control: CI190"""
     run = opened("gh", head=OWN_HEAD) + [ready()]
-    other = opened("gh", number=CI_OTHER_PR, head="feat-other") + status_read("checks", CI_OTHER_PR, "pending") \
-        + status_read("checks", CI_OTHER_PR, "pass")
+    other = opened("gh", number=CI_OTHER_PR, head="feat-other", check_in=False) \
+        + status_read("checks", CI_OTHER_PR, "pending") + status_read("checks", CI_OTHER_PR, "pass")
     return ["scope: " + p for p in expect_block(run)] \
         + ["subject: " + p for p in expect_block(run + other, not_named=(CI_OTHER_PR,))]
 
@@ -5921,6 +5934,61 @@ def CI194_read_without_r_from_the_prs_own_folder_opens_the_wait():
         + in_folder(opened("gh", number=OTHER_REPO_PR, head="feat-b", repo=OTHER_CI_REPO), FOLDER_B)
     return expect_block(base + in_folder(status_read("checks", FOLDER_PR, "pending"), FOLDER_A), pr=FOLDER_PR,
                         not_named=(OTHER_REPO_PR,))
+
+
+@case
+def CI195_push_of_the_pr_branch_alone_opens_a_wait():
+    """CI195. a draft PR this session opened on feat-own, with no check-in, then a push of feat-own that moves its head.
+    The push is the newer anchor, so Stop blocks and names the PR with no read after it. Control: the same push with a
+    check-in after it is silent, since the check-in covers the push's wait"""
+    run = opened("gh", head=OWN_HEAD, check_in=False) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    return expect_block(run) + ["control: " + p for p in expect_silent(run + [checkin(SEND_LATER)])]
+
+
+@case
+def CI196_push_of_another_branch_alone_opens_no_wait():
+    """CI196. a draft PR the session opened, its create covered by its check-in, then a push of feat-other, a branch
+    with no PR: the push ties to no PR, so Stop is silent. Control: the same create with a push of feat-own blocks (CI198)"""
+    base = opened("gh", head=OWN_HEAD)
+    return silent_with_control(base + pushed("feat-other", OLD_SHA, OWN_SHA),
+                               base + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
+
+
+@case
+def CI197_rejected_push_of_the_pr_branch_opens_no_wait():
+    """CI197. a draft PR the session opened, its create covered by its check-in, then a push of feat-own that the remote
+    refuses: git prints `! [rejected]` and no new commit reaches the branch, so no run starts and Stop is silent.
+    Control: the same create with a push that lands blocks (CI198)"""
+    base = opened("gh", head=OWN_HEAD)
+    return silent_with_control(base + pushed_rejected(OWN_HEAD), base + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
+
+
+@case
+def CI198_push_after_the_create_checkin_opens_a_new_wait():
+    """CI198. a draft PR this session opened, its create covered by a check-in, then a later push of feat-own: the push
+    is a newer anchor than the check-in, so Stop blocks and names the PR. A check-in covers only the anchors before it.
+    Control: a check-in after that push is silent"""
+    run = opened("gh", head=OWN_HEAD) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    return expect_block(run) + ["control: " + p for p in expect_silent(run + [checkin(SEND_LATER)])]
+
+
+@case
+def CI199_desktop_push_of_the_pr_branch_blocks_and_names_auto_fix_first():
+    """CI199. a desktop session opened a draft PR with no check-in, then pushed feat-own. The one block is a desktop block:
+    its reason names Auto-fix before any check-in tool, and names no create_trigger (desktop_block, CI137)"""
+    run = desktop([prompt("merge when green")] + opened("gh", head=OWN_HEAD, check_in=False)
+                  + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
+    return desktop_block(run, pr=CI_PR)
+
+
+@case
+def CI200_push_anchored_wait_costs_the_transcript_alone():
+    """CI200. cost: the block for a push of a draft PR's branch reads the transcript alone, measured as CI48 and CI178
+    measure their blocks: no process, no network, no write, and no file read but the transcript. A push-path check
+    that asks git or gh would fail this one and pass CI178"""
+    return reads_only_the_transcript([prompt("push the lane branch")]
+                                     + opened("gh", head=OWN_HEAD, check_in=False)
+                                     + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
 
 
 def paused_job(job_id, command):
