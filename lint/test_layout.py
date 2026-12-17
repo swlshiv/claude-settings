@@ -89,18 +89,29 @@ OTHER_UUID = "00000000-0000-4000-8000-000000000002"
 HEX_UUID = "0000abcd-0000-4000-8000-00000000000c"  # a fake UUID with letters, so its case can be tried both ways
 BARE_UUID = HEX_UUID.replace("-", "")  # the same UUID as 32 hex digits, no hyphens
 MISPLACED_UUID = "0000abcd0000-4000-8000-00000000000c"  # the same 32 hex digits, hyphens at other places
-# Spellings of one account UUID that the label rule (layout.py _links) must refuse: each form uuid.UUID(...) parses, and the
-# upper-case forms that Python does not parse (UUID:, URN:, URN:UUID:), which the rule refuses too. Each form is tried in
-# lower and upper case.
+# Spellings of one account UUID that the label rule (layout.py is_account_uuid) must refuse: each form uuid.UUID(...) parses,
+# and the upper-case forms that Python does not parse (UUID:, URN:, URN:UUID:), which the rule refuses too. Each form is tried
+# in lower and upper case. uuid.UUID passes the digits to int(), which also takes a 0x prefix, a sign, a space and an underscore
+# between two digits. The last six forms hold 30 or 31 hex digits (hyphens aside) plus one of those, and uuid.UUID parses each.
+# The two space forms are also refused by the whitespace check in layout.py _links, before the UUID rule runs.
 UUID_FORMS = (
     HEX_UUID, "{%s}" % HEX_UUID, "{%s" % HEX_UUID, "%s}" % HEX_UUID, "{{%s}}" % HEX_UUID, "-%s-" % HEX_UUID,
     "uuid:" + HEX_UUID, "urn:" + HEX_UUID, "urn:uuid:" + HEX_UUID, "urn:uuid:{%s}" % HEX_UUID, "uuid:urn:" + HEX_UUID,
     BARE_UUID, "{%s}" % BARE_UUID, "urn:uuid:" + BARE_UUID,
     MISPLACED_UUID,
+    "0x" + BARE_UUID[2:], "0x" + HEX_UUID[2:], "+" + BARE_UUID[1:], " " + BARE_UUID[1:], BARE_UUID[:31] + " ",
+    BARE_UUID[:16] + "_" + BARE_UUID[16:31],
 )
 UUID_SPELLINGS = tuple(spelling for form in UUID_FORMS for spelling in (form, form.upper()))
 # A label that holds an account UUID inside it is refused as well: the UUID would reach the tracked extras file in the label.
-UUID_INSIDE_LABELS = tuple(label % part for label in ("work-%s", "%s-x", "(%s)", "a_%s") for part in (HEX_UUID, HEX_UUID.upper()))
+# The hyphenated spellings hold the 8-4-4-4-12 shape. The bare and the misplaced-hyphen ones do not, so the rule must refuse
+# them by the 32 hex digits that are left once the hyphens go.
+EMBEDDED_TEMPLATES = (
+    ("work-%s", HEX_UUID), ("%s-x", HEX_UUID), ("(%s)", HEX_UUID), ("a_%s", HEX_UUID),
+    ("work-%s", BARE_UUID), ("%s-x", BARE_UUID), ("work-{%s}", BARE_UUID), ("work-urn:uuid:%s", BARE_UUID),
+    ("work-%s", MISPLACED_UUID),
+)
+UUID_INSIDE_LABELS = tuple(label % part for label, uuid_text in EMBEDDED_TEMPLATES for part in (uuid_text, uuid_text.upper()))
 NOT_HEX_32 = "0123456789abcdef0123456789abcdeg"  # 32 characters, 31 hex digits and a g: not a UUID in any spelling
 # Labels in use, and labels a fix must keep accepting: the hex-like ones, the short hyphenated ones, and the 32-character one.
 PLAIN_LABELS = ("gmail", "dec7", "outlook", "work", "a1b2c3d4", "deadbeef", "dec-7", "work-2", NOT_HEX_32)
