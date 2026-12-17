@@ -2,9 +2,9 @@
   "id": "own-relayed-override-checked-quote",
   "at": "2026-12-16T21:35:00-06:00",
   "title": "A relayed override counts only after a check matches his quoted words to words he typed",
-  "ruling": "Owner, 21:35 CST Dec 16, typed in the relayed-owner-words lane's chat (relayed by that lane), answering \"Should a relayed override need a checked quote of you, or typed words only?\": \"Should a relayed override need a checked quote of you ... this\". The lane reads it as the first choice: a relayed override counts only after a check matches his quoted words to words he typed. The lane says it narrows the Dec 12 section \"The owner's words only\" in decision owner-override and keeps ruling own-1149-b-relayed-override-opus-count. Nothing is built: how the receiver matches the quote is not designed on main, and the loosening stays his hand edit.",
-  "quote": "Should a relayed override need a checked quote of you ... this",
-  "source": "Message from the relayed-owner-words lane to triage, 21:35 CST Dec 16 2026, quoting the owner (relayed; the quote as the lane sent it is cut, so the first-choice reading is the lane's and was not checked by triage).",
+  "ruling": "Owner, 21:35 CST Dec 16, typed in the relayed-owner-words lane's chat (relayed by that lane; full line sent uncut at 08:3x CST Dec 17): he quoted the lane's question's first option, \"Should a relayed override need a checked quote of you\", and under it typed \"this\". So the reading is his pick of that option: a relayed override counts only after a check matches his quoted words to words he typed. The lane says it narrows the Dec 12 section \"The owner's words only\" in decision owner-override and keeps ruling own-1149-b-relayed-override-opus-count. Nothing is built: how the receiver matches the quote is not designed on main, and the loosening stays his hand edit.",
+  "quote": "this",
+  "source": "Message from the relayed-owner-words lane to triage, 21:35 CST Dec 16 and 08:3x CST Dec 17 2026, quoting the owner (relayed; the full line, uncut, is the second message; the narrowing reading is the lane's and was not checked by triage).",
   "status": "open",
   "supersedes_none": "narrows the owner-override section \"The owner's words only\" (a decision, not a ruling record); keeps own-1149-b-relayed-override-opus-count",
   "step": "relayed-owner-words-count"
