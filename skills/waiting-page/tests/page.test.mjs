@@ -7626,8 +7626,27 @@ async function askAndSendReceipts(t, width, height, meta = null, extra = {}) {
   await installShown(page);
   return page;
 }
+// Under 340 px high the bar takes at most its 40% limit (9.5rem on a screen 500 px high or less) while an ask receipt and a send receipt both show.
+// The Send row stays whole, and a receipt part that is taller than its box scrolls inside it. The bar is read first, so a bar over its limit fails by size.
+// installShown must have run.
+async function underLimitWithReceipts(page, width, height) {
+  const scope = await page.evaluate(() => {
+    const ask = document.getElementById("askRcpt"), sent = document.getElementById("sent");
+    return { ask: !ask.hidden, sent: !sent.hidden && !sent.classList.contains("behind") };
+  });
+  assert.ok(scope.ask && scope.sent, `at ${width} by ${height} the ask receipt and the send receipt do not both show beside the bar (ask ${scope.ask}, send ${scope.sent}), so the limit is not tested`);
+  const bar = await page.evaluate(() => document.getElementById("bar").getBoundingClientRect().height);
+  assert.ok(bar <= barCap(height) + 1, `with an ask receipt and a send receipt at ${width} by ${height}, the bar is ${Math.round(bar)} px, over its ${Math.round(barCap(height))} px limit (40% of the screen, 9.5rem on a short one)`);
+  const send = await page.evaluate(() => window.__shown("#send"));
+  assert.ok(send >= 0.99, `with an ask receipt and a send receipt at ${width} by ${height}, the Send row is ${Math.round(send * 100)}% in view (99% or more needed)`);
+  const unscrolled = await page.evaluate(() => ["askLine", "sent", "sentIn"].map((id) => {
+    const e = document.getElementById(id), cs = getComputedStyle(e);
+    return { id, shown: e.getClientRects().length > 0, taller: e.scrollHeight > e.clientHeight + 1, overflow: cs.overflowY };
+  }).filter((p) => p.shown && p.taller && !/^(auto|scroll)$/.test(p.overflow)).map((p) => p.id));
+  assert.deepEqual(unscrolled, [], `with an ask receipt and a send receipt at ${width} by ${height}, a receipt part is taller than its box and does not scroll inside it: ${unscrolled.join(", ")}`);
+}
 // With an ask receipt and a send receipt both showing, the send receipt keeps its headline, its item number and its Undo send in view at rest.
-const ASK_AND_SEND_SIZES = [[375, 667], [360, 640], [568, 320]];
+const ASK_AND_SEND_SIZES = [[375, 667], [360, 640]];
 for (const [width, height] of ASK_AND_SEND_SIZES) {
   test(`ask receipt: with a send receipt beside it, the send receipt shows its headline, item number and Undo send at rest, at ${width} by ${height}`, async (t) => {
     const page = await askAndSendReceipts(t, width, height); if (!page) return;
@@ -7636,6 +7655,15 @@ for (const [width, height] of ASK_AND_SEND_SIZES) {
     assert.ok(Object.values(parts).every((v) => v >= 0.9), `with an ask receipt showing, the send receipt's parts are not all in view at rest (${all}, 90% or more each)`);
   });
 }
+// The 568 by 320 size is under 340 px high, so the bar holds its 40% limit and the Undo may be cut there: the limit, the Send row and the scrolling receipts are asked,
+// and the send receipt's headline and item number stay in view.
+test("ask receipt: with a send receipt beside it, at 568 by 320 the bar is within its 40% limit, the Send row is whole, the receipts scroll inside, and the headline and item number show", async (t) => {
+  const page = await askAndSendReceipts(t, 568, 320); if (!page) return;
+  await underLimitWithReceipts(page, 568, 320);
+  const parts = await page.evaluate(() => ({ headline: window.__shown("#sent .sent-line b"), number: window.__shown("#sent .sent-list .no") }));
+  const all = Object.entries(parts).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(", ");
+  assert.ok(Object.values(parts).every((v) => v >= 0.9), `with an ask receipt showing at 568 by 320, the send receipt's headline or item number is not in view (${all}, 90% or more each)`);
+});
 // At 520 px wide or less the ask receipt's Undo leads the words only while no send receipt shows; beside send receipts it sits beside them (page.html,
 // the `.askrcpt .sline` rules in its 520 px queries). A box that shows the Undo in full can cut the words under it; the first-line cases below read those words.
 test("ask receipt: with a send receipt beside it, the ask receipt's Undo shows in view at rest, at 360 by 480", async (t) => {
@@ -7643,21 +7671,17 @@ test("ask receipt: with a send receipt beside it, the ask receipt's Undo shows i
   const undo = await page.evaluate(() => window.__shown("#askRcpt #askUndo"));
   assert.ok(undo >= 0.9, `with a send receipt beside it, the ask receipt's Undo is ${Math.round(undo * 100)}% in view at 360 by 480 (90% or more needed)`);
 });
-// Under 340 px high, the ask receipt keeps its whole line and its Undo beside a send receipt: its box is not capped to a strip, so the send receipts give way
-// (page.html, the max-height rule under 340 px high). The writer's name is long, so the line runs to three lines: a two-line line fits the capped
-// box and would not show the cut. The two frames let the sheet settle before the read.
+// The writer's name is long, so the ask receipt's line runs to three lines beside a send receipt at 568 by 320. The two frames let the sheet settle before the read.
 const LONG_WRITER = { writer: "Waiting page writer for the settings repo lane" };
-test("ask receipt: with a send receipt beside it, the ask receipt's line and Undo show whole at rest, at 568 by 320", async (t) => {
+test("ask receipt: with a send receipt beside it and a long writer, at 568 by 320 the bar is within its 40% limit, the Send row is whole, and the receipts scroll inside", async (t) => {
   const page = await askAndSendReceipts(t, 568, 320, LONG_WRITER); if (!page) return;
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  const parts = await page.evaluate(() => ({ line: window.__shown("#askRcpt .sline"), undo: window.__shown("#askRcpt #askUndo") }));
-  const all = Object.entries(parts).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(", ");
-  assert.ok(Object.values(parts).every((v) => v >= 0.99), `with a send receipt beside it at 568 by 320, the ask receipt's line or Undo is cut (${all}, 100% each)`);
+  await underLimitWithReceipts(page, 568, 320);
 });
 
 // Three send receipts beside an ask receipt, with the sheet shut: the newest send receipt's Undo is whole at rest. The ask is sent first, then the three
 // card Sends. Each size is its own case, so a red names its size and its share. The one-receipt cases above keep their 90% bar; the newest Undo is asked whole here, at 99%.
-const NEWEST_UNDO_SIZES = [[568, 320], [667, 375], [390, 700], [360, 480], [375, 667], [360, 640]];
+const NEWEST_UNDO_SIZES = [[667, 375], [390, 700], [360, 480], [375, 667], [360, 640]];
 for (const [width, height] of NEWEST_UNDO_SIZES) {
   test(`ask receipt: with three send receipts and an ask receipt beside them, the newest send receipt's Undo is whole at rest, at ${width} by ${height}`, async (t) => {
     const page = await askAndSendReceipts(t, width, height, null, { sends: 3, askFirst: true }); if (!page) return;
@@ -7673,7 +7697,7 @@ for (const [width, height] of NEWEST_UNDO_SIZES) {
 // Three send receipts sent before the ask, with the sheet shut: the newest send receipt's Undo is whole at rest, with no scrolling. The list does not
 // land on the newest receipt in this order, so at rest the newest Undo can sit out of view. Undo counts down for 8 seconds (page.html, the panel above
 // the bar), so a scroll route to it does not protect the owner: the check is at rest only.
-const SENDS_FIRST_SIZES = [[568, 320], [667, 375], [390, 700], [360, 480], [375, 667], [360, 640]];
+const SENDS_FIRST_SIZES = [[667, 375], [390, 700], [360, 480], [375, 667], [360, 640]];
 for (const [width, height] of SENDS_FIRST_SIZES) {
   test(`ask receipt: with three send receipts sent before the ask, the newest send receipt's Undo is whole at rest, at ${width} by ${height}`, async (t) => {
     const page = await askAndSendReceipts(t, width, height, null, { sends: 3 }); if (!page) return;
@@ -7686,6 +7710,15 @@ for (const [width, height] of SENDS_FIRST_SIZES) {
   });
 }
 
+// Under 340 px high, three send receipts sent before the ask at 568 by 320: the bar holds its 40% limit, so the newest Undo is not asked whole there.
+test("ask receipt: with three send receipts sent before the ask, at 568 by 320 the bar is within its 40% limit, the Send row is whole, and the receipts scroll inside", async (t) => {
+  const page = await askAndSendReceipts(t, 568, 320, null, { sends: 3 }); if (!page) return;
+  assert.equal(await page.locator("#sent .sent-one").count(), 3, "three send receipts were expected beside the ask receipt at 568 by 320");
+  assert.equal(await drawnCount(page.locator(ASK.box)), 0, "the Ask box is drawn after the Send, so the sheet is not shut");
+  await need(page.locator("#sentIn > .sent-one:last-child .undo"), "the newest send receipt has no Undo");
+  await waitFrames(page);
+  await underLimitWithReceipts(page, 568, 320);
+});
 // The ask receipt's first line, its headline words, with the newest send receipt's Undo: the ask is sent first, then one to three card Sends, and the
 // sheet is shut. The line is read by hit-test over the words span (the span beside the glyph, not the Undo), so Undo over the words, or a box that cuts
 // them, reads low. Each size and count is its own case, so a red names its size, its count and its share.
@@ -7707,20 +7740,34 @@ const firstWordLineShown = (page) => page.evaluate(() => {
   }
   return all ? n / all : 0;
 });
-const FIRST_LINE_SIZES = [[360, 480], [375, 480], [360, 500], [390, 500], [360, 520], [568, 320], [667, 375], [390, 700], [375, 667], [360, 640]];
+const FIRST_LINE_SIZES = [[360, 480], [375, 480], [360, 500], [390, 500], [360, 520], [667, 375], [390, 700], [375, 667], [360, 640]];
+// The ask is sent first, then `sends` card Sends make the send receipts, and the sheet is shut. The frames are settled before the page is returned, or null when none opened.
+async function askFirstReceipts(t, width, height, sends) {
+  const count = sends === 1 ? "one send receipt" : sends + " send receipts";
+  const page = await askAndSendReceipts(t, width, height, null, { sends, askFirst: true }); if (!page) return null;
+  assert.equal(await page.locator("#sent .sent-one").count(), sends, `${count} were expected beside the ask receipt at ${width} by ${height}`);
+  assert.equal(await drawnCount(page.locator(ASK.box)), 0, "the Ask box is drawn after the Send, so the sheet is not shut");
+  await need(page.locator("#askRcpt:not([hidden])"), "no ask receipt is showing, so it is not tested beside send receipts");
+  await need(page.locator("#sentIn > .sent-one:last-child .undo"), "the newest send receipt has no Undo");
+  await waitFrames(page);
+  return page;
+}
 for (const [width, height] of FIRST_LINE_SIZES) for (const sends of [1, 2, 3]) {
   const count = sends === 1 ? "one send receipt" : sends + " send receipts";
   test(`ask receipt: with an ask sent first and ${count}, the ask receipt's first line and the newest send receipt's Undo are whole at rest, at ${width} by ${height}`, async (t) => {
-    const page = await askAndSendReceipts(t, width, height, null, { sends, askFirst: true }); if (!page) return;
-    assert.equal(await page.locator("#sent .sent-one").count(), sends, `${count} were expected beside the ask receipt at ${width} by ${height}`);
-    assert.equal(await drawnCount(page.locator(ASK.box)), 0, "the Ask box is drawn after the Send, so the sheet is not shut");
-    await need(page.locator("#askRcpt:not([hidden])"), "no ask receipt is showing, so its first line is not tested beside send receipts");
-    await need(page.locator("#sentIn > .sent-one:last-child .undo"), "the newest send receipt has no Undo");
-    await waitFrames(page);
+    const page = await askFirstReceipts(t, width, height, sends); if (!page) return;
     const line = await firstWordLineShown(page);
     assert.ok(line >= 0.99, `with an ask sent first and ${count}, the ask receipt's first line is ${Math.round(line * 100)}% in view at ${width} by ${height} (99% or more needed)`);
     const undo = await page.evaluate(() => window.__shown("#sentIn > .sent-one:last-child .undo"));
     assert.ok(undo >= 0.99, `with an ask sent first and ${count}, the newest send receipt's Undo is ${Math.round(undo * 100)}% in view at ${width} by ${height} (99% or more needed)`);
+  });
+}
+// Under 340 px high, at 568 by 320 the bar holds its 40% limit beside the send receipts, so the first line and the newest Undo are not asked whole there.
+for (const sends of [1, 2, 3]) {
+  const count = sends === 1 ? "one send receipt" : sends + " send receipts";
+  test(`ask receipt: with an ask sent first and ${count}, at 568 by 320 the bar is within its 40% limit, the Send row is whole, and the receipts scroll inside`, async (t) => {
+    const page = await askFirstReceipts(t, 568, 320, sends); if (!page) return;
+    await underLimitWithReceipts(page, 568, 320);
   });
 }
 
@@ -7765,7 +7812,7 @@ for (const [width, height] of NOT_TOLD_RCPT_SIZES) {
 }
 // The not-told ask receipt's note, with one send receipt beside it and the sheet shut. The ask is sent first, then the card Send. The note is whole,
 // or the bar is at its cap and the note scrolls inside its receipt to its end. A cut note with room left in the bar fails at the cap check.
-const NOT_TOLD_SHUT_SIZES = [[568, 320], [667, 375], [390, 700], [360, 480], [375, 667], [360, 640]];
+const NOT_TOLD_SHUT_SIZES = [[667, 375], [390, 700], [360, 480], [375, 667], [360, 640]];
 for (const [width, height] of NOT_TOLD_SHUT_SIZES) {
   test(`ask receipt: not told, with one send receipt and the sheet shut, the note is whole, or the bar is at its cap and the note scrolls to its end, at ${width} by ${height}`, async (t) => {
     const page = await askAndSendReceipts(t, width, height, null, { comments: { can: "no_session" }, askFirst: true }); if (!page) return;
@@ -7774,8 +7821,7 @@ for (const [width, height] of NOT_TOLD_SHUT_SIZES) {
     await waitFrames(page);
     const whole = await page.evaluate(() => window.__shown("#askRcpt .sline"));
     if (whole >= 0.99) return;
-    // Under 340 px high the bar may take 14rem while an ask receipt and a send receipt both show (page.html, the max-height rule under 340 px high).
-    const bar = await page.evaluate(() => document.getElementById("bar").getBoundingClientRect().height), cap = height < 340 ? 14 * 16 : barCap(height);
+    const bar = await page.evaluate(() => document.getElementById("bar").getBoundingClientRect().height), cap = barCap(height);
     assert.ok(Math.abs(bar - cap) <= 1, `with one send receipt and the sheet shut at ${width} by ${height}, the not-told note is ${Math.round(whole * 100)}% in view and the bar is ${Math.round(bar)} px, not its ${Math.round(cap)} px cap: the bar has room, so the note should show whole (99% or more needed)`);
     await page.evaluate(() => { const s = document.getElementById("askLine"); s.scrollTop = s.scrollHeight; });
     await waitFrames(page);
@@ -7783,6 +7829,19 @@ for (const [width, height] of NOT_TOLD_SHUT_SIZES) {
     assert.ok(last >= 0.99, `with the bar at its ${Math.round(cap)} px cap at ${width} by ${height}, the not-told note's last line is ${Math.round(last * 100)}% in view after the note scrolls to its end (99% or more needed)`);
   });
 }
+// Under 340 px high, at 568 by 320, the not-told note with one send receipt and the sheet shut: the bar holds its 40% limit, and the note's last line shows
+// once the note scrolls to its end. The note is not asked whole there.
+test("ask receipt: not told, with one send receipt and the sheet shut, at 568 by 320 the bar is within its 40% limit, and the note's last line shows once it scrolls to its end", async (t) => {
+  const page = await askAndSendReceipts(t, 568, 320, null, { comments: { can: "no_session" }, askFirst: true }); if (!page) return;
+  const told = await page.waitForFunction(() => /No session was told/.test(document.getElementById("askLine").textContent), null, { timeout: 3000 }).then(() => true, () => false);
+  assert.equal(told, true, "the ask receipt does not say no session was told, so the note is not tested in that state");
+  await waitFrames(page);
+  await underLimitWithReceipts(page, 568, 320);
+  await page.evaluate(() => { const s = document.getElementById("askLine"); s.scrollTop = s.scrollHeight; });
+  await waitFrames(page);
+  const last = await lastWordLineShown(page);
+  assert.ok(last >= 0.99, `with the bar at its 40% limit at 568 by 320, the not-told note's last line is ${Math.round(last * 100)}% in view after the note scrolls to its end (99% or more needed)`);
+});
 // A send receipt that the open sheet hides is still on its clock. The page's clock runs 9 s, past the 8 s Undo window, while the sheet
 // hides the receipt. Once the sheet closes the receipt is still in view and offers no Undo send: no Undo outlives 8 s, since sessions route an answer at 10 s.
 // The two short heights are where the sheet hides the receipt. The control below sends the same receipt with no sheet open.
