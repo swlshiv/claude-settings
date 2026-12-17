@@ -4276,9 +4276,9 @@ PICK_FORM_LINES = ["Goal: the stamp check runs in the lint job",
                    "Based on (assumed): the report guard reads the Input Needed item"]
 
 # Once the page holds the question, a session that is not the writer cites the item by the id it sent (see
-# "Chat first" in the waiting-page skill). A reply with options holds the cite and its `a) <label>` lines and
-# nothing longer. A reply with no options holds the cite alone. Only the writer knows the item number, so the block never
-# names `on the page, item N`.
+# "Chat first" in the waiting-page skill). A reply with options holds the cite and its `a) <label>` lines; the form
+# check refuses no other line. A reply with no options holds the cite alone. Only the writer knows the item number, so
+# the block never names `on the page, item N`.
 # The two forms, as the refusal words them. The options form pairs the cite with its option lines; the one-line form is the
 # cite alone. A bare "Page item:" would match either form, so each form names its own shape.
 OPTIONS_FORM = "with options, `Page item: <id>` and one `a) <label>` line per option"
@@ -5199,10 +5199,16 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         self.assertIsNone(out, "the cite line was refused: %r" % out)
 
     def test_qm_green_cite_below_the_options_after_the_send_passes(self):
-        # Catches: a cite below its options refused. The cites rule in skills/waiting-page/SKILL.md allows a cite above
-        # its options or below them, so the chat form with its cite last passes after a counted send. The second part is
-        # the control: an option line after the last cite still blocks, so the pass comes from the cite's order alone.
+        # Catches: the form check judging the last cite against every option line at once. A two-question reply with each
+        # cite above its own options is then refused, though the cites rule in skills/waiting-page/SKILL.md says each cite
+        # owns the option lines after it, up to the next cite. Also catches: a second question's options with no cite of
+        # their own passing. Its letters restart at `a)` under the first cite, so the writer reads them as that question's
+        # options too; a letter that repeats under one cite is that second block, and the reply is refused.
+        # The cite below its options is the control: an option line after the last cite still blocks, so the pass comes
+        # from the cite's order alone.
         options = chat_form_lines(["fold the guard", "add a second hook"])
+        q1 = ["Page item: q1", "a) fold the guard", "b) add a second hook"]
+        q2 = ["Page item: q2", "a) keep the guard", "b) drop the hook"]
         with self.subTest(part="cite_below_passes"):
             body = PICK_FORM_LINES + options + ["Page item: q1", self.DEPARTS]
             out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
@@ -5213,6 +5219,21 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
             out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
                              assistant_text(self.reply(body))])
             assert_on_the_page(self, out, OPTIONS_FORM)
+        # The form check alone, on_page_form_problem, as the sibling cases read it. The whole hook also reads the option
+        # keys (question-keys), which a two-question reply with the same keys trips whatever its cites.
+        with self.subTest(part="two_cites_above_pass"):
+            reply = self.reply(PICK_FORM_LINES + q1 + q2 + [self.DEPARTS])
+            self.assertEqual(RG.on_page_form_problem(reply), "",
+                             "the two-question reply with each cite above its own options was refused")
+        with self.subTest(part="two_cites_below_pass"):
+            reply = self.reply(PICK_FORM_LINES + q1[1:] + ["Page item: q1"] + q2[1:] + ["Page item: q2", self.DEPARTS])
+            self.assertEqual(RG.on_page_form_problem(reply), "",
+                             "the two-question reply with each cite below its own options was refused")
+        with self.subTest(part="second_cite_missing_is_refused"):
+            reply = self.reply(PICK_FORM_LINES + q1 + q2[1:] + [self.DEPARTS])
+            reason = RG.on_page_form_problem(reply)
+            self.assertTrue(reason, "the second question's options have no cite of their own, and the reply passed")
+            self.assertIn(OPTIONS_FORM, reason, "the refusal does not name the options form: %r" % reason)
 
     def test_qm_green_shapes_the_question_form_readers_accept_pass_after_the_send(self):
         # Catches: the form check refusing a shape that hooks/question_form.py reads as a cite, an option or a
