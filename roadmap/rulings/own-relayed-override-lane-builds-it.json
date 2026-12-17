@@ -1,0 +1,11 @@
+{
+  "id": "own-relayed-override-lane-builds-it",
+  "at": "2026-12-17T09:12:00-06:00",
+  "title": "The relayed-owner-words lane builds the relayed-override check",
+  "ruling": "Owner, 09:12 CST Dec 17, typed in the relayed-owner-words lane's chat (relayed by that lane, message 09:16 CST Dec 17): \"I thought you were building it\". The lane reads it as: the lane builds the relayed-override check itself (a test-author is running; a builder, reviewers and a draft PR follow; every merge goes through the merge tool). That answers who builds it. The lane's reading is not his ruling. The lane's two undoable picks, kept as lane picks and not rulings: an override typed for session A may be relayed to B, and a spend-once key limits each matched record to one use; he has not ruled on either.",
+  "quote": "I thought you were building it",
+  "source": "Message from the relayed-owner-words lane to triage, 09:16 CST Dec 17 2026, quoting the owner (relayed; the effects are the lane's reading and were not checked by triage).",
+  "status": "open",
+  "supersedes_none": "answers one of two questions left open in step relayed-owner-words-count (who builds it); refines own-relayed-override-whole-record-quote",
+  "step": "relayed-owner-words-count"
+}

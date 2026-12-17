@@ -1,0 +1,12 @@
+{
+  "id": "spawn-search-refusal-names-cut",
+  "title": "The refusal for a test-author's `none found` names the cut-output case",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-17T09:17:25-06:00",
+  "why": "Finding from the relayed-owner-words lane, 09:16 CST Dec 17 (relayed; not reproduced by triage): the refusal of guard spawn-searches-existing-builds (hooks/guard_merge.py, lint/search_claims.py suite_none_backed) for a test-author's `none found` does not say the item-search output must be read whole. A run piped through `tail` is refused with \"no item-search ... backs it\", the same text as for no search at all, so the writer cannot tell cut output from a missing search.",
+  "note": "Done when: the refusal message names the cut-output case (item-search output piped through tail or head is not read whole; run it whole or with its own limit flag). Guard or check: the message is the fix; a test that pipes through tail and expects the new text. Filed by triage as a step because a note reaches docs/notes only by PR (two sightings make a debt). No builder yet; lane relayed-owner-words hit it first.",
+  "source": "message from the relayed-owner-words lane, 09:16 CST Dec 17 2026 (relayed)"
+}
