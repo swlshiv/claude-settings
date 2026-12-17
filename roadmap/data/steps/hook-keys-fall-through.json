@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-16T23:56:58-06:00",
+  "updatedAt": "2026-12-17T00:03:00-06:00",
   "why": "He has three API keys of $200 a month each and sets each budget on the Console side, so the code must try the next key when one runs out.",
-  "note": "Filed 23:5x CST Dec 16 from lane api-key-claude-p (relayed; PR 4527 read on GitHub: an open draft). Ruling own-hook-keys-fall-through (his 23:50 CST words, relayed): one workspace per key, budget set in the Console; the code tries the next key on a login or limit failure. Key first still holds (ruling own-1071-a-key-first). Home: a follow-up PR the lane builds after PR 4527 merges. Not a page question: nothing waits on him. Parent step: headless-api-key.",
-  "source": "message from lane api-key-claude-p, 23:5x CST Dec 16 2026 (relayed)"
+  "note": "Filed 23:5x CST Dec 16 from lane api-key-claude-p (relayed; PR 4527 read on GitHub: an open draft). Ruling own-hook-keys-fall-through (his 23:50 CST words, relayed): one workspace per key, budget set in the Console; the code tries the next key on a login or limit failure. Key first still holds (ruling own-1071-a-key-first). Home: a follow-up PR the lane builds after PR 4527 merges. Not a page question: nothing waits on him. Parent step: headless-api-key. 00:0x CST Dec 17 (lane api-key-claude-p, relayed): the lane also relays his 23:51 CST Dec 16 words \"if so build it\" (the words were not quoted with their question, so no ruling is filed; the condition \"if so\" is the lane's to meet). The lane builds it as a follow-up PR after PR 4527.",
+  "source": "message from lane api-key-claude-p, 00:0x CST Dec 17 2026 (relayed)"
 }
