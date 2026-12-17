@@ -894,6 +894,10 @@ class ConceptError(Exception):
     """A concept page cannot be rendered: its markers are wrong, or the ruled store cannot be read."""
 
 
+class HistoryUnknown(Exception):
+    """The history walk for a deleted member cannot run: the clone is shallow, or git cannot answer. It is an unknown, never a pass."""
+
+
 def concept_members(page_text):
     """[(kind, id or the unread line)] for each list line between the `## Members` heading and the block's begin
     marker, the next `## ` heading or the end. A line `- ruling: <id>` or `- record: <slug>` is a member; any other
@@ -1273,12 +1277,26 @@ def record_paths_of(slugs):
 
 def _deleted_members(page_text):
     """The `- record:` slugs of a page with no file in the working tree that a commit on HEAD once touched: a member
-    deleted or renamed, not a slug that never named a record. A glob or a typo has no touching commit, so it stays an
-    `- unknown:` line. A git log that fails counts the slug as not deleted; run_concepts has already read that log."""
+    deleted or renamed, not a slug that never named a record. A slug with no touching commit never named a record. With a slug
+    gone, a shallow clone may hold the delete only below its boundary, and a git read that fails cannot say: each raises
+    HistoryUnknown, since a walk that cannot run cannot prove there was no delete."""
     slugs = dict.fromkeys(i for kind, i in concept_members(page_text) if kind == "record")
     gone = [slug for slug in slugs if not _record_text(slug, ROOT, None)[0]]
-    return [slug for slug in gone
-            if ruled_store.last_commit_touching(ROOT, "HEAD", record_paths_of([slug]))[0]]
+    if not gone:
+        return []
+    shallow = ruled_store.is_shallow(ROOT)
+    if shallow is None:
+        raise HistoryUnknown("git could not say whether this clone is shallow, so a delete of member record %s cannot be ruled out" % ", ".join(gone))
+    if shallow:
+        raise HistoryUnknown("this clone is shallow, so its history may hide the delete of member record %s: fetch the full history first" % ", ".join(gone))
+    deleted = []
+    for slug in gone:
+        touched, state = ruled_store.last_commit_touching(ROOT, "HEAD", record_paths_of([slug]))
+        if state != "ok":
+            raise HistoryUnknown("git could not read the history of member record %s" % slug)
+        if touched:
+            deleted.append(slug)
+    return deleted
 
 
 def decisions_on_no_page(pages):
@@ -1323,8 +1341,8 @@ def _check_concepts(pages):
     """The exit code of `--concepts --check`. A tracked concept page keeps its generated block empty: the filled page lives on the
     branch `pages`, and CI writes it (decision records-index-at-merge). So a block with any text is a 1 that names the page, a page
     without one marker pair is a 1, and so is a member record that has no file though a commit on HEAD touched it. A decision that no page lists as a `- record:` member is a 1, named
-    (Read C of decision shared-savings-every-surface). Nothing here reads the ruled store. The deleted-member walk reads git history, so a
-    shallow checkout can miss a delete. A repo with no concept page returns 0 before the index, so it is not subject to it."""
+    (Read C of decision shared-savings-every-surface). Nothing here reads the ruled store. The deleted-member walk reads git history, so in a
+    shallow clone, or when git cannot answer, a page with a gone member is an unknown (exit 3), never a pass. A repo with no concept page returns 0 before the index, so it is not subject to it."""
     code = 0
     for rel in pages:
         _begin_page()
@@ -1339,6 +1357,10 @@ def _check_concepts(pages):
         except ConceptError as err:
             emit("%s: %s\n" % (rel, err))
             code = max(code, 1)
+            continue
+        except HistoryUnknown as err:
+            emit("unknown: %s: %s\n" % (rel, err))
+            code = max(code, ruled_store.EXIT_UNKNOWN)
             continue
         if deleted:
             emit(_deleted_member_line(rel, deleted))
@@ -1414,6 +1436,10 @@ def _run_concepts(check, out=None, built_from=None):
         except ConceptError as err:
             emit("%s: %s\n" % (rel, err))
             code = max(code, 1)
+            continue
+        except HistoryUnknown as err:
+            emit("unknown: %s: %s\n" % (rel, err))
+            code = max(code, ruled_store.EXIT_UNKNOWN)
             continue
         if _reads.unreadable:
             emit("unknown: %s lists record %s, whose file git cannot read at records commit %s\n"
