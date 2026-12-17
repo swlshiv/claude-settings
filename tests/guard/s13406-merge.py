@@ -288,7 +288,8 @@ for _value in ("TRUE", "1"):
 # fake `gh` it runs against; MERGECFG lets a mutant copy of the guard find the merge tool.
 
 GREEN_ON = GHMAIN + os.pathsep + PY_PATH
-# A refusal names this head only. No other ready pull request is named, and no batch-CI decision is cited (decision no-merge-during-batch-ci is retired).
+# A refusal names this head only. A merge is judged on its own head, so a refusal that named another ready pull request, or a
+# batch-CI hold, would point the reader at a hold that does not exist. The two strings below must stay absent from refusals.
 OWN_HEAD_REFUSAL = ("another ready pull request", "no-merge-during-batch-ci")
 for _fake, _word, _label in (
     (GHPEND, "pending", "a pending check"),
@@ -386,7 +387,7 @@ add("merge-checks: the app's auto-merge switch with a parsed url is read as its 
     "allow", silent=True, tool=APP_AUTO_MERGE_TOOL, cwd=CURREPO, url=APP_PR_URL, enabled=True, method="squash",
     env_path=GHMAIN + os.pathsep + PY_PATH + os.pathsep + GIT_PATH)
 # Another ready pull request on the base holds no merge, whatever its CI: a merge outside the merge tool is judged on its own
-# head alone, and no other pull request's checks, runs or head are read (decision no-merge-during-batch-ci is retired). The
+# head alone, and no other pull request's checks, runs or head are read. The
 # merged pull request is 1, the other is 2 (its head is pr-two-head). Each case below was refused while the other pull
 # request's CI ran; the own-head refusals stay in section 5b.
 BATCH_ON = GHBATCH + os.pathsep + PY_PATH
