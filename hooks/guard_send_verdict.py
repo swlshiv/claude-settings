@@ -108,8 +108,8 @@ _SUBJECTS = {w.lower() for w in SUBJECT_WORDS if w != "CI"}  # CI counts only in
 # A word joined by a hyphen is a compound noun ("The unknown-reads check"), so it asks nothing; "re-" still asks.
 _ASK = re.compile(r"(?<![\w-])(?:re-)?(?:%s)(?![\w-])" % "|".join(w.replace(" ", r"\s+") for w in ASK_WORDS), re.I)
 _ARTICLE_BEFORE = re.compile(_any_re(ACTOR_ARTICLES) + r"\s+$", re.I)
-# A clause that opens with one of these auxiliaries and modals, in a question that ends in "?", is a yes/no question. It is a
-# pattern, not a list: the words are no vocabulary any other file shares, though a stop-word list there holds most of them.
+# A clause that opens with one of these auxiliaries and modals, in a question that ends in "?", is a yes/no question. The ten
+# words repeat lint/_clause.py `_DO`, `_MODALS` and `_BE` on purpose (an import would load it on every guard call); a test pins them.
 _OPENER = re.compile(r"\b(?:do|does|did|would|could|will|can|is|are|should)\b", re.I)
 _WH = re.compile(_any_re(WH_WORDS), re.I)
 _UNKNOWN_LABEL = re.compile(r"\bunknown\s*$", re.I)  # "Unknown: the check will refuse it" reports a read that did not run
