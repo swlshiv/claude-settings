@@ -35,14 +35,14 @@
                           records in three git ls-tree, one git cat-file and one git log of the default branch for the Step trailers, and one open-pulls read only for a lane no earlier test skipped. No file, timer or new process beyond those
                           reads (merge/test_merge.py ConfirmIdleLanes pins that each git call is a read and that no file is made).
                           On a ready PR a stale records page with no claim to make or resume is healed by --confirm itself, on the default base (page item 926 a, 14:32 CST, for "none"): it merges the base in when the base gained a record, pushes one page commit, waits on no
-                          check, and merges that head in the one run. Under merge.requiredChecks "none" no check gates the merge (decision private-repos-no-ci). Under "first-proof" CI is live on the base: confirm needs the proof a list needs, the green all-jobs-passed rollup of the proven head or a lane-lint PASS that names the live head, and every other reader reads it as "none" (decision merge-needs-current-base; needs_head_proof). Under a list or "protection" the proof is the green rollup of the proven head (proven_head): the head
+                          check, and merges that head in the one run. Under merge.requiredChecks "none" no CI run gates the merge, and a lane-lint PASS on the live head is owed (decision private-repos-no-ci). Under "first-proof" CI is live on the base: confirm needs the proof a list needs, the green all-jobs-passed rollup of the proven head or a lane-lint PASS that names the live head, and every other reader reads it as "none" (decision merge-needs-current-base; needs_head_proof). Under a list or "protection" the proof is the green rollup of the proven head (proven_head): the head
                           under this tool's own page and clean base-merge commits, and the heal commit merges on that proof. A red or pending proven head refuses and names its own state; a lane commit or an edited merge above it is not carried.
                           A base that moves after the push refuses and keeps the commit. A relayed yes binds across the heal's page and base-merge commits.
                           A PR GitHub reads BLOCKED under "none" refuses and names the branch protection and requiredChecks, since the tool read no protection. Under a list it refuses and says the green head is blocked for another cause.
                           A head whose own run is still pending merges when a lane-lint PASS names its exact sha (a PASS carried over claim commits counts); main's run after
                           the merge is the check. A finished red run and a PASS for another head still refuse. A red main gates no PASS: it lifts a pending run as a green main does. GitHub reads a pending required check as BLOCKED,
                           so the PUT goes on past that one read and GitHub refuses it or not; BEHIND still refuses.
-                          A confirm in the cloud needs a lane-lint PASS for the head's sha. Any pull request skips it, a lane PR included, when the all-jobs-passed rollup is green on that exact head:
+                          A confirm in the cloud, or under a base stamp merge.requiredChecks "none", needs a lane-lint PASS for the head's sha. Any pull request skips it, a lane PR included, when the all-jobs-passed rollup is green on that exact head:
                           then it skips the lint and prints one `merge: lane lint skipped ...` line naming the rollup and the head's first 9 characters.
   merge <pr> --confirm --express   go on to the merge only for a prose-only diff (main's ci-scope.sh turns on nothing) whose body has a `Ruling: <id>`
                           line naming an entry in origin/roadmap's rulings; any other case refuses before a push.
@@ -292,7 +292,7 @@
                           The open-PR clash reads the open PRs through the host's open_pulls (GitHub REST `GET pulls`, the read a lane or runner has),
                           and a failed list read prints `unknown open-PR clash`, never a pass. A clash counts only with a PR that is not a draft; a clash
                           with a draft is a report line `#N shares files: a, b`, read from the changed files alone, with no merge-tree (PRE_READY_CLASH_SCOPE: "ready", or "all" for every open PR).
-                          A conflict on the generated index alone (the records page and the catalog) is skipped with one note line, since CI and the merge tool rebuild them; a conflict on any other path, a concept page included, is still a clash.
+                          A conflict on the generated index alone (the records page and the catalog), or on a concept page only between its generated block's markers, is skipped with one note line, since CI and the merge tool rebuild them; a conflict on any other path, or on a concept page's hand text, is still a clash.
                           A repo with no readyChecks prints `unknown pre-ready: no merge.readyChecks declared` and exits 1.
                           Cost: see fast_checks, run_ready_checks, pre_ready_rows, cross_measure.
   merge <pr> --take-out   take this session's own pull request out of its base's merge queue (GraphQL dequeuePullRequest), under the merge lock. Merges nothing.
@@ -332,7 +332,7 @@ ALARM_EVENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "a
 RECORDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint", "hook_catalog.py")  # the records-page generator; the tool brings it, a repo adds nothing
 sys.path.insert(0, os.path.dirname(RECORDS))
 try:
-    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, text_outside_block, gitignore_lists  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
+    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, concept_block_span, ConceptError, text_outside_block, gitignore_lists  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
 except Exception as e:  # a missing or broken module: one line, no traceback when run; an ImportError when imported
     _why = "merge: cannot load the records generator, module hook_catalog (lint/hook_catalog.py): " + " ".join(f"{type(e).__name__}: {e}".split())
     if __name__ == "__main__":
@@ -570,6 +570,11 @@ def branch_refspec(branch):
     """The refspec that fetches origin's `branch` into refs/remotes/origin/<branch>: the home of that string for Host.holds_head and Host.main_merge_of."""
     return f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
 
+
+def ancestry(cwd, tip, base):
+    """(answer, cause): `ancestor`'s answer with the cause of a None, for a text that names it. The one home is hooks/git_reads.branch_ancestry."""
+    import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
+    return git_reads.branch_ancestry(cwd, base, tip)
 
 def ancestor(cwd, tip, base):
     """True when `tip` is reachable from `base`, False when it is not, None when git could not tell. A shallow clone
@@ -3343,13 +3348,12 @@ def holds_base(wt, base_ref, sha, raise_unread=False):
     the tip. -> (None, None) when sha holds the tip; (None, why) when it does not but merge-tree reads the merge as clean; else (why not, None).
     The checks ran on sha, so a sha that lacks the tip was tested against an older base; a clean merge is the proof that the tip adds no clash.
     raise_unread: a read that could not run raises Unread with the same text, for a caller that keeps a claim on it."""
-    held = ancestor(wt, base_ref, sha)
+    held, cause = ancestry(wt, base_ref, sha)
     if held:
         return None, None
     base = base_ref.split("/", 1)[-1]
     if held is None:
-        text = (f"cannot read whether {sha[:9]} holds {base_ref}, so the run cannot be proved current: git could not "
-                f"tell (an unreadable revision, or a shallow clone: run `git fetch --unshallow`). {BASE_CITE}")
+        text = f"cannot read whether {sha[:9]} holds {base_ref}, so the run cannot be proved current: {cause}. {BASE_CITE}"
     else:
         c, tip = git(wt, "rev-parse", base_ref)  # the one commit the merge is read against
         if c:
@@ -4552,6 +4556,40 @@ def merge_tree(root, ours, theirs):
         return "conflict", fields[0], [f for f in fields[1:] if f]
     return "unknown", None, [f"git merge-tree exited {c}: {' '.join(out.split())[:200]}"]
 
+CONFLICT_OPEN, CONFLICT_BASE, CONFLICT_MID, CONFLICT_CLOSE = "<<<<<<<", "|||||||", "=======", ">>>>>>>"  # the lines git writes round a conflicted hunk; the base line shows only in a diff3 style
+
+def block_only_conflict(text):
+    """True when `text`, a concept page as `git merge-tree` wrote it, holds one marker pair of the generated block and at least one whole conflict hunk, and every
+    hunk and every `<<<<<<<` or `>>>>>>>` line lies between the two block markers: the conflict is the block's alone, which the generator rewrites. A hunk is a
+    `<<<<<<<` line, then `=======`, then `>>>>>>>`, in that order (a diff3 `|||||||` base line inside the hunk is accepted); a `=======` line outside a hunk is plain text. False for no text (a failed read), a page that
+    concept_block_span rejects (not exactly one marker pair), no whole hunk (a file-level conflict keeps the text and writes no hunk), a `>>>>>>>` with no `<<<<<<<`
+    before it, an unclosed hunk, a nested `<<<<<<<`, or a `<<<<<<<` or `>>>>>>>` line outside the block. Pure; no git start."""
+    if text is None:
+        return False
+    try:
+        begin, end = concept_block_span(text)
+    except ConceptError:
+        return False
+    stage, hunks, pos = 0, 0, 0  # stage: 0 outside a hunk, 1 after `<<<<<<<`, 2 after its `=======`
+    for line in text.splitlines(keepends=True):
+        word = line[:7]
+        if word in (CONFLICT_OPEN, CONFLICT_CLOSE) and not begin < pos < end:
+            return False
+        if word == CONFLICT_OPEN:
+            if stage:
+                return False
+            stage = 1
+        elif word == CONFLICT_BASE and stage == 1:
+            pass
+        elif line.rstrip("\r\n") == CONFLICT_MID and stage == 1:
+            stage = 2
+        elif word == CONFLICT_CLOSE:
+            if stage != 2:
+                return False
+            stage, hunks = 0, hunks + 1
+        pos += len(line)
+    return stage == 0 and hunks > 0
+
 def conflicting_files(root, ours, theirs):
     """-> (state, files) of `git merge-tree --write-tree` on two commits: "clean" (exit 0), "conflict" with the conflicted paths (exit 1),
     or "unknown" with one line of why (merge_tree)."""
@@ -4598,10 +4636,10 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
     this head's (paths_meet) is skipped before any merge-tree: with hundreds open, only an overlap can clash. A diff git cannot read does not skip.
     `draft_idle` (scope "ready" only; the pre-ready run sets it, the read-only fast-checks run does not): a counted clash with a non-draft PR whose head is red and idle on GitHub's clock (idle_prs.draft_one) returns that PR to draft with one comment, then reads as a report line, not a fail. Any other read of it (keep, unknown, a cloud route that cannot draft, an unread GitHub clock) leaves the clash counted.
     Cost of that read per counted clash with a non-draft PR: head_state's 2 check page reads and 1 `actions/runs` read, plus the base's required names once a run (idle_prs.py); one draft call and one comment when it drafts.
-    In scope "all" or "ready" a pair whose conflicted paths are all in GENERATED_PAGES (the records page and the catalog, which CI and the merge tool rebuild whole) is no clash, and one line names the skipped pages. A concept page is not skipped: its hand text outside the generated block is real. A pair with any other conflicted path, or none named, is still a clash; a mixed one names only the paths that are not in GENERATED_PAGES.
+    In scope "all" or "ready" a pair whose conflicted paths are all rebuilt is no clash, and one line names the skipped pages. A path is rebuilt when it is in GENERATED_PAGES (the records page and the catalog, which CI and the merge tool rebuild whole), or a concept page whose conflict lies only inside its generated block (block_only_conflict, read from the merged tree `git merge-tree` wrote). A concept page with a `<<<<<<<` or `>>>>>>>` line outside the block, with no marker pair or more than one, with no whole conflict hunk (a file-level conflict, such as one side deleting the page, writes none), with an unclosed or unpaired hunk, or that cannot be read is not skipped: its hand text is real. A pair with any other conflicted path, or none named, is still a clash; a mixed one names only the paths that are not rebuilt. The lane scope skips nothing.
     A PR whose `draft` field is not true or false is an unknown in scope "ready", never a pass. So is a draft whose changed files cannot be read (its head, or this one, not in the clone).
     Cost of scope "all" or "ready": one list read (a REST page per 100 PRs), one fetch of every branch head, then per other open PR on the base one `git diff`
-    start (PROBE_WORKERS at once), and for an overlap with a counted PR one merge-tree of the two heads (PROBE_WORKERS at once) and, for a clash only, merge_reason's. No file or process is kept."""
+    start (PROBE_WORKERS at once), and for an overlap with a counted PR one merge-tree of the two heads (PROBE_WORKERS at once) and, for a clash only, merge_reason's, and one `git show` per conflicted concept page. No file or process is kept."""
     lane = set(LANE_SESSION.findall(body or ""))
     rows = {d["number"]: d for d in host.open_pulls() if d["number"] != n}
     for m in with_prs:
@@ -4657,26 +4695,34 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
 
     def read_pair(m):
         """-> ((state, files), why) for PR `m`. why: merge_reason of #m's head, which the lint reads for a clean pair too; scope "all" reads it only for a clash,
-        since whether #m's own head conflicts with the base decides if the clash counts."""
+        since whether #m's own head conflicts with the base decides if the clash counts. The third value is the merged tree's id (None on unknown), which the wide scopes read a conflicted concept page from."""
         sha = rows[m]["head"]["sha"]
-        pair = conflicting_files(root, head, sha)
-        return pair, merge_reason(root, m, base, sha, fetched) if not wide or pair[0] == "conflict" else None
+        state, tree, files = merge_tree(root, head, sha)
+        return (state, files), (merge_reason(root, m, base, sha, fetched) if not wide or state == "conflict" else None), tree
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=PROBE_WORKERS) as pool:  # each merge-tree is its own git process, and writes only objects
         read = dict(zip(todo, pool.map(read_pair, todo)))
     skipped_pages = set()
     for m in todo:
-        (state, files), why = read[m]
+        (state, files), why, tree = read[m]
         if state == "unknown":
             unknown.append(f"  #{m}: {files[0]}")
             continue
         if state == "clean":
             continue
-        if wide:  # the records page and the catalog are rebuilt whole by CI and the merge tool, so a conflict on them alone is no clash; a path of any other kind keeps the clash
-            if files and all(f in GENERATED_PAGES for f in files):  # a conflict that names no path is not skipped: it still reads as a clash with "(no file name read)"
+        if wide:  # CI and the merge tool rebuild the records page, the catalog and each concept page's block, so a conflict on them alone is no clash; a path of any other kind keeps the clash
+            def rebuilt(f):
+                if f in GENERATED_PAGES:
+                    return True
+                if not is_concept_page(f):
+                    return False
+                c, text = git(root, "show", f"{tree}:{f}")  # the page as merge-tree wrote it, conflict markers in; a failed read is a clash
+                return not c and block_only_conflict(text)
+            kept = [f for f in files if not rebuilt(f)]
+            if files and not kept:  # a conflict that names no path is not skipped: it still reads as a clash with "(no file name read)"
                 skipped_pages.update(files)
                 continue
-            files = [f for f in files if f not in GENERATED_PAGES]  # a mixed clash names the real files only
+            files = kept  # a mixed clash names the real files only
         named = f"  #{m}: {', '.join(files) or '(no file name read)'}"
         if not head_clean:
             reports.append(f"{named}. Not counted: this head conflicts with {base}, so the clash comes through {base}.")
@@ -11137,7 +11183,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 return 0
             return draft_step(root, cfg, a.pr, h, info, merge_main=True)
         checked = None  # the head the lane-lint PASS names; confirm refuses any other
-        if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and isinstance(h, Host) and not info["draft"]:  # a scripted host that is no Host brings its own reads; a draft is the records step, never a join
+        if a.confirm and (os.environ.get("CLAUDE_CODE_REMOTE") == "true" or cfg["merge"].get("requiredChecks") == "none") and isinstance(h, Host) and not info["draft"]:  # under a "none" stamp no CI proves the head, so the lane lint is owed on a computer too (step pushdown-runs-child-lane-lint); a scripted host that is no Host brings its own reads; a draft is the records step, never a join
             lint_check(h, a.pr, info, root, a.config)
             checked = info["head"]
         if a.confirm and not info["draft"] and not merged_by_queue:  # a hint on the ready pull request, before the lock; a draft's confirm is the records step

@@ -4200,14 +4200,16 @@ class ClaimSurvivesUnknown(Env):
         self.assertFalse(getattr(self.host, "merged", False), "the PUT was made")
 
     def test_a_holds_base_read_that_fails_after_the_claim_push_stops_unknown_and_keeps_the_claim(self):
+        import git_reads  # hooks/git_reads.py: the ancestry read holds_base makes goes through its _nowindow, the one seam every reader of it shares
         claimed = []
         self.host.on_claim = lambda: claimed.append(self.head())
-        real_ancestor = merge.ancestor
-        def ancestor_unknown(cwd, tip, base):
-            if claimed and base == claimed[0]:  # holds_base asks whether the claim holds the base tip: git cannot tell
-                return None
-            return real_ancestor(cwd, tip, base)
-        with unittest.mock.patch.object(merge, "ancestor", ancestor_unknown):
+        real_nowindow = git_reads._nowindow
+        class ClaimReadFails(object):
+            def run(self, args, **kwargs):
+                if claimed and "merge-base" in args and args[-1] == claimed[0]:  # holds_base asks whether the claim holds the base tip: git cannot tell
+                    return subprocess.CompletedProcess(args, 128, "", "fatal: simulated")
+                return real_nowindow.run(args, **kwargs)
+        with unittest.mock.patch.object(git_reads, "_nowindow", ClaimReadFails()):
             rc, out = self.run_merge("7", "--confirm")
         assert_unknown_stop_keeps_the_claim(self, rc, out, claimed[0] if claimed else None)
         self.assertIn("cannot read whether", out, "the stop does not name the unreadable base read")
@@ -7579,7 +7581,12 @@ class NoneRequiredChecks(ScopedRepo, Env):
         cwd = os.getcwd()
         os.chdir(self.co)
         try:
-            with unittest.mock.patch.object(merge, "Host", lambda **kw: host), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            class StandInHost(type):  # main's `isinstance(h, Host)` gate needs a type: the stand-in builds `host` and answers as its own instance
+                def __call__(cls, **kw):
+                    return host
+                def __instancecheck__(cls, obj):
+                    return obj is host
+            with unittest.mock.patch.object(merge, "Host", StandInHost("Host", (), {})), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 rc = merge.main(list(args), lock=self.lock)
         finally:
             os.chdir(cwd)
@@ -7590,7 +7597,7 @@ class NoneRequiredChecks(ScopedRepo, Env):
         # stamp, with no flag. Main still pins protection, and that protection requires a check the head does not run.
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="protection"))))
         self.on("feat", {".github/stamp.json": json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none")))})
-        self.set(contexts=["checks"], checks_seq=[[]])
+        self.set(contexts=["checks"], checks_seq=[[]], issue_comments=[lint_comment(501, self.head("feat"))])  # under none the join needs a lane-lint comment that names the head (step pushdown-runs-child-lane-lint)
         self.assertEqual(self.gh_host(required="protection").required_names(), ["checks"], "scope: main's protection does not require checks")
         rc, out = self.run_main_with_gh_host("7", "--confirm")
         self.assertEqual(rc, 0, out)
@@ -7715,7 +7722,7 @@ class NoneRequiredChecks(ScopedRepo, Env):
         # Under none the tool reads no protection, so the refusal must name the cause itself: the branch protection, and the setting
         # that names no check.
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none"))))
-        self.set(contexts=["gate"], pr_raw={"mergeable_state": "blocked"})  # the protection requires gate; the head reports only checks
+        self.set(contexts=["gate"], pr_raw={"mergeable_state": "blocked"}, issue_comments=[lint_comment(501, self.head("feat"))])  # the protection requires gate; the head reports only checks; none owes a lane-lint PASS (step pushdown-runs-child-lane-lint)
         host = self.none_host()
         self.assertEqual(host.pr(7)["merge_state"], "BLOCKED", "scope: the pull request does not read BLOCKED")
         rc, out = self.run_merge("7", "--confirm", host=host)
@@ -15866,6 +15873,78 @@ class ReadyPageState(RecordsEnv):
         self.assertNotEqual(self.ready_state(), "stale", "a page the base no longer tracks reads as stale on a head that lacks the base tip")
 
 
+class HoldsBaseCause(unittest.TestCase):
+    """holds_base's UNKNOWN text names the cause git gave (hooks/git_reads.branch_ancestry): git's exit and stderr, a git that cannot
+    start, or a shallow clone only when the shallow probe says so. A full clone never gets the shallow-clone cause."""
+
+    def setUp(self):
+        self.t = os.path.realpath(tempfile.mkdtemp(prefix="holds-base-", dir=run_folder()))
+        self.addCleanup(shutil.rmtree, self.t, True)
+        self.source = os.path.join(self.t, "source")
+        os.makedirs(self.source)
+        sh(self.source, "git", "init", "-q", "-b", "main")
+        put(os.path.join(self.source, "a.txt"), "one\n")
+        sh(self.source, "git", "add", "-A")
+        sh(self.source, "git", "commit", "-q", "-m", "first")
+        self.first = sh(self.source, "git", "rev-parse", "HEAD")
+        put(os.path.join(self.source, "b.txt"), "two\n")
+        sh(self.source, "git", "add", "-A")
+        sh(self.source, "git", "commit", "-q", "-m", "second")
+        self.second = sh(self.source, "git", "rev-parse", "HEAD")
+        sh(self.source, "git", "checkout", "-q", "-b", "side", self.first)
+        put(os.path.join(self.source, "side.txt"), "side\n")
+        sh(self.source, "git", "add", "-A")
+        sh(self.source, "git", "commit", "-q", "-m", "side")
+        self.side = sh(self.source, "git", "rev-parse", "HEAD")
+        sh(self.source, "git", "checkout", "-q", "main")
+
+    def test_an_unknown_revision_in_a_full_clone_names_git_exit_and_stderr_not_a_shallow_clone(self):
+        missing = "f" * 40
+        self.assertEqual(sh(self.source, "git", "rev-parse", "--is-shallow-repository"), "false", "scope: the clone is shallow, so the cause is not a full clone's")
+        done = subprocess.run(["git", "-C", self.source, "merge-base", "--is-ancestor", "main", missing], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 128, "scope: git does not exit 128 on an unknown revision")
+        first_line = done.stderr.strip().splitlines()[0]
+        why, _ = merge.holds_base(self.source, "main", missing)
+        self.assertIsNotNone(why, "an unknown revision was read as holding the base")
+        self.assertIn("128", why, "the UNKNOWN text does not name git's exit 128: " + why)
+        self.assertIn(first_line, why, "the UNKNOWN text does not name git's stderr: " + why)
+        self.assertNotIn("shallow", why, "the UNKNOWN text blames a shallow clone for a full clone: " + why)
+
+    def test_a_git_that_cannot_start_names_could_not_start_not_a_shallow_clone(self):
+        import git_reads  # hooks/git_reads.py: the ancestry read holds_base makes goes through its _nowindow
+        class NoStart(object):
+            def run(self, args, **kwargs):
+                raise FileNotFoundError(2, "No such file or directory", "git")
+        with unittest.mock.patch.object(git_reads, "_nowindow", NoStart()):
+            why, _ = merge.holds_base(self.source, "main", self.side)
+        self.assertIsNotNone(why, "a git that cannot start was read as holding the base")
+        self.assertIn("could not start", why, "the UNKNOWN text does not name a git that cannot start: " + why)
+        self.assertNotIn("shallow", why, "the UNKNOWN text blames a shallow clone for a git that cannot start: " + why)
+
+    def test_a_shallow_clone_that_cuts_the_path_names_the_shallow_clone(self):  # control: green on the old code, the shallow probe answers
+        where = os.path.join(self.t, "shallow")
+        error = shallow_clone.make(self.source, where, self.first)
+        self.assertEqual(error, "", "the shallow fixture could not be built: " + error)
+        facts = shallow_clone.facts(where, self.first)
+        self.assertTrue(facts["shallow"] and facts["pin_present"] and facts["ancestor_rc"] == 1,
+                        "scope: the clone does not reach the unknown shape: %r" % (facts,))
+        why, _ = merge.holds_base(where, self.first, self.second)
+        self.assertIsNotNone(why, "a shallow clone that cut the path was read as holding the base")
+        self.assertIn("shallow clone", why, "the UNKNOWN text does not name the shallow clone: " + why)
+
+    def test_a_shallow_clone_read_that_exits_128_names_the_shallow_clone(self):
+        where = os.path.join(self.t, "shallow-128")
+        error = shallow_clone.make(self.source, where, self.second)  # the clone holds main's tip, cut before its parent
+        self.assertEqual(error, "", "the shallow fixture could not be built: " + error)
+        facts = shallow_clone.facts(where, self.first)
+        self.assertTrue(facts["shallow"] and not facts["pin_present"] and facts["ancestor_rc"] == 128,
+                        "scope: the clone does not reach an exit 128 past the cut: %r" % (facts,))
+        why, _ = merge.holds_base(where, "HEAD", self.first)
+        self.assertIsNotNone(why, "a read past the cut was read as holding the base")
+        self.assertIn("128", why, "the UNKNOWN text does not name git's exit 128: " + why)
+        self.assertIn("shallow clone", why, "the UNKNOWN text does not name the shallow clone for a read past the cut: " + why)
+
+
 class MergeImport(unittest.TestCase):
     """merge.py imports the records generator when it loads. With that import blocked, the tool prints one clear line and
     exits non-zero, with no traceback."""
@@ -23402,9 +23481,9 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertEqual(rc, 1, out)
         self.assert_remedy_is_clean(out)
 
-    def test_a_repo_with_no_workflow_merges_with_no_proof_under_none(self):  # control: green on the old code
+    def test_a_repo_with_no_workflow_merges_on_a_lane_lint_pass_under_none(self):  # control: green on the old code
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none"))))  # a stamp that says none, and no workflow file
-        self.set(checks_seq=[[("checks", "pass", "")]])
+        self.set(checks_seq=[[("checks", "pass", "")]], issue_comments=[lint_comment(501, self.head("feat"))])  # under none the join needs a lane-lint comment that names the head (step pushdown-runs-child-lane-lint)
         self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", ".github/workflows"), "", "scope: main has a workflow folder")
         rc, out = self.local_go(required="none")
         self.assertEqual(rc, 0, out)
@@ -23420,16 +23499,17 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertIn("not ready to join", out, "the cloud confirm no longer refuses before the lock when no lane-lint PASS names the head: " + out)
         self.assertNotIn(MERGE_CALL, self.calls())
 
-    def test_none_with_a_workflow_file_merges_with_no_proof_and_reads_no_ci(self):
+    def test_none_with_a_workflow_file_merges_on_a_lane_lint_pass_and_reads_no_ci_run(self):
         """Red on the branch head: the confirm asks for a proof when a workflow file sits on the base, whatever the stamp says. Under "none" no CI
-        is read (decision private-repos-no-ci), so a red head with no lane-lint PASS merges on main."""
-        self.workflow_base(required="none")
-        self.set(checks_seq=[[("checks", "fail", "")]], runs_seq=[[("checks", "completed", "failure")]])  # a red head: a read would refuse it
+        is read (decision private-repos-no-ci), so a red head with a lane-lint PASS merges on main. The PASS is owed under none (step pushdown-runs-child-lane-lint)."""
+        head = self.workflow_base(required="none")
+        self.set(checks_seq=[[("checks", "fail", "")]], runs_seq=[[("checks", "completed", "failure")]], issue_comments=[lint_comment(501, head)])  # a red head: a read would refuse it
         rc, out = self.local_go(required="none")
         self.assertEqual(rc, 0, out)
         self.assertIn(MERGE_CALL, self.calls(), "under none with a workflow file the confirm refused a head with no proof")
-        reads = [line for line in self.calls().splitlines() if "check-runs" in line or "/status" in line or "actions/runs" in line]
-        self.assertEqual(reads, [], "under none the confirm read CI of the head or of main")
+        # lint_check (owner pick 1025 b) reads the head's own check-runs and status once, to see whether CI already proved the head. Any other CI read is out.
+        reads = [line for line in self.calls().splitlines() if ("check-runs" in line or "/status" in line or "actions/runs" in line) and f"commits/{head}/" not in line]
+        self.assertEqual(reads, [], "under none the confirm read CI beyond the head's own check rows: a run, or something of main")
 
     def test_a_red_main_and_a_pending_head_with_a_lane_lint_pass_merge_under_first_proof(self):
         """Ruling own-merge-on-lint-pass and Q5 v: a lint-passed head merges at once, onto a red main too. Under first-proof no run of main is read
