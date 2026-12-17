@@ -993,7 +993,7 @@ CHECK_WORDS = ("check", "checks")
 SUITE_WORDS = ("suite", "suites")
 SUITE_NAME_EXCEPTIONS = {
     ("checks", "Windows split guard"): "the guard's own test file; the name is the ready-list name of that guard",
-    ("checks-rest", "Scanner trap lint"): "a node test file named for the lint it runs; the name is a ready-list name",
+    ("checks-2", "Scanner trap lint"): "a node test file named for the lint it runs; the name is a ready-list name",
 }
 
 
