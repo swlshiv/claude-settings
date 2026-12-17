@@ -106,9 +106,9 @@ def holder_id(env, payload_session_id=None):
     return env.get(LOCAL_ENV) or payload_session_id or None
 
 
-def host_local_id(env=None):
-    """The desktop host's id for this session (`local_<uuid>`, the id a send_message takes), or None when the env sets none or sets one of another shape. The one reader of HOST_ID_ENV."""
-    value = (os.environ if env is None else env).get(HOST_ID_ENV, "")
+def host_local_id():
+    """The desktop host's id for this session (`local_<uuid>`, the id a send_message takes), or None when the env sets none or sets one of another shape. The one reader of HOST_ID_ENV. It reads os.environ only, so a fuzzed call has no argument to mistype."""
+    value = os.environ.get(HOST_ID_ENV, "")
     return value if re.fullmatch(own_session._LOCAL_ID, value) else None
 
 
