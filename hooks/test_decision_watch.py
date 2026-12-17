@@ -1588,6 +1588,29 @@ def case_hook_key_limit_phrases_fall_through():
               "verdict=%s starts=%d" % (verdict, len(attempts)))
 
 
+# Every stored key fails with a limit error: the call goes on to the stored token, then to the copied login, as a one-key
+# call does after its key. Each key is tried once before the fallback, and the fallback start gets only its own auth.
+def case_hook_key_all_fail_goes_on_to_the_fallback():
+    rows = (
+        # Catches: a call whose keys all fail stops there, and the stored token is never tried.
+        ("token file", lambda cfg: _token_file(cfg, FAKE_TOKEN + "\n"), {"key": None, "token": FAKE_TOKEN}),
+        # Catches: a call whose keys all fail stops there, and the copied login is never tried.
+        ("login copy", lambda cfg: _creds_file(cfg), {"key": None, "token": None, "creds": True}),
+    )
+    for label, setup, want_last in rows:
+        with scratch_config("fallback-" + label.replace(" ", "-"), hook_key_env=FAKE_KEY + "," + FAKE_KEY2) as cfg:
+            setup(cfg)
+            verdict, error, attempts = _run_attempts([LIMIT_REPLY, LIMIT_REPLY, ANSWER])
+        check("all_keys_fail(%s): the call answers from the fallback, so it returns ALLOW" % label,
+              verdict == ALLOW and error is None, "verdict=%s error=%s" % (verdict, error))
+        check("all_keys_fail(%s): the two keys are tried in order, each once, before the fallback" % label,
+              [a["key"] for a in attempts[:2]] == [FAKE_KEY, FAKE_KEY2] and len(attempts) == 3,
+              "%d child start(s)" % len(attempts))
+        check("all_keys_fail(%s): the fallback start gets only its own auth" % label,
+              all(attempts[-1].get(name) == value for name, value in want_last.items()),
+              "fallback start: key=%s token=%s" % (attempts[-1]["key"] is not None, attempts[-1]["token"] is not None))
+
+
 # --------------------------------------------------------------------------- case E1
 # The child writes UTF-8 (the judge's JSON carries an em dash in the why). The fake child
 # returns BYTES, and decodes them the way subprocess.run does for the call's own arguments:
@@ -2614,6 +2637,7 @@ def main():
     case_hook_key_falls_through_on_a_limit_error()
     case_hook_key_other_failures_are_not_retried()
     case_hook_key_limit_phrases_fall_through()
+    case_hook_key_all_fail_goes_on_to_the_fallback()
     case_main_ordinary_turn()
     case_main_prints_the_config_report()
     case_main_powershell_config_report()
