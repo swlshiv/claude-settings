@@ -5357,7 +5357,8 @@ WHOLE_TREE_SUITES = (
     "lint/test_stale_cites.py", "lint/test_touched_tests.py", "lint/test_windows_split.py",
     "merge/test_combine_train.py", "merge/test_lane_lint.py", "merge/test_launch.py", "merge/test_ledger_out.py",
     "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_review_tally.py",
-    "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_scaffold.py",
+    "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
+    "skills/project-ops/tests/test_scaffold.py",
 )
 
 
