@@ -3233,6 +3233,30 @@ class RefusalKindParameterTests(unittest.TestCase):
         self.assertEqual(status_of(src, "merge:go", module="merge"), ["no cite"])
 
 
+FAMILY_MERGE = merge_src("pass", defs='class UnknownStop(Stop):\n    """A lane refusal that stops the run."""\n')  # merge.py's stop classes
+
+
+class FamilyFileStopTests(unittest.TestCase):
+    """A family file (decision merge-split-by-family) reads merge.py's names through `_m`. Its refusals are `raise _m.Stop(...)`
+    and `raise _m.UnknownStop(...)`, the stop classes of merge.py, so each is a refusal site: a cite it drops is no cite, and a
+    cite it keeps through `_m.NAME` passes."""
+
+    def test_a_family_stop_with_no_cite_is_no_cite(self):
+        src = 'def helper(x):\n    raise _m.Stop("cannot do the thing")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["no cite"],
+                         "a family file's `raise _m.Stop(...)` with no cite is a refusal site, read as a Stop")
+
+    def test_a_family_unknown_stop_with_no_cite_is_no_cite(self):
+        src = 'def helper(x):\n    raise _m.UnknownStop("the lint is unknown")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["no cite"],
+                         "a family file's `raise _m.UnknownStop(...)` is a Stop of merge.py's classes, read as a Stop")
+
+    def test_a_family_stop_that_keeps_its_cite_through_m_passes(self):
+        src = 'def helper(x):\n    raise _m.Stop(f"cannot do the thing {_m.LOCK_CITE}")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["cited"],
+                         "a cite the family file reads through `_m.NAME` is a cite, as in merge.py")
+
+
 class RefusePrintTests(unittest.TestCase):
     """A refuse print is a refusal site: a decision "block" that reaches the output, whatever its shape: a dict literal,
     a keyword call (`out.update` or `dict`), an `out["decision"] = ...` assignment, or a reason built at run time. Any
