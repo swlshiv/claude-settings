@@ -785,7 +785,7 @@ MUTATIONS = [
      '    return last.endswith(")") and last[:-1].endswith("&")',
      '    return False', "guard", "detached: a subshell background job is refused though echo $! follows it"),
     ("detached-launch: setsid no longer denies as a bare wrapper",
-     '    if basename(word) != "setsid":\n        return ""',
+     '    if index is None or basename(tokens[index]) != "setsid":\n        return ""',
      '    return ""', "guard", "detached: setsid with no -w starts its own session"),
     ("detached-launch: setsid -w no longer passes as a foreground wait",
      '        if arg == "--wait" or (not arg.startswith("--") and "w" in arg):\n            return ""',
