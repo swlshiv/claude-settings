@@ -2552,6 +2552,25 @@ tools_playwright1() {
   fi
   rm -rf "$h"
 }
+# Green control for tools_playwright1: the same install reaches the browser build, once, through npx.
+tools_playwright2() {
+  name="tools_playwright2 (green control): a Windows install runs playwright install chromium-headless-shell once"
+  h=$(new_home); co="$work/tools_playwright2-checkout"
+  playwright_checkout "$co"
+  playwright_windows "$co" "$h" tools_playwright2
+  calls_n=$(grep -c 'playwright install chromium-headless-shell' "$pw_calls" 2>/dev/null)
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc"
+  elif [ "$calls_n" != 1 ]; then
+    bad "$name" "the npx stub recorded the browser install ${calls_n:-no} times, not once"
+  elif ! contains "$pw_out" "playwright chromium-headless-shell installed"; then
+    bad "$name" "the install did not log that the browser build ran"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # ---- skills backups, cloud mode: a repeat run replaces its own copy, and a needed backup lands outside skills/ ----
 # Each cloud run installs again, so a backup inside skills/ piled up and loaded as one more skill each.
 skills_bak_setup() {
@@ -8708,6 +8727,7 @@ run cloud_startup8
 run cloud_startup9
 run cloud_startup10
 run tools_playwright1
+run tools_playwright2
 run skills_bak1
 run skills_bak2
 run skills_bak3
