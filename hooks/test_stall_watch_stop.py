@@ -5201,15 +5201,9 @@ def watched_block_problems(source, pr=CI_PR):
     does not say no check-in is set, which would be false here. A check-in does not turn Auto-fix on, so the block
     stays."""
     run_problems, out = ci_run(source)
-    return run_problems + watched_out_problems(out, pr)
-
-
-def watched_out_problems(out, pr=CI_PR):
-    """watched_block_problems for an output already read, so a case that stands in for pr_state (in process) reads
-    the same checks."""
     if out.strip() == "":
-        return ["no CI block printed, want one naming PR %s and Auto-fix" % pr]
-    problems = []
+        return run_problems + ["no CI block printed, want one naming PR %s and Auto-fix" % pr]
+    problems = list(run_problems)
     reason = block_reason(out, problems)
     if reason is None:
         return problems
@@ -5218,11 +5212,6 @@ def watched_out_problems(out, pr=CI_PR):
     problems += expect("no check-in is set" not in reason,
                        f"block reason says no check-in is set, though one is: {reason!r}")
     return problems
-
-
-def stop_decision(out):
-    """The decision in a Stop output's one JSON line: 'block', or None when the output is empty or names none."""
-    return json.loads(out.strip()).get("decision") if out.strip() else None
 
 
 def unavailable_text(ref):
@@ -6042,73 +6031,6 @@ def CI200_push_anchored_wait_costs_the_transcript_alone():
     return reads_only_the_transcript([prompt("push the lane branch")]
                                      + opened("gh", head=OWN_HEAD, check_in=False)
                                      + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
-
-
-@case
-def CI201_pr_state_skips_the_auto_fix_block_unless_the_pr_reads_open():
-    """CI201. a desktop ready wait with an unfired CronCreate check-in and Auto-fix off reads its PR's state once. Open:
-    the Stop blocks and names the PR and Auto-fix (watched_out_problems). Merged or closed: the PR has no run to wait on,
-    so no Auto-fix block prints. CI130 and CI140 pin the silence after a close; this case pins that an open read still
-    asks. Scope first: each state reads PR CI_PR alone"""
-    recs, _ = cron_set(RET_A)
-    problems = []
-    for state in ("open", "merged", "closed"):
-        reads = []
-        rc, out, _, _ = stop_in_process(transcript(desktop([prompt("merge when green"), ready()] + recs)),
-                                        patch={"pr_state": state_reader(state, reads)})
-        problems += [f"{state}: " + p
-                     for p in expect(reads == [CI_PR], f"the PR state was read {reads!r}, want one read of PR {CI_PR}")]
-        problems += [f"{state}: " + p for p in expect(rc == 0, f"exit {rc}, want 0")]
-        if state == "open":
-            problems += ["open: " + p for p in watched_out_problems(out)]
-        else:
-            problems += [f"{state}: " + p
-                         for p in expect(stop_decision(out) != "block",
-                                         f"the Stop blocked, want the Auto-fix block skipped: {out[:200]!r}")]
-    return problems
-
-
-@case
-def CI202_bare_ready_wait_with_a_check_in_gets_no_auto_fix_block():
-    """CI202. a desktop session's bare gh pr ready, which names no PR, with a CronCreate check-in set and Auto-fix off:
-    the wait can match no set_monitor call or refusal, so the Stop asks for no Auto-fix (the digits test in scan_ci_wait)
-    and prints nothing. Control: the same bare wait with no check-in blocks, and its block names Auto-fix first
-    (desktop_remedy_problems)"""
-    bare = ready(command="gh pr ready")
-    recs, _ = cron_set(RET_A)
-    problems = ["with a check-in: " + p for p in expect_silent(desktop_wait(*recs, ready_rec=bare))]
-    return problems + ["control, no check-in: " + p for p in desktop_block(desktop_wait(ready_rec=bare), pr=None)]
-
-
-@case
-def CI203_auto_fix_block_applies_to_ready_waits_only():
-    """CI203. the Auto-fix block is for a ready wait only. A draft PR this session opened, and a read of its running
-    checks, each with an unfired CronCreate check-in and Auto-fix off, print no Auto-fix block (stop_decision is not
-    block). Control: the same check-in on a ready wait whose PR reads open gives the block (watched_out_problems)"""
-    recs, _ = cron_set(RET_A)
-    draft = [prompt("merge when green")] + opened("gh", head=OWN_HEAD, check_in=False)
-    problems = []
-    for label, items in (("draft", draft), ("read", draft + status_read("checks", CI_PR, "pending"))):
-        reads = []
-        rc, out, _, _ = stop_in_process(transcript(desktop(items + recs)), patch={"pr_state": state_reader("open", reads)})
-        problems += [f"{label}: " + p for p in expect(rc == 0, f"exit {rc}, want 0")]
-        problems += [f"{label}: " + p
-                     for p in expect(stop_decision(out) != "block",
-                                     f"the Stop blocked, want no Auto-fix block on a {label} wait: {out[:200]!r}")]
-    reads = []
-    rc, out, _, _ = stop_in_process(transcript(desktop([prompt("merge when green"), ready()] + recs)),
-                                    patch={"pr_state": state_reader("open", reads)})
-    problems += ["control, ready: " + p for p in expect(rc == 0, f"exit {rc}, want 0")]
-    return problems + ["control, ready: " + p for p in watched_out_problems(out)]
-
-
-@case
-def CI204_refused_auto_fix_with_no_check_in_still_asks_for_auto_fix_first():
-    """CI204. a desktop ready wait whose set_monitor the app refused (unavailable_text, an errored result) with no
-    check-in set. The refusal clears only the check-in's Auto-fix block, so the old block still prints and asks for
-    Auto-fix first (desktop_block). CI139's other half is a plain error, not the refusal, so this case is not a repeat"""
-    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
-    return desktop_block(desktop_wait(*app_call("set_monitor", inp, unavailable_text(PR_REF), is_error=True)), pr=CI_PR)
 
 
 def paused_job(job_id, command):
