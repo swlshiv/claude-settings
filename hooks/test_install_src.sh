@@ -2531,21 +2531,28 @@ playwright_windows() {
     LOCALAPPDATA="$2/AppData/Local" bash ./install.sh 2>&1); pw_rc=$?
   pw_calls="$pw_npm/npx.calls"
 }
+# pw_land: the lines of pw_out that say where the browsers land. Sets land_n (how many) and land_line (the first one).
+pw_land() {
+  land_n=$(printf '%s\n' "$pw_out" | grep -c 'playwright browsers land in')
+  land_line=$(printf '%s\n' "$pw_out" | grep -m 1 'playwright browsers land in')
+}
 
 # ---- playwright, Windows: the browser install logs one line that says where the browsers land ----
-# With no PLAYWRIGHT_BROWSERS_PATH, a Windows install puts the browsers in %LOCALAPPDATA%\ms-playwright. The log does not
-# say so today: the install logs only that the browser build ran.
+# With no PLAYWRIGHT_BROWSERS_PATH, a Windows install puts the browsers in %LOCALAPPDATA%\ms-playwright, so the line
+# must name that path, not only the folder name.
 tools_playwright1() {
-  name="tools_playwright1: a Windows install logs one line that says where the Playwright browsers land"
+  name="tools_playwright1: a Windows install logs one line that names the LOCALAPPDATA folder where the Playwright browsers land"
   h=$(new_home); co="$work/tools_playwright1-checkout"
   playwright_checkout "$co"
   playwright_windows "$co" "$h" tools_playwright1
   if [ "$pw_rc" -ne 0 ]; then
     bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
   else
-    where_n=$(printf '%s\n' "$pw_out" | grep -c ms-playwright)
-    if [ "$where_n" -ne 1 ]; then
-      bad "$name" "$where_n lines name ms-playwright, not one"
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$h/AppData/Local/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $h/AppData/Local/ms-playwright, the Windows default"
     else
       ok "$name"
     fi
