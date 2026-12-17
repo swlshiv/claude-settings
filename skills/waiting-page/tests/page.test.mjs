@@ -7549,6 +7549,60 @@ for (const [width, height, what] of ASK_REOPEN_SIZES) {
     assert.ok(Math.max(...stops) >= 0.25, `after a close and reopen with an ask receipt showing, no scroll stop of the sheet shows 25% of the Ask box: ${stops.map((s) => Math.round(s * 100) + "%").join(", ")} from top to bottom`);
   });
 }
+// The open sheet with an ask receipt showing, at 520 to 600 px high, which the cases above do not reach. The ask is sent first, then 0, 1 or 3
+// card Sends make the send receipts, then the sheet is opened and 0 or 6 asks are queued. The Ask box needs 25% in view at some scroll stop of the
+// sheet, and with 6 queued asks the first queued row needs 25% too. Each width, height, send receipt count and queued count is its own case, so a
+// red names its size, its state and its measured share.
+// The stops are a fine grid over each part's scroll range. A coarse grid misses the window where the box shows: at 360 by 540 the box shows 26%
+// at 10% of the range, and a five-stop grid does not land there.
+const SHEET_STEPS = 100;
+// The best share of the Ask box and of the queued list's first row in view over the scroll stops of the sheet, with the stop each is best at, as a
+// share of the scroll range. Each part a user can scroll (the form when the sheet is tight, else the fields and the list) moves to the same fraction
+// of its own range at a stop; the box and the row are maximised separately. installShown must have run.
+async function sheetShares(page) {
+  return page.evaluate((steps) => {
+    const parts = [...document.querySelectorAll(".asksheet .askform, .asksheet .askfields, ol.stack")]
+      .filter((p) => ["auto", "scroll"].includes(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight);
+    const best = { box: 0, boxAt: 0, row: 0, rowAt: 0 };
+    for (let k = 0; k <= steps; k++) {
+      for (const p of parts) p.scrollTop = ((p.scrollHeight - p.clientHeight) * k) / steps;
+      const b = window.__shown("#askText"), r = window.__shown("ol.stack > li:first-child");
+      if (b > best.box) { best.box = b; best.boxAt = k / steps; }
+      if (r > best.row) { best.row = r; best.rowAt = k / steps; }
+    }
+    return best;
+  }, SHEET_STEPS);
+}
+const SENDS_LABEL = (n) => (n === 0 ? "no send receipt" : n === 1 ? "a send receipt" : n + " send receipts");
+const QUEUED_LABEL = (n) => (n === 0 ? "no queued ask" : n + " queued asks");
+const pctOf = (v) => Math.round(v * 100) + "%";
+function sheetWithReceiptTest(width, height, sends, queued) {
+  const state = `with an ask receipt showing, ${SENDS_LABEL(sends)} and ${QUEUED_LABEL(queued)}`;
+  return async (t) => {
+    const page = await askAndSendReceipts(t, width, height, null, { sends, askFirst: true }); if (!page) return;
+    assert.equal(await page.locator("#sent .sent-one").count(), sends, `${SENDS_LABEL(sends)} were expected beside the ask receipt at ${width} by ${height}`);
+    await openAskSheet(page);
+    await mustHave(page, ASK.box, "Ask box");
+    for (let n = 1; n <= queued; n++) await queueAsk(page, LONG_ASK(n));
+    if (queued) assert.equal(await page.locator(ASK.rows).count(), queued, `${queued} queued asks are not all in the list at ${width} by ${height}`);
+    await need(page.locator("#askRcpt:not([hidden])"), `no ask receipt is showing with the sheet open at ${width} by ${height}, so the sheet is not tested beside one`);
+    await waitFrames(page);
+    await installShown(page);
+    const best = await sheetShares(page);
+    const box = `the Ask box is at most ${pctOf(best.box)} in view at its best scroll stop (${pctOf(best.boxAt)} of the scroll range)`;
+    if (!queued) assert.ok(best.box >= 0.25, `${state}, at ${width} by ${height} ${box}; 25% or more needed`);
+    else {
+      const row = `the first queued row is at most ${pctOf(best.row)} in view at its best scroll stop (${pctOf(best.rowAt)} of the scroll range)`;
+      assert.ok(best.box >= 0.25 && best.row >= 0.25, `${state}, at ${width} by ${height} ${box}, and ${row}; 25% or more needed for each`);
+    }
+  };
+}
+for (const width of [360, 375, 390, 412]) for (const height of [520, 540, 560, 580, 600]) for (const sends of [0, 1, 3]) for (const queued of [0, 6]) {
+  test(`ask sheet: with an ask receipt showing, ${SENDS_LABEL(sends)} and ${QUEUED_LABEL(queued)}, the Ask box${queued ? " and the first queued row" : ""} shows at least 25% at some scroll stop of the sheet, at ${width} by ${height}`, sheetWithReceiptTest(width, height, sends, queued));
+}
+for (const queued of [0, 6]) {
+  test(`ask sheet: control: with an ask receipt showing, 3 send receipts and ${QUEUED_LABEL(queued)}, the Ask box${queued ? " and the first queued row" : ""} shows at least 25% at some scroll stop of the sheet, at 1280 by 900`, sheetWithReceiptTest(1280, 900, 3, queued));
+}
 // Send receipts and an ask receipt beside them, at a size, with the sheet closed and the frames settled. Returns the page, or null when none opened.
 // `meta` sets the page's meta (its writer's name shows in the ask receipt's line). `extra` adds open()'s options, such as comments, and `sends`
 // (1 by default, up to 3) sets how many card Sends make the send receipts. `askFirst` sends the ask before the card Sends, not after them.
@@ -7567,8 +7621,8 @@ async function askAndSendReceipts(t, width, height, meta = null, extra = {}) {
   for (const it of its) await barSend(page, it);
   if (!askFirst) await sendAsk();
   await need(page.locator("#askRcpt:not([hidden])"), "no ask receipt is showing, so the send receipt is not tested beside one");
-  // The send receipt's stamp settles before the layout is read, so the read is of the page at rest.
-  await page.locator("#sent .sent-one .stamp").first().evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished.catch(() => {}))));
+  // The send receipt's stamp settles before the layout is read, so the read is of the page at rest. With no send receipt there is no stamp to wait for.
+  if (its.length) await page.locator("#sent .sent-one .stamp").first().evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished.catch(() => {}))));
   await installShown(page);
   return page;
 }
