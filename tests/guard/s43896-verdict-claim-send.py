@@ -115,6 +115,7 @@ vc_send("a code span around a guard subject does not hide the forecast", "The `g
 vc_send("a cite to an absent file backs nothing", VC_NAMED + " (test hooks/test_missing.py::case_refuses_it)", cwd=VC_REPO)
 vc_send("a cite whose name is not defined at head backs nothing", VC_NAMED + " (test %s::case_missing)" % VC_FILE,
         cwd=VC_REPO)
+vc_send("a read cite the claim does not name backs nothing", "The check will refuse it. (read %s)" % VC_FILE, cwd=VC_REPO)
 vc_send("a read of the named file in this turn is no run", VC_NAMED, transcript=vc_transcript("read"))
 vc_send("cat of the named file is no run", VC_NAMED, transcript=vc_transcript("cat"))
 vc_send("py_compile of the named file is no run", VC_NAMED, transcript=vc_transcript("py-compile"))
