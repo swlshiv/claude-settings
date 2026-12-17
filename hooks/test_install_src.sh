@@ -873,6 +873,33 @@ tempskip_local1() {
   rm -rf "$h"
 }
 
+# ---- tempskip_space1: TMPDIR with a space: a clone at PWD under that folder is skipped as a temp clone ----
+# The temp-roots override stays at cloud_install's default, so TMPDIR is the only root that can skip the clone. under_temp
+# must read TMPDIR as one path: a space in it may not split it into two roots.
+tempskip_space1() {
+  name="tempskip_space1: TMPDIR with a space: a clone at PWD under that folder is skipped as a temp clone"
+  h=$(new_home); tr="$work/tr space"; co="$tr/pwd-clone"; mkdir -p "$tr"
+  make_checkout "$co" "# tempskip_space1 content"
+  stub_bin="$work/bin-space1"; make_curl_stub "$stub_bin"
+  if ! under_root "$co" "$tr"; then bad "$name" "fixture $co is not under the temp folder $tr"; rm -rf "$h"; return; fi
+  cloud_install "$h" "$co" "$stub_bin" "" TMPDIR="$tr" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root"
+  tempskip_fallback_case "$name" "$h" "$co"
+  rm -rf "$h"
+}
+
+# ---- tempskip_space_ctl1: control, the same clone under a folder with a space and no TMPDIR is picked ----
+# It shows the space alone does not hide a clone at PWD, so tempskip_space1 passes only through the TMPDIR skip.
+tempskip_space_ctl1() {
+  name="tempskip_space_ctl1: control, a clone at PWD under a folder with a space and no TMPDIR is picked"
+  h=$(new_home); ctl="$work/ctl space"; co="$ctl/pwd-clone"; mkdir -p "$ctl"
+  make_checkout "$co" "# tempskip_space_ctl1 content"
+  stub_bin="$work/bin-space-ctl1"; make_curl_stub "$stub_bin"
+  if ! under_root "$co" "$ctl"; then bad "$name" "fixture $co is not under the folder $ctl"; rm -rf "$h"; return; fi
+  cloud_install "$h" "$co" "$stub_bin" "" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root"
+  tempskip_picked_case "$name" "$h" "$co"
+  rm -rf "$h"
+}
+
 # ---- swapkill1: a run killed between the two swap moves leaves an old copy, and the next run sweeps it ----
 # clone_mirror moves the old mirror aside, then the new clone in. The kill lands on that second move, so the
 # old copy is left at claude-settings.old.<pid>, and no later run removes it.
@@ -900,11 +927,18 @@ EOF
   if ! ls -d "$h"/claude-settings.old.* >/dev/null 2>&1; then
     bad "$name" "the killed run left no old copy at claude-settings.old.*, so there is nothing to sweep"; rm -rf "$h"; return
   fi
+  # The killed run also leaves its install lock, and the next run would wait on that lock for 60 s and exit 1 before
+  # it reaches the sweep's result. The lock is removed here, so this case tests the sweep and the swap alone.
+  lock="$h/.claude-cfg/.claude-settings-install.lock"
+  if [ ! -e "$lock" ]; then
+    bad "$name" "the killed run left no install lock at $lock, so the next run would not be the one this case tests"; rm -rf "$h"; return
+  fi
   touch -t 202001010000 "$h"/claude-settings.old.*   # old enough for any sweep's age cut
-  rm -f "$stub_bin/mv"
-  cloud_install "$h" "$cwd" "$stub_bin" ""   # the next run, which must sweep it
+  rm -f "$stub_bin/mv" "$lock"
+  cloud_install "$h" "$cwd" "$stub_bin" ""   # the next run: it must sweep the old copy and exit 0
   left=$(ls -d "$h"/claude-settings.old.* 2>/dev/null)
-  if [ -n "$left" ]; then bad "$name" "a later run left an old copy behind: $left"
+  if [ "$rc" -ne 0 ]; then bad "$name" "the next run exited $rc, want 0: $(install_problems)"
+  elif [ -n "$left" ]; then bad "$name" "a later run left an old copy behind: $left"
   else ok "$name"; fi
   rm -rf "$h"
 }
@@ -4228,9 +4262,10 @@ EOF
 
 # One copy-mode install of clone $1 into config dir $2, logging guard landings to events file $3. $4,
 # when given, is the stall in seconds before the second guard landing. The caller sets $h (home) and
-# $swap_bin (the shim folder). Run it in the background to overlap two installs.
+# $swap_bin (the shim folder). Run it in the background to overlap two installs. TMPDIR is unset for the run: a fixture
+# under the temp folder would be skipped as a temp clone.
 run_cloud() {
-  ( cd "$1" && env HOME="$h" CLAUDE_CONFIG_DIR="$2" SWAP_EVENTS="$3" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" ${4:+SWAP_PAUSE="$4"} ${5:+SWAP_INSTALL_LOG="$5"} \
+  ( cd "$1" && env -u TMPDIR HOME="$h" CLAUDE_CONFIG_DIR="$2" SWAP_EVENTS="$3" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" ${4:+SWAP_PAUSE="$4"} ${5:+SWAP_INSTALL_LOG="$5"} \
       PATH="$swap_bin:$PATH" $TMO bash ./install.sh --cloud )
 }
 
@@ -8756,6 +8791,8 @@ run tempskip_d2
 run tempskip_p3
 run tempskip_p3c
 run tempskip_local1
+run tempskip_space1
+run tempskip_space_ctl1
 run swapkill1
 run cloud_tarball_cap1
 run tarball_prune1
