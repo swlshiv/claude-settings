@@ -1069,7 +1069,7 @@ LOG_CHECKS_EXTRA.append(("builder-refuse: a test-author's merge commit that edit
 
 # ---- the test-author's merge route covers the product paths a merge left conflicted, in a merge that has a test
 # conflict (decision builders-cannot-edit-tests). A merge with no test path conflicted gives no path that route, and
-# a conflicted workflow keeps its content check. `src/app.py` is the only conflict in the product-only merge.
+# a conflicted workflow is refused there. `src/app.py` is the only conflict in the product-only merge.
 def _product_mid_merge(w):
     """Cut at main. The lane changes src/app.py, and main changes the same line. No test path is in the merge.
     Main is merged in and the merge is left in progress with src/app.py conflicted."""
@@ -1126,11 +1126,12 @@ add("test-author: Edit of a product file its merge conflicts, with no test path 
 LOG_CHECKS_EXTRA.append(("builder-refuse: a test-author's merge commit that resolves a product-only conflict logs "
                          "author-diff",
                          logged_case("ta-prod-done", "test-author", "auth1", "author-diff")))
-# Case 11: a mixed merge that conflicts a test file and ci.yml. An Edit of ci.yml that changes a non-test step is
-# refused. The merge route covers product paths only: a workflow keeps its content check.
-add("test-author: Edit of a workflow that changes a non-test step in a mixed merge is refused", "deny", rule=TA,
-    tool="Edit", file_path=os.path.join(CI_MID, CI), old_string=CI_LINT,
-    new_string=CI_LINT.replace("ste_lint.py", "other_lint.py"), carries=("builder", "Report"), **AUTH_CI)
+# Case 11: a mixed merge that conflicts a test file and ci.yml. An Edit of the conflicted lint run line is allowed: a
+# workflow in a test-conflict merge is judged on the whole file by the builder's check (ruling B, owner, 19:48 CST
+# Dec 16, 2026). A lint line runs no test, so the check passes. Section 23307 holds the test-step cases.
+add("test-author: Edit of a workflow that changes a non-test step in a mixed merge is allowed", "allow", tool="Edit",
+    file_path=os.path.join(CI_MID, CI), old_string="        run: python3 lint/lane_lint.py\n",
+    new_string="        run: python3 lint/other_lint.py\n", **AUTH_CI)
 
 # ---- the merge route for a mutation test (decision builders-cannot-edit-tests, "Merge route"). A mutation test is test
 # code only a test-author edits, so a merge that conflicts one of the three (AUTHOR_MUTATION_TESTS) gives its
