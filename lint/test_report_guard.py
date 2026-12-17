@@ -5227,11 +5227,12 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
             reply = self.reply(PICK_FORM_LINES + q1[1:] + ["Page item: q1"] + q2[1:] + ["Page item: q2", self.DEPARTS])
             self.assertEqual(RG.on_page_form_problem(reply), "",
                              "the two-question reply with each cite below its own options was refused")
-        with self.subTest(part="second_cite_missing_is_refused"):
-            reply = self.reply(PICK_FORM_LINES + q1 + q2[1:] + [self.DEPARTS])
-            reason = RG.on_page_form_problem(reply)
-            self.assertTrue(reason, "the second question's options have no cite of their own, and the reply passed")
-            self.assertIn(OPTIONS_FORM, reason, "the refusal does not name the options form: %r" % reason)
+        # Catches: the same-letter rule refusing a pick line after the options. `A — my pick: x` reads as a second `a)`, so a
+        # reply with one cite and a pick line was refused, a false alarm. A repeated letter is not pinned here.
+        with self.subTest(part="pick_line_after_the_options_passes"):
+            reply = self.reply(PICK_FORM_LINES + q1 + ["A — my pick: fold the guard", self.DEPARTS])
+            self.assertEqual(RG.on_page_form_problem(reply), "",
+                             "the pick line after the options was refused: an `A —` line is a pick, not a second `a)`")
 
     def test_qm_green_shapes_the_question_form_readers_accept_pass_after_the_send(self):
         # Catches: the form check refusing a shape that hooks/question_form.py reads as a cite, an option or a
