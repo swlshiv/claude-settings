@@ -19,7 +19,7 @@ Rule index:
       coordinator lease of its checkout (own_session.lease_rows_read, decision lease). The own id is the cse_ env value,
       read as session_<x>, or the desktop app's CLAUDE_CODE_HOST_SESSION_ID, a local_<uuid> (own_session.local_session_id). A call an agent makes
       (the payload has an agent_id) shares its session's env and is no coordinator's pick, so it passes. A sender on no
-      lease, an unset id, an unreadable lease ref and a cwd with no git pass; an unreadable lease ref prints one stderr line. An
+      lease, an unset id, an unreadable lease ref and a cwd with no git pass; an unreadable lease ref prints one stderr line.
       A coordinator's mail send whose body the reader cannot give (send_text.body_unreadable) passes with one stderr line,
       because unknown is not clear. An override lifts it. (decision pick-cites-ruling-before-send)
 
