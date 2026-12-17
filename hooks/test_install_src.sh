@@ -1021,6 +1021,32 @@ cloud_tarball_cap1() {
   rm -rf "$h"
 }
 
+# ---- cloud_tarball_floor1: a tarball fetch with under 5 s of the cloud budget left is not attempted ----------
+# The control spends 45 s of the budget, so 5 s are left: the fetch is attempted with a cap of 5. The case spends 46 s,
+# so 4 s are left: the fetch is refused before curl runs, and the install logs that it could not fetch.
+cloud_tarball_floor1() {
+  name="cloud_tarball_floor1: a tarball fetch with under 5 s of the cloud budget left is not attempted"
+  cwd="$work/floor1-cwd"; mkdir -p "$cwd"
+  ctl_bin="$work/bin-floor1-ctl"; cap_stub_bin "$ctl_bin" 45
+  h=$(new_home); cloud_install "$h" "$cwd" "$ctl_bin" ""
+  ctl_cap=$(cat "$ctl_bin/max-time" 2>/dev/null)
+  rm -rf "$h"
+  if [ ! -e "$ctl_bin/tarball-reached" ] || [ "$ctl_cap" != 5 ]; then
+    bad "$name" "scope: the control with 5 s left did not fetch the tarball with a cap of 5 (cap [$ctl_cap]), so the case cannot test the floor"
+    return
+  fi
+  bin="$work/bin-floor1"; cap_stub_bin "$bin" 46
+  h=$(new_home); cloud_install "$h" "$cwd" "$bin" ""
+  if [ -e "$bin/tarball-reached" ]; then
+    bad "$name" "the tarball fetch ran with 4 s of the budget left, cap [$(cat "$bin/max-time")]: the 5 s floor is not enforced"
+  elif ! printf '%s\n' "$out" | grep -q 'could not fetch'; then
+    bad "$name" "the install did not log that it could not fetch the tarball: $(install_problems)"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # ---- tarball_prune1: a tarball install after main drops a file removes the landed copy -----------------
 # Run 1 serves a tarball that ships hooks/retired-hook.sh and lands it. Run 2 serves main, which no longer ships it.
 tarball_prune1() {
@@ -8837,6 +8863,7 @@ run tempskip_space1
 run tempskip_space_ctl1
 run swapkill1
 run cloud_tarball_cap1
+run cloud_tarball_floor1
 run tarball_prune1
 run case4
 run case5
