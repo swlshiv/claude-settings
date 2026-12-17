@@ -1,11 +1,11 @@
 {
   "id": "own-notes-all-three-no-letter",
-  "at": "2026-12-17T09:21:00-06:00",
-  "title": "His 'all three' on the three notes questions names no option letter",
-  "ruling": "Owner, typed in lane backlog-health's chat (relayed by that lane, message 09:27 CST Dec 17): at 09:21 CST \"all three\", about page items 1181, 1185 and 1186, and at 09:26 CST \"aren't those picks and three pieces of the build one and the same\". His words name no option letter, so no letter is recorded. The lane reads them as his picks at the leans (1185 b, 1186 a, 1181 c); at 09:2x CST the lane told him it was not sure that reading was right, and he asked whether he had already answered these on the page (he had not: no answer is saved there). The three items stay open until he confirms with letters.",
-  "quote": "all three",
-  "source": "Message from lane backlog-health to triage, 09:27 CST Dec 17 2026, quoting the owner typed in its chat; the lane's own chat (read by triage 09:3x CST Dec 17) shows the lane doubts its reading (relayed; the picks are the lane's reading, not his).",
+  "at": "2026-12-17T09:27:00-06:00",
+  "title": "His 'all three' was no pick: leave the three notes questions open until he reviews them",
+  "ruling": "Owner, 09:27 CST Dec 17, typed in lane backlog-health's chat (relayed by that lane, correction 09:29 CST Dec 17): \"if i hadn't answered them, then leave them open and stop, archive yourself, i'll tackle them properly later after reviewing the quesiotns\". He had not answered the three notes questions (page items 1181, 1185 and 1186) on the page, and his earlier \"all three\" (09:21 CST) is no pick. So the three items stay open for him to review later, the lane stops its build and archives itself, and no letter is recorded. The lane's earlier reading as the leans is withdrawn by the lane.",
+  "quote": "if i hadn't answered them, then leave them open and stop, archive yourself, i'll tackle them properly later after reviewing the quesiotns",
+  "source": "Message from lane backlog-health to triage, 09:29 CST Dec 17 2026, quoting the owner typed in its chat (relayed; the lane withdrew its 09:27 reading).",
   "status": "open",
-  "supersedes_none": "process-only until he names letters; adds to ruling own-notes-tracked-not-solved",
+  "supersedes_none": "process-only: leaves page items 1181, 1185 and 1186 open; adds to ruling own-notes-tracked-not-solved",
   "step": "notes-expiry-has-an-actor"
 }
