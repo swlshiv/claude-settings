@@ -3491,21 +3491,21 @@ def _line_words(line) -> set:
 
 
 def _word_weights(words, records) -> dict:
-    """A weight for each word of `words`: 1 plus the log of how many times fewer records hold it than there are
-    records. A word every record holds weighs 1; a word one record holds weighs most. A word no record holds weighs as
-    one record's. Only a record's own words count (see _line_words)."""
-    total = max(len(records), 1)
-    held = dict.fromkeys(words, 0)
-    for line in records:
-        for word in _line_words(line) & words:
-            held[word] += 1
-    return {word: 1 + math.log(total / max(count, 1)) for word, count in held.items()}
+    """A weight for each word of `words`: the scorer of lint/search_claims.py (word_weights, its one home), over the words each
+    record holds (see _line_words). Without that file every word weighs 1, and the unreadable store it leaves behind refuses
+    the question (see unreadable_sources)."""
+    claims = _claims()
+    if claims is None:
+        return dict.fromkeys(words, 1.0)
+    return claims.word_weights(frozenset(words), records, _line_words)
 
 
 def _line_score(line, weights) -> float:
-    """The summed weight of the words of `weights` that a candidate line shares. Rounded, so equal sets score equal in
-    any order of summing."""
-    return round(sum(weights[word] for word in _line_words(line) & weights.keys()), 6)
+    """The summed weight of the words of `weights` that a candidate line shares (lint/search_claims.py line_score)."""
+    claims = _claims()
+    if claims is None:
+        return float(len(_line_words(line) & weights.keys()))
+    return claims.line_score(line, weights, _line_words)
 
 
 def _line_date(line) -> str:
@@ -3563,8 +3563,13 @@ def past_rulings(question_text, repo_root):
             records += lines
         if not found:
             unknown.append("%s (absent)" % label)
-    records += (_note_lines(repo_root, unknown) + _todo_lines(repo_root, unknown) + _gripe_lines(unknown)
-                + _claude_md_lines(repo_root, unknown))
+    records += _note_lines(repo_root, unknown) + _todo_lines(repo_root, unknown) + _gripe_lines(unknown)
+    claude_md_ids = set()
+    for root in roots:  # the pointer checkout's CLAUDE.md files too (its Standing grants reach every repo)
+        for line in _claude_md_lines(root, unknown):
+            if line.split(": ", 1)[0] not in claude_md_ids:
+                claude_md_ids.add(line.split(": ", 1)[0])
+                records.append(line)
     named = set(cited_rulings(question_text, [line.split(": ", 1)[0] for line in records]))
     weights = _word_weights(_words(question_text, plurals=True), records)
     candidates += _records_to_send(records, weights, named)
