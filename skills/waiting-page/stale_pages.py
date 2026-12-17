@@ -1430,8 +1430,7 @@ def close_batch_mode(argv):
     --reply-batch leaves it open (receipt read; lastAnswer, reply, replied) and needs --reply. Either keeps an overwritten exchange in `earlier`.
     A version flag, else the fetched wrapper's version, pins its write. With a doc unpinned, stderr
     starts with `unpinned: <docs>` and `pinned` is false. An open item with `waits`, or with `lane` and a `lastAnswer.at` equal to the answer's `at`, is refused unless --done, except a --reply-batch to a follow-up, which leaves the item open. A --close-batch is refused for an answer with a note (carries_note)
-    and for an answer whose `messages` hold an owner message that no reply covers (unanswered_message), unless it is a park or That answers it (`act`), or --reply
-    carries a reply. An answer older than the item's `lastAnswer.at` is refused."""
+    and for an answer whose `messages` hold an owner message that no reply covers (unanswered_message), whether or not --reply is passed, unless it is a park or That answers it (`act`). An answer older than the item's `lastAnswer.at` is refused."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--close-batch", action="store_true")
@@ -1504,9 +1503,11 @@ def close_batch_mode(argv):
         print("unknown: the answer of %s carries a note: a close does not answer it. Answer it with --reply-batch (a written reply that keeps the item open); "
               "only the owner's That answers it closes it" % doc_id)
         return 2
-    # A message he sent with no note (a cleared box) still waits for a reply: the item's reply must be at or after every message, or --reply must carry one.
-    if args.close_batch and answer.get("act") not in ("park", "close") and not has_text(reply) and unanswered_message(item, answer):
-        print("unknown: the answer of %s holds an owner message with no reply that covers it: it needs a written reply (--reply <text>)" % doc_id)
+    # A message he sent with no note (a cleared box) still waits for a reply: the item's own reply must be at or after every message. A --reply on the close does not
+    # stand in for it, since a reply never closes a question: the writer answers it with --reply-batch.
+    if args.close_batch and answer.get("act") not in ("park", "close") and unanswered_message(item, answer):
+        print("unknown: the answer of %s holds an owner message with no reply that covers it: a close does not answer it. Answer it with --reply-batch (a written reply that keeps the item open); "
+              "only the owner's That answers it closes it" % doc_id)
         return 2
     sending = args.delivered_to is not None or args.msg is not None
     if sending and not (has_text(args.delivered_to) and has_text(args.msg)):
