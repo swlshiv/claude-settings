@@ -1,12 +1,13 @@
 {
   "id": "agent-token-log",
   "title": "A one-line token log is written when an agent ends",
-  "status": "doing",
+  "status": "done",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-13T22:40:23-06:00",
+  "updatedAt": "2026-12-16T18:00:55-06:00",
   "why": "Transcripts are deleted after 30 days by default, so per-round token history is lost (the lane's point).",
-  "note": "He said yes 22:39 CST Dec 13 (ruling own-agent-token-log-yes, relayed). Being built on branch agent-token-log (not on origin at 22:40 CST Dec 13). Cost: one line per agent end, from the hook that already runs then. Its record needs a named reader (rule outcomes-mechanize-rules).",
-  "source": "Message from session \"Size compaction per lane and role with Shivam\" to triage, 22:40 CST Dec 13 2026"
+  "note": "He said yes 22:39 CST Dec 13 (ruling own-agent-token-log-yes, relayed). Being built on branch agent-token-log (not on origin at 22:40 CST Dec 13). Cost: one line per agent end, from the hook that already runs then. Its record needs a named reader (rule outcomes-mechanize-rules). 18:00 CST Dec 16: done. PR 4853 merged 11:17 CST Dec 14 (read on GitHub REST 18:00 CST Dec 16): the agent-end reaper appends one token line per agent end to state/agent-end-tokens.jsonl; reader: the owner or triage when sizing agent windows.",
+  "source": "Message from session \"Size compaction per lane and role with Shivam\" to triage, 22:40 CST Dec 13 2026",
+  "pr": 4853
 }
