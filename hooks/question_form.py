@@ -3321,8 +3321,17 @@ def _store_text(line) -> str:
     return " ".join(line.split())[:INDEX_CAP]
 
 
+def _store_path(root, kind, default):
+    """Where `root` keeps the store of layout kind `kind` (lint/layout.py path: a legacy-repos entry wins). A layout that
+    cannot be read gives `default`, the fixed search_claims path, so the lines below keep their unknown line."""
+    try:
+        return _layout().path(root, kind)
+    except Exception:  # fail open: any layout failure (LayoutError, bad json, missing kind) falls back to the fixed store
+        return default
+
+
 def _note_lines(root, unknown):
-    """Candidate lines `notes/<slug>: <text>` for the files of root's notes store (search_claims.NOTES_STORE; one note per
+    """Candidate lines `notes/<slug>: <text>` for the files of root's notes store (layout kind `notes`; one note per
     file, `- <slug>: <text>`).
     An absent folder adds "notes (absent)"; a folder or file that cannot be read adds an unreadable source. An empty
     folder is no source failure."""
@@ -3330,7 +3339,7 @@ def _note_lines(root, unknown):
     if search_claims is None:
         unknown.append("notes (%s: search_claims)" % UNREADABLE)
         return []
-    path = os.path.join(root, *search_claims.NOTES_STORE.split("/"))
+    path = os.path.join(root, *_store_path(root, "notes", search_claims.NOTES_STORE).split("/"))
     if not os.path.isdir(path):
         unknown.append("notes (absent)")
         return []
@@ -3396,13 +3405,13 @@ def _claude_md_lines(root, unknown):
 
 
 def _todo_lines(root, unknown):
-    """Candidate lines `todo/<line number>: <text>` for each `- ` item of root's todo store (search_claims.TODO_STORE). No file adds
+    """Candidate lines `todo/<line number>: <text>` for each `- ` item of root's todo store (layout kind `todo`). No file adds
     "todo list (absent)"; one that cannot be read adds an unreadable source. An empty file is no source failure."""
     search_claims = _claims()
     if search_claims is None:
         unknown.append("todo list (%s: search_claims)" % UNREADABLE)
         return []
-    path = os.path.join(root, *search_claims.TODO_STORE.split("/"))
+    path = os.path.join(root, *_store_path(root, "todo", search_claims.TODO_STORE).split("/"))
     if not os.path.isfile(path):
         unknown.append("todo list (absent)")
         return []
