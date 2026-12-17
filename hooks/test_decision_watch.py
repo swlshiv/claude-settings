@@ -1602,12 +1602,23 @@ def case_hook_key_falls_through_on_a_limit_error():
 # A failure that is not a login, billing or limit error ends the call on its first child start: a timeout, an answer of
 # the wrong shape, or a crash is not retried with the next key. This is the one-key behaviour too, so it is green on the
 # one-key base; a call that retries any failure makes a second start and fails.
+# A crash whose stack line and request id hold digit runs: `cli.js:1403:7` holds 403 inside a longer run, and `req_011CV401abc`
+# holds 401 inside an identifier. Neither is a code, so the crash is not the key's fault and is not retried.
+STACK_CRASH = "TypeError: x is not a function\n    at run (cli.js:1403:7)\nrequest_id: req_011CV401abc"
+
+
 def case_hook_key_other_failures_are_not_retried():
     rows = (
         ("timeout", [subprocess.TimeoutExpired("claude", 1)]),
         ("bad answer shape", [(0, json.dumps({"result": "no verdict here"}), "")]),
         ("crash", [(1, "", "segmentation fault")]),
+        ("crash with digit runs in a stack line and a request id", [(1, "", STACK_CRASH)]),
     )
+    # Scope first: the crash text holds the two digit runs and no word phrase, so only a digit run could move the call.
+    check("key_other_failure(digit runs): the crash text holds 403 and 401 inside longer runs",
+          "403" in STACK_CRASH and "401" in STACK_CRASH, STACK_CRASH)
+    check("key_other_failure(digit runs): the crash text holds no word phrase",
+          not any(p in STACK_CRASH.lower() for p in dw.FAILOVER_PHRASES if not p.isdigit()), STACK_CRASH)
     for label, first in rows:
         with scratch_config("other-" + label.replace(" ", "-"), hook_key_env=FAKE_KEY + "," + FAKE_KEY2):
             verdict, error, attempts = _run_attempts(first + [ANSWER])
@@ -1624,12 +1635,24 @@ LIMIT_PHRASES = ("invalid api key", "authentication", "401", "403", "credit bala
                  "rate limit", "429", "quota", "billing", "insufficient")
 
 
+# Controls: a whole-token code next to punctuation, and the words of a rate limit, are limit errors, so the call moves on. A reader
+# that splits the text on spaces alone would miss `(429)` and `status=401,`.
+LIMIT_CONTROL_TEXTS = ("API Error (429): please retry", "status=401, not authorized", "Error: rate limit reached")
+
+
 def case_hook_key_limit_phrases_fall_through():
     for phrase in LIMIT_PHRASES:
         with scratch_config("phrase-" + phrase.replace(" ", "-"), hook_key_env=FAKE_KEY + "," + FAKE_KEY2):
             verdict, error, attempts = _run_attempts([(1, "", "Error: " + phrase + " for this key"), ANSWER])
         starts = [a["key"] for a in attempts]
         check("key_phrase(%s): the call answers from the next key" % phrase,
+              verdict == ALLOW and error is None and starts == [FAKE_KEY, FAKE_KEY2],
+              "verdict=%s starts=%d" % (verdict, len(attempts)))
+    for i, text in enumerate(LIMIT_CONTROL_TEXTS):
+        with scratch_config("phrase-control-%d" % i, hook_key_env=FAKE_KEY + "," + FAKE_KEY2):
+            verdict, error, attempts = _run_attempts([(1, "", text), ANSWER])
+        starts = [a["key"] for a in attempts]
+        check("key_phrase(control %r): a limit error with a whole-token code or rate limit moves the call on" % text,
               verdict == ALLOW and error is None and starts == [FAKE_KEY, FAKE_KEY2],
               "verdict=%s starts=%d" % (verdict, len(attempts)))
 
