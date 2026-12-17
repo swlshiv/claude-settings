@@ -4445,8 +4445,10 @@ PRIOR_WORK_NONE_REASON = (
     "listing (`gh pr list --state all --search \"<words>\"`), the branches (`git branch -a`, as `git for-each-ref`), the "
     "commit messages (`git log --all --grep \"<words>\"`) and the stores in one run. Read its `sources searched: N/N` "
     "line (N/N is a full read). The run must show every hit: a run that printed `showing K of N` backs no none, so add words until it does. If the "
-    "last line of the run reads `(closest: <id>)`, write the line as `Prior work: none found for <words> (closest: <id>, unrelated because <why>)`; "
-    "else write it as `Prior work: none found for <words>`. A bare `none found` does not "
+    "run printed a hit line, name the FIRST printed hit and say why it is unrelated: `Prior work: none found for <words> (hit: <first hit>, unrelated because <why>)`. "
+    "The first hit is the file path before its first colon, `#N` of a pull request, the short hash of a commit, or the name of a branch. If the "
+    "last line of the run reads `(closest: <id>)`, name that id too, in the same parenthesis: `(closest: <id>, hit: <first hit>, unrelated because <why>)`. "
+    "A run that printed no hit line needs no hit: write `Prior work: none found for <words>`. A bare `none found` does not "
     "count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
 PRIOR_WORK_NONE_TEST_REASON = (
