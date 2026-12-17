@@ -168,7 +168,8 @@
 # With N above 1, --lint adds one thread per worker, one temp folder, and one log file per lint CI step run, all deleted when ci-job ends, except a log whose copy into $VERDICT_LOG failed (then the folder stays)
 # (a SIGKILL of ci-job from outside reaches only ci-job: it leaves the folder in TMPDIR; on POSIX it may leave verdict children running, and on Windows a time limit
 # the caller of merge sets (SH_TIMEOUT) ends ci-job's whole tree through run(tree=True), except the children of a middle process that had already ended: debt win-orphans-dead-parent).
-# merge's lane lint sets no time limit of its own: a silent step is ended by the hang stop (decision hang-stop). Each `not run` line,
+# merge's lane lint sets no time limit of its own: a silent step is ended by the hang stop (decision hang-stop). A step is also ended when a
+# drive falls under the stop floor (verdict's disk stop, exit 28 and its DISK line; decision machine-load-brake). Each `not run` line,
 # the summary and each CI step's `start: <name>` line on stderr (before it runs, so a caller sees which CI step is running)
 # are one print.
 # Rerun cache: a step that passed is saved under its name, its script, the whole environment it runs with (VOLATILE_ENV aside), shell, directory, base
@@ -200,7 +201,6 @@ from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_
 SELECTOR_LIMIT = 60  # default seconds the --lint-suites selector may run (about 10 s on this repo's 123 suites) before it reads unknown; CI_JOB_SELECTOR_LIMIT sets it, selector_limit() reads it
 SELECTED = {}  # (top, base) -> (picked suites, why not): the one selector run of this process; the sibling passes read it
 PREAMBLE_MARK = "ci-job-preamble-done"
-VERDICT_HANG_LINE = _nowindow.HANG_LINE  # bin/verdict's hang line: the one pattern, in hooks/_nowindow.py
 HANG_DEFAULT_SKIP = "mutate"  # a step whose command names a mutation script gets no default stop: the mutation fixture suite is quiet for 462-615 s, past the default (decision hang-stop)
 PREAMBLE_DONE = "echo; echo " + PREAMBLE_MARK  # the line preamble_marked adds right before a CI step's first suite line; the bare echo ends a preamble line that has no newline, so the mark lands at line start
 SUITE_LINE = re.compile(r"python3 ((?:hooks|merge)/test_[\w.-]+\.py)(?: [^|&;`<>]*)?")  # a CI step's suite line, arguments allowed
@@ -883,7 +883,7 @@ CARRY_MEMO = {}  # (top, saved head, saved tree, tree) -> {picked: the delta's p
 SCOPE_APART = {"windows_guard", "mutation_report", "records_only_skip", "records_only_short_run", "skip_comment_delta", "draft_unqueued", "queued_ready", "draft_proven"}  # ci-scope.sh outputs that an unmapped path does not set: carry_delta_read leaves them out of its read of every flag on
 CACHE_DAYS = 7
 VOLATILE_ENV = {"GITHUB_WORKSPACE", "VERDICT_LOG", "CI_JOB_LINT_WORKERS", "CI_JOB_SELECTOR_LIMIT", "CI_JOB_NO_CACHE", "PWD", "OLDPWD", "SHLVL", "_", "COLUMNS", "LINES",
-               "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "TRACEPARENT", "CCR_SPAWN_TIMESTAMP_MS"}  # a variable that differs between runs and changes no step's result; GITHUB_WORKSPACE repeats the repo path, which the key holds once
+               "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "TRACEPARENT", "CCR_SPAWN_TIMESTAMP_MS", _nowindow.DISK_NEST_ENV}  # a variable that differs between runs and changes no step's result; GITHUB_WORKSPACE repeats the repo path, which the key holds once
 TOOL_TREES = ("bin", "hooks", "lint")  # the folders of this install that a step may run or import
 TOOL_KEYS, TOOL_LOCK = {}, threading.Lock()  # the install's hash, read once per run: no step of a run changes the tool
 
@@ -1268,10 +1268,11 @@ def run_step_uncached(name, step, install, detail, shell, env, cwd, ctx, log, su
             unstarted, only = [], False
     finally:
         os.remove(script)
-    hang = next((ln.rstrip("\n") for ln in kept if VERDICT_HANG_LINE.match(ln)), None) if rc == _nowindow.HANG_EXIT else None
-    # verdict's hang stop ends with exit 124 and its own HANG line; a PASS, SKIP, FAIL or HANG-shaped line the step logged is not the verdict
-    line = None if hang else next((ln.rstrip("\n") for ln in kept if ln.startswith(("PASS ", "SKIP ", "FAIL "))), None)
-    first = line or hang or "(verdict printed no verdict line)"  # a hang stop's own line says why the step read unknown
+    stop = _nowindow.stop_line(rc, kept)
+    # verdict's hang stop ends with exit 124 and its own HANG line, its disk stop with exit 28 and its own DISK line; a PASS, SKIP, FAIL
+    # or stop-shaped line the step logged is not the verdict
+    line = None if stop else next((ln.rstrip("\n") for ln in kept if ln.startswith(("PASS ", "SKIP ", "FAIL "))), None)
+    first = line or stop or "(verdict printed no verdict line)"  # a stop's own line says why the step read unknown
     if known_action(step) == "code-check":
         first += " (code_check.py: %s)" % code_check(top, step, pinned)[0]
     if rc == 127 or gone:
