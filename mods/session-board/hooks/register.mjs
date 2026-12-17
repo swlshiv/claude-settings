@@ -305,7 +305,7 @@ export function register(on) {
     try {
       return { text: await intercomCommand($, e) }
     } catch (err) {
-      return { text: intercomText(['The command failed.', clean(err && err.message, 100)]) }
+      return { text: intercomText(['The command failed.', 'Error: ' + clean(err && err.message, 53)]) }
     }
   })
 
@@ -488,11 +488,12 @@ async function intercomCommand($, e) {
       let unknown = false
       try { saved = await bounded($, $.store.get('intercom:' + msgId)) } catch { unknown = true }
       if (unknown) return intercomText(['The write reported an error.', 'Could not tell if it was saved.', '', 'To check, type:', '/intercom'])
-      if (!saved) return intercomText(['The write failed, nothing saved.', clean(err && err.message, 50), 'The draft is gone. Write it again.'])
-      warn = 'The write reported an error, but the message is there.'
+      if (!saved) return intercomText(['The write failed. Nothing was saved.', 'Error: ' + clean(err && err.message, 53), 'The draft is gone. Write it again.'])
+      warn = 'The write reported an error, but the message was saved.'
     }
     return intercomText([
-      to.length ? `Intercom saved for ${to.length} session${to.length === 1 ? '' : 's'} open now.` : 'No other session is open now.',
+      'Intercom saved.',
+      to.length ? `${to.length} session${to.length === 1 ? ' is' : 's are'} open now.` : 'No other session is open now.',
       ...(draft.due > now ? ['Sessions open at the due time also get it.'] : to.length ? [] : ['Nobody will get it.']),
       `Due ${intercomDue(draft.due, now, offset)}.`,
       ...(warn ? [warn] : []),
