@@ -1500,8 +1500,8 @@ def close_batch_mode(argv):
         return 2
     # A close never answers a pick's comment: the card leaves the page on That answers it (act close), and the writer answers a comment with --reply-batch. Neither refusal
     # covers an item already closed (a chat answer closed it): that close only writes the receipt and deletes the answer. A decision's plain "None of these" with a note
-    # (no follow-up, no comment-only mark, no uncovered message) is no comment on a pick: it closes with a written reply, as step 1 of "Route and close" says (owner,
-    # 2026-11-01 17:44 CST, decision rework-leaves-page).
+    # (no follow-up, no comment-only mark, no uncovered message) is no comment on a pick: it closes with a written reply, as step 1 of "Route and close" says
+    # (decision rework-leaves-page).
     live = args.close_batch and item.get("status") != "closed"
     plain_none = (item.get("kind") != "task" and answer.get("choice") == "none" and answer.get("followup") is not True and answer.get("commentOnly") is not True
                   and not unanswered_message(item, answer))
