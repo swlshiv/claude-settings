@@ -98,9 +98,13 @@ checkout_at() {
   [ -n "$cand" ] || return 1
   top=$(git -C "$cand" rev-parse --show-toplevel 2>/dev/null) || return 1
   [ -n "$top" ] || return 1
-  # The config value, not `remote get-url`: get-url applies insteadOf, which rewrites the GitHub URL.
+  # The config value first, as written. An alias such as gh:owner/repo names the repo only through insteadOf, which
+  # `remote get-url` applies, so a raw value that does not match is read again that way.
   origin=$(git -C "$top" config --get remote.origin.url 2>/dev/null) || return 1
-  origin_matches_repo "$origin" || return 1
+  if ! origin_matches_repo "$origin"; then
+    origin=$(git -C "$top" remote get-url origin 2>/dev/null) || return 1
+    origin_matches_repo "$origin" || return 1
+  fi
   [ -f "$top/CLAUDE.md" ] || return 1
   [ -f "$top/settings.json" ] || return 1
   printf '%s' "$top"
@@ -108,27 +112,49 @@ checkout_at() {
 
 # True when DIR sits under a temp folder, or has a "scratchpad" component, by its physical path. A clone
 # there is a session's scratch copy: taking it as the source would point ~/.claude at a folder that is
-# swept away. CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces the production list when set; the
+# swept away. $TMPDIR is always tested, as one whole path: it may hold a space, so it stays out of the split
+# list. CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces only the fixed roots when set, never TMPDIR; the
 # scratchpad rule holds either way. Each root is tried as written and by its physical path (macOS /tmp is
 # a link to /private/tmp).
 under_temp() {
+  UT_SCRATCH=0
   ut_p=$(cd "$1" 2>/dev/null && pwd -P) || return 1
-  case "/$ut_p/" in */scratchpad/*) return 0 ;; esac
+  case "/$ut_p/" in */scratchpad/*) UT_SCRATCH=1; return 0 ;; esac
+  under_root_of "$ut_p" "${TMPDIR:-}" && return 0
   if [ -n "${CLAUDE_SETTINGS_TEMP_ROOTS:-}" ]; then
     ut_roots="$CLAUDE_SETTINGS_TEMP_ROOTS"
   else
-    ut_roots="${TMPDIR:-} /tmp /var/tmp /private/tmp /private/var/folders"
+    ut_roots="/tmp /var/tmp /private/tmp /private/var/folders"
   fi
   for ut_r in $ut_roots; do
-    ut_r="${ut_r%/}"
-    [ -n "$ut_r" ] || continue
-    ut_c=$(cd "$ut_r" 2>/dev/null && pwd -P) || ut_c=""
-    case "$ut_p" in "$ut_r"/*) return 0 ;; esac
-    if [ -n "$ut_c" ]; then
-      case "$ut_p" in "$ut_c"/*) return 0 ;; esac
-    fi
+    under_root_of "$ut_p" "$ut_r" && return 0
   done
   return 1
+}
+
+# under_root_of PHYS ROOT: true when the physical path PHYS sits under ROOT, as written or by ROOT's physical path.
+under_root_of() {
+  ur_r="${2%/}"
+  [ -n "$ur_r" ] || return 1
+  case "$1" in "$ur_r"/*) return 0 ;; esac
+  ur_c=$(cd "$ur_r" 2>/dev/null && pwd -P) || return 1
+  case "$1" in "$ur_c"/*) return 0 ;; esac
+  return 1
+}
+
+# skip_temp DIR: under_temp, for the source search. A scratchpad folder that holds a checkout of this repo is
+# skipped without a word otherwise, so the skip logs one line naming it, once per folder. A temp-root skip stays
+# silent: the search passes many folders there that are no checkout.
+SKIP_LOGGED=
+skip_temp() {
+  under_temp "$1" || return 1
+  if [ "$UT_SCRATCH" = 1 ]; then
+    case "$SKIP_LOGGED" in *"|$ut_p|"*) ;; *)
+      SKIP_LOGGED="$SKIP_LOGGED|$ut_p|"
+      checkout_at "$1" >/dev/null && log "skipped the checkout $1: it sits under a scratchpad folder, so it is a session's scratch copy and never the source"
+    ;; esac
+  fi
+  return 0
 }
 
 # The directory an existing ~/.claude/CLAUDE.md already points at, if any: parsed the
@@ -193,7 +219,7 @@ fi
 
 # Cloud: a clone under a temp folder is a scratch copy, so it is not the source; the search below goes on.
 if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/CLAUDE.md" ] && [ -f "$SCRIPT_DIR/settings.json" ] \
-   && { [ "$CLOUD" != 1 ] || ! under_temp "$SCRIPT_DIR"; }; then
+   && { [ "$CLOUD" != 1 ] || ! skip_temp "$SCRIPT_DIR"; }; then
   SRC="$SCRIPT_DIR"
 else
   # No file to locate ourselves by (e.g. piped: curl | bash). Look for an existing git
@@ -211,11 +237,11 @@ else
   PTR_DIR=$(pointer_dir) || PTR_DIR=""
   for cand in "$PTR_DIR" "${CLAUDE_PROJECT_DIR:-}" "$PWD"; do
     [ -n "$cand" ] || continue
-    under_temp "$cand" && continue
+    skip_temp "$cand" && continue
     t=$(checkout_at "$cand") || continue
     # Cloud: the live pin is never the source and never moved; its clone is the source instead.
     if [ "$CLOUD" = 1 ] && pin_clone=$(live_pin_clone "$t"); then
-      under_temp "$pin_clone" && continue
+      skip_temp "$pin_clone" && continue
       t=$(checkout_at "$pin_clone") || continue
     fi
     SRC="$t"; break
@@ -233,13 +259,13 @@ else
       [ -d "$root" ] || continue
       for child in "$root"/*; do
         [ -d "$child/.git" ] || continue
-        under_temp "$child" && continue
+        skip_temp "$child" && continue
         t=$(checkout_at "$child") && { SRC="$t"; break 2; }
       done
     done
   fi
   if [ -z "$SRC" ]; then
-    under_temp "$HOME/claude-settings" || { t=$(checkout_at "$HOME/claude-settings") && SRC="$t"; }
+    skip_temp "$HOME/claude-settings" || { t=$(checkout_at "$HOME/claude-settings") && SRC="$t"; }
   fi
 
   [ -n "$SRC" ] && log "found existing checkout of $REPO at $SRC; using it as source"
@@ -362,6 +388,16 @@ take_install_lock() {
   trap finish_install EXIT
   install_log_line start
 }
+
+# Cloud: sweep what a killed run left behind: its temp clone, or its old copy when the kill came between the swap moves of
+# clone_mirror. Older than 5 minutes is past the hook's 60 s cap, so no run still owns it; a newer one may belong to a
+# run in parallel. A rename keeps a folder's mtime, so clone_mirror touches its old copy at the move, and the old copy's
+# age counts from the swap, not from the clone it held. The sweep runs before the lock, because a killed run also leaves
+# its lock, and a run that waits on that lock would otherwise never sweep.
+if [ "$CLOUD" = 1 ]; then
+  find "$HOME" -maxdepth 1 \( -name 'claude-settings.clone.*' -o -name 'claude-settings.old.*' -o -name 'claude-settings-main.old.*' \) \
+    -mmin +5 -exec rm -rf {} + 2>/dev/null
+fi
 take_install_lock
 
 # Local install from a clone that has a branch named main: the links point at the pinned
@@ -404,8 +440,12 @@ fi
 # and a slow one at 40 s, because the hook that runs this script is killed at 60 s. All calls of a run share
 # one budget of 50 s from the script's start: a call gets the time left, up to 40 s, and fails at once when under 5 s
 # are left, so two slow calls in series (a fetch, then a mirror clone) never pass the cap.
+# cloud_left: sets CL_LEFT to the seconds left of the cloud run's 50 s budget (the hook that runs this script is killed at 60 s).
+cloud_left() { CL_LEFT=$((50 - ($(date +%s) - SCRIPT_T0))); }
+
 cloud_git() {
-  cg_left=$((50 - ($(date +%s) - SCRIPT_T0)))
+  cloud_left
+  cg_left=$CL_LEFT
   [ "$cg_left" -ge 5 ] || return 1
   cg_cap=40
   [ "$cg_left" -ge "$cg_cap" ] || cg_cap="$cg_left"
@@ -544,13 +584,12 @@ fi
 
 # clone_mirror DEST: clone $REF depth 1 into a sibling folder, then swap it in at DEST, so a failed clone leaves the old
 # copy. Marks DEST as a mirror this script made. Returns 1 and leaves DEST as it was on any failure, with the reason in
-# CLONE_MIRROR_WHY. The temp name is the same for every DEST, so one find sweeps a killed run's leftovers.
+# CLONE_MIRROR_WHY. The temp name is the same for every DEST, so one find (before the install lock, above) sweeps a
+# killed run's leftovers: the temp clone, and the old copy a run killed between the two swap moves leaves (<DEST>.old.<pid>,
+# for each DEST of this script).
 clone_mirror() {
   cm_dest="$1"
   clone_tmp="$HOME/claude-settings.clone.$$"
-  # A killed run leaves its temp clone behind. Older than 5 minutes is past the hook's 60 s cap, so
-  # no run still owns it; a newer one may belong to a run in parallel.
-  find "$HOME" -maxdepth 1 -name 'claude-settings.clone.*' -mmin +5 -exec rm -rf {} + 2>/dev/null
   rm -rf "$clone_tmp"
   # An origin with no stable branch is cloned at main: read_origin_ref already moved the run to main. A failed clone of a
   # branch that origin has is only a failed clone, so it never falls back.
@@ -562,7 +601,7 @@ clone_mirror() {
      && [ -f "$clone_tmp/CLAUDE.md" ] && [ -f "$clone_tmp/settings.json" ]; then
     old_copy="$cm_dest.old.$$"
     rm -rf "$old_copy"
-    if { [ ! -e "$cm_dest" ] || mv "$cm_dest" "$old_copy"; } && mv "$clone_tmp" "$cm_dest"; then
+    if { [ ! -e "$cm_dest" ] || { mv "$cm_dest" "$old_copy" && { touch "$old_copy" 2>/dev/null || :; }; }; } && mv "$clone_tmp" "$cm_dest"; then
       rm -rf "$old_copy"
       return 0
     fi
@@ -751,14 +790,34 @@ if [ "$CLOUD" = 1 ] && [ -z "$SRC" ] && [ ! -e "$HOME/claude-settings/.git" ]; t
   fi
 fi
 
+# tarball_get FILE: fetch $TARBALL into FILE. A cloud run gives curl the time left of its budget, so a fetch that never
+# answers ends before the hook's cap; under 5 s left, it fails at once, as cloud_git does. That refusal fails with
+# its own WARN and sets TARBALL_NO_BUDGET: no other ref would fit the budget either, so the caller keeps $REF and does
+# not fall back to main. (A flag, because curl's own exit codes use the small numbers.)
+tarball_get() {
+  if [ "$CLOUD" = 1 ]; then
+    cloud_left
+    [ "$CL_LEFT" -ge 5 ] || { log "WARN: under 5 s of the install budget left, so the tarball is not fetched"; TARBALL_NO_BUDGET=1; return 1; }
+    curl -fsSL --max-time "$CL_LEFT" "$TARBALL" -o "$1"
+  else
+    curl -fsSL "$TARBALL" -o "$1"
+  fi
+}
+
+# TARBALL_LIST: the files (one path per line, first folder stripped) of the tarball this run extracted; empty when the
+# run extracted none. The record of what the last tarball put in $SRC is read and rewritten below.
+TARBALL_LIST=
+TARBALL_NO_BUDGET=
 if [ -z "$SRC" ]; then
   SRC="$HOME/claude-settings"
   mkdir -p "$SRC"
   tmp="$SRC/.tarball.tmp.tar.gz"
-  if { curl -fsSL "$TARBALL" -o "$tmp" \
-       || { [ "$CLOUD" != 1 ] && [ "$REF" != main ] && fall_back_to_main && curl -fsSL "$TARBALL" -o "$tmp"; }; } \
+  if { tarball_get "$tmp" \
+       || { [ "$CLOUD" != 1 ] && [ -z "$TARBALL_NO_BUDGET" ] && [ "$REF" != main ] && fall_back_to_main && tarball_get "$tmp"; }; } \
+     && tar_names=$(tar -tzf "$tmp") \
      && tar -xzf "$tmp" --strip-components=1 -C "$SRC"; then
     rm -f "$tmp"
+    TARBALL_LIST=$(printf '%s\n' "$tar_names" | sed -n 's|^[^/]*/\(.*[^/]\)$|\1|p')
   else
     rm -f "$tmp"
     log "WARN: could not fetch $TARBALL; keeping existing $SRC if present"
@@ -769,6 +828,34 @@ if [ -z "$SRC" ]; then
 fi
 
 mkdir -p "$CLAUDE_DIR"
+
+# ---- tarball copy: a file the last tarball install put in $SRC and this tarball no longer ships is removed --------
+# Extracting over $SRC adds and replaces files and never removes one, so a file main dropped would stay in $SRC, count as
+# shipped, and keep its landed copy. $CLAUDE_DIR/backups/tarball-files.txt lists what the last tarball install extracted.
+# Only a file on that list and not on this tarball's list is removed, so a file that was in $SRC before the first tarball
+# install (an old copy's own) is never touched. No list yet (the first run of this version) removes nothing.
+TARBALL_RECORD="$CLAUDE_DIR/backups/tarball-files.txt"
+if [ -n "$TARBALL_LIST" ]; then
+  if mkdir -p "$CLAUDE_DIR/backups" && printf '%s\n' "$TARBALL_LIST" > "$TARBALL_RECORD.cs-new"; then
+    if [ -f "$TARBALL_RECORD" ]; then
+      grep -vxF -f "$TARBALL_RECORD.cs-new" "$TARBALL_RECORD" | while IFS= read -r gone_f; do
+        case "$gone_f" in ""|/*|../*|*/../*|*/..) continue ;; esac
+        if [ -f "$SRC/$gone_f" ] && [ ! -L "$SRC/$gone_f" ]; then
+          if rm -f "$SRC/$gone_f"; then
+            log "removed $SRC/$gone_f (the tarball no longer ships it)"
+          else
+            log "WARN: could not remove $SRC/$gone_f (the tarball no longer ships it); it stays on the record"
+            printf '%s\n' "$gone_f" >> "$TARBALL_RECORD.cs-new"
+          fi
+        fi
+      done
+    fi
+    mv -f "$TARBALL_RECORD.cs-new" "$TARBALL_RECORD" || { rm -f "$TARBALL_RECORD.cs-new"; log "WARN: could not write $TARBALL_RECORD"; }
+  else
+    rm -f "$TARBALL_RECORD.cs-new"
+    log "WARN: could not write $TARBALL_RECORD, so a file the tarball drops later stays in $SRC"
+  fi
+fi
 
 # ---- install manifest: what an install landed, so a later one removes what main stopped shipping ------
 # $CLAUDE_DIR/backups/install-manifest.txt holds one line per landed entry, outside every landed folder
