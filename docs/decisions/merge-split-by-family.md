@@ -24,7 +24,6 @@ The lane reads the owner's items this way (lane's reading, 2026-12-16 19:48 CST)
 
 Departs from: `docs/decisions/guard-split-by-family.md`. It gave "installers copy files" as the reason for flat files. This record reaches flat for a different reason: `merge/` is run from a checkout and is already flat.
 
-
 ## Why flat
 
 - `bin/merge` runs `merge/launch.py` in a whole-tree worktree. Line 34 of `launch.py` runs `import merge` with `sys.path[0]` set to that tree's `merge` folder (launch.py run). So a sibling module imports with no change.
@@ -33,7 +32,7 @@ Departs from: `docs/decisions/guard-split-by-family.md`. It gave "installers cop
 
 ## The mistake and its harm
 
-- Read at origin/main `3a0b69b703`: `merge/merge.py` is 11,064 lines with 412 functions. `merge/test_merge.py` is 37,888 lines in 239 classes. `merge/test_lane_lint.py` is 9,995 lines. The quick check `lane_lint` starts at line 5260 of `merge.py`.
+- Read at origin/main commit `3a0b69b703`: `merge/merge.py` is 11,064 lines with 412 functions. `merge/test_merge.py` is 37,888 lines in 239 classes. `merge/test_lane_lint.py` is 9,995 lines. The quick check `lane_lint` starts at line 5260 of `merge.py`.
 - Harm: lanes clash on one file. A PR that changes only `merge/merge.py` lists no test class units (debt `merge-only-no-class-units`). A change to a widely imported file makes lane lint pick many suites (debt `lane-lint-hub-cost`).
 - Unmeasured: whether a split lowers the suites that lane lint picks. The debt counts 11 suites for a change to `merge/merge.py`.
 
