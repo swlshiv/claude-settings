@@ -5064,7 +5064,7 @@ class PrBodyHash(unittest.TestCase):
     compares that hash with the description it holds, so the bytes must reach the hash with no change."""
 
     SCRIPT = os.path.join(CHECKOUT, ".github", "scripts", "pr_body_sha.py")
-    LINE = re.compile(r"body-sha256:[0-9a-f]{64}" + re.escape(os.linesep))  # one line, lowercase hex, the platform's line end
+    LINE = re.compile(r"body-sha256:[0-9a-f]{64}\n")  # one line of lowercase hex; print into a StringIO writes \n on every platform
     NORMAL_BODY = "Fixes the é case.\n"  # a non-ASCII character, so the encoding is part of the claim
     NORMAL_SHA = "8a173e9dbf1f4a441befa9dcaa057c13435579e7ca1a48b0d67f618b2619b64d"
     CRLF_BODY = "first line\r\nsecond line\r\n"
