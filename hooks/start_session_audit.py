@@ -91,11 +91,14 @@ def proposal_input(payload, proposal_id):
     backward, so a result is seen before its call, and only as far as start_check.START_CALLS_READ start_session calls."""
     import override
     import start_check
-    only = re.compile(re.escape(proposal_id.encode("utf-8")) + b"|" + start_check.START_TOOL_SUFFIX.encode("ascii"))
+    # The id counts only as a whole token: task_ab is not found inside task_abcd.
+    token = b"(?<![A-Za-z0-9_])" + re.escape(proposal_id.encode("utf-8")) + b"(?![A-Za-z0-9_])"
+    only = re.compile(token + b"|" + start_check.START_TOOL_SUFFIX.encode("ascii"))
+    named = re.compile(token.decode("utf-8"))
     answered, seen = set(), 0
     for record in override._records_backward(payload.get("transcript_path"), only=only):
         for item in start_check.content_items(record):
-            if item.get("type") == "tool_result" and proposal_id in json.dumps(item):
+            if item.get("type") == "tool_result" and named.search(json.dumps(item)):
                 answered.add(item.get("tool_use_id"))
             elif item.get("type") == "tool_use" and str(item.get("name", "")).endswith(start_check.START_TOOL_SUFFIX):
                 seen += 1
@@ -110,15 +113,17 @@ def proposal_input(payload, proposal_id):
 def judged_input(payload, tool_input):
     """(input, proposal id) the model and lane flags judge. A start that carries proposal_id runs a card whose arguments the
     proposal holds, so its input is the proposal's with the start's own keys laid over it; a proposal that cannot be read
-    gives (None, id), and the flags then add nothing."""
+    judges the start's own keys (minus proposal_id) when they hold a `model` or a `prompt` key, else gives (None, id) and the
+    flags add nothing."""
     proposal_id = tool_input.get("proposal_id")
     if not (isinstance(proposal_id, str) and proposal_id.strip()):
         return tool_input, None
     proposal_id = proposal_id.strip()
+    own = {key: value for key, value in tool_input.items() if key != "proposal_id"}
     proposal = proposal_input(payload, proposal_id)
     if proposal is None:
-        return None, proposal_id
-    return {**proposal, **{key: value for key, value in tool_input.items() if key != "proposal_id"}}, proposal_id
+        return (own if "model" in own or "prompt" in own else None), proposal_id
+    return {**proposal, **own}, proposal_id
 
 
 def reasons(payload):
