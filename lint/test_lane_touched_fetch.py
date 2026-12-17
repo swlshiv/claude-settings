@@ -54,7 +54,7 @@ import _nowindow  # noqa: E402  the one home of the hang stop's default (HANG_SE
 from test_windows_split import yaml_scalar  # noqa: E402  the one home of the scalar reader (a step env value's quotes and comment)
 
 RUN_FOLDER = None  # set by setUpModule
-CI_JOB = os.path.join(ROOT, "bin", "ci-job")  # HANG_DEFAULT_SKIP is read from this file, never copied
+CI_JOB = os.path.join(ROOT, "bin", "ci-job")  # the sandboxes copy this file; one case reads its top level with ast
 HANG_SECONDS = str(_nowindow.HANG_SECONDS_DEFAULT)  # the value each leg's step gives VERDICT_HANG_SECONDS (no number of its own)
 FULL_LOG = "1"  # the value each leg's step gives VERDICT_FULL_LOG
 
@@ -264,16 +264,15 @@ def read_lines(path):
 
 
 def ci_job_text(skip=None):
-    """bin/ci-job's source, copied into the sandbox as the harness copies its other stubs. With `skip`, its HANG_DEFAULT_SKIP line
-    names that value instead. The edit must hit that line once, or it raises, so no case passes on a copy that did not change."""
+    """bin/ci-job's source, copied into the sandbox as the harness copies its other stubs. With `skip`, the copy also names that value
+    as a HANG_DEFAULT_SKIP line: the line replaces one the file has, or is added, so the copy names a skip word whatever the real file holds."""
     with open(CI_JOB, encoding="utf-8") as f:
         text = f.read()
     if skip is None:
         return text
-    edited, n = re.subn(r'^HANG_DEFAULT_SKIP = "[^"]*"', lambda _: 'HANG_DEFAULT_SKIP = "%s"' % skip, text, count=1, flags=re.M)
-    if n != 1:
-        raise AssertionError("bin/ci-job has no HANG_DEFAULT_SKIP line to change")
-    return edited
+    line = 'HANG_DEFAULT_SKIP = "%s"' % skip
+    edited, n = re.subn(r'^HANG_DEFAULT_SKIP = "[^"]*"', lambda _: line, text, count=1, flags=re.M)
+    return edited if n else text + "\n" + line + "\n"
 
 
 def run_step(step, env_values, runner_os, hang=None, skip=None):
@@ -281,8 +280,8 @@ def run_step(step, env_values, runner_os, hang=None, skip=None):
     recorded line is `<interpreter> <file>`, so a run shows which interpreter ran which file. `bin/verdict` in the step's
     folder is a recording stub (VERDICT_STUB) that passes its command through: each verdict call is (VERDICT_HANG_SECONDS,
     VERDICT_FULL_LOG, the command it wrapped), so a file that runs through bin/verdict shows here. `hang` names the command
-    the verdict stub stops with exit 124. `bin/ci-job` in the folder is a copy of the real file, with HANG_DEFAULT_SKIP set to
-    `skip` when one is given (ci_job_text). The caller's VERDICT_* variables never reach the step, and each step value reads as
+    the verdict stub stops with exit 124. `bin/ci-job` in the folder is a copy of the real file, with a HANG_DEFAULT_SKIP line
+    naming `skip` when one is given (ci_job_text). The caller's VERDICT_* variables never reach the step, and each step value reads as
     the runner gives it (its quotes and comment gone)."""
     folder = fresh_dir()
     bindir = os.path.join(folder, "stubs")
@@ -1238,18 +1237,6 @@ class DesignShape(unittest.TestCase):
         self.assertIsNone(other_jobs_problem(text, "run"), "the design expression trips the scan of other lines")
 
 
-def hang_default_skip():
-    """bin/ci-job's HANG_DEFAULT_SKIP, read from its source with the ast module: the file's code never runs here, and no copy of
-    the value lives in this test."""
-    with open(CI_JOB, encoding="utf-8") as f:
-        tree = ast.parse(f.read(), CI_JOB)
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "HANG_DEFAULT_SKIP" for t in node.targets):
-            if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-                return node.value.value
-    raise AssertionError("bin/ci-job has no top-level string constant HANG_DEFAULT_SKIP")
-
-
 LEG_NAMES = ("Windows", "macOS", "Linux")
 LEG_CMD = {"Windows": WIN_CMD, "macOS": MAC_CMD, "Linux": LINUX_CMD}
 PAIR = ["lint/test_pair_00.py", "lint/test_pair_01.py"]  # two files a leg runs, in this order
@@ -1289,8 +1276,8 @@ def run_leg(leg, files, hang=None, skip=None):
 
 
 class VerdictWrapLegs(unittest.TestCase):
-    """Each leg's per-file loop, run on stubs. A file that exits 124 prints HANG, not FAIL, and the loop runs on. A file whose
-    path names the bin/ci-job skip value runs without bin/verdict, and each other file runs through it."""
+    """Each leg's per-file loop, run on stubs. A file that exits 124 prints HANG, not FAIL, and the loop runs on. Every listed file runs
+    through bin/verdict with the hang stop's default, a mutation file included: no leg reads a skip word from bin/ci-job."""
 
     def test_a_file_that_exits_124_prints_hang_not_fail_and_the_loop_runs_on(self):
         hung, ok = PAIR
@@ -1306,37 +1293,42 @@ class VerdictWrapLegs(unittest.TestCase):
                                 "the %s leg stopped at the hung file: %s did not run" % (leg, ok))
                 self.assertNotEqual(proc.returncode, 0, "the %s leg exits 0 with a hung file: a hang is red" % leg)
 
-    def test_a_file_whose_path_names_the_skip_value_runs_without_bin_verdict(self):
-        plain = PAIR[0]
-        skip_file = "lint/test_%s_probe.py" % hang_default_skip()
+    def test_a_mutation_file_is_wrapped_by_bin_verdict_like_any_other(self):
+        plain, mutation = PAIR[0], "lint/test_mutate_probe.py"
         for leg in LEG_NAMES:
             with self.subTest(leg=leg):
-                _proc, recorded, calls = run_leg(leg, [plain, skip_file])
+                _proc, recorded, calls = run_leg(leg, [plain, mutation])
                 cmd = LEG_CMD[leg]
-                self.assertEqual(recorded, [f"{cmd} {plain}", f"{cmd} {skip_file}"],
+                self.assertEqual(recorded, [f"{cmd} {plain}", f"{cmd} {mutation}"],
                                  "the %s leg runs other files or another interpreter than the listed pair" % leg)
-                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{cmd} {plain}")],
-                                 "the %s leg wraps the file that names the skip value, or does not wrap %s" % (leg, plain))
+                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{cmd} {plain}"), (HANG_SECONDS, FULL_LOG, f"{cmd} {mutation}")],
+                                 "the %s leg does not wrap %s with bin/verdict at the hang stop's default" % (leg, mutation))
 
-    def test_the_step_takes_its_skip_value_from_bin_ci_job(self):
-        """The sandbox's bin/ci-job names zzskip as HANG_DEFAULT_SKIP: a file whose path holds zzskip runs bare, and a file whose
-        path holds the real constant (read from the real bin/ci-job by hang_default_skip) is wrapped. A step that keeps a literal
-        skip value gets both wrong."""
-        real = hang_default_skip()
-        self.assertNotIn("zzskip", real, "the real HANG_DEFAULT_SKIP is zzskip: the sandbox value would name the wrapped file too")
-        bare, wrapped = "lint/test_zzskip_probe.py", "lint/test_%s_probe.py" % real
-        files = [PAIR[0], bare, wrapped]
+    def test_a_skip_word_in_the_tools_bin_ci_job_is_not_read(self):
+        """A copy of bin/ci-job that names zzskip as its skip word does not make a leg run a zzskip file bare: no leg reads the word."""
+        named = "lint/test_zzskip_probe.py"
+        files = [PAIR[0], named]
         for leg in LEG_NAMES:
             with self.subTest(leg=leg):
                 _proc, recorded, calls = run_leg(leg, files, skip="zzskip")
                 cmd = LEG_CMD[leg]
                 self.assertEqual(recorded, [f"{cmd} {f}" for f in files],
-                                 "the %s leg runs other files or another interpreter than the listed trio" % leg)
-                want = [f"{cmd} {PAIR[0]}", f"{cmd} {wrapped}"]
+                                 "the %s leg runs other files or another interpreter than the listed pair" % leg)
                 got = [c[2] for c in calls]
-                self.assertEqual(got, want,
-                                 "the %s leg's skip ignores bin/ci-job's HANG_DEFAULT_SKIP (zzskip): it wraps %r, want %r"
-                                 % (leg, got, want))
+                self.assertEqual(got, [f"{cmd} {f}" for f in files],
+                                 "the %s leg skips a file by the skip word in bin/ci-job (zzskip): it wraps %r" % (leg, got))
+
+
+class SkipConstantGone(unittest.TestCase):
+    """bin/ci-job names no HANG_DEFAULT_SKIP: a mutation step gets the hang stop like any other, so no skip word is left to find."""
+
+    def test_bin_ci_job_names_no_skip_constant(self):
+        with open(CI_JOB, encoding="utf-8") as f:
+            body = ast.parse(f.read(), CI_JOB).body
+        defined = [n.name for n in body if isinstance(n, ast.FunctionDef)]
+        self.assertIn("hang_default", defined, "bin/ci-job defines no hang_default, so this check would read the wrong file")
+        named = [n.lineno for n in body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "HANG_DEFAULT_SKIP" for t in n.targets)]
+        self.assertEqual(named, [], "bin/ci-job assigns HANG_DEFAULT_SKIP at line %s: a skip word is back, and a mutation step would get no hang stop" % named)
 
 
 # Each job's job-level timeout-minutes, written out here as the expected set. None is no cap: the run job has none, so
