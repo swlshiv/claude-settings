@@ -726,7 +726,7 @@ export function parseIntercom(args, now, offsetMin) {
   let action = 'message'
   const wind = /^wind\s+down(?=\s|$)/i.exec(rest)
   if (wind) { action = 'wind down'; rest = rest.slice(wind[0].length).trim() }
-  if (!rest) return { ok: false, why: ['Add the words to send.'] }
+  if (!rest) return { ok: false, why: ['Add the words to send.', '/intercom <text>'] }
   return { ok: true, due, action, text: rest }
 }
 
@@ -832,7 +832,7 @@ export function intercomList(items, nameOf, now, offsetMin) {
     rows.push('', `From ${clean(msg.fromName, 55) || 'a session'}`)
     if (msg.action === 'wind down') rows.push('  Wind down.')
     rows.push(`  Due ${clockText(msg.due, offsetMin)}${day ? ' ' + day : ''}${late ? ', late' : ''}.`, `  Says: ${clean(msg.text, 52)}`)
-    if (!msg.recipients.length) rows.push('  No session was listed.')
+    if (!msg.recipients.length) rows.push('  No session was open then.')
     else rows.push('  Sessions:')
     for (const id of msg.recipients) rows.push(`    ${clean(nameOf(id), 28)}: ${intercomState(msg, acks.get(id), now)}`)
   }

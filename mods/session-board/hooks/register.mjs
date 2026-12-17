@@ -487,7 +487,7 @@ async function intercomCommand($, e) {
       let saved = null
       let unknown = false
       try { saved = await bounded($, $.store.get('intercom:' + msgId)) } catch { unknown = true }
-      if (unknown) return intercomText(['The write reported an error.', 'Could not tell if it was saved.', '', 'To check, type:', '/intercom'])
+      if (unknown) return intercomText(['Could not tell if it was saved.', 'The draft is gone.', 'If it is not listed, write it again.', '', 'To check, type:', '/intercom'])
       if (!saved) return intercomText(['The write failed. Nothing was saved.', 'Error: ' + clean(err && err.message, 53), 'The draft is gone. Write it again.'])
       warn = 'The write reported an error, but the message was saved.'
     }
