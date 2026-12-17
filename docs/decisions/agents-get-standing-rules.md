@@ -18,7 +18,7 @@ The commit-evidence line: asked whether untracked evidence in an agent worktree 
 
 The type is the text after the last `:`, so `my-plugin:reviewer` counts as `reviewer`. The builder scope line says `A mutant goes to a test-author.` Owner ruling, 2026-11-08 17:19 CST (waiting-page item 447 a): mutants are test content.
 
-Readers (the six read-only types above) get the six every-type lines, plus the note and cite lines when they apply. They never commit or push, so they get no push, trailer, record-path, diff, commit-evidence or server line. Writers and the general case get all twelve fixed lines, plus the note and cite lines when they apply.
+Readers (the read-only types above) get the every-type `COMMON` lines, including the pipe line (guard rule `pipe-hides-git-failure`), plus the shell-write line (`READONLY_WRITE_LINE`, guard rule `readonly-shell-write`), the code-read line for Explore, Plan and the refuter, and the note and cite lines when they apply. They never commit or push, so they get no push, trailer, record-path, diff, commit-evidence or server line. Writers and the general case get every `COMMON` line, including the two-worktrees line (guard rule `two-worktrees-one-branch`), plus the note and cite lines when they apply.
 
 The hook (`hooks/agent_brief.py` `main`) is advisory. On an internal error it prints no context, writes one `agent_brief:` line to stderr, and exits 0. When the shared-tree module (`guard_shared_tree`) cannot be imported, every other standing line still goes out (`hooks/agent_brief.py` `build`), and no reset line does.
 
