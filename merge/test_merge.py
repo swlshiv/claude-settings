@@ -12913,11 +12913,19 @@ class QueueEntriesRead(unittest.TestCase):
         self.assertEqual(got, [(5, "a" * 40), (8, "c" * 40)], "the UNMERGEABLE entry was not left out of the entries ahead")
 
 
+QUEUE_HEAD_SECTION = "tests/guard/s43882-queue-head.py"  # QueueClash: the head's section file, number 43882
+QUEUE_ENTRY_SECTION = "tests/guard/s43882-queue-entry.py"  # QueueClash: an entry ahead's section file that takes 43882 under another name
+QUEUE_HIGH_SECTION = "tests/guard/s43890-queue-high.py"  # QueueClash: an entry ahead's higher section, which the free number must clear
+QUEUE_RENUMBERED_TO = "tests/guard/s43885-hook-timeout-row.py"  # QueueClash: SECTION_ON_MAIN renamed to 43885 by an entry ahead, keeping its slug
+QUEUE_RENUMBER_HEAD = "tests/guard/s43885-queue-head.py"  # QueueClash: the head's section file, number 43885, the number the renamed file takes
+SECTION_BODY = "".join('FAMILY_%d = "body line %d of a section file"\n' % (i, i) for i in range(12))  # QueueClash: git pairs a renamed file with its old path only when it has a body, so a renumbered section file reads as a rename
+
 class QueueClash(RecordsEnv):
     """queue_clash: before a queue run enqueues its head, it test-merges the head with the head of each entry the queue holds ahead. A conflict
     refuses the enqueue and names the entry and its files. A conflict only in generated pages says so. A head that merges clean with each entry
     ahead enqueues. A read that cannot finish refuses the enqueue and nothing enqueues: a queue that cannot be read, a head the clone cannot
-    fetch, or a merge-tree with no answer."""
+    fetch, or a merge-tree with no answer. A guard section number that an entry ahead adds, or renames a section file to, is held: a head that
+    adds it is refused, and the refusal names the next free number above every section of main, the head and the entries ahead."""
 
     def setUp(self):
         super().setUp()
@@ -12928,12 +12936,15 @@ class QueueClash(RecordsEnv):
         self.on("feat", {merge.RECORDS_PAGE: page()}, "the records page, current for the head's own debts")
 
     def queue_entry(self, name, files):
-        """A merge-queue entry ahead of the head: a branch off main with `files` ({path: text}), pushed to origin. -> its head sha."""
+        """A merge-queue entry ahead of the head: a branch off main with `files` ({path: text}, a None text removes the path), pushed to origin. -> its head sha."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
         sh(o, "git", "checkout", "-q", "-B", name, "origin/main")
         for rel, text in files.items():
-            put_lf(os.path.join(o, rel), text)
+            if text is None:
+                sh(o, "git", "rm", "-q", rel)
+            else:
+                put_lf(os.path.join(o, rel), text)
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "entry " + name)
         sh(o, "git", "push", "-q", "origin", name)
         return sh(o, "git", "rev-parse", "HEAD")
@@ -12942,6 +12953,18 @@ class QueueClash(RecordsEnv):
         """The scope the refusal rests on: git's merge-tree finds the head and the entry in conflict, on `path` alone."""
         sh(self.co, "git", "fetch", "-q", "origin")
         self.assertEqual(merge.conflicting_files(self.co, head, entry), ("conflict", [path]), "fixture: the head and the entry do not conflict on " + path)
+
+    def assert_clean(self, head, entry):
+        """The scope a section refusal rests on: git's merge-tree finds the head and the entry clean, so no file clash is the cause. Read in the second
+        clone, as the clean case reads it: the clone under test keeps no entry head."""
+        sh(self.other, "git", "fetch", "-q", "origin")
+        self.assertEqual(merge.conflicting_files(self.other, head, entry)[0], "clean", "fixture: the head and the entry do not merge clean, so merge-tree could be the cause")
+
+    def main_lands(self, files):
+        """main takes `files` after the head was cut, and the head takes that base, as a lane does before its run (merge-needs-current-base): a refusal
+        in the cases that use it is the section read's, not a moved base's."""
+        self.main_moves(files)
+        head_takes_base(self)
 
     def test_a_conflict_with_an_entry_ahead_refuses_and_enqueues_nothing(self):
         # The head and the entry ahead both add clash.txt with other text, so the queue would drop the head as UNMERGEABLE.
@@ -12957,10 +12980,11 @@ class QueueClash(RecordsEnv):
         self.assertIn("clash.txt", out, "the refusal does not name the conflicting file:\n" + out)
 
     def test_a_clean_entry_ahead_lets_the_head_enqueue(self):
-        # The head and the entry ahead add different files, so git's merge-tree finds no clash: the entry is clean for the head, and the head enqueues.
+        # The head and the entry ahead add different files, and each adds a guard section file under a different number (43881 and 43882), so
+        # git's merge-tree finds no clash and no section number is held twice: the entry is clean for the head, and the head enqueues.
         # The clone lacks the entry's head until the run fetches it: the run fetches the branch heads before the lock, then reads the entry.
-        self.on("feat", {"head-only.txt": "the head's side\n"})
-        entry = self.queue_entry("queued-c", {"entry-only.txt": "the entry's side\n"})
+        self.on("feat", {"head-only.txt": "the head's side\n", SECTION_HEAD_FREE: section_text(43881)})
+        entry = self.queue_entry("queued-c", {"entry-only.txt": "the entry's side\n", QUEUE_ENTRY_SECTION: section_text(43882)})
         self.host.queue_ahead = [(9, entry)]
         head = self.head()
         self.assertEqual(merge.missing_commits(self.co, entry), [entry], "fixture: the clone already holds the entry's head, so the run need not fetch it")
@@ -13027,6 +13051,73 @@ class QueueClash(RecordsEnv):
         self.assertNotEqual(rc, 0, "a merge-tree with no answer did not refuse the enqueue:\n" + out)
         self.assertEqual(self.host.enqueued, [], "the head was enqueued although merge-tree gave no answer:\n" + out)
         self.assertIn("merge-tree gave no answer", out, "the refusal does not carry the reason merge-tree gave no answer:\n" + out)
+
+    def test_an_entry_ahead_adding_the_heads_section_number_refuses_the_enqueue(self):
+        # The head and the entry ahead each add a guard section file with number 43882, under other names. Main holds no guard section file, and the two
+        # files merge clean, so neither section_clash on main nor merge-tree can be the cause: the refusal must come from the entry's section numbers.
+        entry = self.queue_entry("queued-s", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertFalse([p for p in self.tree_names("origin/main") if p.startswith("tests/guard/")], "fixture: main holds a guard section file, so section_clash on main could be the cause")
+        self.assert_clean(head, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head adding section 43882, the number an entry ahead adds, was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertIn("#9", out, "the refusal does not name the entry ahead #9:\n" + out)
+        self.assertIn(QUEUE_HEAD_SECTION, out, "the refusal does not name the head's section file:\n" + out)
+        self.assertIn(QUEUE_ENTRY_SECTION, out, "the refusal does not name the entry's section file:\n" + out)
+        self.assertIn(merge.SECTION_CLASH_CITE, out, "the refusal does not cite the section number decision:\n" + out)
+
+    def test_a_section_file_an_entry_ahead_renumbers_holds_its_new_number(self):
+        # main holds SECTION_ON_MAIN as 43880. The entry ahead renames it to 43885 and keeps its slug. Under the default diff git reads that as a rename
+        # (R), not an add (A), so a read of added files alone would hold no number, and the head that adds 43885 would enqueue behind two files on 43885.
+        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY})
+        entry = self.queue_entry("queued-r", {SECTION_ON_MAIN: None, QUEUE_RENUMBERED_TO: section_text(43885) + SECTION_BODY})
+        self.on("feat", {QUEUE_RENUMBER_HEAD: section_text(43885)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        lines = sh(self.co, "git", "diff", "--name-status", "origin/main...%s" % entry, "--", "tests/guard").splitlines()
+        self.assertEqual(len(lines), 1, "fixture: the entry does not rename one section file: %s" % lines)
+        self.assertTrue(lines[0].startswith("R"), "fixture: git does not pair the renamed section file under the default diff, so the trap is not set: %s" % lines)
+        self.assert_clean(head, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head adding section 43885, the number an entry ahead renames a section file to, was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertIn("#9", out, "the refusal does not name the entry ahead #9:\n" + out)
+        self.assertIn(QUEUE_RENUMBERED_TO, out, "the refusal does not name the entry's renumbered section file:\n" + out)
+        self.assertIn(QUEUE_RENUMBER_HEAD, out, "the refusal does not name the head's section file:\n" + out)
+        self.assertIn(merge.SECTION_CLASH_CITE, out, "the refusal does not cite the section number decision:\n" + out)
+
+    def test_the_refusal_names_the_next_free_number_above_every_section_held_or_added(self):
+        # main holds 43880. Entry #9 takes 43882, the number the head takes. Entry #10 adds a higher number, 43890, as its own file. The free number is one
+        # above the highest of main, the head and both entries: 43891. Reading main and the head only names 43883, and so does entry #9 alone.
+        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY})
+        clash = self.queue_entry("queued-s", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        high = self.queue_entry("queued-h", {QUEUE_HIGH_SECTION: section_text(43890)})
+        self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
+        self.host.queue_ahead = [(9, clash), (10, high)]
+        head = self.head()
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880, so the free number is not above main")
+        self.assert_clean(head, clash)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head adding section 43882, which entry #9 adds, was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertRegex(out, r"(?i)next free number is 43891\b", "the refusal does not name 43891, one above the highest section of main, the head and both entries ahead:\n" + out)
+
+    def test_the_heads_own_entry_ahead_is_not_read_for_its_section_numbers(self):
+        # The queue holds an older entry of this pull request, number 7, that adds section 43882 under another name. queue_clash leaves out an entry
+        # with the head's own number, so the head enqueues. A control, green on the old code: a build that read the own entry would refuse the head.
+        own = self.queue_entry("queued-own", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
+        self.host.queue_ahead = [(7, own)]
+        head = self.head()
+        self.assert_clean(head, own)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertEqual(rc, 0, "a head whose own older entry holds its section number was refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [(7, head)], "the head did not enqueue behind its own older entry:\n" + out)
 
 
 class TwoStepConfirm(RecordsEnv):
