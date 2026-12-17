@@ -2564,7 +2564,7 @@ MUTATIONS = [
     ("test-author: the merge route covers a conflicted workflow, test config or manifest",
      '    return [path for path in conflicts if not (is_workflow_rel(path) or author_path_ok(path))]',
      '    return list(conflicts)', "guard",
-     "test-author: Edit of a workflow that changes a non-test step in a mixed merge is refused"),
+     "a Write that resolves a conflicted workflow to the lane side"),
     ("role-diff: a flag on a line that calls a runner is not read",
      'any(TEST_RUNNER_CONTEXT.search(near) for near', 'any(False for near', "guard", "builder-test: addopts --deselect added to pytest.ini is refused"),
     ("role-diff: --deselect no longer disables tests",
