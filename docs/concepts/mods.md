@@ -20,9 +20,9 @@ Mods covers the mods and plugins that change Claude's interface or behaviour. A 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a36faf8c07a3ace66374bfba8fe0406c84a9fa0e
+Built from store commit b67390ac61b12968bf4650f124bdfb9083d6aab3
 
-Built from records commit 927129bf5efc676b61195bc305d9ce02aaf78d3c
+Built from records commit 3d46b23a7f406e45d14003f4e46fbb6c95e78885
 
 - owner, 2026-11-11T13:36:00-06:00: `"r41 yes on all; tell me how my mods and skills work ... are they even good to keep around anymore, are they under the right folders/locations; no transcript; i also frankly dont see some mods that i do see on local claude like the weather context thing"` — store r41, step decision-watch-finds-transcript
 - record, 2026-10-14: decision-watch runs as a mod, on the app's own login, ruling text: `The decision watch runs as a mod on the app's own login, so an expired CLI login no longer silences it.` — decision-watch-mod-limits, no step
