@@ -478,11 +478,27 @@ def workflow_builder_refused(old_text: str, new_text: str) -> bool:
             or workflow_drops_tests(old_text, new_text))
 
 
+def without_conflict_hunks(text: str) -> str:
+    """`text` with each conflict hunk, from its `<<<<<<<` line to its `>>>>>>>` line, cut out; an unclosed hunk
+    runs to the end. The lines left are the ones both sides of the merge agree on."""
+    kept, inside = [], False
+    for line in lf_text(text).splitlines(keepends=True):
+        if not inside and line.startswith("<<<<<<<"):
+            inside = True
+        elif inside and line.startswith(">>>>>>>"):
+            inside = False
+        elif not inside:
+            kept.append(line)
+    return "".join(kept)
+
+
 def workflow_result_refused(before: str, after: str) -> bool:
-    """The merge route's verdict on a conflicted workflow: the builder's check on the change, and on the result
-    alone, so a disabling line that one side already held and a resolution keeps is refused too. Builders use
-    `workflow_builder_refused` only."""
-    return workflow_builder_refused(before, after) or workflow_builder_refused("", after)
+    """The merge route's verdict on a conflicted workflow `before` (git's markers still in it) resolved to `after`:
+    the builder's check on the change, and on the lines the resolution takes from a conflict hunk, so a disabling
+    line that one side already held and the resolution keeps is refused too. A line outside every hunk is on both
+    sides, so it counts as unchanged. Builders use `workflow_builder_refused` only."""
+    before, after = lf_text(before), lf_text(after)
+    return workflow_builder_refused(before, after) or workflow_builder_refused(without_conflict_hunks(before), after)
 
 
 def workflow_pairs(tool_input, full: str):
@@ -1688,7 +1704,7 @@ def role_offences(root: str, top: str, role: str, paths, old: str, new=None, con
                 is_workflow_rel(n) or author_path_ok(n) for n in names):
             before, after = text_at(root, old, rel, top), text_at(root, new, rel, top)
             # A conflicted workflow of a test-conflict merge: `old` holds git's markers, so the check reads the
-            # whole file, as the write gate does.
+            # whole file, as the write check does.
             if all(norm(n) in merge_workflow_paths(conflicts) for n in names):
                 bad = workflow_result_refused(before, after)
             else:
