@@ -4015,20 +4015,36 @@ class CloseBatch(FolderCase):
                 self.assertIsNotNone(closed, "the close of %s has no single items write" % case)
                 self.assertEqual(closed.get("data", {}).get("status"), "closed", "the close of %s does not close the item: %r" % (case, closed))
 
-    # A cleared box leaves no note, but a message he sent still waits for a reply. A close is refused while a message is newer than the item's reply;
-    # a reply at or after every message covers them. The card stays until That answers it (owner, 22:05 CST Dec 13).
+    # A cleared box leaves no note, but a message he sent still waits for a reply. A close is refused while a message is newer than the item's reply,
+    # with or without --reply: a reply never closes a question (owner, 22:05 CST Dec 13). A reply at or after every message covers them. The acts
+    # close and park close with no reply, and --reply-batch answers the message and keeps the item open (SKILL.md, "Route and close").
     def test_a_close_with_an_owner_message_no_reply_covers_is_refused_even_with_an_empty_note(self):
         message = [{"text": "Blue too?", "at": CLOSE_AT}]
-        with self.subTest(case="no reply on the item"):
-            self.store(item=item_data(), answer=answer_data(note="", followup=True, messages=message))
-            self.assert_refused(self.close(), CLOSE_ID)
-        with self.subTest(case="a reply older than the message"):
-            self.store(item=item_data(reply="Blue is not ready.", replied=CLOSE_EARLIER), answer=answer_data(note="", followup=True, messages=message))
-            self.assert_refused(self.close(), CLOSE_ID)
+        for case, held in (("no reply on the item", item_data()),
+                           ("a reply older than the message", item_data(reply="Blue is not ready.", replied=CLOSE_EARLIER))):
+            for passed in ((), ("--reply", "Red, not grey.")):
+                with self.subTest(case=case, passed=passed):
+                    self.store(item=held, answer=answer_data(note="", followup=True, messages=message))
+                    r = self.close(*passed)
+                    self.assert_refused(r, CLOSE_ID)
+                    self.assertTrue(any("owner message" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
+                                    "the refusal of %s with %s does not name the owner message: %s" % (case, passed, r.stdout))
         with self.subTest(case="a reply newer than the message covers it"):
             self.store(item=item_data(reply="Blue is not ready.", replied=REPLY_AFTER), answer=answer_data(note="", followup=True, messages=message))
             self.assertIsNotNone(self.write_for(self.good_payload(), "items"),
                                  "a close whose reply is newer than every message has no single items write")
+        for act in ("close", "park"):
+            with self.subTest(case="act %s with an uncovered message closes it" % act):
+                self.store(item=item_data(), answer=answer_data(note="", followup=True, messages=message, act=act))
+                closed = self.write_for(self.good_payload(), "items")
+                self.assertIsNotNone(closed, "the %s act of an uncovered message has no single items write" % act)
+                self.assertEqual(closed.get("data", {}).get("status"), "closed",
+                                 "the %s act with an uncovered message does not close the item: %r" % (act, closed))
+        with self.subTest(case="the reply batch answers an uncovered message and keeps the item open"):
+            self.store(item=item_data(), answer=answer_data(note="", followup=True, messages=message))
+            item = self.write_for(self.good_payload("--reply", "Blue is ready soon.", mode="--reply-batch"), "items")
+            self.assertIsNotNone(item, "the reply batch of an uncovered message has no single items write")
+            self.assertNotEqual(item.get("data", {}).get("status"), "closed", "the reply batch closes the item: %r" % item)
 
     def test_a_close_of_a_question_none_answer_with_an_empty_reply_is_refused(self):
         self.store(answer=answer_data(choice="none", note="Which shade?"))
