@@ -3964,18 +3964,17 @@ class CloseBatch(FolderCase):
         self.store(item=None)
         self.assert_refused(self.close(), CLOSE_ID)
 
-    # A close of an answer that carries a note from the owner is refused: a plain pick, a task marked done, or a task not marked done
-    # (owner, 13:09 CST Dec 13: a follow-up typed beside a pick must not close unanswered). Owner, 22:05 CST Dec 13 ("keep that press"): that holds
-    # with a --reply too, since the card stays until That answers it, and the writer answers a note with --reply-batch. A reply already on the item
-    # does not stand in for a reply: a wait that ends re-stamps `replied`. The legacy note, a park act and That answers it (act close) close as before.
-    # A decision's plain "None of these" with a note is the one exception: it closes with a reply, in the block after this loop.
+    # A close of an answer that carries a note is refused: a task marked done or not, a follow-up, or a comment that is not a decision's plain
+    # "None of these". A reply on the close does not change that, and a reply already on the item does not stand in for one: a wait that ends
+    # re-stamps `replied`. Only That answers it (act close) and a park close it. The exceptions are in the blocks after this loop: a pick with a note
+    # saved before the follow-up mark, and a decision's plain "None of these" with a note, each close with a reply.
     def test_a_close_of_an_answer_with_a_note_is_refused_even_with_a_reply_unless_that_answers_it(self):
         shapes = (
-            ("a plain pick with a note", item_data(), answer_data()),
             ("a task marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in.", done=True), "choice")),
             ("a task not marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in."), "choice")),
             ("a follow-up pick with a note", item_data(), answer_data(followup=True, note="Blue too?")),
             ("a follow-up task marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in.", done=True, followup=True), "choice")),
+            ("a comment-only none pick with a note", item_data(), answer_data(choice="none", note="Which shade?", commentOnly=True)),
         )
         older = {"reply": "Blue is not ready.", "replied": CLOSE_EARLIER}  # a reply before the answer: it answers nothing new
         newer = {"reply": "Red, not grey.", "replied": REPLY_AFTER}  # a reply after the answer: still no --reply
@@ -3990,6 +3989,18 @@ class CloseBatch(FolderCase):
                         if not passed:
                             self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
                                             "the refusal of %s with %s does not name the missing reply: %s" % (case, held, r.stdout))
+        # A pick with a note saved before the follow-up mark (no `followup` key) asks nothing (decision answered-returns-waiting: a record saved
+        # before the mark keeps its old reading), so a close with a written reply closes it. The close without a reply is not pinned here.
+        legacy = answer_data()
+        for held, extra in (("no reply", {}), ("an older reply", older), ("a newer reply", newer), ("a reply re-stamped by a wait", re_stamped)):
+            with self.subTest(case="a pick with a note saved before the mark", held=held, passed="--reply"):
+                self.store(item=dict(item_data(), **extra), answer=legacy)
+                closed = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+                self.assertIsNotNone(closed, "the reply close of a pick with a note saved before the mark, with %s, has no single items write" % held)
+                self.assertEqual(closed.get("data", {}).get("status"), "closed",
+                                 "the reply close of a pick with a note saved before the mark, with %s, does not close it: %r" % (held, closed))
+                self.assertEqual(closed.get("data", {}).get("reply"), "Red, not grey.",
+                                 "the reply close of a pick with a note saved before the mark, with %s, does not write its reply: %r" % (held, closed))
         # Decision rework-leaves-page: a decision's plain "None of these" with a note closes with a written reply. Without one
         # it is refused, and a reply the item already holds does not stand in for it. Each held reply is one of the shapes above.
         none_answer = answer_data(choice="none", note="Which shade?")
@@ -4013,7 +4024,7 @@ class CloseBatch(FolderCase):
             ("a waiting item", item_data(waits=WAITS, **newer)),
         ):
             with self.subTest(case=case, held="a newer reply", done=True):  # --done is the act told done; the reply on the item is still not --reply
-                self.store(item=item, answer=answer_data())
+                self.store(item=item, answer=answer_data(followup=True))
                 r = self.close("--done")
                 self.assert_refused(r, CLOSE_ID)
                 self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
