@@ -278,7 +278,7 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
             for p in names:
                 full = os.path.join(d, p)
                 os.makedirs(os.path.dirname(full), exist_ok=True)
-                open(full, "w").write(texts.get(p, "changed\n"))
+                open(full, "w", encoding="utf-8").write(texts.get(p, "changed\n"))  # the BOM rows need the exact bytes, whatever the locale
         green_sha = ""
         if green is not None and green_sibling:
             git(d, "checkout", "-q", "-b", "side")
@@ -1599,7 +1599,8 @@ class CommentOnlyDelta(unittest.TestCase):
         self.assertEqual(got.get("code"), "true", f"code is off after {label}, so the code suites do not run: {got}")
 
     # Named failure: a comment-only .py delta runs the code suites. The second case is a file that holds only comments. The last
-    # two are controls: a later comment changes under an unchanged section header, and a line-1 comment that is not a header changes.
+    # three are controls: a later comment changes under an unchanged section header, a line-1 comment that is not a header changes,
+    # and a header-looking comment off line 1 of an ordinary file changes.
     def test_python_comment_only_delta_sets_no_code_flag(self):
         cases = [
             ("a comment changed and one added", PY_PATH, "def tidy(x):\n    return x + 1  # old note\n",
@@ -1608,6 +1609,7 @@ class CommentOnlyDelta(unittest.TestCase):
             ("a later comment changed under a section header", SECTION_PATH,
              "# section 43882\nX = 1  # old note\n", "# section 43882\nX = 1  # new note\n"),
             ("a line-1 comment that is not a header changed", PY_PATH, "# helpers\nX = 1\n", "# helper utils\nX = 1\n"),
+            ("a header-looking comment off line 1 changed", PY_PATH, "X = 1\nY = 2\n# section 5\n", "X = 1\nY = 2\n# section 6\n"),
         ]
         for label, path, green, head in cases:
             for event in self.EVENTS:
@@ -1744,13 +1746,16 @@ class CommentOnlyDelta(unittest.TestCase):
 
     # Named failure: a line-1 comment that is code keeps the code suites on. A shebang is a COMMENT token to the tokenizer, but it
     # picks the interpreter. A guard section header (`# section <n>`) on line 1 is read by the guard, so a renumber or an added
-    # header is code.
+    # header is code. A UTF-8 BOM added to or removed from a section header is code too: the tokenizer drops it, but the guard
+    # reads the file as UTF-8 without the BOM signature, so a BOM in front of the header hides the header from it.
     def test_a_line_one_comment_that_is_code_keeps_the_code_suites_on(self):
         cases = [
             ("a shebang changed", PY_PATH, "#!/usr/bin/env python3\nX = 1\n", "#!/usr/bin/env python3.12\nX = 1\n"),
             ("a shebang changed", SH_PATH, "#!/usr/bin/env bash\necho hi\n", "#!/bin/sh\necho hi\n"),
             ("a section header renumbered", SECTION_PATH, "# section 43882\nX = 1\n", "# section 43883\nX = 1\n"),
             ("a section header added to a file with none", SECTION_PATH, "X = 1\n", "# section 5\nX = 1\n"),
+            ("a BOM added before a section header", SECTION_PATH, "# section 5\nX = 1\n", "﻿# section 5\nX = 1\n"),
+            ("a BOM removed from a section header", SECTION_PATH, "﻿# section 5\nX = 1\n", "# section 5\nX = 1\n"),
         ]
         for label, path, green, head in cases:
             for event in self.EVENTS:
