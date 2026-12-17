@@ -1736,7 +1736,7 @@ def python_test_suite(path):
 # non-Python file; a stale name fails (SuiteStepsNameTheirOwnSuite.test_each_always_on_step_is_a_real_suite_step_of_its_kind).
 ALWAYS_ON_SUITE_STEPS = {
     "Record stamp engine fixture suite": "a Node suite (actions/stamp/test_stamp.mjs), on every run that is not records-only",
-    "Scanner trap lint": "a Node suite (lint/test_scanner_traps.mjs), on every run that is not records-only",
+    "Scanner trap suite": "a Node suite (lint/test_scanner_traps.mjs), on every run that is not records-only",
     "Record stamp action fixture suite": "a shell suite (actions/stamp/test_action.sh), on every run that is not records-only",
     "sim-test fixture suite": "a shell suite (lint/test_sim_test.sh), on its own shell_macos flag, not on the suites term",
     "Opt-in CI template fixture suites": "the selector cannot see their helpers: its shell and Node suites run on every run that is not records-only",
