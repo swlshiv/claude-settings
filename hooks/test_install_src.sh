@@ -278,7 +278,7 @@ case1() {
 
   # Simulate `curl ... | bash -s -- --cloud`: bash reads the script off its own stdin
   # (BASH_SOURCE[0] is then "-", never a real file), exactly like the piped install.
-  # The checkout sits under /tmp, so the temp skip is off for this run (see the tempskip cases).
+  # The checkout sits under $work, under TMPDIR where set; env -i drops TMPDIR, so the temp skip is off (see the tempskip cases).
   out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
@@ -364,17 +364,19 @@ case3() {
 # to the fetch-fallback mirror, curl stubbed so nothing hits the network).
 origin_case() {
   case_name="$1"; origin_url="$2"; should_match="$3"   # should_match: yes|no
+  alias_prefix="${4:-}"   # an alias origin: insteadOf in the checkout's own config maps this prefix onto https://github.com/
 
   h=$(new_home); cfg="$h/.claude-cfg"
   co="$work/origin-$(printf '%s' "$case_name" | tr -c 'a-zA-Z0-9' '-')-checkout"
   make_checkout "$co" "# origin case content" "$origin_url"
+  if [ -n "$alias_prefix" ]; then git -C "$co" config "url.https://github.com/.insteadOf" "$alias_prefix"; fi
 
   stub_bin="$work/origin-$(printf '%s' "$case_name" | tr -c 'a-zA-Z0-9' '-')-bin"
   make_curl_stub "$stub_bin"
 
   # Same reason as case2: keep this container's real /home/user checkout out of the
   # rejection cases, so a wrongly-permissive origin match can't be masked by the search.
-  # The temp skip is off too: the checkout sits under /tmp, and the accepted rows need it to be picked.
+  # The temp skip is off too: env -i drops TMPDIR, and the checkout sits under $work, so the accepted rows need the skip off to be picked.
   out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
@@ -422,6 +424,12 @@ case_origins() {
   origin_case "origin: swlshiv name-suffix-evil does not match" "https://github.com/swlshiv/claude-settings-evil.git" no
   origin_case "origin: swlshiv owner-prefix-evil does not match" "https://github.com/evil-swlshiv/claude-settings.git" no
   origin_case "origin: someoneelse owner does not match"      "https://github.com/someoneelse/claude-settings.git" no
+}
+
+# ---- origin_alias1: an alias origin (gh:) names the repo only through insteadOf: the match must read the rewritten URL ----
+# The raw config value is gh:swlshiv/claude-settings.git. The row runs on its own, so a red run names this case.
+origin_alias1() {
+  origin_case "origin: gh: alias with insteadOf matches" "gh:swlshiv/claude-settings.git" yes gh:
 }
 
 # ---- Case 7: no $CLAUDE_PROJECT_DIR, cwd not the checkout -> bounded root search finds it --
@@ -691,9 +699,9 @@ pointer_case6() {
 }
 
 # ---- tempskip cases: the source search skips a candidate under a temp folder or a scratchpad ---------
-# CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces the production temp list for one run; unset means the
-# production list. Each case names its own temp folder, since its fixtures sit under $work, and $work is under
-# /tmp. The scratchpad component rule does not depend on the list.
+# CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces only the fixed roots (/tmp and the like) for one run; TMPDIR
+# always counts. Each case names its own temp folder, since its fixtures sit under $work, and $work sits under TMPDIR
+# where set. The scratchpad component rule does not depend on the list.
 
 # under_root DIR ROOT: true when DIR's physical path sits under ROOT's. A case checks its fixture's place first.
 under_root() { ur_d=$(realpwd "$1"); ur_r=$(realpwd "$2"); case "$ur_d" in "$ur_r"/*) return 0 ;; esac; return 1; }
@@ -756,9 +764,9 @@ tempskip_fallback_case() {
   fi
 }
 
-# ---- tempskip_a: a pointer at a clone under a scratchpad folder is ignored ----------------------
+# ---- tempskip_a: a pointer at a clone under a scratchpad folder is ignored, and the skip logs one line ----
 tempskip_a() {
-  name="tempskip_a: a pointer at a clone under a scratchpad folder is ignored"
+  name="tempskip_a: a pointer at a clone under a scratchpad folder is ignored, and the skip logs one line"
   h=$(new_home); cfg="$h/.claude-cfg"
   co="$work/a-clone/scratchpad/claude-settings"   # no listed temp folder holds it: only the scratchpad component can skip it
   make_checkout "$co" "# tempskip_a content"
@@ -767,6 +775,11 @@ tempskip_a() {
   stub_bin="$work/bin-a"; make_curl_stub "$stub_bin"
   case "/$(realpwd "$co")/" in */scratchpad/*) ;; *) bad "$name" "fixture $co has no scratchpad component"; rm -rf "$h"; return ;; esac
   cloud_install "$h" "$cwd" "$stub_bin" "" CLAUDE_SETTINGS_TEMP_ROOTS="$work/tr-a"
+  if [ $rc -eq 0 ]; then
+    # The skip names the clone it skipped: exactly one line of the run's output, under either spelling of its path.
+    named=$(printf '%s\n' "$out" | grep -c -F -e "$co" -e "$(realpwd "$co")")
+    if [ "$named" != 1 ]; then bad "$name" "the scratchpad skip logged $named line(s) naming $co, want one"; rm -rf "$h"; return; fi
+  fi
   tempskip_fallback_case "$name" "$h" "$co"
   rm -rf "$h"
 }
@@ -841,6 +854,243 @@ tempskip_p3c() {
   stub_bin="$work/bin-p3c"; make_curl_stub "$stub_bin" fail-tarball
   cloud_install "$h" "$cwd" "$stub_bin" "" TMPDIR="$tr" CLAUDE_SETTINGS_TEMP_ROOTS="$tr" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root"
   tempskip_fixed_clone "$name" "$h" "$want" "$stub_bin" ""
+  rm -rf "$h"
+}
+
+# ---- tempskip_local1: pin, a local curl-piped install (no --cloud) skips a temp clone at PWD ---------
+# The skip is kept on purpose, so this case pins it: removing the skip fails the case. Its red is a mutant run.
+tempskip_local1() {
+  name="tempskip_local1: pin, a local curl-piped install skips a clone at PWD under a temp folder and takes the fallback"
+  h=$(new_home); tr="$work/tr-local1"; co="$tr/pwd-clone"; mkdir -p "$tr"
+  make_checkout "$co" "# tempskip_local1 content"
+  stub_bin="$work/bin-local1"; make_curl_stub "$stub_bin"
+  if ! under_root "$co" "$tr"; then bad "$name" "fixture $co is not under the temp folder $tr"; rm -rf "$h"; return; fi
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+        GIT_CEILING_DIRECTORIES="$co" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
+        CLAUDE_SETTINGS_TEMP_ROOTS="$tr" CLAUDE_SETTINGS_REF=main bash -s < "$INSTALL_SH" 2>&1)
+  rc=$?
+  tempskip_fallback_case "$name" "$h" "$co"
+  rm -rf "$h"
+}
+
+# ---- tempskip_space1: TMPDIR with a space: a clone at PWD under that folder is skipped as a temp clone ----
+# The temp-roots override stays at cloud_install's default, so TMPDIR is the only root that can skip the clone. under_temp
+# must read TMPDIR as one path: a space in it may not split it into two roots.
+tempskip_space1() {
+  name="tempskip_space1: TMPDIR with a space: a clone at PWD under that folder is skipped as a temp clone"
+  h=$(new_home); tr="$work/tr space"; co="$tr/pwd-clone"; mkdir -p "$tr"
+  make_checkout "$co" "# tempskip_space1 content"
+  stub_bin="$work/bin-space1"; make_curl_stub "$stub_bin"
+  if ! under_root "$co" "$tr"; then bad "$name" "fixture $co is not under the temp folder $tr"; rm -rf "$h"; return; fi
+  cloud_install "$h" "$co" "$stub_bin" "" TMPDIR="$tr" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root"
+  tempskip_fallback_case "$name" "$h" "$co"
+  rm -rf "$h"
+}
+
+# ---- tempskip_space_ctl1: control, the same clone under a folder with a space and no TMPDIR is picked ----
+# It shows the space alone does not hide a clone at PWD, so tempskip_space1 passes only through the TMPDIR skip.
+tempskip_space_ctl1() {
+  name="tempskip_space_ctl1: control, a clone at PWD under a folder with a space and no TMPDIR is picked"
+  h=$(new_home); ctl="$work/ctl space"; co="$ctl/pwd-clone"; mkdir -p "$ctl"
+  make_checkout "$co" "# tempskip_space_ctl1 content"
+  stub_bin="$work/bin-space-ctl1"; make_curl_stub "$stub_bin"
+  if ! under_root "$co" "$ctl"; then bad "$name" "fixture $co is not under the folder $ctl"; rm -rf "$h"; return; fi
+  cloud_install "$h" "$co" "$stub_bin" "" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root"
+  tempskip_picked_case "$name" "$h" "$co"
+  rm -rf "$h"
+}
+
+# ---- swapkill1: a run killed between the two swap moves leaves an old copy, and the next run sweeps it ----
+# clone_mirror moves the old mirror aside, then the new clone in. The kill lands on that second move, so the
+# old copy is left at claude-settings.old.<pid>, and no later run removes it.
+swapkill1() {
+  name="swapkill1: a run killed between the two swap moves leaves an old copy, and the next run sweeps it"
+  h=$(new_home); fx="$work/swapkill1-fx"; cwd="$work/swapkill1-cwd"; mkdir -p "$cwd"
+  make_github_fixture "$fx"
+  write_redirect "$h" "$fx/bare.git"
+  # An old copy with no .git: the swap is taken only for a folder like this, and moves it aside before the clone goes in.
+  mkdir -p "$h/claude-settings"; printf 'old copy\n' > "$h/claude-settings/OLD-COPY.txt"
+  stub_bin="$work/bin-swapkill1"; make_curl_stub "$stub_bin"
+  real_mv=$(command -v mv)
+  cat > "$stub_bin/mv" <<EOF
+#!/bin/sh
+case "\$1" in
+  *claude-settings.clone.*) : > "$stub_bin/swap-reached"; kill -9 "\$PPID"; exit 1 ;;
+esac
+exec "$real_mv" "\$@"
+EOF
+  chmod +x "$stub_bin/mv"
+  cloud_install "$h" "$cwd" "$stub_bin" ""   # the killed run
+  if [ ! -e "$stub_bin/swap-reached" ]; then
+    bad "$name" "the killed run never reached the swap, so the case cannot test it"; rm -rf "$h"; return
+  fi
+  if ! ls -d "$h"/claude-settings.old.* >/dev/null 2>&1; then
+    bad "$name" "the killed run left no old copy at claude-settings.old.*, so there is nothing to sweep"; rm -rf "$h"; return
+  fi
+  # The killed run also leaves its install lock, and the next run would wait on that lock for 60 s and exit 1 before
+  # it reaches the sweep's result. The lock is removed here, so this case tests the sweep and the swap alone.
+  lock="$h/.claude-cfg/.claude-settings-install.lock"
+  if [ ! -e "$lock" ]; then
+    bad "$name" "the killed run left no install lock at $lock, so the next run would not be the one this case tests"; rm -rf "$h"; return
+  fi
+  touch -t 202001010000 "$h"/claude-settings.old.*   # old enough for any sweep's age cut
+  rm -f "$stub_bin/mv" "$lock"
+  cloud_install "$h" "$cwd" "$stub_bin" ""   # the next run: it must sweep the old copy and exit 0
+  left=$(ls -d "$h"/claude-settings.old.* 2>/dev/null)
+  if [ "$rc" -ne 0 ]; then bad "$name" "the next run exited $rc, want 0: $(install_problems)"
+  elif [ -n "$left" ]; then bad "$name" "a later run left an old copy behind: $left"
+  else ok "$name"; fi
+  rm -rf "$h"
+}
+
+# ---- clock and cap stubs: the cloud budget cases (cloud_tarball_cap1, cloud_tarball_floor1) ----------------
+# make_clock_bin DIR K: a date stub in DIR. Its `+%s` answers are a synthetic clock: the first is the real now, and each
+# later one is K seconds after it, so cloud_left (install.sh) reads exactly K seconds spent. Every other format goes to
+# the real date, by the absolute path taken here.
+make_clock_bin() {
+  mcb_bin="$1"; mcb_k="$2"; mkdir -p "$mcb_bin"
+  mcb_real=$(command -v date)
+  cat > "$mcb_bin/date" <<EOF
+#!/bin/sh
+if [ "\$*" = "+%s" ]; then
+  if [ -e "$mcb_bin/clock" ]; then echo \$((\$(cat "$mcb_bin/clock") + $mcb_k))
+  else "$mcb_real" +%s > "$mcb_bin/clock"; cat "$mcb_bin/clock"; fi
+  exit 0
+fi
+exec "$mcb_real" "\$@"
+EOF
+  chmod +x "$mcb_bin/date"
+}
+# cap_curl_stub DIR: the curl stub of the cap cases, in DIR (its curl moves to curl-base). A tarball fetch sets
+# tarball-reached and writes the value after --max-time or -m to max-time, or none when the fetch has no cap. A fetch
+# with a cap exits 28 (timed out at once); a fetch with no cap exits 1, so no case waits on a hang.
+cap_curl_stub() {
+  ccs_bin="$1"
+  mv "$ccs_bin/curl" "$ccs_bin/curl-base"
+  cat > "$ccs_bin/curl" <<EOF
+#!/bin/sh
+case "\$*" in
+  *.tar.gz*)
+    : > "$ccs_bin/tarball-reached"
+    ccs_cap=none; ccs_prev=""
+    for ccs_a in "\$@"; do
+      if [ "\$ccs_prev" = "--max-time" ] || [ "\$ccs_prev" = "-m" ]; then ccs_cap="\$ccs_a"; fi
+      ccs_prev="\$ccs_a"
+    done
+    echo "\$ccs_cap" > "$ccs_bin/max-time"
+    [ "\$ccs_cap" = none ] && exit 1
+    exit 28 ;;
+esac
+exec "$ccs_bin/curl-base" "\$@"
+EOF
+  chmod +x "$ccs_bin/curl"
+}
+# cap_stub_bin DIR K: the stub folder of a cap case: the curl stubs of make_curl_stub and cap_curl_stub, and a clock
+# with K seconds spent (make_clock_bin).
+cap_stub_bin() {
+  make_curl_stub "$1"
+  cap_curl_stub "$1"
+  make_clock_bin "$1" "$2"
+}
+
+# ---- cloud_tarball_cap1: a tarball fetch gets a cap no larger than the budget left, and the install ends with it ----
+# The clock makes 12 s of the 50 s budget spent, so 38 s are left when the fetch starts: the fetch's cap must be 1 to 38.
+# The install runs under $TMO, the suite's hang guard (150 s; none on a leg with no timeout(1)). Its cap sits well above
+# a run that ends in seconds, and a loop that counts polls would not measure seconds on a slow machine.
+cloud_tarball_cap1() {
+  name="cloud_tarball_cap1: a tarball fetch gets a cap no larger than the budget left, and the install ends with it"
+  h=$(new_home); cwd="$work/cap1-cwd"; mkdir -p "$cwd"
+  stub_bin="$work/bin-cap1"; cap_stub_bin "$stub_bin" 12
+  ( cd "$cwd" && exec $TMO env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+      CLAUDE_SETTINGS_REF=main GIT_CEILING_DIRECTORIES="$cwd" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash -s -- --cloud < "$INSTALL_SH" > "$work/cap1.log" 2>&1 ) &
+  ci_pid=$!
+  wait "$ci_pid"; ci_rc=$?
+  c1_cap=$(cat "$stub_bin/max-time" 2>/dev/null)
+  if [ ! -e "$stub_bin/tarball-reached" ]; then
+    bad "$name" "the install never fetched the tarball, so the case cannot test the cap"
+  elif [ -z "$c1_cap" ] || [ "$c1_cap" = none ]; then
+    bad "$name" "the tarball fetch had no --max-time, so it has no cap"
+  elif ! { [ "$c1_cap" -ge 1 ] && [ "$c1_cap" -le 38 ]; } 2>/dev/null; then
+    bad "$name" "the tarball fetch's cap is [$c1_cap], want a number from 1 to 38: the 50 s budget less the 12 s spent"
+  elif [ "$ci_rc" = 124 ]; then
+    bad "$name" "install.sh was still running at the hang guard's cap with the tarball fetch hung: the fetch has no cap"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- cloud_tarball_floor1: a tarball fetch with under 5 s of the cloud budget left is not attempted ----------
+# The control spends 45 s of the budget, so 5 s are left: the fetch is attempted with a cap of 5. The case spends 46 s,
+# so 4 s are left: the fetch is refused before curl runs, and the install logs that it could not fetch.
+cloud_tarball_floor1() {
+  name="cloud_tarball_floor1: a tarball fetch with under 5 s of the cloud budget left is not attempted"
+  cwd="$work/floor1-cwd"; mkdir -p "$cwd"
+  ctl_bin="$work/bin-floor1-ctl"; cap_stub_bin "$ctl_bin" 45
+  h=$(new_home); cloud_install "$h" "$cwd" "$ctl_bin" ""
+  ctl_cap=$(cat "$ctl_bin/max-time" 2>/dev/null)
+  rm -rf "$h"
+  if [ ! -e "$ctl_bin/tarball-reached" ] || [ "$ctl_cap" != 5 ]; then
+    bad "$name" "scope: the control with 5 s left did not fetch the tarball with a cap of 5 (cap [$ctl_cap]), so the case cannot test the floor"
+    return
+  fi
+  bin="$work/bin-floor1"; cap_stub_bin "$bin" 46
+  h=$(new_home); cloud_install "$h" "$cwd" "$bin" ""
+  if [ -e "$bin/tarball-reached" ]; then
+    bad "$name" "the tarball fetch ran with 4 s of the budget left, cap [$(cat "$bin/max-time")]: the 5 s floor is not enforced"
+  elif ! printf '%s\n' "$out" | grep -q 'could not fetch'; then
+    bad "$name" "the install did not log that it could not fetch the tarball: $(install_problems)"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- tarball_prune1: a tarball install after main drops a file removes the landed copy -----------------
+# Run 1 serves a tarball that ships hooks/retired-hook.sh and lands it. Run 2 serves main, which no longer ships it.
+tarball_prune1() {
+  name="tarball_prune1: a tarball install after main drops a file removes the landed copy"
+  h=$(new_home); cwd="$work/prune1-cwd"; mkdir -p "$cwd"
+  stub_bin="$work/bin-prune1"; make_curl_stub "$stub_bin"
+  mv "$stub_bin/curl" "$stub_bin/curl-base"
+  rm -rf "$work/prune1-t1"; mkdir -p "$work/prune1-t1"
+  cp -R "$tarsrc" "$work/prune1-t1/"
+  printf 'retired\n' > "$work/prune1-t1/claude-settings-main/hooks/retired-hook.sh"
+  tar -czf "$stub_bin/serve.tar.gz" -C "$work/prune1-t1" claude-settings-main
+  cat > "$stub_bin/curl" <<EOF
+#!/bin/sh
+case "\$*" in
+  *.tar.gz*)
+    out=""; prev=""
+    for a in "\$@"; do if [ "\$prev" = "-o" ]; then out="\$a"; fi; prev="\$a"; done
+    cp "$stub_bin/serve.tar.gz" "\$out" || exit 1; exit 0 ;;
+esac
+exec "$stub_bin/curl-base" "\$@"
+EOF
+  chmod +x "$stub_bin/curl"
+  cloud_install "$h" "$cwd" "$stub_bin" ""
+  landed="$h/.claude-cfg/hooks/retired-hook.sh"
+  if [ $rc -ne 0 ] || { [ ! -e "$landed" ] && [ ! -L "$landed" ]; }; then
+    bad "$name" "run 1 did not land hooks/retired-hook.sh (rc $rc): $(install_problems)"; rm -rf "$h"; return
+  fi
+  # An own file in the checkout, beside the shipped hooks and outside the tarball record: run 2 must keep it.
+  own="$h/claude-settings/hooks/own-hook.sh"; printf 'mine\n' > "$own"
+  record="$h/.claude-cfg/backups/tarball-files.txt"
+  if [ ! -f "$record" ] || grep -qx 'hooks/own-hook.sh' "$record"; then
+    bad "$name" "scope: run 1 did not write the tarball record without the own file: $record"; rm -rf "$h"; return
+  fi
+  cp "$work/repo.tar.gz" "$stub_bin/serve.tar.gz"
+  cloud_install "$h" "$cwd" "$stub_bin" ""
+  if [ $rc -ne 0 ]; then
+    bad "$name" "run 2 exited $rc: $(install_problems)"
+  elif [ -e "$landed" ] || [ -L "$landed" ]; then
+    bad "$name" "main no longer ships hooks/retired-hook.sh, yet its landed copy is still there after a tarball install"
+  elif [ ! -f "$own" ]; then
+    bad "$name" "run 2 removed an own file the tarball never shipped: $own"
+  else
+    ok "$name"
+  fi
   rm -rf "$h"
 }
 
@@ -2183,8 +2433,9 @@ contains() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 # True when $1 holds the text $2, and then the text $3 after it.
 in_order() { case "$1" in *"$2"*"$3"*) return 0 ;; esac; return 1; }
 # hk_envrun CHECKOUT [NAME=VALUE...]: one piped cloud install of CHECKOUT under `env -i` with the given
-# assignments, as the setup script runs it. The temp skip is off (the checkout sits under /tmp) unless a given
-# assignment sets it. Sets rc, out (stdout only) and err (stderr only).
+# assignments, as the setup script runs it. The temp skip is off (the checkout sits under $work, under TMPDIR where set)
+# unless a given assignment sets it; env -i drops TMPDIR, so the TMPDIR check finds nothing. Sets rc, out (stdout only)
+# and err (stderr only).
 hk_envrun() {
   hk_co=$1; shift
   hk_so=$(mktemp "$work/hk-out.XXXXXX"); hk_se=$(mktemp "$work/hk-err.XXXXXX")
@@ -4338,9 +4589,10 @@ EOF
 
 # One copy-mode install of clone $1 into config dir $2, logging guard landings to events file $3. $4,
 # when given, is the stall in seconds before the second guard landing. The caller sets $h (home) and
-# $swap_bin (the shim folder). Run it in the background to overlap two installs.
+# $swap_bin (the shim folder). Run it in the background to overlap two installs. TMPDIR is unset for the run: a fixture
+# under the temp folder would be skipped as a temp clone.
 run_cloud() {
-  ( cd "$1" && env HOME="$h" CLAUDE_CONFIG_DIR="$2" SWAP_EVENTS="$3" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" ${4:+SWAP_PAUSE="$4"} ${5:+SWAP_INSTALL_LOG="$5"} \
+  ( cd "$1" && env -u TMPDIR HOME="$h" CLAUDE_CONFIG_DIR="$2" SWAP_EVENTS="$3" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" ${4:+SWAP_PAUSE="$4"} ${5:+SWAP_INSTALL_LOG="$5"} \
       PATH="$swap_bin:$PATH" $TMO bash ./install.sh --cloud )
 }
 
@@ -6308,8 +6560,9 @@ home_entries() { find "$1" -mindepth 1 ! -path "$1/.gitconfig" 2>/dev/null; }
 # stub folder $3, and the ref $4. Not given or empty means main, the recovery ref, so each case that
 # checks clone mechanics names the ref it tests. The default ref (no CLAUDE_SETTINGS_REF) is stable: caseK12.
 # Arguments past the fourth are VAR=VALUE pairs for this run; they come last, so they win over the
-# defaults. The temp-folder skip is off (the fixtures sit under $work, under /tmp) unless a VAR=VALUE
-# argument sets it. Sets rc and out. CI_INSTALL_FILE, when set, runs that file by path (bash FILE --cloud), so the
+# defaults. The temp-folder skip is off (the fixtures sit under $work, under TMPDIR where set) unless a VAR=VALUE
+# argument sets it. env -i drops TMPDIR unless a case passes it, so the TMPDIR check finds nothing here.
+# CLAUDE_SETTINGS_TEMP_ROOTS=$work/no-such-temp-root still turns the skip off: it replaces the fixed roots (/tmp and the like). Sets rc and out. CI_INSTALL_FILE, when set, runs that file by path (bash FILE --cloud), so the
 # install's SCRIPT_DIR is the file's own folder; piped, SCRIPT_DIR is empty. The path is a mktemp folder under $work,
 # with no space in it, so $ci_run is left unquoted.
 cloud_install() {
@@ -9054,6 +9307,7 @@ run case1
 run case2
 run case3
 run case_origins
+run origin_alias1
 run case7
 run case8
 run pointer_case1
@@ -9069,6 +9323,13 @@ run tempskip_d1
 run tempskip_d2
 run tempskip_p3
 run tempskip_p3c
+run tempskip_local1
+run tempskip_space1
+run tempskip_space_ctl1
+run swapkill1
+run cloud_tarball_cap1
+run cloud_tarball_floor1
+run tarball_prune1
 run case4
 run case5
 run case6
