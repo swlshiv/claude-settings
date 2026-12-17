@@ -3955,16 +3955,25 @@ def starts_with(lines, word):
     return sum(1 for ln in lines if word in ln.split())
 
 
+def step_starts(lines):
+    """The logged starts that read the step folder: lint/ruled_store.py's one `git -C <repo> cat-file --batch`. It takes
+    no --literal-pathspecs prefix, which every read of the items takes through ruling_home."""
+    return [ln for ln in lines if "cat-file" in ln.split() and "--literal-pathspecs" not in ln.split()]
+
+
 def copy_starts(lines):
-    """The logged starts that read the waiting copy's items: a git grep, a git log on them, or a git cat-file."""
-    return [ln for ln in lines if "waiting/items/" in ln.split() or "cat-file" in ln.split()]
+    """The logged starts that read the waiting copy's items: a git grep or git log on waiting/items/, or the history
+    read's git cat-file. The step read is left out here; step_starts counts it on its own."""
+    steps = step_starts(lines)
+    return [ln for ln in lines if ln not in steps and ("waiting/items/" in ln.split() or "cat-file" in ln.split())]
 
 
 def case_held_refusal_git_starts_match_the_docs():
     """The git starts that read the waiting copy on a held send, as the guard's docs state them. A tip that holds item 98
     unanswered starts one git grep of the items. A deleted answer that the history read reaches starts that grep, one git
-    log and one git cat-file: three in all. A read-back that answers first starts none. The repo-root and roadmap starts
-    of a Stop are not counted here. Red under the mutant that starts a second git cat-file in the history read."""
+    log and one git cat-file: three in all. A read-back that answers first starts none. The repo-root start of a Stop is
+    not counted here; the step read is counted apart, as one git cat-file. Red under the mutant that starts a second git
+    cat-file in the history read."""
     send_name, send_input = desktop_sends(SENT)[0]
     p, lines = starts_of("cost-held-tip", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
@@ -3973,6 +3982,7 @@ def case_held_refusal_git_starts_match_the_docs():
     tip = copy_starts(lines)
     check("cost, tip holds item 98: one git grep of the items, no history read", len(tip) == 1
           and starts_with(tip, "grep") == 1, repr(lines))
+    check("cost, tip holds item 98: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
     p, lines = starts_of("cost-held-deleted", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
                          record_repo("cost-held-deleted", {}, history=closed_then_deleted_history(
@@ -3982,6 +3992,7 @@ def case_held_refusal_git_starts_match_the_docs():
     check("cost, deleted answer: one git grep, one git log and one git cat-file, three in all", len(deleted) == 3
           and starts_with(deleted, "grep") == 1 and starts_with(deleted, "log") == 1
           and starts_with(deleted, "cat-file") == 1, repr(lines))
+    check("cost, deleted answer: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
     answered = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
     p, lines = starts_of("cost-read-back", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input)
@@ -3991,6 +4002,7 @@ def case_held_refusal_git_starts_match_the_docs():
                          record_repo("unfiled", copy_files(UNFILED)))
     expect_silent("cost, read-back answers first: the send clears", p)
     check("cost, read-back answers first: no git start reads the items", copy_starts(lines) == [], repr(lines))
+    check("cost, read-back answers first: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
 
 
 def case_chat_multi_pick_partial_send_blocks():
