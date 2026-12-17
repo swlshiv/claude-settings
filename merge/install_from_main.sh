@@ -34,8 +34,10 @@
 # runs under this lock and does not wait on it. The run logs a start line once it holds the lock
 # and an end line with its real exit code when it ends, each with a unique id and its pid, in the
 # install log install.sh writes. The installer logs its own pair inside this one.
-# ponytail: this lock code copies install.sh's, because install.sh runs on load and cannot be
-# sourced; one shared lock file is the one home. A shared lock script is the upgrade.
+# ponytail: this lock code copies install.sh's (take_install_lock), because install.sh runs on load and cannot be
+# sourced; one shared lock file is the one home. A shared lock script is the upgrade. Each try counts toward the
+# wait, a lock older than 10 minutes is broken by a rename that only one waiter wins, and the exit trap removes
+# the lock only when it holds this run's id.
 # Every pinned worktree is locked, so the janitor sweep never removes it.
 # A run from a clone other than the one the live settings.json link names is refused before the lock; a dangling or
 # missing link does not refuse.
@@ -67,9 +69,14 @@ take_lock() {
   mkdir -p "$CLAUDE_DIR"
   tries=$(( ${CLAUDE_SETTINGS_LOCK_WAIT:-60} * 5 ))
   while ! ( set -C; printf '%s\n' "$INSTALL_ID" > "$INSTALL_LOCK" ) 2>/dev/null; do
-    if [ -n "$(find "$INSTALL_LOCK" -mmin +10 2>/dev/null)" ]; then rm -f "$INSTALL_LOCK"; continue; fi
     tries=$((tries - 1))
-    [ "$tries" -gt 0 ] || fail "another install holds the lock $INSTALL_LOCK; nothing was moved. Run merge/install_from_main.sh again when it ends, or delete that file if no install is running."
+    if [ -n "$(find "$INSTALL_LOCK" -mmin +10 2>/dev/null)" ] && mv "$INSTALL_LOCK" "$INSTALL_LOCK.stale.$$" 2>/dev/null; then
+      rm -f "$INSTALL_LOCK.stale.$$"
+      continue
+    fi
+    if [ "$tries" -le 0 ]; then
+      fail "another install holds the lock $INSTALL_LOCK; nothing was moved. Run merge/install_from_main.sh again when it ends, or delete that file if no install is running."
+    fi
     sleep 0.2
   done
   trap 'release_lock' EXIT

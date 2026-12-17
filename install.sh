@@ -277,28 +277,46 @@ pin_off_main() {
     || [ "$(git -C "$1" rev-parse HEAD)" != "$main_commit" ]
 }
 
+# The id of this run: the time plus the process id, unique per run. It names the run in the install log and in the lock
+# file, and it is the stamp the run puts in the guard files (see STAMP_PLACEHOLDER below). It ends in the pid.
+INSTALL_ID_VALUE="$(date +%Y%m%d%H%M%S)$$"
+# The install log and the lock (decision install-hooks-whole). They sit above the refusals so a refusal can write its log line.
+INSTALL_LOG="$CLAUDE_DIR/claude-settings-install.log"
+INSTALL_LOCK="$CLAUDE_DIR/.claude-settings-install.lock"
+OWN_INSTALL_LOCK=1
+# log_stamp: ISO 8601 time with the UTC offset (date +%z gives +HHMM; the colon is added). One form for GNU,
+# BSD/macOS and Git Bash. merge/install_from_main.sh has its own copy: the two scripts share no sourced file.
+log_stamp() { stamp_t=$(date +%Y-%m-%dT%H:%M:%S%z); printf '%s:%s' "${stamp_t%??}" "${stamp_t#"${stamp_t%??}"}"; }
+install_log_line() { mkdir -p "$CLAUDE_DIR"; printf '%s install.sh: %s id=%s pid=%s\n' "$(log_stamp)" "$1" "$INSTALL_ID_VALUE" "$$" >> "$INSTALL_LOG"; }
+# refuse MESSAGE: print the refusal, write the one install-log line that names its cause, and exit 1.
+refuse() { log "ERROR: $1"; install_log_line "refused: $1"; exit 1; }
+# True when merge/install_from_main.sh holds the lock and runs this install under it: it writes its id into the lock
+# file and hands the same id over as CLAUDE_SETTINGS_LOCK_TOKEN.
+under_lock_token() {
+  [ -n "${CLAUDE_SETTINGS_LOCK_TOKEN:-}" ] && [ "$(head -n 1 "$INSTALL_LOCK" 2>/dev/null)" = "$CLAUDE_SETTINGS_LOCK_TOKEN" ]
+}
+
 # An install from a linked worktree would point the global config at a temp
 # checkout. Refuse before any write, whether the source came from the script or from the cwd.
 # Decision merge-reinstalls-from-main: the pinned checkout <clone>-live is the one linked
 # worktree allowed, and only on a detached HEAD at the commit pin_commit names (origin's stable). <clone>-live
 # may be a link to such a worktree (merge/install_from_main.sh moves it), so paths compare resolved.
+# Under the lock token the helper has just moved the pin, and origin's stable may have moved again since
+# (a fetch between the two): that run takes the pin as the helper made it and skips the pin check.
 if [ -n "$SRC" ] && is_linked_worktree "$SRC"; then
   m=$(clone_of "$SRC")
   if [ -z "$m" ] || [ "$(canon "$SRC")" != "$(canon "$m-live")" ]; then
-    log "ERROR: $SRC is a linked git worktree; run the installer from the main clone${m:+ $m}."
-    exit 1
+    refuse "$SRC is a linked git worktree; run the installer from the main clone${m:+ $m}."
   fi
-  if pin_off_main "$SRC"; then
-    log "ERROR: the pinned checkout $SRC is not detached at $(pin_what "$SRC"); run merge/install_from_main.sh from the clone $m to move it."
-    exit 1
+  if ! under_lock_token && pin_off_main "$SRC"; then
+    refuse "the pinned checkout $SRC is not detached at $(pin_what "$SRC"); run merge/install_from_main.sh from the clone $m to move it."
   fi
 fi
 
-# The id of this run, and the stamp it puts in the guard files: stage_file (cloud) replaces the whole placeholder
+# The stamp this run puts in the guard files: stage_file (cloud) replaces the whole placeholder
 # line in guard.py and guard_*.py with it, so hooks/guard.py can tell a half-installed set from a whole one.
 # STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an
 # optional CR before the line end is kept.
-INSTALL_ID_VALUE="$(date +%Y%m%d%H%M%S)$$"
 STAMP_PLACEHOLDER='# INSTALL_ID = "uninstalled"'
 # The launcher settings.json runs in place of guard.py. It is no guard module (no guard_ name), yet it carries the
 # stamp, so its landing logs the id. install.ps1 holds the same name ($LauncherName).
@@ -316,45 +334,44 @@ mv_retry() {
 }
 
 # ---- one install at a time, one start line and one end line in the install log --------------------
-# Decision install-hooks-whole. The lock is a file made with noclobber, so only one run makes
-# it. install.ps1 starts this script, so it takes the same file; the session-start refresh re-runs install.sh
-# and waits on it too.
-# A run waits CLAUDE_SETTINGS_LOCK_WAIT seconds (default 60), then prints one line and exits 1 with
-# nothing written. A lock file older than 10 minutes is a dead run's: it is removed.
+# Decision install-hooks-whole. The lock is a file made with noclobber, so only one run makes it. The file
+# holds the run's id (INSTALL_ID_VALUE: the time plus the pid), so a reader can tell whose lock it is. Two scripts
+# take it: this one and merge/install_from_main.sh. install.ps1 is a thin start that runs this script and takes
+# no lock itself; no post-merge hook takes it. The session-start refresh runs the helper and only reads the file.
+# A run waits CLAUDE_SETTINGS_LOCK_WAIT seconds (default 60): each try, a failed noclobber write or a stale break,
+# counts toward that bound. Then it prints one line, writes one install-log line naming the lock, and exits 1 with
+# nothing else written. A lock file older than 10 minutes is a dead run's: it is broken by renaming it to a name
+# of this run's, which only one waiter can do, then the run tries the noclobber write again.
 # ponytail: age is the only stale test, because the lock holders live in different pid spaces
-# (Windows pids and MSYS pids); an owner-alive test is the upgrade if a dead run ever needs sooner.
-# The id (INSTALL_ID_VALUE, above) is unique per run: the time plus the process id. The log line
-# names it with the pid.
+# (Windows pids and MSYS pids); an owner-alive test is the upgrade if a dead run ever needs sooner. A live run
+# that outlasts 10 minutes can lose its lock to this break.
+# The exit trap removes the lock only when it holds this run's id: a run whose stale lock another run broke and
+# took must leave that run's lock.
 # merge/install_from_main.sh holds the lock through its install.sh call. It writes its id into the
-# lock file and passes that id as CLAUDE_SETTINGS_LOCK_TOKEN; when the two match, this run works
-# under that lock: it does not wait, and it leaves the lock for its parent to remove.
-INSTALL_LOG="$CLAUDE_DIR/claude-settings-install.log"
-INSTALL_LOCK="$CLAUDE_DIR/.claude-settings-install.lock"
-OWN_INSTALL_LOCK=1
-# log_stamp: ISO 8601 time with the UTC offset (date +%z gives +HHMM; the colon is added). One form for GNU,
-# BSD/macOS and Git Bash. merge/install_from_main.sh has its own copy: the two scripts share no sourced file.
-log_stamp() { stamp_t=$(date +%Y-%m-%dT%H:%M:%S%z); printf '%s:%s' "${stamp_t%??}" "${stamp_t#"${stamp_t%??}"}"; }
-install_log_line() { printf '%s install.sh: %s id=%s pid=%s\n' "$(log_stamp)" "$1" "$INSTALL_ID_VALUE" "$$" >> "$INSTALL_LOG"; }
+# lock file and passes that id as CLAUDE_SETTINGS_LOCK_TOKEN; when the two match (under_lock_token), this run
+# works under that lock: it does not wait, and it leaves the lock for its parent to remove.
 finish_install() {
   rc=$?
   install_log_line "end exit=$rc"
-  if [ "$OWN_INSTALL_LOCK" = 1 ]; then rm -f "$INSTALL_LOCK"; fi
+  if [ "$OWN_INSTALL_LOCK" = 1 ] && [ "$(head -n 1 "$INSTALL_LOCK" 2>/dev/null)" = "$INSTALL_ID_VALUE" ]; then rm -f "$INSTALL_LOCK"; fi
 }
 take_install_lock() {
   mkdir -p "$CLAUDE_DIR"
-  if [ -n "${CLAUDE_SETTINGS_LOCK_TOKEN:-}" ] && [ "$(head -n 1 "$INSTALL_LOCK" 2>/dev/null)" = "$CLAUDE_SETTINGS_LOCK_TOKEN" ]; then
+  if under_lock_token; then
     OWN_INSTALL_LOCK=0
     trap finish_install EXIT
     install_log_line start
     return
   fi
   tries=$(( ${CLAUDE_SETTINGS_LOCK_WAIT:-60} * 5 ))
-  while ! ( set -C; printf '%s\n' "$$" > "$INSTALL_LOCK" ) 2>/dev/null; do
-    if [ -n "$(find "$INSTALL_LOCK" -mmin +10 2>/dev/null)" ]; then rm -f "$INSTALL_LOCK"; continue; fi
+  while ! ( set -C; printf '%s\n' "$INSTALL_ID_VALUE" > "$INSTALL_LOCK" ) 2>/dev/null; do
     tries=$((tries - 1))
+    if [ -n "$(find "$INSTALL_LOCK" -mmin +10 2>/dev/null)" ] && mv "$INSTALL_LOCK" "$INSTALL_LOCK.stale.$$" 2>/dev/null; then
+      rm -f "$INSTALL_LOCK.stale.$$"
+      continue
+    fi
     if [ "$tries" -le 0 ]; then
-      log "ERROR: another install holds the lock $INSTALL_LOCK; nothing was changed. Run the installer again when it ends, or delete that file if no install is running."
-      exit 1
+      refuse "another install holds the lock $INSTALL_LOCK; nothing was changed. Run the installer again when it ends, or delete that file if no install is running."
     fi
     sleep 0.2
   done
