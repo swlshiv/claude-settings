@@ -30,7 +30,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `testing/` | A shared test helper, `skip-locally-fail-in-ci.mjs`. |
 | `tools/` | `mem-monitor.ps1`, a manual Windows memory monitor. No installer lands it, and no hook runs it. |
 | `docs/decisions/`, `docs/debts/`, `docs/plans/` | The records: one file per ruling, known gap or deferred item, and plan. See `docs/debts/README.md`. |
-| `docs/` | `records.md` indexes the records and `catalog.md` lists hooks, mods and skills. CI writes both to the `pages` branch, so main holds neither: `git show origin/pages:docs/records.md`. Compare the page's line 3 (`Built from commit <sha>`) with `git rev-parse origin/main`; where they differ, prefer a local build: `python3 lint/hook_catalog.py --out <scratch>`. <!-- ste-disable-line STALE001 --> |
+| `docs/` | `records.md` indexes the records and `catalog.md` lists hooks, mods and skills. CI writes both to the `pages` branch, so main holds neither: `git show origin/pages:docs/records.md`. The pages in `docs/concepts/` keep the rulings list on that branch too: `git show origin/pages:docs/concepts/<name>.md`. Compare the page's line 3 (`Built from commit <sha>`) with `git rev-parse origin/main`; where they differ, prefer a local build: `python3 lint/hook_catalog.py --out <scratch>`; `--concepts --out <scratch>` writes the concept pages. <!-- ste-disable-line STALE001 --> |
 | `.github/` | `checks.yml`, the CI that checks this repo, and this repo's stamp config. |
 | `.claude/` | Instructions that load only in sessions on this repo. |
 | `.gitattributes`, `.gitignore` | The line-ending rules, and the files that git leaves out. |
@@ -49,8 +49,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 Needs Windows Developer Mode (Settings > System > For developers), or an admin shell, for real
-symlinks. Without it, the script copies the files and installs a git `post-merge` hook that
-re-copies them after every pull on `main`.
+symlinks. Without it, the script copies the files. No installer writes a git `post-merge` hook;
+the session-start refresh re-runs `install.sh` to update the copies.
 
 ### macOS, Linux
 
@@ -161,9 +161,9 @@ Once merged:
   fast-forwards local `main` and the live pin to `origin/main` when it can. It works in a
   detached child, so the session that starts it can load before the move ends. A session that
   starts after the child ends sees the move.
-* Local (copy mode, Windows without Developer Mode): the `post-merge` git hook copies the
-  changed files after your next `git pull` on `main`, and re-runs `install.ps1` itself if
-  `install.ps1` changed.
+* Local (copy mode, Windows without Developer Mode): the session-start refresh re-runs
+  `install.sh` once per new head of the pin, and that run copies the changed files. No git hook
+  is involved. A `post-merge` hook that an older `install.ps1` wrote is removed on its next run.
 * Cloud: the next new session runs the setup script, and each new or resumed session runs the `SessionStart` refresh hook; both pick up the change.
 
 ## The `merge` command

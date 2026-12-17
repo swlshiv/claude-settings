@@ -287,7 +287,7 @@ jobs:
       # Pull requests only: the range is base..HEAD, and a push has no base. The checkout is full-depth (fetch-depth 0).
       # Each of the four pull-request lint steps (this one, Plan refuter line, Ruling kind check, Comment narration check) also needs its
       # scope flag (.github/scripts/ci-scope.sh), so it runs only when a file it reads changed. Red-run trailer reads every non-.md
-      # path and a .md path under a test folder. Plan refuter line reads docs/plans/ and the files check_plan_refuter.py imports.
+      # path and a .md path under a test folder, and Kept growth suite takes its flag. Plan refuter line reads docs/plans/ and the files check_plan_refuter.py imports.
       # Ruling kind check reads docs/decisions/, CLAUDE.md and output-styles/shiv-stylisms.md. Comment narration check reads every non-.md path.
       # Silent undo check reads every merge, so it keeps the pull-request condition alone.
       - name: Red-run trailer
@@ -295,6 +295,16 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_red_run.py --base "origin/$BASE_REF"
+
+      # Judges base..HEAD for a KEPT pair that lint/test_ruled_store.py adds with no Reader-added trailer. It reads that one file and the
+      # range's commit messages through lint/check_red_run.py, so it shares the Red-run trailer's flag: the flag also turns on for a change
+      # to check_red_run.py or the guard files it imports. Exit 2 (git cannot read the range) fails the step, as an unread base fails the lints above.
+      # Named a suite and given the records-only skip because it runs a test file, which the step-name and records-only rules read as a suite.
+      - name: Kept growth suite
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' && needs.scope.outputs.lint_red_run == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 lint/test_ruled_store.py --base "origin/$BASE_REF"
 
       - name: Plan refuter line
         if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_plan_refuter == 'true' }}
@@ -612,11 +622,11 @@ jobs:
       # plain-english-map skill tests. The same step ends checks-windows and checks-macos. The `mods` flag
       # comes from ci-scope.sh.
 
-      - name: Windows split guard
+      - name: Windows split suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_windows_split.py
 
-      # The check also renders each concept page's rulings block from the ruled store on origin/roadmap. The check runs one `git fetch origin roadmap`, and only when a page's recorded commit is missing from the checkout. This job's checkout is full-depth (fetch-depth 0), which fetches every branch, so that commit is already here and CI never fetches.
+      # The check also reads each concept page: its generated block must be empty on main (CI writes the filled page to the branch `pages`), and a member record that a commit touched must still have a file. It reads no ruled store and fetches nothing. This job's checkout is full-depth (fetch-depth 0), so the read of a deleted member sees the history.
       - name: Hook catalog check
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/hook_catalog.py --check
@@ -1646,11 +1656,15 @@ jobs:
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: pwsh -NoProfile -File install.test.ps1
 
+      - name: Install thin start suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: pwsh -NoProfile -File install-thin-start.test.ps1
+
       - name: Record stamp engine fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: node actions/stamp/test_stamp.mjs
 
-      - name: Scanner trap lint
+      - name: Scanner trap suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: node lint/test_scanner_traps.mjs
 
@@ -1792,6 +1806,14 @@ jobs:
       - name: Lane lint fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_lane_lint.py
+
+      - name: Merge split loader suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_split_loader.py
+
+      - name: Merge lane lint cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_lane_lint.py
 
       - name: Idle-lanes reader fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
@@ -2431,15 +2453,15 @@ jobs:
         shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
         run: powershell -NoProfile -File install.test.ps1
 
-      - name: Install no-gap test, Windows PowerShell 5.1
-        if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
-        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File install-no-gap.test.ps1
-
       - name: Install set test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
         shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File install-set.test.ps1
+
+      - name: Install thin start suite (Windows PowerShell 5.1)
+        if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File install-thin-start.test.ps1
 
       - name: Memory monitor test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
@@ -2950,7 +2972,6 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Cut F moved the guard suite out. Run time since the install.sh leg left is unmeasured; 10 min leaves room.
     permissions:
       contents: read
       pull-requests: write
@@ -3044,12 +3065,16 @@ jobs:
         run: sh hooks/test_install_windows.sh
 
       # F1 and G1 run session_start.sh, which runs at each Windows session startup and resume. They run with a 30 s
-      # fetch bound (the CLAUDE_SETTINGS_FETCH_TIMEOUT export in hooks/test_install_src.sh). A hang fails this CI step in 3 min,
-      # by name, not the job's 10.
-      - name: Session start freshness cases (caseF1, caseG1) suite
+      # fetch bound (the CLAUDE_SETTINGS_FETCH_TIMEOUT export in hooks/test_install_src.sh). The next five are the bash twins of the
+      # whole-install PowerShell cases retired in migration step 4d of decision install-sh-stays-off-windows (putfile_nogap1: no
+      # gap in a refresh; winpath_*: the Windows user PATH). mvretry1 to mvretry3 pin the retry of a refused landing rename, and
+      # copyfallback1 pins the copy a run lands when no symlink can be made. copystall1 and linkstall1 pin a copy-mode rerun
+      # that keeps a file link present through a stalled rename. The step has no time cap. The hang stop
+      # (decision hang-stop) ends it by name when it prints nothing and uses no CPU for its window.
+      - name: install.sh Windows cases (session start, no-gap, user PATH) suite
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.code == 'true' }}
         shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
-        run: sh hooks/test_install_src.sh caseF1 caseG1
+        run: sh hooks/test_install_src.sh caseF1 caseG1 putfile_nogap1 winpath_table winpath_twice1 winpath_override1 winpath_rc1 mvretry1 mvretry2 mvretry3 copyfallback1 copystall1 linkstall1
 
       - name: Mod and map-skill tests
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.mods == 'true' }}
