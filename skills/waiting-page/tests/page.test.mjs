@@ -7430,6 +7430,30 @@ test("ask sheet: with an ask receipt showing at 667 by 375, Add to list and Send
   assert.ok(at.add >= 0.9, `with an ask receipt showing, Add to list is ${Math.round(at.add * 100)}% in view at 667 by 375`);
   assert.ok(at.send >= 0.9, `with an ask receipt showing, Send ask is ${Math.round(at.send * 100)}% in view at 667 by 375`);
 });
+// Removing the last of six queued asks keeps the form where it was scrolled: the fit toggles .tight, which clamps the form's scroll, and fitSheet
+// puts the scroll back. The form still overflows after the removal, so its end is a real end. A resize keeps it there too.
+test("ask sheet: six queued asks at 568 by 320, the form at its end: removing the last ask keeps the form at its end, and so does a resize", async (t) => {
+  const page = await open(t, { items: [mk("ask-remove", 1)], viewport: { width: 568, height: 320 } }); if (!page) return;
+  for (let n = 1; n <= 6; n++) await queueAsk(page, LONG_ASK(n));
+  assert.equal(await page.locator(ASK.rows).count(), 6, "six queued asks are not all in the list");
+  const formEnd = () => page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); return { top: f.scrollTop, max: f.scrollHeight - f.clientHeight, tight: document.getElementById("askSheet").classList.contains("tight") }; });
+  await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); f.scrollTop = f.scrollHeight; });
+  await waitFrames(page);
+  const before = await formEnd();
+  assert.equal(before.tight, true, "the sheet is not .tight with six queued asks at 568 by 320, so the form does not scroll as one");
+  assert.ok(before.max > 0 && before.top >= before.max - 2, `before the removal the form is at ${before.top}, not at its end ${before.max}`);
+  await mustHaveNamed(page, "Remove ask 6", "Remove control on ask 6");
+  // The press goes through the element, so the click does not scroll the form to reach a row the sticky button row covers.
+  await page.getByRole("button", { name: "Remove ask 6", exact: true }).evaluate((b) => b.click());
+  await waitFrames(page);
+  const removed = await formEnd();
+  assert.ok(removed.max > 0, `after the removal the form no longer overflows (max ${removed.max}), so its end is not tested`);
+  assert.ok(removed.top >= removed.max - 2, `removing the last of six asks left the form at ${removed.top}, not at its end ${removed.max}`);
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await waitFrames(page);
+  const resized = await formEnd();
+  assert.ok(resized.top >= resized.max - 2, `after a resize the form is at ${resized.top}, not at its end ${resized.max}`);
+});
 // The share of the Ask box's first line that a reader sees: the points across the box's top line that hit-test to it. installShown must have run.
 const askFirstLineShown = (page) => page.evaluate(() => {
   const el = document.querySelector("#askText"), r = el.getBoundingClientRect(), x = r.left + r.width / 2;
@@ -7526,10 +7550,10 @@ for (const [width, height, what] of ASK_REOPEN_SIZES) {
   });
 }
 // A send receipt, then an ask receipt beside it, at a size, with the sheet closed and the frames settled. Returns the page, or null when none opened.
-// `meta` sets the page's meta (its writer's name shows in the ask receipt's line).
-async function askAndSendReceipts(t, width, height, meta = null) {
+// `meta` sets the page's meta (its writer's name shows in the ask receipt's line). `extra` adds open()'s options, such as comments.
+async function askAndSendReceipts(t, width, height, meta = null, extra = {}) {
   const a = mk("bar-a", 1);
-  const page = await open(t, { items: [a, CARD_1130], viewport: { width, height }, meta }); if (!page) return null;
+  const page = await open(t, { items: [a, CARD_1130], viewport: { width, height }, meta, ...extra }); if (!page) return null;
   await barSend(page, a);
   await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
@@ -7570,6 +7594,45 @@ test("ask receipt: with a send receipt beside it, the ask receipt's line and Und
   assert.ok(Object.values(parts).every((v) => v >= 0.99), `with a send receipt beside it at 568 by 320, the ask receipt's line or Undo is cut (${all}, 100% each)`);
 });
 
+// Not told: the ask receipt's note and its Undo show whole beside a send receipt, at a phone size, with the sheet open. The note's last
+// line is the "No session was told" sentence. The last line is read from the note's text nodes, not from the Undo button.
+const lastWordLineShown = (page) => page.evaluate(() => {
+  const line = document.querySelector("#askRcpt .sline"); if (!line) return 0;
+  let last = null;
+  const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.textContent.trim() && !node.parentElement.closest("#askUndo")) last = node;
+  if (!last) return 0;
+  const range = document.createRange();
+  range.selectNodeContents(last);
+  const rects = [...range.getClientRects()];
+  if (!rects.length) return 0;
+  const r = rects.reduce((a, b) => (b.bottom > a.bottom ? b : a));
+  let n = 0, all = 0;
+  for (let y = r.top + 1; y < r.bottom - 1; y += 2) for (let k = 1; k <= 8; k++) {
+    all++;
+    const h = document.elementFromPoint(r.left + (r.width * k) / 9, y);
+    if (h && line.contains(h)) n++;
+  }
+  return all ? n / all : 0;
+});
+// The sheet hides the send receipt, so the 17dvh cap on the ask receipt's note does not apply, and the note's last line shows whole.
+const NOT_TOLD_RCPT_SIZES = [[375, 667], [360, 640]];
+for (const [width, height] of NOT_TOLD_RCPT_SIZES) {
+  test(`ask receipt: not told, with a send receipt behind the open sheet, the note's last line and Undo show whole at ${width} by ${height}`, async (t) => {
+    const page = await askAndSendReceipts(t, width, height, null, { comments: { can: "no_session" } }); if (!page) return;
+    const told = await page.waitForFunction(() => /No session was told/.test(document.getElementById("askLine").textContent), null, { timeout: 3000 }).then(() => true, () => false);
+    assert.equal(told, true, "the ask receipt does not say no session was told, so the note is not tested in that state");
+    await openAskSheet(page);
+    await mustHave(page, ASK.box, "Ask box");
+    await waitFrames(page);
+    const behind = await page.evaluate(() => document.getElementById("sent").classList.contains("behind"));
+    assert.equal(behind, true, `with the sheet open at ${width} by ${height}, the send receipt is not behind the sheet, so the sheet-open state is not tested`);
+    const note = await lastWordLineShown(page);
+    assert.ok(note >= 0.99, `with the sheet open, the send receipt behind it, the note's last line is ${Math.round(note * 100)}% in view at ${width} by ${height} (99% or more)`);
+    const undo = await page.evaluate(() => window.__shown("#askRcpt #askUndo"));
+    assert.ok(undo >= 0.99, `with the sheet open, the send receipt behind it, Undo is ${Math.round(undo * 100)}% in view at ${width} by ${height} (99% or more)`);
+  });
+}
 // A send receipt that the open sheet hides is still on its clock. The page's clock runs 9 s, past the 8 s Undo window, while the sheet
 // hides the receipt. Once the sheet closes the receipt is still in view and offers no Undo send: no Undo outlives 8 s, since sessions route an answer at 10 s.
 // The two short heights are where the sheet hides the receipt. The control below sends the same receipt with no sheet open.
