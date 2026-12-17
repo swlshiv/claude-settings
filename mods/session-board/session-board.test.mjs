@@ -1945,7 +1945,7 @@ const RO = {
 const roLevel = at => [{ kind: 'seven_day', percentUsed: at, resetsAt: roAt(3_600_000) }]
 const RO_SAVED = [60, 70, 80, 90, 95]
 // [name, windows, lines, custom] for every state the read-out has: a reading, two windows, no reading, a reset window, a saved set,
-// and a level in force at each of the five lines.
+// a level in force at each of the five default lines, at each of the saved lines, and in a window pair above the lowest line.
 const roStates = () => [
   ['a reading', RO.reading, lib.BRAKE_DEFAULT_LINES, false],
   ['two windows', RO.two, lib.BRAKE_DEFAULT_LINES, false],
@@ -1953,6 +1953,9 @@ const roStates = () => [
   ['a reset window', RO.reset, lib.BRAKE_DEFAULT_LINES, false],
   ['a saved set', RO.reading, RO_SAVED, true],
   ...lib.BRAKE_DEFAULT_LINES.map(at => [`in force at ${at}%`, roLevel(at), lib.BRAKE_DEFAULT_LINES, false]),
+  ...RO_SAVED.map(at => [`a saved set in force at ${at}%`, roLevel(at), RO_SAVED, true]),
+  ['two windows in force at 96%', [{ kind: 'five_hour', percentUsed: 96, resetsAt: roAt(3_600_000) }, { kind: 'seven_day', percentUsed: 33, resetsAt: roAt(2 * 86_400_000) }], lib.BRAKE_DEFAULT_LINES, false],
+  ['two windows in force at 85%', [{ kind: 'five_hour', percentUsed: 40, resetsAt: roAt(3_600_000) }, { kind: 'seven_day', percentUsed: 85, resetsAt: roAt(3_600_000) }], lib.BRAKE_DEFAULT_LINES, false],
 ]
 const roLong = ls => ls.filter(l => l.length > 60).map(l => `${l.length} characters: ${l}`)
 const roGroups = ls => {
@@ -2050,7 +2053,7 @@ const roNames = (ls, rows, windows) => {
   const row = level === null ? null : (rows.filter(r => level >= r.at).pop() ?? null)
   const next = rows.find(r => level === null || level < r.at)
   const want = [
-    row ? `In force: ${row.at}% ${row.word}` : `In force: nothing (under the ${rows[0].at}% line)`,
+    row ? `In force: ${row.at}% ${row.word}${row === rows[0] ? '' : ' and every line under it'}` : `In force: nothing (under the ${rows[0].at}% line)`,
     next ? `Next: ${next.at}% ${next.word}` : 'Next: none, this is the last line.',
   ]
   const got = [ls.find(l => l.startsWith('In force:')), ls.find(l => l.startsWith('Next'))]
@@ -2080,20 +2083,13 @@ const roWindowGap = ls => {
   if (ls[i - 1] !== '') return [`no blank line before the second window: ${JSON.stringify(ls[i - 1])}`]
   return roResetLine.test(ls[i - 2] ?? '') ? [] : [`the first window block does not end with its Resets line: ${JSON.stringify(ls[i - 2])}`]
 }
-// The /brake usage reply, the reading as a reader gets it through the command, in each state the command shows.
+// The /brake usage reply, the reading as a reader gets it through the command, in each state roStates lists.
 const roRouteLong = async () => {
-  const states = [
-    ['no reading', async () => {}],
-    ['a reading', h => measure(h, RO.reading)],
-    ['two windows', h => measure(h, RO.two)],
-    ['a reset window', h => measure(h, RO.reset)],
-    ['a saved set', async h => { await brakeCmd(h, 'usage 60 70 80 90 95'); await measure(h, RO.reading) }],
-    ...lib.BRAKE_DEFAULT_LINES.map(at => [`in force at ${at}%`, h => measure(h, roLevel(at))]),
-  ]
   const bad = []
-  for (const [name, setup] of states) {
+  for (const [name, windows, lines, custom] of roStates()) {
     const h = await brakeHost()
-    await setup(h)
+    if (custom) await brakeCmd(h, `usage ${lines.join(' ')}`)
+    if (windows.length) await measure(h, windows)
     bad.push(...roLong((await brakeCmd(h, 'usage')).text.split('\n')).map(p => `${name}: ${p}`))
   }
   return bad
@@ -2138,8 +2134,11 @@ await test('read-out layout control: the layout sample in the brief passes every
 })
 
 await test('read-out: no line of the read-out is longer than 60 characters, in any state', async () => {
-  same(roStates().flatMap(([name, windows, lines, custom]) => roLong(roLs(windows, lines, custom)).map(p => `${name}: ${p}`)), [], 'read-out lines over 60 characters')
-  same(await roRouteLong(), [], '/brake usage lines over 60 characters, as the command returns them')
+  const long = [
+    ...roStates().flatMap(([name, windows, lines, custom]) => roLong(roLs(windows, lines, custom)).map(p => `${name}: ${p}`)),
+    ...(await roRouteLong()), // the same lines as the /brake usage command returns them
+  ]
+  same(long, [], 'read-out lines over 60 characters, in the layout or in the /brake usage reply')
 })
 
 await test('read-out: the groups are separated by one blank line, with none doubled and none at either end', () => {
@@ -2187,6 +2186,9 @@ await test('read-out: the Lines header names the lines as default or saved with 
 })
 
 await test('read-out: In force and Next name a level by its row word, never by an old name such as no Workflow or wind-down', () => {
+  const at = (custom, level) => roStates().some(([, w, , c]) => c === custom && roLevelOf(w) === level)
+  assert.ok(at(false, lib.BRAKE_DEFAULT_LINES[0]) && at(false, lib.BRAKE_DEFAULT_LINES[4]) && at(true, RO_SAVED[0]) && at(true, RO_SAVED[4]),
+    'scope: roStates lacks the lowest or a higher line, for the default set or the saved set')
   same(roStates().flatMap(([name, windows, lines, custom]) => roNames(roLs(windows, lines, custom), lib.brakeRows(lines), windows).map(p => `${name}: ${p}`)), [], 'the In force and Next lines')
 })
 
