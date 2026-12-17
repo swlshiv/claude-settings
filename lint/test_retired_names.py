@@ -52,7 +52,7 @@ def make_repo(files):
             with open(full, "wb") as handle:
                 handle.write(text)
             continue
-        with open(full, "w", encoding="utf-8") as handle:
+        with open(full, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
     return repo
@@ -377,7 +377,7 @@ def write(repo, rel, text):
     """Write rel into repo and stage it, as make_repo does."""
     full = os.path.join(repo, rel)
     os.makedirs(os.path.dirname(full), exist_ok=True)
-    with open(full, "w", encoding="utf-8") as handle:
+    with open(full, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
     subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
 
@@ -684,7 +684,7 @@ class RetiredTableContract(unittest.TestCase):
 
     def test_unreadable_repo_is_unknown_not_a_finding(self):
         folder = tempfile.mkdtemp(prefix="not-git-", dir=RUN_FOLDER)
-        with open(os.path.join(folder, "GLOSSARY.md"), "w", encoding="utf-8") as handle:
+        with open(os.path.join(folder, "GLOSSARY.md"), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(retired_table([("old-row-name", "new-row-name", "—")]))
         code, first, _ = self.run_check(folder)
         self.assertEqual((code, first), (2, "check_retired_names: UNKNOWN: git ls-files could not list %s" % folder),

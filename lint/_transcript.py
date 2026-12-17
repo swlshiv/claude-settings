@@ -49,6 +49,7 @@ DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its sessio
 ARTIFACT_DATA = tuple(p for p in ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB) if p)
 WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
 TOOL_WRITE_VERBS = ("write", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
+SHAPED_TOOL_VERBS = TOOL_WRITE_VERBS + ("delete",)  # the verbs as_artifact_data reads as an ArtifactData call: db_delete stands for delete, which is no WRITE_VERBS write
 
 
 def read_transcript_counted(path):
@@ -737,11 +738,11 @@ def as_artifact_data(name, inp):
     a tool call. A claude-artifacts db_write (`slug` and `ops`, each op `{op, path, data, ifVersion}`) is the batch of those
     ops, each split into collection and doc_id from its `path` (`collection/doc_id`); an op `merge` reads as `update`, the
     write it does to an item's fields. A db_str_replace (`slug`, `path`,
-    `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc. The page's url comes from the slug, and the
+    `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc; a db_delete (`slug`, `path`) is a delete of that doc. The page's url comes from the slug, and the
     slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use. Any other
     call, a db_get included, and a call that already carries a url or an action, comes back as it is."""
     verb = tool_verb(name)
-    if (verb not in TOOL_WRITE_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
+    if (verb not in SHAPED_TOOL_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
             or "url" in inp or "action" in inp):
         return name, inp
     import layout  # lazy: only a db call needs it
@@ -755,8 +756,8 @@ def as_artifact_data(name, inp):
             if write.get("op") == "merge":  # the server's merge writes fields as an update does: readers know update
                 write["op"] = "update"
     else:
-        shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")}, action="str_replace",
-                      **_split_path(inp.get("path")))
+        shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")},
+                      action="str_replace" if verb == "str_replace" else "delete", **_split_path(inp.get("path")))
     return ARTIFACT_DATA[0], shaped
 
 

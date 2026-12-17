@@ -311,6 +311,9 @@ REASON_MAY_NAME = {
     # The refusal names the now-central helper a session reads the time from, ~/.claude/bin/now-central. That path
     # is the remedy, so the rule may name its folder, as handoff-unread does. The other fragments stay forbidden.
     "message-time-matches-clock": (".claude",),
+    # The refusal names the lease helper a session runs to take the page-writer hat, ~/.claude/bin/lease. That path is the
+    # remedy, as the now-central path is for message-time-matches-clock, so the rule may name its folder. The other fragments stay forbidden.
+    "page-writer-only": (".claude",),
     # The two-worktrees-one-branch remedy names `git switch -c <new-branch> <start>`: a branch of the
     # caller's own. The forbidden target is the held branch's checkout, not that create form. The check
     # matches a fragment as text, so this one entry permits `git switch` as a whole in this rule's reason.
