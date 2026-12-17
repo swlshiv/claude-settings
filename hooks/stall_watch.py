@@ -1815,7 +1815,8 @@ def app_refused(refused, number, repo):
 
 def scan_ci_wait(transcript):
     """(open_ci_wait's answer, cancels, live, desktop, autofix, ask_autofix). ask_autofix is the PR of a desktop ready wait that
-    holds a check-in and has no Auto-fix on, unless the app refused Auto-fix for it (app_refusal), else None. desktop is true when a record read says the session is the
+    holds a check-in and has no Auto-fix on, unless the app refused Auto-fix for it (app_refusal), else None ('' for a bare
+    ready call; a draft wait with its own check-in keeps the ask of the ready wait it replaced). desktop is true when a record read says the session is the
     desktop app's (its remedy then names Auto-fix first, CI_REMEDY_DESKTOP). autofix is true when the app has Auto-fix on
     for the open wait's PR (app_watches): the block then says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
     cancels is the check-ins to delete, as (PR, tool, returned id, fire
@@ -1857,6 +1858,7 @@ def scan_ci_wait(transcript):
     prs = OpenedPRs()  # the PRs this session opened, and the branches and heads that tie a status read to one
     tracked = {}  # call id -> [its track events (kind, data, folder), the check-ins set since the call], until its result is read
     desktop = False  # true once a record says the session is the desktop app's
+    parked = None  # a ready wait that holds a check-in, replaced by a draft wait: it still owes its Auto-fix ask
 
     def hits(w, ev):  # does this merge, close or return to draft close the wait w?
         return ev[0] == "mergeany" or (ev[0] in ("merge", "undo") and (not w[0].isdigit() or w[0] == ev[1]))
@@ -1916,6 +1918,8 @@ def scan_ci_wait(transcript):
                         act = prs.apply(kind, data, folder, ev[2], ev[3])
                         if act and act[0] == "anchor":
                             if wait is None or wait[1] or (wait[0] == act[1] and wait[3] != "ready"):
+                                if wait is not None and wait[3] == "ready" and wait[1]:
+                                    parked = wait
                                 replaced(wait or last)
                                 marks = []
                                 wait, last = [act[1], set(entry[1]), act[2], "draft", folder], None
@@ -1948,7 +1952,7 @@ def scan_ci_wait(transcript):
                 if ev[0] == "ready":
                     marks.append([ev[2], wait and [wait[0], set(wait[1]), wait[2], wait[3], wait[4]]])
                     replaced(wait or last)
-                    wait, last = [ev[1], set(), ev[3], "ready", ev[4]], None
+                    wait, last, parked = [ev[1], set(), ev[3], "ready", ev[4]], None, None
                     continue
                 if ev[0] == "failed" and ev[2]:
                     ids = [m[0] for m in marks]
@@ -1963,6 +1967,8 @@ def scan_ci_wait(transcript):
                     prs.drafts.discard(ev[1])  # a merged or closed PR takes no more draft runs
                 if ev[0] in ("merge", "mergeany", "undo", "verdict"):
                     marks = []  # the wait changed for another reason; a late refusal restores nothing
+                if parked is not None and ev[0] in ("merge", "mergeany", "undo") and hits(parked, ev):
+                    parked = None
                 target = wait if wait is not None else last
                 if target is None:
                     continue
@@ -1990,10 +1996,12 @@ def scan_ci_wait(transcript):
                                    if c in held(wait) and placed[c][0] not in gone])
     open_pr = wait[0] if wait and not wait[1] else None
     autofix = bool(wait) and app_watches(watch, wait[0], wait[2])
-    # A desktop ready wait that holds a check-in still needs Auto-fix, unless the app refused it for this PR.
-    # A wait with no PR number cannot be matched to a set_monitor or a refusal, so no call could clear its block: it asks nothing.
-    ask_autofix = wait[0] if (wait and wait[1] and desktop and wait[3] == "ready" and wait[0].isdigit() and not autofix
-                              and not app_refused(refused, wait[0], wait[2])) else None
+    # A desktop ready wait that holds a check-in still needs Auto-fix, unless the app refused it for this PR. A draft wait that
+    # holds its own check-in leaves the ask of the ready wait it replaced (parked) in place. A bare ready call names no PR
+    # number, so its ask names '' and the caller prints "(this branch)": no set_monitor or refusal can match it to clear the ask.
+    src = wait if wait and wait[3] == "ready" else (parked if wait and wait[3] == "draft" and wait[1] else None)
+    ask_autofix = src[0] if (src and src[1] and desktop and not app_watches(watch, src[0], src[2])
+                             and not app_refused(refused, src[0], src[2])) else None
     return open_pr, cancels, live, desktop, autofix, ask_autofix
 
 
@@ -2181,12 +2189,13 @@ def stop():
                 # read it only when a check-in not yet fired could need deleting. A wait with no check-in starts no
                 # process, so its ask can name a PR merged by hand. A PR closed by hand prints no line (merge only).
                 number, repo, kept = live
-                if any(not has_fired(c[3], now) for c in kept):
+                unfired = any(not has_fired(c[3], now) for c in kept)
+                if unfired or ask_autofix == number:  # the ask's read is for a desktop wait only: ask_autofix is None elsewhere
                     try:
                         state = pr_state(repo, number)
-                        if state == "merged":
+                        if state == "merged" and unfired:
                             cancels = cancels + kept
-                        if state != "open":  # a PR merged or closed by hand has no run to wait on, so no Auto-fix to ask for
+                        if state != "open" and ask_autofix == number:  # a PR merged or closed by hand has no run to wait on, so no Auto-fix to ask for
                             ask_autofix = None
                     except Exception:  # a read that failed is unknown: the wait stays as the transcript left it
                         pass
@@ -2195,7 +2204,7 @@ def stop():
                 out["reason"] = "PR %s has a CI run to wait on (it is marked ready, it is a draft this session opened or pushed to, or its checks read as still running) and no check-in is set (decision ci-wait-reads-run-status). %s" % (pr or "(this branch)", (CI_REMEDY_DESKTOP_WATCHED if autofix else CI_REMEDY_DESKTOP) if desktop else CI_REMEDY)
             elif ask_autofix is not None:
                 out["decision"] = "block"
-                out["reason"] = "PR %s has a CI run to wait on, and this desktop session has Auto-fix off for it (decision ci-wait-reads-run-status). %s" % (
+                out["reason"] = "PR %s has a CI run to wait on, and this desktop session has no Auto-fix confirmed on for it (decision ci-wait-reads-run-status). %s" % (
                     ask_autofix or "(this branch)", CI_REMEDY_DESKTOP_AUTOFIX % (ask_autofix or "(this branch)"))
             # additionalContext reaches the model; a top-level systemMessage is shown to the owner only
             line = cancel_line(cancels, now)
