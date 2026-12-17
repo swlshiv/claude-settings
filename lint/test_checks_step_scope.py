@@ -215,6 +215,7 @@ MUST_STAY_UNSCOPED = [
     'Project-ops roles check',  # reads the session-tiers record and the project-ops templates at run time (audit hook, run-time open)
     'Project-ops roles fixture suite',  # its real-repo case reads the same record and templates at run time
     'Reply judge fixture suite',  # reads CLAUDE.md at run time (hooks/test_reply_judge.py), so a CLAUDE.md-only pull request must run it
+    'Judge failure alert contract suite',  # its reply row runs hooks/reply_judge.py, which reads CLAUDE.md at run time, so a CLAUDE.md-only pull request must run it
     'Nightly skip fixture suite',  # not audited yet, so it stays unscoped (fail safe)
     'Proc env read suite',  # not audited yet, so it stays unscoped (fail safe)
     'Stable workflow move job suite',  # not audited yet, so it stays unscoped (fail safe)
