@@ -498,6 +498,47 @@ def read_line_bounded(stream, secs=WAIT_BOUND):
     return box[0].decode("utf-8", "replace").strip() if box else ""
 
 
+@unittest.skipIf(os.name == "nt", "the gh shim is a POSIX sh file under ~/.claude/bin; its Windows lookup is not this case")
+class GhShimHome(unittest.TestCase):
+    """resolve_program("gh") returns ~/.claude/bin/gh, the gh shim, when that file is there, so a hook or tool reaches the shim whatever PATH
+    says. With no such file it finds gh on PATH, as before."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = _test_temp.run_folder()  # not `run`: that name is TestCase.run
+
+    def setUp(self):
+        self.h = load_helper()
+        self.dir = tempfile.mkdtemp(dir=self.folder)
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.home = os.path.join(self.dir, "home")
+        self.pathdir = os.path.join(self.dir, "path")
+        os.makedirs(os.path.join(self.home, ".claude", "bin"))
+        os.makedirs(self.pathdir)
+        self.path_gh = os.path.join(self.pathdir, "gh")  # the gh a PATH lookup finds
+        self.home_gh = os.path.join(self.home, ".claude", "bin", "gh")  # the shim's place under the home folder
+        self.write_gh(self.path_gh)
+
+    def write_gh(self, p):
+        with open(p, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\nexit 0\n")
+        os.chmod(p, 0o755)
+
+    def resolve(self):
+        env = {"PATH": self.pathdir, "HOME": self.home}
+        with mock.patch.dict(os.environ, {"HOME": self.home}):
+            return self.h.resolve_program("gh", env)
+
+    def test_the_home_shim_wins_over_the_gh_on_path(self):
+        self.write_gh(self.home_gh)
+        got = self.resolve()
+        self.assertEqual(got, self.home_gh, "resolve_program(\"gh\") returned %r, not the gh shim %r, with the shim present" % (got, self.home_gh))
+
+    def test_without_the_home_shim_the_gh_on_path_is_found(self):
+        got = self.resolve()
+        self.assertEqual(got, self.path_gh, "resolve_program(\"gh\") returned %r, not the gh on PATH %r, with no shim" % (got, self.path_gh))
+
+
 @unittest.skipUnless(os.name == "nt", "Windows only: the shell-job keeper runs only on Windows (elsewhere this class reports SKIP)")
 class ShellJob(unittest.TestCase):
     @classmethod
@@ -694,6 +735,27 @@ class ShellJob(unittest.TestCase):
         self.assertTrue(held_alive(parent), "the python parent died when its keeper was killed")
         self.assertTrue(held_alive(child), "the python child died when its keeper was killed")
         self.assertEqual(os.listdir(self.tmp), [], "the keeper wrote a file under TEMP")
+
+
+class HangStopCall(unittest.TestCase):
+    """run_until_hang is the call a caller that watches its own child makes under the hang stop (decision hang-stop). The child
+    sleeps 60 s, so a stop that never fires reads as a failed assert, not a stall."""
+
+    def setUp(self):
+        self.h = load_helper()
+
+    def test_a_child_silent_and_idle_past_its_hang_stop_is_stopped_as_a_hang(self):
+        code, _out, stopped = self.h.run_until_hang([sys.executable, "-c", "import time; time.sleep(60)"], hang=1)
+        self.assertTrue(stopped, "a child silent and idle for 1 s was not stopped as a hang")
+        self.assertEqual(code, self.h.HANG_EXIT, "a hang stop ends the tree with exit %d, not %r" % (self.h.HANG_EXIT, code))
+
+    def test_hang_seconds_default_reads_the_environment_and_falls_back_to_the_default(self):
+        with mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "7"}):
+            self.assertEqual(self.h.hang_seconds_default(), 7, "VERDICT_HANG_SECONDS=7 does not set the hang stop to 7 s")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("VERDICT_HANG_SECONDS", None)
+            self.assertEqual(self.h.hang_seconds_default(), self.h.HANG_SECONDS_DEFAULT,
+                             "with no VERDICT_HANG_SECONDS the hang stop is not the default %d s" % self.h.HANG_SECONDS_DEFAULT)
 
 
 if __name__ == "__main__":

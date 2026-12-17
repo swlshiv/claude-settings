@@ -932,6 +932,10 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_checks_step_scope.py
 
+      - name: Workflow step reader suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_workflow_steps.py
+
       - name: Hang shell suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_hang_shell.py
@@ -972,6 +976,10 @@ jobs:
       - name: rm shim fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_rm_shim.py
+
+      - name: gh shim App token suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_gh_shim.py
 
       - name: Landed-directory check fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3504,13 +3512,11 @@ jobs:
   # pull request and a dispatch: the catch share and the untested lines in the job summary, and both JSON logs as the `mutation-report`
   # artifact. Its readers are the batch's reviewer and the lane that reads a red run; nothing reads it on a push or a schedule.
   # It reports the catch share of the changed lines and never fails on it. It fails only when a known defect (.github/known-defects.json)
-  # is MISS or UNKNOWN, or a base entry is MISSING from the head list or CHANGED on it. The budget is a wall deadline, so the `--changed` step lasts at most the budget (1800 s: a change to hooks/guard.py ran 10 of 10 mutants in 978 s with a 1800 s budget, 1 of 10 at 600 s; step mutation-tests-for-cost) plus
-  # its setup (installs and control runs, before the deadline's mutants), not the 337 s the old start-only budget took on batch 11
-  # (59bff081..0497265b, limit 10, suite timeout 180 s). `--known-defects` took 7 s there, with a checkout and setup around
-  # 1 min; that run used a profile with no install. `--known-defects` now runs its own install after the `--changed` step removes
-  # its deps: one per lockfile hash, install and link, each up to INSTALL_TIMEOUT (900 s). A profile with an install adds up to 900 s
-  # (INSTALL_TIMEOUT) per lockfile hash to each of the two steps. claude_settings has no install. The first
-  # CI run on a batch with an install replaces the 7 min figure.
+  # is MISS or UNKNOWN, or a base entry is MISSING from the head list or CHANGED on it.
+  # The action passes no budget and no suite timeout: its steps have no time limit, and only the hang stop of their shell ends them
+  # (owner, 11:04 CST Dec 14, 2026, "b) Remove them"; decision hang-stop). The tool's own defaults stay in `hooks/mutate_guard.py` (`--suite-timeout`
+  # 120 s, the install's INSTALL_TIMEOUT 900 s per lockfile hash): they are the tool's, not the action's. `--known-defects` runs its own install
+  # after the `--changed` step removes its deps: one per lockfile hash, install and link. claude_settings has no install.
   mutation-report:
     runs-on: ubuntu-latest
     needs: scope

@@ -82,13 +82,10 @@ os.makedirs(os.path.join(OL_NOPAGE_REPO, ".git"), exist_ok=True)
 # write, not the page's (waiting_page_root, names_a_registered_artifact), so the page's item rules do not judge it. The page
 # stays on the old waiting-page key; the registry holds DB_REG with export false, so it needs no collections.
 DB_REG = "regnotes"
-OL_REG_REPO = os.path.join(ROOT, "ol-regrepo")
-os.makedirs(os.path.join(OL_REG_REPO, ".git"), exist_ok=True)
-os.makedirs(os.path.join(OL_REG_REPO, ".claude"), exist_ok=True)
-with open(os.path.join(OL_REG_REPO, ".claude", "layout-extras.json"), "w", encoding="utf-8") as _reg_file:
-    json.dump({"kinds": {}, "waiting-page": PQ_URL,
-               "artifacts": [{"id": DB_REG, "role": "notes", "export": False,
-                              "links": [{"account": "owner", "url": "https://claude.ai/artifact/" + DB_REG}]}]}, _reg_file)
+# The page writer holds the lease of this repo too: its page's item writes are judged by page-writer-only before the rules here.
+OL_REG_REPO = lt_lease_clone("ol-regrepo", holder=PQ_HOLDER, page=PQ_URL, artifacts=[
+    {"id": DB_REG, "role": "notes", "export": False,
+     "links": [{"account": "owner", "url": "https://claude.ai/artifact/" + DB_REG}]}])
 
 
 def ol_op(path, data, op="set", **extra):
@@ -99,7 +96,7 @@ def ol_op(path, data, op="set", **extra):
 def dbw(name, expected, slug, ops, cwd=PQ_REPO):
     """One claude-artifacts db_write call, as the page writer sends it. The rule is named on a deny only."""
     add("option letter keys: " + name, expected, "option-letter-keys" if expected == "deny" else None,
-        tool="mcp__claude-artifacts__db_write", cwd=cwd, slug=slug, ops=ops)
+        tool="mcp__claude-artifacts__db_write", cwd=cwd, slug=slug, ops=ops, session=PQ_HOLDER)
 
 
 # The page writer's ops are set, update, merge and delete. A merge writes an item's fields as an update does, so each write
@@ -126,7 +123,7 @@ def dbsr(name, expected, field, old_str, new_str):
     """One claude-artifacts db_str_replace call on the page's item, as the page writer sends it: one edit with no ops list
     and no op key, its input the captured shape (slug, path, field, old_str, new_str, ifVersion)."""
     add("option letter keys: " + name, expected, "option-letter-keys" if expected == "deny" else None,
-        tool="mcp__claude-artifacts__db_str_replace", cwd=PQ_REPO, slug=DB_PAGE, path="items/" + OL_DOC,
+        tool="mcp__claude-artifacts__db_str_replace", cwd=PQ_REPO, slug=DB_PAGE, path="items/" + OL_DOC, session=PQ_HOLDER,
         field=field, old_str=old_str, new_str=new_str, ifVersion=7)
 
 
@@ -211,9 +208,9 @@ ol("an update that carries options keyed a and none is denied", "deny", {"option
 ol("a set to another artifact is allowed", "allow", ol_item(options=ol_keyed("e2", "a", "c")),
    url="https://claude.ai/artifact/other")
 add("option letter keys: a batch with one item keyed e2, a and c is denied", "deny", "option-letter-keys",
-    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
+    tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
     writes=[ol_write(ol_item()), ol_write(ol_item(options=ol_keyed("e2", "a", "c")))])
-add("option letter keys: a batch of keyed items is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO,
+add("option letter keys: a batch of keyed items is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER,
     url=PQ_URL, action="batch", writes=[ol_write(ol_item()), ol_write(ol_item(multi=True, pick=["a", "c"]))])
 
 # An option's label that opens with a letter tag must name the key's letter. Incident, Nov 1 16:12 CST: options

@@ -142,9 +142,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 17c064720d7028291049d4f2be72fe0f027d5d58
+Built from store commit 5101cf1fb39bdbdc89d5a7bcdcc4c2d068aeb19d
 
-Built from records commit 9597164399756fa2e1f108ad8899a13808d4ec87
+Built from records commit f65559c17be8160992a7a20cdfd9d3256be7b73c
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -233,10 +233,11 @@ Built from records commit 9597164399756fa2e1f108ad8899a13808d4ec87
 - record, no date: "An owner override lifts it" — lanes-start-in-tool-worktrees, no step
 - record, no date: "Readings." — machine-load-brake, no step
 - record, 2026-12-09: "The CPU limit (one home)." — machine-load-brake, no step
-- record, no date: "Modes" — machine-load-brake, no step
+- record, 2026-12-13: "Modes" — machine-load-brake, no step
 - record, 2026-12-04: "Who reads the CPU today." — machine-load-brake, no step
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
+- record, no date: "A running job stops on a full disk." — machine-load-brake, no step
 - record, no date: "Not covered: `start_session`." — machine-load-brake, no step
 - record, no date: "The refusal" — machine-load-brake, no step
 - record, 2026-11-19: "A read error counts as normal." — machine-load-brake, no step

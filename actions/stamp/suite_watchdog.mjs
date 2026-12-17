@@ -73,7 +73,7 @@ export function leftoverExit(code, { lines = [], alive = [], unknown = [] } = {}
 
 // The child calls it before its first test. Windows: it waits for the go file, which the watchdog
 // writes once this process is in its job, or, off CI with no job, once it has chosen the fallback.
-// A go file that never appears means the watchdog is dead or stuck, so no job, cap or sweep covers
+// A go file that never appears means the watchdog is dead or stuck, so no hang stop or sweep covers
 // this process. It waits GO_WAIT_MS (default 40 s), then exits 1 before any test rather than run
 // tests nothing watches.
 export function waitForGo(env = process.env) {

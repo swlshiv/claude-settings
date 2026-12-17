@@ -17,9 +17,9 @@ Pinned here:
   7. each doc step (DOC_STEPS) carries the scope condition of its doc groups, one constant per group set, and the .md names
      its entry names are under a doc flag its `if:` reads (ALLOWED names aside).
   8. a docs-only change runs exactly the doc steps that list its group, or `any`, with no other step's change.
-  9. the six long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, sets its hang seconds and its
-     full-log switch to 1, and drops its step cap; no workflow job carries the 75-minute job cap (decision ci-job-caps).
-     The six short caps, the Windows jobs and the mutation jobs stay as they are.
+  9. the six long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, keeps its env, and sets
+     its full-log switch to 1; its hang stop is the 600 s default. No job or step in any workflow or action sets a time cap, the
+     Windows jobs and the mutation jobs included (decision time-limits-end-hangs-only).
   10. each mutation shard job (MutateVerdictCache) keeps its saved verdicts across a rerun of the same run: a restore step before
      its shard step and a save step after it, on the folder the shard step names under runner.temp.
 
@@ -481,6 +481,7 @@ MAIN_STEPS = [
     'Touched-test selector fixture suite',
     'Nightly skip fixture suite',
     'rm shim fixture suite',
+    'gh shim App token suite',
     'Mutation verdict fixture suite',
     'Mutation report-mode fixture suite',
     'Mutation JS engine fixture suite',
@@ -1959,8 +1960,6 @@ class MutateVerdictCache(unittest.TestCase):
 # suites: a whole-tree check can live in a test file (lint/test_no_window_spawn.py), and its name says check. A test-file step whose
 # name says neither is reported, so no step is skipped in silence.
 READY_LIST_SKIPS = {
-    ("checks", "Python 3.9 floor check"): "macOS deletes old files from its cache in the temp folder, and the check then exits 2 on every "
-                                          "ready run (debt floor-cache-purged-on-mac)",
     ("scope", "Detect which jobs and suites this change needs"): "CI's scope step: its flags come from the run's own base and green-head "
                                                                  "context (EVENT, BASE_SHA, GREEN_HEAD), and the ready pass runs ci-scope.sh itself",
     ("checks-debt-retire", "Compare the merge commit's tree with the PR head's"): "reads the merge commit CI builds for the pull request "

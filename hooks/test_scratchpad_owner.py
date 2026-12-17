@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-# The full guard suite runs past the 600 s limit of a debt's Retire check (lint/check_debt_retire.py), so the
-# scratchpad-owner debts name this file: it runs only that family of hooks/test_guard.py and exits with its code.
+# The full guard suite is too long to run on every debt close: a debt's Retire check runs its span in full
+# (lint/check_debt_retire.py), so the scratchpad-owner debts name this file: it runs only that family of
+# hooks/test_guard.py and exits with its code.
 import os
 import subprocess
 import sys

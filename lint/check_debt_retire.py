@@ -28,6 +28,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -154,17 +155,21 @@ def run_span(wt, span):
         return "red", "%s cannot run one case: the file has no unittest.main( call to read the name from argv" % span
     env = {k: v for k, v in os.environ.items() if k not in CHILD_SECRETS}  # the PR head's test code never reads the CLI's token
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    # No time limit: only the hang stop ends a test (decision hang-stop). stderr joins stdout, as the unittest summary prints to stderr.
     try:
-        r = _nowindow.run([exe, *argv[1:], path] + ([name] if name else []), cwd=wt, capture_output=True, encoding="utf-8", errors="replace", env=env)
+        code, output, hung = _nowindow.run_until_hang([exe, *argv[1:], path] + ([name] if name else []), cwd=wt, env=env, stdin=subprocess.DEVNULL,
+                                                      stderr=subprocess.STDOUT)
     except OSError as e:
         return "unknown", "%s did not start: %s" % (span, e)
-    if r.returncode == CANNOT_RUN:
+    if hung:
+        return "unknown", "%s printed nothing and used no CPU for %d s, so the hang stop ended it" % (span, _nowindow.hang_seconds_default())
+    if code == CANNOT_RUN:
         return "unknown", "%s could not run here, exit %d" % (span, CANNOT_RUN)
-    if r.returncode:
-        tail = " | ".join((r.stdout + r.stderr).strip().splitlines()[-5:])
-        return "red", "%s exited %d%s" % (span, r.returncode, ": " + tail[:400] if tail else "")
+    if code:
+        tail = " | ".join(output.strip().splitlines()[-5:])
+        return "red", "%s exited %d%s" % (span, code, ": " + tail[:400] if tail else "")
     if name is not None:
-        ran, skipped = unittest_counts(r.stdout + r.stderr)
+        ran, skipped = unittest_counts(output)
         if not ran:  # exit 0 proves nothing here: a file that never reaches unittest.main, or Python < 3.12 on a class with no tests, also exits 0
             return "red", "%s ran no case: the output has no unittest `Ran N tests` line with N >= 1" % span
         if skipped >= ran:

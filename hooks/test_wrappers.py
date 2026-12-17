@@ -872,8 +872,9 @@ def wrapper_entry(event, script, routes=(), word=None):
     """The entry under `event` whose command runs `script`, or None. With no `routes`, that is the one such entry.
     With `routes`, each route needs exactly one entry whose matcher covers it, and the entries must carry one command.
     With `word`, a shell route's entry is the one whose `if` is `<route>(*<word>*)`, and the MCP route's entry is the one
-    with no `if`. The entries of the other words are not this wrapper's, so they are not counted. The first route's entry
-    is returned."""
+    with no `if` whose matcher names that route. The entries of the other words are not this wrapper's, so they are not
+    counted: the MCP create row has no `if` and another matcher, so it is the create word's handler. The first route's
+    entry is returned."""
     needle = "/%s\"" % script
     found = [(group.get("matcher") or "", h) for group in load()["hooks"].get(event, [])
              for h in group.get("hooks", []) if needle in command_of(h)]
@@ -882,7 +883,10 @@ def wrapper_entry(event, script, routes=(), word=None):
     wanted = None if word is None else {
         route: None if route == MCP_UPDATE else "%s(*%s*)" % (route, word) for route in routes}
     if wanted is not None:
-        found = [(matcher, h) for matcher, h in found if h.get("if") in wanted.values()]
+        found = [(matcher, h) for matcher, h in found
+                 if h.get("if") in wanted.values()
+                 and (h.get("if") is not None or any(wanted[route] is None and re.fullmatch(matcher, route)
+                                                     for route in routes))]
     per_route = [[h for matcher, h in found if re.fullmatch(matcher, route)
                   and (wanted is None or h.get("if") == wanted[route])] for route in routes]
     if len(found) != len(routes) or any(len(hits) != 1 for hits in per_route):

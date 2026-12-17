@@ -7,9 +7,12 @@ Run: python3 lint/test_start_check_wiring.py. Reads settings.json at the reposit
 import json
 import os
 import re
+import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
+import limits  # noqa: E402  the one reader of the app's command-hook limit (hooks/limits.py)
 SETTINGS = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(HERE, "..", "settings.json")
 HOOK_NAME = "start_check.py"
 SOURCES = ("startup", "resume", "compact", "clear", "fork")
@@ -85,14 +88,18 @@ class StartCheckWiring(unittest.TestCase):
                 self.assertTrue(command.rstrip().endswith("exit 0"), "%s: the command does not end with exit 0" % event)
                 self.assertNotIn("exit 2", command, "%s: the command can exit 2, which blocks the session" % event)
 
-    def test_each_timeout_is_a_short_positive_number_of_seconds(self):
-        for event in EVENTS:
-            with self.subTest(event=event):
-                _, hook = self.entry(event)
-                timeout = hook.get("timeout")
-                self.assertTrue(isinstance(timeout, int) and not isinstance(timeout, bool) and 0 < timeout <= 10,
-                                "%s: the %s command's timeout is %r, want 1 to 10 seconds like its neighbours"
-                                % (event, HOOK_NAME, timeout))
+    def test_timeouts_follow_the_app_limit_ruling(self):
+        """An entry sets no timeout, so the app's command-hook limit applies (decision hang-stop). UserPromptSubmit is
+        the one event the app cuts sooner, so its entry sets the command-hook-timeout row's value."""
+        _, session_start = self.entry("SessionStart")
+        self.assertNotIn("timeout", session_start,
+                         "the SessionStart %s command sets timeout %r, want none: the app's command-hook limit applies"
+                         % (HOOK_NAME, session_start.get("timeout")))
+        _, prompt = self.entry("UserPromptSubmit")
+        want = limits.limit("command-hook-timeout")
+        self.assertEqual(prompt.get("timeout"), want,
+                         "the UserPromptSubmit %s command's timeout is %r, want the command-hook-timeout row, %r"
+                         % (HOOK_NAME, prompt.get("timeout"), want))
 
 
 if __name__ == "__main__":

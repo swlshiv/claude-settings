@@ -840,6 +840,21 @@ class Exit77(Case):
         self.assertEqual(pairs(found), [("d-77", "red")], "a red span after an exit-77 span, with a green cite, did not read as red: %s" % [f.text for f in found])
 
 
+class HangStop(Case):
+    """A Retire span that the hang stop ends (silent and idle for VERDICT_HANG_SECONDS) did not finish, so its close reads unknown,
+    never red: the stop is a stall, not a failed assert (run_span, decision hang-stop). The span sleeps 600 s, so a run without the
+    stop would read as a stall here, not a verdict."""
+
+    HANG = "import time\ntime.sleep(600)\n"
+
+    def test_h1_a_retire_span_the_hang_stop_ends_reads_unknown_not_red(self):
+        self.repo(debts={"d-hang": "Delete the old helper. Check: `tests/test_hang.py`."})
+        self.change(write={"tests/test_hang.py": self.HANG}, rm=["docs/debts/d-hang.md"])
+        with unittest.mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "1"}):
+            found = self.findings()
+        self.assertEqual(pairs(found), [("d-hang", "unknown")], "a Retire span the hang stop ended did not read as unknown: %s" % [f.text for f in found])
+
+
 class TemplateExcuses(unittest.TestCase):
     """The PR template's own excuse lines. A PR body starts from the template, so a live excuse line in it would excuse a
     path or a debt in every PR that keeps it (decision debt-close-runs-retire)."""
