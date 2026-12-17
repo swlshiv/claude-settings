@@ -2674,7 +2674,65 @@ case81() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81"
+# ---- Case 82: a stale install lock that the helper's rm and mv both refuse -> the wait still ends, exit 1, one line ----
+# take_lock breaks a lock older than ten minutes by renaming it, and each try counts toward the wait. When that rename is
+# refused, the try must still count, so the wait ends. The shims refuse every rm or mv whose argument is the lock path and
+# log each refusal. The fresh-lock run is the control: a live run's lock ends the wait at once, as it does today. The shims
+# copy hooks/test_install_src.sh's lockrm1 shims, because the two suites share no sourced helper file and each keeps its own
+# copy (stamp_problems says the same of its step).
+# lock_wait_run AGE: one helper run from the clone against the lock, aged AGE (fresh or old), with the shims on PATH. Sets
+# lw_ended (yes, or no when the helper was still alive at the cap and was killed), lw_rc and lw_out. The run is in the
+# background with a 20 s cap, so a helper that spins fails the case instead of hanging the suite.
+lock_wait_run() {
+  printf '19990101000000777\n' > "$lock"
+  if [ "$1" = old ]; then touch -t 202001010000 "$lock"; fi
+  ( cd "$d/clone" && exec env HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" CLAUDE_SETTINGS_LOCK_WAIT=1 MSYS=winsymlinks:nativestrict \
+      PATH="$SHIM:$PATH" bash "$SCRIPT" ) > "$work/case82-run" 2>&1 &
+  lw_pid=$!
+  lw_n=0
+  while kill -0 "$lw_pid" 2>/dev/null && [ "$lw_n" -lt 400 ]; do lw_n=$((lw_n + 1)); sleep 0.05; done
+  lw_ended=yes
+  if kill -0 "$lw_pid" 2>/dev/null; then lw_ended=no; kill "$lw_pid" 2>/dev/null; fi
+  wait "$lw_pid" 2>/dev/null; lw_rc=$?
+  lw_out=$(cat "$work/case82-run")
+}
+
+case82() {
+  name="case82: a stale install lock that the helper's rm and mv both refuse ends the wait within 20 s, exits 1, and prints one line naming the lock"
+  d="$work/case82"; h="$d/home"; mkdir -p "$h/.claude-cfg"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clone" stub
+  lock="$h/.claude-cfg/.claude-settings-install.lock"; ev="$d/refusals"; : > "$ev"
+  for tool in rm mv; do
+    real=$(command -v "$tool")
+    cat > "$SHIM/$tool" <<EOF
+#!/bin/sh
+for a in "\$@"; do
+  if [ "\$a" = "$lock" ]; then printf 'refused $tool\n' >> "$ev"; echo "$tool: refused for the test" >&2; exit 1; fi
+done
+exec "$real" "\$@"
+EOF
+    chmod +x "$SHIM/$tool"
+  done
+
+  lock_wait_run fresh
+  fresh_ended=$lw_ended; fresh_rc=$lw_rc; fresh_out=$lw_out; fresh_lines=$(printf '%s\n' "$lw_out" | grep -c lock)
+  lock_wait_run old
+  refusals=$(grep -c '^refused' "$ev")
+  lines=$(printf '%s\n' "$lw_out" | grep -c lock)
+
+  if [ "$fresh_ended" != yes ] || [ "$fresh_rc" -ne 1 ] || [ "$fresh_lines" != 1 ]; then
+    bad "$name" "precondition: a fresh lock held by another run ends the wait with exit 1 and one line naming the lock (ended $fresh_ended, exit $fresh_rc, $fresh_lines lock lines): $fresh_out"
+  elif [ "$lw_ended" = no ]; then
+    bad "$name" "the helper spun past 20 s on a stale lock that rm and mv both refused: a try whose break fails does not count toward the wait"
+  elif [ "$lw_rc" -ne 1 ]; then bad "$name" "exit $lw_rc on a stale lock that could not be removed, want 1: $lw_out"
+  elif [ "$refusals" -lt 1 ]; then bad "$name" "precondition: no rm or mv was refused on the lock, so the case proves nothing"
+  elif [ "$lines" != 1 ]; then bad "$name" "want one line naming the lock, got $lines: $lw_out"
+  elif [ "$(head -n 1 "$lock" 2>/dev/null)" != 19990101000000777 ]; then bad "$name" "the helper changed a lock it did not take"
+  else ok "$name"
+  fi
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81 case82"
 # A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
 # list cannot pass as a smaller suite.
 is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }
