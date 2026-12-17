@@ -49,8 +49,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 Needs Windows Developer Mode (Settings > System > For developers), or an admin shell, for real
-symlinks. Without it, the script copies the files and installs a git `post-merge` hook that
-re-copies them after every pull on `main`.
+symlinks. Without it, the script copies the files. No installer writes a git `post-merge` hook;
+the session-start refresh re-runs `install.sh` to update the copies.
 
 ### macOS, Linux
 
@@ -161,9 +161,9 @@ Once merged:
   fast-forwards local `main` and the live pin to `origin/main` when it can. It works in a
   detached child, so the session that starts it can load before the move ends. A session that
   starts after the child ends sees the move.
-* Local (copy mode, Windows without Developer Mode): the `post-merge` git hook copies the
-  changed files after your next `git pull` on `main`, and re-runs `install.ps1` itself if
-  `install.ps1` changed.
+* Local (copy mode, Windows without Developer Mode): the session-start refresh re-runs
+  `install.sh` once per new head of the pin, and that run copies the changed files. No git hook
+  is involved. A `post-merge` hook that an older `install.ps1` wrote is removed on its next run.
 * Cloud: the next new session runs the setup script, and each new or resumed session runs the `SessionStart` refresh hook; both pick up the change.
 
 ## The `merge` command

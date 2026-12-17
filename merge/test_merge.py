@@ -13506,7 +13506,7 @@ class RecordsRebuild(RecordsEnv):
         return self.head("main"), self.head()
 
     def merge_and_page_pushed_on(self):
-        """Push onto the head what `merge --ready` pushes on a head that lacks the base tip: the base merged in, then the page rebuilt on
+        """Push onto the head what a ready `merge --confirm` pushes on the default base when the head lacks the base tip: the base merged in, then the page rebuilt on
         that merge. The merge goes up from the other clone; the page is built in the tool's own checkout (tool_page). -> the page commit."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
@@ -13619,7 +13619,7 @@ class RecordsRebuild(RecordsEnv):
         self.assert_healed_merge(out, main_tip, before)
 
     def test_under_none_a_relayed_head_merges_across_the_merge_and_page_commits(self):
-        # The heal's commits are already on the head, as `merge --ready` pushes them. The relayed yes names the head before them, so the
+        # The heal's commits are already on the head, as a ready `merge --confirm` pushes them. The relayed yes names the head before them, so the
         # check must read a merge commit of the base as part of the relayed head (a head that moved in one run would pass it trivially).
         self.set_required("none")
         self.drop_pending_record()
@@ -14175,7 +14175,7 @@ class RecordsRebuild(RecordsEnv):
         self.assertTrue(getattr(self.host, "merged", False), out)
 
     def merge_and_page_over_a_draft_head(self):
-        """A draft head H whose page is current, then the tool's heal as `merge --ready` pushes it: main merged in, and the page rebuilt on that
+        """A draft head H whose page is current, then the tool's heal as a ready `merge --confirm` pushes it: main merged in, and the page rebuilt on that
         merge. -> (H, the live head L, main's tip). The heal's two commits are the tool's own, so the walk from L reaches H."""
         self.set_required(["all-jobs-passed"])
         self.drop_pending_record()
