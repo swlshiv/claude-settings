@@ -52,9 +52,9 @@ All ten closed without a merge at 2026-12-17 09:00 CST. Their changes reach main
 
 | PR | Closed | Title (REST) | Why, and what was done instead |
 |---|---|---|---|
-| #4611 | 2026-12-17 00:05 CST, not merged | Revive the CI alarm wake: every cap end on main wakes the batch runner (group 4) | Its cap-end alarm fires on a job that ends at its time cap. owner, 2026-12-13 23:30 CST: remove all time caps. That change is PR #4854 (Run every CI step under the hang shell and remove every time cap). PR #4854 was still an open draft on 2026-12-17, so the caps stay on main until it lands. If PR #4854 stalls, this drop needs a re-read. Main already reads cancelled or timed-out jobs as not red, and reruns failed jobs once (`full-run-alarm.yml`). Not carried: the `!cancelled()` guard on the never-started flag step, and the single home for the cap reader. |
+| #4611 | 2026-12-17 00:05 CST, not merged | Revive the CI alarm wake: every cap end on main wakes the batch runner (group 4) | Its cap-end alarm fires on a job that ends at its time cap. owner, 2026-12-13 23:30 CST: remove all time caps. That change is PR #4854 (Run every CI step under the hang shell and remove every time cap). PR #4854 was still an open draft on 2026-12-17, so the caps stay on main until it lands. If PR #4854 stalls, this drop needs a re-read. Its close note says main already reads cancelled or timed-out jobs as not red, and reruns failed jobs once (`full-run-alarm.yml`). Not carried: the `!cancelled()` guard on the never-started flag step, and the single home for the cap reader. |
 | #4688 | 2026-12-17 00:01 CST, not merged | Delete the push report's path-filter reader (group 4 follow-up b) | Its close note: the push report is not ported to main. Main's draft watch already starts a watch on a push to an open draft PR, so deleting the reader has no job on main. The debt narrowed in #4949 instead. |
-| Port of #4606 to main | No PR on record | The brief named it "send guard push-report tests." PR #4606's REST title is "Revive the push report: a report after a push names the head's CI state (group 4)." #4606 merged 2026-12-11 21:11 CST into the old messaging branch only. | Stopped. PR 4949's body says the port was stopped under owner, 2026-12-11 18:53 CST: check main for overlap before a push. Main's draft watch does most of that job. Instead, PR 4949 narrowed the debt. |
+| Port of #4606 to main | PR number unknown: this update read none | The brief named it "send guard push-report tests." PR #4606's REST title is "Revive the push report: a report after a push names the head's CI state (group 4)." #4606 merged 2026-12-11 21:11 CST into the old messaging branch only. | Stopped. PR 4949's body says the port was stopped under owner, 2026-12-11 18:53 CST: check main for overlap before a push. Main's draft watch does most of that job. Instead, PR 4949 narrowed the debt. |
 
 ### Still to port
 
@@ -67,7 +67,7 @@ All ten closed without a merge at 2026-12-17 09:00 CST. Their changes reach main
 
 - Group 1 is #4607, "Revive the mailbox core: mail status, cloud route by mail send, feedback guard counts mail send". It merged 2026-12-11 15:58 CST into the old messaging branch only, as merge commit 8dda3443866.
 - Its body names three old PRs it carries: #3137 (mail status read receipt), #2890 (cloud to cloud by mail send) and #3211 (feedback guard counts a mail send).
-- It is rebuilt for main as a HOLD draft, `PR <new>`.
+- It is being rebuilt for main as a HOLD draft, `PR <new>`.
 - owner, 2026-12-16 23:44 CST: the mailbox core waits until the owner switches to git messaging.
 - Decision `mailbox-core-waits` comes with PR 4996. It is not on main yet.
 
@@ -280,6 +280,8 @@ All ten closed without a merge at 2026-12-17 09:00 CST. Their changes reach main
 | #4130 | 2026-12-07 | Ready pass: read the clash first and hold a per-machine lock | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): replaced by commit e00a7877c5 (clash-first half); lock half dropped; tagged replaced and closed |
 
 ## Merged
+
+Swept to 2026-12-06, plus #4949 (added 2026-12-17). Other merges to main from 2026-12-06 to 2026-12-17 were not swept, so this table is not complete for that window. #4484, the shared builder that #4607 is rebuilt on, is one candidate. It was not read.
 
 | PR | Merged | Title | Area |
 |---|---|---|---|
