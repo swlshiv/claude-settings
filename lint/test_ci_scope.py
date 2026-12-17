@@ -2423,7 +2423,7 @@ class ModTestsRunsEveryCheck(unittest.TestCase):
 # above stay about the base flags.
 LINT_FLAGS = ("lint_red_run", "lint_plan_refuter", "lint_ruling_kind", "lint_comment_narration")
 LINT_STEPS = {  # flag -> the `name:` of each step it controls in checks.yml
-    "lint_red_run": ("Red-run trailer",),
+    "lint_red_run": ("Red-run trailer", "Kept growth suite"),
     "lint_plan_refuter": ("Plan refuter line",),
     "lint_ruling_kind": ("Ruling kind check",),
     "lint_comment_narration": ("Comment narration check", "Copied lists check", "Time-pinned new-finding check"),
