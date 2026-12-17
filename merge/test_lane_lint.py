@@ -3147,6 +3147,22 @@ class CrossMeasure(LaneFixture):
                 skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
                 self.assertEqual(skipped, [], "scope %s skipped the concept page %s, which holds a hand-text clash: %s" % (scope, CONCEPT_PAGE, printed))
 
+    def test_a_concept_page_with_a_duplicated_begin_marker_clashing_in_its_block_still_refuses_in_the_wide_scopes(self):  # the keep: two begin markers are no one block, so the page is no skip
+        def page(beta):  # a block with a second begin marker, and beta after it: the clash lies after the second marker
+            return "Hand text.\n%s\n- ruling: alpha\n%s\n- ruling: %s\n%s\n" % (CONCEPT_BEGIN, CONCEPT_BEGIN, beta, CONCEPT_END)
+        head, sib = self.concept_clash(page("beta"), page("lane seven"), page("lane eight"))
+        merged = self.merged_concept_page(head, sib)
+        self.assertEqual(merged.count(CONCEPT_BEGIN), 2, "precondition: the merged page does not hold two begin markers, so the case probes nothing")
+        self.assertGreater(merged.find("<<<<<<<"), merged.rfind(CONCEPT_BEGIN), "precondition: no conflict marker lies after the second begin marker, so the case probes nothing")
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a clash in a page with two begin markers did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertEqual(stop, "", "a clash in a page with two begin markers stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, which has two begin markers: %s" % (scope, CONCEPT_PAGE, printed))
+
     def test_a_conflict_naming_no_file_still_refuses_in_the_wide_scopes(self):  # no path read is no skip: the clash stays, named "(no file name read)"
         head = self.own_writes({"shared-a.txt": "lane 7\n"})
         sib = self.pr_writes(8, {"shared-a.txt": "lane 8\n"}, lane_body(OTHER))  # another session's open PR: the same file, edited
