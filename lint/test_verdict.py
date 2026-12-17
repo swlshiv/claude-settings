@@ -3112,8 +3112,9 @@ class DiskStopTest(unittest.TestCase):
     verdict then prints one stdout line
     that starts DISK and exits 28. The brake's new-call refusal reads the same floor. The drives are stood in
     (testing/disk_floor.py), so no case reads this host's disks. Each stop follows a read of a list entry, never a clock. The controls
-    name what must not stop: a drive that rises, one that stays full, an unread drive, a CI run, a git or a janitor sweep child, and a
-    watch inside a nested verdict."""
+    name what must not stop: a drive that rises, one that stays full, an unread drive, a CI run, a git, merge-tool or janitor sweep child,
+    a `ci-job --lint` or `--plan` run, and a watch inside a nested verdict. The recovery read judges a command word only where a shell
+    reads one: inside a string, a comment or quoted multi-line text, it is text."""
 
     def setUp(self):
         self.d = tempfile.mkdtemp(dir=RUN_FOLDER)
@@ -3128,18 +3129,86 @@ class DiskStopTest(unittest.TestCase):
             return run(code, os.path.join(self.d, "v.log"), env, timeout=DISK_CAP, launcher=DISK_LAUNCH)
 
     def start_disk_run(self, code, home=()):
-        """disk_run, started and not waited on: the verdict Popen, so a case can watch the drives' read log while the child runs. The
-        environment is disk_run's: the CI variables and the nested marker out, the drives stood in, the log in this case's folder."""
+        """disk_run, started and not waited on: the verdict Popen, so a case can watch the drives' read log while the child runs."""
         script = os.path.join(self.d, "fx.py")
         with open(script, "w", encoding="utf-8") as handle:
             handle.write(code)
+        return self.start_argv([sys.executable, script], home)
+
+    def start_argv(self, argv, home, stdin=None, extra=None):
+        """verdict started through the disk stand-in on `argv`, not waited on: the Popen a case watches while the child runs. The
+        environment is disk_run's: the CI variables and the nested marker out, the drives stood in, the log in this case's folder, and
+        `extra` on top (a PATH that puts a stand-in first)."""
         with watch_on():
             env = dict(os.environ)
         for key in ("VERDICT_HEARTBEAT", "STALL_WATCH_BEAT", "VERDICT_HANG_SECONDS", "VERDICT_FULL_LOG"): env.pop(key, None)
         env.update(stand_in_env(home, (), self.log))
         env["VERDICT_LOG"] = os.path.join(self.d, "v.log")
-        return subprocess.Popen(DISK_LAUNCH + [sys.executable, script], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        env.update(extra or {})
+        return subprocess.Popen(DISK_LAUNCH + list(argv), env=env, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True)
+
+    def tool_stand_in(self, name):
+        """A stand-in program `name`, first on PATH for the child of a start_argv run. It writes its pid to `<name>.pid` when it starts,
+        and it ends once `<name>.release` exists, or after 60 s, so an orphan from a failed case ends by itself.
+        -> (the `extra` environment that puts it first, its pid file, its release file)."""
+        bindir = os.path.join(self.d, "bin")
+        pidfile, release = os.path.join(self.d, name + ".pid"), os.path.join(self.d, name + ".release")
+        shebang = "#!/usr/bin/env python3" if os.name == "nt" else "#!%s" % sys.executable
+        body = ("import os, time\n"
+                "with open(%r, 'w') as handle:\n"
+                "    handle.write(str(os.getpid()))\n"
+                "for _ in range(1200):\n"
+                "    if os.path.exists(%r):\n"
+                "        break\n"
+                "    time.sleep(0.05)\n") % (pidfile, release)
+        _test_standin.write_standin(bindir, name, shebang + "\n" + body)
+        return {"PATH": bindir + os.pathsep + os.environ.get("PATH", "")}, pidfile, release
+
+    def run_spared(self, argv, tool):
+        """A recovery act under a falling drive: verdict on `argv`, whose `tool` is a stand-in. The stand-in is released only after the
+        watch has read past the fall, so a stop would end the run before its release. Asserts the run is still going at the read, the
+        watch read the drive three times, the stand-in started, and the run ends with its PASS line."""
+        extra, pidfile, release = self.tool_stand_in(tool)
+        proc = self.start_argv(argv, FULL_FALLING, extra=extra)
+        try:
+            until(lambda: len(self.reads()) >= 3 or proc.poll() is not None)
+            self.assertIsNone(proc.poll(), "verdict stopped %s under a falling drive, before its release: rc %s"
+                              % (" ".join(argv), proc.returncode))
+            self.assertGreaterEqual(len(self.reads()), 3, "scope: the watch read the drive fewer than three times, so the fall was never judged past")
+            self.assertTrue(os.path.exists(pidfile), "scope: the stand-in %s never started, so the run was not %s" % (tool, " ".join(argv)))
+            open(release, "w").close()
+            out, _ = proc.communicate(timeout=DISK_CAP)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        self.assertEqual(proc.returncode, 0, "verdict did not end the spared run with exit 0: rc %s: %s" % (proc.returncode, out))
+        self.assertTrue(out.startswith("PASS "), "the spared run did not end with the PASS line: " + out)
+
+    def run_stopped(self, argv, extra=None):
+        """A run that expects the disk stop: verdict on `argv` under a falling drive, not spared. -> (rc, stdout). A run still going
+        DISK_CAP seconds after its start gives rc None, which no stop assertion accepts."""
+        proc = self.start_argv(argv, FULL_FALLING, extra=extra)
+        try:
+            out, _ = proc.communicate(timeout=DISK_CAP)
+        except subprocess.TimeoutExpired:
+            return None, "the run was still going %d s after its start" % DISK_CAP
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        return proc.returncode, out
+
+    def assert_stopped(self, rc, out, what):
+        """The run ended with the disk stop's exit 28 and one DISK line on stdout."""
+        self.assertEqual(rc, 28, "verdict did not stop %s under a falling drive: rc %s: %s" % (what, rc, out))
+        self.assertEqual(len([l for l in out.splitlines() if l.startswith("DISK ")]), 1, "want one DISK line for %s: %s" % (what, out))
+
+    def bash_argv(self, script):
+        """`bash -c <script>` as a case starts it; a case on Windows with no Git Bash is skipped, as the other shell cases are."""
+        if no_git_bash(): raise unittest.SkipTest(POSIX_SKIP)
+        return [bash_program(), "-c", script]
 
     def reads(self):
         return disk_floor.read_log(self.log)
@@ -3305,12 +3374,7 @@ class DiskStopTest(unittest.TestCase):
     def test_control_a_git_child_is_never_stopped(self):
         """git is a recovery act the brake exempts. A `git hash-object --stdin` waits for its stdin, and it runs on past the fall: the
         test closes its stdin after the watch has read past the fall, and git ends with its own exit 0."""
-        with watch_on():
-            env = dict(os.environ)
-        env.update(stand_in_env(home=FULL_FALLING, log=self.log))
-        env["VERDICT_LOG"] = os.path.join(self.d, "v.log")
-        proc = subprocess.Popen(DISK_LAUNCH + ["git", "hash-object", "--stdin"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, env=env, text=True)
+        proc = self.start_argv(["git", "hash-object", "--stdin"], FULL_FALLING, stdin=subprocess.PIPE)
         try:
             self.assertTrue(until(lambda: len(self.reads()) >= 3 or proc.poll() is not None), "scope: the watch never read past the fall")
             self.assertGreaterEqual(len(self.reads()), 3, "scope: the watch stopped reading before the git child ended")
@@ -3332,11 +3396,7 @@ class DiskStopTest(unittest.TestCase):
         release = os.path.join(self.d, "release")
         with open(sweep, "w", encoding="utf-8") as handle:
             handle.write("import os, time\nwhile not os.path.exists(%r):\n    time.sleep(0.05)\nprint('SWEPT')\n" % release)
-        with watch_on():
-            env = dict(os.environ)
-        env.update(stand_in_env(home=FULL_FALLING, log=self.log))
-        env["VERDICT_LOG"] = os.path.join(self.d, "v.log")
-        proc = subprocess.Popen(DISK_LAUNCH + [sys.executable, sweep], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True)
+        proc = self.start_argv([sys.executable, sweep], FULL_FALLING)
         try:
             self.assertTrue(until(lambda: len(self.reads()) >= 3 or proc.poll() is not None), "scope: the watch never read past the fall")
             self.assertGreaterEqual(len(self.reads()), 3, "scope: the watch stopped reading before the sweep ended")
@@ -3348,6 +3408,57 @@ class DiskStopTest(unittest.TestCase):
                 proc.wait()
         self.assertEqual(proc.returncode, 0, "verdict stopped the janitor sweep under a falling drive: %s" % out)
         self.assertFalse([l for l in out.splitlines() if l.startswith("DISK ")], "the janitor sweep read a DISK line: " + out)
+
+    def test_control_a_merge_tool_run_is_never_stopped(self):
+        """`verdict merge 1 --confirm`: the merge tool is a recovery act, so the disk stop never ends it (guard_stream.py
+        _recovery_segment reads it through guard_merge_runs)."""
+        self.run_spared(["merge", "1", "--confirm"], "merge")
+
+    def test_control_a_verdict_merge_spelling_in_a_shell_line_is_never_stopped(self):
+        """`bash -c 'verdict merge 1 --confirm'`: a shell line whose command word is verdict is read as the wrapper, so the merge call
+        in it is spared. The `verdict` on PATH is a stand-in, released like the merge one."""
+        self.run_spared(self.bash_argv("verdict merge 1 --confirm"), "verdict")
+
+    def test_control_a_ci_job_lint_run_is_never_stopped(self):
+        """`ci-job --lint`: the lint waits for the CPU inside itself, so the disk stop spares it (the exemption list
+        FG_CPU_CI_JOB_EXEMPT in guard_stream.py)."""
+        self.run_spared(["ci-job", "--lint"], "ci-job")
+
+    def test_control_a_ci_job_plan_run_is_never_stopped(self):
+        """`ci-job --plan`: the plan runs nothing, so the disk stop spares it (the exemption list FG_CPU_CI_JOB_EXEMPT in
+        guard_stream.py)."""
+        self.run_spared(["ci-job", "--plan"], "ci-job")
+
+    def test_a_ci_job_suite_run_is_stopped_under_a_falling_drive(self):
+        """`ci-job unit` runs a job's suites, which the exemption does not name: a full disk stops it. The stand-in ends only on its
+        release, so a run that were spared would still be going at the stop."""
+        extra, _, _ = self.tool_stand_in("ci-job")
+        rc, out = self.run_stopped(["ci-job", "unit"], extra=extra)
+        self.assert_stopped(rc, out, "a ci-job suite run")
+
+    def test_a_git_word_in_a_quoted_string_does_not_spare_the_run(self):
+        """`echo "x; git status; y"` is one quoted argument, so its git is text. The run is judged as `sleep 25` and stopped. A split on
+        the `;` inside the quotes would read ` git status` there as a command and spare the run."""
+        rc, out = self.run_stopped(self.bash_argv('echo "x; git status; y"; sleep 25'))
+        self.assert_stopped(rc, out, "a sleep after a quoted git word")
+
+    def test_a_git_word_after_a_hash_comment_does_not_spare_the_run(self):
+        """`sleep 25 # wait; git status`: the `#` starts a comment to the end of its line, so the shell runs `sleep 25` alone and the
+        run is stopped. A split on the comment's `;` would read a git command there and spare the run."""
+        rc, out = self.run_stopped(self.bash_argv("sleep 25 # wait; git status"))
+        self.assert_stopped(rc, out, "a sleep with a git word in its comment")
+
+    def test_a_git_line_in_multi_line_quoted_text_does_not_spare_the_run(self):
+        """`echo "first`, then a line ` git status`, then `"; sleep 25`: the newlines are inside the quotes, so the git line is text, and
+        `sleep 25` after the closing quote is the command that is stopped. A split on newlines before the quotes are read would spare the run."""
+        rc, out = self.run_stopped(self.bash_argv('echo "first\n git status\n"; sleep 25'))
+        self.assert_stopped(rc, out, "a sleep after a multi-line quoted git line")
+
+    def test_control_a_lone_quote_in_a_comment_does_not_hide_the_merge_run_after_it(self):
+        """`# don't stop the merge`: the apostrophe is text in a comment, so it opens no quote, and the merge call on the next line is
+        still the command. The run is spared and ends with its PASS line. A reader that let the apostrophe open a quote would miss the
+        merge call and stop the run."""
+        self.run_spared(self.bash_argv("# don't stop the merge\nmerge 1 --confirm"), "merge")
 
     def test_only_the_outer_wrapper_watches_a_nested_one(self):
         """A verdict inside another verdict does not watch: the env marker the outer sets keeps the inner one quiet. So every read is the
