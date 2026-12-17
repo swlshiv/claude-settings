@@ -1,0 +1,1 @@
+- concept-write-needed-dead: `concept_write_needed` (lint/hook_catalog.py) has no caller after the concept pages leave main, and merge/merge.py (draft_step comment, near line 3180) still cites it. Slice F deletes both with the other page carries. Decision: records-index-at-merge. Seen: 2026-12-16 x1
