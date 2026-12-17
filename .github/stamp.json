@@ -43,6 +43,7 @@
       "Agent and skill model floor",
       "Skill model rows check",
       "Project-ops roles check",
+      "Python 3.9 floor check",
       "No-window spawn check",
       "No-window spawn fixture suite",
       "Suites have main check",

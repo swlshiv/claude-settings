@@ -302,6 +302,9 @@ MAIN_KINDS = {
     "compaction-default-window": "outside-code",
     "compaction-output-reserve": "outside-code",
     "compaction-summary-fraction": "outside-code",
+    "disk-full-gb": "owner-ruling",
+    "disk-full-share": "owner-ruling",
+    "disk-watch-seconds": "owner-ruling",  # the 1 s disk watch tick: the owner sets it, so its kind is owner-ruling
     "enqueue-lock-poll-seconds": "outside-measured",
     "enqueue-lock-wait-seconds": "outside-measured",
     "github-job-minutes": "outside-doc",
