@@ -2030,6 +2030,19 @@ class SuiteSteps(Job):
         self.assertEqual((rc, by_step(lines)), (0, {"Undo suite": "PASS"}),
                          "--lint must still run a suite that opens a file listed in REPORT_TARGETS\n" + out)
 
+    def test_a_family_file_gets_the_suite_of_the_module_that_loads_it(self):
+        # merge/merge.py loads merge/merge_lane_lint.py by path (load_family, decision merge-split-by-family), and the lane lint
+        # suite imports merge. No import names the family file, so the selector must read the load to pick that suite.
+        # Named failure: --tests-for names no suite for the family file, so a change to lane lint runs no lane lint suite.
+        self.make_repo({"merge/merge.py": 'def load_family(name):\n    return name\n_ll = load_family("merge_lane_lint.py")\n',
+                        "merge/merge_lane_lint.py": "X = 1\n",
+                        "merge/test_lane_lint.py": "import merge\n"}, {})
+        done = subprocess.run([sys.executable, self.MUTATE_GUARD, "--tests-for", "merge/merge_lane_lint.py"],
+                              cwd=self.root, capture_output=True, text=True, env=ENV)
+        self.assertIn("merge/test_lane_lint.py", done.stdout.split(),
+                      "the fixture: --tests-for names no suite that loads merge/merge_lane_lint.py through merge.py\n"
+                      + done.stdout + done.stderr)
+
     PREP_WIRING = step("Wiring suite", "echo prep\npython3 hooks/test_wiring.py")
     WIRING_WITH_ARG = step("Wiring suite", "python3 hooks/test_wiring.py -v")
     SELECTOR_ENV_LIMIT = "2"  # CI_JOB_SELECTOR_LIMIT in the hang case: the selector's limit in seconds, far under bin/ci-job's 60 s default
