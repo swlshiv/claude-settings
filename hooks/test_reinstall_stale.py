@@ -58,6 +58,7 @@ sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import limits  # noqa: E402  the one reader of hooks/limits.json (hooks/limits.py); HERE is on the path when run as a script
+from git_bash import find_git_bash  # noqa: E402  the Git Bash the hook runs the installer with (hooks/git_bash.py)
 
 ROOT = _test_temp.run_folder()
 HOOK = os.path.join(HERE, "stale_install.py")
@@ -80,6 +81,11 @@ RESTART_UNKNOWN = "claude-settings: restart check unknown (could not diff %s..%s
 NOT_REACHED = "claude-settings: reinstall did not reach %s (record at %s)"
 # The text a pin refresh that timed out prints, at the timeout the cases set (1 s).
 PIN_TIMEOUT = "pin refresh failed (timed out after 1 s)"
+# The ERROR texts the stub installer prints in the cases that name a cause. install.sh's log() writes the same form.
+OUT_CAUSE = "the pinned checkout is not detached at main"
+ERR_CAUSE = "the install target is read-only"
+DECOY_CAUSE = "an early error that a later one supersedes"
+FINAL_CAUSE = "the last error, the one a user must read"
 # A timeout case waits out the installer bound the hook has on the code under test (100 s), so its guard sits above.
 TIMEOUT_GUARD = 130
 GIT_LOCATORS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
@@ -87,7 +93,7 @@ GIT_LOCATORS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECT
 HOOK_ENV_DROP = GIT_LOCATORS + ("CLAUDE_CODE_REMOTE", "CLAUDE_CONFIG_DIR", "CLAUDE_SETTINGS_FETCH_TIMEOUT",
                                 "CLAUDE_SETTINGS_REF", "CLAUDE_SETTINGS_REINSTALL_TIMEOUT", "CS_HOOK_INPUT",
                                 "GIT_SHIM_LS_REMOTE", "GIT_SHIM_DIFF", "GIT_SHIM_REVLIST", "STUB_EXIT",
-                                "STUB_RECORD_SHA", "STUB_REFRESH_COUNTER")
+                                "STUB_OUT_FILE", "STUB_ERR_FILE", "STUB_RECORD_SHA", "STUB_REFRESH_COUNTER")
 HOOK_ONLY = {"hooks/config_watch.py": "pass  # tweak\n"}
 COST_TERMS = (
     ("the process starts", r"(?i)process(?:es)? starts?|python starts?|starts? (?:one|a|1) python"),
@@ -119,12 +125,15 @@ exec "$GIT_SHIM_REAL" "$@"
 # Stands in for install.sh: counts each run, logs the CLAUDE_SETTINGS_REF and CS_HOOK_INPUT it saw, fetches origin
 # as the real installer does, and writes the install record when STUB_WRITE_RECORD is set. When STUB_EXIT is set it
 # exits with that code first, before the fetch and the record. When STUB_RECORD_SHA is set it writes that sha and
-# exits 0 with no fetch: an installer whose fetch failed after the hook's trigger reached it.
+# exits 0 with no fetch: an installer whose fetch failed after the hook's trigger reached it. When STUB_OUT_FILE or
+# STUB_ERR_FILE is set, the stub first prints that file's text to stdout or stderr: the lines a failing install prints.
 STUB = r'''#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd -P)
 printf '%s\n' "$*" >> "$STUB_COUNTER"
 printf 'CLAUDE_SETTINGS_REF=%s\n' "${CLAUDE_SETTINGS_REF-unset}" >> "$STUB_ENV_LOG"
 printf 'CS_HOOK_INPUT=%s\n' "${CS_HOOK_INPUT-unset}" >> "$STUB_ENV_LOG"
+[ -n "$STUB_OUT_FILE" ] && cat "$STUB_OUT_FILE"
+[ -n "$STUB_ERR_FILE" ] && cat "$STUB_ERR_FILE" >&2
 [ -n "$STUB_EXIT" ] && exit "$STUB_EXIT"
 if [ -n "$STUB_RECORD_SHA" ]; then
   sha=$STUB_RECORD_SHA
@@ -379,7 +388,7 @@ class Fixture:
         return env
 
     def hook_env(self, cloud=True, ls_remote=None, timeout=None, diff=None, stub_exit=None, settings_ref=None,
-                 record_sha=None, reinstall_timeout=None, revlist=None):
+                 record_sha=None, reinstall_timeout=None, revlist=None, stub_out=None, stub_err=None):
         env = dict(os.environ)
         for key in HOOK_ENV_DROP:
             env.pop(key, None)
@@ -408,6 +417,10 @@ class Fixture:
             env["CLAUDE_SETTINGS_REINSTALL_TIMEOUT"] = reinstall_timeout
         if revlist:
             env["GIT_SHIM_REVLIST"] = revlist
+        if stub_out:
+            env["STUB_OUT_FILE"] = stub_out
+        if stub_err:
+            env["STUB_ERR_FILE"] = stub_err
         return env
 
     def sha(self, repo, rev):
@@ -488,6 +501,12 @@ class Fixture:
     def run_stub(self, **options):
         return subprocess.run([os.path.join(self.source, "install.sh"), "--cloud"], capture_output=True,
                               text=True, cwd=self.home, env=self.hook_env(**options))
+
+    def installer_text(self, name, text):
+        """Writes the text a stub installer prints and returns its path, for hook_env's stub_out or stub_err."""
+        path = os.path.join(self.root, name)
+        write_file(path, text)
+        return path
 
     def installer_env(self):
         """The CLAUDE_SETTINGS_REF and CS_HOOK_INPUT the installer saw last, as text; "unset" where it saw none."""
@@ -987,6 +1006,48 @@ class StaleInstall(unittest.TestCase):
         self.assertEqual(run.lines, ["claude-settings: reinstall failed (exit 3)"],
                          "want one failure line; stderr: %s" % run.tail())
         self.assertEqual(fx.installer_runs(), ["--cloud"], "want one installer run, with --cloud")
+
+    # A failed reinstall's line names the installer's ERROR line, whichever stream it came on. The installer's log()
+    # writes to stdout, so the stdout case is the one a user meets; stderr is kept too.
+
+    def test_installer_error_on_stdout_is_named_in_the_failure_line(self):
+        fx, old, new = behind(self._testMethodName)
+        self.assertNotEqual(fx.origin_tip("main"), fx.record_sha(), "scope: origin is not ahead of the record")
+        text = "claude-settings: ERROR: %s; fix that and run it again.\n" % OUT_CAUSE
+        out = fx.installer_text("installer-out.txt", text)
+        run = fx.run_hook(stub_exit="1", stub_out=out)
+        self.assertEqual(fx.installer_runs(), ["--cloud"], "scope: the installer did not run once with --cloud")
+        self.assertTrue(any(OUT_CAUSE in line for line in run.lines),
+                        "the failure line does not name the installer's stdout ERROR %r: %r; stderr: %s"
+                        % (OUT_CAUSE, run.lines, run.tail()))
+
+    def test_installer_error_on_stderr_is_named_in_the_failure_line(self):
+        fx, old, new = behind(self._testMethodName)
+        self.assertNotEqual(fx.origin_tip("main"), fx.record_sha(), "scope: origin is not ahead of the record")
+        text = "claude-settings: ERROR: %s; fix that and run it again.\n" % ERR_CAUSE
+        err = fx.installer_text("installer-err.txt", text)
+        run = fx.run_hook(stub_exit="1", stub_err=err)
+        self.assertEqual(fx.installer_runs(), ["--cloud"], "scope: the installer did not run once with --cloud")
+        self.assertTrue(any(ERR_CAUSE in line for line in run.lines),
+                        "the failure line does not name the installer's stderr ERROR %r: %r; stderr: %s"
+                        % (ERR_CAUSE, run.lines, run.tail()))
+
+    def test_installer_flood_names_the_last_error(self):
+        fx, old, new = behind(self._testMethodName)
+        self.assertNotEqual(fx.origin_tip("main"), fx.record_sha(), "scope: origin is not ahead of the record")
+        flood = "".join("claude-settings: copying hook file %05d into the checkout\n" % i for i in range(5000))
+        text = "claude-settings: ERROR: %s\n" % DECOY_CAUSE + flood + "claude-settings: ERROR: %s\n" % FINAL_CAUSE
+        self.assertGreater(len(text), 256 * 1024, "scope: the installer output is not over 256 KiB")
+        out = fx.installer_text("installer-out.txt", text)
+        run = fx.run_hook(stub_exit="1", stub_out=out, reinstall_timeout="20")
+        self.assertEqual(fx.installer_runs(), ["--cloud"], "scope: the installer did not run once with --cloud")
+        self.assertEqual(run.rc, 0, "the hook did not finish (rc %r): %s" % (run.rc, run.tail()))
+        self.assertFalse(any("timed out" in line for line in run.lines),
+                         "the installer output held the reinstall until its timeout: %r" % run.lines)
+        self.assertTrue(any(FINAL_CAUSE in line for line in run.lines),
+                        "the failure line does not name the last ERROR %r: %r" % (FINAL_CAUSE, run.lines))
+        self.assertFalse(any(DECOY_CAUSE in line for line in run.lines),
+                         "the failure line names an earlier ERROR %r, not the last: %r" % (DECOY_CAUSE, run.lines))
 
     # A failed reinstall is not retried for the same head, and a later prompt on that head still reports the install as
     # stale. A fixture installer that exits 1 stands in for a reinstall that cannot run (a held lock, a mirror that
@@ -2001,6 +2062,17 @@ class Harness(unittest.TestCase):
         self.assertEqual(done.returncode, 0, "stub installer exited %d: %s" % (done.returncode, done.stderr.strip()))
         self.assertEqual(fx.record_sha(), old, "stub did not write the sha it was given")
         self.assertNotEqual(fx.origin_tip("main"), old, "scope: origin did not move on, so the sha is not stale")
+
+    def test_control_stub_prints_the_output_files_it_is_given(self):
+        fx, old, new = behind(self._testMethodName)
+        out = fx.installer_text("control-out.txt", "control stdout line\n")
+        err = fx.installer_text("control-err.txt", "control stderr line\n")
+        done = subprocess.run([find_git_bash() or "bash", os.path.join(fx.source, "install.sh"), "--cloud"],
+                              capture_output=True, text=True, cwd=fx.home,
+                              env=fx.hook_env(stub_exit="1", stub_out=out, stub_err=err))
+        self.assertEqual(done.returncode, 1, "stub installer exited %d, want the 1 it was given" % done.returncode)
+        self.assertIn("control stdout line", done.stdout, "stub did not print its stdout file: %r" % done.stdout)
+        self.assertIn("control stderr line", done.stderr, "stub did not print its stderr file: %r" % done.stderr)
 
     def test_control_git_shim_fails_a_count_only_when_asked(self):
         fx = Fixture(self._testMethodName)
