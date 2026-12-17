@@ -580,8 +580,8 @@ def judge_handoff_removal(tool, path, session_id):
 
 def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False, session_id="", removes=""):
     """Refuse a write to a session handoff that the handoff rules refuse, in their order: a missing section
-    (handoff-sections), a size over the limit (handoff-too-big), an unbacked restamp (handoff-checked-stamp), an item
-    with no description (handoff-item-desc), a removed line the model reads as a lost ask (handoff-lost-ask, last, so a
+    (handoff-sections), a size over the limit (handoff-too-big), an unbacked restamp (handoff-checked-stamp), a ruling
+    with no record (handoff-ruling-home), an item with no description (handoff-item-desc), a removed line the model reads as a lost ask (handoff-lost-ask, last, so a
     write refused by code costs no model call). A write the rules let through, while the session's rewrite flag exists,
     gathers the drop proofs for Stop (reread_check.gather_proofs) and queues its warnings (HANDOFF_WARNINGS). `result` is
     the (before, after) pair of texts the write leaves, as handoff_sections_result gives it; False asks that function
@@ -604,17 +604,14 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
     if stamped:
         refuse(tool, "deny", "handoff-checked-stamp", HANDOFF_STAMP_REASON % stamped[0], stamped[1])  # glossary-ok: the rule's fixed id and its reason, moved unchanged
     if result:
-        before = result[0]
-        if before is None:   # a Write has no before: the handoff on disk is its before
-            before = _read_text(handoff_target_path(target, cwd)) or ""
-        unhomed = handoff_ruling_hit(result, cwd, before)
+        path = handoff_target_path(target, cwd)
+        before = result[0] if isinstance(result[0], str) else _read_text(path)   # a Write has no before: the file on disk is it
+        unhomed = handoff_ruling_hit(result, cwd, before or "")
         if unhomed:
             refuse(tool, "deny", "handoff-ruling-home", HANDOFF_RULING_REASON % unhomed, unhomed)
         bare = handoff_item_desc_hit(result, cwd)
         if bare:
             refuse(tool, "deny", "handoff-item-desc", HANDOFF_ITEM_DESC_REASON, cap_safe(bare, 100))
-        path = handoff_target_path(target, cwd)
-        before = result[0] if isinstance(result[0], str) else _read_text(path)
         if before is not None and isinstance(result[1], str):
             lost = handoff_lost_lines(tool, before, result[1], session_id)
             if lost:
