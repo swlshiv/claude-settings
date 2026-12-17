@@ -1083,12 +1083,25 @@ class PriorWorkTests(unittest.TestCase):
         self.assertIsNotNone(gap, "a none over a run that showed 100 of its hits is allowed, though its hits not shown may hold the work")
 
     def test_a_none_over_a_run_that_showed_every_hit_is_allowed(self):
-        # Control, green on the old tool too: the same none over a run with no pull-request row, whose every hit prints (`total: N`).
+        # Catches: a none over a run that showed every hit being refused, and a none whose closest qualifier holds an inner
+        # parenthesis being refused. The qualifier cut stops at the first `(`, so the words after an inner one become search terms
+        # that no run holds, and a none the run backs is refused. The flat run is the control: it passes on the old tool too.
         self.assert_tool()
-        lines, found = self.run_found(0)
-        self.assertTrue(any(re.match(r"^total: \d+$", line) for line in lines), "the run printed no `total: N` line: %r" % lines[-3:])
-        gap = search_claims.prior_none_gap(search_claims.none_claim("none found for prune"), found, "Prune.")
-        self.assertIsNone(gap, "a none over a run that showed every hit is refused: %s" % gap)
+        with self.subTest("flat qualifier over a run with no pull-request row, whose every hit prints"):
+            lines, found = self.run_found(0)
+            self.assertTrue(any(re.match(r"^total: \d+$", line) for line in lines), "the run printed no `total: N` line: %r" % lines[-3:])
+            gap = search_claims.prior_none_gap(search_claims.none_claim("none found for prune"), found, "Prune.")
+            self.assertIsNone(gap, "a none over a run that showed every hit is refused: %s" % gap)
+        with self.subTest("qualifier with an inner parenthesis over the closest run"):
+            repo = closest_repo()
+            self.addCleanup(shutil.rmtree, repo, True)
+            command, text = piped_run(repo, self.env, "", CLOSEST_WORDS)
+            found = search_claims.searches(bash_transcript(command, text))
+            self.assertTrue(any(s.closest == "beta-step" for s in found),
+                            "the run named no closest step beta-step, so the none has no closest id to name: %r" % text.splitlines()[-1:])
+            nested = "none found for stale queue feed (closest: beta-step, unrelated because it holds the lanes (not the feed))"
+            gap = search_claims.prior_none_gap(search_claims.none_claim(nested), found, "Stale queue feed.")
+            self.assertIsNone(gap, "the none with an inner parenthesis in its qualifier is refused: %s" % gap)
 
 
 class WordWeightHomeTests(unittest.TestCase):
