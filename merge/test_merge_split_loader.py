@@ -7,8 +7,10 @@ The family moves from merge/merge.py into merge/merge_lane_lint.py. merge.py kee
 copy of merge.py; the sibling reaches merge.py's names through a view. These cases pin that:
   (a) `import merge` and the guard's by-path loader (hooks/guard_merge.py, merge_module) both give lane_lint from the sibling;
   (b) two copies of merge.py loaded by path each keep their own sibling, and a patch on one copy reaches that copy's moved code only;
-  (c) no test patches, through merge, a name the sibling binds at its top level (the three names merge.py keeps are exempt);
-  (d) the sibling never imports merge.
+  (c) no test patches, through merge, a name the sibling binds at its top level;
+  (d) the sibling never imports merge, and binds none of the three names merge.py keeps (KEPT), so a patch through merge reaches
+      the one binding;
+  (e) the patch scan reads each set of a name on merge: a patch, an assignment `merge.x = ...`, and setattr(merge, x, ...).
 Until the family moves, (a), (b) first case, (c) and (d) fail at their first assert, which names the cause: lane_lint is still defined
 in merge.py. (b) second case passes on today's code; its mutant (merge.py's git calls sh bound at import) is its red run.
 Cost: one subprocess (the by-path loader, run with -I); no temp files; copies of merge.py load in this process.
@@ -20,11 +22,14 @@ import importlib.util
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 import unittest.mock
 import uuid
 
 import merge  # noqa: E402  merge/merge.py; this file's folder is on sys.path when the file runs
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lint"))  # append: no lint module shadows one this suite imports
+import _test_temp  # noqa: E402  the run folder for the sibling text the scan reads (lint/_test_temp.py)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -45,6 +50,15 @@ def read(path):
         return f.read()
 
 
+def sibling_text_file(text):
+    """A file in this run's folder that holds `text` as the sibling's source: the scan reads a sibling by path."""
+    folder = tempfile.mkdtemp(dir=_test_temp.run_folder())
+    path = os.path.join(folder, "merge_lane_lint.py")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    return path
+
+
 def in_sibling(fn):
     return os.path.realpath(fn.__code__.co_filename) == os.path.realpath(SIBLING)
 
@@ -63,8 +77,9 @@ def load_copy(tag):
 
 
 def sibling_names(path):
-    """The names merge/merge_lane_lint.py binds at its top level: defs, classes, assignments and imports, less the names merge.py keeps.
-    An import counts: a sibling's own `import time` would leave a patch of merge.time reaching nothing."""
+    """The names merge/merge_lane_lint.py binds at its top level: defs, classes, assignments and imports, all of them. A name merge.py
+    keeps is no exception: a sibling that binds it too splits it (KEPT is checked on its own). An import counts: a sibling's own
+    `import time` would leave a patch of merge.time reaching nothing."""
     names = set()
     for node in ast.parse(read(path), path).body:
         if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
@@ -76,7 +91,7 @@ def sibling_names(path):
             names.add(node.target.id)
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             names.update((a.asname or a.name).split(".")[0] for a in node.names if a.name != "*")
-    return names - KEPT
+    return names
 
 
 def is_patch(node):
@@ -117,17 +132,25 @@ def literal_values(node, call, tree):
 
 
 def merge_patch_targets(tree, path):
-    """-> (targets, gaps). targets: (where, name) for each patch in `tree` that sets a name on the merge module, a patch.object(<merge>, name)
-    or patch("merge.name") where <merge> is `merge` or an `import merge as x` name. gaps: each such patch whose name literal_values cannot read."""
+    """-> (targets, gaps). targets: (where, name) for each set of a name on the merge module: a patch.object(<merge>, name), patch("merge.name"),
+    an assignment `<merge>.name = ...` (also `+=` and annotated), or setattr(<merge>, name, ...), where <merge> is `merge` or an
+    `import merge as x` name. gaps: each such set whose name literal_values cannot read."""
     aliases = {"merge"} | {a.asname for node in ast.walk(tree) if isinstance(node, ast.Import) for a in node.names if a.name == "merge" and a.asname}
     targets, gaps = [], []
-    for call in ast.walk(tree):
-        if not isinstance(call, ast.Call) or not call.args:
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            where = "%s:%d" % (path, node.lineno)
+            for top in (node.targets if isinstance(node, ast.Assign) else [node.target]):
+                for attr in (n for n in ast.walk(top) if isinstance(n, ast.Attribute)):
+                    if isinstance(attr.value, ast.Name) and attr.value.id in aliases:
+                        targets.append((where, attr.attr))
             continue
-        where = "%s:%d" % (path, call.lineno)
-        func, first = call.func, call.args[0]
-        if isinstance(func, ast.Attribute) and func.attr == "object" and is_patch(func.value) and isinstance(first, ast.Name) and first.id in aliases and len(call.args) > 1:
-            values = literal_values(call.args[1], call, tree)
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        where = "%s:%d" % (path, node.lineno)
+        func, first = node.func, node.args[0]
+        if isinstance(func, ast.Attribute) and func.attr == "object" and is_patch(func.value) and isinstance(first, ast.Name) and first.id in aliases and len(node.args) > 1:
+            values = literal_values(node.args[1], node, tree)
             if values is None:
                 gaps.append(where + " patches a name this scan cannot read")
             else:
@@ -136,6 +159,12 @@ def merge_patch_targets(tree, path):
             head, _, rest = first.value.partition(".")
             if head in aliases and rest:
                 targets.append((where, rest.split(".")[0]))
+        elif isinstance(func, ast.Name) and func.id == "setattr" and isinstance(first, ast.Name) and first.id in aliases and len(node.args) > 1:
+            values = literal_values(node.args[1], node, tree)
+            if values is None:
+                gaps.append(where + " sets a name this scan cannot read")
+            else:
+                targets.extend((where, v) for v in values)
     return targets, gaps
 
 
@@ -240,6 +269,53 @@ class SiblingNeverImportsMerge(SiblingCase):
                 if is_merge_module(node.args[0].value) and (getattr(node.func, "attr", "") == "import_module" or getattr(node.func, "id", "") == "__import__"):
                     found.append("line %d" % node.lineno)
         self.assertFalse(found, "merge/merge_lane_lint.py imports merge (at %s): a second copy of merge.py then loads under the name merge" % ", ".join(found))
+
+
+class KeptNamesStayOutOfTheSibling(unittest.TestCase):
+    def test_a_sibling_bind_of_a_kept_name_is_reported(self):
+        # merge.py keeps add_lane_lint_worktree. A sibling that binds it too splits the name in two: the sibling's own calls read its
+        # binding, and a patch through merge reaches merge's. The scan must name that bind.
+        path = sibling_text_file("def add_lane_lint_worktree(root, head):\n    return root\n")
+        self.assertIn("add_lane_lint_worktree", sibling_names(path),
+                      "sibling_names drops a name merge.py keeps, so a sibling that binds it too passes the scan")
+
+    def test_a_sibling_bind_of_a_moved_name_is_reported(self):
+        # The control: a name the family moves is reported as before.
+        path = sibling_text_file("def lane_head_and_base(root, head, base):\n    return root\n")
+        self.assertIn("lane_head_and_base", sibling_names(path), "sibling_names misses a name the sibling binds")
+
+    def test_the_real_sibling_binds_no_kept_name(self):
+        bound = sorted(set(KEPT) & sibling_names(SIBLING))
+        self.assertEqual(bound, [], "merge/merge_lane_lint.py binds a name merge.py keeps (%s): a patch through merge reaches merge's, "
+                                    "and the sibling's own calls read its own" % ", ".join(bound))
+
+
+class PatchTargets(unittest.TestCase):
+    def targets(self, text):
+        return merge_patch_targets(ast.parse(text, "t.py"), "t.py")
+
+    def test_an_assignment_on_merge_is_a_target(self):
+        targets, gaps = self.targets("import merge\nmerge.lane_lint = fake\n")
+        self.assertIn(("t.py:2", "lane_lint"), targets,
+                      "merge.lane_lint = ... is not read as a patch, so a sibling name set that way passes the scan: %r %r" % (targets, gaps))
+
+    def test_an_assignment_through_an_alias_of_merge_is_a_target(self):
+        targets, gaps = self.targets("import merge as m\nm.lane_lint = fake\n")
+        self.assertIn(("t.py:2", "lane_lint"), targets,
+                      "m.lane_lint = ..., with m the alias of merge, is not read as a patch: %r %r" % (targets, gaps))
+
+    def test_setattr_on_merge_is_a_target(self):
+        targets, gaps = self.targets("import merge\nsetattr(merge, 'lane_lint', fake)\n")
+        self.assertIn(("t.py:2", "lane_lint"), targets,
+                      "setattr(merge, 'lane_lint', ...) is not read as a patch: %r %r" % (targets, gaps))
+
+    def test_setattr_on_merge_with_a_name_the_scan_cannot_read_is_a_gap(self):
+        targets, gaps = self.targets("import merge\nsetattr(merge, pick(), fake)\n")
+        self.assertTrue(gaps, "setattr(merge, <a name this scan cannot read>, ...) is not reported as a gap: %r %r" % (targets, gaps))
+
+    def test_a_read_of_merge_is_no_target(self):
+        # The control: a read of a name on merge patches nothing.
+        self.assertEqual(self.targets("import merge\nx = merge.lane_lint\n"), ([], []))
 
 
 if __name__ == "__main__":
