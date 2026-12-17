@@ -784,23 +784,30 @@ def judge_outcome(verdict, error):
     return "verdict" if verdict is not None else "timeout" if error == MODEL_TIMEOUT_ERROR else "error"
 
 
-JUDGE_FAILURES = []  # [(judge name, outcome)] of this process's failed judge calls, in call order. No file, no log: it lives as long as the hook
+JUDGE_FAILURES = []  # [(judge name, outcome, cause)] of this process's failed judge calls, in call order. No file, no log: it lives as long as the hook
+JUDGE_CAUSE_CAP = 240  # characters of a failed call's cause in the alert
 JUDGE_ALERT_HEAD = "Judge call failed"  # the lead of the shared alert; every judge hook shows it through with_judge_alert
 
 
-def note_judge_failure(row, outcome):
+def note_judge_failure(row, outcome, cause=None):
     """Record one failed judge call of this process: `row` is the judge's name (its row of the model table), `outcome` the word
-    judge_outcome gives (`timeout` or `error`). The alert (judge_alert) reads the record. A call that answered records nothing."""
-    if outcome != "verdict" and (row, outcome) not in JUDGE_FAILURES:
-        JUDGE_FAILURES.append((row, outcome))
+    judge_outcome gives (`timeout` or `error`), `cause` the call's error text for an `error` (the CLI's own reason, scrubbed by
+    _run_model). The alert (judge_alert) reads the record. A call that answered records nothing."""
+    if outcome == "verdict":
+        return
+    cause = " ".join(cause.split())[:JUDGE_CAUSE_CAP] if outcome == "error" and cause else ""
+    if (row, outcome, cause) not in JUDGE_FAILURES:
+        JUDGE_FAILURES.append((row, outcome, cause))
 
 
 def judge_alert():
-    """The alert text for this process's failed judge calls, or '' when none failed. One text for every judge: no hook words its own."""
+    """The alert text for this process's failed judge calls, or '' when none failed. One text for every judge: no hook words its own.
+    Each failure reads `<judge> <outcome>`, then its cause in brackets when it has one."""
     if not JUDGE_FAILURES:
         return ""
     return "%s: %s. A judge timeout or error is no pass: the check it stands for did not run." % (
-        JUDGE_ALERT_HEAD, "; ".join("%s %s" % (row, outcome) for row, outcome in JUDGE_FAILURES))
+        JUDGE_ALERT_HEAD, "; ".join("%s %s%s" % (row, outcome, " (%s)" % cause if cause else "")
+                                    for row, outcome, cause in JUDGE_FAILURES))
 
 
 def with_judge_alert(out):
@@ -899,10 +906,32 @@ def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE,
             IN_FLIGHT.remove(call)
     if given_up:
         return verdict, error
-    note_judge_failure(row, judge_outcome(verdict, error))
+    note_judge_failure(row, judge_outcome(verdict, error), error)
     if log_as is not None:
         log_judge_call(log_as, verdict, error, timeout, model)
     return verdict, error
+
+
+def _envelope_cause(stdout, scrub, only_errors):
+    """The cause text of the CLI's stdout envelope: `API <status>: <result>`, one line, scrubbed, capped. `claude -p` prints the
+    cause of a failed call there, with nothing on stderr. '' when stdout is no JSON object, has no result text, or (`only_errors`)
+    is no error envelope: a reply's own words never stand as a cause."""
+    try:
+        envelope = json.loads(stdout)
+    except Exception:
+        return ""
+    if not isinstance(envelope, dict) or (only_errors and envelope.get("is_error") is not True):
+        return ""
+    result = envelope.get("result")
+    if not isinstance(result, str) or not result.strip():
+        return ""
+    status = envelope.get("api_error_status")
+    named = str(status) in result  # the CLI's own text already names the status
+    head = "API %s: " % status if isinstance(status, int) and not isinstance(status, bool) and not named else ""
+    return scrub(head + " ".join(result.split()))[:ENVELOPE_CAUSE_CAP]
+
+
+ENVELOPE_CAUSE_CAP = 200  # characters of the envelope's cause in an error
 
 
 def _run_model(prompt, model, timeout, shape, effort):
@@ -940,7 +969,11 @@ def _run_model(prompt, model, timeout, shape, effort):
     text_of = lambda raw: raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw or ""
     stdout, stderr = text_of(run.stdout), text_of(run.stderr)
     if run.returncode != 0:
-        return None, "model exited %s: %s" % (run.returncode, scrub(stderr)[:200])
+        cause = " ".join(scrub(stderr).split())[:200] or _envelope_cause(stdout, scrub, only_errors=True)
+        return None, "model exited %s: %s" % (run.returncode, cause)
+    cause = _envelope_cause(stdout, scrub, only_errors=True)
+    if cause:  # an error envelope at exit 0 is a failed call: its result text is no verdict
+        return None, "model reported an error: %s" % cause
     try:
         envelope = json.loads(stdout)
     except Exception:
