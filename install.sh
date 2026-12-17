@@ -297,18 +297,25 @@ under_lock_token() {
 }
 
 # An install from a linked worktree would point the global config at a temp
-# checkout. Refuse before any write, whether the source came from the script or from the cwd.
+# checkout. Refuse before any change to the config, whether the source came from the script or from the cwd.
 # Decision merge-reinstalls-from-main: the pinned checkout <clone>-live is the one linked
 # worktree allowed, and only on a detached HEAD at the commit pin_commit names (origin's stable). <clone>-live
 # may be a link to such a worktree (merge/install_from_main.sh moves it), so paths compare resolved.
 # Under the lock token the helper has just moved the pin, and origin's stable may have moved again since
-# (a fetch between the two): that run takes the pin as the helper made it and skips the pin check.
+# (a fetch between the two): that run takes the pin as the helper made it and skips the commit comparison only.
+# A pin on a branch is refused under the token too: the helper never leaves one.
 if [ -n "$SRC" ] && is_linked_worktree "$SRC"; then
   m=$(clone_of "$SRC")
   if [ -z "$m" ] || [ "$(canon "$SRC")" != "$(canon "$m-live")" ]; then
     refuse "$SRC is a linked git worktree; run the installer from the main clone${m:+ $m}."
   fi
-  if ! under_lock_token && pin_off_main "$SRC"; then
+  pin_bad=0
+  if under_lock_token; then
+    git -C "$SRC" symbolic-ref -q HEAD >/dev/null && pin_bad=1
+  elif pin_off_main "$SRC"; then
+    pin_bad=1
+  fi
+  if [ "$pin_bad" = 1 ]; then
     refuse "the pinned checkout $SRC is not detached at $(pin_what "$SRC"); run merge/install_from_main.sh from the clone $m to move it."
   fi
 fi
@@ -341,7 +348,9 @@ mv_retry() {
 # A run waits CLAUDE_SETTINGS_LOCK_WAIT seconds (default 60): each try, a failed noclobber write or a stale break,
 # counts toward that bound. Then it prints one line, writes one install-log line naming the lock, and exits 1 with
 # nothing else written. A lock file older than 10 minutes is a dead run's: it is broken by renaming it to a name
-# of this run's, which only one waiter can do, then the run tries the noclobber write again.
+# of this run's, then the run tries the noclobber write again. The age check and the rename are not one atomic step:
+# two waiters that both saw the same stale lock can both rename. The second rename can then take the lock the first
+# waiter has just made, and two installs run at once. The window is one find-and-rename wide, and only after a dead run.
 # ponytail: age is the only stale test, because the lock holders live in different pid spaces
 # (Windows pids and MSYS pids); an owner-alive test is the upgrade if a dead run ever needs sooner. A live run
 # that outlasts 10 minutes can lose its lock to this break.

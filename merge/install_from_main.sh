@@ -36,7 +36,9 @@
 # install log install.sh writes. The installer logs its own pair inside this one.
 # ponytail: this lock code copies install.sh's (take_install_lock), because install.sh runs on load and cannot be
 # sourced; one shared lock file is the one home. A shared lock script is the upgrade. Each try counts toward the
-# wait, a lock older than 10 minutes is broken by a rename that only one waiter wins, and the exit trap removes
+# wait, a lock older than 10 minutes is broken by a rename (the age check and the rename are not atomic: two waiters that saw the
+# same stale lock can both rename, and the second can take the lock the first just made, so two installs may run at
+# once; the window is narrow and only after a dead run), and the exit trap removes
 # the lock only when it holds this run's id.
 # Every pinned worktree is locked, so the janitor sweep never removes it.
 # A run from a clone other than the one the live settings.json link names is refused before the lock; a dangling or
