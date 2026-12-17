@@ -477,7 +477,7 @@ PRIOR_PREFACE_RE = re.compile(r"^(?:unreadable|unknown): ")
 # its printer; the tests in lint/test_item_search.py PriorWorkTests read a real run's first hit of each shape.
 PR_HIT_RE = re.compile(r"^pull request (?P<id>#\d+) ")
 COMMIT_HIT_RE = re.compile(r"^commit (?P<id>[0-9a-f]{4,}): ")
-BRANCH_HIT_RE = re.compile(r"^branch (?P<id>\S.*)$")
+BRANCH_HIT_RE = re.compile(r"^branch (?P<id>\S+)$")
 FIRST_HIT_UNSEEN = "\n"  # a first hit the output cannot show: no real id holds a line break
 PYTHON_NAME_RE = re.compile(r"(?:python[\d.]*|py)(?:\.exe)?$")
 PATH_SPLIT_RE = re.compile(r"[\\/]")
@@ -554,11 +554,12 @@ def _pipe_after(segments, ends, index):
 
 
 def _first_hit(body):
-    """The id of the first hit line in `body`, the text a --prior-work run printed before its last line: a file hit's path (the
-    text before `:<line>: `), a pull request's `#N`, a commit's short hash, a branch's name. None when the body holds no hit line.
-    FIRST_HIT_UNSEEN when it cannot show the first hit: it holds the run's total line (so it is a run's own output) but its first
-    sources line is not before that line (a pipe cut the top), or its first line is of no known hit shape. A body with no total
-    line, such as a run read by an older guard, gives the first hit line before its sources line."""
+    """The id of the first hit line in `body`, the text a --prior-work run printed before its last line: the text before `:<line>: `
+    of a file hit line (a drive path keeps its drive), a pull request's `#N`, a commit's short hash, a branch's name. None when the
+    body holds no hit line. FIRST_HIT_UNSEEN when it cannot show the first hit: it holds the run's total line (so it is a run's own
+    output) but its first sources line is not before that line (a pipe cut the top), or its first line is of no known hit shape. A
+    body with no total line, such as a run read by an older guard, gives the first hit line before its sources line. The caller
+    reads None as a first hit not shown when the run was piped and counted hits: a pipe such as `tail -2` cut every hit line."""
     lines = [line.rstrip("\r") for line in body.splitlines()]
     total = next((i for i, line in enumerate(lines) if cut_list.TOTAL_LINE_RE.fullmatch(line)), None)
     first = next((i for i, line in enumerate(lines) if SOURCES_RE.match(line)), None)
@@ -629,6 +630,8 @@ def _item_searches(command, text):
         if pipe and not source:
             found.append(_cut_run(pipe))
             continue
+        if pipe and prior and first_hit is None and int(count):
+            first_hit = FIRST_HIT_UNSEEN  # a pipe cut every hit line (`| tail -2`): an unpiped run that counted hits prints them
         labels = tuple(w.strip() for w in stores.split(", "))
         run = {"sources": (int(source[0]), int(source[1])), "unknown": unknown} if prior and source else {}
         found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
@@ -1056,6 +1059,7 @@ def prior_none_gap(claim, found, brief=None):
     run holds that word and the brief holds one root of work. The run must also have shown every hit (not `showing K of N`); the none must name the run's first printed hit, and
     its closest step when its last line names one, each as a whole token (_names_id). `brief` is the spawn's text less its Prior work lines;
     None reads as no brief (the none's own roots then set the minimum)."""
+    import guard_merge  # hooks/guard_merge.py: the one home of the cut of a parenthesised qualifier
     terms = [_text_roots(" ".join(term)) for term in claim.terms]
     if not terms or not all(terms):
         return "the none names no word that names work"
@@ -1086,12 +1090,14 @@ def prior_none_gap(claim, found, brief=None):
             problem = problem or ("the run showed only part of its hits (`showing K of N`), and the hits not shown may hold the work: "
                                   "run `bin/item-search --prior-work` with more words until it shows every hit")
             continue
-        unnamed = [run.closest] if run.closest and not _names_id(claim.line, run.closest) else []
+        named = " ".join(guard_merge.split_prior_work_qualifiers(claim.line)[1])  # an id counts inside a parenthesis, not in the words
+        unnamed = [run.closest] if run.closest and not _names_id(named, run.closest) else []
         if run.first_hit == FIRST_HIT_UNSEEN:
-            problem = problem or ("the run's output does not show its first hit (a pipe cut its top, or its first line is of no hit shape), and "
-                                  "the none must name that hit: run `bin/item-search --prior-work` with no pipe")
+            problem = problem or ("the run's output does not show its first hit (a pipe cut the hit lines or the top of the output, or its first "
+                                  "line is of no hit shape), and the none must name that hit: run `bin/item-search --prior-work` with no pipe, "
+                                  "or with a tail long enough to keep its first hit")
             continue
-        if run.first_hit and not _names_id(claim.line, run.first_hit):
+        if run.first_hit and not _names_id(named, run.first_hit):
             unnamed.append(run.first_hit)
         if unnamed:
             problem = problem or _unnamed_gap(run, unnamed)
@@ -1111,8 +1117,9 @@ def _unnamed_gap(run, unnamed):
 
 
 def _names_id(text, ident):
-    """True when `text` holds `ident` as a whole token: no letter, digit, `-` or `_` touches either end of it."""
-    return re.search(r"(?<![\w-])" + re.escape(ident) + r"(?![\w-])", text) is not None
+    """True when `text` holds `ident` as a whole token: no letter, digit, `-`, `_` or `/` touches either end of it, and no `.` that a
+    word character follows (`beta-step.json`) or precedes. A `.` that ends a sentence does not."""
+    return re.search(r"(?<![\w/-])(?<!\w\.)" + re.escape(ident) + r"(?![\w/-])(?!\.\w)", text) is not None
 
 
 def prior_none_backed(claim, found, brief=None):
