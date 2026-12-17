@@ -478,6 +478,13 @@ def workflow_builder_refused(old_text: str, new_text: str) -> bool:
             or workflow_drops_tests(old_text, new_text))
 
 
+def workflow_result_refused(before: str, after: str) -> bool:
+    """The merge route's verdict on a conflicted workflow: the builder's check on the change, and on the result
+    alone, so a disabling line that one side already held and a resolution keeps is refused too. Builders use
+    `workflow_builder_refused` only."""
+    return workflow_builder_refused(before, after) or workflow_builder_refused("", after)
+
+
 def workflow_pairs(tool_input, full: str):
     """The (old, new) texts a write tool call makes of a workflow: an Edit's old and new string, each edit
     of a MultiEdit, a Write's file on disk (empty if none) and its content; None when the call has none."""
@@ -502,20 +509,26 @@ def workflow_pairs(tool_input, full: str):
     return pairs
 
 
+def lf_text(text: str) -> str:
+    """`text` with each CRLF as LF, so a Windows checkout and an Edit's LF strings meet on one line end."""
+    return text.replace("\r\n", "\n")
+
+
 def written_pair(tool_input, full: str):
     """`(before, after)`: the whole text of the file at `full` and the whole text it holds once a Write, Edit or
-    MultiEdit makes its change; None when the call is none of these, the file is unreadable, or an edit's old
-    text is not in the file. `workflow_pairs` reads only the strings of an edit, so a lone added line has no
-    run line near it; this reads the file the edit lands in."""
+    MultiEdit makes its change, all with LF line ends; None when the call is none of these, the file is
+    unreadable, or an edit's old text is not in the file. `workflow_pairs` reads only the strings of an edit, so
+    a lone added line has no run line near it; this reads the file the edit lands in. An Edit's strings are LF,
+    and a Windows checkout holds CRLF, so both sides are read as LF."""
     if not isinstance(tool_input, dict):
         return None
     try:
         with open(full, encoding="utf-8", errors="replace", newline="") as handle:
-            before = handle.read()
+            before = lf_text(handle.read())
     except Exception:
         return None
     if "content" in tool_input:
-        return (before, tool_input["content"]) if isinstance(tool_input["content"], str) else None
+        return (before, lf_text(tool_input["content"])) if isinstance(tool_input["content"], str) else None
     edits = tool_input.get("edits")
     if not isinstance(edits, list):
         edits = [tool_input]
@@ -523,7 +536,10 @@ def written_pair(tool_input, full: str):
     for edit in edits:
         old = edit.get("old_string") if isinstance(edit, dict) else None
         new = edit.get("new_string") if isinstance(edit, dict) else None
-        if not isinstance(old, str) or not isinstance(new, str) or not old or old not in after:
+        if not isinstance(old, str) or not isinstance(new, str):
+            return None
+        old, new = lf_text(old), lf_text(new)
+        if not old or old not in after:
             return None
         after = after.replace(old, new) if edit.get("replace_all") else after.replace(old, new, 1)
     return before, after
@@ -817,7 +833,7 @@ def role_write_hit(role: str, tool_input, target: str, cwd: str, session_id: str
             if where and is_workflow_rel(rel) and norm(rel).lstrip("/") in merge_workflow_paths(
                     merge_conflicts(where) or ()):
                 whole = written_pair(tool_input, full)
-                if whole is not None and not workflow_builder_refused(*whole):
+                if whole is not None and not workflow_result_refused(*whole):
                     return ""
         return target
     if role == WRITER_ROLE:
@@ -920,8 +936,8 @@ def merge_tree(root: str, ours: str, theirs: str):
 def merge_route_paths(conflicts):
     """The paths a test-author owns in a merge that left `conflicts` (decision builders-cannot-edit-tests).
     The route needs a test path or a mutation test (`AUTHOR_MUTATION_TESTS`) among the conflicts, and covers
-    product paths only: a workflow, test config or manifest keeps its own content check (`role_offences`),
-    so it is no product path. A conflicted workflow of such a merge is `merge_workflow_paths`'s."""
+    product paths only: a workflow, test config or manifest is no product path. Test config and manifests pass by
+    path, and only package.json and pyproject.toml have a content check (`role_offences`). A conflicted workflow of such a merge is `merge_workflow_paths`'s."""
     if not any(is_test_rel(path) or is_mutation_test_rel(path) for path in conflicts):
         return []
     return [path for path in conflicts if not (is_workflow_rel(path) or author_path_ok(path))]
@@ -1674,7 +1690,7 @@ def role_offences(root: str, top: str, role: str, paths, old: str, new=None, con
             # A conflicted workflow of a test-conflict merge: `old` holds git's markers, so the check reads the
             # whole file, as the write gate does.
             if all(norm(n) in merge_workflow_paths(conflicts) for n in names):
-                bad = workflow_builder_refused(before, after)
+                bad = workflow_result_refused(before, after)
             else:
                 bad = not workflow_test_steps_only(before, after)
         elif role == AUTHOR_ROLE:
