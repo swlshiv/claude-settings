@@ -255,9 +255,12 @@ if [ -n "$files" ]; then
       agents/*.md) on="$on guard checks_guard " ;;
       bin/sim-test|docs/decisions/agent-model-cap.md|merge/install_from_main.sh|janitor/sweep.py|janitor/temp_sweep.py|lint/_guard_sections.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_plan_refuter.py|lint/check_red_run.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/hook_catalog.py|lint/pace_numbers.py|lint/rule_audit.py|lint/ruled_store.py|lint/stale_cites.py|skills/impeccable/SKILL.md|testing/shallow_clone.py) on="$on guard checks_guard " ;;
     esac
-    # The selector (hooks/mutate_guard.py, which the suites output below runs) and the files it imports, at any depth. A change to one can change
+    # The selector (hooks/mutate_guard.py, which the suites output below runs) and the files it loads at import time, at any depth. A change to one can change
     # what the selector picks, so the run trusts none of its picks (suites=all). A sixth case: the flags each path sets above stay as they are.
-    # The list cannot drift silently: lint/test_ci_scope.py (SuitesOutput) walks the selector's imports and fails on a file missing here.
+    # The list cannot drift silently: lint/test_ci_scope.py (SuitesOutput) walks the selector's import-time imports and fails on a file missing here.
+    # A lazy import inside a function is not seen by that walk. One on the path of lint_suites_main (hooks/mutate_guard.py) would load a file the arm
+    # misses. One exists today: rule_audit, imported inside a function that only tests_for_main reaches. hooks/cut_list.py, hooks/git_bash.py and
+    # lint/rule_audit.py stay as cautious extras, because the import-time walk does not reach them. Each still forces all suites.
     case "$f" in
       hooks/mutate_guard.py|hooks/mutate_shared.py|hooks/_nowindow.py|hooks/cut_list.py|hooks/git_bash.py|hooks/tree_export.py|lint/rule_audit.py|testing/tracked_tree.py) selector_changed=1 ;;
     esac
