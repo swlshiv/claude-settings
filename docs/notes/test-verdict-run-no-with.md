@@ -1,0 +1,1 @@
+- test-verdict-run-no-with: `run()` in lint/test_verdict.py writes the fixture script with `open(script, "w").write(code)`, outside a `with` block, so the file closes only when Python drops the handle. Seen: 2026-12-13 x1
