@@ -3990,7 +3990,7 @@ class CloseBatch(FolderCase):
                         if not passed:
                             self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
                                             "the refusal of %s with %s does not name the missing reply: %s" % (case, held, r.stdout))
-        # Owner, 2026-11-01 17:44 CST (decision rework-leaves-page): a decision's plain "None of these" with a note closes with a written reply. Without one
+        # Decision rework-leaves-page: a decision's plain "None of these" with a note closes with a written reply. Without one
         # it is refused, and a reply the item already holds does not stand in for it. Each held reply is one of the shapes above.
         none_answer = answer_data(choice="none", note="Which shade?")
         for held, extra in (("no reply", {}), ("an older reply", older), ("a newer reply", newer), ("a reply re-stamped by a wait", re_stamped)):
