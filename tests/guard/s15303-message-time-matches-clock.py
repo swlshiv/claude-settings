@@ -230,7 +230,8 @@ mtc_refuse("a header in square brackets, [coordinator 13:40 CST] x, is refused: 
 mtc_refuse("a stamp in parens, Coordinator (13:40 CST): x, is refused: the reason prints 13:22 CST",
            "Coordinator (13:40 CST): x", carries=("13:22 CST",))
 # Refused: a Deadline, an ETA and a label with a deadline word after the zone are headers. The stamp names a future time,
-# and anything may follow the zone (ruled spec own-3484-a, owner 03:01 CST Nov 15, 2026).
+# and anything may follow the zone. The rule is a consultant pick under the owner's 20:18 CST Nov 14 words, not owner-typed.
+# It covers one pull request only, and no other guard change.
 mtc_refuse("a Deadline header 18 minutes ahead, Deadline 13:40 CST: merge, is refused",
            "Deadline 13:40 CST: merge", carries=("13:22 CST",))
 mtc_refuse("an ETA header 18 minutes ahead, ETA 13:40 CST, is refused",
