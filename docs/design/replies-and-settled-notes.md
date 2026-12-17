@@ -147,7 +147,7 @@ chat) as the brief quotes them; today's page read from `page.html` and the live 
 
 ## Critique pass
 
-Run as `impeccable critique`, single context: this designer has no sub-agent tool, and its
+Run as `impeccable critique`, single context: this designer has no agent tool, and its
 snapshot step is outside the write scope. Detector findings and what changed:
 
 21. Side-tab accent: the strip's 4 px green edge was flagged. Fixed: the strip now has a full
