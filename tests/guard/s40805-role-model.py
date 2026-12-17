@@ -1656,6 +1656,8 @@ PW_OUT_CLOSEST = ("sources searched: 9/9\nclosest step: beta-step: Feed the stal
                   "sources searched: 9/9\n0 hits in docs/decisions for prune (closest: beta-step)")
 PW_NONE_PRUNE_CLOSEST = "Prior work: none found for prune (closest: beta-step, unrelated because it only holds the lanes)"
 PW_NONE_PRUNE_CLOSEST_NESTED = "Prior work: none found for prune (closest: beta-step, unrelated because it holds the lanes (not the feed))"
+PW_NONE_PRUNE_CLOSEST_ALPHA = "Prior work: none found for prune (closest: alpha-beta-step, unrelated because it only holds the lanes)"
+PW_NONE_PRUNE_CLOSEST_PREFIX = "Prior work: none found for prune (closest: beta-step-2, unrelated because it only holds the lanes)"
 # A run that showed 100 of its 150 hits: the unshown-hits line sits before the closing sources line.
 PW_OUT_MORE = ("sources searched: 9/9\ndocs/decisions/feed.md:1: Prune the feed.\nshowing 100 of 150\n"
                "sources searched: 9/9\n150 hits in docs/decisions for prune")
@@ -2283,6 +2285,13 @@ add("prior-work: a builder spawn whose none found for prune names the closest id
 add("prior-work: a builder spawn whose none found for prune names the closest id, with a parenthesis inside its why, is allowed",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
     **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST_NESTED))
+# An id that holds the closest id as a part (`alpha-beta-step`) or as a prefix (`beta-step-2`) names another step, so the none is refused.
+add("prior-work: a builder spawn whose none found for prune names alpha-beta-step, not the closest beta-step, is refused",
+    "deny", PW_RULE, carries=("closest",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST_ALPHA))
+add("prior-work: a builder spawn whose none found for prune names beta-step-2, not the closest beta-step, is refused",
+    "deny", PW_RULE, carries=("closest",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST_PREFIX))
 add("prior-work: a builder spawn whose none found for prune is refused when its --prior-work run showed only part of its hits",
     "deny", PW_RULE, carries=(("showing", "not shown"),), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-more"),
     **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE))
