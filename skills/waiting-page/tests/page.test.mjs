@@ -7436,31 +7436,46 @@ const askFirstLineShown = (page) => page.evaluate(() => {
   for (let y = r.top + 1; y < r.top + band; y += 1) { all++; const h = document.elementFromPoint(x, y); if (h && (h === el || el.contains(h))) n++; }
   return all ? n / all : 0;
 });
-// After a refused send, the Ask box's first line is in view, Add to list and Send ask stay whole, and the bar stays within its cap (decision
-// page-ask-sheet-bar: 40%, with the 9.5rem floor on a screen 500 px high or less). 568 by 320 is not asserted: its cut is accepted (design note 8).
+// Opens the sheet after a refused send at a size, with the refused row showing and the frames settled. Returns the page, or null when none opened.
+async function sheetAfterRefusedSend(t, width, height) {
+  const page = await open(t, { items: [CARD_1130], failSetText: "Refused ask", viewport: { width, height } }); if (!page) return null;
+  await openAskSheet(page);
+  await mustHave(page, ASK.box, "Ask box");
+  await page.fill(ASK.box, "Refused ask one");
+  await mustHave(page, ASK.send, "Send ask button");
+  await page.click(ASK.send);
+  const refused = await page.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((li) => li.textContent.includes("Not saved")), ASK.rows).then(() => true, () => false);
+  assert.equal(refused, true, `at ${width} by ${height} the refused send shows no Not saved row, so the refused state is not tested`);
+  await openAskSheet(page);
+  await mustHave(page, ASK.box, "Ask box");
+  await waitFrames(page);
+  await installShown(page);
+  return page;
+}
+// Add to list and Send ask in view, and the bar within its cap (decision page-ask-sheet-bar: 40%, with the 9.5rem floor on a screen 500 px high or less).
+async function refusedSendRest(page, width, height) {
+  const at = await buttonsInView(page);
+  assert.ok(at.add >= 0.9, `after a refused send at ${width} by ${height}, Add to list is ${Math.round(at.add * 100)}% in view`);
+  assert.ok(at.send >= 0.9, `after a refused send at ${width} by ${height}, Send ask is ${Math.round(at.send * 100)}% in view`);
+  const bar = await page.evaluate(() => document.getElementById("bar").getBoundingClientRect().height);
+  assert.ok(bar <= barCap(height) + 0.5, `after a refused send at ${width} by ${height}, the bar is ${Math.round(bar)} px, over its ${Math.round(barCap(height))} px cap`);
+}
+// After a refused send, the Ask box's first line is in view, Add to list and Send ask stay whole, and the bar stays within its cap.
 for (const [width, height] of [[667, 375], [360, 480]]) {
   test(`ask sheet: after a refused send at ${width} by ${height}, the Ask box's first line shows, Add to list and Send ask stay in view, and the bar stays within its cap`, async (t) => {
-    const page = await open(t, { items: [CARD_1130], failSetText: "Refused ask", viewport: { width, height } }); if (!page) return;
-    await openAskSheet(page);
-    await mustHave(page, ASK.box, "Ask box");
-    await page.fill(ASK.box, "Refused ask one");
-    await mustHave(page, ASK.send, "Send ask button");
-    await page.click(ASK.send);
-    const refused = await page.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((li) => li.textContent.includes("Not saved")), ASK.rows).then(() => true, () => false);
-    assert.equal(refused, true, `at ${width} by ${height} the refused send shows no Not saved row, so the refused state is not tested`);
-    await openAskSheet(page);
-    await mustHave(page, ASK.box, "Ask box");
-    await waitFrames(page);
-    await installShown(page);
+    const page = await sheetAfterRefusedSend(t, width, height); if (!page) return;
     const first = await askFirstLineShown(page);
     assert.ok(first >= 0.9, `after a refused send at ${width} by ${height}, the Ask box's first line is ${Math.round(first * 100)}% in view`);
-    const at = await buttonsInView(page);
-    assert.ok(at.add >= 0.9, `after a refused send at ${width} by ${height}, Add to list is ${Math.round(at.add * 100)}% in view`);
-    assert.ok(at.send >= 0.9, `after a refused send at ${width} by ${height}, Send ask is ${Math.round(at.send * 100)}% in view`);
-    const bar = await page.evaluate(() => document.getElementById("bar").getBoundingClientRect().height);
-    assert.ok(bar <= barCap(height) + 0.5, `after a refused send at ${width} by ${height}, the bar is ${Math.round(bar)} px, over its ${Math.round(barCap(height))} px cap`);
+    await refusedSendRest(page, width, height);
   });
 }
+// At 568 by 320 the box is cut at its bottom (design note 8), so the first line is asked to show, not to be whole. Add to list, Send ask and the bar are asked as at the other sizes.
+test("ask sheet: after a refused send at 568 by 320, the Ask box's first line shows, Add to list and Send ask stay in view, and the bar stays within its cap", async (t) => {
+  const page = await sheetAfterRefusedSend(t, 568, 320); if (!page) return;
+  const first = await askFirstLineShown(page);
+  assert.ok(first > 0, `after a refused send at 568 by 320, none of the Ask box's first line shows`);
+  await refusedSendRest(page, 568, 320);
+});
 
 // On a phone the hint spans the whole Ask row, so the buttons sit under it. A short screen (a phone on its side) keeps that: the hint is
 // at least 90% of the row's width. The control is the same phone width on a tall screen, which holds the layout today.
@@ -7508,27 +7523,38 @@ for (const [width, height, what] of ASK_REOPEN_SIZES) {
     assert.ok(Math.max(...stops) >= 0.25, `after a close and reopen with an ask receipt showing, no scroll stop of the sheet shows 25% of the Ask box: ${stops.map((s) => Math.round(s * 100) + "%").join(", ")} from top to bottom`);
   });
 }
+// A send receipt, then an ask receipt beside it, at a size, with the sheet closed and the frames settled. Returns the page, or null when none opened.
+async function askAndSendReceipts(t, width, height) {
+  const a = mk("bar-a", 1);
+  const page = await open(t, { items: [a, CARD_1130], viewport: { width, height } }); if (!page) return null;
+  await barSend(page, a);
+  await openAskSheet(page);
+  await mustHave(page, ASK.box, "Ask box");
+  await page.fill(ASK.box, SIDE_TEXT);
+  await page.click(ASK.send);
+  await waitAskWrites(page, 1);
+  await need(page.locator("#askRcpt:not([hidden])"), "no ask receipt is showing, so the send receipt is not tested beside one");
+  // The send receipt's stamp settles before the layout is read, so the read is of the page at rest.
+  await page.locator("#sent .sent-one .stamp").first().evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished.catch(() => {}))));
+  await installShown(page);
+  return page;
+}
 // With an ask receipt and a send receipt both showing, the send receipt keeps its headline, its item number and its Undo send in view at rest.
 const ASK_AND_SEND_SIZES = [[375, 667], [360, 640], [568, 320]];
 for (const [width, height] of ASK_AND_SEND_SIZES) {
   test(`ask receipt: with a send receipt beside it, the send receipt shows its headline, item number and Undo send at rest, at ${width} by ${height}`, async (t) => {
-    const a = mk("bar-a", 1);
-    const page = await open(t, { items: [a, CARD_1130], viewport: { width, height } }); if (!page) return;
-    await barSend(page, a);
-    await openAskSheet(page);
-    await mustHave(page, ASK.box, "Ask box");
-    await page.fill(ASK.box, SIDE_TEXT);
-    await page.click(ASK.send);
-    await waitAskWrites(page, 1);
-    await need(page.locator("#askRcpt:not([hidden])"), "no ask receipt is showing, so the send receipt is not tested beside one");
-    // The send receipt's stamp settles before the layout is read, so the read is of the page at rest.
-    await page.locator("#sent .sent-one .stamp").first().evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished.catch(() => {}))));
-    await installShown(page);
+    const page = await askAndSendReceipts(t, width, height); if (!page) return;
     const parts = await page.evaluate(() => ({ headline: window.__shown("#sent .sent-line b"), number: window.__shown("#sent .sent-list .no"), undo: window.__shown("#undoBtn") }));
     const all = Object.entries(parts).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(", ");
     assert.ok(Object.values(parts).every((v) => v >= 0.9), `with an ask receipt showing, the send receipt's parts are not all in view at rest (${all}, 90% or more each)`);
   });
 }
+// The ask receipt's own Undo sits beside its words on a short phone (at 500 px high or less and 520 px wide or less), so it stays in view beside a send receipt.
+test("ask receipt: with a send receipt beside it, the ask receipt's Undo shows in view at rest, at 360 by 480", async (t) => {
+  const page = await askAndSendReceipts(t, 360, 480); if (!page) return;
+  const undo = await page.evaluate(() => window.__shown("#askRcpt #askUndo"));
+  assert.ok(undo >= 0.9, `with a send receipt beside it, the ask receipt's Undo is ${Math.round(undo * 100)}% in view at 360 by 480 (90% or more needed)`);
+});
 
 // A send receipt that the open sheet hides is still on its clock. The page's clock runs 9 s, past the 8 s Undo window, while the sheet
 // hides the receipt. Once the sheet closes the receipt is still in view and offers no Undo send: no Undo outlives 8 s, since sessions route an answer at 10 s.
