@@ -127,6 +127,10 @@ Stop: stall_watch.py --stop
   (a get_status that reports nothing bound clears them all). The PR is its repo and its number. bind_pr alone,
   auto_fix off, an errored call and another PR (or the same number in another repo) change nothing; a wait that
   names no repo matches the number in any repo.
+  A desktop ready wait that holds a check-in but whose PR has no Auto-fix on blocks too, asking for Auto-fix
+  (CI_REMEDY_DESKTOP_AUTOFIX; owner, 19:37 CST Dec 16, 2026): a timer does not turn Auto-fix on. It stays silent when the app
+  refused set_monitor for that PR as one whose repository does not match the session's folders (AUTO_FIX_REFUSAL), since the
+  block could never clear. A get_status error is read as no call: the block stays.
   Second anchor: a read that shows a run of a PR this session opened still going also opens a wait (anchored at the read; a
   check-in set between its call and its result covers it), but only when no wait is open: a running read never closes or
   replaces an open wait. A read of the PR it names keeps it and its check-ins, and a read of another PR changes nothing. A
@@ -1200,6 +1204,17 @@ CI_REMEDY_DESKTOP_WATCHED = ("Auto-fix is on for this PR: it covers red CI, merg
                              "minutes." % (DESKTOP_TIMER, DESKTOP_TIMER_CAUTION))
 
 
+# A desktop session's ready wait that holds a check-in but whose PR has no Auto-fix on: a timer does not turn Auto-fix on, so the
+# Stop asks for it (owner, 19:37 CST Dec 16, 2026). The app's own refusal (AUTO_FIX_REFUSAL) means it cannot be set: the block is
+# not printed then.
+CI_REMEDY_DESKTOP_AUTOFIX = ("Turn on Auto-fix for PR %s: call mcp__ccd_pr__set_monitor with auto_fix true. It arms no timer, so "
+                             "the app still takes start_session, and it wakes this session on a red check, a merge conflict "
+                             "or a review comment, which the check-in you set does not cover. Then stop. If set_monitor "
+                             "refuses because the repository could not be matched to this session's folders, Auto-fix cannot "
+                             "be set for this PR: the Stop then passes with your check-in.")
+AUTO_FIX_REFUSAL = re.compile(r"could not be matched to this session's folders")
+
+
 def unquoted(command, keep_quoted=False, powershell=False):
     """The command with quoted text, `#` comments and heredoc bodies dropped, so only shell words remain.
     A quote with no closer is a plain character (an apostrophe in a word), so it hides nothing after it.
@@ -1780,8 +1795,27 @@ def app_watches(watch, number, repo):
     return on is True
 
 
+def app_refusal(refused, inp_text, result):
+    """Record in refused (a set of (repo key, PR number)) the PR a set_monitor call named when the app refused it as one whose
+    repository its session folders do not match: Auto-fix cannot be set for that PR (AUTO_FIX_REFUSAL). Any other error
+    changes nothing. A result or input that does not read changes nothing."""
+    try:
+        if AUTO_FIX_REFUSAL.search(result):
+            for m in PR_FULL_URL.finditer(str(json.loads(inp_text).get("url") or "")):
+                refused.add((repo_key("%s/%s/%s" % m.group(1, 2, 3)), m.group(4)))
+    except Exception:
+        pass
+
+
+def app_refused(refused, number, repo):
+    """True when the app refused Auto-fix for this PR (app_refusal). Same repo rule as app_watches."""
+    want = repo_key(repo)
+    return any(n == number and (want is None or r == want) for r, n in refused)
+
+
 def scan_ci_wait(transcript):
-    """(open_ci_wait's answer, cancels, live, desktop, autofix). desktop is true when a record read says the session is the
+    """(open_ci_wait's answer, cancels, live, desktop, autofix, ask_autofix). ask_autofix is the PR of a desktop ready wait that
+    holds a check-in and has no Auto-fix on, unless the app refused Auto-fix for it (app_refusal), else None. desktop is true when a record read says the session is the
     desktop app's (its remedy then names Auto-fix first, CI_REMEDY_DESKTOP). autofix is true when the app has Auto-fix on
     for the open wait's PR (app_watches): the block then says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
     cancels is the check-ins to delete, as (PR, tool, returned id, fire
@@ -1817,6 +1851,7 @@ def scan_ci_wait(transcript):
     pending = []  # [merge call id, PR, check-in call id] for each merge of a wait in this turn
     stale = {}  # PR -> check-in ids a replaced draft wait held: its merge still cancels them
     watch = {}  # (repo key, PR number) -> true when the desktop app watches it
+    refused = set()  # (repo key, PR number) the app refused Auto-fix for: it cannot be set
     apps = {}  # call id of a desktop app call -> (tool, input text), until its result is read
     id_marks = set()  # the ids of those calls, and of each tracked call, as bytes: a result line holds no CI word, only the id of its call
     prs = OpenedPRs()  # the PRs this session opened, and the branches and heads that tie a status read to one
@@ -1869,6 +1904,10 @@ def scan_ci_wait(transcript):
                         id_marks.add(ev[1].encode())
                     continue
                 if ev[0] == "result":
+                    if ev[3] and ev[1] in apps:  # an errored app call: the app's refusal of set_monitor means Auto-fix cannot be set
+                        tool, inp_text = apps.pop(ev[1])
+                        if tool == "set_monitor":
+                            app_refusal(refused, inp_text, ev[2])
                     entry = tracked.pop(ev[1], None) if isinstance(ev[1], str) else None
                     if entry is None or ev[4]:  # not tracked, or a refused call that never ran
                         continue
@@ -1950,7 +1989,12 @@ def scan_ci_wait(transcript):
         live = (wait[0], wait[2], [(wait[0], kinds.get(c), placed[c][0], placed[c][1]) for c in placed
                                    if c in held(wait) and placed[c][0] not in gone])
     open_pr = wait[0] if wait and not wait[1] else None
-    return open_pr, cancels, live, desktop, bool(wait) and app_watches(watch, wait[0], wait[2])
+    autofix = bool(wait) and app_watches(watch, wait[0], wait[2])
+    # A desktop ready wait that holds a check-in still needs Auto-fix, unless the app refused it for this PR.
+    # A wait with no PR number cannot be matched to a set_monitor or a refusal, so no call could clear its block: it asks nothing.
+    ask_autofix = wait[0] if (wait and wait[1] and desktop and wait[3] == "ready" and wait[0].isdigit() and not autofix
+                              and not app_refused(refused, wait[0], wait[2])) else None
+    return open_pr, cancels, live, desktop, autofix, ask_autofix
 
 
 def open_ci_wait(transcript):
@@ -2131,7 +2175,7 @@ def stop():
         SESSION_CWD = call.get("cwd") if isinstance(call.get("cwd"), str) else None
         now = float(os.environ.get("STALL_WATCH_NOW") or time.time())
         if CI_CHECKIN_TOOLS:  # with no tool names no check-in can be seen, so no wait is read
-            pr, cancels, live, desktop, autofix = scan_ci_wait(call["transcript_path"])
+            pr, cancels, live, desktop, autofix, ask_autofix = scan_ci_wait(call["transcript_path"])
             if live:
                 # The one GitHub read of a Stop. A numbered wait the transcript left open may have been merged by hand:
                 # read it only when a check-in not yet fired could need deleting. A wait with no check-in starts no
@@ -2139,13 +2183,20 @@ def stop():
                 number, repo, kept = live
                 if any(not has_fired(c[3], now) for c in kept):
                     try:
-                        if pr_state(repo, number) == "merged":
+                        state = pr_state(repo, number)
+                        if state == "merged":
                             cancels = cancels + kept
+                        if state != "open":  # a PR merged or closed by hand has no run to wait on, so no Auto-fix to ask for
+                            ask_autofix = None
                     except Exception:  # a read that failed is unknown: the wait stays as the transcript left it
                         pass
             if pr is not None:
                 out["decision"] = "block"
                 out["reason"] = "PR %s has a CI run to wait on (it is marked ready, it is a draft this session opened or pushed to, or its checks read as still running) and no check-in is set (decision ci-wait-reads-run-status). %s" % (pr or "(this branch)", (CI_REMEDY_DESKTOP_WATCHED if autofix else CI_REMEDY_DESKTOP) if desktop else CI_REMEDY)
+            elif ask_autofix is not None:
+                out["decision"] = "block"
+                out["reason"] = "PR %s has a CI run to wait on, and this desktop session has Auto-fix off for it (decision ci-wait-reads-run-status). %s" % (
+                    ask_autofix or "(this branch)", CI_REMEDY_DESKTOP_AUTOFIX % (ask_autofix or "(this branch)"))
             # additionalContext reaches the model; a top-level systemMessage is shown to the owner only
             line = cancel_line(cancels, now)
             if line:
