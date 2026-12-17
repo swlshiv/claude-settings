@@ -7549,17 +7549,23 @@ for (const [width, height, what] of ASK_REOPEN_SIZES) {
     assert.ok(Math.max(...stops) >= 0.25, `after a close and reopen with an ask receipt showing, no scroll stop of the sheet shows 25% of the Ask box: ${stops.map((s) => Math.round(s * 100) + "%").join(", ")} from top to bottom`);
   });
 }
-// A send receipt, then an ask receipt beside it, at a size, with the sheet closed and the frames settled. Returns the page, or null when none opened.
-// `meta` sets the page's meta (its writer's name shows in the ask receipt's line). `extra` adds open()'s options, such as comments.
+// Send receipts and an ask receipt beside them, at a size, with the sheet closed and the frames settled. Returns the page, or null when none opened.
+// `meta` sets the page's meta (its writer's name shows in the ask receipt's line). `extra` adds open()'s options, such as comments, and `sends`
+// (1 by default, up to 3) sets how many card Sends make the send receipts. `askFirst` sends the ask before the card Sends, not after them.
 async function askAndSendReceipts(t, width, height, meta = null, extra = {}) {
-  const a = mk("bar-a", 1);
-  const page = await open(t, { items: [a, CARD_1130], viewport: { width, height }, meta, ...extra }); if (!page) return null;
-  await barSend(page, a);
-  await openAskSheet(page);
-  await mustHave(page, ASK.box, "Ask box");
-  await page.fill(ASK.box, SIDE_TEXT);
-  await page.click(ASK.send);
-  await waitAskWrites(page, 1);
+  const { sends = 1, askFirst = false, ...openExtra } = extra;
+  const its = [mk("bar-a", 1), mk("bar-b", 2), mk("bar-c", 3)].slice(0, sends);
+  const page = await open(t, { items: [...its, CARD_1130], viewport: { width, height }, meta, ...openExtra }); if (!page) return null;
+  const sendAsk = async () => {
+    await openAskSheet(page);
+    await mustHave(page, ASK.box, "Ask box");
+    await page.fill(ASK.box, SIDE_TEXT);
+    await page.click(ASK.send);
+    await waitAskWrites(page, 1);
+  };
+  if (askFirst) await sendAsk();
+  for (const it of its) await barSend(page, it);
+  if (!askFirst) await sendAsk();
   await need(page.locator("#askRcpt:not([hidden])"), "no ask receipt is showing, so the send receipt is not tested beside one");
   // The send receipt's stamp settles before the layout is read, so the read is of the page at rest.
   await page.locator("#sent .sent-one .stamp").first().evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished.catch(() => {}))));
@@ -7593,6 +7599,21 @@ test("ask receipt: with a send receipt beside it, the ask receipt's line and Und
   const all = Object.entries(parts).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(", ");
   assert.ok(Object.values(parts).every((v) => v >= 0.99), `with a send receipt beside it at 568 by 320, the ask receipt's line or Undo is cut (${all}, 100% each)`);
 });
+
+// Three send receipts beside an ask receipt, with the sheet shut: the newest send receipt's Undo is whole at rest. The ask is sent first, then the three
+// card Sends. Each size is its own case, so a red names its size and its share. The one-receipt cases above keep their 90% bar; the newest Undo is asked whole here, at 99%.
+const NEWEST_UNDO_SIZES = [[568, 320], [667, 375], [390, 700], [360, 480], [375, 667], [360, 640]];
+for (const [width, height] of NEWEST_UNDO_SIZES) {
+  test(`ask receipt: with three send receipts and an ask receipt beside them, the newest send receipt's Undo is whole at rest, at ${width} by ${height}`, async (t) => {
+    const page = await askAndSendReceipts(t, width, height, null, { sends: 3, askFirst: true }); if (!page) return;
+    assert.equal(await page.locator("#sent .sent-one").count(), 3, "three send receipts were expected beside the ask receipt");
+    assert.equal(await drawnCount(page.locator(ASK.box)), 0, "the Ask box is drawn after the Send, so the sheet is not shut");
+    await need(page.locator("#sentIn > .sent-one:last-child .undo"), "the newest send receipt has no Undo");
+    await waitFrames(page);
+    const undo = await page.evaluate(() => window.__shown("#sentIn > .sent-one:last-child .undo"));
+    assert.ok(undo >= 0.99, `with three send receipts and an ask receipt at ${width} by ${height}, the newest send receipt's Undo is ${Math.round(undo * 100)}% in view (99% or more needed)`);
+  });
+}
 
 // Not told: the ask receipt's note and its Undo show whole beside a send receipt, at a phone size, with the sheet open. The note's last
 // line is the "No session was told" sentence. The last line is read from the note's text nodes, not from the Undo button.
