@@ -481,15 +481,20 @@ def workflow_builder_refused(old_text: str, new_text: str) -> bool:
 def without_conflict_hunks(text: str, keep_bodies: bool = False) -> str:
     """`text` with each conflict hunk, from its `<<<<<<<` line to its `>>>>>>>` line, cut out; an unclosed hunk
     runs to the end. The lines left are the ones git merged clean: both sides agree on them, or only one side changed them.
-    With `keep_bodies`, only the marker lines go (`<<<<<<<`, `=======`, `>>>>>>>` at column 0, as git writes them) and
-    each side's lines stay, so a step that a hunk boundary splits reads as one step."""
-    kept, inside = [], False
+    With `keep_bodies`, the marker lines go (`<<<<<<<`, `=======`, `>>>>>>>` at column 0, as git writes them), the base
+    section of a diff3 hunk goes (its `|||||||` line down to the `=======` line: it is neither side), and a column-0
+    comment inside a hunk goes. Each side's other lines stay, so a step that a hunk boundary splits reads as one step."""
+    kept, inside, base = [], False, False
     for line in lf_text(text).splitlines(keepends=True):
         if not inside and line.startswith("<<<<<<<"):
             inside = True
         elif inside and line.startswith(">>>>>>>"):
-            inside = False
+            inside = base = False
         elif keep_bodies and inside and line.rstrip("\n") == "=======":
+            base = False
+        elif keep_bodies and inside and line.startswith("|||||||"):
+            base = True
+        elif keep_bodies and inside and (base or line.startswith("#")):
             pass
         elif keep_bodies or not inside:
             kept.append(line)
@@ -500,8 +505,9 @@ def workflow_result_refused(before: str, after: str) -> bool:
     """The merge route's verdict on a conflicted workflow `before` (git's markers still in it) resolved to `after`:
     the builder's check on the change, and on the lines the resolution takes from a conflict hunk, so a disabling
     line that one side already held and the resolution keeps is refused too. A line outside every hunk is one git
-    merged clean, so it counts as unchanged. `after` is read without its marker lines: a step whose run line sits
-    in a hunk that is still open is read whole, so resolving hunk 1 to a disabler is refused before hunk 2 is.
+    merged clean, so it counts as unchanged. `after` is read without its marker lines, base sections and in-hunk
+    column-0 comments: a step whose run line sits in a hunk that is still open is read whole, so resolving hunk 1
+    to a disabler is refused before hunk 2 is.
     Builders use `workflow_builder_refused` only."""
     before, after = lf_text(before), without_conflict_hunks(after, keep_bodies=True)
     return workflow_builder_refused(before, after) or workflow_builder_refused(without_conflict_hunks(before), after)
