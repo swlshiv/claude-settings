@@ -1340,6 +1340,14 @@ def case_token_t3_parent_env_not_passed_through():
     check("token_t3(parent key): the parent's ANTHROPIC_API_KEY is not passed to the child",
           KEY_KEY not in env and PARENT_KEY not in env.values(), "ANTHROPIC_API_KEY is " + _presence(env, KEY_KEY))
 
+    # Control: with keys stored and the first key limited, the parent's ANTHROPIC_API_KEY reaches no child start, the one
+    # after the limit error included.
+    with scratch_config("t3-parent-keys", parent_api_key=PARENT_KEY, hook_key_env=FAKE_KEY + "," + FAKE_KEY2):
+        _verdict, _error, attempts = _run_attempts([LIMIT_REPLY, ANSWER])
+    check("token_t3(parent key, keys stored): no child start is given the parent's key",
+          bool(attempts) and all(PARENT_KEY not in (a["key"], a["token"]) for a in attempts),
+          "%d child start(s) with a parent-key value" % sum(PARENT_KEY in (a["key"], a["token"]) for a in attempts))
+
     # Key plus token: the stored key is the child's auth, the stored token is not passed, and no credentials file is copied.
     captured = {}
     with scratch_config("t3-key-token") as cfg:
