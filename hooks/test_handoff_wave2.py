@@ -5896,9 +5896,10 @@ def case_clear_copies_cut_to_new_session():
 def case_cut_cost_refused_and_other_path_writes():
     """The cost of a cut: a handoff write that removes nothing writes no file under state/handoff, and a refused write or a
     write to another file writes none. A write that removes a line writes exactly one new file there, and the next
-    compaction reports the line. That compaction removes the file, so a later compaction on changed text does not read it
-    again: the line stays listed once while the handoff still lacks it. A refused write, and a write to another
-    file, call no model. The removing write calls it once."""
+    compaction reports the line.
+    A refused write, and a write to another file, call no model. The removing write calls it once.
+    That compaction removes the file, so a later compaction on changed text does not read it
+    again: the line stays listed once while the handoff still lacks it."""
     c = Case("cut-cost")
     try:
         stub = judge_stub(c)
@@ -5928,14 +5929,14 @@ def case_cut_cost_refused_and_other_path_writes():
         step("a write to another file calls no model", calls_why(stub, 0))
         step("a write to another file writes no file under state/handoff",
              "" if not cut_handoff_files(c, before) else "changed: %r" % cut_handoff_files(c, before))
-        before = c.snapshot()
+        before_drop = c.snapshot()
         fake_claude.reset(stub)
         got = write_handoff(c, CUT_HEAD.replace("## Next steps\n- Go on.\n\n", "") + KEEP_LINE + "\n")
         step("a write that drops the Next steps section and removes a line is refused by handoff-sections",
              refused_by(got, SECTIONS_RULE))
         step("the refused write that drops a section calls no model", calls_why(stub, 0))
         step("the refused write that drops a section writes no file under state/handoff",
-             "" if not cut_handoff_files(c, before) else "changed: %r" % cut_handoff_files(c, before))
+             "" if not cut_handoff_files(c, before_drop) else "changed: %r" % cut_handoff_files(c, before_drop))
         before = c.snapshot()
         fake_claude.reset(stub)
         got = write_handoff(c, cut_flight([KEEP_LINE]))
