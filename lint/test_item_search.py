@@ -458,10 +458,12 @@ class InWordsTests(unittest.TestCase):
 # gh answers the pull-request rows of PRIOR_STUB_GH_OUT and logs each call, and git logs each call and refuses the network
 # verbs. Each case runs the tool in a fixture repo of this run's run folder, so no run reaches the network or a real origin.
 PRIOR_WORD = "prune"
-SOURCES = re.compile(r"^sources searched: (\d+)/(\d+)(?: \(closest: [^()\r\n]*\))?$")  # the line before the last may name the first closest step
+SOURCES = re.compile(r"^sources searched: (\d+)/(\d+)$")
 # The sources pattern an installed guard holds. A frozen copy of the pattern that lint/search_claims.py held at origin/main, not the
 # live constant: an installed guard reads the output of the tool it was installed with, so this copy must not move with the tool.
 OLDER_SOURCES = re.compile(r"^sources searched: (\d+)/(\d+)\r?$", re.M)
+# The last-line pattern an installed guard holds, frozen the same way. A closest id rides on the last line, so this must still match it.
+OLDER_ITEM_LAST = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+?)\r?$", re.M)
 NETWORK_VERBS = ("fetch", "ls-remote", "pull", "push", "clone")
 GH_PR_MARKER = "pr-marker-p1"
 BRANCH_MARKER = "marker-b1"  # the branch archive/prune-marker-b1: a branch of the archive/ kind, named in the run's branch read
@@ -880,12 +882,14 @@ class PriorWorkTests(unittest.TestCase):
                 command, text = piped_run(self.repo, env, pipe)
                 found = search_claims.searches(bash_transcript(command, text))
                 self.assertEqual(len(found), 1, "the call pairs with %d searches, not its one last line: %r" % (len(found), text[-80:]))
-                self.assertTrue(any(SOURCES.match(line) for line in text.splitlines()),
-                                "the output of `%s` holds no `sources searched: N/N` line, so no run backs the line" % command)
-                # Version gap: an installed guard reads this output with the pattern it was installed with, so that pattern must
-                # still find the sources line in the output of each pipe, or the older guard counts no run.
+                # Version gap: an installed guard reads this output with the patterns it was installed with. Its sources pattern and
+                # its last-line pattern must both still match the output of each pipe, or the older guard counts no run.
                 self.assertIsNotNone(OLDER_SOURCES.search(text), "an older guard's reader finds no `sources searched: N/N` line in "
                                      "the output of `%s`, so it counts no run" % command)
+                self.assertIsNotNone(OLDER_ITEM_LAST.search(text), "an older guard's reader finds no `N hits in ... for ...` last line "
+                                     "in the output of `%s`, so it counts no run" % command)
+                self.assertTrue(any(SOURCES.match(line) for line in text.splitlines()),
+                                "the output of `%s` holds no `sources searched: N/N` line, so no run backs the line" % command)
                 gap = search_claims.prior_run_gap(found, [PRIOR_WORD])
                 self.assertIsNone(gap, "the run through `%s` backs no line: %s" % (command, gap))
 
@@ -954,16 +958,19 @@ class PriorWorkTests(unittest.TestCase):
         self.assertIn("feed-queue", records[0], "the first closest record is not feed-queue, the one that holds two words: %r" % records[:1])
         self.assertEqual(hit_count(lines), 0, "the closest lines changed the hit count of a run with no hit: %r" % lines[-1:])
 
-    def test_prior_work_sources_line_before_the_last_line_names_the_first_closest_step(self):
+    def test_prior_work_last_line_names_the_first_closest_step_and_tail_two_keeps_it(self):
         # Catches: a run whose first closest step id rides only on its closest line, which `tail -2` cuts, so a guard that reads the
-        # two lines the tail keeps finds no step named. The line before the last names it, and so does `tail -2` of the run.
+        # two lines the tail keeps finds no step named. The last line names it and `tail -2` keeps that line. The sources lines stay
+        # plain, so an older guard's sources pattern still finds them (the piped-run case holds that).
         self.assert_tool()
         repo = closest_repo()
         self.addCleanup(shutil.rmtree, repo, True)
         _, whole = piped_run(repo, self.env, "", CLOSEST_WORDS)
         lines = whole.splitlines()
-        self.assertRegex(lines[-2], r"^sources searched: \d+/\d+ \(closest: beta-step\)$",
-                         "the line before the last does not name the first closest step: %r" % lines[-2:])
+        self.assertRegex(lines[-1], r"^0 hits in .+ for %s \(closest: beta-step\)$" % re.escape(" ".join(CLOSEST_WORDS)),
+                         "the last line does not name the first closest step: %r" % lines[-1])
+        self.assertRegex(lines[-2], r"^sources searched: \d+/\d+$",
+                         "the line before the last is not a plain sources line: %r" % lines[-2:])
         _, tail = piped_run(repo, self.env, " | tail -2", CLOSEST_WORDS)
         self.assertIn("(closest: beta-step)", tail, "`tail -2` of the run drops the closest id: %r" % tail)
 
