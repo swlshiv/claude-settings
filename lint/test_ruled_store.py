@@ -2145,8 +2145,9 @@ class StepReadersOneHome(unittest.TestCase):
     """Cost: runs only inside a test run. Reads each repo .py file from disk once per live scan, and parses each distinct
     text once per run (found_in), so the two live scans and the replays share their parses. The replay parses only the
     files its commit changed. Starts git for the replay (one `git archive` for each incident commit and for its parent,
-    four in all, only when present) and for each growth case (its own repo under the run folder). Writes only into the
-    run folder, which teardown removes. Adds no timer. The growth check takes its base ref from its caller: a test never
+    four in all, only when present) and for each growth case (its own repo under the run folder). Starts one Python
+    process, this file under `--base` with an unreadable ref, in the exit-2 subtest of the unreadable-base case. Writes
+    only into the run folder, which teardown removes. Adds no timer. The growth check takes its base ref from its caller: a test never
     reads origin/main."""
 
     def test_no_read_of_a_step_or_ruled_store_folder_outside_kept(self):
