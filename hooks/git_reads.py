@@ -652,21 +652,22 @@ def is_shallow(where: str, **read):
 def branch_ancestry(where: str, base: str, branch: str, timeout=None):
     """(answer, cause): `answer` is True when `branch`'s tip is already reachable from `base`, False when it plainly is
     not, None when the question could not be answered. `cause` is "" for True and False. For None it is one plain phrase:
-    the cap the read hit ("timed out after N s", only when the caller passed a `timeout`), a git that did not run
-    ("git could not start: <exception name>"), git's own exit ("git exited <rc>: <first stderr line>"), a shallow clone
-    that cut the history, or a shallow check that did not answer.
+    the cap a read hit ("timed out after N s", only when the caller passed a `timeout`; the shallow probe says "the shallow
+    check timed out after N s"), a git that did not run ("git could not start: <exception name>"), git's own exit
+    ("git exited <rc>: <git's `fatal:` line, else its first stderr line>", with a shallow clone's hint when the clone is
+    shallow), a shallow clone that cut the history, or a shallow check that did not answer.
 
     `--is-ancestor` exits 1 both for "not an ancestor" and for a shallow clone that cut the history
     between the two, so a shallow clone's exit 1 is unknown, never False. The shallow probe runs only
-    on that exit, so an ancestor answer costs no extra process. A probe that fails is unknown too.
-    `timeout` caps each of the two reads; None, the default, leaves them uncapped, so a slow read is never read as unknown.
+    on that exit or on an exit 128, so an ancestor answer costs no extra process. A probe that fails is unknown too.
+    `timeout` caps each of the two reads; None, the default, leaves them uncapped, so a read with no cap never times out.
     The helper never fetches: guards call it, and a read must not change the clone."""
     raised = []
     read = {"timeout": timeout, "why": raised}
     answer = _git(where, "merge-base", "--is-ancestor", branch, base, **read)
     if answer is None:
         if raised and isinstance(raised[0], subprocess.TimeoutExpired):
-            return None, "timed out after %s s" % ("%g" % timeout if timeout is not None else "its cap")
+            return None, "timed out after %g s" % timeout
         return None, ("git could not start: " + type(raised[0]).__name__) if raised else "git could not start"
     if answer.returncode == 0:
         return True, ""
@@ -676,9 +677,16 @@ def branch_ancestry(where: str, base: str, branch: str, timeout=None):
             return False, ""
         if shallow is True:
             return None, "a shallow clone: run `git fetch --unshallow`"
+        if raised and isinstance(raised[0], subprocess.TimeoutExpired):
+            return None, "the shallow check timed out after %g s" % timeout
         return None, "the shallow check did not answer"
-    first = (answer.stderr or "").strip().splitlines()[:1]
-    return None, "git exited %d%s" % (answer.returncode, ": " + first[0] if first else "")
+    lines = (answer.stderr or "").strip().splitlines()
+    fatal = [line for line in lines if line.startswith("fatal:")]
+    said = (fatal or lines)[:1]
+    cause = "git exited %d%s" % (answer.returncode, ": " + said[0].strip() if said else "")
+    if answer.returncode == 128 and is_shallow(where, **read) is True:  # a shallow clone's missing history exits 128
+        cause += " (a shallow clone: run `git fetch --unshallow`)"
+    return None, cause
 
 
 def branch_is_ancestor(where: str, base: str, branch: str, timeout=None):
