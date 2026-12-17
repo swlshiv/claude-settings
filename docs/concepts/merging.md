@@ -107,9 +107,9 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit fa2ef03210722089383669a137b1f508a1230dd2
 
-Built from records commit 3d00136407ce8e6c468d2dee90ef68c72623a451
+Built from records commit df0bfbc9d080aef96d6fc6fcb37706f99e7911d0
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -192,7 +192,7 @@ Built from records commit 3d00136407ce8e6c468d2dee90ef68c72623a451
 - record, 2026-11-23: A bare merge in a merge-tool repo is denied, ruling text: `` Orchestrator call (lane bare-gh-merge-ask), changed by the owner's sort of 2026-11-23 11:07 CST (decision `guards-never-ask`). `` — bare-merge-asks, no step
 - record, no date: A merge config change that needs new tool code lands in two pull requests, ruling text: `A pull request may change the merge config alone when the merge tool on the stable branch already reads each value and key it adds.` — config-lands-after-its-reader, no step
 - record, 2026-10-10: Every PR opens as a draft, and a draft runs the lint jobs and the touched tests, ruling text: `Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft.` — draft-until-reviewed, no step
-- record, 2026-10-15: A passing round or fix check ends the review, and a guard or check change whose round 3 fails gets the net-value test, ruling text: `Owner, 2026-10-15 12:00 CDT.` — hold-unsafe-after-round-3, no step
+- record, 2026-12-12: A passing round or fix check ends the review, and after a failed round 3 what works lands and the rest goes in a new pull request, ruling text: `Owner, 2026-12-12 16:00 CST, "approved", relayed by the Coordinator.` — hold-unsafe-after-round-3, no step
 - record, 2026-11-23: A non-draft PR that is red and idle for 2 hours returns to draft, ruling text: `Owner ruling R6, typed 2026-11-23 10:54 CST.` — idle-red-pr-returns-to-draft, no step
 - record, 2026-11-15: main branch protection, ruling text: `` `main` of swlshiv/claude-settings requires no status check. `` — main-branch-protection, no step
 - record, 2026-11-03: A cloud merge confirm acts only in a repo its own record names, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step
@@ -206,7 +206,6 @@ Built from records commit 3d00136407ce8e6c468d2dee90ef68c72623a451
 - record, 2026-12-12: "A pull request the queue already merged (2026-12-12)." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
-- record, 2026-11-15: A merge needs a clean merge with the base tip, and a green run or a lane-lint PASS, ruling text: `Owner pick A for R42 part 2 (per-lane merge).` — merge-needs-current-base, no step
 - record, 2026-11-14: The merge tool prints a timed line at the start and end of each phase, ruling text: `` Coordinator, 2026-11-14 06:51 CST, folded from step `merge-tool-phase-timing`: one merge run shows where its time goes. `` — merge-phase-timing, no step
 - record, 2026-11-06: Merging practices that held up in more than one repo, ruling text: `` Owner, page item 150, pick a, 2026-11-06 12:58 CST ("Build the small proof"): decision `test-practices` stays the testing chapter. `` — merge-practices, no step
 - record, no date: A PR may merge onto a red main; UNKNOWN still refuses, ruling text: `Owner ruling Q5 v (chat, 10:42 CST Nov 20, 2026):…` — no-merge-onto-red-main, no step
@@ -266,4 +265,5 @@ Built from records commit 3d00136407ce8e6c468d2dee90ef68c72623a451
 - record, no date: "Why the body." — silent-undo-check-design, no step
 - record, no date: "Verdict." — silent-undo-check-design, no step
 - record, 2026-10-10: Standing merge grant, ruling text: `Owner rulings, 2026-10-10, 2026-10-29 16:47 CDT, 2026-10-29 20:33 CDT, 2026-10-30 15:06 CDT, 2026-11-01 17:37 CST, 2026-11-01 19:23 CST, 2026-11-02 14:02 CST, 2…` — standing-merge-grant, no step
+- unknown: record merge-needs-current-base has no ruling section
 <!-- concept-rulings:end -->

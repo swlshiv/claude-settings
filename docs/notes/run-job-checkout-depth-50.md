@@ -1,0 +1,1 @@
+- run-job-checkout-depth-50: PR 4831 (MUTATE_SINCE base reads, unmerged): the run job checks out at `fetch-depth: 50` with no deepen. A base more than 50 commits back turns the leg red. Main would need 50 or more new commits between the two jobs. Seen: 2026-12-14 x1

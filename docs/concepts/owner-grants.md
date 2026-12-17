@@ -85,9 +85,9 @@ Owner grants covers the permissions the owner gives, the owner's typed overrides
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit 86b7201fb7242e0082516ecaa806ec2ea369a5d0
 
-Built from records commit 617a8406e24bf4855b663dab86a7dd189f32cff8
+Built from records commit af74d14d4c675d3cc6ea6c2441432bedbc5da216
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
@@ -216,6 +216,7 @@ Built from records commit 617a8406e24bf4855b663dab86a7dd189f32cff8
 - record, no date: "Page answer clears a queued send." — owner-feedback-inbox, no step
 - record, 2026-12-05: "Repeats." — owner-feedback-inbox, no step
 - record, 2026-11-02: "Closing an item." — owner-feedback-inbox, no step
+- record, no date: "An answered question needs a reply." — owner-feedback-inbox, no step
 - record, no date: "The audit hold defers the block." — owner-feedback-inbox, no step
 - record, no date: "No silent loss." — owner-feedback-inbox, no step
 - record, no date: "Compaction." — owner-feedback-inbox, no step
