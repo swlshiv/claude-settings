@@ -496,6 +496,10 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_cheap_lints.py ')) }}
         run: python3 lint/test_cheap_lints.py
 
+      - name: Ready rows lockstep suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ready_rows_lockstep.py ')) }}
+        run: python3 lint/test_ready_rows_lockstep.py
+
       - name: Unknown-read contract fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_unknown_reads_contract.py ')) }}
         run: python3 lint/test_check_unknown_reads_contract.py
@@ -631,7 +635,7 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_windows_split.py ')) }}
         run: python3 lint/test_windows_split.py
 
-      # The check also renders each concept page's rulings block from the ruled store on origin/roadmap. The check runs one `git fetch origin roadmap`, and only when a page's recorded commit is missing from the checkout. This job's checkout is full-depth (fetch-depth 0), which fetches every branch, so that commit is already here and CI never fetches.
+      # The check also reads each concept page: its generated block must be empty on main (CI writes the filled page to the branch `pages`), and a member record that a commit touched must still have a file. It reads no ruled store and fetches nothing. This job's checkout is full-depth (fetch-depth 0), so the read of a deleted member sees the history.
       - name: Hook catalog check
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/hook_catalog.py --check
@@ -828,6 +832,21 @@ jobs:
       - name: Verdict runner fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_verdict.py ')) }}
         run: python3 lint/test_verdict.py
+
+      # Ready rows (merge.readyChecks) a draft run must cover, so either run can stand in for the other (lint/test_ready_rows_lockstep.py).
+      # checks-2 is the shorter lint job (about 11 min a draft run, checks-3 12 to 19). The three steps add up to about 23 s here: Map check
+      # 1 s with node_modules present and up to 18 s on a bare checkout (npm ci), the scaffold suite 1 s, the scanner lint 4 s.
+      - name: Map check
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_map == 'true' || needs.scope.outputs.doc_other == 'true') }}
+        run: bash .github/scripts/map-check.sh
+
+      - name: project-ops skill scaffold suite
+        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/project-ops/tests/test_scaffold.py '))) || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 skills/project-ops/tests/test_scaffold.py
+
+      - name: Scanner trap suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
+        run: node lint/test_scanner_traps.mjs
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
@@ -1597,10 +1616,6 @@ jobs:
           [ -d node_modules/typescript ] || npm ci --ignore-scripts --no-audit --no-fund
           python3 hooks/test_mutate_replay.py
 
-      - name: Map check
-        if: ${{ needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_map == 'true' || needs.scope.outputs.doc_other == 'true' }}
-        run: bash .github/scripts/map-check.sh
-
       - name: Waiting page staleness fixture suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/waiting-page/test_stale_pages.py ')) }}
         run: python3 skills/waiting-page/test_stale_pages.py
@@ -1633,10 +1648,6 @@ jobs:
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/roadmap/test_derived_status.py ')) }}
         run: python3 skills/roadmap/test_derived_status.py
 
-      - name: project-ops skill scaffold suite
-        if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/project-ops/tests/test_scaffold.py '))) || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 skills/project-ops/tests/test_scaffold.py
-
       - name: project-ops brief tool suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/project-ops/tests/test_brief_from_step.py ')) }}
         run: python3 skills/project-ops/tests/test_brief_from_step.py
@@ -1668,10 +1679,6 @@ jobs:
       - name: Record stamp engine fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: node actions/stamp/test_stamp.mjs
-
-      - name: Scanner trap suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
-        run: node lint/test_scanner_traps.mjs
 
       - name: Record stamp action fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
