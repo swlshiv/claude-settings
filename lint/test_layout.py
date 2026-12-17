@@ -484,7 +484,7 @@ class WaitingPage(Tree):
 
     def test_readers_of_one_account_agree_on_its_link(self):
         """On one two-link registry, the three readers match acct-b the same way. waiting_page chooses acct-b's link,
-        set_waiting_page replaces that link and leaves acct-a's, and export_page --all takes the waiting page for
+        set_waiting_page replaces that link and leaves acct-a's, and export_page --all takes the page for
         acct-b, which is not skipped for want of a link."""
         entry = {"id": "page01", "role": "waiting-page", "export": "waiting", "collections": ["items"],
                  "links": self.two_links()}
@@ -504,9 +504,9 @@ class WaitingPage(Tree):
         with contextlib.redirect_stdout(printed):
             export_page.export_all(self.tree, os.path.join(self.tree, "fetched"), self.tree, False,
                                    account="acct-b", commit=False)
-        self.assertIn("page01:", printed.getvalue(), "export --account acct-b printed no line for the waiting page")
+        self.assertIn("page01:", printed.getvalue(), "export --account acct-b printed no line for the page")
         self.assertNotIn("page01: skipped", printed.getvalue(),
-                         "export --account acct-b skipped the waiting page that holds acct-b's link")
+                         "export --account acct-b skipped the page that holds acct-b's link")
 
 
 class RecordBranch(Tree):
