@@ -485,12 +485,15 @@ async function intercomCommand($, e) {
       await bounded($, $.store.set('intercom:' + msgId, { v: 1, from: id, fromName: ownName(now, id), at: now, due: draft.due, action: draft.action, text: draft.text, recipients: to.map(r => r.id) }))
     } catch (err) {
       let saved = null
-      try { saved = await bounded($, $.store.get('intercom:' + msgId)) } catch { /* unknown */ }
+      let unknown = false
+      try { saved = await bounded($, $.store.get('intercom:' + msgId)) } catch { unknown = true }
+      if (unknown) return intercomText(['intercom: the write reported an error and the', 'read-back failed. Could not tell whether it saved.', '', 'To check, type:', '/intercom'])
       if (!saved) return intercomText(['intercom: failed, nothing saved.', clean(err && err.message, 50), 'The draft is gone. Write it again.'])
       warn = 'The write reported an error, but the message is there.'
     }
     return intercomText([
-      to.length ? `Intercom saved for ${to.length} session${to.length === 1 ? '' : 's'} open now.` : 'No other session is open now. Nobody will get it.',
+      to.length ? `Intercom saved for ${to.length} session${to.length === 1 ? '' : 's'} open now.` : 'No other session is open now.',
+      ...(draft.due > now ? ['Sessions open at the due time also get it.'] : to.length ? [] : ['Nobody will get it.']),
       `Due ${clockText(draft.due, offset)}.`,
       ...(warn ? [warn] : []),
       'Each session reads it at its next beat.',
@@ -514,8 +517,12 @@ async function intercomShow($, now, offset) {
   for (const k of [...all].filter(k => k.startsWith('intercom:')).slice(-MAX_KEYS)) {
     const msg = readIntercom(await bounded($, $.store.get(k)))
     if (!msg) continue
+    // A session reached by its load time is on no list, but its ack names it.
+    const prefix = `ack:${k.slice(9)}:`
+    const extra = [...all].filter(a => a.startsWith(prefix)).map(a => a.slice(prefix.length)).filter(r => !msg.recipients.includes(r))
+    msg.recipients = [...msg.recipients, ...extra]
     const acks = new Map()
-    for (const r of msg.recipients) if (all.has(`ack:${k.slice(9)}:${r}`)) acks.set(r, await bounded($, $.store.get(`ack:${k.slice(9)}:${r}`)))
+    for (const r of msg.recipients) if (all.has(prefix + r)) acks.set(r, await bounded($, $.store.get(prefix + r)))
     items.push({ msg, acks })
   }
   items.sort((a, b) => b.msg.at - a.msg.at)
@@ -546,9 +553,11 @@ async function deliverIntercom($) {
       let msg = null
       try { msg = readIntercom(await bounded($, $.store.get(k))) } catch { /* one bad key waits for the next beat */ }
       if (!msg || now < msg.due) continue
-      if (msg.from === id || cleared.has(msg.from)) continue
-      // A listed session, or one whose mod loaded by the due time. A /clear keeps the process, so it keeps both.
-      const listed = msg.recipients.find(r => r === id || cleared.has(r)) ?? (loadedAt !== null && loadedAt <= msg.due ? id : null)
+      if (msg.from === id || retired.has(msg.from)) continue
+      // A listed session, or one whose mod loaded by the due time. A /clear keeps the process, so it keeps both. An ack under an
+      // id this process left behind means the message already came, so the new id gets none.
+      const took = [...retired].some(r => have.has(`ack:${k.slice(9)}:${r}`))
+      const listed = msg.recipients.find(r => r === id || cleared.has(r)) ?? (loadedAt !== null && loadedAt <= msg.due && !took ? id : null)
       if (listed && !have.has(`ack:${k.slice(9)}:${listed}`)) due.push({ ack: `ack:${k.slice(9)}:${listed}`, msg })
     }
     if (!due.length || have.has('stopped:' + id)) return

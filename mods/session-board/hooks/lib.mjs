@@ -732,16 +732,18 @@ export function parseIntercom(args, now, offsetMin) {
 // What the receiving session is told. "Late" is a send more than one beat past its due time.
 export function intercomLine(msg, sentAt, offsetMin) {
   const from = clean(msg.fromName, 40) || 'a session'
-  const when = sentAt - msg.due > HEARTBEAT_MS ? `sent late, was due ${clockText(msg.due, offsetMin)}` : `sent ${clockText(sentAt, offsetMin)}`
+  const back = dayNumber(sentAt, offsetMin) - dayNumber(msg.due, offsetMin)
+  const day = back <= 0 ? '' : back === 1 ? 'yesterday ' : `${back} days ago `
+  const when = sentAt - msg.due > HEARTBEAT_MS ? `sent late, was due ${day}${clockText(msg.due, offsetMin)}` : `sent ${clockText(sentAt, offsetMin)}`
   return `Message from ${from} ${when}: ${msg.text}`
 }
 
 // 'queued' and 'refused' are the receiving mod's own word on its submit. An ack still at 'sending' means the mod claimed the
-// message and the submit ran or may have run, but its result was not saved. No ack after the due time is not reached.
+// message and the submit may have run, but its result was not saved. No ack after the due time is not reached.
 // The mod cannot see whether the session acted, so no state here says so.
 export function intercomState(msg, ack, now) {
   if (ack && (ack.state === 'queued' || ack.state === 'refused')) return ack.state
-  if (ack && ack.state === 'sending') return 'sent, ack not saved'
+  if (ack && ack.state === 'sending') return 'may have sent'
   return now < msg.due ? 'waiting' : 'not reached'
 }
 
