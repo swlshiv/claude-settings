@@ -1885,6 +1885,14 @@ git_shim() {
   chmod +x "$1/git"
 }
 
+# stub_npm DIR: an npm and an npx in DIR that do nothing and exit 0. A cloud install runs `npm ci`, then `npx playwright install`,
+# which downloads a browser from the network. A case that puts DIR first on PATH for its install never reaches the network.
+stub_npm() {
+  mkdir -p "$1"
+  printf '#!/bin/sh\nexit 0\n' > "$1/npm"; printf '#!/bin/sh\nexit 0\n' > "$1/npx"
+  chmod +x "$1/npm" "$1/npx"
+}
+
 # retired16: one install starts git ls-files at most once per landed folder. The second run has a
 # manifest, so it also checks every recorded entry: the case that multiplies the calls.
 retired_case16() {
@@ -2420,7 +2428,7 @@ cloud_settings1() {
     bad "$name" "the refresh hook sets timeout ${tail_tmo:-unreadable}: its entry should carry no timeout field, so the app's command-hook limit applies"
   else
     case "$tail_cmd" in
-      'i=$(cat); curl -fsSL '*'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud') ok "$name" ;;
+      'i=$(cat); u='*'/install.sh; '*'s=$(curl -fsSL "$u") || '*'printf "%s\n" "$s" | CS_HOOK_INPUT="$i" bash -s -- --cloud') ok "$name" ;;
       *) bad "$name" "the refresh hook does not pass its stdin to install.sh: $tail_cmd" ;;
     esac
   fi
@@ -7221,6 +7229,259 @@ caseK15() {
   else
     ok "$name"
   fi
+
+  # The same claim on a clone that already holds stable: origin deletes stable, and the next install must move the clone to
+  # main with one WARN naming stable. This is the refresh path, which the first clone above never takes.
+  fx2="$work/k15b-fx"; h2="$work/k15b-home"; scratch2="$work/k15b-scratch"; bin2="$work/k15b-bin"; co2="$h2/claude-settings"
+  name2="caseK15 (stable deleted): a clone at stable moves to origin's main on the next install, with one WARN line naming stable"
+  mkdir -p "$h2" "$scratch2"
+  stable_fixture "$fx2" k15b
+  write_redirect "$h2" "$fx2/bare.git"
+  make_curl_stub "$bin2" fail-tarball
+  default_cloud_install "$h2" "$scratch2" "$bin2"
+  if [ $rc -ne 0 ] || [ "$(git -C "$co2" rev-parse HEAD 2>/dev/null)" != "$(git -C "$fx2/bare.git" rev-parse refs/heads/stable)" ]; then
+    bad "$name2" "FIXTURE the install at stable did not clone stable: $(install_problems)"
+    return
+  fi
+  git -C "$fx2/bare.git" update-ref -d refs/heads/stable
+  advance_github_fixture "$fx2" k15b2 claudemd
+  main2=$(fixture_sha "$fx2")
+  default_cloud_install "$h2" "$scratch2" "$bin2"
+  warns2=$(printf '%s\n' "$out" | grep -v 'fetch roadmap' | grep -c 'WARN.*stable')
+  if [ $rc -ne 0 ]; then
+    bad "$name2" "install.sh exited $rc: $(install_problems)"
+  elif [ "$(git -C "$co2" rev-parse HEAD)" != "$main2" ]; then
+    bad "$name2" "clone HEAD is $(git -C "$co2" rev-parse HEAD), want origin's main $main2: the clone kept its old stable"
+  elif [ "$warns2" -ne 1 ]; then
+    bad "$name2" "want one WARN line naming stable, got $warns2 (install exit $rc: $(install_problems))"
+  else
+    ok "$name2"
+  fi
+
+  # A lane checkout, with stable deleted on origin: the install takes main, one WARN names stable, and the lane branch stays where it
+  # is. This is the fallback on the branch arm of the own-checkout block, which the parts above do not run.
+  fx3="$work/k15c-fx"; h3="$work/k15c-home"; co3="$work/k15c-checkout"; bin3="$work/k15c-bin"; scratch3="$work/k15c-scratch"
+  name3="caseK15 (lane checkout): a checkout on a lane branch, with stable deleted on origin, takes main with one WARN naming stable"
+  mkdir -p "$h3" "$scratch3"
+  stable_fixture "$fx3" k15c
+  write_redirect "$h3" "$fx3/bare.git"
+  local_stable_clone "$co3" "$fx3"
+  git -C "$co3" checkout -q -b lane
+  git -C "$co3" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "lane ahead of main"
+  lane3=$(git -C "$co3" rev-parse HEAD)
+  git -C "$fx3/bare.git" update-ref -d refs/heads/stable
+  main3=$(fixture_sha "$fx3")
+  make_curl_stub "$bin3" fail-tarball
+  stub_npm "$bin3"
+  default_cloud_install "$h3" "$co3" "$bin3"
+  warns3=$(printf '%s\n' "$out" | grep -c 'WARN.*origin has no stable branch')
+  if [ $rc -ne 0 ]; then
+    bad "$name3" "install.sh exited $rc: $(install_problems)"
+  elif [ "$(git -C "$co3" symbolic-ref -q --short HEAD)" != lane ] || [ "$(git -C "$co3" rev-parse HEAD)" != "$lane3" ]; then
+    bad "$name3" "the lane checkout is now at $(git -C "$co3" rev-parse HEAD), want lane at $lane3: the fallback must not move a lane branch"
+  elif [ "$(git -C "$h3/claude-settings-main" rev-parse HEAD 2>/dev/null)" != "$main3" ]; then
+    bad "$name3" "the main mirror is not at origin's main $main3: no fallback to main"
+  elif [ "$warns3" -ne 1 ]; then
+    bad "$name3" "the fallback to main is silent or repeated: want one WARN line naming stable, got $warns3 (install exit $rc: $(install_problems))"
+  else
+    ok "$name3"
+  fi
+}
+
+# caseK21: the cloud hook fetches the stable install.sh it baked in at install time. Once origin deletes stable, that curl
+# fails. The hook must still print one WARN line that says so, not run silently.
+caseK21() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseK21" "jq not found"; return; fi
+  name="caseK21: a cloud hook whose baked stable install.sh is gone prints one WARN line, not silence"
+  fx="$work/k21-fx"; h="$work/k21-home"; scratch="$work/k21-scratch"; bin="$work/k21-bin"
+  mkdir -p "$h" "$scratch"
+  stable_fixture "$fx" k21
+  write_redirect "$h" "$fx/bare.git"
+  make_curl_stub "$bin" fail-tarball
+  stub_npm "$bin"
+  default_cloud_install "$h" "$scratch" "$bin"
+  if [ $rc -ne 0 ]; then bad "$name" "FIXTURE the first install exited $rc: $(install_problems)"; return; fi
+  hook=$(jq -r '.hooks.SessionStart[]?.hooks[]?.command | select(contains("install.sh"))' "$h/.claude-cfg/settings.json" 2>/dev/null)
+  case "$hook" in
+    *'/stable/install.sh'*) ;;
+    *) bad "$name" "FIXTURE the hook does not fetch the stable install.sh: [$hook]; install said: $(install_problems)"; return ;;
+  esac
+  git -C "$fx/bare.git" update-ref -d refs/heads/stable
+  # The curl stub 404s the stable URL, as GitHub does once the branch is gone, and serves this checkout's install.sh for main.
+  hook_bin="$work/k21-hookbin"; mkdir -p "$hook_bin"
+  printf '#!/bin/sh\ncase "$*" in\n  *.tar.gz*) exit 1 ;;\n  *stable*) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;\n  *) cat "%s" ;;\nesac\n' "$INSTALL_SH" > "$hook_bin/curl"
+  chmod +x "$hook_bin/curl"
+  hout=$(cd "$scratch" && env -i "$REG_STUB_ENV" PATH="$hook_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+         GIT_CEILING_DIRECTORIES="$scratch" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
+         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" sh -c "$hook" < /dev/null 2>&1)
+  n21=$(printf '%s\n' "$hout" | grep -v 'fetch roadmap' | grep -c WARN)
+  if [ "$n21" -ne 1 ]; then
+    bad "$name" "the hook printed $n21 WARN lines, want one: $(printf '%s\n' "$hout" | grep -E 'WARN|curl' | head -n 3)"; return
+  fi
+  ok "$name"
+
+  # The same hook with CLAUDE_SETTINGS_REF=main set: it must fetch main's install.sh, not the stable one it baked in. The stub
+  # answers main's URL with a one-line script, so no install runs here; the call log names every URL the hook fetched.
+  name2="caseK21 (ref set): the hook with CLAUDE_SETTINGS_REF=main fetches main's install.sh, not the baked stable one"
+  calls="$hook_bin/calls"; rm -f "$calls"
+  printf '#!/bin/sh\necho "$*" >> "%s"\ncase "$*" in\n  *.tar.gz*) exit 1 ;;\n  *stable*) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;\n  *main/install.sh*) echo "echo K21-MAIN-SERVED" ;;\n  *) cat "%s" ;;\nesac\n' "$calls" "$INSTALL_SH" > "$hook_bin/curl"
+  chmod +x "$hook_bin/curl"
+  hout2=$(cd "$scratch" && env -i "$REG_STUB_ENV" PATH="$hook_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+         GIT_CEILING_DIRECTORIES="$scratch" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
+         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" CLAUDE_SETTINGS_REF=main sh -c "$hook" < /dev/null 2>&1)
+  if grep -q '/stable/' "$calls" 2>/dev/null; then
+    bad "$name2" "the hook fetched the baked stable install.sh although CLAUDE_SETTINGS_REF=main is set: $(cat "$calls")"; return
+  fi
+  if ! grep -q '/main/install.sh' "$calls" 2>/dev/null; then
+    bad "$name2" "the hook fetched no main install.sh: [$(cat "$calls" 2>/dev/null)]"; return
+  fi
+  if ! printf '%s\n' "$hout2" | grep -q 'K21-MAIN-SERVED'; then
+    bad "$name2" "the main install.sh the hook fetched did not run: $(printf '%s\n' "$hout2" | head -n 3)"; return
+  fi
+  ok "$name2"
+}
+
+# caseK22: one failed clone of a stable branch that origin has, with no checkout to install from. The failure is not a missing
+# branch, so no WARN may say origin has no stable branch. The tarball fallback then lands the install, so the case also checks
+# that it did: a run that ends with ERROR has landed nothing.
+caseK22() {
+  name="caseK22: one failed clone of a stable branch that origin has: no WARN says origin has no stable branch"
+  fx="$work/k22-fx"; h="$work/k22-home"; scratch="$work/k22-scratch"; bin="$work/k22-bin"
+  k22_flag="$work/k22-flag"; k22_log="$work/k22-git.log"
+  mkdir -p "$h" "$scratch"
+  stable_fixture "$fx" k22
+  write_redirect "$h" "$fx/bare.git"
+  make_curl_stub "$bin"
+  stub_npm "$bin"   # the install's npm ci and npx playwright must not reach the network
+  git_shim "$bin" "$k22_log" "case \"\$*\" in *'--branch stable'*) if [ ! -e '$k22_flag' ]; then : > '$k22_flag'; exit 128; fi ;; esac"
+  default_cloud_install "$h" "$scratch" "$bin"
+  if [ ! -e "$k22_flag" ]; then bad "$name" "FIXTURE the stable clone was never tried, so no failure was injected"; return; fi
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if printf '%s\n' "$out" | grep -q 'ERROR'; then bad "$name" "the run ended with an ERROR, so nothing landed: $(install_problems)"; return; fi
+  if [ ! -f "$h/claude-settings/CLAUDE.md" ] || [ ! -f "$h/.claude-cfg/settings.json" ]; then
+    bad "$name" "the install did not land: no CLAUDE.md in $h/claude-settings or no settings.json in $h/.claude-cfg ($(install_problems))"; return
+  fi
+  if printf '%s\n' "$out" | grep -q 'no stable branch'; then
+    bad "$name" "a WARN says origin has no stable branch after one failed clone: $(printf '%s\n' "$out" | grep 'no stable branch' | head -n 1)"; return
+  fi
+  ok "$name"
+}
+
+# caseK23: a session branch ahead of main, with no origin/stable record in its checkout, makes no fetch of stable before the
+# mirror is cloned. A fetch there is the one the branch's record would need, and the install never reads it.
+caseK23() {
+  name="caseK23: a session branch ahead of main with no origin/stable record makes no fetch of stable before the mirror is cloned"
+  fx="$work/k23-fx"; h="$work/k23-home"; clone="$work/k23-checkout"; bin="$work/k23-bin"; k23_log="$work/k23-git.log"
+  mkdir -p "$h"
+  stable_fixture "$fx" k23
+  write_redirect "$h" "$fx/bare.git"
+  local_stable_clone "$clone" "$fx"
+  git -C "$clone" checkout -q -b lane
+  git -C "$clone" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "lane ahead of main"
+  git -C "$clone" update-ref -d refs/remotes/origin/stable
+  if git -C "$clone" rev-parse -q --verify refs/remotes/origin/stable >/dev/null; then bad "$name" "FIXTURE the checkout still has origin/stable"; return; fi
+  make_curl_stub "$bin" fail-tarball
+  git_shim "$bin" "$k23_log"
+  default_cloud_install "$h" "$clone" "$bin"
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ ! -s "$k23_log" ]; then bad "$name" "FIXTURE the git shim logged no calls"; return; fi
+  clone_line=$(grep -n ' clone ' "$k23_log" | head -n 1 | cut -d: -f1)
+  fetch_line=$(grep -n 'fetch.*refs/heads/stable' "$k23_log" | head -n 1 | cut -d: -f1)
+  if [ -n "$fetch_line" ] && { [ -z "$clone_line" ] || [ "$fetch_line" -lt "$clone_line" ]; }; then
+    bad "$name" "a fetch of stable ran at git call $fetch_line, before the mirror clone at call ${clone_line:-none}"; return
+  fi
+  ok "$name"
+}
+
+# ---- caseK24-K26: an origin read that fails (ls-remote exits neither 0 nor 2) keeps the checkout it has. The one WARN names the
+# failed read. Only a missing stable branch takes main; a failed read never does. The git shim fails only ls-remote of stable, so
+# the clone, the fetches and the rest of the install run as on a healthy origin.
+
+caseK24() {
+  name="caseK24: a cloud install whose origin read fails keeps its stable clone as it is, with one WARN and no fallback to main"
+  fx="$work/k24-fx"; h="$work/k24-home"; scratch="$work/k24-scratch"; bin="$work/k24-bin"; k24_log="$work/k24-git.log"
+  mkdir -p "$h" "$scratch"
+  stable_fixture "$fx" k24
+  write_redirect "$h" "$fx/bare.git"
+  make_curl_stub "$bin" fail-tarball
+  stub_npm "$bin"
+  default_cloud_install "$h" "$scratch" "$bin"
+  co="$h/claude-settings"
+  if [ $rc -ne 0 ] || [ ! -d "$co/.git" ]; then bad "$name" "FIXTURE the first install left no clone at $co (exit $rc: $(install_problems))"; return; fi
+  old_stable=$(git -C "$fx/bare.git" rev-parse refs/heads/stable)
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old_stable" ]; then bad "$name" "FIXTURE the first install's clone is at $(git -C "$co" rev-parse HEAD), want stable $old_stable: $(install_problems)"; return; fi
+  advance_stable_fixture "$fx" k24b
+  git_shim "$bin" "$k24_log" 'case "$*" in *ls-remote*refs/heads/stable*) exit 128 ;; esac'
+  default_cloud_install "$h" "$scratch" "$bin"
+  if ! grep -q 'ls-remote.*refs/heads/stable' "$k24_log" 2>/dev/null; then bad "$name" "FIXTURE the origin read of stable never ran through the git shim"; return; fi
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old_stable" ]; then
+    bad "$name" "clone HEAD is $(git -C "$co" rev-parse HEAD), want its old stable $old_stable: a failed origin read must keep the clone as it is"; return
+  fi
+  if printf '%s\n' "$out" | grep -q 'origin has no\|takes main'; then
+    bad "$name" "a failed origin read took the fallback to main: $(printf '%s\n' "$out" | grep 'origin has no\|takes main' | head -n 1)"; return
+  fi
+  n24=$(printf '%s\n' "$out" | grep -v 'fetch roadmap' | grep -c 'could not reach origin')
+  if [ "$n24" -ne 1 ]; then bad "$name" "want one WARN that says could not reach origin, got $n24 ($(install_problems))"; return; fi
+  ok "$name"
+}
+
+# caseK25: the same failed read on a detached checkout at stable, the own-checkout arm of the cloud install.
+caseK25() {
+  name="caseK25: a cloud install whose origin read fails leaves a detached stable checkout as it is, with one WARN and no fallback to main"
+  fx="$work/k25-fx"; h="$work/k25-home"; co="$work/k25-checkout"; bin="$work/k25-bin"; k25_log="$work/k25-git.log"
+  mkdir -p "$h"
+  stable_fixture "$fx" k25
+  write_redirect "$h" "$fx/bare.git"
+  local_stable_clone "$co" "$fx"
+  git -C "$co" checkout -q --detach refs/remotes/origin/stable
+  old_stable=$(git -C "$co" rev-parse HEAD)
+  advance_stable_fixture "$fx" k25b
+  make_curl_stub "$bin" fail-tarball
+  stub_npm "$bin"
+  git_shim "$bin" "$k25_log" 'case "$*" in *ls-remote*refs/heads/stable*) exit 128 ;; esac'
+  default_cloud_install "$h" "$co" "$bin"
+  if ! grep -q 'ls-remote.*refs/heads/stable' "$k25_log" 2>/dev/null; then bad "$name" "FIXTURE the origin read of stable never ran through the git shim"; return; fi
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if git -C "$co" symbolic-ref -q HEAD >/dev/null; then bad "$name" "the checkout is on a branch now: a failed origin read must leave it detached"; return; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old_stable" ]; then
+    bad "$name" "checkout HEAD is $(git -C "$co" rev-parse HEAD), want its old stable $old_stable: a failed origin read must keep the checkout as it is"; return
+  fi
+  if printf '%s\n' "$out" | grep -q 'origin has no\|takes main'; then
+    bad "$name" "a failed origin read took the fallback to main: $(printf '%s\n' "$out" | grep 'origin has no\|takes main' | head -n 1)"; return
+  fi
+  n25=$(printf '%s\n' "$out" | grep -v 'fetch roadmap' | grep -c 'could not reach origin')
+  if [ "$n25" -ne 1 ]; then bad "$name" "want one WARN that says could not reach origin, got $n25 ($(install_problems))"; return; fi
+  ok "$name"
+}
+
+# caseK26: the same failed read on a lane branch ahead of main, the branch arm of the own-checkout block.
+caseK26() {
+  name="caseK26: a cloud install whose origin read fails leaves a lane branch at its own head, with one WARN and no fallback to main"
+  fx="$work/k26-fx"; h="$work/k26-home"; co="$work/k26-checkout"; bin="$work/k26-bin"; k26_log="$work/k26-git.log"
+  mkdir -p "$h"
+  stable_fixture "$fx" k26
+  write_redirect "$h" "$fx/bare.git"
+  local_stable_clone "$co" "$fx"
+  git -C "$co" checkout -q -b lane
+  git -C "$co" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "lane ahead of main"
+  lane_head=$(git -C "$co" rev-parse HEAD)
+  make_curl_stub "$bin" fail-tarball
+  stub_npm "$bin"
+  git_shim "$bin" "$k26_log" 'case "$*" in *ls-remote*refs/heads/stable*) exit 128 ;; esac'
+  default_cloud_install "$h" "$co" "$bin"
+  if ! grep -q 'ls-remote.*refs/heads/stable' "$k26_log" 2>/dev/null; then bad "$name" "FIXTURE the origin read of stable never ran through the git shim"; return; fi
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$co" symbolic-ref -q --short HEAD)" != lane ]; then bad "$name" "the checkout left branch lane: it is on [$(git -C "$co" symbolic-ref -q --short HEAD)]"; return; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$lane_head" ]; then
+    bad "$name" "lane moved to $(git -C "$co" rev-parse HEAD), want its own head $lane_head: a failed origin read must not move it"; return
+  fi
+  if printf '%s\n' "$out" | grep -q 'origin has no\|takes main'; then
+    bad "$name" "a failed origin read took the fallback to main: $(printf '%s\n' "$out" | grep 'origin has no\|takes main' | head -n 1)"; return
+  fi
+  n26=$(printf '%s\n' "$out" | grep -v 'fetch roadmap' | grep -c 'could not reach origin')
+  if [ "$n26" -ne 1 ]; then bad "$name" "want one WARN that says could not reach origin, got $n26 ($(install_problems))"; return; fi
+  ok "$name"
 }
 
 # roadmap_fixture DIR TAG: commits one change, named TAG, on a branch off the fixture's main and pushes it as the fixture's
@@ -7722,17 +7983,18 @@ move_fixture() {
 }
 # move_install [file]: one cloud install in $co. With "file", the checkout's own install.sh runs by path, so the install
 # takes the checkout as its folder, as test_action.py runs it. Without it, install.sh is piped, as a cloud setup runs it.
+# MOVE_REF, when set in the caller's environment, is the ref the install is told to follow; it defaults to main.
 move_install() {
   if [ "${1:-}" = file ]; then
     out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
           CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
-          CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" GIT_CEILING_DIRECTORIES="$work" CLAUDE_SETTINGS_REF=main \
+          CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" GIT_CEILING_DIRECTORIES="$work" CLAUDE_SETTINGS_REF=${MOVE_REF:-main} \
           bash "$co/install.sh" --cloud 2>&1)
   else
     out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
           CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
           CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" GIT_CEILING_DIRECTORIES="$work" \
-          CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
+          CLAUDE_SETTINGS_REF=${MOVE_REF:-main} bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   fi
   rc=$?
 }
@@ -7795,6 +8057,73 @@ caseM2() {
   if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ] || [ "$(git -C "$co" status --porcelain)" != "$m2_status" ] \
      || [ "$(git -C "$co" diff HEAD)" != "$m2_diff" ]; then
     bad "$name" "the dirty checkout was moved or its change changed"; return
+  fi
+  ok "$name"
+}
+
+# caseM2s: a clean detached checkout whose status read fails is not moved. A checkout whose status cannot be read is not known
+# to be clean, so the move does not happen. The shim fails only the install's status calls; the fixture's own checks ran before
+# it.
+caseM2s() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseM2s" "jq not found"; return; fi
+  name="caseM2 (status fails): a clean detached checkout whose status read fails is not moved"
+  move_fixture m2s stale
+  if ! msg=$(stale_fixture_ok); then bad "$name" "FIXTURE $msg"; return; fi
+  if [ -n "$(git -C "$co" status --porcelain)" ]; then bad "$name" "FIXTURE the checkout is not clean before the install"; return; fi
+  move_install_shimmed "$work/m2s-shim" "$work/m2s-git.log" 'case "$*" in *status*) exit 128 ;; esac'
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ]; then
+    bad "$name" "the checkout moved from [$old] to [$(git -C "$co" rev-parse HEAD)] although its status read failed"; return
+  fi
+  ok "$name"
+}
+
+# caseM2i: an ignored file on a path main tracks. git status hides an ignored file and checkout overwrites it, so a move would
+# replace its content without a trace. The file keeps its content, and one WARN names it.
+caseM2i() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseM2i" "jq not found"; return; fi
+  name="caseM2 (ignored file): an ignored file on a path main tracks keeps its content, and a WARN names it"
+  move_fixture m2i stale
+  if ! msg=$(stale_fixture_ok); then bad "$name" "FIXTURE $msg"; return; fi
+  mkdir -p "$co/merge"
+  printf 'mine\n' > "$co/merge/cloud_allow.json"
+  printf 'merge/cloud_allow.json\n' >> "$(git -C "$co" rev-parse --absolute-git-dir)/info/exclude"
+  if [ -n "$(git -C "$co" status --porcelain)" ]; then bad "$name" "FIXTURE the ignored file shows in git status"; return; fi
+  move_install
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(cat "$co/merge/cloud_allow.json")" != mine ]; then
+    bad "$name" "the ignored file was overwritten: it now holds [$(cat "$co/merge/cloud_allow.json")]"; return
+  fi
+  if ! printf '%s\n' "$out" | grep -q 'WARN.*merge/cloud_allow.json'; then
+    bad "$name" "no WARN names the ignored file: $(install_problems)"; return
+  fi
+  ok "$name"
+}
+
+# caseM21: an ignored file where a move adds a folder of the same name. git would remove the file to make the folder, so the
+# path is a clash as an exact one is. The move is refused: the file keeps its content, the checkout stays where it was, and one
+# WARN names the file, as caseM2i does for an ignored file on an exact path.
+caseM21() {
+  name="caseM21: an ignored file where a move adds a folder of the same name: the move is refused, the file keeps its content, a WARN names it"
+  move_fixture m21
+  mkdir -p "$fx/src/probe"
+  printf 'added under probe\n' > "$fx/src/probe/x"
+  git -C "$fx/src" add probe/x
+  git -C "$fx/src" -c user.email=t@example.com -c user.name=t commit -q -m "add probe/x"
+  git -C "$fx/src" push -q "$fx/bare.git" HEAD:refs/heads/main
+  printf 'mine\n' > "$co/probe"
+  printf 'probe\n' >> "$co/.git/info/exclude"
+  if [ -n "$(git -C "$co" status --porcelain)" ]; then bad "$name" "FIXTURE the ignored file shows in git status"; return; fi
+  move_install
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ -d "$co/probe" ]; then bad "$name" "removed: probe is now a folder"; return; fi
+  if [ ! -e "$co/probe" ]; then bad "$name" "the ignored file probe is gone"; return; fi
+  if [ "$(cat "$co/probe")" != mine ]; then bad "$name" "overwritten: probe holds [$(cat "$co/probe")]"; return; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ]; then
+    bad "$name" "the checkout moved from [$old] to [$(git -C "$co" rev-parse HEAD)] over an ignored file"; return
+  fi
+  if ! printf '%s\n' "$out" | grep -q 'WARN.*probe\([^/]\|$\)'; then
+    bad "$name" "no WARN names the ignored file probe: $(install_problems)"; return
   fi
   ok "$name"
 }
@@ -7938,23 +8267,36 @@ caseM6() {
 }
 
 # caseM7: control. A clean, detached checkout at a commit main holds moves to origin/main and installs from it.
-caseM7() {
-  name="caseM7: control: a clean, detached checkout at a commit main holds moves to origin/main and installs its files"
-  if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
-  move_fixture m7 stale
-  if ! msg=$(stale_fixture_ok); then bad "$name" "FIXTURE $msg"; return; fi
+# m7_run FORM: a clean, detached checkout at old, the same fixture for both forms. FORM main: the install follows main. FORM
+# nostable: the install takes its default ref, stable, and origin has no stable branch, so the move falls back to main.
+# Prints the first failure and returns 1. Runs in a subshell, so MOVE_REF stays local to it.
+m7_run() {
+  move_fixture "m7$1" stale
+  if ! msg=$(stale_fixture_ok); then printf 'FIXTURE %s' "$msg"; return 1; fi
   if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ] || git -C "$co" symbolic-ref -q HEAD >/dev/null \
      || [ -n "$(git -C "$co" status --porcelain)" ]; then
-    bad "$name" "FIXTURE the checkout is not a clean detached checkout at old"; return
+    printf 'FIXTURE the checkout is not a clean detached checkout at old'; return 1
+  fi
+  if [ "$1" = nostable ]; then
+    if git -C "$fx/bare.git" rev-parse -q --verify refs/heads/stable >/dev/null; then printf 'FIXTURE origin has a stable branch'; return 1; fi
+    MOVE_REF=stable
   fi
   move_install
-  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ $rc -ne 0 ]; then printf 'install.sh exited %s: %s' "$rc" "$(install_problems)"; return 1; fi
   if [ "$(git -C "$co" rev-parse HEAD)" != "$want" ] || git -C "$co" symbolic-ref -q HEAD >/dev/null; then
-    bad "$name" "the checkout is not detached at origin/main [$want]: $(git -C "$co" rev-parse HEAD)"; return
+    printf 'the checkout is not detached at origin/main [%s]: %s' "$want" "$(git -C "$co" rev-parse HEAD)"; return 1
   fi
   mm=$(main_mismatch "$want" "$h/.claude-cfg" "$h")
-  if [ -n "$mm" ]; then bad "$name" "$mm"; return; fi
-  ok "$name"
+  if [ -n "$mm" ]; then printf '%s' "$mm"; return 1; fi
+  return 0
+}
+
+caseM7() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseM7" "jq not found"; return; fi
+  name="caseM7: control: a clean, detached checkout at a commit main holds moves to origin/main and installs its files"
+  if msg=$(m7_run main); then ok "$name"; else bad "$name" "$msg"; fi
+  name="caseM7 (no stable): a clean, detached checkout at a commit main holds moves to origin/main when origin has no stable branch, and installs its files"
+  if msg=$(m7_run nostable); then ok "$name"; else bad "$name" "$msg"; fi
 }
 
 # m8_check LABEL: after the install named LABEL, the mirror is at main ($want), refreshed in place (the sentinel survives),
@@ -8127,6 +8469,39 @@ caseM10() {
   if msg=$(m10_run stalefetch); then ok "$name"; else bad "$name" "$msg"; fi
   name="caseM10 (stalekeep): origin unreachable with HEAD at the origin/main record: one WARN names the failed fetch, the log says last fetched main, no tip is claimed, and the checkout is the source"
   if msg=$(m10_run stalekeep); then ok "$name"; else bad "$name" "$msg"; fi
+}
+
+# ---- caseM20: a checkout in an unfinished git operation is not moved. Each row plants one operation's state under the
+# checkout's git dir. A move resets HEAD and so drops what the operation holds. The rows are the operations git records as a
+# file or a folder under the git dir; the three that name a commit hold the old commit, so git reads them as valid.
+# m20_row OP KIND: prints the first failure and returns 1. Runs in a subshell, so the fixture globals stay local to it.
+m20_row() {
+  move_fixture "m20-$1" stale
+  if ! msg=$(stale_fixture_ok); then printf 'FIXTURE %s' "$msg"; return 1; fi
+  m20_gd=$(git -C "$co" rev-parse --absolute-git-dir)
+  case "$1" in
+    MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD) printf '%s\n' "$old" > "$m20_gd/$1" ;;
+    *) case "$2" in
+         dir) mkdir -p "$m20_gd/$1" ;;
+         *) printf 'x\n' > "$m20_gd/$1" ;;
+       esac ;;
+  esac
+  if [ -n "$(git -C "$co" status --porcelain)" ]; then printf 'FIXTURE the planted %s made the checkout dirty' "$1"; return 1; fi
+  move_install
+  if [ "$rc" -ne 0 ]; then printf 'install.sh exited %s: %s' "$rc" "$(install_problems)"; return 1; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ]; then
+    printf 'the checkout moved from [%s] to [%s] during an unfinished %s' "$old" "$(git -C "$co" rev-parse HEAD)" "$1"; return 1
+  fi
+  return 0
+}
+
+caseM20() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseM20" "jq not found"; return; fi
+  for row in MERGE_HEAD:file rebase-merge:dir rebase-apply:dir BISECT_LOG:file CHERRY_PICK_HEAD:file REVERT_HEAD:file; do
+    op=${row%%:*}; kind=${row#*:}
+    name="caseM20 ($op): a checkout in an unfinished $op operation is not moved by a cloud install"
+    if msg=$(m20_row "$op" "$kind"); then ok "$name"; else bad "$name" "$msg"; fi
+  done
 }
 
 # ---- caseM11-M14: the mirror refresh (install.sh mirror_refresh). A mirror whose main moved off mirrorSha without a local commit
@@ -8457,6 +8832,67 @@ caseM19() {
 fixture_clone() {
   make_github_fixture "$1"
   git clone -q "$1/bare.git" "$2"
+}
+
+# ---- caseMR1-MR3: pins of mirror_refresh's three decisions: a mirror with no mirrorSha, a mirror with no local main, and an
+# is-ancestor check that errors. A change to any of them goes red here.
+
+# caseMR1: with no mirrorSha, a main that holds a local commit is not reset: the refresh reads the full history, keeps the
+# commit, and one WARN counts it.
+caseMR1() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseMR1" "jq not found"; return; fi
+  name="caseMR1: a mirror with no mirrorSha, whose main holds a local commit, keeps the commit, with one WARN that counts it"
+  if ! mirror_first_install mr1; then bad "$name" "FIXTURE $fix_why"; return; fi
+  git -C "$mirror" config --unset claude-settings.mirrorSha
+  git -C "$mirror" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "local commit on main"
+  mine=$(git -C "$mirror" rev-parse HEAD)
+  advance_github_fixture "$fx" mr1b claudemd
+  move_install
+  if [ "$(git -C "$mirror" rev-parse HEAD)" != "$mine" ]; then
+    bad "$name" "the mirror main is [$(git -C "$mirror" rev-parse HEAD)], not the local commit [$mine]: the local commit was reset"; return
+  fi
+  if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if ! printf '%s\n' "$out" | grep -q 'WARN: the clone .* has 1 local commits on main that main lacks'; then
+    bad "$name" "no WARN counts the local commit: $(install_problems)"; return
+  fi
+  ok "$name"
+}
+
+# caseMR2: a mirror with no local main (detached at its old tip) takes origin's main on the next install, with no WARN that
+# says it could not tell.
+caseMR2() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseMR2" "jq not found"; return; fi
+  name="caseMR2: a mirror with no local main, detached at its old tip, takes origin's main on the next install, with no could-not-tell WARN"
+  if ! mirror_first_install mr2; then bad "$name" "FIXTURE $fix_why"; return; fi
+  git -C "$mirror" checkout -q --detach
+  git -C "$mirror" update-ref -d refs/heads/main
+  if git -C "$mirror" rev-parse -q --verify refs/heads/main >/dev/null; then bad "$name" "FIXTURE the mirror still has a local main"; return; fi
+  advance_github_fixture "$fx" mr2b claudemd; want=$(fixture_sha "$fx")
+  move_install
+  if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$mirror" rev-parse HEAD)" != "$want" ]; then
+    bad "$name" "the mirror is at [$(git -C "$mirror" rev-parse HEAD)], want origin's main [$want]"; return
+  fi
+  if printf '%s\n' "$out" | grep -q 'could not tell'; then bad "$name" "a WARN says it could not tell: $(install_problems)"; return; fi
+  ok "$name"
+}
+
+# caseMR3: when the is-ancestor check errors, the mirror is kept at its older main, with one WARN that says it could not tell.
+# The shim fails only merge-base calls, so the refresh's check is the one that errors.
+caseMR3() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseMR3" "jq not found"; return; fi
+  name="caseMR3: when the is-ancestor check errors, the mirror is kept at its older main, with one WARN that says it could not tell"
+  if ! mirror_ff_setup mr3; then bad "$name" "FIXTURE $fix_why"; return; fi
+  mr3_older=$(git -C "$mirror" rev-parse HEAD)
+  move_install_shimmed "$work/mr3-shim" "$work/mr3-git.log" 'case "$*" in *merge-base*) exit 128 ;; esac'
+  if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ "$(git -C "$mirror" rev-parse HEAD)" != "$mr3_older" ]; then
+    bad "$name" "the mirror moved to [$(git -C "$mirror" rev-parse HEAD)] though its check errored, want it kept at [$mr3_older]"; return
+  fi
+  if ! printf '%s\n' "$out" | grep -q 'WARN: could not tell whether the clone'; then
+    bad "$name" "no WARN says it could not tell: $(install_problems)"; return
+  fi
+  ok "$name"
 }
 
 # cloud_stale1 (green control): the hook input the reinstall passes names a source that no startup entry fires on.
@@ -9517,6 +9953,12 @@ run caseK15
 run caseK16
 run caseK17
 run caseK18
+run caseK21
+run caseK22
+run caseK23
+run caseK24
+run caseK25
+run caseK26
 run caseK19
 run caseP1
 run caseP2
@@ -9534,6 +9976,8 @@ run caseL3
 run caseL4
 run caseM1
 run caseM2
+run caseM2s
+run caseM2i
 run caseM3
 run caseM4
 run caseM5
@@ -9551,6 +9995,11 @@ run caseM16
 run caseM17
 run caseM18
 run caseM19
+run caseM20
+run caseM21
+run caseMR1
+run caseMR2
+run caseMR3
 run pinmove1
 run pinmove2
 run pinmove3

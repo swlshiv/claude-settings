@@ -123,7 +123,11 @@ install.sh also writes a `SessionStart` hook that re-runs it, so each new or res
 re-fetches the files, from `stable` as well. To install `main` instead, the recovery when `stable`
 is stuck, set `CLAUDE_SETTINGS_REF=main` as an environment variable. The setup script, `install.sh`
 and the `SessionStart` hook read it, and it stays silent where a missing `stable` would print a `WARN`.
-Any other branch name works the same way.
+Any other branch name works the same way. The hook reads the variable each time it runs, so setting it
+needs no new install. When `stable` has been deleted, `install.sh` reads origin once with `git ls-remote`
+and installs `main` with one `WARN`. When that read fails, nothing falls back: the install keeps the
+copy it has and warns that origin could not be reached. When the hook cannot fetch its `install.sh`,
+it prints one `WARN` and runs nothing.
 
 A repo's own `.claude/settings.json` hooks, deny rules, and `SessionStart` hooks do not run in a
 project's cloud thread. The docs say repo hooks run "outside a project thread" in

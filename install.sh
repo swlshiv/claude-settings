@@ -36,7 +36,8 @@ esac
 
 REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
-RAW="https://raw.githubusercontent.com/${REPO}/${REF}"
+RAW_BASE="https://raw.githubusercontent.com/${REPO}"
+RAW="${RAW_BASE}/${REF}"
 TARBALL="https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
@@ -494,6 +495,55 @@ fetch_roadmap() {
   fi
 }
 
+# Origin has no $REF branch (stable): the rest of the run installs from main, with one WARN line naming $REF.
+# CLAUDE_SETTINGS_REF=main never reaches this, so the recovery path stays silent. A cloud run reaches it only through
+# read_origin_ref, so a failed fetch or clone of a branch origin never makes it fall back. The tarball path of a local
+# install has no git read to ask, so a missing tarball is its only sign.
+fall_back_to_main() {
+  log "WARN: origin has no $REF branch, so this install takes main"
+  REF=main
+  RAW="${RAW_BASE}/main"
+  TARBALL="https://github.com/${REPO}/archive/refs/heads/main.tar.gz"
+}
+
+# read_origin_ref: cloud only, and only when $REF is not main. One bounded `git ls-remote` of origin's $REF per run (the
+# pattern settings.json's refresh hook uses) tells a branch origin lacks from a read that failed. A fetch or clone that fails
+# says only that it failed. OR_TIP is the branch's tip, kept for the checks below, so none of them needs its own fetch. It
+# asks the origin of the checkout $SRC when that has one, the remote the fetches below would use; with no such checkout it
+# asks the GitHub URL, as clone_mirror does. A checkout with no origin remote counts as missing, as its fetch of $REF failed
+# before.
+# Missing: fall_back_to_main, once, so the rest of the run follows main. Failed: OR_STATE=failed, and each caller keeps what
+# it has and warns that origin could not be reached; no caller falls back on a failure.
+OR_STATE=
+OR_TIP=
+read_origin_ref() {
+  ro_out=
+  if [ -n "$SRC" ] && [ -e "$SRC/.git" ]; then
+    if [ -n "$(git -C "$SRC" config --get remote.origin.url 2>/dev/null)" ]; then
+      ro_out=$(cloud_git -C "$SRC" ls-remote --exit-code -q origin "refs/heads/$REF" 2>/dev/null)
+      ro_rc=$?
+    else
+      ro_rc=2   # a checkout with no origin remote has no $REF to read, as it had none to fetch
+    fi
+  else
+    ro_out=$(cloud_git ls-remote --exit-code -q "https://github.com/$REPO.git" "refs/heads/$REF" 2>/dev/null)
+    ro_rc=$?
+  fi
+  case $ro_rc in
+    0)
+      OR_STATE=present
+      OR_TIP=$(printf '%s\n' "$ro_out" | while read -r ro_sha ro_name; do
+        [ "$ro_name" = "refs/heads/$REF" ] && { printf '%s' "$ro_sha"; break; }
+      done)
+      [ -n "$OR_TIP" ] || OR_STATE=failed ;;
+    2) fall_back_to_main ;;
+    *) OR_STATE=failed ;;
+  esac
+}
+if [ "$CLOUD" = 1 ] && [ "$FROM_LIVE_PIN" != 1 ] && [ "$REF" != main ]; then
+  read_origin_ref
+fi
+
 # Resume: a clone this script made (marker set) follows the ref. A clone without the marker is a
 # person's own: this block never moves it, and the block below moves it only when clean and detached. The clone keeps its
 # main only when main holds a commit the fetched ref lacks, because moving main would drop that commit. Only this script
@@ -503,9 +553,15 @@ fetch_roadmap() {
 # depth-1 fetch after it only shortens the clone; main moves to the tip the check ran on, since origin may have moved
 # since. A clone the check cannot decide is kept with a WARN. The live pin skips it.
 # mirror_refresh DIR does the refresh; use_main_mirror below also calls it. A failed refresh keeps the clone at
-# its older main, with a WARN: older reviewed files are safer than a checkout's branch.
+# its older main, with a WARN: older reviewed files are safer than a checkout's branch. A $REF that origin lacks was
+# replaced by main before this runs (read_origin_ref), so the clone moves to main with that one WARN. A $REF whose read
+# failed keeps the clone without a fetch: a fetch would meet the same failure.
 mirror_refresh() {
   mr_dir="$1"
+  if [ "$OR_STATE" = failed ]; then
+    log "WARN: could not reach origin to read $REF, so the clone $mr_dir is kept as it is"
+    return
+  fi
   if ! cloud_git -C "$mr_dir" fetch -q --depth 1 origin "$REF"; then
     log "WARN: could not refresh the clone $mr_dir to $REF; keeping it as it is"
     return
@@ -551,15 +607,6 @@ if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ "$(git -C
   fetch_roadmap "$SRC" --depth 1   # the clone is shallow already; the roadmap branch shares no history with main
 fi
 
-# Origin has no $REF branch (stable): the rest of the run installs from main, with one WARN line naming $REF.
-# CLAUDE_SETTINGS_REF=main never reaches this, so the recovery path stays silent.
-fall_back_to_main() {
-  log "WARN: origin has no $REF branch, so this install takes main"
-  REF=main
-  RAW="https://raw.githubusercontent.com/${REPO}/main"
-  TARBALL="https://github.com/${REPO}/archive/refs/heads/main.tar.gz"
-}
-
 # clone_mirror DEST: clone $REF depth 1 into a sibling folder, then swap it in at DEST, so a failed clone leaves the old
 # copy. Marks DEST as a mirror this script made. Returns 1 and leaves DEST as it was on any failure, with the reason in
 # CLONE_MIRROR_WHY. The temp name is the same for every DEST, so one find (before the install lock, above) sweeps a
@@ -569,11 +616,9 @@ clone_mirror() {
   cm_dest="$1"
   clone_tmp="$HOME/claude-settings.clone.$$"
   rm -rf "$clone_tmp"
-  # An origin with no stable branch is cloned at main, and the rest of the run follows main (fall_back_to_main).
-  if { cloud_git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$clone_tmp" \
-       || { [ "$REF" != main ] && rm -rf "$clone_tmp" \
-            && cloud_git clone -q --depth 1 --branch main "https://github.com/$REPO.git" "$clone_tmp" \
-            && fall_back_to_main; }; } \
+  # An origin with no stable branch is cloned at main: read_origin_ref already moved the run to main. A failed clone of a
+  # branch that origin has is only a failed clone, so it never falls back.
+  if cloud_git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$clone_tmp" \
      && git -C "$clone_tmp" checkout -q -B main \
      && git -C "$clone_tmp" config claude-settings.cloudMirror true \
      && clone_sha=$(git -C "$clone_tmp" rev-parse main) \
@@ -618,13 +663,81 @@ use_main_mirror() {
   fi
 }
 
+# Why a checkout is not left alone or moved: the three reads below set CHECKOUT_WHY and return 0 when they find a reason.
+# A read that fails counts as a reason, since a checkout whose state cannot be read is not known to be safe.
+# checkout_dirty DIR: a changed tracked file, an untracked file, or a status that fails. git status hides ignored files;
+# checkout_ignored_clash finds those.
+checkout_dirty() {
+  cd_out=$(git -C "$1" status --porcelain 2>/dev/null) || { CHECKOUT_WHY="its status could not be read"; return 0; }
+  [ -n "$cd_out" ] || return 1
+  CHECKOUT_WHY="it has uncommitted changes"
+}
+# checkout_in_operation DIR: a merge, rebase, bisect, cherry-pick or revert is unfinished. sequencer is the folder a multi-commit
+# cherry-pick or revert keeps between picks; git status reads it as that operation (wt_status_get_state calls
+# sequencer_get_last_command). git notes merge state (NOTES_MERGE_*) is not read by status and moves no checkout file, so it is not listed. A move resets HEAD and drops
+# what the operation holds. Each name is a file or folder under the git dir, read by `git rev-parse --git-path`, so a linked
+# worktree's own git dir is the one checked. The path is relative to DIR, as git prints it for -C.
+checkout_in_operation() {
+  for co_n in MERGE_HEAD rebase-merge rebase-apply BISECT_LOG CHERRY_PICK_HEAD REVERT_HEAD sequencer; do
+    if ! co_p=$(git -C "$1" rev-parse --git-path "$co_n" 2>/dev/null); then
+      CHECKOUT_WHY="its git state could not be read"; return 0
+    fi
+    case $co_p in /* | [A-Za-z]:*) ;; *) co_p="$1/$co_p" ;; esac
+    if [ -e "$co_p" ]; then CHECKOUT_WHY="it is in an unfinished git operation ($co_n)"; return 0; fi
+  done
+  return 1
+}
+# checkout_ignored_clash DIR TARGET: moving DIR from its HEAD to TARGET would overwrite an ignored file. git status hides an
+# ignored file and a checkout overwrites it, so a path TARGET adds (HEAD has none) where a file already sits is a clash. So is
+# a parent folder of such a path that sits there as a file or symlink HEAD does not track: git removes it to make the folder.
+# DIR is known clean before this runs, so such a file is an ignored one. The list is NUL-separated (-z), so a name with a
+# non-ASCII byte, a quote or a newline reads as it is. The list goes through a file, because bash holds no NUL in a variable.
+checkout_ignored_clash() {
+  if ! ic_f=$(mktemp 2>/dev/null) || ! git -C "$1" diff -z --name-only --no-renames --diff-filter=A HEAD "$2" >"$ic_f" 2>/dev/null; then
+    [ -z "${ic_f:-}" ] || rm -f "$ic_f"
+    CHECKOUT_WHY="the files $REF changes could not be listed"; return 0
+  fi
+  ic_n=0; ic_first=
+  while IFS= read -r -d '' ic_p; do
+    ic_hit=
+    # Each parent folder of the path, outermost first, then the path itself.
+    ic_walk=
+    ic_rest=$ic_p
+    while [ -z "$ic_hit" ]; do
+      case $ic_rest in
+        */*) ic_walk="$ic_walk${ic_rest%%/*}"; ic_rest=${ic_rest#*/}
+             if { [ -f "$1/$ic_walk" ] || [ -L "$1/$ic_walk" ]; } && ! git --literal-pathspecs -C "$1" ls-files --error-unmatch -- "$ic_walk" >/dev/null 2>&1; then
+               ic_hit=$ic_walk
+             fi
+             ic_walk="$ic_walk/" ;;
+        *) { [ -e "$1/$ic_p" ] || [ -L "$1/$ic_p" ]; } && ic_hit=$ic_p; break ;;
+      esac
+    done
+    if [ -n "$ic_hit" ]; then
+      ic_n=$((ic_n + 1))
+      [ -n "$ic_first" ] || ic_first=$ic_hit
+    fi
+  done <"$ic_f"
+  rm -f "$ic_f"
+  [ "$ic_n" -gt 0 ] || return 1
+  CHECKOUT_WHY="it holds the ignored file $ic_first"
+  [ "$ic_n" -eq 1 ] || CHECKOUT_WHY="$CHECKOUT_WHY and $((ic_n - 1)) more"
+  CHECKOUT_WHY="$CHECKOUT_WHY on a path $REF changes"
+}
+
 # Cloud, a session's own checkout (no marker): a cloud session starts it detached at its creation commit, so its
 # hooks, lint and merge allow rules would never follow main. A clean, detached checkout whose commit main already
 # holds moves to origin/$REF, so nothing is lost. A clean branch checkout at the tip of origin/$REF stays the source as it is.
 # Another branch, a dirty tree or a commit main lacks stays as it is and is
 # not the source: use_main_mirror takes the install's files from $REF, so no old branch's hooks go live.
-# When $REF cannot be fetched, the checkout stays the source as before, with a WARN.
-# The fetch is launch.py's refspec form, never --depth: a shallow fetch would make the session's full clone shallow.
+# The move waits for a checkout it can show is safe to move: a status that fails, an unfinished git operation and an
+# ignored file on a path the move changes each keep the checkout where it is. Those are WARNs, and the install takes
+# its files from the mirror.
+# When origin cannot be reached (OR_STATE=failed), the checkout stays the source as before, with a WARN.
+# A branch checkout is compared with the tip read_origin_ref kept, so it makes no fetch: a branch ahead of $REF goes
+# to the mirror at once. $REF=main has no such read, so a branch there still fetches, as the older record needs.
+# The detached move's fetch is launch.py's refspec form, never --depth: a shallow fetch would make the session's full
+# clone shallow.
 # The live pin skips it.
 if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ -e "$SRC/.git" ] \
    && [ "$(git -C "$SRC" config --get claude-settings.cloudMirror 2>/dev/null)" != true ]; then
@@ -634,21 +747,21 @@ if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ -e "$SRC/
   fetch_roadmap "$SRC"
   if git -C "$SRC" symbolic-ref -q HEAD >/dev/null 2>&1; then
     # A clean branch checkout at the tip of origin/$REF already holds $REF's files: it stays the source, untouched.
-    # The fetch runs only when the origin/$REF ref the checkout has is HEAD or an ancestor of it (a stale record still
-    # allows a checkout at the tip), so a branch that does not hold that ref pays no fetch before the mirror. A failed
-    # fetch keeps the checkout only when HEAD equals the older ref, with a WARN; no origin remote, no WARN.
     own_how=
     own_head=$(git -C "$SRC" rev-parse -q --verify HEAD 2>/dev/null)
     own_ref=$(git -C "$SRC" rev-parse -q --verify "refs/remotes/origin/$REF" 2>/dev/null)
-    # The checkout holds no origin/$REF and origin cannot give one (no stable branch, or no origin): the run follows main
-    # from here, as it did before stable existed, so a clean checkout at origin/main stays the source.
-    if [ -z "$own_ref" ] && [ "$REF" != main ] \
-       && ! cloud_git -C "$SRC" fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF" 2>/dev/null; then
-      fall_back_to_main
-    fi
-    own_ref=$(git -C "$SRC" rev-parse -q --verify "refs/remotes/origin/$REF" 2>/dev/null)
-    if [ -z "$(git -C "$SRC" status --porcelain 2>/dev/null)" ] && [ -n "$own_ref" ] \
-       && git -C "$SRC" merge-base --is-ancestor "$own_ref" "$own_head" 2>/dev/null; then
+    if [ "$REF" != main ]; then
+      if [ -n "$OR_TIP" ]; then
+        if [ "$own_head" = "$OR_TIP" ] && ! checkout_dirty "$SRC"; then own_how="the $REF tip"; fi
+      else
+        log "WARN: could not reach origin to read $REF, so the checkout $SRC is not compared with its tip"
+        if [ -n "$own_ref" ] && [ "$own_head" = "$own_ref" ] && ! checkout_dirty "$SRC"; then own_how="the last fetched $REF"; fi
+      fi
+    # $REF=main: the fetch runs only when the origin/main ref the checkout has is HEAD or an ancestor of it (a stale record
+    # still allows a checkout at the tip). A failed fetch keeps the checkout only when HEAD equals the older ref, with a
+    # WARN; no origin remote, no WARN.
+    elif [ -n "$own_ref" ] && ! checkout_dirty "$SRC" \
+         && git -C "$SRC" merge-base --is-ancestor "$own_ref" "$own_head" 2>/dev/null; then
       if [ -z "$(git -C "$SRC" config --get remote.origin.url 2>/dev/null)" ]; then
         [ "$own_head" != "$own_ref" ] || own_how="the last fetched $REF"
       elif cloud_git -C "$SRC" fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF" 2>/dev/null; then
@@ -664,13 +777,21 @@ if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ -e "$SRC/
       log "WARN: the checkout $SRC is on branch $(git -C "$SRC" symbolic-ref --short HEAD); left as is, not moved to $REF"
       own_not_source=1
     fi
-  elif [ -n "$(git -C "$SRC" status --porcelain 2>/dev/null)" ]; then
-    log "WARN: the checkout $SRC has uncommitted changes; left as is at $(git -C "$SRC" rev-parse --short HEAD), not moved to $REF"
+  elif checkout_dirty "$SRC"; then
+    log "WARN: the checkout $SRC is left as is at $(git -C "$SRC" rev-parse --short HEAD), not moved to $REF: $CHECKOUT_WHY"
     own_not_source=1
+  elif checkout_in_operation "$SRC"; then
+    log "WARN: the checkout $SRC is left as is at $(git -C "$SRC" rev-parse --short HEAD), not moved to $REF: $CHECKOUT_WHY"
+    own_not_source=1
+  elif [ "$OR_STATE" = failed ]; then
+    log "WARN: could not reach origin to read $REF; $SRC is left as is at $(git -C "$SRC" rev-parse --short HEAD); the install takes its files from it, which may not be $REF"
   elif ! cloud_git -C "$SRC" fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF"; then
     log "WARN: could not fetch $REF into $SRC; left as is at $(git -C "$SRC" rev-parse --short HEAD); the install takes its files from it, which may not be $REF"
   elif ! git -C "$SRC" merge-base --is-ancestor HEAD "refs/remotes/origin/$REF"; then
     log "WARN: the checkout $SRC is at $(git -C "$SRC" rev-parse --short HEAD), a commit $REF does not hold; left as is"
+    own_not_source=1
+  elif checkout_ignored_clash "$SRC" "refs/remotes/origin/$REF"; then
+    log "WARN: the checkout $SRC is left as is at $(git -C "$SRC" rev-parse --short HEAD), not moved to $REF: $CHECKOUT_WHY"
     own_not_source=1
   elif git -C "$SRC" checkout -q --detach "refs/remotes/origin/$REF"; then
     log "moved the checkout $SRC to $REF at $(git -C "$SRC" rev-parse --short HEAD)"
@@ -717,7 +838,7 @@ if [ -z "$SRC" ]; then
   mkdir -p "$SRC"
   tmp="$SRC/.tarball.tmp.tar.gz"
   if { tarball_get "$tmp" \
-       || { [ -z "$TARBALL_NO_BUDGET" ] && [ "$REF" != main ] && fall_back_to_main && tarball_get "$tmp"; }; } \
+       || { [ "$CLOUD" != 1 ] && [ -z "$TARBALL_NO_BUDGET" ] && [ "$REF" != main ] && fall_back_to_main && tarball_get "$tmp"; }; } \
      && tar_names=$(tar -tzf "$tmp") \
      && tar -xzf "$tmp" --strip-components=1 -C "$SRC"; then
     rm -f "$tmp"
@@ -1549,7 +1670,11 @@ FIRES_JQ='def fires($s): (.matcher // "") as $m
 # A file that cannot be written fails the stage: a generation with no settings.json never goes live.
 cloud_settings() {
   cs_out="$1"
-  HOOK_CMD='i=$(cat); curl -fsSL '"${RAW}"'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud'
+  # The URL is this run's $REF as the default; CLAUDE_SETTINGS_REF in the hook's environment replaces it when the hook runs,
+  # so the recovery needs no new install. A fetch that fails prints one WARN naming the URL and the recovery, and runs nothing,
+  # where a bare `curl | bash` runs an empty script in silence.
+  # shellcheck disable=SC2016 # the $ are the hook's own, expanded when it runs
+  HOOK_CMD='i=$(cat); u='"${RAW}"'/install.sh; [ -z "${CLAUDE_SETTINGS_REF:-}" ] || u='"${RAW_BASE}"'/$CLAUDE_SETTINGS_REF/install.sh; s=$(curl -fsSL "$u") || { echo "claude-settings: WARN: could not fetch $u, so this session start refreshed nothing; to install main instead, set CLAUDE_SETTINGS_REF=main"; exit 0; }; printf "%s\n" "$s" | CS_HOOK_INPUT="$i" bash -s -- --cloud'
   SRC_SHA=$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null) || SRC_SHA="no git"
   if command -v jq >/dev/null 2>&1; then
     # merge/cloud_allow.json: the `merge --confirm` and `merge --role` allow rules only a cloud session gets (a local settings.json is a copy of the repo's, which holds only read-only merge modes and no --confirm or --role rule).
