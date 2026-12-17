@@ -7282,7 +7282,7 @@ def closes_a_debt(wt, base, info):
 READY_WAITING_REMEDY = "Fix it on the branch and push; nothing was changed by this run."
 READY_WAITING_PASS_FMT = "merge: the ready checks pass on {sha}, and the draft run is not finished: not a ready pass."  # no parenthesis: READY_PASS_FMT and READY_PASS_SKIPPED_FMT both need `(checks)`, so no pattern of the ready-mark guard matches it
 
-READY_BUSY_WAITING_FMT = "merge: {busy}, so the ready checks do not run here while the draft run is not finished: it runs them on GitHub. Run this again when the draft run ends."
+READY_BUSY_WAITING_FMT = "merge: {busy}, so the ready checks do not run here while the draft run is not finished. The `checks` run on GitHub covers them where the head has one; the rest run here, after the CPU wait, when you run this again once the draft run ends."
 READY_BUSY_UNFINISHED_FMT = ("merge: the `checks` run of the draft on {sha} is not finished and {busy}, so #{n} stays a draft and nothing was pushed. The run covers the ready rows on GitHub: "
                              "run this again when it ends (no CPU wait, no tree and no ci-job run started here).")
 
@@ -7327,7 +7327,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     A repo that declares merge.readyChecks also runs them first, on the tree the step would push, before any push and before the
     ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, and a second for a job that lists a suite check, in one worktree; the no-suite checks run first.
     On the default base, a head with no rebuilt page does not run again a row the draft run of `checks.yml` already ran on GitHub (draft_ready_covered, run_ready_checks `covered`); a row it did not run or could not read runs here.
-    The load brake's word for the rows (ready_load_word, caller `ready-rows`, one load read per run): over the limit ("ci"), a draft run (lane-touched-tests) that is not finished leaves the ready rows to the `checks` run (ready_checks_while_waiting runs none), and on the default base a `checks` run that is not finished refuses the step at once, before any tree, CPU wait or ci-job run
+    The load brake's word for the rows (ready_load_word, caller `ready-rows`, one load read per run): over the limit ("ci"), a draft run (lane-touched-tests) that is not finished leaves the ready rows to the `checks` run (ready_checks_while_waiting runs none), and a `checks` run that is not finished refuses the step at once, on any base, before any tree, CPU wait or ci-job run
     (READY_BUSY_UNFINISHED_FMT). With that run finished, only the rows it did not cover wait for the CPU and run here. An idle Mac runs the rows here even while that run is unfinished: the duplicate is on purpose (decision machine-load-brake, who reads the CPU).
     The records row is covered by the body-edit run's status when its hash is the body held now (records_body_covered), else it runs here."""
     base = info["base"]
@@ -7372,7 +7372,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
         say(READY_NO_CHECKS_LINE)
     default = base == cfg["defaultBranch"]
     read_rows = None  # (covered, unfinished) of the `checks` run, read before any tree on a busy Mac; the ready rows below reuse it
-    if checks and default and load.word == "ci":
+    if checks and load.word == "ci":
         read_rows = draft_ready_read(host, info, checks)
         if read_rows[1]:  # an unfinished run refuses at once: the lane is free, and no poll reads GitHub again. A head with no `checks` run at all is not this: its rows wait for the CPU and run here, as before
             raise Stop(READY_BUSY_UNFINISHED_FMT.format(sha=info["head"][:9], busy=ready_busy_text(load), n=n) + f" {READY_CHECKS_CITE}")
