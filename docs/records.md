@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit b2612e1374d2ac46b625c3e004f0c84578a8b79a
+Built from commit 6db82257d7f0e21766c5110bd3cf1b2226588403
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -597,6 +597,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `hang-macos-false-hang` | On macOS the hang check cannot read a reaped child's CPU. | [`docs/debts/hang-macos-false-hang.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hang-macos-false-hang.md) |
 | `heredoc-written-run-false-alarm` | The guard keeps a heredoc body in view when the file the body writes shares a pipeline with any runner word, even as a plain argument. | [`docs/debts/heredoc-written-run-false-alarm.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/heredoc-written-run-false-alarm.md) |
 | `high-load-ci-wait-reads-unknown` | Under high load, the ready step's ci-job runs each wait in the load brake. | [`docs/debts/high-load-ci-wait-reads-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/high-load-ci-wait-reads-unknown.md) |
+| `hook-key-no-cooldown` | A key at its monthly budget fails every call with a limit error, and the list keeps no state, so each call pays one failed child start before the next key runs. | [`docs/debts/hook-key-no-cooldown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hook-key-no-cooldown.md) |
 | `hooks-to-mods-judges` | Plan step E has four parts. | [`docs/debts/hooks-to-mods-judges.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hooks-to-mods-judges.md) |
 | `hotspots-count-test-merges` | The replay counts GitHub test-merge commits (refs such as `origin/pr3911m`). | [`docs/debts/hotspots-count-test-merges.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hotspots-count-test-merges.md) |
 | `idle-cloud-mcp-draft-silent` | On a cloud session the merge tool cannot draft an idle red PR. | [`docs/debts/idle-cloud-mcp-draft-silent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/idle-cloud-mcp-draft-silent.md) |
