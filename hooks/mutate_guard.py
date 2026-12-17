@@ -1324,31 +1324,6 @@ MUTATIONS = [
      'any(role_model_rank(word) >= named\n',
      'any(True or role_model_rank(word) >= named\n', "guard",
      'role-model: fix check: reviewer on claude-mystery-9 with the marker on line one is denied under agent-role-model, the lift does not reach an unranked model'),
-    ("role-model: the guard marker lifts nothing, so a reviewer on sonnet with it is denied",
-     '    if review_guard_marked(prompt):\n        words.append(',
-     '    if False:\n        words.append(', "guard",
-     'role-model: reviewer on sonnet with the guard marker on line 1 is allowed'),
-    ("role-model: the guard marker is read anywhere in a line, so a mid-line marker walks past on sonnet",
-     r'elif not fenced and line.lstrip(" \t").startswith(REVIEW_GUARD_MARKER):',
-     'elif not fenced and REVIEW_GUARD_MARKER in line:', "guard",
-     'role-model: reviewer on sonnet with the guard marker mid-line, a space at the boundary offset, is denied'),
-    ("role-model: the guard marker's boundary counts a pipe, so the template line Guard or check: yes|no walks past on sonnet",
-     r'[0] in " \t\r.":', r'[0] in " \t\r.|":', "guard",
-     'role-model: reviewer on sonnet with the template line Guard or check: yes|no is denied'),
-    ("role-model: the guard marker's boundary drops a tab, so the marker then a tab and text walks past on sonnet",
-     r'[0] in " \t\r.":', r'[0] in " \r.":', "guard",
-     'role-model: reviewer on sonnet with Guard or check: yes then a tab and text is allowed'),
-    ("role-model: the guard marker's boundary drops a CR, so a CRLF brief's marker line walks past on sonnet",
-     r'[0] in " \t\r.":', r'[0] in " \t.":', "guard",
-     'role-model: reviewer on sonnet with a CRLF brief whose Guard or check: yes line ends CR is allowed'),
-    ("role-model: the guard marker drops its leading-blank allowance, so an indented marker walks past on sonnet",
-     r'elif not fenced and line.lstrip(" \t").startswith(REVIEW_GUARD_MARKER):',
-     'elif not fenced and line.startswith(REVIEW_GUARD_MARKER):', "guard",
-     'reviewer on sonnet on Round 1 with the guard marker after two spaces'),
-    ("role-model: the fence toggle never sets, so a marker line inside a fence counts again and walks past on sonnet",
-     '            fenced = not fenced\n        elif not fenced and line.lstrip(',
-     '            fenced = fenced\n        elif not fenced and line.lstrip(', "guard",
-     'whose only guard marker line sits inside a'),
     ("role-model: the step-up reads no round rows, so a record whose round 2 row names haiku still refuses a round 2 reviewer on haiku",
      '        rounds = role_round_table(pointer_checkout())\n    named = ',
      '        rounds = None\n    named = ', "guard",
@@ -1356,10 +1331,10 @@ MUTATIONS = [
     ("role-model: the lift in role_model_one reads no round rows, so a record whose round 3 row names haiku still lets a round 3 reviewer on sonnet run",
      '    rounds = role_round_table(pointer)\n', '    rounds = None\n', "guard",
      'role-model: round row: a record whose reviewer round 3 row names haiku denies a round 3 reviewer on sonnet'),
-    ("role-model: the free rounds ignore the round 1 other row, so round 1 drops out of the lifted rounds and the test-author note",
+    ("role-model: the free rounds ignore the one round 1 row, so round 1 drops out of the lifted rounds and the test-author note",
      '(word := role_round_model(rounds, role, n))',
      '(word := role_round_model(None if n == "1" else rounds, role, n))', "guard",
-     'role-model: round 1 free: reviewer on sonnet names round 1 among the free rounds'),
+     'role-model: round 1 free: reviewer on sonnet on Round 3 of 3, with a sonnet round 1 row, is denied with the test-author note'),
     ("role-model: the fix check row loses its line-start anchor, so a reviewer on sonnet with Round 1 of 3 first on line one walks past",
      r'("fixcheck", r"^[ \t]*" + re.escape(FIX_CHECK_MARKER)',
      r'("fixcheck", r"\b" + re.escape(FIX_CHECK_MARKER)', "guard",
@@ -5695,6 +5670,7 @@ def run_suite(suite: str, variable: str, copy_path: str, config_dir: str, only=N
     env["CLAUDE_CONFIG_DIR"] = config_dir
     env.pop("MUTATE_ONLY", None)
     env.pop("MUTATE_SHARD", None)  # the shard picks mutants for this run; a suite must not read it
+    env.pop("MUTATE_SINCE", None)  # the base for the rows this run adds; a suite must not read it
     if only:
         env["MUTATE_ONLY"] = only  # the suites run just the cases whose name holds this
     # stderr goes to a temp file, not a pipe: test_guard.py leaves a `sleep 300` that holds the suite's

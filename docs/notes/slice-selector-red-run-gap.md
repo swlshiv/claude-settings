@@ -1,0 +1,1 @@
+- slice-selector-red-run-gap: PR 4802 (run GhHalf once) extends `SliceSelector.test_the_slice_holds_the_windows_probe_and_the_bash_resolver_cases`, but the recorded red run proves only `GhHalf.test_skipped_and_neutral_count_as_passed`. A red-run copy with `GhStderrHint(GhHalf)` restored turns the named case red. Seen: 2026-12-14 x1

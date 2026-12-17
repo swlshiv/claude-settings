@@ -165,6 +165,26 @@ skips_case fail "fast-PR form: pr_full true keeps the named skip red (merge queu
 skips_case fail "fast-PR form: pr_full absent keeps the named skip red" "$map_pr" "{\"scope\":{\"result\":\"success\",\"outputs\":{}},$PR_REST_SKIPPED}"
 skips_case fail "fast-PR form: pr_full empty keeps the named skip red" "$map_pr" "{\"scope\":{\"result\":\"success\",\"outputs\":{\"pr_full\":\"\"}},$PR_REST_SKIPPED}"
 
+# (h2) the ready run on a queued base (draft_proven, decision draft-until-reviewed): ci-scope.sh writes draft_proven "true" only when the
+# newest earlier run of this head passed. Then the skipped jobs pass, whatever their flags. Any other spelling, a scope job that did not
+# succeed, and a failed needed job each keep the rollup red. The earlier run's state reaches this check only as that output (ci-scope's case).
+DRAFT_PROVEN='"scope":{"result":"success","outputs":{"draft_proven":"true"}}'
+skips_case pass "draft_proven true: a queued ready run's skipped macOS jobs pass" "$map_json" "{$DRAFT_PROVEN,$MAC_SKIPPED,$LINT_OK}"
+DRAFT_OFF='"scope":{"result":"success","outputs":{"draft_proven":"false"}}'
+skips_case fail "draft_proven false: the same skipped macOS jobs stay red" "$map_json" "{$DRAFT_OFF,$MAC_SKIPPED,$LINT_OK}"
+DRAFT_ABSENT='"scope":{"result":"success","outputs":{}}'
+skips_case fail "draft_proven absent: the same skipped macOS jobs stay red" "$map_json" "{$DRAFT_ABSENT,$MAC_SKIPPED,$LINT_OK}"
+DRAFT_EMPTY='"scope":{"result":"success","outputs":{"draft_proven":""}}'
+skips_case fail "draft_proven empty: the same skipped macOS jobs stay red" "$map_json" "{$DRAFT_EMPTY,$MAC_SKIPPED,$LINT_OK}"
+DRAFT_UPPER='"scope":{"result":"success","outputs":{"draft_proven":"True"}}'
+skips_case fail "draft_proven True (capital T): the same skipped macOS jobs stay red" "$map_json" "{$DRAFT_UPPER,$MAC_SKIPPED,$LINT_OK}"
+DRAFT_BOOL='"scope":{"result":"success","outputs":{"draft_proven":true}}'
+skips_case fail "draft_proven as a JSON boolean: the same skipped macOS jobs stay red" "$map_json" "{$DRAFT_BOOL,$MAC_SKIPPED,$LINT_OK}"
+# A scope job that was skipped carries no outputs in Actions. This fixture gives it one, so the clause's own scope-success term is what keeps it red.
+DRAFT_SCOPE_SKIPPED='"scope":{"result":"skipped","outputs":{"draft_proven":"true"}}'
+skips_case fail "draft_proven true with the scope job skipped: the skipped macOS jobs stay red" "$map_json" "{$DRAFT_SCOPE_SKIPPED,$MAC_SKIPPED,$LINT_OK}"
+skips_case fail "draft_proven true with a needed job failed: the rollup stays red" "$map_json" "{$DRAFT_PROVEN,$MAC_SKIPPED,\"checks-windows\":{\"result\":\"failure\"},$LINT_OK}"
+
 # (i) action.yml declares scope-skips as an optional input with default '', and its one step passes it to check.sh as SCOPE_SKIPS.
 inputs_static() { # inputs_static <action.yml>: one line per problem, none when clean
   python3 -I - "$1" <<'PY'
