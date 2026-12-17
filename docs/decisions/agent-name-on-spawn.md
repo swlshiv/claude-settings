@@ -3,6 +3,10 @@
 Kind: process
 Home: hooks/guard_merge.py
 
+## The ruling
+
+Rule `sendmessage-session-id` (the rule that judges a SendMessage's `to`) denies a built-in `SendMessage` whose `to` is the bare agent id of a spawn that had a name. The reason tells the sender to use the name given at spawn. A spawn with no name is not refused. Layer: the port of the messaging lane's build, from the orchestrator's brief, 2026-12-17 03:02 CST.
+
 ## The mistake
 
 - 2026-11-08 08:12 CST. The lane `notes-fix-page` sent three overlap lists to the wrong agents. It addressed each agent by its bare agent id. An id is an opaque string, so the mix-up looked like a normal send.
