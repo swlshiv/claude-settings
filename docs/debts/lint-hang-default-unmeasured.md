@@ -4,6 +4,6 @@
 
 **Where.** `bin/ci-job` `hang_default`, which gives the default. `hooks/_nowindow.py` `HANG_SECONDS_DEFAULT`. The wait loop of `bin/verdict`. The merge tool's touched-tests stage runs each file through its own `bin/verdict` with the same default. The merge tool's lane lint bound, `LINT_SECONDS`, is removed (owner ruling `own-lint-bound-c-4115-first`, 00:51 CST Dec 6, 2026, option c). One code cap the record does not yet rule as hang stop or net: the mutation-run timeouts (`--suite-timeout` and `--budget` in `hooks/mutate_guard.py`).
 
-**Decision.** `hang-stop` (a CI or lane lint step stops only on a hang).
+**Decision.** `hang-stop` (a CI or lane lint step stops only on a hang, or on a full disk outside CI).
 
 **Retire.** None yet. Close when a lane lint run on a Mac that runs `merge/test_lane_lint.py` and `hooks/test_stall_watch.py` reads no HANG line, and decision `hang-stop` rules each code cap in Where as a hang stop or a net.
