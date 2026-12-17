@@ -56,8 +56,8 @@ closed"; "that shouldn't be necessray if i've already picked an answer, it needs
 mockup, at 15:14: "this is exactly what i was looking for, perfect. good job". He picked the option "Back in its tier".
 
 - Any text sent beside a pick, or beside Mark done, is a follow-up (`followup: true` on the answer). A note that only
-  gives a reason gets a reply like any follow-up, and the item stays open. Only the owner's "That answers it" closes a
-  follow-up, and only that close needs no written reply (owner approved, Dec 13 CST 22:05).
+  gives a reason gets a reply like any follow-up, and the item stays open. Only the owner's "That answers it" (or a park) closes a
+  follow-up, and only those closes need no written reply (owner approved, Dec 13 CST 22:05).
 - The pick stands and is acted on at once. Only the question stays open. The item is never asked to be picked again.
 - The card waits in "Waiting on triage" with its pick named. A reply brings it back to its tier with the pick shown as
   made, never its options. "Change" opens the options; Send goes only with a different pick.

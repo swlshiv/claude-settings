@@ -1313,8 +1313,9 @@ LEGACY_NOTE = "accepted pick"  # page.html LEGACY_NOTE: the note an old pick car
 
 def carries_note(answer):
     """True when the saved answer holds the owner's own words that need a written reply: a note with text, not the legacy one, on an answer that is not
-    a park or a close (`act`: "That answers it"). A --close-batch of such an answer is refused, whatever the pick and whatever reply is passed or held:
-    the writer answers it with --reply-batch, and only That answers it closes it (SKILL.md, "Route and close")."""
+    a park or a close (`act`: "That answers it"). A --close-batch of such an answer needs a written reply on the close, and is refused outright when the
+    answer asks something back (the refusal in close_batch_mode): the writer answers that with --reply-batch, and only That answers it, or a park, closes it
+    (SKILL.md, "Route and close")."""
     note = answer.get("note")
     return has_text(note) and note != LEGACY_NOTE and answer.get("act") not in ("park", "close")
 
@@ -1349,7 +1350,8 @@ def asked_at(answer):
 
 
 def unanswered_message(item, answer):
-    """True when the answer holds an owner message (`messages` entry with text) that has no reply covering it: the item has no reply text, or its `replied` is
+    """True when the answer holds an owner message (`messages` entry with text) that has no reply covering it (a follow-up's message is refused on a close
+    even when a reply covers it: see the refusal in close_batch_mode): the item has no reply text, or its `replied` is
     before that message's time. A reply at the message's time or after covers it. A message with no readable time is not covered."""
     messages = answer.get("messages")
     if not isinstance(messages, list):
@@ -1429,8 +1431,10 @@ def close_batch_mode(argv):
     update and the answer delete (no delete in a reply batch of a follow-up answer, whose reply also keeps its `filed`). --close-batch closes the item (receipt read and filed; status, closed, lastAnswer, and reply with replied).
     --reply-batch leaves it open (receipt read; lastAnswer, reply, replied) and needs --reply. Either keeps an overwritten exchange in `earlier`.
     A version flag, else the fetched wrapper's version, pins its write. With a doc unpinned, stderr
-    starts with `unpinned: <docs>` and `pinned` is false. An open item with `waits`, or with `lane` and a `lastAnswer.at` equal to the answer's `at`, is refused unless --done, except a --reply-batch to a follow-up, which leaves the item open. A --close-batch is refused for a pick's comment (carries_note), except a decision's plain `none` answer, which needs --reply instead,
-    and for an answer whose `messages` hold an owner message that no reply covers (unanswered_message), whether or not --reply is passed, unless it is a park or That answers it (`act`). An item already closed is never refused for either. An answer older than the item's `lastAnswer.at` is refused."""
+    starts with `unpinned: <docs>` and `pinned` is false. An open item with `waits`, or with `lane` and a `lastAnswer.at` equal to the answer's `at`, is refused unless --done, except a --reply-batch to a follow-up, which leaves the item open. A --close-batch is refused for a note on an answer that asks something back (a follow-up, a task, a comment-only mark), except a decision's plain pick or `none` answer
+    with a note and no follow-up, which needs --reply instead, and for an answer whose `messages` hold an owner message that no reply covers (unanswered_message), or any
+    owner message of a follow-up, covered or not, whether or not --reply is passed, unless it is a park or That answers it (`act`): a reply never closes a follow-up.
+    An item already closed is never refused for either. An answer older than the item's `lastAnswer.at` is refused."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--close-batch", action="store_true")
@@ -1498,25 +1502,26 @@ def close_batch_mode(argv):
     if args.reply_batch and not has_text(reply):
         print("unknown: the reply batch of %s needs a written reply (--reply <text>)" % doc_id)
         return 2
-    # A close never answers a pick's comment: the card leaves the page on That answers it (act close), and the writer answers a comment with --reply-batch. Neither refusal
-    # covers an item already closed (a chat answer closed it): that close only writes the receipt and deletes the answer. A decision's plain "None of these" with a note
-    # (no follow-up, no comment-only mark, no uncovered message) is no comment on a pick: it closes with a written reply, as step 1 of "Route and close" says
-    # (decision rework-leaves-page).
+    # A close never answers a pick's comment: the card leaves the page on That answers it (act close) or a park, and the writer answers a comment with --reply-batch. Neither
+    # refusal covers an item already closed (a chat answer closed it): that close only writes the receipt and deletes the answer. A decision's pick with a note and no follow-up,
+    # no comment-only mark and no uncovered message asks nothing back: a "None of these" closes with a written reply (decision rework-leaves-page), and so does a pick saved
+    # before the follow-up mark, whose note keeps its old reading (decision answered-returns-waiting).
     live = args.close_batch and item.get("status") != "closed"
-    plain_none = (item.get("kind") != "task" and answer.get("choice") == "none" and answer.get("followup") is not True and answer.get("commentOnly") is not True
+    plain_note = (item.get("kind") != "task" and answer.get("followup") is not True and answer.get("commentOnly") is not True
                   and not unanswered_message(item, answer))
     if live and carries_note(answer):
-        if not plain_none:
+        if not plain_note:
             print("unknown: the answer of %s carries a note: a close does not answer it. Answer it with --reply-batch (a written reply that keeps the item open); "
                   "only the owner's That answers it closes it" % doc_id)
             return 2
         if not has_text(reply):
             print("unknown: the answer of %s carries a note: it needs a written reply (--reply <text>)" % doc_id)
             return 2
-    # A message he sent with no note (a cleared box) still waits for a reply: the item's own reply must be at or after every message. A --reply on the close does not
-    # stand in for it, since a reply never closes a question: the writer answers it with --reply-batch.
-    if live and answer.get("act") not in ("park", "close") and unanswered_message(item, answer):
-        print("unknown: the answer of %s holds an owner message with no reply that covers it: a close does not answer it. Answer it with --reply-batch (a written reply that keeps the item open); "
+    # A message he sent with no note (a cleared box) still waits: a follow-up's message is never answered by a close, even with a reply at or after it, because a reply never
+    # closes a follow-up (owner, 20:18 CST Dec 16). Another answer's message is refused until the item's reply covers it. A --reply on the close covers neither: the writer
+    # answers with --reply-batch.
+    if live and answer.get("act") not in ("park", "close") and (unanswered_message(item, answer) or (answer.get("followup") is True and holds_message(answer))):
+        print("unknown: the answer of %s holds an owner message that a close does not answer, with or without a reply. Answer it with --reply-batch (a written reply that keeps the item open); "
               "only the owner's That answers it closes it" % doc_id)
         return 2
     sending = args.delivered_to is not None or args.msg is not None
