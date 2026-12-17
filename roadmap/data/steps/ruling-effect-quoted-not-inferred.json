@@ -1,0 +1,12 @@
+{
+  "id": "ruling-effect-quoted-not-inferred",
+  "title": "A filed ruling's stated effect must follow from his quoted words, not from a lane's reading",
+  "status": "todo",
+  "phase": "later",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-17T02:11:20-06:00",
+  "why": "Triage filed a lane's reading of his words as a ruling's effect, and a lane acted on it for about 2 hours before the reading was withdrawn.",
+  "note": "Filed 02:1x CST Dec 17 by triage, as the named guard for its own mistake. Incident: at 23:50 CST Dec 16 triage filed ruling own-messaging-split-mailbox-waits with the lane's reading (his 23:45 CST words narrow rule own-1073-a so non-mailbox pieces merge through the queue) marked as the lane's. The lane ordered merges on it, and withdrew the reading at 02:08 CST Dec 17 (corrected in commit 707e5248d5). The existing roadmap-writer checks test that a quote exists, not that the stated effect follows from it. Wanted check: the roadmap writer refuses a ruling whose effect sentence names an act (merge, delete, grant) that the quote does not name, unless the effect is marked as a reading and the ruling says nobody may act on it until he confirms. Done when: a test shows the check red on that ruling and green on a quote-only one. Triage's own roadmap tooling; a builder is needed. Kin: step ruling-entry-checks-source-quote, note-lane-merge-order-cites-words.",
+  "source": "triage, 02:1x CST Dec 17 2026 (own mistake, named per rule building-mistake-names-its-guard)"
+}

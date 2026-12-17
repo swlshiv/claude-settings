@@ -1,0 +1,12 @@
+{
+  "id": "note-pr-claim-reads-diff",
+  "title": "File the note pr-claim-reads-diff in docs/notes (first incident, from the messaging lane)",
+  "status": "todo",
+  "phase": "later",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-17T02:11:09-06:00",
+  "why": "A claim about what a PR holds can come from an audit summary, not its diff, and nothing checks the claim against the diff.",
+  "note": "Filed 02:1x CST Dec 17 on the messaging lane's ask: one file docs/notes/pr-claim-reads-diff.md, by a PR. Incident per the lane: at 23:49 CST Dec 16 the lane told the owner what PR 4611 held, from an audit summary, without reading its diff; a refuter found at 00:05 CST Dec 17 that two of the named pieces (the median check-in and part B) were not in the diff. PR 4611 is closed unmerged (read on GitHub). Nothing checks a claim about a PR's contents against its diff. Not checked by triage: the lane's times and the refuter's finding.",
+  "source": "message from the messaging lane, 02:13 CST Dec 17 2026 (relayed)"
+}

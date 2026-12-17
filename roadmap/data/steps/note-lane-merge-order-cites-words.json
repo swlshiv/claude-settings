@@ -1,0 +1,12 @@
+{
+  "id": "note-lane-merge-order-cites-words",
+  "title": "File the note lane-merge-order-cites-words in docs/notes (first incident, from the messaging lane)",
+  "status": "todo",
+  "phase": "later",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-17T02:11:09-06:00",
+  "why": "A lane's order to merge can rest on a lane's own reading of the owner's words, and nothing checks that the order cites the words that name the merge.",
+  "note": "Filed 02:1x CST Dec 17 on the messaging lane's ask: one file docs/notes/lane-merge-order-cites-words.md, by a PR (a note reaches main by PR; triage cannot write it). Incident per the lane: at 23:45 CST Dec 16 the lane ordered its lanes to merge to main through the queue, on its own reading of the owner's words; the send-guards lane caught it at 02:08 CST Dec 17 before a merge, though PR 4949 was already in the queue. Nothing checks that an order to merge cites the owner's words that name the merge. Second sighting (triage's own): triage filed the lane's reading of those words as a ruling's effect (ruling own-messaging-split-mailbox-waits) and corrected it at 02:12 CST Dec 17. Two sightings make this a debt, not a note; the note-or-debt call is for the record writer. Not checked by triage: the lane's times.",
+  "source": "message from the messaging lane, 02:13 CST Dec 17 2026 (relayed)"
+}
