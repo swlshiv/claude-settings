@@ -9293,6 +9293,39 @@ winlink_force1() {
 }
 
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
+# ---- cloudgcm1: a cloud install's git fetches carry GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never ----
+# install.sh's cloud_git sets both on every fetch it makes. cloud_install runs under env -i, so neither reaches the run from the
+# caller. The checkout keeps the GitHub origin that install.sh accepts (checkout_at reads the raw config value first), and an
+# insteadOf rewrite sends its fetches to a local bare repo holding main and stable: no fetch reaches the network. The checkout
+# is detached, so the install fetches $REF into it (the cloud_git fetch that moves a detached checkout).
+cloudgcm1() {
+  name="cloudgcm1: a cloud install's git fetches carry GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never"
+  h=$(new_home); cfg="$h/.claude-cfg"
+  origin="$work/cloudgcm1-origin.git"; co="$work/cloudgcm1-clone"
+  git init -q --bare "$origin"
+  make_checkout "$co" "# cloudgcm1 content"
+  git -C "$co" config "url.$origin.insteadOf" https://github.com/swlshiv/claude-settings.git
+  git -C "$co" push -q origin HEAD:refs/heads/main HEAD:refs/heads/stable
+  git -C "$co" checkout -q --detach
+  seed_pointer "$cfg" "$co"
+  cwd="$work/cloudgcm1-cwd"; mkdir -p "$cwd"
+  bin="$work/cloudgcm1-bin"; make_curl_stub "$bin"
+  # The snippet logs each fetch's prompt settings to git-env.txt beside the shim, then the git call runs as before.
+  git_shim "$bin" "$work/cloudgcm1-args.txt" 'case " $* " in *" fetch "*) printf "GIT_TERMINAL_PROMPT=%s GCM_INTERACTIVE=%s %s\n" "${GIT_TERMINAL_PROMPT-unset}" "${GCM_INTERACTIVE-unset}" "$*" >> "$(dirname "$0")/git-env.txt" ;; esac'
+  # A proxy that refuses connections: a stray GitHub call then fails at once instead of hanging the run.
+  cloud_install "$h" "$cwd" "$bin" main https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9
+  fetches=$(grep ' fetch ' "$bin/git-env.txt" 2>/dev/null)
+  if [ -z "$(printf '%s\n' "$fetches" | grep 'refs/heads/main:')" ]; then
+    bad "$name" "scope: the install made no fetch of main, so the case proves nothing: $(install_problems)"
+  elif [ -n "$(printf '%s\n' "$fetches" | grep -v '^GIT_TERMINAL_PROMPT=0 ')" ]; then
+    bad "$name" "scope: a fetch ran without GIT_TERMINAL_PROMPT=0: $(printf '%s\n' "$fetches" | grep -v '^GIT_TERMINAL_PROMPT=0 ' | head -n 1)"
+  elif [ -n "$(printf '%s\n' "$fetches" | grep -v ' GCM_INTERACTIVE=never ')" ]; then
+    bad "$name" "a fetch ran without GCM_INTERACTIVE=never: $(printf '%s\n' "$fetches" | grep -v ' GCM_INTERACTIVE=never ' | head -n 1)"
+  else ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # No arguments runs every case. lint/check_unknown_reads_contract.py uses it.
 ONLY=" $* "
 # POS numbers each run call, so a shard holds the same cases whatever the name filter says.
@@ -9573,6 +9606,7 @@ run winlink_set3
 run winlink_force1
 run reg_check1
 run stalelock1
+run cloudgcm1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
