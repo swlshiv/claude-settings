@@ -228,9 +228,9 @@ Design:
   repo attached by that account's Claude GitHub connection. Measure with one `mail read`.
 - No code change is expected.
 
-## The mailbox core waits
+## The git-mailbox part waits
 
-The mailbox core waits, and the build steps below wait with it. See decision `mailbox-core-waits`.
+The git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may resume from main. See decision `mailbox-core-waits`.
 
 ## Build in work order
 
