@@ -1659,27 +1659,18 @@ def new_items(blocks, judged):
 
 
 def roadmap_candidates(root):
-    """[(ref, label, text)] for each step record at the local roadmap ref, from one `git grep` that
-    prints every line of every step. Steps whose status is not `done` come first, so the share keeps
-    every open step. No ref, no hit or a git error: none."""
-    run = ruling_home._run_git(root, ["grep", "-I", "-e", ".", override.STEP_REF, "--", override.STEP_DIR])
-    if run.returncode != 0:
+    """[(ref, label, text)] for each step record of the record branch, read by lint/ruled_store.py step_records, the
+    one reader. Steps whose status is not `done` come first, so the share keeps every open step. A record with no
+    title, why or note text, a file that is no JSON object, a record branch that is absent or a failed read: none."""
+    import ruled_store  # lint/ruled_store.py, the one reader of the step folder
+    records, state, _bad = ruled_store.step_records(root, ruling_home.GIT_TIMEOUT)
+    if state != "ok":
         return []
-    files, prefix = {}, override.STEP_REF + ":"
-    for ln in run.stdout.split("\n"):
-        if ln.startswith(prefix):
-            path, _, text = ln[len(prefix):].partition(":")
-            files.setdefault(path, []).append(text)
     out, done = [], set()
-    for path in sorted(files):
-        try:
-            step = json.loads("\n".join(files[path])) if path.endswith(".json") else None
-        except ValueError:
-            continue
-        parts = [step[k] for k in ("title", "why", "note") if isinstance(step.get(k), str)] \
-            if isinstance(step, dict) else []
+    for slug in sorted(records):
+        step = records[slug]
+        parts = [step[k] for k in ("title", "why", "note") if isinstance(step.get(k), str)]
         if parts:
-            slug = os.path.basename(path)[:-len(".json")]
             out.append(("roadmap:" + slug, squash(parts[0], 60), squash(" ".join(parts))))
             if step.get("status") == "done":
                 done.add(out[-1][0])

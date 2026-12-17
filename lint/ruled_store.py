@@ -646,6 +646,88 @@ def step_statuses(repo_dir, slugs):
     return found
 
 
+def _tree_names(body, hash_size):
+    """(name, hex sha) for each file entry of a raw git tree object."""
+    out, pos = [], 0
+    while pos < len(body):
+        end = body.index(b"\0", pos)
+        mode, _, name = body[pos:end].partition(b" ")
+        sha = body[end + 1:end + 1 + hash_size]
+        pos = end + 1 + hash_size
+        if mode != b"40000":
+            out.append((name.decode("utf-8", "replace"), sha.hex()))
+    return out
+
+
+def step_records(repo_dir, timeout=GIT_TIMEOUT):
+    """(records, state, bad): {slug: parsed JSON object} for each `*.json` file in STEP_DIR at
+    `refs/remotes/origin/<record branch>` (lint/layout.py record_branch), through ONE `git cat-file --batch` process.
+    `bad` names each step file that is no JSON object; it is left out of `records`. state is "ok", "absent" (no repo,
+    no such ref, or no steps folder on it) or "unreadable: <why>" (git failed or answered oddly, or the record branch
+    key is no branch name). Never falls back to a local branch and never fetches. `timeout` bounds each wait on git."""
+    import layout  # lint/layout.py, the one reader of the record branch key
+    try:
+        ref = "refs/remotes/origin/" + layout.record_branch(repo_dir)
+    except layout.LayoutError as exc:
+        return {}, "unreadable: " + type(exc).__name__, []
+    env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
+    try:
+        proc = _nowindow.Popen(["git", "-C", repo_dir, "cat-file", "--batch"], stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    except OSError:
+        return {}, "unreadable: git did not start", []
+    try:
+        try:
+            proc.stdin.write(("%s:%s\n" % (ref, STEP_DIR.rstrip("/"))).encode())
+            proc.stdin.flush()
+        except BrokenPipeError:
+            # git exited before it read the request; its stderr says why. The wait is bounded, and the
+            # `finally` below kills and reaps the process on every path.
+            proc.wait(timeout=timeout)
+            if b"not a git repository" in proc.stderr.read(4096):
+                return {}, "absent", []
+            return {}, "unreadable: git exited early", []
+        head = proc.stdout.readline().split()
+        if len(head) == 2 and head[1] == b"missing":
+            return {}, "absent", []
+        if not head and b"not a git repository" in proc.stderr.read():
+            return {}, "absent", []  # a folder with a .git entry that is no repository holds no roadmap
+        if len(head) != 3 or head[1] != b"tree":
+            return {}, "unreadable: git gave no tree", []
+        body = proc.stdout.read(int(head[2]))
+        proc.stdout.read(1)
+        entries = [(n, s) for n, s in _tree_names(body, len(head[0]) // 2) if n.endswith(".json")]
+        out, _ = proc.communicate("".join(s + "\n" for _, s in entries).encode(), timeout=timeout)
+        records, bad, pos = {}, [], 0
+        for name, _sha in entries:
+            nl = out.index(b"\n", pos)
+            head = out[pos:nl].split()
+            if len(head) != 3 or head[1] != b"blob":
+                return {}, "unreadable: git gave no blob for " + name, []
+            size = int(head[2])
+            try:
+                data = json.loads(out[nl + 1:nl + 1 + size].decode("utf-8"))
+            except ValueError:
+                data = None
+            pos = nl + 1 + size + 1
+            if isinstance(data, dict):
+                records[name[:-5]] = data
+            else:
+                bad.append(name)
+        return records, "ok", bad
+    except Exception as exc:
+        return {}, "unreadable: " + type(exc).__name__, []
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            try:
+                pipe.close()
+            except Exception:
+                pass
+
+
 def _apply_commit(recent, tokens):
     """Update `recent`, the set of paths in scope, with one commit's `--name-status -z` tokens. The tokens run status,
     path; a rename or copy (R or C) carries the old path, then the new one. A deleted file leaves the set. A pure

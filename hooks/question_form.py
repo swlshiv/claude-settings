@@ -3155,83 +3155,23 @@ def _record_index(root, folder, unknown, label, seen):
     return True, lines
 
 
-def _tree_names(body, hash_size):
-    """(name, hex sha) for each file entry of a raw git tree object."""
-    out, pos = [], 0
-    while pos < len(body):
-        end = body.index(b"\0", pos)
-        mode, _, name = body[pos:end].partition(b" ")
-        sha = body[end + 1:end + 1 + hash_size]
-        pos = end + 1 + hash_size
-        if mode != b"40000":
-            out.append((name.decode("utf-8", "replace"), sha.hex()))
-    return out
-
-
 def _read_steps(root):
-    """({step id: (note, why)}, state) from roadmap/data/steps of the local ref `roadmap`, else `origin/roadmap`,
-    through ONE `git cat-file --batch` process. state is "ok", "absent" (no repo, no ref or no folder) or
-    "unreadable: <why>" (git failed, odd answer, bad JSON). Never fetches."""
+    """({step id: (note, why)}, state) from the step records of the record branch (lint/ruled_store.py step_records,
+    the one reader). state is "ok", "absent" (no repo, no ref or no folder) or "unreadable: <why>" (git failed, odd
+    answer, bad JSON). Never fetches."""
     if _git_root_of(root) is None:
         return {}, "absent"
-    import subprocess
-    import _nowindow  # the one home of a no-window child start
+    lint = os.path.join(HERE, "..", "lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
     try:
-        proc = _nowindow.Popen(["git", "-C", root, "cat-file", "--batch"], stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    except OSError:
-        return {}, UNREADABLE + ": git did not start"
-    try:
-        entries = None
-        for ref in ("roadmap", "origin/roadmap"):
-            try:
-                proc.stdin.write(("%s:roadmap/data/steps\n" % ref).encode())
-                proc.stdin.flush()
-            except BrokenPipeError:
-                # git exited before it read the request; its stderr says why. The wait is bounded, and the
-                # `finally` below kills and reaps the process on every path.
-                proc.wait(timeout=STEP_GIT_TIMEOUT)
-                if b"not a git repository" in proc.stderr.read(4096):
-                    return {}, "absent"
-                return {}, UNREADABLE + ": git exited early"
-            head = proc.stdout.readline().split()
-            if len(head) == 2 and head[1] == b"missing":
-                continue
-            if not head and b"not a git repository" in proc.stderr.read():
-                return {}, "absent"  # a folder with a .git entry that is no repository holds no roadmap
-            if len(head) != 3 or head[1] != b"tree":
-                return {}, UNREADABLE + ": git gave no tree"
-            body = proc.stdout.read(int(head[2]))
-            proc.stdout.read(1)
-            entries = [(n, s) for n, s in _tree_names(body, len(head[0]) // 2) if n.endswith(".json")]
-            break
-        if entries is None:
-            return {}, "absent"
-        out, _ = proc.communicate("".join(s + "\n" for _, s in entries).encode(), timeout=STEP_GIT_TIMEOUT)
-        steps, pos = {}, 0
-        for name, _sha in entries:
-            nl = out.index(b"\n", pos)
-            head = out[pos:nl].split()
-            if len(head) != 3 or head[1] != b"blob":
-                return {}, UNREADABLE + ": git gave no blob for " + name
-            size = int(head[2])
-            data = json.loads(out[nl + 1:nl + 1 + size].decode("utf-8"))
-            pos = nl + 1 + size + 1
-            if not isinstance(data, dict):
-                return {}, UNREADABLE + ": bad JSON in " + name
-            steps[name[:-5]] = (data.get("note"), data.get("why"))
-        return steps, "ok"
+        import ruled_store
     except Exception as exc:
         return {}, "%s: %s" % (UNREADABLE, type(exc).__name__)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait()
-        for pipe in (proc.stdin, proc.stdout, proc.stderr):
-            try:
-                pipe.close()
-            except Exception:
-                pass
+    records, state, bad = ruled_store.step_records(root, STEP_GIT_TIMEOUT)
+    if bad:
+        return {}, UNREADABLE + ": bad JSON in " + bad[0]
+    return {slug: (rec.get("note"), rec.get("why")) for slug, rec in records.items()}, state
 
 
 # A step note's bookkeeping about who holds a step: it names no ruling.
