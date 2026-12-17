@@ -604,6 +604,36 @@ class Debt19(unittest.TestCase):
         self.assertEqual(r.verdict(), [])  # the stated ceiling: more than one altered line is a new edit
 
 
+class OneLineAtItsPlace(unittest.TestCase):
+    """A one-line removal is undone only where it was made. undone() matched the removed text against any hunk of the
+    change, so a line that the change re-adds in another def read as the removal reversed (the false alarm on PR 4857)."""
+    LINE = "    before = c.snapshot()\n"
+    BASE = ("def case_cut_overflow(c):\n" + LINE + "    c.cut(10)\n    assert c.overflow()\n\n"
+            "def case_cut_empty(c):\n    c.cut(0)\n    assert c.empty()\n")
+    MAIN = BASE.replace(LINE, "", 1)  # main removes the line from case_cut_overflow
+    NEW_DEF = ("\ndef case_new(c):\n    before = c.snapshot()\n    c.cut(5)\n"
+               "    assert c.snapshot() != before\n")
+
+    def setUp(self):
+        self.r = Repo()
+        self.r.put("cases.txt", self.BASE)
+        self.r.commit("base")
+        self.r.push()
+        land_pr_on_main(self.r, "pr1", "main drops the snapshot line from case_cut_overflow", cases_txt=self.MAIN)
+        self.r.sh("checkout", "-q", "-b", "pr")  # cut at main's tip, so the drop is in the read window
+
+    def scope(self, copies_in_head):
+        """Asserted before each verdict: main holds no copy of the line, and head holds `copies_in_head`."""
+        self.assertEqual(self.r.sh("show", "origin/main:cases.txt").count(self.LINE.strip()), 0)
+        self.assertEqual(self.r.sh("show", "HEAD:cases.txt").count(self.LINE.strip()), copies_in_head)
+
+    def test_a_line_removed_from_one_def_and_added_in_another_is_no_undo(self):
+        self.r.put("cases.txt", self.MAIN + self.NEW_DEF)
+        self.r.commit("add case_new, with the snapshot line in its own def")
+        self.scope(copies_in_head=1)
+        self.assertEqual(self.r.verdict(), [])
+
+
 class Stale(unittest.TestCase):
     """Single-parent form: main gained lines after the branch was cut, and
     the branch carries a version without them. A rebase moves the cut to the rebase base, and that
