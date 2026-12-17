@@ -1410,6 +1410,7 @@ def _split_key(args):
 
 def main():
     guard._force_utf8_streams()
+    del JUDGE_FAILURES[:]  # a run's alert names only its own judge calls, though main may run more than once in a process
     try:
         hook = json.load(sys.stdin)
     except Exception:
