@@ -17,11 +17,14 @@ The stub-folder helpers come from lint/test_rm_shim.py (ShimHarness), the one ho
 The cache cases and the two-process case sit in their own classes, so the cache can be dropped without the routes.
 """
 import base64, http.server, json, os, re, shutil, stat, subprocess, sys, tempfile, threading, unittest
+from unittest import mock
 
 import _test_temp  # test-temp-standard: one run folder per run (lint/_test_temp.py)
 from test_rm_shim import ShimHarness  # the shared stub-folder helpers (one home)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "hooks"))
+import gh_app  # noqa: E402  the shim's judge; GhRunAsOwner calls its run_as_owner
 SHIM = os.environ.get("GH_SHIM_UNDER_TEST") or os.path.join(ROOT, "bin", "gh")
 REPO = "swlshiv/claude-settings"  # the repo app.json lists
 OTHER = "someone/elsewhere"  # a repo app.json does not list
@@ -535,6 +538,38 @@ class GhAppTokenRace(GhCase):
         self.assertTrue(any(t in text for t in sent), "token.json holds neither token the two processes got: %r" % text[:80])
         names = sorted(os.listdir(self.app))
         self.assertEqual(names, ["app.json", "key.pem", "token.json"], "the App folder holds %r after two mints: a temp file was left" % names)
+
+
+class GhRunAsOwner(unittest.TestCase):
+    """run_as_owner runs the real gh as a child and returns its exit code, so the caller can exit with it. It never execs:
+    os.execv replaces the process, so nothing can read the child's exit code after it, and on Windows it does not wait for
+    the child. A stub gh that exits 7 stands in for the real one. No Git Bash or POSIX-only fixture here, so it runs on
+    every host."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="gh-owner-", dir=run_root())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def stub_gh(self):
+        """A stub gh that exits 7: an sh script, or a .cmd on Windows, which CreateProcess starts directly."""
+        if os.name == "nt":
+            p, body = os.path.join(self.tmp, "gh.cmd"), "@exit /b 7\r\n"
+        else:
+            p, body = os.path.join(self.tmp, "gh"), "#!/bin/sh\nexit 7\n"
+        with open(p, "w", newline="") as f:
+            f.write(body)
+        os.chmod(p, 0o755)
+        return p
+
+    def test_run_as_owner_returns_the_real_gh_exit_code_and_execs_nothing(self):
+        stub = self.stub_gh()
+        with mock.patch.dict(os.environ), mock.patch("os.execv") as execv:
+            for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_REPO", "CLAUDE_GH_OWNER"):
+                os.environ.pop(name, None)
+            rc = gh_app.run_as_owner(stub, ["api", "-X", "GET", "repos/%s/pulls" % REPO])
+        self.assertEqual(execv.call_count, 0,
+                         "run_as_owner handed the call to os.execv, which replaces the process; it must run the real gh as a child and return its exit code")
+        self.assertEqual(rc, 7, "run_as_owner returned %r, want the child's exit code 7" % (rc,))
 
 
 if __name__ == "__main__":
