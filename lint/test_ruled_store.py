@@ -1835,7 +1835,7 @@ KEPT = {
     ("lint/hook_catalog.py", "_run_concepts"): "names the store ref in a message; the read is ruled_store's; stays",
     ("lint/hook_catalog.py", "render_concept"): "names the store ref in a message; the read is ruled_store's; stays",
     ("lint/search_claims.py", "<module>"): "ROADMAP_REFS and ROADMAP_STEPS, the record branch a prior-work search reads; the callers item moves it",
-    ("lint/search_claims.py", "_prior_roadmap"): "searches the record branch for prior work; the callers item moves it",
+    ("lint/search_claims.py", "_roadmap_lines"): "git grep of the roadmap steps and the ruled store on the record branch, for prior work; the callers item moves it",
     ("lint/search_claims.py", "prior_sources"): "lists the record branch refs for prior work; the callers item moves it",
     ("merge/merge.py", "<module>"): "RULED_STORE_PATH, the path of one ruling in the store; the callers item moves it",
     ("merge/merge.py", "express_refusal"): "reads one ruling file for --express; the callers item moves it",
