@@ -6514,6 +6514,112 @@ caseK15() {
   else
     ok "$name"
   fi
+
+  # The same claim on a clone that already holds stable: origin deletes stable, and the next install must move the clone to
+  # main with one WARN naming stable. This is the refresh path, which the first clone above never takes.
+  fx2="$work/k15b-fx"; h2="$work/k15b-home"; scratch2="$work/k15b-scratch"; bin2="$work/k15b-bin"; co2="$h2/claude-settings"
+  name2="caseK15 (stable deleted): a clone at stable moves to origin's main on the next install, with one WARN line naming stable"
+  mkdir -p "$h2" "$scratch2"
+  stable_fixture "$fx2" k15b
+  write_redirect "$h2" "$fx2/bare.git"
+  make_curl_stub "$bin2" fail-tarball
+  default_cloud_install "$h2" "$scratch2" "$bin2"
+  if [ $rc -ne 0 ] || [ "$(git -C "$co2" rev-parse HEAD 2>/dev/null)" != "$(git -C "$fx2/bare.git" rev-parse refs/heads/stable)" ]; then
+    bad "$name2" "FIXTURE the install at stable did not clone stable: $(install_problems)"
+    return
+  fi
+  git -C "$fx2/bare.git" update-ref -d refs/heads/stable
+  advance_github_fixture "$fx2" k15b2 claudemd
+  main2=$(fixture_sha "$fx2")
+  default_cloud_install "$h2" "$scratch2" "$bin2"
+  warns2=$(printf '%s\n' "$out" | grep -v 'fetch roadmap' | grep -c 'WARN.*stable')
+  if [ $rc -ne 0 ]; then
+    bad "$name2" "install.sh exited $rc: $(install_problems)"
+  elif [ "$(git -C "$co2" rev-parse HEAD)" != "$main2" ]; then
+    bad "$name2" "clone HEAD is $(git -C "$co2" rev-parse HEAD), want origin's main $main2: the clone kept its old stable"
+  elif [ "$warns2" -ne 1 ]; then
+    bad "$name2" "want one WARN line naming stable, got $warns2 (install exit $rc: $(install_problems))"
+  else
+    ok "$name2"
+  fi
+}
+
+# caseK21: the cloud hook fetches the stable install.sh it baked in at install time. Once origin deletes stable, that curl
+# fails. The hook must still print one WARN line that says so, not run silently.
+caseK21() {
+  if ! command -v jq >/dev/null 2>&1; then skip "caseK21" "jq not found"; return; fi
+  name="caseK21: a cloud hook whose baked stable install.sh is gone prints one WARN line, not silence"
+  fx="$work/k21-fx"; h="$work/k21-home"; scratch="$work/k21-scratch"; bin="$work/k21-bin"
+  mkdir -p "$h" "$scratch"
+  stable_fixture "$fx" k21
+  write_redirect "$h" "$fx/bare.git"
+  make_curl_stub "$bin" fail-tarball
+  default_cloud_install "$h" "$scratch" "$bin"
+  if [ $rc -ne 0 ]; then bad "$name" "FIXTURE the first install exited $rc: $(install_problems)"; return; fi
+  hook=$(jq -r '.hooks.SessionStart[]?.hooks[]?.command | select(contains("install.sh"))' "$h/.claude-cfg/settings.json" 2>/dev/null)
+  case "$hook" in
+    *'/stable/install.sh'*) ;;
+    *) bad "$name" "FIXTURE the hook does not fetch the stable install.sh: [$hook]"; return ;;
+  esac
+  git -C "$fx/bare.git" update-ref -d refs/heads/stable
+  # The curl stub 404s the stable URL, as GitHub does once the branch is gone, and serves this checkout's install.sh for main.
+  hook_bin="$work/k21-hookbin"; mkdir -p "$hook_bin"
+  printf '#!/bin/sh\ncase "$*" in\n  *.tar.gz*) exit 1 ;;\n  *stable*) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;\n  *) cat "%s" ;;\nesac\n' "$INSTALL_SH" > "$hook_bin/curl"
+  chmod +x "$hook_bin/curl"
+  hout=$(cd "$scratch" && env -i "$REG_STUB_ENV" PATH="$hook_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+         GIT_CEILING_DIRECTORIES="$scratch" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
+         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" sh -c "$hook" < /dev/null 2>&1)
+  n21=$(printf '%s\n' "$hout" | grep -v 'fetch roadmap' | grep -c WARN)
+  if [ "$n21" -ne 1 ]; then
+    bad "$name" "the hook printed $n21 WARN lines, want one: $(printf '%s\n' "$hout" | grep -E 'WARN|curl' | head -n 3)"; return
+  fi
+  ok "$name"
+}
+
+# caseK22: one failed clone of a stable branch that origin has, with no checkout to install from. The failure is not a missing
+# branch, so no WARN may say origin has no stable branch.
+caseK22() {
+  name="caseK22: one failed clone of a stable branch that origin has: no WARN says origin has no stable branch"
+  fx="$work/k22-fx"; h="$work/k22-home"; scratch="$work/k22-scratch"; bin="$work/k22-bin"
+  k22_flag="$work/k22-flag"; k22_log="$work/k22-git.log"
+  mkdir -p "$h" "$scratch"
+  stable_fixture "$fx" k22
+  write_redirect "$h" "$fx/bare.git"
+  make_curl_stub "$bin" fail-tarball
+  git_shim "$bin" "$k22_log" "case \"\$*\" in *'--branch stable'*) if [ ! -e '$k22_flag' ]; then : > '$k22_flag'; exit 128; fi ;; esac"
+  default_cloud_install "$h" "$scratch" "$bin"
+  if [ ! -e "$k22_flag" ]; then bad "$name" "FIXTURE the stable clone was never tried, so no failure was injected"; return; fi
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if printf '%s\n' "$out" | grep -q 'no stable branch'; then
+    bad "$name" "a WARN says origin has no stable branch after one failed clone: $(printf '%s\n' "$out" | grep 'no stable branch' | head -n 1)"; return
+  fi
+  ok "$name"
+}
+
+# caseK23: a session branch ahead of main, with no origin/stable record in its checkout, makes no fetch of stable before the
+# mirror is cloned. A fetch there is the one the branch's record would need, and the install never reads it.
+caseK23() {
+  name="caseK23: a session branch ahead of main with no origin/stable record makes no fetch of stable before the mirror is cloned"
+  fx="$work/k23-fx"; h="$work/k23-home"; clone="$work/k23-checkout"; bin="$work/k23-bin"; k23_log="$work/k23-git.log"
+  mkdir -p "$h"
+  stable_fixture "$fx" k23
+  write_redirect "$h" "$fx/bare.git"
+  local_stable_clone "$clone" "$fx"
+  git -C "$clone" checkout -q -b lane
+  git -C "$clone" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "lane ahead of main"
+  git -C "$clone" update-ref -d refs/remotes/origin/stable
+  if git -C "$clone" rev-parse -q --verify refs/remotes/origin/stable >/dev/null; then bad "$name" "FIXTURE the checkout still has origin/stable"; return; fi
+  make_curl_stub "$bin" fail-tarball
+  git_shim "$bin" "$k23_log"
+  default_cloud_install "$h" "$clone" "$bin"
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if [ ! -s "$k23_log" ]; then bad "$name" "FIXTURE the git shim logged no calls"; return; fi
+  clone_line=$(grep -n ' clone ' "$k23_log" | head -n 1 | cut -d: -f1)
+  fetch_line=$(grep -n 'fetch.*refs/heads/stable' "$k23_log" | head -n 1 | cut -d: -f1)
+  if [ -n "$fetch_line" ] && { [ -z "$clone_line" ] || [ "$fetch_line" -lt "$clone_line" ]; }; then
+    bad "$name" "a fetch of stable ran at git call $fetch_line, before the mirror clone at call ${clone_line:-none}"; return
+  fi
+  ok "$name"
 }
 
 # roadmap_fixture DIR TAG: commits one change, named TAG, on a branch off the fixture's main and pushes it as the fixture's
@@ -8842,6 +8948,9 @@ run caseK15
 run caseK16
 run caseK17
 run caseK18
+run caseK21
+run caseK22
+run caseK23
 run caseK19
 run caseP1
 run caseP2
