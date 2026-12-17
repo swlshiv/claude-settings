@@ -6459,6 +6459,17 @@ def case_repeat_cap_keeps_the_newest_notes_lines():
           cap_counts(prompt))
 
 
+def case_roadmap_candidates_sort_by_file_path():
+    """roadmap_candidates lists the steps in file-path order, as main did: by slug + ".json". So a-b.json, a.b.json and
+    a.json sort as a-b, a.b, a. Sorting by slug alone gives a, a-b, a.b."""
+    root = repeat_repo("roadmap-sort")
+    put_ref(root, STEP_REF, {STEP_DIR + slug + ".json": json.dumps(
+        {"title": "Step " + slug, "why": "Why " + slug, "note": "Note " + slug}) + "\n" for slug in ("a", "a-b", "a.b")})
+    refs = [ref for ref, _label, _text in guard_module().roadmap_candidates(root)]
+    check("roadmap sort: the steps come in file-path order, a-b then a.b then a",
+          refs == ["roadmap:a-b", "roadmap:a.b", "roadmap:a"], refs)
+
+
 def case_repeat_cap_keeps_the_open_roadmap_steps():
     """Under the cap the roadmap steps not marked done come first. Of 250 steps the last 50 are open and
     sort last by slug: every open step is a candidate, and the done steps take the rest of the share."""
@@ -7737,6 +7748,7 @@ CASES = (
     case_repeat_unplaced_mark_is_reported_as_not_marked,
     case_repeat_word_repeats_in_an_item_still_gets_the_mark,
     case_repeat_cap_keeps_the_newest_notes_lines,
+    case_roadmap_candidates_sort_by_file_path,
     case_repeat_cap_keeps_the_open_roadmap_steps,
     case_fixture_git_has_no_wall_clock_bound,
     case_repeat_list_ids_and_refs_do_not_cost_the_valid_hit,

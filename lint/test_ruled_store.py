@@ -23,6 +23,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -2527,6 +2529,63 @@ class StepRecordsTests(RepoCase):
         self.assertTrue(state.startswith("unreadable"), "the state of a rejected record-branch key: %r" % state)
         self.assertEqual((records, bad), ({}, []))
         self.assertEqual(starts, [], "git starts for a rejected record-branch key: %r" % starts)
+
+    def test_a_git_that_stalls_before_its_header_is_cut_off_by_the_timeout(self):
+        """timeout bounds the whole read, not only the last communicate and the early-exit wait. A git that prints
+        nothing before its tree header, here a child that sleeps, ends the read as "unreadable" within a few seconds
+        and leaves no child running. Red on the old code: the read blocks on the header line until the child exits."""
+        reader = self.reader()
+        repo = self.make_repo("stalled", store=step_tree("alpha"))
+        started, box = [], {}
+        real_popen = ruled_store._nowindow.Popen
+
+        def stalled(argv, *args, **kwargs):
+            # The stub git: a child that prints nothing and sleeps, in place of a git that stalls before its header.
+            proc = real_popen([sys.executable, "-c", "import time; time.sleep(40)"], *args, **kwargs)
+            started.append((argv, proc))
+            return proc
+
+        worker = threading.Thread(target=lambda: box.update(out=reader(repo, timeout=2)), daemon=True)
+        began = time.monotonic()
+        try:
+            with mock.patch.object(ruled_store._nowindow, "Popen", new=stalled):
+                worker.start()
+                worker.join(10)
+            elapsed = time.monotonic() - began
+            self.assertTrue(started, "scope: step_records started no git process")
+            self.assertIn("cat-file", started[0][0], "scope: the stalled start is the step read: %r" % (started[0][0],))
+            self.assertFalse(worker.is_alive(), "step_records still blocked 10 s after timeout=2, on the header line")
+            _records, state, _bad = box["out"]
+            self.assertTrue(state.startswith("unreadable"), "state of a stalled read: %r" % state)
+            self.assertLess(elapsed, 5, "the read took %.1f s with timeout=2" % elapsed)
+            self.assertEqual([proc.pid for _argv, proc in started if proc.poll() is None], [],
+                             "child processes still running after the read")
+        finally:
+            for _argv, proc in started:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+            worker.join(5)
+
+    def test_an_extras_file_that_is_no_utf8_reads_as_unreadable_not_a_raise(self):
+        """layout.record_branch reads the extras file as UTF-8. A file that is not UTF-8 raises UnicodeDecodeError, which
+        is no LayoutError, so step_records must answer with an "unreadable" state and not raise. Red on the old code:
+        the call raises."""
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        reader = self.reader()
+        repo = self.make_repo("bad-utf8", store=step_tree("alpha"))
+        extras = os.path.join(repo, ".claude", "layout-extras.json")
+        os.makedirs(os.path.dirname(extras), exist_ok=True)
+        with open(extras, "wb") as handle:
+            handle.write(b'{"kinds": {}, "record-branch": "\xff\xfe"}')
+        with self.assertRaises(UnicodeDecodeError, msg="scope: layout.record_branch must raise on this file"):
+            layout.record_branch(repo)
+        try:
+            records, state, bad = reader(repo)
+        except Exception as exc:  # the red: a failed assert that names the raise, not a crash
+            self.fail("step_records raised %s on a non-UTF-8 extras file: %s" % (type(exc).__name__, exc))
+        self.assertTrue(state.startswith("unreadable"), "state of a non-UTF-8 extras file: %r" % state)
+        self.assertEqual((records, bad), ({}, []))
 
     def test_the_timeout_given_reaches_the_git_process(self):
         repo = self.make_repo("timeout", store=step_tree("alpha"))
