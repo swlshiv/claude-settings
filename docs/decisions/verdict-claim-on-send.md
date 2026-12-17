@@ -6,7 +6,7 @@ Coordinator pick, 2026-12-17 05:27 CST, process-only, reversible: the send rule 
 
 ## The rule
 
-Guard rule `verdict-claim-needs-run` refuses a send whose text forecasts a check's verdict, unless the claim is backed. The guard file is `hooks/guard_send_verdict.py`. The rules below are what the test file `tests/guard/s43896-verdict-claim-send.py` pins. They are not yet checked against the guard file.
+Guard rule `verdict-claim-needs-run` refuses a send whose text forecasts a check's verdict, unless the claim is backed. The guard file is `hooks/guard_send_verdict.py`, wired in `hooks/guard.py`. The rules below match its header and the send rows of `tests/guard/s43896-verdict-claim-send.py`. See Status.
 
 - Sends: SendMessage, `mcp__ccd_session_mgmt__send_message`, `mcp__claude-code-remote__send_message`, and a Bash or PowerShell `mail send`. The text comes from `send_texts` in `hooks/send_text.py` (read hooks/send_text.py:1-3), the one reader of what a call sends.
 - Forecast: a forecast word (will, would, should, won't, 'll) and then a verdict verb with a check as the actor. Still a forecast: a passive ("The change will be refused by the check."), an adverb between the two ("The check will probably refuse it."), a bullet line, a code span around the subject ("`CI` will pass."), and a curly apostrophe ("CI won’t pass.").
@@ -23,7 +23,7 @@ Guard rule `verdict-claim-needs-run` refuses a send whose text forecasts a check
 
 ## Status
 
-Not built on this branch. The guard file is not here yet. The status line is added when `hooks/guard_send_verdict.py` lands on this branch and each rule above is checked against it.
+Built on this branch: guard rule `verdict-claim-needs-run` in `hooks/guard_send_verdict.py`, wired in `hooks/guard.py`. The family run passes with `GUARD_FAMILY=verdict-claim-needs-run GUARD_SECTIONS=tests/guard/s43896-verdict-claim-send.py` through `hooks/test_guard.py`. The guard file's header says there is no model call, and that an override lifts a refusal. No send row pins the override.
 
 Kind: build
 Plan: docs/decisions/claims-carry-backing.md#backing-form (all)
