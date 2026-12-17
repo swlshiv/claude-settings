@@ -2365,6 +2365,7 @@ HAND_LANE8 = HAND_ABOVE.replace("Hand text above", "Lane eight's hand text above
 BLOCK_MAIN = "- ruling: alpha\n- ruling: beta\n"  # the block as main holds it
 BLOCK_LANE7 = "- ruling: lane seven\n- ruling: beta\n"  # the lane head's edit of alpha
 BLOCK_LANE8 = "- ruling: lane eight\n- ruling: beta\n"  # PR 8's edit of alpha, the same line
+LITERAL_BLOCK = "<<<<<<< lane eight\n- ruling: beta\n"  # PR 8 types a marker-like line into the block; the lane head deletes the page, so git keeps the line and writes no hunk
 
 
 def concept_text(block, above=HAND_ABOVE):
@@ -3200,6 +3201,20 @@ class CrossMeasure(LaneFixture):
         self.assertTrue(merge.block_only_conflict(hunk), "a block-only conflict hunk does not read as a block-only conflict, so the control probes nothing")
         closing = concept_text(">>>>>>> lane seven\n" + BLOCK_MAIN)  # one closing marker line inside the block and no opening marker anywhere
         self.assertFalse(merge.block_only_conflict(closing), "a block holding only a closing marker line reads as a block-only conflict, so its page is skipped with no hunk to rebuild")
+
+    def test_a_file_level_conflict_with_a_marker_line_in_its_block_still_refuses_in_the_wide_scopes(self):  # the keep: git keeps a file-level conflict's text with no hunk, so a marker-like line in the block is no block-only conflict
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN), None, concept_text(LITERAL_BLOCK))  # the lane head deletes the page; PR 8 types a marker-like line into its block
+        merged = self.merged_concept_page(head, sib)
+        self.assertIn(CONCEPT_BEGIN + "\n<<<<<<< lane eight\n", merged, "precondition: the merged page does not hold the marker-like line in its block, so the case probes nothing")
+        self.assertNotIn("\n=======\n", merged, "precondition: the merged page holds a `=======` line, so it has a hunk and the case probes no file-level conflict")
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a file-level conflict with a marker-like line in its block passed in scope %s: %s" % (scope, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertEqual(stop, "", "a file-level conflict with a marker-like line in its block stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, which holds no conflict hunk: %s" % (scope, CONCEPT_PAGE, printed))
 
     def test_a_conflict_naming_no_file_still_refuses_in_the_wide_scopes(self):  # no path read is no skip: the clash stays, named "(no file name read)"
         head = self.own_writes({"shared-a.txt": "lane 7\n"})
