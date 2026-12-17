@@ -5372,17 +5372,43 @@ def _glob_hit(path: str, reader: str, record) -> bool:
     return head.count("/") == folder.count("/") and fnmatch.fnmatchcase(head, folder) and fnmatch.fnmatchcase(name, base)
 
 
-def _family_suite(item: str, path: str, by_stem: dict, profile_of) -> bool:
-    """True when the suite `item` is the suite of the family file `path` (decision merge-split-by-family). The family file
-    `<loader>_<family>.py` sits beside its loader, which loads it by path (`load_family` in merge.py). The suite is
-    `test_<family>.py` beside the file and imports the loader. No other importer of the loader counts, so a change to a
-    family file does not pick every suite of the loader (debt lane-lint-hub-cost)."""
+def _loads_family(loader: str, path: str, profile_of) -> bool:
+    """True when the module `loader` loads the family file `path` by path (decision merge-split-by-family): the family file is
+    `<loader>_<family>.py` beside the loader, and the loader's profile reads its basename (`load_family` in merge.py)."""
     folder, name = os.path.split(path)
-    stem = os.path.splitext(name)[0]
+    prefix = os.path.splitext(os.path.basename(loader))[0] + "_"
+    return os.path.splitext(name)[0].startswith(prefix) and os.path.dirname(loader) == folder and name in profile_of(loader)[1]
+
+
+def _by_stem(tracked) -> dict:
+    """A module stem -> the tracked .py files with that stem."""
+    by_stem = {}
+    for item in tracked:
+        if item.endswith(".py"):
+            by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
+    return by_stem
+
+
+def _family_loaders(path: str, by_stem: dict, profile_of) -> set:
+    """The tracked loaders of the family file `path` (see _loads_family)."""
+    return {loader for files in by_stem.values() for loader in files if _loads_family(loader, path, profile_of)}
+
+
+def family_loaders_in(path: str, tracked, root: str, cache: dict) -> set:
+    """The tracked loaders of the family file `path`, each profile read through `cache` (see _family_loaders)."""
+    return _family_loaders(path, _by_stem(tracked), lambda item: _profile_of(item, root, cache))
+
+
+def _family_suite(item: str, path: str, by_stem: dict, profile_of) -> bool:
+    """True when the suite `item` is the suite of the family file `path` (decision merge-split-by-family). The suite is
+    `test_<family>.py` beside the family file and imports its loader. A family file takes the loader's whole set as well
+    (reading_suites), so this suite is one more pick, not the only one."""
+    folder = os.path.dirname(path)
+    stem = os.path.splitext(os.path.basename(path))[0]
     for loader_stem in profile_of(item)[0]:
         for loader in by_stem.get(loader_stem, []):
             prefix = os.path.splitext(os.path.basename(loader))[0] + "_"
-            if stem.startswith(prefix) and os.path.dirname(loader) == folder and name in profile_of(loader)[1] \
+            if _loads_family(loader, path, profile_of) \
                     and os.path.basename(item) == "test_%s.py" % stem[len(prefix):] and os.path.dirname(item) == folder:
                 return True
     return False
@@ -5405,10 +5431,7 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
     is the folder the tracked paths open from, and `cache` maps each tracked path to its profile, so each file is read and
     parsed once. A file that cannot be read has an empty profile."""
     import re
-    by_stem = {}  # a module stem -> the tracked .py files with that stem
-    for item in tracked:
-        if item.endswith(".py"):
-            by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
+    by_stem = _by_stem(tracked)
 
     def profile_of(item):
         return _profile_of(item, root, cache)
@@ -5467,6 +5490,11 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
             reached[suite] = seen
             reached_stems[suite] = followed
     names = set()
+    # A family file takes every suite its loader takes (merge.py loads merge_lane_lint.py, so a change to the family runs what a
+    # change to merge.py runs), and its own suite on top (_family_suite). The loader's picks are worked out by this same function.
+    loaders = set().union(*(_family_loaders(path, by_stem, profile_of) for path in paths))
+    if loaders:
+        names |= reading_suites(sorted(loaders), tracked, chain, root, cache)
     for path in paths:
         folder, name = os.path.split(path)
         stem, extension = os.path.splitext(name)
@@ -5614,12 +5642,15 @@ def tests_for_main(argv) -> int:
         if tracked is None:
             print("ERROR %s" % reason)
             return 2
-        names = suites_for_paths([path], tracked, union=False)
+        cache = {}
+        names = suites_for_paths([path], tracked, union=False, cache=cache)
         stem, extension = os.path.splitext(os.path.basename(path))
-        # The runner reads each guard section file, so it stands for a section file that loads the module. A path with a
-        # family row drops that name below, so its section scan is not run.
+        # A family file also stands for its loaders (their suites are in names through reading_suites), so a section file that
+        # loads a loader counts for it too. The runner reads each guard section file, so it stands for a section file that loads
+        # the module. A path with a family row drops that name below, so its section scan is not run.
+        stems = {stem} | {os.path.splitext(os.path.basename(loader))[0] for loader in family_loaders_in(path, tracked, os.curdir, cache)}
         if extension == ".py" and path not in GUARD_MODULE_FAMILIES \
-                and any(_loads_module(source, stem) for source in _guard_section_sources(tracked)):
+                and any(_loads_module(source, name) for source in _guard_section_sources(tracked) for name in stems):
             names.add("hooks/test_guard.py")
         if path in GUARD_MODULE_FAMILIES:
             # The whole `hooks/test_guard.py` loads every guard module and takes minutes per mutant, so only its families run.
