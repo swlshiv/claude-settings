@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit c6c0d4e0dc3b1d4e4a4fddd375ee6c067f675db9
+Built from commit bc5782f09e9dda9bef87d850da7a6c18a9572f15
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -117,6 +117,9 @@ These numbers are imposed on our runs by an outsider, or picked by the owner. `h
 | `compaction-default-window` | 500000 | tokens | Claude Code compaction | decision precompact-handoff item 1: the compact window defaults to 500,000 when no env or settings value sets it (Claude Code 2.1.316) | 2026-11-01 |
 | `compaction-output-reserve` | 20000 | tokens | Claude Code compaction | hooks/cc_compaction_baseline.json facts.output_reserve (Claude Code 2.1.316) and decision precompact-handoff item 1: E is the window minus min(max output tokens, 20,000) | 2026-11-01 |
 | `compaction-summary-fraction` | 0.2 | fraction | Claude Code compaction | hooks/cc_compaction_baseline.json facts.summary_fraction_default (Claude Code 2.1.316); hooks/swlshiv_precompaction.py DEFAULT_SUMMARY_FRACTION; decision precompact-handoff item 1 (summary point 0.8 x E, only when remote flags turn it on) | 2026-11-01 |
+| `disk-full-gb` | 5.0 | GB free on a drive | owner (owner-picked) | owner, typed, 19:34 CST Dec 13 2026: "15% or 5gb whichever is lessor on the device"; then 19:38 CST Dec 13 2026: "yes approved" (decision machine-load-brake, the full disk line) | 2026-12-13 |
+| `disk-full-share` | 15.0 | percent of the drive | owner (owner-picked) | owner, typed, 19:34 CST Dec 13 2026: "15% or 5gb whichever is lessor on the device"; then 19:38 CST Dec 13 2026: "yes approved" (decision machine-load-brake, the full disk line) | 2026-12-13 |
+| `disk-watch-seconds` | 1.0 | seconds between two reads of the drives | owner (owner-picked) | owner, 23:49 CST Dec 13 2026: "ok" to "every second, always" (decision machine-load-brake, a running job stops on a full disk) | 2026-12-13 |
 | `enqueue-lock-poll-seconds` | 5 | s | the merge lock take, measured | Phase lines of five enqueue runs of 2026-12-12 (#4701, #4704, #4708, #4709, #4710), n = 5: the take phase ran 3 to 4 s. | 2026-12-12 |
 | `enqueue-lock-wait-seconds` | 60 | s | the merge lock hold of an enqueue run, measured | Phase lines of five enqueue runs of 2026-12-12 (#4701, #4704, #4708, #4709, #4710), n = 5: each held the merge lock 15 to 21 s. | 2026-12-12 |
 | `github-job-minutes` | 360 | min | GitHub Actions, GitHub-hosted runners | https://docs.github.com/en/actions/reference/limits: "Each job in a workflow can run for up to 6 hours of execution time. If a job reaches this limit, the job is terminated and fails." | 2026-12-02 |
