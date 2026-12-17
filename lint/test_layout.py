@@ -87,14 +87,20 @@ ACCOUNT_ENV = "CLAUDE_CODE_ACCOUNT_UUID"  # the session's account UUID, read fro
 SESSION_UUID = "00000000-0000-4000-8000-000000000001"  # fake account UUIDs: this session's, and another account's
 OTHER_UUID = "00000000-0000-4000-8000-000000000002"
 HEX_UUID = "0000abcd-0000-4000-8000-00000000000c"  # a fake UUID with letters, so its case can be tried both ways
-# Every spelling of one account UUID that the label rule (layout.py _links) must refuse: hyphenated, braced, 32 hex digits
-# and urn:uuid:, each in upper and lower case (the urn scheme name too, as URN:UUID:).
-UUID_SPELLINGS = (
-    HEX_UUID, HEX_UUID.upper(),
-    "{%s}" % HEX_UUID, "{%s}" % HEX_UUID.upper(),
-    HEX_UUID.replace("-", ""), HEX_UUID.replace("-", "").upper(),
-    "urn:uuid:" + HEX_UUID, "urn:uuid:" + HEX_UUID.upper(), "URN:UUID:" + HEX_UUID.upper(),
+BARE_UUID = HEX_UUID.replace("-", "")  # the same UUID as 32 hex digits, no hyphens
+MISPLACED_UUID = "0000abcd0000-4000-8000-00000000000c"  # the same 32 hex digits, hyphens at other places
+# Spellings of one account UUID that the label rule (layout.py _links) must refuse: each form uuid.UUID(...) parses, and the
+# upper-case forms that Python does not parse (UUID:, URN:, URN:UUID:), which the rule refuses too. Each form is tried in
+# lower and upper case.
+UUID_FORMS = (
+    HEX_UUID, "{%s}" % HEX_UUID, "{%s" % HEX_UUID, "%s}" % HEX_UUID, "{{%s}}" % HEX_UUID, "-%s-" % HEX_UUID,
+    "uuid:" + HEX_UUID, "urn:" + HEX_UUID, "urn:uuid:" + HEX_UUID, "urn:uuid:{%s}" % HEX_UUID, "uuid:urn:" + HEX_UUID,
+    BARE_UUID, "{%s}" % BARE_UUID, "urn:uuid:" + BARE_UUID,
+    MISPLACED_UUID,
 )
+UUID_SPELLINGS = tuple(spelling for form in UUID_FORMS for spelling in (form, form.upper()))
+# A label that holds an account UUID inside it is refused as well: the UUID would reach the tracked extras file in the label.
+UUID_INSIDE_LABELS = tuple(label % part for label in ("work-%s", "%s-x", "(%s)", "a_%s") for part in (HEX_UUID, HEX_UUID.upper()))
 PLAIN_LABELS = ("gmail", "dec7", "outlook", "work", "a1b2c3d4", "deadbeef")  # labels in use; the hex-like three are the over-refusal guard
 
 
@@ -1255,15 +1261,16 @@ class Registry(Tree):
                          "the link was not written as the session's account")
 
     def test_cli_never_writes_a_uuid_shaped_label_into_the_extras_file(self):
-        """A UUID-shaped account label never reaches the tracked extras file, in any spelling of UUID_SPELLINGS.
-        set-waiting-page refuses it with exit 2 and leaves the file as it was: when the map names this session by one,
-        when account-label recorded one first, and when it is given as the label."""
+        """A UUID-shaped account label never reaches the tracked extras file: not in any spelling of UUID_SPELLINGS, and
+        not a label that holds a UUID (UUID_INSIDE_LABELS). set-waiting-page refuses it with exit 2 and leaves the file as
+        it was: when the map names this session by one, when account-label recorded one first, and when it is given as
+        the label."""
         extras = os.path.join(self.tree, *EXTRAS.split("/"))
 
         def page_cli(*label):
             return [os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.OTHER, *label]
 
-        for label in UUID_SPELLINGS:
+        for label in UUID_SPELLINGS + UUID_INSIDE_LABELS:
             account_label = [os.path.join(LINT, "layout.py"), "account-label", label]
             states = (
                 ("a map that names this session by a UUID-shaped label", dict(labels={SESSION_UUID: label}), None, page_cli()),
@@ -1440,10 +1447,10 @@ class AccountLabel(Tree):
                     self.assertEqual(self.snapshot(), before, "label %r, %s: the map changed" % (label, name))
 
     def test_account_label_refuses_a_uuid_shaped_label_and_writes_nothing(self):
-        """A label that is an account UUID is refused in every spelling of UUID_SPELLINGS: hyphenated, braced, bare hex and
-        urn:uuid:, each in upper and lower case. The map names an account by its label, and a UUID there would reach the
-        tracked extras file through set-waiting-page with no label."""
-        for label in UUID_SPELLINGS:
+        """A label that is an account UUID, in any spelling of UUID_SPELLINGS, or that holds one (UUID_INSIDE_LABELS), is
+        refused. The map names an account by its label, and a UUID there would reach the tracked extras file through
+        set-waiting-page with no label."""
+        for label in UUID_SPELLINGS + UUID_INSIDE_LABELS:
             for name, labels in (("no map", None), ("a map that holds another account", {OTHER_UUID: "outlook"})):
                 with self.subTest(label=label, state=name):
                     self.set_session(labels=labels)
