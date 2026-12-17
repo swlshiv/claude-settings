@@ -1,4 +1,4 @@
-# A copied list fails the check, and what can be derived is derived
+# A copied list fails the check
 
 ## The ruling
 
