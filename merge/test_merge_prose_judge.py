@@ -30,7 +30,7 @@ import decision_watch  # noqa: E402  the one model caller (hooks/decision_watch.
 import merge  # noqa: E402  merge/merge.py: the tool under test, the same module object test_merge.py patches
 from test_merge import (  # noqa: E402
     CONFIG, ModelStarted, REAL_INVOKE_MODEL, REAL_RUN, SECTION_ON_MAIN, base_model_stub, cpu_wait, disk_floor,
-    guarded_run, head_takes_base, install_model_guard, is_claude_start, put, put_base_config, record, run, sh,
+    guarded_run, head_takes_base, install_model_guard, is_claude_start, put, put_base_config, record, sh,
 )
 
 
