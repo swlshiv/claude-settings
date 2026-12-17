@@ -2519,17 +2519,19 @@ playwright_checkout() {
   cp "$INSTALL_SH" "$1/install.sh"
   ( cd "$1" && printf '{}\n' > package-lock.json && git add -A && git commit -q -m lock )
 }
-# playwright_windows CO HOME NAME [BROWSERS]: a local install of CO on a Windows uname, with npm and npx stubs first on PATH and
-# LOCALAPPDATA in HOME's run folder. BROWSERS, when given, is PLAYWRIGHT_BROWSERS_PATH for that install's child process only:
-# the install reads it, and this shell never sets it. Without BROWSERS, env -i strips the variable.
+# playwright_local CO HOME NAME UNAME [VAR=VALUE]...: a local install of CO under the uname stub UNAME, with npm and npx stubs
+# first on PATH. LOCALAPPDATA is HOME/LocalAppData, not the Windows fallback HOME/AppData/Local, so a line that names the
+# fallback fails. Each VAR=VALUE is set for that install's child process only: the install reads it, and this shell never
+# sets it. env -i strips every other variable.
 # Sets pw_out (stdout and stderr), pw_rc and pw_calls (the npx stub's record).
-playwright_windows() {
-  pw_bin="$work/$3-uname"; pw_npm="$work/$3-npm"
-  make_uname_stub "$pw_bin" MINGW64_NT-10.0-26200
+playwright_local() {
+  pl_co="$1"; pl_h="$2"; pl_name="$3"; pl_uname="$4"; shift 4
+  pw_bin="$work/$pl_name-uname"; pw_npm="$work/$pl_name-npm"
+  make_uname_stub "$pw_bin" "$pl_uname"
   npm_stub_bin "$pw_npm"
-  mkdir -p "$2/AppData/Local"
-  pw_out=$(cd "$1" && env -i "$REG_STUB_ENV" PATH="$pw_bin:$pw_npm:$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$2/.claude-cfg" \
-    LOCALAPPDATA="$2/AppData/Local" ${4+"PLAYWRIGHT_BROWSERS_PATH=$4"} bash ./install.sh 2>&1); pw_rc=$?
+  mkdir -p "$pl_h/AppData/Local" "$pl_h/LocalAppData"
+  pw_out=$(cd "$pl_co" && env -i "$REG_STUB_ENV" PATH="$pw_bin:$pw_npm:$PATH" HOME="$pl_h" CLAUDE_CONFIG_DIR="$pl_h/.claude-cfg" \
+    LOCALAPPDATA="$pl_h/LocalAppData" "$@" bash ./install.sh 2>&1); pw_rc=$?
   pw_calls="$pw_npm/npx.calls"
 }
 # pw_land: the lines of pw_out that say where the browsers land. Sets land_n (how many) and land_line (the first one).
@@ -2545,15 +2547,15 @@ tools_playwright1() {
   name="tools_playwright1: a Windows install logs one line that names the LOCALAPPDATA folder where the Playwright browsers land"
   h=$(new_home); co="$work/tools_playwright1-checkout"
   playwright_checkout "$co"
-  playwright_windows "$co" "$h" tools_playwright1
+  playwright_local "$co" "$h" tools_playwright1 MINGW64_NT-10.0-26200
   if [ "$pw_rc" -ne 0 ]; then
     bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
   else
     pw_land
     if [ "$land_n" -ne 1 ]; then
       bad "$name" "$land_n lines say where the browsers land, not one"
-    elif ! contains "$land_line" "$h/AppData/Local/ms-playwright"; then
-      bad "$name" "the line '$land_line' does not name $h/AppData/Local/ms-playwright, the Windows default"
+    elif ! contains "$land_line" "$h/LocalAppData/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $h/LocalAppData/ms-playwright, the LOCALAPPDATA folder"
     else
       ok "$name"
     fi
@@ -2565,7 +2567,7 @@ tools_playwright2() {
   name="tools_playwright2 (green control): a Windows install runs playwright install chromium-headless-shell once"
   h=$(new_home); co="$work/tools_playwright2-checkout"
   playwright_checkout "$co"
-  playwright_windows "$co" "$h" tools_playwright2
+  playwright_local "$co" "$h" tools_playwright2 MINGW64_NT-10.0-26200
   calls_n=$(grep -c 'playwright install chromium-headless-shell' "$pw_calls" 2>/dev/null)
   if [ "$pw_rc" -ne 0 ]; then
     bad "$name" "the local install exited $pw_rc"
@@ -2585,7 +2587,7 @@ tools_playwright3() {
   name="tools_playwright3: with PLAYWRIGHT_BROWSERS_PATH=0 a Windows install logs that the browsers land in node_modules/playwright-core/.local-browsers"
   h=$(new_home); co="$work/tools_playwright3-checkout"
   playwright_checkout "$co"
-  playwright_windows "$co" "$h" tools_playwright3 0
+  playwright_local "$co" "$h" tools_playwright3 MINGW64_NT-10.0-26200 PLAYWRIGHT_BROWSERS_PATH=0
   if [ "$pw_rc" -ne 0 ]; then
     bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
   else
@@ -2605,7 +2607,7 @@ tools_playwright4() {
   name="tools_playwright4: with PLAYWRIGHT_BROWSERS_PATH set to a folder, a Windows install logs that the browsers land in that folder"
   h=$(new_home); co="$work/tools_playwright4-checkout"; want="$work/tools_playwright4-browsers"
   playwright_checkout "$co"
-  playwright_windows "$co" "$h" tools_playwright4 "$want"
+  playwright_local "$co" "$h" tools_playwright4 MINGW64_NT-10.0-26200 "PLAYWRIGHT_BROWSERS_PATH=$want"
   if [ "$pw_rc" -ne 0 ]; then
     bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
   else
