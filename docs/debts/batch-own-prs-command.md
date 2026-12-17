@@ -6,6 +6,6 @@
 
 **Decision.** `session-tiers` (the 20:46 CST Dec 13 window rulings, and item 3 of the batch design).
 
-**Retire.** `merge/test_combine_train.py::BuildOwnPrs.test_a_session_builds_a_train_from_the_prs_it_names` (red first, the case does not exist yet): a session names its own ready PRs, and the build takes only those, leaving every other session's lane-lint rows out. A PR the session did not open is refused. Not built.
+**Retire.** `merge/test_combine_train.py::BuildControls.test_a_session_builds_a_train_from_the_prs_it_names` (red first, the case does not exist yet): a session names its own ready PRs, and the build takes only those, leaving every other session's lane-lint rows out. A PR the session did not open is refused. Not built.
 
 Seen: 2026-12-17 x1
