@@ -5172,11 +5172,12 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         self.assert_blocked(out, "Pick guard", self.WRITER)
 
     def test_qm_green_items_write_in_the_turn_passes(self):
-        # Catches: the writer's own items write (set, update, batch) not read as the send.
-        for label, write in (("set", self.items_write("set")), ("update", self.items_write("update")),
-                             ("batch", self.items_batch())):
+        # Catches: the writer's own items write (set, update, batch) not read as the send. A box in the same turn does not
+        # stop the page's own items write from passing the consult rule (the page-item exemption of consult_problem).
+        for label, turn in (("set", [*self.items_write("set")]), ("update", [*self.items_write("update")]),
+                            ("batch", [*self.items_batch()]), ("box and set", [*self.box(), *self.items_write("set")])):
             with self.subTest(write=label):
-                out = self.stop([human("decide"), *write, assistant_text(self.reply(self.PICK))])
+                out = self.stop([human("decide"), *turn, assistant_text(self.reply(self.PICK))])
                 self.assertIsNone(out)
 
     def test_qm_red_items_read_or_other_collection_does_not_count(self):
