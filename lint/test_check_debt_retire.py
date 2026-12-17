@@ -16,7 +16,7 @@ import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (
 import check_debt_retire as D  # noqa: E402  the module under test
 import layout  # noqa: E402  the one layout: where the debts folder is (lint/layout.py)
 from workflow_steps import CHECKS_SUITE_JOBS, gating_text, job_block, run_body, step_blocks, step_env, step_key  # noqa: E402  the one step parser
-from test_windows_split import CHECKS_DEBT_JOB  # noqa: E402  the one home of the job that holds the Debt retire check (lint/test_windows_split.py)
+from test_windows_split import CHECKS_DEBT_JOB, eval_with  # noqa: E402  the one home of the job that holds the Debt retire check, and of the `if:` evaluator (lint/test_windows_split.py)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py); a bare "bash" can be the WSL launcher on Windows
 
@@ -934,17 +934,21 @@ class CiEntry(Case):
 
 
 class CiWorkflow(unittest.TestCase):
-    """checks.yml runs the Retire check on a pull request, so a debt close is judged in CI and not only when merge runs."""
+    """checks.yml runs the Retire check once, on the merge queue's run, so a debt close is judged in CI and not only when merge runs.
+    A draft pull request does not run it: its guard shards skip there, so the check would run the guard suite itself."""
 
-    def test_c3_checks_yml_has_a_pull_request_step_that_runs_the_retire_check(self):
+    def test_c3_checks_yml_runs_the_retire_check_on_the_merge_group_run_and_not_on_a_draft(self):
         with open(CHECKS, encoding="utf-8") as f:
             text = gating_text(f.read())  # a step that cannot fail a pull request does not count
         blocks = [job_block(text, job) or "" for job in CHECKS_SUITE_JOBS]
         self.assertTrue(any(blocks), "scope: checks.yml has none of the jobs %s" % ", ".join(CHECKS_SUITE_JOBS))
         steps = [st for block in blocks for st in step_blocks(block) if RETIRE_RUN_STEP.search(run_body(st) or "")]
         self.assertTrue(steps, "checks.yml has no step that runs lint/check_debt_retire.py, so a debt close is judged only at merge")
-        self.assertTrue(any("github.event_name == 'pull_request'" in (step_key(st, "if") or "") for st in steps),
-                        "the Retire step does not gate on a pull request, where its base ref exists")
+        ifs = [step_key(st, "if") or "" for st in steps]
+        self.assertTrue(any(eval_with(expr, "merge_group", {}) for expr in ifs),
+                        "no Retire step runs on the merge queue's run, so a debt close is judged only at merge")
+        self.assertFalse(any(eval_with(expr, "pull_request", {}, draft=True) for expr in ifs),
+                         "a Retire step runs on a draft pull request, where the guard shards skip and the check would run the guard suite itself")
 
     def test_c8_the_debt_step_sets_the_var_the_check_reads(self):
         """The workflow and the classifier name one env var. A rename in one place fails here, against ShardProof.VAR."""

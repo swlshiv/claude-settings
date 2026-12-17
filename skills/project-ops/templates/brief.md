@@ -19,6 +19,7 @@ Source: {{source}}
 Prior work: <#N (state)|branch|none found for words>
 Fences: <coordinator names what not to change, by intent, with each exception>
 Test or merge changes: read `test-practices` and `merge-practices`.
+[lane] A look question (how something looks) goes to the parent with a `designs` entry for each option (slug, label, file under `docs/design/page-item-<n>/`; `state`, `focus` and `drawn`, the drawn width, are optional), or one line on why an option has none. Triage sets `look: true` and asks for any missing file.
 [plan] Write each premise as one line: `- P<n> [<kind>] <statement>. Source: <where>. Checked <date or never>.` (decision `premise-format`).
 
 ## Files
@@ -47,7 +48,7 @@ Coordinator-started lanes hand in a draft PR to the batch runner; only claude-se
 
 ## Report cap
 
-[lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". Put each question in your report, sent to your parent that turn; triage files it on the page under its step (`waiting-page`). Green head and branch: coordinator.
+[lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". The owner never reads a lane: put each question and owner act (an override too), with its exact line, in your report, sent to your parent that turn; triage files it on the page under its step (`waiting-page`). Green head and branch: coordinator.
 [agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
 End archive-ready (operating model, Lane bullet).
@@ -55,6 +56,9 @@ End archive-ready (operating model, Lane bullet).
 Agent spawn brief head
 
 A spawn brief's first line holds a marker alone.
-Markers: `Guard or check: yes`, `Fix check`, `Round 2 of 3`, `Round 3 of 3` and `Audit:`.
+Markers: `Fix check`, `Round 2 of 3`, `Round 3 of 3` and `Audit:`.
 
 None for product code or docs.
+
+An `Audit:` Explore sets `model` from the `Explore that audits or judges meaning` row of `agent-model-cap`.
+Each spawn but a reader's (such as Explore, reviewer, refuter, design-reviewer) or one the owner asked to be blind needs a `Prior work:` line, backed by a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.

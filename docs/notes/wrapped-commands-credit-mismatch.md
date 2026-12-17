@@ -1,0 +1,1 @@
+- wrapped-commands-credit-mismatch: The decision credits wrapped_commands, but _suite_stage cuts at -- itself (#4732 review). Seen: 2026-12-12 x1
