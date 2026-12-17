@@ -6,6 +6,7 @@ guard as a subprocess, the way Claude Code's Stop hook does. Run with:
 
     python lint/test_report_guard.py -v
 """
+import ast
 import contextlib
 import errno
 import importlib.util
@@ -42,6 +43,8 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run
 import test_refusal_note as hook_base  # noqa: E402  the route-rows seam name and fixture (one home, hooks/test_refusal_note.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+sys.path.insert(0, os.path.join(HERE, "..", "skills", "waiting-page"))
+import question_source as QS  # noqa: E402  render: the one home of the chat form (`Page item:`, then `a) <label>` lines)
 
 GOOD_REPORT = "> **Done** BUILT abc123\n> **Next** ship it"
 # The shared correction tail (decision guard-remedy-not-to-owner). Each reply refusal but
@@ -4272,6 +4275,39 @@ PICK_FORM_LINES = ["Goal: the stamp check runs in the lint job",
                    "Problem (risk): the pick needs your word",
                    "Based on (assumed): the report guard reads the Input Needed item"]
 
+# Once the page holds the question, a session that is not the writer cites the item by the id it sent (see
+# "Chat first" in the waiting-page skill). A reply with options holds the cite and its `a) <label>` lines and
+# nothing longer. A reply with no options holds the cite alone. Only the writer knows the item number, so the block never
+# names `on the page, item N`.
+# The two forms, as the refusal words them. The options form pairs the cite with its option lines; the one-line form is the
+# cite alone. A bare "Page item:" would match either form, so each form names its own shape.
+OPTIONS_FORM = "with options, `Page item: <id>` and one `a) <label>` line per option"
+ONE_LINE_FORM = "with no options, `Page item: <id>` alone"
+NOT_NUMBERED = "on the page, item"  # the item number only the writer knows; a non-writer's block never names it
+NOT_SENT = "was not sent to the page writer"  # the no-send reason; a counted send keeps it out of the block
+OLD_CLAIM = "already on the waiting page"  # the block says what was checked, never that the page holds the question
+SENT_WORDS = re.compile(r"\bsend\b|\bsent\b|\bwent out\b|\bwrite\b")
+
+
+def chat_form_lines(labels):
+    """The chat form of a question with `labels` as its options: question_source.render's `chat` text, as lines."""
+    return QS.render({"id": "q1", "title": "Fold or hook", "options": [{"label": x} for x in labels]})["chat"].split("\n")
+
+
+def assert_on_the_page(test, out, form):
+    """A counted send or an items write put the question on the page, so the reply must take `form`. Scope first: the
+    send counted, so the no-send reason is absent. Then the subject: the block names the form, and its reason says what
+    was checked, a send or an items write, not that the page already holds the question. Why: any send to the writer
+    counts, and only the writer assigns the item number, so the reason must not claim more than the check saw."""
+    test.assertIsNotNone(out, "the question passed; expected a block")
+    test.assertEqual(out.get("decision"), "block", out)
+    reason = out.get("reason", "")
+    test.assertNotIn(NOT_SENT, reason, "the Pick guard refused it, so its send did not count: %r" % reason)
+    test.assertIn(form, reason, "the block does not name the form the reply takes: %r" % reason)
+    test.assertRegex(reason, SENT_WORDS, "the block does not say what was checked: %r" % reason)
+    test.assertNotIn(OLD_CLAIM, reason, "the block says the page holds the question, not what was sent: %r" % reason)
+    test.assertNotIn(NOT_NUMBERED, reason, "the block names an item number, which only the page writer knows: %r" % reason)
+
 
 class PickGuardTests(unittest.TestCase):
     """decisions-reach-a-clickable-pick: an Input Needed pick needs the question box or a linked waiting-page item."""
@@ -4354,9 +4390,9 @@ class PickGuardTests(unittest.TestCase):
     def test_pk_red_page_write_to_another_repo_blocks(self):
         self.assert_pick_blocked(self.PICK + "\n\n" + self.OTHER, calls=[self.page_set(self.OTHER)])
 
-    def test_pk_green_page_write_without_link_passes(self):
-        # The writer's items write is the send. It reaches the page without a link in the reply, so no link is needed.
-        self.assertIsNone(self.verdict(self.PICK, [self.page_set()]))
+    def test_pk_green_page_write_without_link_reaches_the_page(self):
+        # The writer's items write is the send. The page then holds the question, so the reply takes the options form.
+        assert_on_the_page(self, self.verdict(self.PICK, [self.page_set()]), OPTIONS_FORM)
 
     def two_link_repo(self):
         """A repo whose waiting page entry holds two account links, one page: the current link and the gmail link."""
@@ -4369,17 +4405,17 @@ class PickGuardTests(unittest.TestCase):
             json.dump({"kinds": {}, "artifacts": [entry]}, f)
         return repo
 
-    def test_pk_green_page_write_to_the_gmail_link_passes(self):
+    def test_pk_green_page_write_to_the_gmail_link_reaches_the_page(self):
         # Catches: an items write to the waiting page's link in another account refused as a write to another page,
         # because the pick check compares the write to the first link only. Any link of the waiting page is the page.
         repo = self.two_link_repo()
         out = self.verdict(self.PICK, [self.page_set(self.GMAIL)], repo=repo)
-        self.assertIsNone(out, "an items write to the waiting page's gmail link was refused: %r" % out)
+        assert_on_the_page(self, out, OPTIONS_FORM)
 
-    def test_pk_green_page_write_to_the_current_link_passes_in_a_two_link_repo(self):
-        # Control: the first link still passes when the entry holds a second link.
+    def test_pk_green_page_write_to_the_current_link_reaches_the_page_in_a_two_link_repo(self):
+        # Control: the first link still counts when the entry holds a second link.
         repo = self.two_link_repo()
-        self.assertIsNone(self.verdict(self.PICK, [self.page_set()], repo=repo))
+        assert_on_the_page(self, self.verdict(self.PICK, [self.page_set()], repo=repo), OPTIONS_FORM)
 
     def test_pk_red_page_write_to_a_link_the_page_does_not_hold_blocks_in_a_two_link_repo(self):
         # Catches: any artifact link passing as the waiting page once the entry holds two links.
@@ -4396,15 +4432,15 @@ class PickGuardTests(unittest.TestCase):
         self.assert_pick_blocked(self.PICK, calls=[self.page_set("https://claude.ai/artifact/OTHER/waitpage1")],
                                  why="an items write to a claude.ai URL with an extra path segment was accepted as the waiting page")
 
-    def test_pk_green_page_write_to_the_code_form_of_the_page_passes(self):
+    def test_pk_green_page_write_to_the_code_form_of_the_page_reaches_the_page(self):
         # Control: the /code/ form of the page's own link is the same page.
         out = self.verdict(self.PICK, [self.page_set("https://claude.ai/code/artifact/waitpage1")])
-        self.assertIsNone(out, "an items write to the /code/ form of the waiting page was refused: %r" % out)
+        assert_on_the_page(self, out, OPTIONS_FORM)
 
-    def test_pk_green_page_write_with_a_trailing_slash_passes(self):
+    def test_pk_green_page_write_with_a_trailing_slash_reaches_the_page(self):
         # Control: a trailing slash on the page's own link is the same page.
         out = self.verdict(self.PICK, [self.page_set("https://claude.ai/artifact/waitpage1/")])
-        self.assertIsNone(out, "an items write to the waiting page's link with a trailing slash was refused: %r" % out)
+        assert_on_the_page(self, out, OPTIONS_FORM)
 
     def test_pk_red_agent_calls_do_not_count(self):
         # An agent's box and write do not count. With no link in the reply, the pick still blocks
@@ -4438,21 +4474,22 @@ class PickGuardTests(unittest.TestCase):
         self.assertIsNone(self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()], repo=bare))
         self.assertIsNone(self.verdict(self.PICK, [("AskUserQuestion", {}, False)], repo=bare))
 
-    def test_pk_green_update_and_batch_writes_pass(self):
+    def test_pk_green_update_and_batch_writes_reach_the_page(self):
         batch = ("ArtifactData", {"action": "batch", "url": self.PAGE, "writes": [
             {"op": "set", "collection": "items", "doc_id": "q1", "data": {}}]}, False)
         other = ("ArtifactData", {"action": "batch", "url": self.PAGE, "writes": [
             {"op": "set", "collection": "notes", "doc_id": "q1", "data": {}}]}, False)
         reply = self.PICK + "\n" + self.PAGE
-        self.assertIsNone(self.verdict(reply, [self.page_set(action="update")]))
-        self.assertIsNone(self.verdict(reply, [batch]))
+        # The page link is a line longer than the options form, so the reply is judged on the form too.
+        assert_on_the_page(self, self.verdict(reply, [self.page_set(action="update")]), OPTIONS_FORM)
+        assert_on_the_page(self, self.verdict(reply, [batch]), OPTIONS_FORM)
         self.assertIsNotNone(self.verdict(reply, [other]))
         self.assertIsNotNone(self.verdict(self.PICK, [other]))
 
-    def test_pk_green_controls_pass(self):
+    def test_pk_green_controls_reach_the_page(self):
         # The box passes only in a repo with no waiting page; in a page repo the writer's write is the route.
         self.assertIsNone(self.verdict(self.PICK, [("AskUserQuestion", {}, False)], repo=self.no_page_repo()))
-        self.assertIsNone(self.verdict(self.PICK + "\n\nSee " + self.PAGE, [self.page_set()]))
+        assert_on_the_page(self, self.verdict(self.PICK + "\n\nSee " + self.PAGE, [self.page_set()]), OPTIONS_FORM)
 
     def assert_pick_blocked(self, reply, repo=None, calls=(), why="the pick passed"):
         # A non-block reply, such as the "not sent" note alone, fails here as an assert, never as a KeyError.
@@ -4605,13 +4642,16 @@ class PickGuardTests(unittest.TestCase):
         hyphen = self.PICK_BARE.replace("> **Next** wait",
                                         "> Departs from: lint/report_guard.py pick check - it also needs a line\n"
                                         "> **Next** wait")
-        # The Departs from check is judged on its own; the box is the route only where no page exists.
+        # The Departs from check is judged on its own; the box is the route only where no page exists. A page write
+        # puts the question on the page, so its reply takes the options form, and the valid line is not the refusal.
         bare = self.no_page_repo()
         box = ("AskUserQuestion", {}, False)
         for landed in (False, True):
             with self.subTest(landed=landed):
                 self.assertIsNone(self.verdict(self.PICK, [box], landed=landed, repo=bare))
-                self.assertIsNone(self.verdict(self.PICK_LINKED, [self.page_set()], landed=landed))
+                out = self.verdict(self.PICK_LINKED, [self.page_set()], landed=landed)
+                assert_on_the_page(self, out, OPTIONS_FORM)
+                self.assertNotIn("Departs-from guard", out["reason"], "a valid Departs from line was refused: %r" % out)
         self.assertIsNone(self.verdict(hyphen, [box], repo=bare))
 
     def test_dp_green_no_pick_needs_no_line(self):
@@ -4737,15 +4777,17 @@ class PickGuardTests(unittest.TestCase):
                 if landed and not quote:
                     continue  # a landed turn's report must be a blockquote (the report-shape guard)
                 with self.subTest(quote=quote, bullet=bullet, landed=landed):
-                    lines = ["Two ways:"] + [bullet + line for line in PICK_FORM_LINES] + self.OPTIONS
+                    # After a counted send the form is the chat form: the cite, the `a)` lines, then the Departs-from line.
+                    chat = chat_form_lines(["fold the guard", "add a second hook"])
+                    lines = ["Two ways:"] + [bullet + line for line in PICK_FORM_LINES] + chat + [self.DEPARTS_LINE]
                     out = self.verdict(self.item_report(lines, quote), [self.page_set()], landed=landed)
                     self.assertIsNone(out, "a complete form was refused: %r" % (out,))
 
     def test_fm_unknown_when_question_form_cannot_import(self):
-        # Catches: lower-case option keys read as no pick with no word when question_form cannot import. The
-        # reader reads False and prints one UNKNOWN line, so the item is named as unchecked.
+        # Catches: digit-prefixed option keys (1a, 1b), which only question_form reads, read as no pick with no word when
+        # question_form cannot import. The reader reads False and prints one UNKNOWN line, so the item is named as unchecked.
         RG._hooks_on_path()
-        section = "Keep the caps?\na) about 2x\nb) under 80%"
+        section = "Keep the caps?\n1a) about 2x\n1b) under 80%"
         self.assertFalse(RG.section_offers_a_pick(section), "scope: the keys reach the import, not the lettered-pick read")
         err = io.StringIO()
         with mock.patch.dict(sys.modules, {"question_form": None}), contextlib.redirect_stderr(err):
@@ -4925,14 +4967,15 @@ class SameTurnWriter:
             recs.append(rec)
         return recs
 
-    def send(self, session_id=None, to=None, result=None, is_error=False, tool_use_result=None):
+    def send(self, session_id=None, to=None, result=None, is_error=False, tool_use_result=None, message="pick"):
         """A send: send_message names its target by session_id, SendMessage by to. `result` is the send's tool
-        result text, None when the transcript holds none. is_error and tool_use_result go to call as given."""
+        result text, None when the transcript holds none. is_error and tool_use_result go to call as given. `message`
+        is the send's text; the check reads the target only, so the default stands for any question."""
         out = {"result": result, "is_error": is_error, "tool_use_result": tool_use_result}
         if to is None:
             return self.call("mcp__claude-code-remote__send_message",
-                             {"session_id": session_id, "message": "pick"}, **out)
-        return self.call("SendMessage", {"to": to, "message": "pick"}, **out)
+                             {"session_id": session_id, "message": message}, **out)
+        return self.call("SendMessage", {"to": to, "message": message}, **out)
 
     def writer_read(self, writer, collection="meta", doc_id="page"):
         """An ArtifactData get whose result carries the writer id."""
@@ -4957,6 +5000,9 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     LANE_ID = "session_lane1"
     DEPARTS = "Departs from: lint/report_guard.py pick check — it also needs a Departs from line"
     PICK = (["Two ways:"] + PICK_FORM_LINES + ["A (my pick): fold the guard", "B: add a second hook", DEPARTS])
+    # The chat form a counted send to the writer requires: the Goal, Problem and Based on lines form_problem demands of
+    # a pick, the cite and the option lines, then the Departs-from line the pick also needs.
+    CHAT_PICK = PICK_FORM_LINES + chat_form_lines(["fold the guard", "add a second hook"]) + [DEPARTS]
     PROMISE = (["Ask in chat; after 5 minutes unanswered it goes to the waiting page."] + PICK_FORM_LINES +
                ["A (my pick): fold the guard", "B: add a second hook", DEPARTS])
     LINKED = PICK + [PAGE]
@@ -5083,14 +5129,144 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         out = self.stop([human("decide"), *self.box(side=True), assistant_text(self.reply(self.PICK))])
         self.assert_blocked(out, "Pick guard")
 
-    def test_qm_green_send_to_the_writer_passes(self):
-        # Catches: a send to the writer id not read as the send, in either field.
+    def form_reply(self):
+        """The options form: the chat form of the PICK's two options, with the pick's form lines and the Departs-from line."""
+        return self.CHAT_PICK
+
+    def test_qm_send_to_the_writer_with_options_takes_the_options_form(self):
+        # Catches: a send to the writer id not read as the send, in either field, and a reply that repeats its options
+        # in prose passing once the page holds the question.
         for label, send in (("session_id", self.send(session_id=self.WRITER)),
                             ("to", self.send(to=self.WRITER))):
             with self.subTest(field=label):
                 out = self.stop([human("decide"), *self.writer_read(self.WRITER), *send,
                                  assistant_text(self.reply(self.PICK))])
-                self.assertIsNone(out)
+                assert_on_the_page(self, out, OPTIONS_FORM)
+
+    def test_qm_green_chat_form_after_the_send_passes(self):
+        # Catches: the chat form refused once a counted send put the question on the page. Scope first: the same reply
+        # with no send is blocked, so the pass below is the send's doing, not the reply's shape.
+        form = self.reply(self.form_reply())
+        self.assert_blocked(self.stop([human("decide"), assistant_text(form)]), "Pick guard")
+        out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
+                         assistant_text(form)])
+        self.assertIsNone(out, "the chat form after a counted send was refused: %r" % out)
+
+    def test_qm_red_lowercase_option_lines_with_no_send_block(self):
+        # Catches: the chat form's lowercase `a) <label>` lines not read as options, so a reply with options and no send
+        # passes with nothing on the page. The form's keys are letters (option-keys-are-letters).
+        out = self.stop([human("decide"), assistant_text(self.reply(self.form_reply()))])
+        self.assert_blocked(out, "Pick guard")
+
+    def test_qm_green_goal_problem_and_based_on_with_the_chat_form_pass_both_form_checks(self):
+        # Catches: the chat form refused for the pick lines it carries. form_problem judges the Goal, Problem and Based on
+        # lines; on_page_form_problem judges only the cite and the option lines, so a reply with all of them passes both.
+        reply = self.reply(self.CHAT_PICK)
+        self.assertEqual(RG.form_problem(reply), "", "form_problem refused the pick's own Goal, Problem and Based on lines")
+        self.assertEqual(RG.on_page_form_problem(reply), "", "on_page_form_problem refused the chat form with its pick lines")
+
+    def test_qm_red_reply_missing_the_cite_is_refused_by_the_chat_form(self):
+        # Catches: the chat form passing with no `Page item:` cite, so a reply after a counted send does not say which item
+        # of the page it answers. The body is the options and the Departs-from line only, so the missing cite is the one
+        # line the chat form can refuse it for.
+        body = [line for line in chat_form_lines(["fold the guard", "add a second hook"]) if not line.startswith("Page item:")]
+        reason = RG.on_page_form_problem(self.reply(body + [self.DEPARTS]))
+        self.assertTrue(reason, "the chat form with no cite passed: a reply after a counted send must name its item")
+        self.assertIn(OPTIONS_FORM, reason, "the refusal does not name the options form: %r" % reason)
+
+    def test_qm_green_unvetted_line_in_the_chat_form_passes_on_the_page_form(self):
+        # Catches: an Unvetted line refused by the chat form, so a reply that flags an unchecked claim cannot take the form.
+        reply = self.reply(self.CHAT_PICK + ["Unvetted: the lint job was not run on this head."])
+        self.assertEqual(RG.on_page_form_problem(reply), "", "on_page_form_problem refused an Unvetted line")
+
+    def test_qm_green_evidence_paragraph_in_the_chat_form_passes_on_the_page_form(self):
+        # Catches: prose after the chat form refused, so a reply cannot give its evidence once the question is on the page.
+        body = self.CHAT_PICK + ["Evidence: the run passed 61 of 61 cases.", "The guard read each line of the reply."]
+        self.assertEqual(RG.on_page_form_problem(self.reply(body)), "", "on_page_form_problem refused an evidence paragraph")
+
+    def test_qm_red_question_sentence_after_the_send_blocks_on_the_pointer(self):
+        # Catches: a yes/no question restated in chat after the send passing. With no options the reply is one line.
+        out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
+                         assistant_text(self.reply(self.QUESTION))])
+        assert_on_the_page(self, out, ONE_LINE_FORM)
+
+    def test_qm_green_cite_line_after_the_send_passes(self):
+        # Catches: the cite line refused. A session that is not the writer cites the id its send carried, and the guard
+        # reads no item number from the reply.
+        status = self.send(session_id=self.WRITER, message="Question q1: fold the guard or add a hook?")
+        out = self.stop([human("decide"), *self.writer_read(self.WRITER), *status,
+                         assistant_text(self.reply(["Page item: q1"]))])
+        self.assertIsNone(out, "the cite line was refused: %r" % out)
+
+    def test_qm_green_cite_below_the_options_after_the_send_passes(self):
+        # Catches: a cite below its options refused. The cites rule in skills/waiting-page/SKILL.md allows a cite above
+        # its options or below them, so the chat form with its cite last passes after a counted send. The second part is
+        # the control: an option line after the last cite still blocks, so the pass comes from the cite's order alone.
+        options = chat_form_lines(["fold the guard", "add a second hook"])
+        with self.subTest(part="cite_below_passes"):
+            body = PICK_FORM_LINES + options + ["Page item: q1", self.DEPARTS]
+            out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
+                             assistant_text(self.reply(body))])
+            self.assertIsNone(out, "the cite below its options was refused after a counted send: %r" % out)
+        with self.subTest(part="option_after_the_cite_blocks"):
+            body = PICK_FORM_LINES + options + ["Page item: q1", "c) drop it"]
+            out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
+                             assistant_text(self.reply(body))])
+            assert_on_the_page(self, out, OPTIONS_FORM)
+
+    def test_qm_green_shapes_the_question_form_readers_accept_pass_after_the_send(self):
+        # Catches: the form check refusing a shape that hooks/question_form.py reads as a cite, an option or a
+        # Departs-from line. Each reply is one shape the readers accept, after a counted send. The plain shape is the
+        # control.
+        options = ["a) fold the guard", "b) add a second hook"]
+        shapes = {
+            "plain": ["Page item: q1"] + options + [self.DEPARTS],
+            "bold_cite": ["**Page item:** q1"] + options + [self.DEPARTS],
+            "cite_no_colon": ["Page item q1"] + options + [self.DEPARTS],
+            "option_no_space": ["Page item: q1", "a)fold the guard", "b)add a second hook", self.DEPARTS],
+            "option_bullet": ["Page item: q1", "- a) fold the guard", "- b) add a second hook", self.DEPARTS],
+            "option_word": ["Page item: q1", "Option A: fold the guard", "Option B: add a second hook", self.DEPARTS],
+            "departs_bullet": ["Page item: q1"] + options + ["- " + self.DEPARTS],
+        }
+        for name, body in shapes.items():
+            body = PICK_FORM_LINES + body  # the pick's form lines, which form_problem judges
+            with self.subTest(shape=name):
+                out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
+                                 assistant_text(self.reply(body))])
+                self.assertIsNone(out, "the form check refused the %s shape after a counted send: %r" % (name, out))
+
+    def test_qm_red_form_check_reads_the_question_form_readers_by_name(self):
+        # Catches: on_page_form_problem reading patterns of its own instead of the readers in hooks/question_form.py.
+        # The form check must name PAGE_ITEM_CITE and CHAT_OPTION_LINE, the one home of each shape it judges. The Departs-from
+        # line is judged by form_problem, not here.
+        fn = next(node for node in ast.parse(open(RG.__file__, encoding="utf-8").read()).body
+                  if isinstance(node, ast.FunctionDef) and node.name == "on_page_form_problem")
+        used = {node.id for node in ast.walk(fn) if isinstance(node, ast.Name)}
+        used |= {node.attr for node in ast.walk(fn) if isinstance(node, ast.Attribute)}
+        readers = {"PAGE_ITEM_CITE", "CHAT_OPTION_LINE"}
+        self.assertTrue(readers <= used, "on_page_form_problem does not read %s from question_form: it reads its own "
+                        "patterns" % sorted(readers - used))
+
+    def test_qm_red_report_guard_keeps_no_copy_of_the_reader_patterns(self):
+        # Catches: a module-level pattern in report_guard that spells the cite or the Departs-from line again. Such a copy
+        # drifts from hooks/question_form.py, so the form check must keep none.
+        copies = []
+        for node in ast.parse(open(RG.__file__, encoding="utf-8").read()).body:
+            if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Call) or not node.value.args:
+                continue
+            text = node.value.args[0]
+            if isinstance(text, ast.Constant) and isinstance(text.value, str) and \
+                    any(word in text.value for word in ("Page item", "Departs from:")):
+                copies += [target.id for target in node.targets if isinstance(target, ast.Name)]
+        self.assertEqual(copies, [], "report_guard spells a reader pattern itself, in %s" % copies)
+
+    def test_qm_red_status_send_counts_and_the_block_says_what_was_sent(self):
+        # Catches: the block saying the question is already on the waiting page when the only send to the writer was a
+        # status. Any send to the writer counts, so the block names what was checked: a send went out.
+        status = self.send(session_id=self.WRITER, message="Status: the batch is merged. Nothing is asked.")
+        out = self.stop([human("decide"), *self.writer_read(self.WRITER), *status,
+                         assistant_text(self.reply(self.PICK))])
+        assert_on_the_page(self, out, OPTIONS_FORM)
 
     def test_qm_red_send_to_another_session_blocks(self):
         # Catches: a send to a session that is not the writer passing as the question's send.
@@ -5112,19 +5288,19 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     def test_qm_green_newest_writer_read_names_the_writer(self):
         # Catches: the oldest meta/page read taken as the writer when a newer one names another id.
         reads = [*self.writer_read(self.OLDER_WRITER), *self.writer_read(self.WRITER)]
-        self.assertIsNone(self.stop([human("decide"), *reads, *self.send(session_id=self.WRITER),
-                                     assistant_text(self.reply(self.PICK))]))
+        assert_on_the_page(self, self.stop([human("decide"), *reads, *self.send(session_id=self.WRITER),
+                                            assistant_text(self.reply(self.PICK))]), OPTIONS_FORM)
         out = self.stop([human("decide"), *reads, *self.send(session_id=self.OLDER_WRITER),
                          assistant_text(self.reply(self.PICK))])
         self.assert_blocked(out, "Pick guard", self.WRITER)
 
-    def test_qm_green_items_write_in_the_turn_passes(self):
+    def test_qm_green_items_write_in_the_turn_reaches_the_page(self):
         # Catches: the writer's own items write (set, update, batch) not read as the send.
         for label, write in (("set", self.items_write("set")), ("update", self.items_write("update")),
                              ("batch", self.items_batch())):
             with self.subTest(write=label):
                 out = self.stop([human("decide"), *write, assistant_text(self.reply(self.PICK))])
-                self.assertIsNone(out)
+                assert_on_the_page(self, out, OPTIONS_FORM)
 
     def test_qm_red_items_read_or_other_collection_does_not_count(self):
         # Catches: a read, or a write to another collection, passing as the send.
@@ -5158,7 +5334,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
             with self.subTest(field=label):
                 out = self.stop([human("decide"), *self.writer_read(self.WRITER), *send, ack,
                                  assistant_text(self.reply(["Close q_max #969?"]))])
-                self.assertIsNone(out)
+                assert_on_the_page(self, out, ONE_LINE_FORM)
 
     def test_qm_red_peer_from_the_writer_with_no_send_starts_a_turn(self):
         # Catches: an ack taken by its sender alone. With no send in the turn the peer message is new work,
@@ -5200,8 +5376,9 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         commit = self.call("Bash", {"command": "git commit -m x"})
         self.assert_blocked(self.stop([human("decide"), *commit, assistant_text(self.reply(self.PICK))]),
                             "Pick guard")
-        self.assertIsNone(self.stop([human("decide"), *commit, *self.writer_read(self.WRITER),
-                                     *self.send(session_id=self.WRITER), assistant_text(self.reply(self.PICK))]))
+        assert_on_the_page(self, self.stop([human("decide"), *commit, *self.writer_read(self.WRITER),
+                                            *self.send(session_id=self.WRITER), assistant_text(self.reply(self.PICK))]),
+                           OPTIONS_FORM)
 
     def test_qm_green_own_record_without_a_lane_tag_is_owner_facing(self):
         # Catches: a session record with no lane tag and no parent read as a lane. A lane refuses the box, so a
@@ -5277,9 +5454,10 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
 
     def test_rq_green_quoted_peer_question_with_a_delivered_send_passes(self):
         # Catches: the green control of the block above. A delivered send to the page writer after the peer mail passes it.
+        # The reply after the send takes the chat form, with the quoted question first.
         out = self.stop([human("decide"), peer_msg(self.RELAY_MAIL), *self.writer_read(self.WRITER),
                          *self.send(session_id=self.WRITER, result=self.DELIVERED),
-                         assistant_text(self.reply([self.QUOTED_ASK]))])
+                         assistant_text(self.reply([self.QUOTED_ASK] + self.CHAT_PICK))])
         self.assertIsNone(out)
 
     def test_rq_green_quoted_owner_question_is_no_relay(self):
@@ -5374,7 +5552,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
 
     # Owner-facing turn with no meta/page read: the layout's "page-writer" key is the writer.
 
-    def test_qm_layout_writer_green_send_to_the_key_id_passes(self):
+    def test_qm_layout_writer_green_send_to_the_key_id_reaches_the_page(self):
         # Catches: a send to the layout key's writer refused when the transcript holds no meta/page read, so a
         # cloud session that never reads meta/page is blocked for a question it sent to the real writer. The send
         # carries a delivered result, so only the key's writer id decides.
@@ -5386,7 +5564,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
             with self.subTest(field=label):
                 records = [human("decide"), *send, assistant_text(self.reply(self.PICK))]
                 self.assert_blocked(self.stop(records, repo=bare), "Pick guard", "the page writer is not known to this session")
-                self.assertIsNone(self.stop(records, repo=keyed), "a send to the layout key's writer id was refused")
+                assert_on_the_page(self, self.stop(records, repo=keyed), OPTIONS_FORM)
 
     def test_qm_layout_writer_green_ack_from_the_key_writer_keeps_the_turn(self):
         # Catches: the layout writer's ack after a send starting a new turn, which hides the send and blocks the question.
@@ -5399,7 +5577,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
             with self.subTest(field=label):
                 records = [human("decide"), *send, ack, assistant_text(self.reply(["Close q_max #969?"]))]
                 self.assert_blocked(self.stop(records, repo=bare), "Pick guard", "the page writer is not known to this session")
-                self.assertIsNone(self.stop(records, repo=keyed), "the layout writer's ack after a send started a new turn")
+                assert_on_the_page(self, self.stop(records, repo=keyed), ONE_LINE_FORM)
 
     def test_qm_layout_writer_red_send_to_another_id_blocks(self):
         # Catches: a send to a session that is not the layout key's writer passing because the key is set.
@@ -5486,9 +5664,8 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         out = self.stop([human("decide"), *reads, *self.send(session_id=self.OLDER_WRITER),
                          assistant_text(self.reply(self.PICK))], repo=keyed)
         self.assert_blocked(out, "Pick guard", self.WRITER)
-        self.assertIsNone(self.stop([human("decide"), *reads, *self.send(session_id=self.WRITER),
-                                     assistant_text(self.reply(self.PICK))], repo=keyed),
-                          "a send to the transcript's writer was refused when the layout key names another id")
+        assert_on_the_page(self, self.stop([human("decide"), *reads, *self.send(session_id=self.WRITER),
+                                            assistant_text(self.reply(self.PICK))], repo=keyed), OPTIONS_FORM)
 
     def test_qm_layout_writer_red_meta_read_naming_no_writer_blocks(self):
         # Catches: a meta/page read that names no writer read as no read, so the layout key stands in for it and a
@@ -5570,8 +5747,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                 records = [human("decide"), *self.send(result=self.DELIVERED, **target),
                            *self.send(result=self.DELIVERED, is_error=True, **target), ack,
                            assistant_text(self.reply(["Close q_max #969?"]))]
-                self.assertIsNone(self.stop(records, repo=keyed),
-                                  "a delivered send to the layout key's writer was not counted past a later failed resend")
+                assert_on_the_page(self, self.stop(records, repo=keyed), ONE_LINE_FORM)
 
     def test_qm_layout_writer_green_transcript_path_failed_send_keeps_main_verdict(self):
         # Catches: the failed-send rule leaking into the transcript path. A meta/page read names the writer, so a send
@@ -5585,7 +5761,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         for label, send in failed:
             with self.subTest(failure=label):
                 out = self.stop([human("decide"), *reads, *send, assistant_text(self.reply(self.PICK))], repo=keyed)
-                self.assertIsNone(out, "a failed send on the transcript path was refused; that path keeps main's verdict")
+                assert_on_the_page(self, out, OPTIONS_FORM)
 
     # A send that failed as session_inactive: the writer's session is gone, so the attempt meets the duty.
 
@@ -5600,8 +5776,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
             with self.subTest(field=label):
                 records = [human("decide"), *send, assistant_text(self.reply(self.PICK))]
                 self.assert_blocked(self.stop(records, repo=bare), "Pick guard", "the page writer is not known to this session")
-                self.assertIsNone(self.stop(records, repo=keyed),
-                                  "a failed send to the layout key's writer that reads session_inactive was refused")
+                assert_on_the_page(self, self.stop(records, repo=keyed), OPTIONS_FORM)
 
     def test_qm_layout_writer_red_failed_session_inactive_send_to_another_id_blocks(self):
         # Catches: a session_inactive failure to a session that is not the layout key's writer passing as the writer's send.
@@ -5648,7 +5823,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                             ("to", self.send(to=self.WRITER, result=self.INACTIVE % self.WRITER, tool_use_result=failed))):
             with self.subTest(field=label):
                 out = self.stop([human("decide"), *send, assistant_text(self.reply(self.PICK))], repo=keyed)
-                self.assertIsNone(out, "a local send that failed as session_inactive was refused")
+                assert_on_the_page(self, out, OPTIONS_FORM)
 
     def test_qm_layout_writer_red_no_send_or_an_earlier_inactive_failure_blocks(self):
         # Catches: no send this turn, or a session_inactive failure from an earlier turn, passing for this turn's question.
@@ -7582,6 +7757,13 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
     def reason(out):
         return out.get("reason", "") if out.get("decision") == "block" else ""
 
+    def assert_question_on_the_page(self, out, why):
+        """The question's send put it on the page, so a reply that restates it takes the one-line form. The block is that
+        form alone: the past-ruling check adds no refusal to it, so the verdict this case pins is the judge's silence."""
+        assert_on_the_page(self, out, ONE_LINE_FORM)
+        self.assertNotIn("Past-ruling", self.reason(out), why)
+        self.assertNotIn("Unvetted", self.reason(out), why)
+
     # The past-ruling call's time limit (ruling 86e, pick 92b): the row's time left after the margin and the time spent. The
     # clock starts at 1000 s and moves 10 s at each child start; the refusal's Stop starts git children before the call, so
     # the call's `now` is the time spent. A call that waits a fixed limit does not fall as that time grows.
@@ -7619,7 +7801,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
     def test_absent_sources_allow_with_the_unknown_notice(self):
         # The send to the writer keeps the question check quiet, so this case tests only the relay's unknown notice.
         out, err = self.stop(self.bare, RELAY, answer=tcj.ALLOW, to_writer=True)
-        self.assertEqual(out, {}, out)
+        self.assert_question_on_the_page(out, "the relay allowed the question, so the judge refused nothing")
         self.assertIn("past-ruling search unknown:", err)
         self.assertEqual(len(self.model_calls()), 1)
 
@@ -7646,7 +7828,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertEqual(len(self.model_calls()), 1)
         self.reset_calls()
         out, _ = self.stop(self.decided, RELAY + "\n> " + UNVETTED, model_fail=True, to_writer=True)
-        self.assertEqual(out, {}, out)
+        self.assert_question_on_the_page(out, "an unvetted line let the question through with no judge refusal")
         self.assertEqual(len(self.model_calls()), 1)
 
     def test_question_keys_refuse_two_questions_with_the_same_keys(self):
@@ -7674,10 +7856,21 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         out, _ = self.stop(self.decided, RELAY, answer=tcj.JUDGE_REPLY, to_writer=True)
         self.assertIn(tcj.UNREADABLE_WHY, self.reason(out), out)
 
+    @staticmethod
+    def unvetted_sentence(reason):
+        """The Unvetted sentence of a refusal, from its check name to the record cite that ends its owner line. The form
+        refusal beside it names the Pick guard, whose name holds the order word `pick`, so the check reads this sentence."""
+        marker = "(" + RG.REMEDY_CITE + ")."
+        start = reason.find("Unvetted guard")
+        end = reason.find(marker, start) if start >= 0 else -1
+        return reason[start:end + len(marker)] if end >= 0 else ""
+
     def test_unreadable_reply_refusal_holds_none_of_the_judge_order_words(self):
         out, _ = self.stop(self.decided, RELAY, answer=tcj.JUDGE_REPLY, to_writer=True)
         self.assertIn("Unvetted guard", self.reason(out), out)
-        self.assertEqual(tcj.order_words_in(self.reason(out)), [], out)
+        sentence = self.unvetted_sentence(self.reason(out))
+        self.assertIn(tcj.UNREADABLE_WHY, sentence, "the Unvetted sentence is not cut from the refusal: %r" % out)
+        self.assertEqual(tcj.order_words_in(sentence), [], out)
 
     def test_unreadable_reply_still_refuses_as_unvetted(self):
         out, _ = self.stop(self.decided, RELAY, answer=tcj.JUDGE_REPLY, to_writer=True)
@@ -7810,7 +8003,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
 
     def test_named_ruling_line_passes_when_the_judge_refuses(self):
         out, _ = self.stop(self.decided, self.NAMED_REPLY, answer=self.judged(self.NO_DATE_REASON), to_writer=True)
-        self.assertEqual(out, {}, "a question whose Based on (ruling) line names the listed ruling was refused: %r" % out)
+        self.assert_question_on_the_page(out, "a question whose Based on (ruling) line names the listed ruling was refused")
 
     def test_refusal_gives_the_listed_id_and_the_date_of_its_ruling(self):
         reason = self.verdict(RELAY, self.NO_DATE_REASON)
@@ -7848,7 +8041,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
     NAMED_BESIDE_UNNAMED = ("Should the GitHub apps keep their access to claude-settings?\n"
                             "Based on (ruling): github-apps-keep-access says revisit only if the apps get bloated.\n"
                             "Should the Renovate app keep its access to claude-settings?")
-    BOTH_NAMED = ("Should the GitHub apps keep their access to claude-settings?\n"
+    BOTH_NAMED = ("> **Input Needed** Should the GitHub apps keep their access to claude-settings?\n"
                   "Based on (ruling): github-apps-keep-access says revisit only if the apps get bloated.\n"
                   "Should the Renovate app keep its access to claude-settings?\n"
                   "Based on (ruling): github-apps-keep-access says revisit only if the apps get bloated.")
@@ -7871,7 +8064,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
     def test_each_question_naming_the_ruling_passes(self):
         # Control: when each question names the ruling, the reply passes though the judge refuses.
         out, _ = self.stop(self.decided, self.BOTH_NAMED, answer=self.judged(self.NO_DATE_REASON), to_writer=True)
-        self.assertEqual(out, {}, "a reply whose questions each name the ruling was refused: %r" % out)
+        self.assert_question_on_the_page(out, "a reply whose questions each name the ruling was refused")
 
     def test_undated_ruling_says_time_unknown(self):
         repo = tcj.make_repo("relay-undated", decisions={"github-apps-undated": "Owner: the ruling keeps the apps' access."})
@@ -7898,7 +8091,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertGreater(end, start, "the remedy line has no may be stale part: %r" % reason[start:])
         line = reason[start:end + len("may be stale:")] + " the apps were not revisited since."
         out, _ = self.stop(self.decided, RELAY + "\n" + line, answer=self.judged(self.NO_DATE_REASON), to_writer=True)
-        self.assertEqual(out, {}, "the question with the remedy line added is still refused: %r" % out)
+        self.assert_question_on_the_page(out, "the question with the remedy line added is still refused")
 
     def test_unnamed_covered_question_is_refused(self):
         # Control: a covered question that no Based on (ruling) line names is refused, as before.
@@ -7943,7 +8136,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
     def test_neighbour_alone_passes(self):
         # Control: the question that names the ruling, with no pick beside it, passes.
         out, _ = self.stop(self.decided, self.NAMED_ALONE, answer=self.judged(self.NO_DATE_REASON), to_writer=True)
-        self.assertEqual(out, {}, "a question that names the listed ruling was refused: %r" % out)
+        self.assert_question_on_the_page(out, "a question that names the listed ruling was refused")
 
     def test_judged_question_one_naming_the_ruling_does_not_pass_its_unnamed_neighbour(self):
         # F8: the retired number form named question 1, which names the ruling. Question 2 names none, so it is refused.
@@ -7958,7 +8151,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         # A question outside the text window the judge was given is never refused, even when the judge lists Q1.
         out, _ = self.stop(self.decided, self.OUT_OF_WINDOW, answer=self.judged(self.NO_DATE_REASON, labels=["Q1"]),
                            to_writer=True)
-        self.assertEqual(out, {}, "a question outside the text the judge saw was refused: %r" % out)
+        self.assert_question_on_the_page(out, "a question outside the text the judge saw was refused")
 
     def test_refusal_gives_the_rulings_own_date_not_a_later_one(self):
         # The listed line has a later date after the ruling's own; the refusal shows the ruling's own date.
@@ -7980,7 +8173,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
     def test_bulleted_based_on_ruling_line_passes(self):
         # A Based on (ruling) line written as a list item names the ruling, so the question passes.
         out, _ = self.stop(self.decided, self.BULLET_BASED, answer=self.judged(self.NO_DATE_REASON), to_writer=True)
-        self.assertEqual(out, {}, "a bulleted Based on (ruling) line that names the listed ruling was refused: %r" % out)
+        self.assert_question_on_the_page(out, "a bulleted Based on (ruling) line that names the listed ruling was refused")
 
     def test_refusal_guard_log_line_carries_the_session_id(self):
         # The Stop line's session column holds the session id, as the before-a-tool line's does (field 6, from 1).
