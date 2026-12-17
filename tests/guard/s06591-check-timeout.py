@@ -62,6 +62,7 @@ add("check-timeout: a PowerShell lane lint under run_in_background with no limit
 # THE MERGE TOOL'S BOUND IS NOT READ. A copy of the guard whose merge tool assigns no LINT_SECONDS still refuses a lane
 # lint with a limit, in the foreground and in the background: the rule reads no bound to decide. The copy is the guard
 # family with its merge tool beside it, the tool's own imports, and the bound's line replaced by a no-op.
+# No verdict here depends on the copy's merge.py: a copy with merge.py alone gives the same verdict.
 CHECK_TIMEOUT_NOBOUND_FOLDER = os.path.join(ROOT, "guard-no-lint-bound")
 CHECK_TIMEOUT_NOBOUND_GUARD = os.path.join(CHECK_TIMEOUT_NOBOUND_FOLDER, "hooks", "guard.py")
 
