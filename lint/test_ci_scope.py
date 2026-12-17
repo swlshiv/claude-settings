@@ -2033,6 +2033,12 @@ def suite_steps(text, job):
     return [(step_key(step, "name"), step_key(step, "if")) for step in step_blocks(job_block(text, job)) if runs_suite(step)]
 
 
+def suites_term(suite):
+    """The if: term every suite CI step carries (decision scope-queue-steps): the run takes the step when the suites output is `all`, or
+    lists the step's own suite, padded, so `lint/test_a.py` never matches `lint/test_ab.py`."""
+    return f"(needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' {suite} '))"
+
+
 @unittest.skipUnless(BASH, "bash not on PATH")
 class RecordsOnlyEveryJob(unittest.TestCase):
     """The wider skip, ruling 830 c widened by item 857 pick b (19:48 CST Nov 15): a records-only run starts no job

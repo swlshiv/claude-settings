@@ -56,6 +56,104 @@ def load_verdict():
     return module
 
 
+# The disk stop's one home (decision machine-load-brake, a running job stops on a full disk): the words of the DISK line, the pattern
+# that reads it, and the watch that bin/verdict and hooks/compile_queue.py run_cmd tick in their wait loops. A reader of the HANG
+# line reads the DISK line too, through stop_line or is_stop_line.
+DISK_TICK = 1.0  # seconds between two reads of the drives: the shipped value of the row disk-watch-seconds (disk_tick_seconds)
+DISK_EXIT = 28  # the exit code of a run the disk stop ended (ENOSPC's number)
+DISK_NEST_ENV = "VERDICT_DISK_NEST"  # set for the child of a wrapper that can stop it, so a wrapper inside does not watch
+DISK_WORDS = "under the stop floor"
+DISK_LINE = re.compile(r"DISK \w+: \d+\.\d GB free of \d+ GB, %s" % re.escape(DISK_WORDS))
+# A word the recovery read (hooks/guard_stream.py recovery_act) can hit, tested on the argv before that module is loaded.
+_RECOVERY_HINT = re.compile(r"git|merge|ci-job|sweep")
+
+
+def disk_line(drive, free, total):
+    """The one DISK line a wrapper prints when it stops a run. DISK_LINE reads it."""
+    from guard_load_brake import LOAD_SWEEP  # lazy: the brake is loaded only by a run that watches
+    return (f"DISK {drive}: {free:.1f} GB free of {total:.0f} GB, {DISK_WORDS}: sweep with {LOAD_SWEEP} (preview first, then add --confirm). "
+            "This run was stopped, so run it again after that (decision machine-load-brake, a running job stops on a full disk)")
+
+
+def stop_line(rc, lines):
+    """The HANG or DISK line among `lines` of a run that ended with `rc`, without its newline, else None. Each line counts only
+    with its own exit code, so a log line shaped like one is not read as a stop."""
+    pattern = {HANG_EXIT: HANG_LINE, DISK_EXIT: DISK_LINE}.get(rc)
+    return next((line.rstrip("\n") for line in lines if pattern.match(line)), None) if pattern else None
+
+
+def is_stop_line(text):
+    """True when `text` holds a HANG or DISK line, with any prefix such as ci-job's `unknown <step>: `. No flag lifts either."""
+    return bool(HANG_LINE.search(text) or DISK_LINE.search(text))
+
+
+def disk_tick_seconds():
+    """Seconds between two reads of the drives: the row disk-watch-seconds of hooks/limits.json, or the shipped DISK_TICK when the row
+    cannot be read. Read by a watch that is on, never at import: every hook imports this module."""
+    try:
+        import limits
+        return float(limits.limit("disk-watch-seconds"))
+    except Exception:
+        return DISK_TICK
+
+
+class DiskWatch:
+    """The watch of one wrapped run over the drives of guard_load_brake.disk_floor. A run is stopped when a drive is under the floor
+    and its free space fell since this watch last read it: a first read, a flat or rising drive and an unread drive stop nothing.
+    Off in CI and inside a wrapper that can stop. A recovery act (hooks/guard_stream.py recovery_act) is read and never stopped.
+    A fault in a read or in the recovery read stops nothing.
+    The caller reads every `tick_s` seconds. A stop ends the whole tree at once (kill_tree_now).
+    Cost per read: two disk_usage calls, no process and no file. A watch that is on reads hooks/limits.json once, for `tick_s`. The
+    first read loads the brake's modules (about 0.2 s once)."""
+
+    def __init__(self, argv):
+        self.argv = list(argv)
+        ci = "true" in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS"))
+        self.on = not ci and not os.environ.get(DISK_NEST_ENV)
+        self.tick_s = disk_tick_seconds() if self.on else None
+        self.free = {}  # drive -> GB free at the last read of it
+        self._spared = None
+
+    def spared(self):
+        """True when this run is never stopped. Read once, and only for a run whose words could name a recovery act."""
+        if self._spared is None:
+            self._spared = False
+            if _RECOVERY_HINT.search(" ".join(self.argv)):
+                try:
+                    from guard_stream import recovery_act
+                    self._spared = recovery_act(self.argv)
+                except Exception:
+                    self._spared = True  # unknown: never stop what may be a recovery act
+        return self._spared
+
+    def child_env(self, env):
+        """`env` for the child, with the nested marker when this watch can stop the child."""
+        if self.on and not self.spared():
+            env[DISK_NEST_ENV] = "1"
+        return env
+
+    def read(self):
+        """One read of the floor. -> (guard_load_brake.DiskFloor, [(drive, free, total) under the floor and lower than at the last read])."""
+        import guard_load_brake
+        floor = guard_load_brake.disk_floor()
+        fell = []
+        for drive, free, total, under in floor.reads:
+            if under and drive in self.free and free < self.free[drive]:
+                fell.append((drive, free, total))
+            self.free[drive] = free
+        return floor, fell
+
+    def tick(self):
+        """One tick of a wait loop: the DISK line when the run is to stop now, else None."""
+        if not self.on:
+            return None
+        try:
+            fell = self.read()[1]
+            return disk_line(*fell[0]) if fell and not self.spared() else None
+        except Exception:  # the brake's rule: a reading that fails reads as normal
+            return None
+
+
 def _stdin_is_data():
     """True when this process's stdin is a pipe or a file: data a child may read, valid with no console."""
     try:
@@ -581,6 +679,32 @@ def kill_tree(proc, sig, known=()):
         except OSError:
             pass
     return pids
+
+
+def kill_tree_now(proc):
+    """End `proc` and every process below it at once: no TERM and no grace, so none runs a handler or cleans up. For the disk stop
+    (decision machine-load-brake, a running job stops on a full disk); the hang stop and a forwarded signal keep TERM, then KILL.
+    POSIX: each process is stopped with SIGSTOP, which none can catch, the root first, and the process table is read again until it
+    names no new one, so none starts or restarts another. Only then is each killed, children first: no parent is gone while a child
+    of it is still to be found. A process whose parent had already ended is out of reach, as for kill_tree.
+    Windows: kill_tree's forced tree kill (taskkill /F /T), which has no grace (debt win-orphans-dead-parent).
+    Cost on POSIX: two reads of the process table (one `ps` each off Linux), or one more for each round that finds a new process."""
+    if not hasattr(os, "killpg"):
+        kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
+        return
+    held = []
+    try:
+        found = [proc.pid] if proc.returncode is None else []  # a reaped root's pid may be another process's now
+        while found:
+            for pid in found:
+                held.append(pid)
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGSTOP)
+            found = [pid for pid in descendants(proc.pid) if pid not in held]
+    finally:  # a process this stopped is never left stopped
+        for pid in reversed(held):
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
 
 
 def taskkill_tree(pid, timeout=5):
