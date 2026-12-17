@@ -2547,6 +2547,14 @@ await test('intercom parse: wind down straight after the time is the action word
   same([d.action, d.text, d.due], ['wind down', 'wifi cuts off', NOW + 1_800_000], 'action, text, due')
 })
 
+await test('intercom parse: wind down later in the text is text, and the action stays message', async () => {
+  const h = await icHost()
+  await icCmd(h, 'in 30m wifi cuts off, then wind down')
+  const d = icDraft(h)
+  assert.ok(d, 'no draft written for wind down later in the text')
+  same([d.action, d.text], ['message', 'wifi cuts off, then wind down'], 'action and text')
+})
+
 await test('intercom parse: a time word mid-sentence is text, not a due time', async () => {
   const control = await icHost()
   await icCmd(control, 'in 30m wifi cuts off')
@@ -2589,6 +2597,13 @@ await test('intercom preview: the recipients are the live sessions, not the send
   assert.match(r.text, /repo-b/, `a live session is not named in the preview: ${JSON.stringify(r.text)}`)
   assert.match(r.text, /repo-c/, 'a live session is not named in the preview')
   assert.doesNotMatch(r.text, /repo-old/, 'a stale session is named in the preview')
+})
+
+await test('intercom preview: says the list is the sessions open now, and that sessions open at the due time also get it', async () => {
+  const h = await icHost({ store: new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })]]) })
+  const r = await icCmd(h, 'wifi cuts off soon')
+  assert.match(r.text, /open now/i, `the preview does not say the list is the sessions open now: ${JSON.stringify(r.text)}`)
+  assert.match(r.text, /open at the due time/i, `the preview does not say sessions open at the due time get it: ${JSON.stringify(r.text)}`)
 })
 
 await test('intercom preview: names the sender, shows the exact text and a due time, and has /intercom confirm on its own line', async () => {
@@ -2665,6 +2680,35 @@ await test('intercom confirm: writes intercom:<msgId> with the frozen recipients
   same(icDraft(h), undefined, 'the draft after confirm')
 })
 
+await test('intercom confirm: a write that throws replies failed, nothing saved, leaves no message, and the draft is gone', async () => {
+  const h = await icHost({ store: new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })]]) })
+  await icCmd(h, 'wifi cuts off soon')
+  const set = h.$.store.set
+  h.$.store.set = async (k, v) => { if (k.startsWith('intercom:')) throw new Error('disk full'); return set(k, v) }
+  const r = await icCmd(h, 'confirm')
+  assert.match(r.text, /failed, nothing saved/, `the reply: ${JSON.stringify(r.text)}`)
+  same(icMsgIds(h.store), [], 'messages stored by a write that threw')
+  same(icDraft(h), undefined, 'the draft after the write threw')
+})
+
+await test('intercom confirm: a throw after the message is written never replies nothing was written', async () => {
+  const h = await icHost({ store: new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })]]) })
+  await icCmd(h, 'wifi cuts off soon')
+  const set = h.$.store.set
+  h.$.store.set = async (k, v) => { const out = await set(k, v); if (k.startsWith('intercom:')) throw new Error('reply lost'); return out }
+  const r = await icCmd(h, 'confirm')
+  same(icMsgIds(h.store).length, 1, 'the message write landed before the throw')
+  assert.doesNotMatch(r.text, /nothing (written|saved)/i, `a stored message with a nothing-written reply: ${JSON.stringify(r.text)}`)
+})
+
+await test('intercom confirm: the reply says the message is saved, not queued', async () => {
+  const h = await icHost({ store: new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })]]) })
+  await icCmd(h, 'wifi cuts off soon')
+  const r = await icCmd(h, 'confirm')
+  assert.match(r.text, /saved/i, `the reply: ${JSON.stringify(r.text)}`)
+  assert.doesNotMatch(r.text, /queued/i, 'the reply says queued')
+})
+
 await test('intercom cancel: deletes the draft and writes no message', async () => {
   const h = await icHost()
   await icCmd(h, 'wifi cuts off soon')
@@ -2730,14 +2774,18 @@ await test('intercom delivery: a message not yet due sends nothing; at its due t
   same(icSent(r).length, 1, 'prompts at the due time')
 })
 
-await test('intercom delivery: the listed recipient gets one prompt; the sender and a session started after the confirm get none', async () => {
+await test('intercom delivery: the listed recipient gets one prompt; a session opened before the due time gets one; the sender and a session opened after it get none', async () => {
   const { s, r, store } = await icSeed()
-  const later = await icHost({ sid: THIRD, repoRoot: '/home/u/repo-c', store })
+  const early = await icHost({ sid: THIRD, repoRoot: '/home/u/repo-c', store, now: NOW - 300_000 }) // opened at 06:55 for a 07:00 message
+  const late = await icHost({ sid: ALT, repoRoot: '/home/u/repo-e', store, now: NOW + 600_000 }) // opened at 07:10
   await tickBeat(r)
-  await tickBeat(s)
-  await tickBeat(later)
   same(icSent(r).length, 1, 'prompts to the listed recipient')
-  same([icSent(s).length, icSent(later).length], [0, 0], 'prompts to the sender, and to a session started after the confirm')
+  early.now = NOW
+  await tickBeat(early)
+  same(icSent(early).length, 1, 'prompts to a session opened before the due time')
+  await tickBeat(s)
+  await tickBeat(late)
+  same([icSent(s).length, icSent(late).length], [0, 0], 'prompts to the sender, and to a session opened after the due time')
 })
 
 await test('intercom delivery: a send more than one beat past due says it was late and gives the due time', async () => {
@@ -2779,6 +2827,16 @@ await test('intercom wind down: a session at or over the wind-down line waits on
   same(icSent(r).length, 1, 'message prompts after the usage drops')
 })
 
+await test('intercom delivery: the wind-down line is read from the saved brake lines before a message is sent, as resume reads them', async () => {
+  const { r } = await icSeed()
+  await measure(r, [seven(90)]) // the brake holds the default wind-down line, 88, and marks the session stopped
+  await submit(r, 'carry on', 'composer') // the person's prompt clears the stop mark; the usage still holds the default line
+  same(r.store.has('stopped:' + OTHER), false, 'control: the stop mark after the person\'s prompt')
+  r.store.set(LEVELS_KEY, { levels: [82, 85, 95, 96, 98], at: NOW }) // the saved wind-down line is now 95, above 90%
+  await tickBeat(r)
+  same(icSent(r).length, 1, 'prompts at 90% with the saved wind-down line at 95')
+})
+
 await test('intercom stop: a session with a stop mark waits, then gets the message once the person\'s prompt clears the mark', async () => {
   const { r, store } = await icSeed()
   await safe(r, '') // the session stops itself and keeps a stop mark
@@ -2796,6 +2854,16 @@ await test('intercom recipients: a listed session that did /clear gets the messa
   r.sid = NEW_ID
   await tickBeat(r)
   same(icSent(r).length, 1, 'prompts to the cleared session under its new id')
+})
+
+await test('intercom recipients: a session opened before the due time that /clears gets the message under its new id', async () => {
+  const { store } = await icSeed()
+  const early = await icHost({ sid: THIRD, repoRoot: '/home/u/repo-c', store, now: NOW - 300_000 }) // not listed at confirm
+  await fire(early, 'session.end', { sessionId: THIRD, reason: 'clear' })
+  early.sid = NEW_ID
+  early.now = NOW
+  await tickBeat(early)
+  same(icSent(early).length, 1, 'prompts to the cleared session under its new id')
 })
 
 await test('intercom recipients: a listed session that has ended gets none, and a listed session still running gets its one', async () => {
@@ -2832,6 +2900,20 @@ await test('intercom list: each session\'s state is queued, refused, waiting or 
   assert.match(line('repo-e'), /waiting/, 'repo-e state: not yet due')
   assert.match(text.split(/\n\s*\n/)[0], /local sessions only/i, 'the first block does not say local sessions only')
   assert.doesNotMatch(text, /delivered|sent to all/i, 'the list claims delivery')
+})
+
+await test('intercom list: an ack stuck at sending after the due time reads sent, ack not saved, in a row of 60 characters or fewer', async () => {
+  const DUE = NOW - 60_000
+  const store = new Map([
+    ['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })],
+    ['intercom:m1', { v: 1, from: ID, fromName: 'repo-a', at: DUE, due: DUE, action: 'message', text: 'wifi cuts off soon', recipients: [OTHER] }],
+    ['ack:m1:' + OTHER, { state: 'sending', at: DUE }],
+  ])
+  const text = (await icCmd(await icHost({ store }), '')).text
+  const line = text.split('\n').find(l => l.includes('repo-b')) ?? ''
+  assert.match(line, /sent, ack not saved/, `the row: ${JSON.stringify(line)}`)
+  assert.doesNotMatch(text, /not reached/, 'a sending ack reads not reached')
+  same(rowsOver(text), [], 'rows over 60 characters')
 })
 
 await test('intercom output: every row is 60 characters or fewer on each reply, a long text and the refusals included', async () => {
@@ -2879,21 +2961,34 @@ await test('intercom cost: a beat that delivers starts no process, adds no timer
   assert.ok(sets.every(c => c <= 2), `writes per ack: ${sets}`)
 })
 
-await test('intercom sweep: a message a day past its sent time and its ack keys go at the board read; a live message and its acks stay', async () => {
+await test('intercom cost: a beat with no intercom message lists the store keys once', async () => {
+  const h = await icHost({ store: new Map() })
+  const c = countStore(h)
+  await tickBeat(h)
+  same(c.keys, 1, 'store key lists in a beat with no intercom message')
+})
+
+await test('intercom sweep: a day-old message goes at the board read only when every listed session has acked it or has no session left; a live one stays', async () => {
   const OLD = NOW - 86_400_001
   const store = new Map([
-    ['sess:' + OTHER, raw({ repo: 'repo-b', at: OLD })], // control: the board read already removes an old session entry
-    ['detail:' + OTHER, { v: 1, at: OLD }],
-    ['intercom:old', { v: 1, from: ID, fromName: 'repo-a', at: OLD, due: OLD, action: 'message', text: 'old', recipients: [OTHER] }],
-    ['ack:old:' + OTHER, { state: 'queued', at: OLD }],
+    ['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })], // live, and listed for intercom:late, which it has not acked
+    ['intercom:done', { v: 1, from: ID, fromName: 'repo-a', at: OLD, due: OLD, action: 'message', text: 'done', recipients: [OTHER] }],
+    ['ack:done:' + OTHER, { state: 'queued', at: OLD }],
+    ['intercom:gone', { v: 1, from: ID, fromName: 'repo-a', at: OLD, due: OLD, action: 'message', text: 'gone', recipients: [THIRD] }],
+    ['intercom:late', { v: 1, from: ID, fromName: 'repo-a', at: OLD, due: OLD, action: 'message', text: 'late', recipients: [OTHER] }],
     ['intercom:live', { v: 1, from: ID, fromName: 'repo-a', at: NOW - 60_000, due: NOW - 60_000, action: 'message', text: 'live', recipients: [OTHER] }],
     ['ack:live:' + OTHER, { state: 'queued', at: NOW - 60_000 }],
   ])
   const h = await icHost({ store })
   await boardText(h)
-  same([store.has('sess:' + OTHER), store.has('detail:' + OTHER)], [false, false], 'control: the board read removes an old session entry and its detail')
-  same([store.has('intercom:live'), store.has('ack:live:' + OTHER)], [true, true], 'the live message and its ack')
-  same([store.has('intercom:old'), store.has('ack:old:' + OTHER)], [false, false], 'the old message and its ack')
+  same([store.has('intercom:done'), store.has('ack:done:' + OTHER)], [false, false], 'control: the message every listed session has acked, and its ack')
+  same(store.has('intercom:gone'), false, 'control: the message whose listed session has no entry left')
+  same([store.has('intercom:live'), store.has('ack:live:' + OTHER)], [true, true], 'control: the live message and its ack')
+  same(store.has('intercom:late'), true, 'the day-old message a live listed session has not acked was deleted at the board read')
+  const r = await icHost({ sid: OTHER, repoRoot: '/home/u/repo-b', store })
+  await tickBeat(r)
+  same(icSent(r).length, 1, 'prompts to the listed session at its next beat')
+  assert.match(icSent(r)[0] ?? '', /sent late, was due \d\d:\d\d: late/, `the prompt: ${icSent(r)[0]}`)
 })
 
 await test('intercom text: <, quotes, //, and a newline reach the recipient exactly as typed', async () => {
