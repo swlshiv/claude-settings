@@ -80,7 +80,7 @@ _HAND_BACK_TAGS = tuple("<" + HAND_BACK_NAME + end for end in "> \t\n\r")
 PEER_FRAME_NAME = "cross-session-message"
 _PEER_FRAME_TAGS = tuple("<" + PEER_FRAME_NAME + end for end in "> \t\n\r")
 # lint/report_guard.py NOTIFICATION_TAGS reads the tag names of this file (the *_NAME constants and the *_TAG ones), so it
-# repeats none of them. It spells only local-command-caveat, child-session-event and event, which no other file names.
+# repeats none of them. It spells only local-command-caveat, child-session-event and event (override.py also names local-command-caveat).
 SYSTEM_REMINDER_TAG = "<system-reminder>"
 MACHINE_TAGS = (SYSTEM_REMINDER_TAG, TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + tuple(
     frame + "\n" + tag
