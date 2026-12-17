@@ -13,7 +13,7 @@
       "Copied lists check",
       "Record slug length",
       "Glossary homes and avoided names",
-      "Windows split guard",
+      "Windows split suite",
       "Cost line pins",
       "Prompt rule-id lint",
       "Mutant anchor census",
@@ -43,6 +43,7 @@
       "Agent and skill model floor",
       "Skill model rows check",
       "Project-ops roles check",
+      "Python 3.9 floor check",
       "No-window spawn check",
       "No-window spawn fixture suite",
       "Suites have main check",
@@ -54,7 +55,7 @@
       "checks-3:Cut list check",
       "checks-3:Hook dup-name check",
       "checks-rest:Map check",
-      "checks-rest:Scanner trap lint"
+      "checks-rest:Scanner trap suite"
     ],
     "lintJobs": [
       "checks",
@@ -64,7 +65,7 @@
     ],
     "lintSuites": [
       "Opt-in CI template fixture suites",
-      "checks-rest:Scanner trap lint",
+      "checks-rest:Scanner trap suite",
       "checks-rest:Record stamp engine fixture suite",
       "checks-rest:Record stamp action fixture suite",
       "shell-macos:Shell syntax check, install.sh",
