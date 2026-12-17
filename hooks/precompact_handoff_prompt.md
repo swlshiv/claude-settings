@@ -99,7 +99,11 @@ The handoff holds these sections, in this order:
 - Where things stand: the branch, the head commit, and the GitHub query for its open PRs and their CI state.
 - Work in flight: agents, workflow runs, lanes, steps and servers. Give each server its pid
   and its port. Name each step as `step:<slug>` and each lane as `lane:<slug>`, with a description
-  of 4 or more words or a pointer (a file path, `#N` or `page:N`) on the same line.
+  of 4 or more words or a pointer (a file path, `#N` or `page:N`) on the same line. Name each plan
+  you work from that sits on the record branch as `plan:<slug>`, with a description of 4 or more words,
+  every time you write the handoff (decision `precompact-handoff`, item 20). The slug is the file name
+  under `plans/` on that branch, without `.md` and without a slash. A plan only under `~/.claude/plans`
+  gets no pointer.
 - Next steps.
 - Files and commands: the files and commands that matter.
 
