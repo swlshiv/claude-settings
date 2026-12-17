@@ -35,14 +35,14 @@
                           records in three git ls-tree, one git cat-file and one git log of the default branch for the Step trailers, and one open-pulls read only for a lane no earlier test skipped. No file, timer or new process beyond those
                           reads (merge/test_merge.py ConfirmIdleLanes pins that each git call is a read and that no file is made).
                           On a ready PR a stale records page with no claim to make or resume is healed by --confirm itself, on the default base (page item 926 a, 14:32 CST, for "none"): it merges the base in when the base gained a record, pushes one page commit, waits on no
-                          check, and merges that head in the one run. Under merge.requiredChecks "none" no check gates the merge (decision private-repos-no-ci). Under "first-proof" CI is live on the base: confirm needs the proof a list needs, the green all-jobs-passed rollup of the proven head or a lane-lint PASS that names the live head, and every other reader reads it as "none" (decision merge-needs-current-base; needs_head_proof). Under a list or "protection" the proof is the green rollup of the proven head (proven_head): the head
+                          check, and merges that head in the one run. Under merge.requiredChecks "none" no CI run gates the merge, and a lane-lint PASS on the live head is owed (decision private-repos-no-ci). Under "first-proof" CI is live on the base: confirm needs the proof a list needs, the green all-jobs-passed rollup of the proven head or a lane-lint PASS that names the live head, and every other reader reads it as "none" (decision merge-needs-current-base; needs_head_proof). Under a list or "protection" the proof is the green rollup of the proven head (proven_head): the head
                           under this tool's own page and clean base-merge commits, and the heal commit merges on that proof. A red or pending proven head refuses and names its own state; a lane commit or an edited merge above it is not carried.
                           A base that moves after the push refuses and keeps the commit. A relayed yes binds across the heal's page and base-merge commits.
                           A PR GitHub reads BLOCKED under "none" refuses and names the branch protection and requiredChecks, since the tool read no protection. Under a list it refuses and says the green head is blocked for another cause.
                           A head whose own run is still pending merges when a lane-lint PASS names its exact sha (a PASS carried over claim commits counts); main's run after
                           the merge is the check. A finished red run and a PASS for another head still refuse. A red main gates no PASS: it lifts a pending run as a green main does. GitHub reads a pending required check as BLOCKED,
                           so the PUT goes on past that one read and GitHub refuses it or not; BEHIND still refuses.
-                          A confirm in the cloud needs a lane-lint PASS for the head's sha. Any pull request skips it, a lane PR included, when the all-jobs-passed rollup is green on that exact head:
+                          A confirm in the cloud, or under a base stamp merge.requiredChecks "none", needs a lane-lint PASS for the head's sha. Any pull request skips it, a lane PR included, when the all-jobs-passed rollup is green on that exact head:
                           then it skips the lint and prints one `merge: lane lint skipped ...` line naming the rollup and the head's first 9 characters.
   merge <pr> --confirm --express   go on to the merge only for a prose-only diff (main's ci-scope.sh turns on nothing) whose body has a `Ruling: <id>`
                           line naming an entry in origin/roadmap's rulings; any other case refuses before a push.
@@ -11111,7 +11111,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 return 0
             return draft_step(root, cfg, a.pr, h, info, merge_main=True)
         checked = None  # the head the lane-lint PASS names; confirm refuses any other
-        if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and isinstance(h, Host) and not info["draft"]:  # a scripted host that is no Host brings its own reads; a draft is the records step, never a join
+        if a.confirm and (os.environ.get("CLAUDE_CODE_REMOTE") == "true" or cfg["merge"].get("requiredChecks") == "none") and isinstance(h, Host) and not info["draft"]:  # under a "none" stamp no CI proves the head, so the lane lint is owed on a computer too (step pushdown-runs-child-lane-lint); a scripted host that is no Host brings its own reads; a draft is the records step, never a join
             lint_check(h, a.pr, info, root, a.config)
             checked = info["head"]
         if a.confirm and not info["draft"] and not merged_by_queue:  # a hint on the ready pull request, before the lock; a draft's confirm is the records step
