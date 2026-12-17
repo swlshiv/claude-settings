@@ -162,7 +162,7 @@ MUTANTS_DIR = "hooks/mutants"
 # The section files of GUARD_SUITE, which runs them in its own globals.
 SECTION_GLOB = "tests/guard/*"
 
-# The suites checks.yml runs in shard jobs or under a step cap of its own (glob -> reason).
+# The suites checks.yml runs in shard jobs of their own (glob -> reason).
 HEAVY = {
     GUARD_SUITE: "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
     SECTION_GLOB: "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",
@@ -932,9 +932,9 @@ def command_for(test, runs, env_ok=False):
 LABELS = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}
 
 # The draft run's Linux leg runs its pick in this many shards, one job each. Suite i of the pick, sorted by path, goes to shard i mod
-# LINUX_SHARDS: the split reads only the pick, so no list of suite times can go stale. One leg ran about 70 min against the run job's
-# 60-min cap (decision ci-job-caps); raise this when a shard nears the cap, with the measured shard times in that change. Two shards
-# were not enough: run 47372062971 lost shard 2 of 2 at the cap with 43 of 45 files passed in 57.6 min, while shard 1 took 40 min. Shard 2
+# LINUX_SHARDS: the split reads only the pick, so no list of suite times can go stale. One leg ran about 70 min, so the shards cut the wall
+# time of the run: no job has a time cap (decision hang-stop), and the shard count is a speed choice. Raise it when one shard is the slowest
+# job of the run. Two shards were uneven: run 47372062971 gave shard 2 of 2 57.6 min with 43 of 45 files passed, while shard 1 took 40 min. Shard 2
 # held hooks/test_mutate_ci.py (1058 s), hooks/test_refresh_whole.py (573 s) and hooks/test_checks_never_raise.py (456 s).
 LINUX_SHARDS = 3
 

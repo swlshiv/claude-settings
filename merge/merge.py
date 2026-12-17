@@ -549,22 +549,10 @@ def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, ra
     return r.returncode, (r.stdout + r.stderr).strip()
 
 def sh_until_hang(args, cwd, env, hang):
-    """A run with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds (bin/verdict's check, the one home).
-    stdout is read back from a temp file, and stderr goes straight to ours. -> (code, stdout); HANG_EXIT when the stop ended the run."""
-    watcher = _nowindow.load_verdict()
-    with tempfile.TemporaryFile() as out:
-        _nowindow.warm_job_api()
-        proc = _nowindow.Popen(args, cwd=cwd, env=env, stdout=out)
-        _nowindow.put_in_job(proc)
-        try:
-            with _nowindow.forward_signals(proc):
-                code, _ = watcher.hang_wait(proc, out, hang)
-        except BaseException:  # Ctrl-C to merge alone leaves the child's tree running
-            _nowindow.kill_tree(proc, signal.SIGTERM)
-            proc.kill()
-            raise
-        out.seek(0)
-        return code, out.read().decode("utf-8", errors="replace").strip()
+    """A run with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds (_nowindow.run_until_hang, over bin/verdict's
+    check, the one home). stdout is read back from a temp file, and stderr goes straight to ours. -> (code, stdout); HANG_EXIT when the stop ended the run."""
+    code, text, _ = _nowindow.run_until_hang(args, hang, cwd=cwd, env=env)
+    return code, text.strip()
 
 def git(cwd, *a, input=None):
     return sh(["git", "-C", cwd, *a], input=input)

@@ -87,7 +87,7 @@ OK_MARKER = ".ok"
 VENV_PARTS = frozenset(("bin", "include", "lib", "lib64", "scripts", ".gitignore", "pyvenv.cfg"))
 FLAGS = ["-t=" + TARGET, "--eval-annotations", "--no-tips", "--violations", "--quiet", "--no-make-paths-absolute"]
 CHUNK = 100  # files per vermin run, so a Windows command line stays short
-STALE_AFTER = 3600  # seconds: age past which a stage or .old- folder of a killed run is swept. An age, not a cap on a run: the hang stop ends a hung install
+STALE_AFTER = 3600  # seconds: age past which a stage or .old- folder of a killed run is swept. It limits no run: only the hang stop ends a hung install
 BUILTIN_TYPES = frozenset(("int", "str", "float", "bool", "bytes", "list", "dict", "set", "tuple", "frozenset",
                            "type", "object"))
 MARKER = re.compile(r"#\s*(?:novermin|novm)\b")  # vermin's own marker words
