@@ -56,15 +56,16 @@ def build_pick_fixtures():
 lazy_fixture([PICK_LOCAL_ROSTER, PICK_BODY_FILE], build_pick_fixtures)
 
 
-def pick_send(name, expected, message, tool=PICK_SEND, env=PICK_COORD_ENV, cwd=ROSTER_REPO, **extra):
+def pick_send(name, expected, message, tool=PICK_SEND, env=PICK_COORD_ENV, cwd=ROSTER_REPO, stderr_carries=(), **extra):
     """A send_message or SendMessage the rule judges. A send_message tool names its peer in session_id, SendMessage in `to`.
-    `extra` adds to the call's payload, such as agent_id."""
+    `extra` adds to the call's payload, such as agent_id. `stderr_carries` names what an allow must print on stderr."""
     peer = {"to": PICK_PEER} if tool == PICK_AGENT else {"session_id": ROSTER_RUNNER}
     if expected == "deny":
         add(name, "deny", rule=PICK_RULE, carries=("no ruling found",), tool=tool, cwd=cwd, env=env, message=message,
             **dict(peer, **extra))
     else:
-        add(name, "allow", tool=tool, cwd=cwd, env=env, silent=True, message=message, **dict(peer, **extra))
+        add(name, "allow", tool=tool, cwd=cwd, env=env, silent=True, stderr_carries=stderr_carries, message=message,
+            **dict(peer, **extra))
 
 
 def pick_mail(name, expected, command, env=PICK_COORD_ENV, cwd=ROSTER_REPO):
@@ -171,7 +172,7 @@ pick_send("pick-cites-ruling: pinned-pick: a labeled Hold: line is refused with 
 pick_send("pick-cites-ruling: a triage session's pick is not judged", "allow", PICK_MESSAGE, env=PICK_TRIAGE_ENV)
 pick_send("pick-cites-ruling: a sender on no roster row is not judged", "allow", PICK_MESSAGE, env=PICK_LANE_ENV)
 pick_send("pick-cites-ruling: an unreadable roster fails open: the pick passes", "allow", PICK_MESSAGE,
-          cwd=ROSTER_UNREADABLE)
+          cwd=ROSTER_UNREADABLE, stderr_carries="pick-cites-ruling check failed open")
 # An empty roster is readable: the lease refs answer, and no live lease is among them, so the sender is no coordinator.
 # The target-id guard refuses a session id on an empty roster, so this row sends to an agent name.
 # The SendMessage Pick: row in the deny section refuses the same message on ROSTER_REPO, so this row is that refusal's
