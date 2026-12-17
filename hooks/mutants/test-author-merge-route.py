@@ -72,4 +72,12 @@ ROWS = [
      "(not lines[end].strip() or indent(lines[end]) >= key)",
      "(not lines[end].strip() or indent(lines[end]) >= key - 2)",
      "guard", "resolves hunk 2 of a two-hunk workflow to the run line"),
+    ("test-author merge route: a diff3 base label is kept, so the step read stops at it and misses the run line below it",
+     'elif keep_bodies and inside and line.startswith("|||||||"):',
+     'elif keep_bodies and inside and False:',
+     "guard", "is refused while hunk 2 holds a base label"),
+    ("test-author merge route: a column-0 comment inside a hunk is kept, so the step read stops at it and misses the run line below it",
+     'elif keep_bodies and inside and (base or line.startswith("#")):',
+     'elif keep_bodies and inside and (base):',
+     "guard", "is refused while hunk 2 holds a column-0 comment"),
 ]
