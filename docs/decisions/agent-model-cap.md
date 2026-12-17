@@ -144,7 +144,7 @@ Cost, as the builder measured it: with no model named, no model call and no file
 
 Not built:
 - A judge at each new owner message and each report, and the non-blocking fallback: a spawn after a hold ends is rewritten to its role's row, not paused. Owner approval 12:18 CST Nov 25.
-- Relays. A hold covers only the session he typed in.
+- Relays. A hold covers only the session he typed in, except a relay whose quote equals one whole record he typed in the sender's chat: the receiver holds the model his words name (owner, ruling `own-relayed-override-checked-quote`, 21:35 CST Dec 16, 2026, and his 08:58 CST Dec 17 pick "Whole-record quote"; decision `owner-override`, section "The owner's words only"). The model judge still reads his words, and a relayed hold lifts no Haiku-floor or other row.
 - An `Agent` spawn with no model is not judged against a hold (`role_hold_verdict`).
 - The Opus plain ask's seed check (`_seed_record`) runs only in a cloud session. A local started session's seed brief is not checked for it.
 
