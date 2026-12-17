@@ -17,8 +17,8 @@ What stays code, and what goes:
 - A guard section header (line 1, `# section <n>`, the text lint/_guard_sections.py HEADER matches) is a comment to the tokenizer
   but names the section the guard suite loads and checks, so a change to it is code.
 - A UTF-8 BOM is no token to the tokenizer, but the guard section reader decodes with utf-8, which keeps the BOM and so hides a line-1
-  header behind it. The tokenizer reports a BOM in its ENCODING token on some Python versions and not on others (3.15 says 'utf-8'
-  either way), so py_code reads the BOM from the bytes and keeps it as a token: adding or removing one is code.
+  header behind it. The tokenizer reports 'utf-8' in its ENCODING token with or without a BOM (read on 3.9, 3.12, 3.14 and 3.15),
+  so py_code reads the BOM from the bytes and keeps it as a token: adding or removing one is code.
 - A `# noqa`, `# type:`, `# pragma`, `# shellcheck` or other tool directive is a comment here, and a change to one reads as
   comment-only. The tools that read them (Ruff, mypy, ShellCheck) run in the `Code check` step of the `checks` job, which no flag
   turns off and which starts on every comment-only run, so a directive that breaks a tool still turns the run red.
