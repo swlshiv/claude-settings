@@ -9,7 +9,7 @@ Express lanes that are ready at the same time go to main in one express batch, a
 - An express lane that turns ready after the build joins the next express batch (the late-lane rule of skill `ci-hygiene` step 8; ruling R65 is silent on it).
 - Ruling R55 parts 2 to 4 stand: a batch already in CI is cancelled for the express batch, then merges main in and reruns.
 - The cancel (R55 part 2, above) is the one exception to "the next batch builds and runs on top of the one in CI" (skill `ci-hygiene` step 8). A lone express lane is its own express batch.
-- When act 4 of R42 part 2 (the removal act) lands and per-lane merges replace batches (decision `all-repos-switch-together`), this rule ends with the batches it covers.
+- Batches still form by the situation (decision `session-tiers`). This rule governs each express batch that forms.
 
 Why: five express lanes (#2916, #2671, #2990, #2969, #2986) queued to run alone, one after another. That was about 4 hours of CI at 48 minutes a run (batch 107, one run), read 16:52 CST Nov 12 (ruling R65); unmeasured here.
 
