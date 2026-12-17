@@ -1,1 +1,0 @@
-- red-main-read-newest-50: The decision push-skip-on-proven-tree and the debt red-daily-not-yet-visible both name the newest 50 runs as the limit of the red-main read. The #4719 review flags both (F8, F9). Check the count against merge/merge.py before a fix. Seen: 2026-12-12 x1
