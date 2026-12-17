@@ -21,6 +21,7 @@ import contextlib
 import copy
 import importlib.util
 import inspect
+import io
 import json
 import os
 import re
@@ -449,6 +450,63 @@ class WaitingPage(Tree):
         self.assertFalse(self.layout.is_waiting_page_url(self.tree, self.URL))
         self.roll_out()
         self.assertFalse(self.layout.is_waiting_page_url(self.tree, self.URL))
+
+    LINK_A = "https://claude.ai/artifact/probe-page-a"  # the page's link in account acct-a
+    LINK_B = "https://claude.ai/artifact/probe-page-b"  # the page's link in account acct-b
+    NEW_B = "https://claude.ai/artifact/probe-page-c"  # a new link for account acct-b
+
+    def two_links(self):
+        return [{"account": "acct-a", "url": self.LINK_A}, {"account": "acct-b", "url": self.LINK_B}]
+
+    def link_for(self, links, account):
+        """layout.link_for_account(links, account). While the function is absent, the case fails on this assert, which
+        names the absence, not on an AttributeError."""
+        self.assertTrue(hasattr(self.layout, "link_for_account"),
+                        "layout.link_for_account(links, account) is absent: no shared lookup of an account's link")
+        return self.layout.link_for_account(links, account)
+
+    def test_link_for_account_returns_the_url_of_the_matching_label(self):
+        self.assertEqual(self.link_for(self.two_links(), "acct-b"), self.LINK_B)
+        self.assertEqual(self.link_for(self.two_links(), "acct-a"), self.LINK_A)
+
+    def test_link_for_account_has_no_fallback_to_the_first_link(self):
+        """An account with no link gets None, never the first link: the caller decides what that means."""
+        self.assertIsNone(self.link_for(self.two_links(), "acct-c"))
+
+    def test_link_for_account_of_no_links_is_none(self):
+        self.assertIsNone(self.link_for([], "acct-a"))
+
+    def test_link_for_account_matches_the_label_exactly(self):
+        """A label that is a prefix of a label, another case of it, padded with a space, or empty matches no link."""
+        for account in ("acct", "acct-a2", "ACCT-A", "acct-a ", ""):
+            with self.subTest(account=account):
+                self.assertIsNone(self.link_for(self.two_links(), account))
+
+    def test_readers_of_one_account_agree_on_its_link(self):
+        """On one two-link registry, the three readers match acct-b the same way. waiting_page chooses acct-b's link,
+        set_waiting_page replaces that link and leaves acct-a's, and export_page --all takes the waiting page for
+        acct-b, which is not skipped for want of a link."""
+        entry = {"id": "page01", "role": "waiting-page", "export": "waiting", "collections": ["items"],
+                 "links": self.two_links()}
+        self.put(EXTRAS, json.dumps({"kinds": {}, "artifacts": [entry]}))
+        self.assertEqual(self.layout.waiting_page(self.tree, account="acct-b"), self.LINK_B,
+                         "waiting_page did not choose acct-b's link")
+        self.assertTrue(self.layout.set_waiting_page(self.tree, self.NEW_B, "acct-b"),
+                        "set_waiting_page did not change acct-b's link")
+        self.assertEqual(self.layout.waiting_page(self.tree, account="acct-b"), self.NEW_B,
+                         "waiting_page does not read back the link set_waiting_page wrote")
+        with open(os.path.join(self.tree, *EXTRAS.split("/")), encoding="utf-8") as handle:
+            links = json.load(handle)["artifacts"][0]["links"]
+        self.assertEqual(links, [{"account": "acct-a", "url": self.LINK_A}, {"account": "acct-b", "url": self.NEW_B}],
+                         "set_waiting_page did not replace acct-b's link in place and leave acct-a's")
+        export_page = load("export_page_under_test", os.path.join(REPO, "skills", "waiting-page", "export_page.py"))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            export_page.export_all(self.tree, os.path.join(self.tree, "fetched"), self.tree, False,
+                                   account="acct-b", commit=False)
+        self.assertIn("page01:", printed.getvalue(), "export --account acct-b printed no line for the waiting page")
+        self.assertNotIn("page01: skipped", printed.getvalue(),
+                         "export --account acct-b skipped the waiting page that holds acct-b's link")
 
 
 class RecordBranch(Tree):
