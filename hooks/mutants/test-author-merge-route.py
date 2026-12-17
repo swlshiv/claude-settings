@@ -105,4 +105,8 @@ ROWS = [
      "without_comment_lines(without_conflict_hunks(after, keep_bodies=True))",
      "without_conflict_hunks(after, keep_bodies=True)",
      "guard", "after hunk 2 went to its comment"),
+    ("test-author merge route: the step read cuts every line with a `#`, so a disabler with a trailing comment drops out of the read",
+     'if not line.lstrip().startswith("#")',
+     'if "#" not in line',
+     "guard", "keeps if false with a trailing comment"),
 ]

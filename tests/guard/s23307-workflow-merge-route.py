@@ -125,9 +125,9 @@ TW_DISABLE_CONT_LANE = _tw_disable_ci(TW_DISABLE_CONT)
 TW_DISABLE_IF_LANE = _tw_disable_ci(TW_DISABLE_IF)
 
 
-def _tw_disable_mid(lane_ci):
-    """A test-conflict merge in which the lane's workflow is `lane_ci` and main renames the test a step."""
-    main = [(TEST_A, TW_MAIN_TEST), (CI, TW_MAIN_RENAMED_CI)]
+def _tw_disable_mid(lane_ci, main_ci=TW_MAIN_RENAMED_CI):
+    """A test-conflict merge in which the lane's workflow is `lane_ci` and main's is `main_ci`, which renames the test a step."""
+    main = [(TEST_A, TW_MAIN_TEST), (CI, main_ci)]
     return lambda w: _tw_mid(w, [(TEST_A, LANE_TEXT), (CI, lane_ci)], main, [TEST_A, CI])
 
 
@@ -290,8 +290,8 @@ LOG_CHECKS_EXTRA.append(("builder-refuse: a test-author merge commit that resolv
 LOG_CHECKS_EXTRA.append(("builder-refuse: a test-author merge commit that changes a conflicted package.json build script "
                          "logs author-diff", logged_case("tw-pkg-done", "test-author", "auth1", "author-diff")))
 
-# Two hunks, one step: the two-write hole of the workflow merge route (decision `builders-cannot-edit-tests`, "Merge
-# route"). The lane adds `if: false` under the step's
+# Two hunks, one step: the two-write safety hole of the workflow merge route (decision
+# `builders-cannot-edit-tests`, "Merge route"). The lane adds `if: false` under the step's
 # name and changes its run line. Main renames the step and changes the run line too. Four lines of the step are common to
 # both sides; git joins two conflicts with three or fewer common lines between them into one hunk, so four keeps them
 # apart. Hunk 1 holds the disabler, hunk 2 holds the run line. Resolving hunk 1 alone to the lane side builds a disabled
@@ -636,5 +636,26 @@ NB_CI = os.path.join(NB_MID, CI)
 add("test-author: an Edit that resolves a diff3 hunk whose base holds a test path alone "
     "is allowed when both sides run another path", "allow", tool="Edit", file_path=NB_CI, old_string=NB_HUNK,
     new_string="      - name: Test lane\n        run: python3 tests/test_b.py\n", **_tw_auth(NB_MID))
+
+# A `#` inside a line is not a comment line: a disabler that ends in a comment keeps its text, so it still counts.
+TW_SKIP_LANE = _tw_disable_ci("        if: false # skip\n")
+TW_SKIP_MID = diff_repo("tw-disable-skip-mid", _tw_disable_mid(TW_SKIP_LANE), files=TW_FILES)
+TW_SKIP_CI = os.path.join(TW_SKIP_MID, CI)
+# The run line ends in a comment, and main's run line is the same, so the conflict holds only the step's name and disabler.
+TW_FAST_RUN = "        run: python3 tests/test_a.py # fast\n"
+TW_FAST_LANE = "on: push\njobs:\n  check:\n    steps:\n" + CI_LINT + "      - name: Test a\n" + TW_DISABLE_IF + TW_FAST_RUN
+TW_FAST_MAIN = "on: push\njobs:\n  check:\n    steps:\n" + CI_LINT + "      - name: Test a main\n" + TW_FAST_RUN
+TW_FAST_MID = diff_repo("tw-disable-fast-mid", _tw_disable_mid(TW_FAST_LANE, TW_FAST_MAIN), files=TW_FILES)
+TW_FAST_CI = os.path.join(TW_FAST_MID, CI)
+# A Write that resolves a conflicted workflow to the lane side keeps `if: false # skip` on a test step. The disabler
+# is read, so the step is disabled and the Write is refused.
+add("test-author: a Write that resolves a conflicted workflow to the lane side and keeps if false with a trailing comment "
+    "on a test step is refused", "deny", rule=TA, tool="Write", file_path=TW_SKIP_CI, content=TW_SKIP_LANE,
+    carries=("builder", "Report"), **_tw_auth(TW_SKIP_MID))
+# The disabled step's run line ends in `# fast`. The run line still counts, so the disabled step is refused. A cut that
+# drops every line with a `#` leaves the disabler with no run line, and the Write is allowed.
+add("test-author: a Write that resolves a conflicted workflow to the lane side, with if false on a test step whose run line "
+    "ends in a comment, is refused", "deny", rule=TA, tool="Write", file_path=TW_FAST_CI, content=TW_FAST_LANE,
+    carries=("builder", "Report"), **_tw_auth(TW_FAST_MID))
 
 FAMILY = _TW_PRIOR_FAMILY
