@@ -51,4 +51,12 @@ ROWS = [
      'if not inside and line.startswith("<<<<<<<"):',
      'if not inside and line.lstrip().startswith("<<<<<<<"):',
      "guard", "marker-like line above an untouched -k not slow step"),
+    ("test-author merge route: the verdict reads the workflow with its markers still in it, so a disabler in an open hunk is read without the run line below it",
+     "before, after = lf_text(before), without_conflict_hunks(after, keep_bodies=True)",
+     "before, after = lf_text(before), lf_text(after)",
+     "guard", "whose run line is in hunk 2"),
+    ("test-author merge route: a hunk's separator line is kept, so a step read stops at it and misses a run line on the second side",
+     'elif keep_bodies and inside and line.rstrip("\\n") == "=======":',
+     'elif keep_bodies and inside and line.rstrip("\\n") == "=======" and False:',
+     "guard", "run line is only on the second side"),
 ]

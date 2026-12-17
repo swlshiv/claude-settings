@@ -288,7 +288,8 @@ LOG_CHECKS_EXTRA.append(("builder-refuse: a test-author merge commit that resolv
 LOG_CHECKS_EXTRA.append(("builder-refuse: a test-author merge commit that changes a conflicted package.json build script "
                          "logs author-diff", logged_case("tw-pkg-done", "test-author", "auth1", "author-diff")))
 
-# Two hunks, one step: the two-write hole of debt merge-route-hunk-by-hunk. The lane adds `if: false` under the step's
+# Two hunks, one step: the two-write hole of the workflow merge route (decision `builders-cannot-edit-tests`, "Merge
+# route"). The lane adds `if: false` under the step's
 # name and changes its run line. Main renames the step and changes the run line too. Four lines of the step are common to
 # both sides; git joins two conflicts with three or fewer common lines between them into one hunk, so four keeps them
 # apart. Hunk 1 holds the disabler, hunk 2 holds the run line. Resolving hunk 1 alone to the lane side builds a disabled
@@ -374,5 +375,33 @@ TW_HEREDOC_CI = os.path.join(TW_HEREDOC_MID, CI)
 add("test-author: a Write that keeps both test steps of a conflicted workflow is allowed when a run block holds a marker-like "
     "line above an untouched -k not slow step", "allow", tool="Write", file_path=TW_HEREDOC_CI,
     content=TW_HEREDOC_BASE + TW_LANE_STEP + TW_MAIN_STEP, **_tw_auth(TW_HEREDOC_MID))
+
+# Hunk 2's run line sits only on main's side, below the `=======` that opens that side. The lane side of hunk 2 holds an
+# env block, and main adds the run line at the same place, so the two insertions form one hunk. Resolving hunk 1 alone
+# to the lane side must read the step across hunk 2's separator, so the run line is seen and the disabler is refused.
+# A read that stops at the separator sees no run line. W23 cannot tell the two apart: its run line sits above the separator.
+SEC_BASE = TW_TWO_HEAD + "      - name: Test a\n" + TW_TWO_SHARED
+SEC_LANE = TW_TWO_HEAD + "      - name: Test a\n        if: false\n" + TW_TWO_SHARED + "        env:\n          PYTHONPATH: .\n"
+SEC_MAIN = TW_TWO_HEAD + "      - name: Test a main\n" + TW_TWO_SHARED + "        run: python3 tests/test_a.py --verbose\n"
+SEC_CONFLICTED = (TW_TWO_HEAD + TW_TWO_HUNK1 + TW_TWO_SHARED +
+                  "<<<<<<< HEAD\n        env:\n          PYTHONPATH: .\n=======\n        run: python3 tests/test_a.py --verbose\n>>>>>>> main\n")
+
+
+def _tw_second_side_mid(w):
+    """The merge whose hunk 2 keeps the run line on main's side only. Its workflow must be exactly SEC_CONFLICTED."""
+    _tw_mid(w, [(TEST_A, LANE_TEXT), (CI, SEC_LANE)], [(TEST_A, TW_MAIN_TEST), (CI, SEC_MAIN)], [TEST_A, CI])
+    with open(os.path.join(w, CI), encoding="utf-8") as handle:
+        if handle.read() != SEC_CONFLICTED:
+            sys.exit("fixture setup failed: the workflow in %r is not the two hunks SEC_CONFLICTED names" % w)
+
+
+TW_SECOND_MID = diff_repo("tw-second-side-mid", _tw_second_side_mid, files={**TW_FILES, CI: SEC_BASE})
+TW_SECOND_CI = os.path.join(TW_SECOND_MID, CI)
+# Case W29 (red today): hunk 1 resolved alone to the lane side. The run line is below hunk 2's separator, so a step read that
+# stops at the separator misses it. The verdict must read the step across the separator, so the disabled step is refused.
+# The mutant that keeps the separator line (the `=======` branch of without_conflict_hunks) passes W23 and fails this.
+add("test-author: an Edit that resolves hunk 1 of a two-hunk workflow to the lane side, with if false on a test step whose "
+    "run line is only on the second side of hunk 2, is refused", "deny", rule=TA, tool="Edit", file_path=TW_SECOND_CI,
+    old_string=TW_TWO_HUNK1, new_string=TW_TWO_LANE_RESOLVED, carries=("builder", "Report"), **_tw_auth(TW_SECOND_MID))
 
 FAMILY = _TW_PRIOR_FAMILY
