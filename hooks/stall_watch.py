@@ -149,7 +149,7 @@ Stop: stall_watch.py --stop
   does not block. A gh pr close, a return to draft, a bin/merge with no --confirm and a PR closed by hand print none;
   a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files written. A
   numbered wait left open with a check-in not yet fired costs one `gh api` read of the PR's state, at most
-  PR_STATE_TIMEOUT (2 s), which with BUSY_BUDGET (6 s) stays under the Stop's 10 s; any other Stop starts no process
+  PR_STATE_TIMEOUT (2 s), which with BUSY_BUDGET (6 s) is a bound of our own: settings.json gives the Stop entry no timeout, so the app's command-hook limit applies; any other Stop starts no process
   and makes no network call. Any error prints nothing.
   A shell job about to be listed is dropped when a process under it burns CPU, the watcher's rule (posix with
   lsof only). The job has no pid at Stop, so its processes are the ones that hold its output file as stdout or
@@ -500,7 +500,7 @@ def job_state(pid):
 
 
 CPU_SAMPLE = 1.5  # seconds between the two ps reads at Stop: whole-second CPU time must tick in between
-BUSY_BUDGET = 6.0  # seconds for the whole busy check at Stop; the Stop hook is killed at 10 s (settings.json)
+BUSY_BUDGET = 6.0  # seconds for the whole busy check at Stop; settings.json gives the Stop entry no timeout, so the app's command-hook limit applies and this budget is our own bound
 
 
 def busy_outputs(paths):
@@ -1977,8 +1977,9 @@ def cancel_line(cancels, now):
     return ("The CI wait of this turn is closed. " + "; ".join(parts) + ".") if parts else ""
 
 
-# The Stop hook is killed at 10 s (settings.json). Its two bounded reads, the busy check (BUSY_BUDGET, 6 s) and the one
-# gh call (PR_STATE_TIMEOUT), run one after the other, so their sum is 8 s and leaves 2 s for the python start and scans.
+# settings.json gives the Stop entry no timeout, so the app's command-hook limit applies, not a short cut. The two bounded
+# reads, the busy check (BUSY_BUDGET, 6 s) and the one gh call (PR_STATE_TIMEOUT), run one after the other, so their sum
+# is 8 s: our own bound on how long a Stop waits.
 PR_STATE_TIMEOUT = 2  # seconds the one gh call may take
 SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR with no named repo
 

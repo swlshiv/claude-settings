@@ -20,6 +20,8 @@ import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come f
 
 # The App folder is one that does not exist, under merge/: nothing is made at import, and merge.main reads no App key in this suite.
 os.environ["CLAUDE_MERGE_APP_DIR"] = os.path.join(HERE, "claude-merge-app-none")
+os.environ["CLAUDE_GH_APPS_DIR"] = os.path.join(HERE, "claude-gh-apps-none")  # the gh shim's App folder: missing, as above
+os.environ["CLAUDE_GH_APP_API"] = "http://127.0.0.1:9"  # the gh shim's mint seam: a closed port, as above
 RUN_FOLDER = _test_temp.run_folder()  # one run folder for the module; every beat file of a case is made in it
 
 WATCH = os.path.join(ROOT, "hooks", "stall_watch.py")

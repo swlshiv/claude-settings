@@ -213,8 +213,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        get_session record (read from the transcript) proves no cs-build tag. No record,
                        no transcript or no env id is a refusal.
   lane-closes-after-records
-                       deny. An archive_session of a lane (newest get_session record of the target, read from the
-                       transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
+                       deny. An archive_session, on the remote tool or the desktop tool, of a lane (newest
+                       get_session record of the target, read from the transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
                        equal to its cs-step slug, or while a branch of the record (external_metadata.current_branches)
                        is ahead of its repo's default branch and nothing covers it; the repos are the cs-repo tags,
                        the record's github sources and the repo-named current_branches keys, and a 404 on a compare
@@ -223,7 +223,12 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        one covers only when its head is the tip. A closed unmerged one covers only when the tip is in
                        an open or merged pull request's head. An `archive/<branch>` copy holding the tip covers. No record of the target, a lane with no cs-step or cs-repo
                        tag, and a read that fails (gh missing too) are refusals. A target with no lane tag passes.
-                       An override lifts it.
+                       On the desktop tool, a target with no tagged record is judged by its bare desktop record, with no
+                       gh read (guard_merge._desktop_archive_hit): a parentSessionId makes it a lane; a lane with an
+                       OPEN pull request is refused; MERGED or CLOSED passes. With no pull request, a branch is
+                       refused unless it is in the local origin/main, read in the record's worktreePath or cwd.
+                       On the desktop tool, session_id self is the calling session, read by override.remote_session_id;
+                       a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
                        (shared_names.LANE_GRANT_MARKER), starts with the marker
                        `Lane brief: <step>. Topic: <topic>.` (guard_merge.LANE_BRIEF_MARKER), when the target's newest
@@ -348,8 +353,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        call) that stages added lines on a test path is judged too, by its own `-m` text (or the heredoc body of `-F -`), and a test path written by an earlier step of the call counts when the commit takes the working tree; a
                        merge or other replay in progress is no hit. The refusal for a flagged tip names only
                        commit and push; for a flagged commit below the tip (under a merge at the tip too) it
-                       names commit, rebase and push; for a branch rewritten since its push it names no
-                       command. Cost: one `git log` per push, more only when a commit is a gap.
+                       names commit, rebase and push; for a branch rewritten since its push it names the reword
+                       and a `git push --force-with-lease=<ref>:<sha> origin HEAD:<branch>` push. Cost: one `git log` per push, more only when a commit is a gap.
                        (red-run-trailer-on-test-commits)
   octopus-push         deny. A `git push` whose range (the pushed ref, else HEAD, less every ref of the pushed
                        remote, else origin) adds a merge commit of more than two parents; a merge that a

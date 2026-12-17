@@ -123,6 +123,7 @@ from unittest import mock
 from case_runner_test import Skip, run_cases
 
 import ci_wake  # noqa: E402  the one home of the no-workflows read (hooks/ci_wake.py), beside this file
+import limits  # noqa: E402  the one reader of the app's command-hook limit (hooks/limits.py), beside this file
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
@@ -624,14 +625,15 @@ def stop_watch_rows():
 
 @case
 def settings_has_one_stop_row_for_stop_mode():
-    """S10. settings.json: exactly one Stop row runs stall_watch.py --stop, with timeout 10"""
+    """S10. settings.json: exactly one Stop row runs stall_watch.py --stop, and it sets no timeout, so the app's
+    command-hook limit applies (decision hang-stop)"""
     try:
         rows = stop_watch_rows()
     except (OSError, ValueError) as e:
         return [f"cannot read {SETTINGS}: {e}"]
     problems = expect(len(rows) == 1, f"{len(rows)} Stop rows run stall_watch.py --stop, want 1")
-    problems += expect(all(h.get("timeout") == 10 for h in rows),
-                       f"timeout is {[h.get('timeout') for h in rows]}, want 10")
+    problems += expect(all("timeout" not in h for h in rows),
+                       f"timeout is {[h.get('timeout') for h in rows]}, want none: the app's command-hook limit applies")
     return problems
 
 
@@ -3850,13 +3852,14 @@ BUDGET_SLACK = 1.5  # seconds a Stop may run past BUSY_BUDGET: a python start an
 
 
 def stop_in_budget(elapsed, mod):
-    """Problems when a Stop run took elapsed seconds: over the Stop hook timeout in settings.json, or, when mod
-    has a BUSY_BUDGET, over BUSY_BUDGET plus BUDGET_SLACK. The budget is read from the module under test. The
-    cases time each run with time.monotonic: a time bound is the property under test."""
+    """Problems when a Stop run took elapsed seconds: over the Stop row's timeout in settings.json, or over the app's
+    command-hook limit when the row sets none (decision hang-stop), or, when mod has a BUSY_BUDGET, over BUSY_BUDGET
+    plus BUDGET_SLACK. The budget is read from the module under test. The cases time each run with time.monotonic:
+    a time bound is the property under test."""
     rows = stop_watch_rows()
     if len(rows) != 1:
         return [f"{len(rows)} Stop rows run stall_watch.py --stop, want 1"]
-    hook = float(rows[0].get("timeout", 0))
+    hook = float(rows[0]["timeout"]) if "timeout" in rows[0] else float(limits.limit(limits.COMMAND_HOOK_ROW))
     problems = expect(elapsed < hook, f"Stop took {elapsed:.1f} s, over the {hook:g} s hook timeout")
     budget = getattr(mod, "BUSY_BUDGET", None)
     if budget is not None:
