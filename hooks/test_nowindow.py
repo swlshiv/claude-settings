@@ -283,6 +283,29 @@ class HelperContract(unittest.TestCase):
             self.assertEqual(taskkill.call_count, 1,
                              "taskkill_tree ran %d times for a timed-out tree call" % taskkill.call_count)
 
+    def test_a_stand_in_in_place_before_the_helper_loads_gets_the_tree_call(self):
+        """A stand-in on subprocess.run that is in place when hooks/_nowindow.py imports (a sitecustomize stand-in on Windows) gets a
+        tree=True call with a timeout. The helper reads the patch when the call runs: a run captured at import would send the call down
+        the tree path, which starts the real program past the stand-in. Simulated Windows, with the helper loaded fresh."""
+        stand_in = mock.Mock(name="run", return_value="ret-run")
+        popen = self.stand_in_popen(("", ""), returncode=0)  # stood in so a red is an assert, not a missing program
+        saved = sys.modules.pop("_nowindow", None)
+
+        def restore():
+            sys.modules.pop("_nowindow", None)
+            if saved is not None:
+                sys.modules["_nowindow"] = saved
+        self.addCleanup(restore)
+        with mock.patch.object(subprocess, "run", stand_in), mock.patch.object(subprocess, "Popen", popen):
+            fresh = importlib.import_module("_nowindow")  # imported while the stand-in is in place
+            with on_platform(True):
+                fresh.run(["x"], tree=True, timeout=2)
+        self.assertEqual(stand_in.call_count, 1,
+                         "subprocess.run got %d calls: a tree=True call with a timeout did not reach the stand-in in place at import"
+                         % stand_in.call_count)
+        self.assertNotIn("tree", stand_in.call_args.kwargs, "tree= reached the stand-in")
+        self.assertEqual(stand_in.call_args.kwargs.get("timeout"), 2)
+
 
 class BashLookupOnWindows(unittest.TestCase):
     """On Windows, resolve_program("bash") with no Git Bash on the PATH it is given never returns the WSL launcher in System32."""
