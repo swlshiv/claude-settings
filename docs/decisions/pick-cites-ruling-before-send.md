@@ -44,7 +44,7 @@ A send with no pick statement stops at a regex and reads nothing. A send that st
 - The local id is read from `CLAUDE_CODE_HOST_SESSION_ID`. Decision `lease`, limit (d): it is measured on the Mac desktop app only (roster plan, 14:44 CST Dec 11, 2026). Cloud, Windows and terminal are unmeasured. A desktop build that stops setting it fails open.
 - A nested `claude` process that a session starts inherits the host id and reads as the same session (unmeasured).
 - The lease roster reads the lease refs as the checkout last fetched them (`refs/remotes/origin/lease/`, `hooks/own_session.py`). A coordinator whose lease the last fetch did not bring in passes.
-- Conflict: `tests/guard/s43890-pick-cites-ruling.py` on branch `msg-pick-cite-tests` pins that a local coordinator's uncited pick passes, as a known gap, because its own id is not read. `tests/guard/s43894-pick-cites-ruling.py` on this branch pins that the same pick is refused when `CLAUDE_CODE_HOST_SESSION_ID` holds its id. One home must be retired.
+- A local coordinator's uncited pick is refused when `CLAUDE_CODE_HOST_SESSION_ID` holds its id, on purpose: commit 60840c4707 reversed the earlier passing test (archived as `archive/msg-pick-cite-tests`). Plan rule R51 (owner rulings of 2026-11-12, roadmap branch, line 53) says a coordinator's pick cites a ruling or says `no ruling found: <search>`.
 
 Kind: process
 Home: rule:questions-go-to-owner
