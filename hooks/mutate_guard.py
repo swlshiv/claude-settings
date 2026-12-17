@@ -4860,7 +4860,7 @@ _PATH_NAMES = frozenset(("Path", "PurePath", "PurePosixPath", "PureWindowsPath",
 _PATH_METHODS = frozenset(("Path", "PurePath", "joinpath", "abspath", "realpath", "normpath", "with_name"))
 _FILE_CALLS = frozenset(("open", "copy", "copy2", "copyfile", "copytree", "move", "run", "call", "check_call",
                          "check_output", "Popen", "read_text", "read_bytes"))
-_LOADERS = frozenset(("spec_from_file_location", "SourceFileLoader", "run_path"))
+_LOADERS = frozenset(("spec_from_file_location", "SourceFileLoader", "run_path", "load_family"))  # load_family: merge.py's loader of a family file, by its first argument (decision merge-split-by-family)
 
 
 class _Profile(tuple):
@@ -4905,8 +4905,8 @@ def _load_profile(source: str):
     """(stems, loads, reads) of one Python text, read from its `ast` tree (never its text, so a comment, a string or a
     docstring that names a file is not a load). `stems` are the modules it imports or loads by name: `import`, `from ...
     import`, `importlib.import_module` and `__import__` with a literal name. `loads` are the basenames of the string
-    constants in the path argument of a file loader (`spec_from_file_location`, `SourceFileLoader`, `runpy.run_path`, never
-    the module-name argument). `reads` are the basenames of the string constants of each path expression that copies, opens
+    constants in the path argument of a file loader (`spec_from_file_location`, `SourceFileLoader`, `runpy.run_path`,
+    `load_family` (its first argument), never the module-name argument). `reads` are the basenames of the string constants of each path expression that copies, opens
     or runs a file: an argument of `open`, `shutil.copy*`, `subprocess.run` and the like (`_FILE_CALLS`), and a `os.path.join`,
     `Path` or `/` expression (`_PATH_NAMES`, `_PATH_METHODS`). A text that does not parse has an empty profile.
 
@@ -5248,7 +5248,7 @@ def _load_profile(source: str):
                 if isinstance(first, ast.Constant) and isinstance(first.value, str):
                     stems.add(last(first.value))
             elif func in _LOADERS:
-                skip = 0 if func == "run_path" else 1  # the first argument of the other two is the module name
+                skip = 0 if func in ("run_path", "load_family") else 1  # the first argument of the other two is the module name
                 parts = list(node.args[skip:]) + [kw.value for kw in node.keywords if kw.arg not in ("name", "fullname")]
                 scope = scope_of(node)
                 for part in parts:
@@ -5364,6 +5364,22 @@ def _glob_hit(path: str, reader: str, record) -> bool:
     return head.count("/") == folder.count("/") and fnmatch.fnmatchcase(head, folder) and fnmatch.fnmatchcase(name, base)
 
 
+def _family_suite(item: str, path: str, by_stem: dict, profile_of) -> bool:
+    """True when the suite `item` is the suite of the family file `path` (decision merge-split-by-family). The family file
+    `<loader>_<family>.py` sits beside its loader, which loads it by path (`load_family` in merge.py). The suite is
+    `test_<family>.py` beside the file and imports the loader. No other importer of the loader counts, so a change to a
+    family file does not pick every suite of the loader (debt lane-lint-hub-cost)."""
+    folder, name = os.path.split(path)
+    stem = os.path.splitext(name)[0]
+    for loader_stem in profile_of(item)[0]:
+        for loader in by_stem.get(loader_stem, []):
+            prefix = os.path.splitext(os.path.basename(loader))[0] + "_"
+            if stem.startswith(prefix) and os.path.dirname(loader) == folder and name in profile_of(loader)[1] \
+                    and os.path.basename(item) == "test_%s.py" % stem[len(prefix):] and os.path.dirname(item) == folder:
+                return True
+    return False
+
+
 def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
     """The tracked `test_*.py` suites that test any of `paths`. Per path: each one beside it (`test_<stem>.py`,
     `test_<stem>_*.py`), whether or not it parses, and each one whose profile (`_load_profile`) reads it. A suite loads a
@@ -5452,7 +5468,8 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
                     or _profile_loads(profile_of(item), stem, extension) \
                     or reads_match(item, path) \
                     or path in reached.get(item, ()) \
-                    or (extension == ".py" and stem in reached_stems.get(item, ())):
+                    or (extension == ".py" and stem in reached_stems.get(item, ())) \
+                    or (extension == ".py" and _family_suite(item, path, by_stem, profile_of)):
                 names.add(item)
     return names
 
