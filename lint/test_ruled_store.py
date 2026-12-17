@@ -24,7 +24,6 @@ import sys
 import tarfile
 import tempfile
 import threading
-import time
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -2532,8 +2531,9 @@ class StepRecordsTests(RepoCase):
 
     def test_a_git_that_stalls_before_its_header_is_cut_off_by_the_timeout(self):
         """timeout bounds the whole read, not only the last communicate and the early-exit wait. A git that prints
-        nothing before its tree header, here a child that sleeps, ends the read as "unreadable" within a few seconds
-        and leaves no child running. Red on the old code: the read blocks on the header line until the child exits."""
+        nothing before its tree header, here a child that sleeps 5 s, ends at the timeout of 1 s as "unreadable: git
+        timed out" and leaves no child running. Without that bound the read waits out the sleep and answers "unreadable:
+        git gave no tree", so the state names the timer. Red on the old code. No clock is read: the answer is the state."""
         reader = self.reader()
         repo = self.make_repo("stalled", store=step_tree("alpha"))
         started, box = [], {}
@@ -2541,23 +2541,20 @@ class StepRecordsTests(RepoCase):
 
         def stalled(argv, *args, **kwargs):
             # The stub git: a child that prints nothing and sleeps, in place of a git that stalls before its header.
-            proc = real_popen([sys.executable, "-c", "import time; time.sleep(40)"], *args, **kwargs)
+            proc = real_popen([sys.executable, "-c", "import time; time.sleep(5)"], *args, **kwargs)
             started.append((argv, proc))
             return proc
 
-        worker = threading.Thread(target=lambda: box.update(out=reader(repo, timeout=2)), daemon=True)
-        began = time.monotonic()
+        worker = threading.Thread(target=lambda: box.update(out=reader(repo, timeout=1)), daemon=True)
         try:
             with mock.patch.object(ruled_store._nowindow, "Popen", new=stalled):
                 worker.start()
-                worker.join(10)
-            elapsed = time.monotonic() - began
+                worker.join(30)  # a hang guard, well above the stub's 5 s sleep; the state below is the answer
             self.assertTrue(started, "scope: step_records started no git process")
             self.assertIn("cat-file", started[0][0], "scope: the stalled start is the step read: %r" % (started[0][0],))
-            self.assertFalse(worker.is_alive(), "step_records still blocked 10 s after timeout=2, on the header line")
+            self.assertFalse(worker.is_alive(), "step_records still blocked 30 s after timeout=1, on the header line")
             _records, state, _bad = box["out"]
-            self.assertTrue(state.startswith("unreadable"), "state of a stalled read: %r" % state)
-            self.assertLess(elapsed, 5, "the read took %.1f s with timeout=2" % elapsed)
+            self.assertEqual(state, "unreadable: git timed out", "the state of a stalled read with timeout=1")
             self.assertEqual([proc.pid for _argv, proc in started if proc.poll() is None], [],
                              "child processes still running after the read")
         finally:
