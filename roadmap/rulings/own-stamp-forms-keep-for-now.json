@@ -1,0 +1,11 @@
+{
+  "id": "own-stamp-forms-keep-for-now",
+  "at": "2026-12-17T12:03:00-06:00",
+  "title": "Keep the two stamp forms for now and fix the cause too",
+  "ruling": "Owner, 12:03 CST Dec 17, typed in the messaging lane's chat (relayed by that lane, message 12:05 CST Dec 17), about page item 1189: \"can keep for now (since it is an improvement no?) and fix the cause too?\". The lane maps it to option a, keep both forms (the no-separator stamp and the words-after-zone refusal) in the super pull request, and starts a session header-time-from-clock (local_330279d4-eec6-4221-b203-66f6b377c083) for the cause: headers get their time from the clock (a @@NOW@@ fill on each send path), not from a session's memory. The mapping and the plan are the lane's. His 12:00 CST question that led here is in step message-time-from-clock.",
+  "quote": "can keep for now (since it is an improvement no?)",
+  "source": "Message from the messaging lane to triage, 12:05 CST Dec 17 2026, quoting the owner typed in its chat at 12:03 CST (relayed; the lane's mapping to option a and its plan were not checked by triage).",
+  "status": "open",
+  "supersedes_none": "answers page item 1189; adds a cause fix to step message-time-from-clock",
+  "step": "message-time-from-clock"
+}
