@@ -51,6 +51,7 @@ import re
 import shlex
 import subprocess
 import sys
+import threading
 from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -663,12 +664,14 @@ def step_records(repo_dir, timeout=GIT_TIMEOUT):
     """(records, state, bad): {slug: parsed JSON object} for each `*.json` file in STEP_DIR at
     `refs/remotes/origin/<record branch>` (lint/layout.py record_branch), through ONE `git cat-file --batch` process.
     `bad` names each step file that is no JSON object; it is left out of `records`. state is "ok", "absent" (no repo,
-    no such ref, or no steps folder on it) or "unreadable: <why>" (git failed or answered oddly, or the record branch
-    key is no branch name). Never falls back to a local branch and never fetches. `timeout` bounds each wait on git."""
+    no such ref, or no steps folder on it) or "unreadable: <why>" (git failed, stalled or answered oddly, the record
+    branch key is no branch name, or the layout files cannot be read). Never falls back to a local branch and never
+    fetches. `timeout` bounds the whole read, from the git start to the last answer: a timer kills a git that has not
+    finished by then, and the read ends as "unreadable: git timed out"."""
     import layout  # lint/layout.py, the one reader of the record branch key
     try:
         ref = "refs/remotes/origin/" + layout.record_branch(repo_dir)
-    except layout.LayoutError as exc:
+    except (layout.LayoutError, OSError, UnicodeDecodeError) as exc:
         return {}, "unreadable: " + type(exc).__name__, []
     env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
     try:
@@ -676,13 +679,42 @@ def step_records(repo_dir, timeout=GIT_TIMEOUT):
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     except OSError:
         return {}, "unreadable: git did not start", []
+    fired = threading.Event()
+
+    def cut_off():
+        fired.set()
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+    deadline = threading.Timer(timeout, cut_off)
+    deadline.daemon = True
+    deadline.start()
+    try:
+        result = _read_step_records(proc, ref, timeout)
+    finally:
+        deadline.cancel()
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            try:
+                pipe.close()
+            except Exception:
+                pass
+    return ({}, "unreadable: git timed out", []) if fired.is_set() else result
+
+
+def _read_step_records(proc, ref, timeout):
+    """The answer of step_records from the started `git cat-file --batch` process `proc`. A kill from outside ends
+    each read early; step_records then answers for the timeout."""
     try:
         try:
             proc.stdin.write(("%s:%s\n" % (ref, STEP_DIR.rstrip("/"))).encode())
             proc.stdin.flush()
         except BrokenPipeError:
-            # git exited before it read the request; its stderr says why. The wait is bounded, and the
-            # `finally` below kills and reaps the process on every path.
+            # git exited before it read the request; its stderr says why.
             proc.wait(timeout=timeout)
             if b"not a git repository" in proc.stderr.read(4096):
                 return {}, "absent", []
@@ -717,15 +749,6 @@ def step_records(repo_dir, timeout=GIT_TIMEOUT):
         return records, "ok", bad
     except Exception as exc:
         return {}, "unreadable: " + type(exc).__name__, []
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait()
-        for pipe in (proc.stdin, proc.stdout, proc.stderr):
-            try:
-                pipe.close()
-            except Exception:
-                pass
 
 
 def _apply_commit(recent, tokens):

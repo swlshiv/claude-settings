@@ -1667,14 +1667,14 @@ def roadmap_candidates(root):
     if state != "ok":
         return []
     out, done = [], set()
-    for slug in sorted(records):
+    for slug in sorted(records, key=lambda s: s + ".json"):  # main sorted the file paths: a-b, a.b, a
         step = records[slug]
         parts = [step[k] for k in ("title", "why", "note") if isinstance(step.get(k), str)]
         if parts:
             out.append(("roadmap:" + slug, squash(parts[0], 60), squash(" ".join(parts))))
             if step.get("status") == "done":
                 done.add(out[-1][0])
-    return sorted(out, key=lambda c: c[0] in done)  # stable: slug order within open and within done
+    return sorted(out, key=lambda c: c[0] in done)  # stable: file-path order within open and within done
 
 
 def line_candidates(path, prefix):
