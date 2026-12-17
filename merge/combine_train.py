@@ -54,7 +54,7 @@ A number the tool did not measure prints `unknown` or `n/a (reason)`, never 0 an
 Exit: 0 ok, 1 a member left out or a check failed, 2 something unknown or a run that could not start (a git that is not on PATH included), 3 --build merges alone (fewer than two members).
 Cost: per fold, one `git merge-tree` start per member (against main) and per pair tried and one `git commit-tree` start per merge; per round, one ci-job run per job of the checks when they have a home;
 with --lint, one more ci-job run per batch. --build adds two fetches (origin/main, then refs/pull/N/head of the members), one `git ls-remote`, and the gh reads of merge.reviewed_read when it has no --queue; with or without --queue it adds the reads of read_holds and one more fetch of main (load_config in Host.batch_member_runs; fetch_main fetches it again, which this tool leaves as two) and,
-per member of a folded batch, the two gh calls of Host.checks (check runs, statuses; one more `gh run list` when the rows link several runs), none under requiredChecks none. One temporary worktree per batch. Nothing is logged or left running.
+per member of a folded batch, the two gh calls of Host.checks (check runs, statuses; one more `actions/runs` read when the rows link several runs), none under requiredChecks none. One temporary worktree per batch. Nothing is logged or left running.
 """
 import argparse
 import collections

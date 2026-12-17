@@ -14,7 +14,6 @@ checks, tests, lint, git reads, and a mutant through `~/.claude/bin/red-run`. Yo
 or `git switch`. Never write a file in a repository, stage, commit, or push through the shell. A probe or
 mutant goes in a `~/.claude/bin/red-run` copy, outside every repository. If a check needs a fixture written in
 a repository, report the need instead.
-When worktree isolation refuses a command as too complex, split it into plain, separate commands. A step that still needs a script file is a need to report.
 
 Check each new name in the diff against `GLOSSARY.md` beside the global `CLAUDE.md`. Report a name from its "Not" cell, or a second name for one of its terms.
 
