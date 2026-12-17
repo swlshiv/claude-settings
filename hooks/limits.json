@@ -125,6 +125,39 @@
       "note": "Date is the record's code read of Claude Code 2.1.316; this lane re-read the record and baseline on 2026-12-02. Remote flags can change it."
     },
     {
+      "id": "disk-full-gb",
+      "value": 5.0,
+      "unit": "GB free on a drive",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, typed, 19:34 CST Dec 13 2026: \"15% or 5gb whichever is lessor on the device\"; then 19:38 CST Dec 13 2026: \"yes approved\" (decision machine-load-brake, the full disk line)",
+      "date": "2026-12-13",
+      "source_kind": "owner-ruling",
+      "note": "The GB half of the full disk line (GB of 2**30 bytes): a drive is full when its free space is under the lesser of this and the disk-full-share row's share of the drive. New lanes, agents and lints are refused at it, and a running job stops at it (hooks/guard_load_brake.py load_full)."
+    },
+    {
+      "id": "disk-full-share",
+      "value": 15.0,
+      "unit": "percent of the drive",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, typed, 19:34 CST Dec 13 2026: \"15% or 5gb whichever is lessor on the device\"; then 19:38 CST Dec 13 2026: \"yes approved\" (decision machine-load-brake, the full disk line)",
+      "date": "2026-12-13",
+      "source_kind": "owner-ruling",
+      "note": "The share half of the full disk line: a drive is full when its free space is under the lesser of this share of the drive and the disk-full-gb row (hooks/guard_load_brake.py load_full)."
+    },
+    {
+      "id": "disk-watch-seconds",
+      "value": 1.0,
+      "unit": "seconds between two reads of the drives",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 23:49 CST Dec 13 2026: \"ok\" to \"every second, always\" (decision machine-load-brake, a running job stops on a full disk)",
+      "date": "2026-12-13",
+      "source_kind": "owner-ruling",
+      "note": "How often bin/verdict and compile-queue run read the home and temp drives while their child runs (hooks/_nowindow.py disk_tick_seconds)."
+    },
+    {
       "id": "enqueue-lock-poll-seconds",
       "value": 5,
       "unit": "s",
