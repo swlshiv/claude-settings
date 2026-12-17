@@ -37,7 +37,7 @@ GH_TOKEN_REASON = (
     "`if ($env:GH_TOKEN) { 'set' }` in PowerShell. Hand the token to the command that needs it (`gh ...`, or "
     "`GH_TOKEN=$(gh auth token -u <login>) gh ...`) and drop the print. `gh auth token` is allowed only as the value of an "
     "assignment. To see which login a call uses, run `gh api user --jq .login`. "
-    "(debt gh-login-shared-by-sessions, a session's own gh login)"
+    "(decision env-file-stays-unread, a secret's value stays out of the session; the debt gh-login-shared-by-sessions says why the token is there)"
 )
 
 # The variable's value, as a Bash or PowerShell expansion. `${GH_TOKEN:+set}`, `${GH_TOKEN+set}` and `${#GH_TOKEN}` hold no value.
