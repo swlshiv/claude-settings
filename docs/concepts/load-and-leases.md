@@ -25,9 +25,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit f89ac3422419aa5701705dd8a0cd585d6f01b2aa
+Built from store commit 5101cf1fb39bdbdc89d5a7bcdcc4c2d068aeb19d
 
-Built from records commit 5b49aee4eac6a3539cc8789ee13778ec5ad3d973
+Built from records commit 9fcff136025c496c39be106708b43ea75ed93468
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -43,6 +43,7 @@ Built from records commit 5b49aee4eac6a3539cc8789ee13778ec5ad3d973
 - record, 2026-12-04: "Who reads the CPU today." — machine-load-brake, no step
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
+- record, no date: "A running job stops on a full disk." — machine-load-brake, no step
 - record, no date: "Not covered: `start_session`." — machine-load-brake, no step
 - record, no date: "The refusal" — machine-load-brake, no step
 - record, 2026-11-19: "A read error counts as normal." — machine-load-brake, no step
