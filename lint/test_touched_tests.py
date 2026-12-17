@@ -3060,14 +3060,18 @@ class WindowsShardSplit(SelectorBase):
     HALVES = ["merge/test_merge.py::RedMainBrake::1/2", "merge/test_merge.py::RedMainBrake::2/2",
               "merge/test_merge.py::GhHalf::1/3", "merge/test_merge.py::GhHalf::2/3", "merge/test_merge.py::GhHalf::3/3"]
 
-    def split(self, picks, table_text=None):
-        """-> (items, entries): windows_items and windows_entries of the module for `picks`, with its SECONDS_TABLE set to a fixture written
-        from `table_text` (the TABLE dict as JSON when None)."""
+    def use_table(self, table_text=None):
+        """-> the module, with its SECONDS_TABLE set to a fixture written from `table_text` (the TABLE dict as JSON when None)."""
         module = self.selector_module()
         table = os.path.join(tempfile.mkdtemp(dir=self.run_dir), "suite-seconds.json")
         with open(table, "w", encoding="utf-8") as f:
             f.write(json.dumps(self.TABLE) if table_text is None else table_text)
         module.SECONDS_TABLE = table
+        return module
+
+    def split(self, picks, table_text=None):
+        """-> (items, entries): windows_items and windows_entries of the module for `picks`, read from the fixture table."""
+        module = self.use_table(table_text)
         items = module.windows_items(picks)
         return items, module.windows_entries(items)
 
@@ -3103,7 +3107,7 @@ class WindowsShardSplit(SelectorBase):
         self.assertEqual(shards, expected, f"the shards are not the balance by seconds (longest first, into the lightest): {shards}")
 
     def test_an_unreadable_seconds_table_exits_1_for_a_windows_pick(self):
-        for label, text in (("not JSON", "{ not json"), ("a JSON list, not an object", "[]"), ("no windows_unlisted_s key", "{}")):
+        for label, text in (("not JSON", "{ not json"), ("a JSON list, not an object", "[]"), ("no windows_unlisted_s key", '{"files": {}, "windows_units": {}}')):
             with self.subTest(table=label):
                 err = io.StringIO()
                 with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
@@ -3140,7 +3144,7 @@ class WindowsShardSplit(SelectorBase):
     def test_write_outputs_gives_each_half_its_units_command(self):
         """The Windows command map keys each half `unit::i/n` with the command its unit's run line names, so the run step finds the command
         of the item it runs (lane-touched-tests.yml reads commands_windows per item)."""
-        module = self.selector_module()
+        module = self.use_table()
         unit = self.UNITS[0]
         halves = [f"{unit}::1/2", f"{unit}::2/2"]
         printed = io.StringIO()

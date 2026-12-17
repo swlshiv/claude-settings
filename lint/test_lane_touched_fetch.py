@@ -872,10 +872,13 @@ class RunStepBinding(unittest.TestCase):
         self.assertEqual(sorted(ran), sorted(WIN_FULL), "the Windows shards together do not run each listed Windows file once")
 
     def test_a_windows_class_half_runs_through_class_shard_with_its_i_of_n(self):
-        unit = "merge/test_merge.py::RedMainBrake"  # the real table splits this class into two halves
+        unit = "merge/test_merge.py::RedMainBrake"  # the real table gives this class the parts its row names
+        with open(os.path.join(os.path.dirname(SELECTOR), "suite-seconds.json"), encoding="utf-8") as f:
+            parts = json.load(f)["windows_units"][unit]["parts"]
         shards = self.run_windows_shards([unit])
         items = sorted(item for files, _, _, _ in shards for item in files)
-        self.assertEqual(items, [f"{unit}::1/2", f"{unit}::2/2"], "the Windows items are not the two halves of the split class")
+        self.assertEqual(items, sorted(f"{unit}::{i}/{parts}" for i in range(1, parts + 1)),
+                         "the Windows items are not the halves the split class's row gives")
         want = []
         for item in items:
             path, cls, half = item.split("::")
