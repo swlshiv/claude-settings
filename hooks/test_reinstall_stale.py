@@ -88,6 +88,8 @@ DECOY_CAUSE = "an early error that a later one supersedes"
 FINAL_CAUSE = "the last error, the one a user must read"
 EARLIER_WARN = "an earlier warning that a later one supersedes"
 WARNING_CAUSE = "the last warning, the one a user must read"
+# An ERROR the window case writes before a flood longer than the cause window: no failure line may name it.
+WINDOW_CAUSE = "an early error that the cause window does not reach"
 # The text of the ERROR line a tool prints with no script prefix: it carries a credential, so no failure line may name it.
 UNPREFIXED_ERROR = "ERROR: Could not fetch https://user:tok123@host/x.whl"
 # The length a failure line's cause is cut to. The cap is CAUSE_MAX in hooks/stale_install.py: a change to that cap changes
@@ -289,6 +291,12 @@ SEED_FILES = {
 
 def tearDownModule():
     shutil.rmtree(ROOT, ignore_errors=True)
+
+
+# The flood the flood cases write: 5000 prefixed lines with no ERROR or WARN word, about 295 KB. Its length is a literal
+# in each case's scope check (256 KiB), so a change to the hook's window moves the verdict, never the scope.
+def cause_flood():
+    return "".join("claude-settings: copying hook file %05d into the checkout\n" % i for i in range(5000))
 
 
 def read_text(path):
@@ -1060,7 +1068,7 @@ class StaleInstall(unittest.TestCase):
     def test_installer_flood_names_the_last_error(self):
         fx, old, new = behind(self._testMethodName)
         self.assertNotEqual(fx.origin_tip("main"), fx.record_sha(), "scope: origin is not ahead of the record")
-        flood = "".join("claude-settings: copying hook file %05d into the checkout\n" % i for i in range(5000))
+        flood = cause_flood()
         text = "claude-settings: ERROR: %s\n" % DECOY_CAUSE + flood + "claude-settings: ERROR: %s\n" % FINAL_CAUSE
         self.assertGreater(len(text), 256 * 1024, "scope: the installer output is not over 256 KiB")
         out = fx.installer_text("installer-out.txt", text)
@@ -1071,6 +1079,18 @@ class StaleInstall(unittest.TestCase):
                          "the installer output held the reinstall until its timeout: %r" % run.lines)
         self.assertEqual(run.lines, [PREFIX + "reinstall failed (exit 1): ERROR: " + FINAL_CAUSE],
                          "the failure line does not name the last ERROR, not an earlier one: %r" % run.lines)
+
+    def test_installer_error_past_the_window_is_not_named(self):
+        fx, old, new = behind(self._testMethodName)
+        self.assertNotEqual(fx.origin_tip("main"), fx.record_sha(), "scope: origin is not ahead of the record")
+        flood = cause_flood()
+        self.assertGreater(len(flood), 256 * 1024, "scope: the flood is not over the 256 KiB cause window")
+        text = "claude-settings: ERROR: %s\n" % WINDOW_CAUSE + flood
+        out = fx.installer_text("installer-out.txt", text)
+        run = fx.run_hook(stub_exit="1", stub_out=out, reinstall_timeout="20")
+        self.assertEqual(fx.installer_runs(), ["--cloud"], "scope: the installer did not run once with --cloud")
+        self.assertEqual(run.lines, [PREFIX + "reinstall failed (exit 1)"],
+                         "the failure line names an ERROR from before the cause window: %r" % run.lines)
 
     def test_installer_cause_over_400_characters_is_cut_at_the_cap(self):
         fx, old, new = behind(self._testMethodName)
