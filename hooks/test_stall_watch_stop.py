@@ -78,9 +78,11 @@ transcript and prints one JSON line `{"decision": "block", "reason": "..."}`, or
   A merge with only flags and their values (`gh pr merge --squash --body "x"`) is bare, so it closes the wait
   too. A merge with `--auto` closes nothing: nothing has merged yet. A `$VAR` PR word is bare, and a wait on
   `$VAR` closes on any merge or close, as a bare wait does.
-- A check-in is a later call of send_later, create_trigger, CronCreate or ScheduleWakeup. A check-in whose
-  tool_result is an error does not count; one with no result yet, or a good result, does. An open wait with no
-  check-in after its anchor (the newest ready call or red verdict) blocks, and the reason names the PR.
+- A check-in is a later call of send_later, create_trigger, CronCreate or ScheduleWakeup, bare or on the
+  claude-code-remote server. Another MCP server's tool of the same short name (Neon's create_trigger) is no check-in.
+  A check-in whose tool_result is an error does not count; one with no result yet, or a good result, does.
+  An open wait with no check-in after its anchor (the newest ready call or red verdict) blocks, and the reason
+  names the PR.
   A bad or unreadable transcript prints nothing.
 - A running-status read of a PR this session opened also opens a wait. A PR is opened by a Bash `gh pr create`
   whose stdout names its /pull/N URL, or by the GitHub MCP create_pull_request whose result holds the URL and the
@@ -121,6 +123,7 @@ from unittest import mock
 from case_runner_test import Skip, run_cases
 
 import ci_wake  # noqa: E402  the one home of the no-workflows read (hooks/ci_wake.py), beside this file
+import limits  # noqa: E402  the one reader of the app's command-hook limit (hooks/limits.py), beside this file
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
@@ -622,14 +625,15 @@ def stop_watch_rows():
 
 @case
 def settings_has_one_stop_row_for_stop_mode():
-    """S10. settings.json: exactly one Stop row runs stall_watch.py --stop, with timeout 10"""
+    """S10. settings.json: exactly one Stop row runs stall_watch.py --stop, and it sets no timeout, so the app's
+    command-hook limit applies (decision hang-stop)"""
     try:
         rows = stop_watch_rows()
     except (OSError, ValueError) as e:
         return [f"cannot read {SETTINGS}: {e}"]
     problems = expect(len(rows) == 1, f"{len(rows)} Stop rows run stall_watch.py --stop, want 1")
-    problems += expect(all(h.get("timeout") == 10 for h in rows),
-                       f"timeout is {[h.get('timeout') for h in rows]}, want 10")
+    problems += expect(all("timeout" not in h for h in rows),
+                       f"timeout is {[h.get('timeout') for h in rows]}, want none: the app's command-hook limit applies")
     return problems
 
 
@@ -1912,8 +1916,10 @@ def block_text(out):
     return ""
 
 
-def agent_block(out, aid):
-    """The problems with the Stop output as the one block line that names agent aid and asks for a send_later check-in."""
+def agent_block(out, aid, desktop=False):
+    """The problems with the Stop output as the one block line that names agent aid and asks for a check-in. An
+    ordinary session's block asks for send_later. A desktop session's (desktop=True) asks for a CronCreate, with
+    recurring false, or a ScheduleWakeup, and names no send_later: the desktop app has no send_later."""
     if out.strip() == "":
         return ["no block printed, want one naming agent %s" % aid]
     problems = []
@@ -1921,6 +1927,13 @@ def agent_block(out, aid):
     if reason is None:
         return problems
     problems += expect(aid in reason, f"block reason does not name agent {aid}: {reason!r}")
+    if desktop:
+        problems += expect("CronCreate" in reason or "ScheduleWakeup" in reason,
+                           f"desktop block reason does not ask for a CronCreate or ScheduleWakeup check-in: {reason!r}")
+        problems += expect(re.search(r"recurring\W+(?:is\W+)?false", reason) is not None,
+                           f"desktop block reason does not say the CronCreate check-in has recurring false: {reason!r}")
+        problems += expect("send_later" not in reason, f"desktop block reason names send_later: {reason!r}")
+        return problems
     problems += expect("send_later" in reason, f"block reason does not ask for a send_later check-in: {reason!r}")
     return problems
 
@@ -2042,7 +2055,9 @@ def A12_waiting_notice_keeps_the_agent_open_and_blocks_at_31_min():
 def A13_checkin_after_the_crossing_that_names_the_agent_clears_the_block():
     """A13. a background agent launched 31 min before the Stop and still writing: with no check-in, the Stop
     blocks and names it. Control: the same session with a send_later check-in that names it, made 30 s before
-    the Stop (after the crossing at 30 min), prints no block"""
+    the Stop (after the crossing at 30 min), prints no block. Desktop part: the same agent in a desktop session
+    (every record carries entrypoint claude-desktop) blocks with a CronCreate or ScheduleWakeup check-in and no
+    send_later. Its control: Neon's create_trigger that names the agent is no check-in, so that block still prints"""
     aid = agent_id(50)
     folder = new_dir()
     launch, spec = background_agent(folder, aid, agent_step("c1"), 10)
@@ -2055,18 +2070,32 @@ def A13_checkin_after_the_crossing_that_names_the_agent_clears_the_block():
     rc, out, err = run_stop(transcript(recs, agents=[spec], folder=folder))
     problems += expect(rc == 0, f"control: exit {rc}, want 0: {err.strip()[:200]}")
     problems += expect('"decision"' not in out, f"control: a check-in after the crossing left a block: {out[:200]!r}")
+    lead = stamped([prompt("review the diff")], 1900)  # a desktop session opens its turn before the launch
+    folder = new_dir()
+    launch, spec = background_agent(folder, aid, agent_step("c1"), 10)
+    rc, out, err = run_stop(transcript(desktop(lead + stamped(launch, 1860)), agents=[spec], folder=folder))
+    problems += expect(rc == 0, f"desktop: exit {rc}, want 0: {err.strip()[:200]}")
+    problems += ["desktop: " + p for p in agent_block(out, aid, desktop=True)]
+    folder = new_dir()
+    launch, spec = background_agent(folder, aid, agent_step("c1"), 10)
+    recs = lead + stamped(launch, 1860) + agent_checkin(30, aid, tool=NEON_CREATE_TRIGGER)
+    rc, out, err = run_stop(transcript(desktop(recs), agents=[spec], folder=folder))
+    problems += expect(rc == 0, f"desktop, Neon control: exit {rc}, want 0: {err.strip()[:200]}")
+    problems += ["desktop, Neon create_trigger that names the agent: " + p
+                 for p in agent_block(out, aid, desktop=True)]
     return problems
 
 
 @case
 def A13b_checkin_before_the_crossing_another_id_or_an_error_does_not_clear_the_block():
     """A13b. the same 31-min agent with a check-in that does not clear it: one made before the crossing (17 min
-    old then), one that names another agent, and one whose result is an error. Each run still blocks and names
-    the agent"""
+    old then), one that names another agent, one whose result is an error, and Neon's create_trigger that names
+    the agent (another MCP server's tool of the same short name). Each run still blocks and names the agent"""
     aid, other = agent_id(51), agent_id(52)
     variants = (("a check-in made before the crossing", agent_checkin(1000, aid)),
                 ("a check-in that names another agent", agent_checkin(30, other)),
-                ("a check-in whose result is an error", agent_checkin(30, aid, is_error=True)))
+                ("a check-in whose result is an error", agent_checkin(30, aid, is_error=True)),
+                ("another MCP server's create_trigger that names the agent", agent_checkin(30, aid, tool=NEON_CREATE_TRIGGER)))
     problems = []
     for label, extra in variants:
         folder = new_dir()
@@ -3134,6 +3163,7 @@ MCP_READY = "mcp__github__update_pull_request"
 MCP_MERGE = "mcp__github__merge_pull_request"
 SEND_LATER = "mcp__claude-code-remote__send_later"
 CREATE_TRIGGER = "mcp__claude-code-remote__create_trigger"
+NEON_CREATE_TRIGGER = "mcp__Neon__create_trigger"  # another MCP server's tool with the same short name: no check-in
 CHECKIN_TOOLS = (SEND_LATER, CREATE_TRIGGER, "CronCreate", "ScheduleWakeup")
 GREEN = "CI green on %s: no failing jobs" % CI_SHA
 RED = "CI red on %s: lint, unit" % CI_SHA
@@ -3191,20 +3221,22 @@ PENDING_LINE = "lint\tpending\t0\thttps://github.com/%s/%s/actions/runs/%s/job/7
 PASS_LINE = "lint\tpass\t2m3s\thttps://github.com/%s/%s/actions/runs/%s/job/7001" % (CI_OWNER, CI_REPO, RUN_ID)
 
 
-def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None, repo=CI_REPO):
+def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None, repo=CI_REPO, check_in=True):
     """The call that opens a PR this session created, with its result. route 'gh' is a Bash `gh pr create`, whose
     stdout names the PR's URL. route 'mcp' is the GitHub create_pull_request, whose result is the PR object: its number,
     html_url, draft and head ref. ok False is a failed gh create: its error text holds the URL of a PR that already
     existed, and no PR is opened. out, when given, is the stdout of the call (a chained command prints more). repo is
-    the repo the PR is in, CI_REPO when left out."""
+    the repo the PR is in, CI_REPO when left out. check_in: a successful create is followed by one check-in, so the
+    wait a draft create opens is covered and a case reads only what it tests. check_in False leaves the create alone."""
     url = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, repo, number)
+    after = [checkin(SEND_LATER)] if check_in else []
     if route == "mcp":
         inp = {"owner": CI_OWNER, "repo": repo, "title": "Lane", "base": "main", "draft": draft}
         if head:
             inp["head"] = head
         rec = tool_call(MCP_CREATE, inp)
         body = json.dumps({"number": int(number), "html_url": url, "draft": draft, "head": {"ref": head}})
-        return [rec, tool_result(rec["message"]["content"][0]["id"], body)]
+        return [rec, tool_result(rec["message"]["content"][0]["id"], body)] + after
     cmd = command or 'gh pr create%s%s --title "Lane" --body "x"' % (" --draft" if draft else "",
                                                                     " --head " + head if head else "")
     rec = call(cid(), cmd, desc="Open the PR")
@@ -3212,7 +3244,7 @@ def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, ou
     if not ok:
         text = "Exit code 1\naborted: a pull request for this branch already exists: " + url
         return [rec, tool_result(call_id, text, is_error=True, tool_use_result="Error: " + text)]
-    return [rec, bash_result(call_id, out if out is not None else url + "\n")]
+    return [rec, bash_result(call_id, out if out is not None else url + "\n")] + after
 
 
 def status_read(form, target, state, tie=None, command=None):
@@ -3282,6 +3314,14 @@ def pushed(branch, old, new):
     shas git prints (seven characters)."""
     rec = call(cid(), "git push origin %s" % branch, desc="Push the lane branch")
     text = "   %s..%s  %s -> %s\n" % (old[:7], new[:7], branch, branch)
+    return [rec, bash_result(rec["message"]["content"][0]["id"], text)]
+
+
+def pushed_rejected(branch):
+    """A `git push origin <branch>` call and its result when the remote refuses it: git prints a `! [rejected]` line
+    with no old..new range, and no commit reaches the branch."""
+    rec = call(cid(), "git push origin %s" % branch, desc="Push the lane branch")
+    text = " ! [rejected]        %s -> %s (non-fast-forward)\nerror: failed to push some refs\n" % (branch, branch)
     return [rec, bash_result(rec["message"]["content"][0]["id"], text)]
 
 
@@ -3380,15 +3420,18 @@ def expect_block(source, pr=CI_PR, not_named=(), base=None, stop_hook_active=Fal
 
 def block_problems(out, pr=CI_PR, not_named=(), must_name="send_later"):
     """The problems with out as the CI check's one block line (see expect_block). It also serves the in-process
-    cases, which read out without a subprocess. must_name is the check-in tool the reason must name: send_later for
-    an ordinary block, create_trigger for a desktop block (desktop_remedy_problems)."""
+    cases, which read out without a subprocess. must_name is the check-in tool the reason must name, or a tuple of
+    alternatives: send_later for an ordinary block, CronCreate or ScheduleWakeup for a desktop block
+    (desktop_remedy_problems)."""
     if out.strip() == "":
         return ["no CI block printed, want one%s" % ("" if pr is None else f" naming PR {pr}")]
     problems = []
     reason = block_reason(out, problems)
     if reason is None:
         return problems
-    problems += expect(must_name in reason, f"block reason does not say to set a {must_name} check-in: {reason!r}")
+    names = (must_name,) if isinstance(must_name, str) else tuple(must_name)
+    problems += expect(any(name in reason for name in names),
+                       f"block reason does not say to set a {' or '.join(names)} check-in: {reason!r}")
     if pr is not None:
         problems += expect(re.search(r"\b%s\b" % pr, reason) is not None,
                            f"block reason does not name PR {pr}: {reason!r}")
@@ -3433,8 +3476,12 @@ def CI03_ready_then_send_later_passes():
 
 @case
 def CI04_ready_then_create_trigger_passes():
-    """CI04. ready, then a create_trigger check-in: passes. Control: ready with no check-in blocks"""
-    return silent_with_control([ready(), checkin(CREATE_TRIGGER)], [ready()])
+    """CI04. ready, then a create_trigger check-in on the claude-code-remote server: passes. Control: ready with no
+    check-in blocks. Second part: ready, then Neon's create_trigger (another server's tool of the same short name) is
+    no check-in, so the Stop still blocks"""
+    problems = silent_with_control([ready(), checkin(CREATE_TRIGGER)], [ready()])
+    return problems + ["Neon create_trigger counted as a check-in: " + p
+                       for p in expect_block([ready(), checkin(NEON_CREATE_TRIGGER)])]
 
 
 @case
@@ -3805,13 +3852,14 @@ BUDGET_SLACK = 1.5  # seconds a Stop may run past BUSY_BUDGET: a python start an
 
 
 def stop_in_budget(elapsed, mod):
-    """Problems when a Stop run took elapsed seconds: over the Stop hook timeout in settings.json, or, when mod
-    has a BUSY_BUDGET, over BUSY_BUDGET plus BUDGET_SLACK. The budget is read from the module under test. The
-    cases time each run with time.monotonic: a time bound is the property under test."""
+    """Problems when a Stop run took elapsed seconds: over the Stop row's timeout in settings.json, or over the app's
+    command-hook limit when the row sets none (decision hang-stop), or, when mod has a BUSY_BUDGET, over BUSY_BUDGET
+    plus BUDGET_SLACK. The budget is read from the module under test. The cases time each run with time.monotonic:
+    a time bound is the property under test."""
     rows = stop_watch_rows()
     if len(rows) != 1:
         return [f"{len(rows)} Stop rows run stall_watch.py --stop, want 1"]
-    hook = float(rows[0].get("timeout", 0))
+    hook = float(rows[0]["timeout"]) if "timeout" in rows[0] else float(limits.limit(limits.COMMAND_HOOK_ROW))
     problems = expect(elapsed < hook, f"Stop took {elapsed:.1f} s, over the {hook:g} s hook timeout")
     budget = getattr(mod, "BUSY_BUDGET", None)
     if budget is not None:
@@ -5060,19 +5108,22 @@ def desktop_wait(*app, ready_rec=None):
     return desktop([prompt("merge when green"), ready() if ready_rec is None else ready_rec] + list(app))
 
 
-# The desktop app has no send_later, so its green check-in is create_trigger, and a desktop block may name send_later
-# only as absent ("has no send_later"). CronCreate and ScheduleWakeup make the desktop app refuse start_session, so the
-# block names them after create_trigger, if at all (decision ci-wait-reads-run-status).
-DESKTOP_GREEN_CHECKIN = "create_trigger"
+# The desktop app has no create_trigger on macOS (measured: none in 1348 sessions) and no send_later. Its green check-in is a timer:
+# CronCreate with recurring false first, ScheduleWakeup where CronCreate is not there. A live timer makes the app refuse
+# start_session, so the block says to delete a CronCreate with CronDelete first (decision ci-wait-reads-run-status).
+# A block may say "no send_later", the one absent mention, and names no other check-in route.
+DESKTOP_CHECKIN_TOOLS = ("CronCreate", "ScheduleWakeup")
 DESKTOP_ABSENT_CHECKIN = "send_later"
+DESKTOP_NOT_A_ROUTE = "create_trigger"
 
 
 def desktop_remedy_problems(out, pr=CI_PR, not_named=()):
     """The problems with the one block a desktop session prints, read for the remedy: block_problems (one block that
-    names pr and create_trigger), then the reason names Auto-fix, and Auto-fix comes before any check-in tool. The first
-    check-in tool the reason names is create_trigger. The one absent mention, "no send_later", is not a check-in. Any
-    other mention of send_later fails. A block that does not mention send_later passes."""
-    problems = block_problems(out, pr, not_named, must_name=DESKTOP_GREEN_CHECKIN)
+    names pr and a desktop timer), then the reason names Auto-fix, and Auto-fix comes before any check-in tool. The
+    first check-in tool the reason names is CronCreate, ScheduleWakeup is named too, and the reason says recurring is
+    false and names CronDelete once, between CronCreate and ScheduleWakeup. create_trigger is named nowhere. The one
+    absent mention, "no send_later", is not a check-in. Any other mention of send_later fails."""
+    problems = block_problems(out, pr, not_named, must_name=DESKTOP_CHECKIN_TOOLS)
     if out.strip() == "":
         return problems  # no block printed: that one cause is the whole report
     reason = block_reason(out, problems)
@@ -5082,11 +5133,22 @@ def desktop_remedy_problems(out, pr=CI_PR, not_named=()):
     asked = reason.replace("no " + DESKTOP_ABSENT_CHECKIN, "absent")
     problems += expect(DESKTOP_ABSENT_CHECKIN not in asked,
                        f"desktop block reason names send_later other than as absent: {reason!r}")
+    problems += expect(DESKTOP_NOT_A_ROUTE not in reason,
+                       f"desktop block reason names create_trigger, which the desktop app does not have: {reason!r}")
     auto = asked.find("Auto-fix")
     problems += expect(auto >= 0, f"desktop block reason does not name Auto-fix: {reason!r}")
     named = sorted((asked.find(tool), tool) for tool in tools if tool in asked)
-    problems += expect(bool(named) and named[0][1] == DESKTOP_GREEN_CHECKIN,
-                       f"desktop block reason does not name create_trigger as its first check-in tool: {reason!r}")
+    problems += expect(bool(named) and named[0][1] == DESKTOP_CHECKIN_TOOLS[0],
+                       f"desktop block reason does not name CronCreate as its first check-in tool: {reason!r}")
+    problems += expect(DESKTOP_CHECKIN_TOOLS[1] in reason,
+                       f"desktop block reason does not name ScheduleWakeup as the timer where CronCreate is absent: {reason!r}")
+    problems += expect(re.search(r"recurring\W+(?:is\W+)?false", reason) is not None,
+                       f"desktop block reason does not say the CronCreate timer has recurring false: {reason!r}")
+    delete_at = reason.find("CronDelete")
+    problems += expect(reason.find(DESKTOP_CHECKIN_TOOLS[0]) < delete_at < reason.find(DESKTOP_CHECKIN_TOOLS[1]),
+                       f"desktop block reason does not name CronDelete in the CronCreate clause, before ScheduleWakeup: {reason!r}")
+    problems += expect(reason.count("CronDelete") == 1,
+                       f"desktop block reason does not name CronDelete exactly once: {reason!r}")
     if auto >= 0 and named:
         problems += expect(auto < named[0][0], f"desktop block reason names a check-in tool before Auto-fix: {reason!r}")
     return problems
@@ -5144,13 +5206,13 @@ def CI128_bind_of_this_pr_alone_still_blocks():
 @case
 def CI129_set_monitor_of_this_pr_in_a_desktop_session_still_blocks_for_green():
     """CI129. a desktop session whose app turns on Auto-fix for this PR (mcp__ccd_pr__set_monitor, no error) still
-    blocks: Auto-fix covers red, but green needs one create_trigger check-in. The block's reason names create_trigger for
-    green and says Auto-fix covers red (covers_red_problems). Once a create_trigger check-in exists, the Stop passes.
+    blocks: Auto-fix covers red, but green needs one CronCreate check-in. The block's reason names CronCreate for
+    green and says Auto-fix covers red (covers_red_problems). Once a CronCreate check-in exists, the Stop passes.
     Control: with no watcher call, the same session gives the plain desktop block (desktop_block)"""
     inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
     problems = desktop_block(desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF))), pr=CI_PR, watched=True)
-    checked = desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF)), checkin(CREATE_TRIGGER))
-    problems += ["after create_trigger: " + p for p in expect_silent(checked)]
+    checked = desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF)), checkin("CronCreate"))
+    problems += ["after CronCreate: " + p for p in expect_silent(checked)]
     return problems + ["control, no watcher call: " + p for p in desktop_block(desktop_wait())]
 
 
@@ -5186,12 +5248,12 @@ def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
 @case
 def CI131_get_status_bound_and_monitored_still_blocks_for_green():
     """CI131. a desktop session whose get_status (mcp__ccd_pr__get_status, no error) reports this PR bound with
-    monitor.auto_fix on still blocks: Auto-fix covers red, but green needs one create_trigger check-in. The block's reason
-    names create_trigger for green and says Auto-fix covers red (covers_red_problems). Once a create_trigger check-in
-    exists, the Stop passes. Control: with no watcher call, the same session gives the plain desktop block"""
+    monitor.auto_fix on still blocks: Auto-fix covers red, but green needs one CronCreate check-in. The block's reason
+    names CronCreate for green and says Auto-fix covers red (covers_red_problems). Once a CronCreate check-in exists,
+    the Stop passes. Control: with no watcher call, the same session gives the plain desktop block"""
     problems = desktop_block(desktop_wait(*app_call("get_status", {}, status_text(True))), pr=CI_PR, watched=True)
-    checked = desktop_wait(*app_call("get_status", {}, status_text(True)), checkin(CREATE_TRIGGER))
-    problems += ["after create_trigger: " + p for p in expect_silent(checked)]
+    checked = desktop_wait(*app_call("get_status", {}, status_text(True)), checkin("CronCreate"))
+    problems += ["after CronCreate: " + p for p in expect_silent(checked)]
     return problems + ["control, no watcher call: " + p for p in desktop_block(desktop_wait())]
 
 
@@ -5235,9 +5297,11 @@ def CI136_bind_outside_a_desktop_session_still_blocks():
 
 @case
 def CI137_open_wait_in_a_desktop_session_with_no_watcher_call_blocks():
-    """CI137. an open CI wait, no check-in and no app watcher call, in a desktop session: the block still fires. This
-    is the control for CI128 to CI131, and it passes on the code as it is"""
-    return desktop_block(desktop_wait())
+    """CI137. an open CI wait, no check-in and no app watcher call, in a desktop session: the block still fires. Two
+    waits: a ready PR's (desktop_wait), which passes on the code as it is and is the control for CI128 to CI131; and
+    a draft PR the session opened with no check-in, whose create opens the wait the same way (CI151)"""
+    draft = desktop([prompt("merge when green")] + opened("gh", head=OWN_HEAD, check_in=False))
+    return desktop_block(desktop_wait()) + ["draft create: " + p for p in desktop_block(draft, pr=CI_PR)]
 
 
 def monitor_off_text(ref):
@@ -5330,7 +5394,7 @@ def CI143_app_watch_of_another_repos_pr_with_the_same_number_does_not_silence_a_
     update_pull_request with owner and repo) and whose app watches another repo's PR with the same number (set_monitor
     or get_status of other-org/other-repo#N, auto_fix on) does not watch this repo's PR, so the Stop still blocks for
     this PR. Control: this repo's own set_monitor (auto_fix on) makes the reason say Auto-fix covers red, and a
-    create_trigger check-in after it passes"""
+    CronCreate check-in after it passes"""
     other_url = "https://github.com/other-org/other-repo/pull/%s" % CI_PR
     other_ref = "other-org/other-repo#%s" % CI_PR
     inp = {"url": other_url, "auto_fix": True, "address_comments": True}
@@ -5351,9 +5415,9 @@ def CI143_app_watch_of_another_repos_pr_with_the_same_number_does_not_silence_a_
     problems += ["control, this repo's PR: " + p
                  for p in desktop_block(desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF)),
                                                      ready_rec=named[0][1]), pr=CI_PR, watched=True)]
-    checked = desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF)), checkin(CREATE_TRIGGER),
+    checked = desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF)), checkin("CronCreate"),
                            ready_rec=named[0][1])
-    return problems + ["control, this repo's PR with create_trigger: " + p for p in expect_silent(checked)]
+    return problems + ["control, this repo's PR with CronCreate: " + p for p in expect_silent(checked)]
 
 
 @case
@@ -5420,11 +5484,11 @@ def CI150_mcp_opened_pr_then_run_view_naming_its_head_branch_blocks():
 
 
 @case
-def CI151_opened_draft_pr_alone_starts_no_wait():
-    """CI151. a draft PR this session opened, with no read after it, starts no wait. Control: the same PR with a pending
-    checks read after it blocks and names the PR"""
-    run = opened("gh", head=OWN_HEAD)
-    return silent_with_control(run, run + status_read("checks", CI_PR, "pending"))
+def CI151_opened_draft_pr_alone_starts_a_wait():
+    """CI151. a draft PR this session opened, with no check-in and no read after it, starts a wait: Stop blocks and
+    names the PR. Control: the same create with a check-in after it is silent, since the check-in covers that wait"""
+    run = opened("gh", head=OWN_HEAD, check_in=False)
+    return expect_block(run) + ["control: " + p for p in expect_silent(run + [checkin(SEND_LATER)])]
 
 
 @case
@@ -5794,12 +5858,13 @@ def ci_in_process(records):
 
 @case
 def CI189_completed_read_of_another_pr_keeps_the_ready_wait_on_this_one():
-    """CI189. A ready call opens a wait on CI_PR, with no check-in. Then CI_OTHER_PR, which this session opened,
-    gets a pending read and a completed read. Both name another PR, so neither may close or replace the wait on CI_PR:
-    Stop blocks and names CI_PR. Scope first: the ready call alone blocks on CI_PR. Control: CI190"""
+    """CI189. A ready call opens a wait on CI_PR, with no check-in. Then CI_OTHER_PR, which this session opened with no
+    check-in, gets a pending read and a completed read. Both name another PR, so neither may close or replace the wait on
+    CI_PR: Stop blocks and names CI_PR. The other create has no check-in, since a check-in after it would cover the open
+    ready wait on CI_PR. Scope first: the ready call alone blocks on CI_PR. Control: CI190"""
     run = opened("gh", head=OWN_HEAD) + [ready()]
-    other = opened("gh", number=CI_OTHER_PR, head="feat-other") + status_read("checks", CI_OTHER_PR, "pending") \
-        + status_read("checks", CI_OTHER_PR, "pass")
+    other = opened("gh", number=CI_OTHER_PR, head="feat-other", check_in=False) \
+        + status_read("checks", CI_OTHER_PR, "pending") + status_read("checks", CI_OTHER_PR, "pass")
     return ["scope: " + p for p in expect_block(run)] \
         + ["subject: " + p for p in expect_block(run + other, not_named=(CI_OTHER_PR,))]
 
@@ -5869,6 +5934,61 @@ def CI194_read_without_r_from_the_prs_own_folder_opens_the_wait():
         + in_folder(opened("gh", number=OTHER_REPO_PR, head="feat-b", repo=OTHER_CI_REPO), FOLDER_B)
     return expect_block(base + in_folder(status_read("checks", FOLDER_PR, "pending"), FOLDER_A), pr=FOLDER_PR,
                         not_named=(OTHER_REPO_PR,))
+
+
+@case
+def CI195_push_of_the_pr_branch_alone_opens_a_wait():
+    """CI195. a draft PR this session opened on feat-own, with no check-in, then a push of feat-own that moves its head.
+    The push is the newer anchor, so Stop blocks and names the PR with no read after it. Control: the same push with a
+    check-in after it is silent, since the check-in covers the push's wait"""
+    run = opened("gh", head=OWN_HEAD, check_in=False) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    return expect_block(run) + ["control: " + p for p in expect_silent(run + [checkin(SEND_LATER)])]
+
+
+@case
+def CI196_push_of_another_branch_alone_opens_no_wait():
+    """CI196. a draft PR the session opened, its create covered by its check-in, then a push of feat-other, a branch
+    with no PR: the push ties to no PR, so Stop is silent. Control: the same create with a push of feat-own blocks (CI198)"""
+    base = opened("gh", head=OWN_HEAD)
+    return silent_with_control(base + pushed("feat-other", OLD_SHA, OWN_SHA),
+                               base + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
+
+
+@case
+def CI197_rejected_push_of_the_pr_branch_opens_no_wait():
+    """CI197. a draft PR the session opened, its create covered by its check-in, then a push of feat-own that the remote
+    refuses: git prints `! [rejected]` and no new commit reaches the branch, so no run starts and Stop is silent.
+    Control: the same create with a push that lands blocks (CI198)"""
+    base = opened("gh", head=OWN_HEAD)
+    return silent_with_control(base + pushed_rejected(OWN_HEAD), base + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
+
+
+@case
+def CI198_push_after_the_create_checkin_opens_a_new_wait():
+    """CI198. a draft PR this session opened, its create covered by a check-in, then a later push of feat-own: the push
+    is a newer anchor than the check-in, so Stop blocks and names the PR. A check-in covers only the anchors before it.
+    Control: a check-in after that push is silent"""
+    run = opened("gh", head=OWN_HEAD) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    return expect_block(run) + ["control: " + p for p in expect_silent(run + [checkin(SEND_LATER)])]
+
+
+@case
+def CI199_desktop_push_of_the_pr_branch_blocks_and_names_auto_fix_first():
+    """CI199. a desktop session opened a draft PR with no check-in, then pushed feat-own. The one block is a desktop block:
+    its reason names Auto-fix before any check-in tool, and names no create_trigger (desktop_block, CI137)"""
+    run = desktop([prompt("merge when green")] + opened("gh", head=OWN_HEAD, check_in=False)
+                  + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
+    return desktop_block(run, pr=CI_PR)
+
+
+@case
+def CI200_push_anchored_wait_costs_the_transcript_alone():
+    """CI200. cost: the block for a push of a draft PR's branch reads the transcript alone, measured as CI48 and CI178
+    measure their blocks: no process, no network, no write, and no file read but the transcript. A push-path check
+    that asks git or gh would fail this one and pass CI178"""
+    return reads_only_the_transcript([prompt("push the lane branch")]
+                                     + opened("gh", head=OWN_HEAD, check_in=False)
+                                     + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
 
 
 def paused_job(job_id, command):

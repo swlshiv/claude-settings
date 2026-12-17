@@ -1,0 +1,1 @@
+- outsider-fixed-cite-unbacked: docs/decisions/outsider-fixed-numbers.md:131 was flagged unbacked by the prose judge: the 4 s of lock waits and the override read have no cite (the send-busy margin bullet, judge-margin-send-busy). Seen: 2026-12-10 x1

@@ -56,13 +56,18 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 - ruling: coordinator-mailaudit-suite-fan-in-a
 - ruling: mailaudit-322-not-worth-it
 - ruling: own-732-b-keep-322
+- record: ci-checkout-cut
+- record: ci-container-earns-its-pull
+- record: dispatch-not-on-pr-head
+- record: run-cancel
+- record: copied-lists-fail
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a99f6ab77ea655fdcb2961beb522b1cf1de08380
+Built from store commit 7137ae28de9a8c1f962455d75c5e325486d0eee3
 
-Built from records commit 68376b44294281d7c6462f60815d83b10fcec627
+Built from records commit 24d56d6ce455305ad0bf0b9fb56b00f56b6b9bcb
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T11:57:48-06:00: `"note that while both can run in parallel is what immapproving im not saying to do these runs that often anywyas remember how i say tjese checks need to ofcur more effectively its aprt of our larger ci plans"` — store own-724-a-qmax-test-beside-checks, step tci-11-qmax-shards
@@ -111,10 +116,15 @@ Built from records commit 68376b44294281d7c6462f60815d83b10fcec627
 - record, 2026-08-29: Opt-in CI templates are composite actions, ruling text: `` Eight templates any repo can adopt live in one home and one shape: a composite action under `actions/<name>/`, or a plain file where the template is no CI step. `` — opt-in-ci-templates-composite, no step
 - record, 2026-12-03: How CI works in a private (paid) repo, ruling text: `This record says how CI works in a private (paid) repo, under the owner's 2026-12-03 ruling, which replaces the Nov 16 and Nov 28 rulings on hosted CI.` — private-repos-no-ci, no step
 - record, no date: Tests prove outcomes, run where their subject lives, and never fail on runner speed, ruling text: `A test must not fail on runner speed.` — test-strategy-reset, no step
-- record, 2026-10-10: Every PR opens as a draft, and CI skips drafts, except the touched tests, ruling text: `Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft, and CI skips draft PRs.` — draft-until-reviewed, no step
+- record, 2026-10-10: Every PR opens as a draft, and a draft runs the lint jobs and the touched tests, ruling text: `Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft.` — draft-until-reviewed, no step
 - record, 2026-11-24: A ready pull request runs marked Windows tests in its guard and merge slices, ruling text: `Question: which Windows tests does a ready pull request run?` — windows-prs-run-marked-tests, no step
 - record, 2026-11-10: "Report." — mutation-ci-report-and-replay, no step
 - record, no date: "Known-defect replay." — mutation-ci-report-and-replay, no step
 - record, 2026-10-30: Every repo runs the same kinds of checks, ruling text: `Owner, 2026-10-30 15:03 CDT, waiting item 87: every owner repo runs the same kinds of checks, judged by the same outcomes.` — same-check-kinds, no step
 - record, 2026-10-27: iPhone and Mac app tests run in full at milestones, ruling text: `` Owner, 2026-10-27 12:07 CDT, roadmap step c95 (decision `ci-cut-in-steps`, step 3, milestone runs): full-scale test runs happen at milestones, not on every merg… `` — swift-tests-at-milestones, no step
+- record, no date: A CI job fetches full history only when a step reads it, ruling text: `` Owner, 17:47 CST Dec 3, 2026 (id `fb-1747-1`), typed in the Mac lane's chat:… `` — ci-checkout-cut, no step
+- record, 2026-12-03: A container earns its pull only where it pays, ruling text: `73c was typed by the owner in the Mac lane's chat at 17:04 CST, 2026-12-03 ("agreed"), answering the Windows Sim Manager's question 73, which the Mac lane relay…` — ci-container-earns-its-pull, no step
+- record, 2026-12-01: A manual run stays off an open PR's head, ruling text: `Sim Manager pick 1, 2026-12-01 02:44 CST: the guard refuses a manual run when its ref's commit is the head of an open pull request (PR) that shows any run: queu…` — dispatch-not-on-pr-head, no step
+- record, no date: A session's cancel of a moving CI run is refused, ruling text: `Question: who may cancel a CI run?` — run-cancel, no step
+- record, 2026-12-12: A copied list fails the check, ruling text: `Dec 12, 2026, 14:12 CST: the owner bans a retyped list.` — copied-lists-fail, no step
 <!-- concept-rulings:end -->

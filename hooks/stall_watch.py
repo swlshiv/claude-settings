@@ -116,7 +116,9 @@ Stop: stall_watch.py --stop
   CronCreate or ScheduleWakeup call covers it, unless its tool_result has is_error true. An open wait with no check-in prints
   {"decision": "block", "reason": ...} naming the PR (the systemMessage of any stale job rides in the same
   line). Rule git-ci-wait-checks-in. The block names every tool in CI_CHECKIN_TOOLS (CI_REMEDY is built from it),
-  except a desktop session's: CI_REMEDY_DESKTOP names Auto-fix first, then create_trigger as the one green check-in.
+  except a desktop session's: CI_REMEDY_DESKTOP names Auto-fix first, then CronCreate (recurring false), or ScheduleWakeup where
+  CronCreate is not there, as the green check-in (DESKTOP_CHECKIN_TOOLS). A check-in is a bare tool name or one on the
+  claude-code-remote server (checkin_tool); another MCP server's create_trigger is none.
   A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the waited PR gets the
   block too, for the green check-in: Auto-fix wakes on failures, conflicts and comments, and green comes from that
   check-in (owner, 00:36 CST Dec 8, 2026, option a). Its reason says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
@@ -147,7 +149,7 @@ Stop: stall_watch.py --stop
   does not block. A gh pr close, a return to draft, a bin/merge with no --confirm and a PR closed by hand print none;
   a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files written. A
   numbered wait left open with a check-in not yet fired costs one `gh api` read of the PR's state, at most
-  PR_STATE_TIMEOUT (2 s), which with BUSY_BUDGET (6 s) stays under the Stop's 10 s; any other Stop starts no process
+  PR_STATE_TIMEOUT (2 s), which with BUSY_BUDGET (6 s) is a bound of our own: settings.json gives the Stop entry no timeout, so the app's command-hook limit applies; any other Stop starts no process
   and makes no network call. Any error prints nothing.
   A shell job about to be listed is dropped when a process under it burns CPU, the watcher's rule (posix with
   lsof only). The job has no pid at Stop, so its processes are the ones that hold its output file as stdout or
@@ -212,11 +214,15 @@ except ImportError:  # without it a wrapped merge reads as the wrapper and close
         return 0 if tokens else None
 try:
     from shared_names import CI_CHECKIN_TOOLS, TASK_NOTIFICATION_TAG  # the one home of the notice tag and the check-in tools
-    from shared_names import DESKTOP_CHECKIN_TOOL, DESKTOP_MISSING_CHECKIN_TOOL  # the one home of the desktop remedy's tool names
+    from shared_names import DESKTOP_CHECKIN_TOOLS, CHECKIN_DELETE_TOOL, checkin_tool  # the one home of the desktop remedy's tool names, and of reading a call name as a check-in
 except ImportError:  # without the tag no notice can close a job, so Stop prints nothing; without the tools no check-in can be seen, so no CI wait or long-running agent reads as open and Stop never refuses on its own failure
     CI_CHECKIN_TOOLS = ()
     TASK_NOTIFICATION_TAG = None
-    DESKTOP_CHECKIN_TOOL = DESKTOP_MISSING_CHECKIN_TOOL = ""
+    DESKTOP_CHECKIN_TOOLS = ("", "")
+    CHECKIN_DELETE_TOOL = ""
+
+    def checkin_tool(name):
+        return None
 try:
     from shared_names import AGENT_WAITING_TEXT  # the one home of the waiting notice's text
 except ImportError:  # without the text no notice says waiting: an agent's notice closes it, as before
@@ -494,7 +500,7 @@ def job_state(pid):
 
 
 CPU_SAMPLE = 1.5  # seconds between the two ps reads at Stop: whole-second CPU time must tick in between
-BUSY_BUDGET = 6.0  # seconds for the whole busy check at Stop; the Stop hook is killed at 10 s (settings.json)
+BUSY_BUDGET = 6.0  # seconds for the whole busy check at Stop; settings.json gives the Stop entry no timeout, so the app's command-hook limit applies and this budget is our own bound
 
 
 def busy_outputs(paths):
@@ -1103,26 +1109,26 @@ def says_waiting(note):
     return summary is not None and summary.rstrip().endswith(AGENT_WAITING_TEXT)
 
 
-def closed_by_notice(text, keep_waiting=False):
+def closed_by_notice(text, keep_waiting=False, ends=TERMINAL):
     """The ids that text closes. A <task-notification> block with a terminal status closes its <task-id>.
     A terminal block with no <task-id> is a restart notice: it closes each '(task <id>)' it names. A
     reminder that says the background tasks 'are now stopped' closes each '(task <id>)' after that text.
     A non-terminal status closes nothing. With keep_waiting, a terminal notice whose summary ends with the waiting text
     (AGENT_WAITING_TEXT) closes nothing: the agent ended its turn but its own background work runs. Each test is a substring check before any regex, because the
-    scan runs on every tool call."""
+    scan runs on every tool call. ends names the statuses that count: a restart's stop is `stopped`."""
     ids = []
-    if RESTART_REMINDER in text:
+    if "stopped" in ends and RESTART_REMINDER in text:
         ids += RESTART_TASK.findall(text[text.index(RESTART_REMINDER):])
     if not TASK_NOTIFICATION_TAG:
         return ids
     for note in text.split(TASK_NOTIFICATION_TAG)[1:]:
         tid, st = TASK_ID.search(note), TASK_STATUS.search(note)
-        if st and st.group(1).strip().lower() in TERMINAL:
+        if st and st.group(1).strip().lower() in ends:
             if keep_waiting and says_waiting(note):
                 continue
             if tid:
                 ids.append(tid.group(1).strip())
-            else:
+            elif "stopped" in ends:
                 ids += RESTART_TASK.findall(note)
     return ids
 
@@ -1169,31 +1175,38 @@ CI_REMEDY = ("The CI watcher wakes this session on red or green. As the fallback
              "(%s) at the run's expected end (rule git-ci-wait-checks-in), then stop. Set the next one after each red CI "
              "verdict, never past 55 minutes." % ", ".join(CI_CHECKIN_TOOLS))
 # The remedy for a desktop session. A CronCreate or ScheduleWakeup timer makes the app refuse start_session, so Auto-fix is named
-# first and asks for no timer; the check-in tool is only the green fallback (decision ci-wait-reads-run-status).
+# first and asks for no timer; the timer is only the green fallback (decision ci-wait-reads-run-status). The desktop app has
+# no send_later, and no create_trigger on macOS, so the timer is DESKTOP_CHECKIN_TOOLS: CronCreate with recurring false (a
+# CHECKIN_DELETE_TOOL clears it before start_session), or ScheduleWakeup where CronCreate is not there. Only the CronCreate
+# clause names the delete: a ScheduleWakeup returns no id to delete.
+DESKTOP_TIMER = "%s with recurring false (a live timer makes the app refuse start_session: delete it with %s before you start a session), or %s where %s is not there" % (
+    DESKTOP_CHECKIN_TOOLS[0], CHECKIN_DELETE_TOOL, DESKTOP_CHECKIN_TOOLS[1], DESKTOP_CHECKIN_TOOLS[0])
+DESKTOP_TIMER_CAUTION = ("The app's own advice not to schedule CI checks assumes a watcher that wakes on green, which "
+                         "Auto-fix did not.")
 CI_REMEDY_DESKTOP = ("This session runs in the desktop app. First turn on Auto-fix for this PR: call mcp__ccd_pr__set_monitor "
                      "with auto_fix true. It arms no timer, so the app still takes start_session, and it wakes this session on "
                      "a red check, a merge conflict or a review comment. It did not wake on green in a draft run (probe, "
-                     "2026-12-07), so also set one one-time check-in for green with %s at the run's expected end "
-                     "(rule git-ci-wait-checks-in), then stop. The desktop app has no %s. A push that Auto-fix makes is a "
-                     "new head: it needs a fix verifier and counts toward the three-round review cap. Set the next "
-                     "check-in after each red CI verdict, never past 55 minutes."
-                     % (DESKTOP_CHECKIN_TOOL, DESKTOP_MISSING_CHECKIN_TOOL))
+                     "2026-12-07), so also set one one-time check-in for green at the run's expected end "
+                     "(rule git-ci-wait-checks-in): %s. Then stop. %s A push that Auto-fix makes is a new head: it needs a "
+                     "fix verifier and counts toward the three-round review cap. Set the next check-in after each red CI "
+                     "verdict, never past 55 minutes." % (DESKTOP_TIMER, DESKTOP_TIMER_CAUTION))
 # The same, for a desktop session whose app has Auto-fix on for the waited PR. Auto-fix covers red, so the one thing left
 # to ask is the green check-in (owner, 00:36 CST Dec 8, 2026, option a; decision ci-wait-reads-run-status).
 CI_REMEDY_DESKTOP_WATCHED = ("Auto-fix is on for this PR: it covers red CI, merge conflicts and review comments, with no "
                              "timer. It did not wake on green in a draft run (probe, 2026-12-07), so set one one-time "
-                             "check-in for green with %s at the run's expected end (rule git-ci-wait-checks-in), then "
-                             "stop. The desktop app has no %s. A push that Auto-fix makes is a new head: it needs a fix "
-                             "verifier and counts toward the three-round review cap. Set the next check-in after each "
-                             "red CI verdict, never past 55 minutes."
-                             % (DESKTOP_CHECKIN_TOOL, DESKTOP_MISSING_CHECKIN_TOOL))
+                             "check-in for green at the run's expected end (rule git-ci-wait-checks-in): %s. Then stop. %s "
+                             "A push that Auto-fix makes is a new head: it needs a fix verifier and counts toward the "
+                             "three-round review cap. Set the next check-in after each red CI verdict, never past 55 "
+                             "minutes." % (DESKTOP_TIMER, DESKTOP_TIMER_CAUTION))
 
 
-def unquoted(command, keep_quoted=False):
+def unquoted(command, keep_quoted=False, powershell=False):
     """The command with quoted text, `#` comments and heredoc bodies dropped, so only shell words remain.
     A quote with no closer is a plain character (an apostrophe in a word), so it hides nothing after it.
     keep_quoted keeps a quoted run as part of its word, its spaces and `;&|` turned to `_` so it splits no word and
-    no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo."""
+    no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo.
+    A POSIX backslash-newline is dropped, so a continued line is one call (guard_core split_segments does the same); in
+    PowerShell a trailing backslash ends a path, so the newline stays."""
     text = strip_heredoc_bodies(command)
     out, i, n = [], 0, len(text)
     while i < n:
@@ -1207,7 +1220,8 @@ def unquoted(command, keep_quoted=False):
                 i = j + 1
                 continue
         elif c == "\\":
-            out.append(text[i:i + 2])
+            if powershell or text[i + 1:i + 2] != "\n":
+                out.append(text[i:i + 2])
             i += 2
             continue
         elif c == "#" and (not out or out[-1][-1] in " \t\n;&|("):
@@ -1219,10 +1233,10 @@ def unquoted(command, keep_quoted=False):
     return "".join(out)
 
 
-def shell_calls(command, keep_quoted=False):
+def shell_calls(command, keep_quoted=False, powershell=False):
     """The word lists of each simple command in a shell command line, quoted text and comments gone (kept inside its
-    word with keep_quoted, see unquoted)."""
-    return [seg.split() for seg in CI_SEGMENT.split(unquoted(command, keep_quoted)) if seg.strip()]
+    word with keep_quoted, see unquoted). powershell names the tool that ran the line."""
+    return [seg.split() for seg in CI_SEGMENT.split(unquoted(command, keep_quoted, powershell)) if seg.strip()]
 
 
 def pr_ref(words, extra_flags=()):
@@ -1256,6 +1270,11 @@ def merge_can_merge(args):
         elif merge_options.MERGE_OPTIONS is not None and (w == "-h" or not w.startswith("-C")):
             return False
     return True
+
+
+def merge_word(word):
+    """True when a command word runs the merge tool: the shim `merge`, by name or by path."""
+    return word == "merge" or word.replace("\\", "/").endswith("bin/merge")
 
 
 def lookup_prefix(prefix):
@@ -1335,12 +1354,38 @@ def repo_flag(words):
 READ_VALUE_FLAGS = ("--json", "--jq", "-q", "--head", "-H", "--base", "-B", "--title", "--template")
 SHA_WORD = re.compile(r"\b[0-9a-f]{40}\b")
 CHECK_RUNS_REF = re.compile(r"repos/([^/\s]+)/([^/\s]+)/commits/([^\s?]+?)/check-runs")
-PUSHED_REF = re.compile(r"^\s*[+ ]?\s*[0-9a-f]{7,40}\.{2,3}([0-9a-f]{7,40})\s+\S+\s+->\s+(\S+)", re.M)
+PUSHED_REF = re.compile(r"^\s*[+ ]?\s*[0-9a-f]{7,40}\.{2,3}([0-9a-f]{7,40})\s+\S+\s+->\s+(\S+)")
+# The remote of a push's `To <url>` line that names a github.com repo.
+GITHUB_REMOTE = re.compile(r"(?:(?:https|ssh)://)?(?:[^@/\s]+@)?github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
 SWITCHED_TO = re.compile(r"(?:Switched to (?:a new )?branch|Already on) '([^']+)'")
 RUNNING_WORDS = frozenset(("in_progress", "queued", "waiting", "requested", "pending"))
 CHECKS_LINE = re.compile(r"^[^\t\n]*\t(pass|fail|pending|skipping|cancel)\t", re.M)
 STATUS_WORD = re.compile(r"\b(in_progress|queued|waiting|requested|pending|completed)\b")
 MIN_SHA = 7  # the shortest sha prefix that ties a read to a head
+
+
+def pushed_refs(text):
+    """-> [(repo, new sha, branch)] for each ref git's push output shows moved, `old..new branch -> branch`. repo is the
+    owner/name of the `To` line above when it is a github.com url, else None. A rejected or a new ref has no range, and the
+    lines under a fetch's `From` line are no push. The one reading of that output: ci_wake's draft watch calls it too."""
+    found, repo, fetched = [], None, False
+    for line in text.splitlines():
+        if line.startswith("From "):
+            fetched = True
+        elif line.startswith("To "):
+            url = GITHUB_REMOTE.match(line[3:].strip())
+            repo, fetched = url.group(1) if url else None, False
+        else:
+            ref = PUSHED_REF.match(line)
+            if ref and not fetched:
+                found.append((repo, ref.group(1), ref.group(2)))
+    return found
+
+
+def draft_flag(args):
+    """True when the words after `gh pr create` ask for a draft: --draft, or -d alone or in a cluster of flags that take no
+    value."""
+    return any(a in ("--draft", "--draft=true") or re.fullmatch(r"-[defw]*d[defw]*", a) for a in args)
 
 
 def head_flag(words):
@@ -1362,15 +1407,15 @@ def git_sub(words):
     return (words[i], words[i + 1:]) if i < len(words) else None
 
 
-def track_events(command, call_id, cwd):
+def track_events(command, call_id, cwd, powershell=False):
     """The ('track', call id, kind, data, cwd) events of a shell command: the calls whose result shows an opened PR, a
     status read, or the branch and head sha that tie a read to a PR. The kinds and their data: 'create' (head branch,
-    repo), 'checks' (the PR number, branch or '' it names, repo), 'check_runs' (repo, ref), 'run_view' (repo), 'headview'
+    repo, draft),'checks' (the PR number, branch or '' it names, repo), 'check_runs' (repo, ref), 'run_view' (repo), 'headview'
     (the PR number, branch or '' of a `gh pr view --json headRefOid`, repo), 'revparse' (the branch of `origin/<branch>`),
-    'push' and 'switch' (None). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
+    'push' (true for a dry run) and 'switch' (None). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
     read (keep_quoted)."""
     events = []
-    for shell_words in shell_calls(command, keep_quoted=True):
+    for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
         start = resolve_command(shell_words)
         if start is None:
             continue
@@ -1379,7 +1424,7 @@ def track_events(command, call_id, cwd):
         pr_call = gh_sub(words, "pr", ("create", "checks", "view"))
         git = git_sub(words)
         if pr_call and pr_call[0] == "create":
-            events.append(("track", call_id, "create", (head_flag(pr_call[1]), repo), cwd))
+            events.append(("track", call_id, "create", (head_flag(pr_call[1]), repo, draft_flag(pr_call[1])), cwd))
         elif pr_call and pr_call[0] == "checks":
             events.append(("track", call_id, "checks", (pr_ref(pr_call[1], READ_VALUE_FLAGS), repo), cwd))
         elif pr_call and pr_call[0] == "view" and any("headRefOid" in w for w in pr_call[1]):
@@ -1395,7 +1440,8 @@ def track_events(command, call_id, cwd):
                                    (m.group(1) + "/" + m.group(2) if named else None, m.group(3).replace("%2F", "/").replace("%2f", "/")), cwd))
                     break
         elif git and git[0] in ("switch", "checkout", "push"):
-            events.append(("track", call_id, "push" if git[0] == "push" else "switch", None, cwd))
+            dry = bool({"-n", "--dry-run"} & set(git[1])) if git[0] == "push" else None
+            events.append(("track", call_id, "push" if git[0] == "push" else "switch", dry, cwd))
         elif git and git[0] == "rev-parse":
             refs = [w[7:] for w in git[1] if w.startswith("origin/") and len(w) > 7]
             if refs:
@@ -1430,18 +1476,22 @@ class OpenedPRs:
     to one (decision ci-wait-reads-run-status). opened is {PR number: (head branch or None, repo or None)}, oldest
     first. heads is [(kind, key, sha)]: kind 'pr' with a PR number, or kind 'branch' with a branch name. checked is
     {folder: the branch the transcript shows checked out there}. folders is {folder: repo} for each folder where a
-    PR-create call with no -R ran: its PR is in that folder's own repo. Built from the transcript's records alone."""
+    PR-create call with no -R ran: its PR is in that folder's own repo. drafts is the numbers of the opened PRs that are
+    still drafts. Built from the transcript's records alone."""
 
     def __init__(self):
-        self.opened, self.heads, self.checked, self.folders = {}, [], {}, {}
+        self.opened, self.heads, self.checked, self.folders, self.drafts = {}, [], {}, {}, set()
 
     def add_head(self, kind, key, sha):
         self.heads.append((kind, key, sha))
         del self.heads[:-500]
 
-    def opens(self, number, branch, repo):
+    def opens(self, number, branch, repo, draft):
+        """Take in a PR this session opened. A draft gives the ('anchor', PR, repo) its CI wait opens on, else None."""
         self.opened.pop(number, None)
         self.opened[number] = (branch, repo)
+        (self.drafts.add if draft else self.drafts.discard)(number)
+        return ("anchor", number, repo) if draft else None
 
     def newest(self, match):
         """The newest opened PR number for which match(number, branch, repo) holds, else None."""
@@ -1488,13 +1538,12 @@ class OpenedPRs:
 
     def apply(self, kind, data, cwd, text, is_error):
         """Take in one tracked call's result. Returns ('open', PR, repo) for a status read that shows a PR of this session
-        running, ('done', PR) for one that shows it completed, else None. Only a status read may be an error result: gh pr
+        running, ('done', PR) for one that shows it completed, ('anchor', PR, repo) for a draft PR's create or a push to its
+        branch, else None. Only a status read may be an error result: gh pr
         checks exits 8 while checks run. A failed create opens nothing, though its error text may hold the URL of a PR that
         already exists."""
         if kind not in ("checks", "check_runs", "run_view"):
-            if not is_error:
-                self.learn(kind, data, cwd, text)
-            return None
+            return None if is_error else self.learn(kind, data, cwd, text)
         state = read_state(kind, text)
         number = self.tied(kind, data, cwd, text) if state else None
         if number is None:
@@ -1502,14 +1551,26 @@ class OpenedPRs:
         return ("open", number, self.opened[number][1]) if state == "running" else ("done", number)
 
     def learn(self, kind, data, cwd, text):
-        """Take in the result of a call that opened a PR or showed a branch or a head."""
+        """Take in the result of a call that opened a PR, changed its draft state, or showed a branch or a head. Returns
+        the ('anchor', PR, repo) of a draft's create or push, else None."""
         if kind == "switch":
             m = SWITCHED_TO.search(text)
             if m:
                 self.checked[cwd] = m.group(1)
         elif kind == "push":
-            for sha, branch in PUSHED_REF.findall(text):
+            anchor = None
+            for repo, sha, branch in pushed_refs(text):
                 self.add_head("branch", branch, sha)
+                number = self.newest(lambda n, b, r: b == branch and n in self.drafts and same_repo(repo, r))
+                if number is not None and not data:  # a dry run moved nothing
+                    anchor = ("anchor", number, self.opened[number][1])
+            return anchor
+        elif kind == "draft":  # gh pr ready (and --undo), or MCP update_pull_request with a draft field
+            ref, draft = data
+            branch = ref or self.checked.get(cwd)
+            number = ref if ref.isdigit() else self.newest(lambda n, b, r: branch is not None and b == branch)
+            if number in self.opened:
+                (self.drafts.add if draft else self.drafts.discard)(number)
         elif kind == "revparse":
             m = SHA_WORD.search(text)
             if m:
@@ -1524,15 +1585,16 @@ class OpenedPRs:
             found = list(PR_FULL_URL.finditer(text))
             if found:
                 made = "%s/%s" % found[-1].group(2, 3)
-                self.opens(found[-1].group(4), data[0] or self.checked.get(cwd), made)
                 if repo_key(data[1]) is None:  # with -R the call's folder says nothing of the repo
                     self.folders[cwd] = made
+                return self.opens(found[-1].group(4), data[0] or self.checked.get(cwd), made, data[2])
         elif kind == "create_mcp":  # the result is the PR object: its number and head.ref
             try:
                 body = json.loads(text)
                 ref = (body.get("head") or {}).get("ref")
                 if body.get("number"):
-                    self.opens(str(body["number"]), data[0] or (ref if isinstance(ref, str) else None), data[1])
+                    return self.opens(str(body["number"]), data[0] or (ref if isinstance(ref, str) else None), data[1],
+                                      data[2])
             except Exception:
                 pass
 
@@ -1589,8 +1651,9 @@ def ci_events(rec):
             continue
         name, inp = str(b.get("name")), b["input"]
         tool = name.rsplit("__", 1)[-1]
-        if tool in CI_CHECKIN_TOOLS:
-            events.append(("checkin", b.get("id"), json.dumps(inp, ensure_ascii=False), tool))
+        short = checkin_tool(name)
+        if short is not None:
+            events.append(("checkin", b.get("id"), json.dumps(inp, ensure_ascii=False), short))
         elif tool == "CronDelete":
             if inp.get("id"):
                 events.append(("delete", b.get("id"), str(inp["id"])))
@@ -1603,21 +1666,26 @@ def ci_events(rec):
             events.append(("ready", str(inp.get("pullNumber") or ""), b.get("id"),
                            "%s/%s" % (inp["owner"], inp["repo"]) if inp.get("owner") and inp.get("repo") else None,
                            rec.get("cwd")))
+            events.append(("track", b.get("id"), "draft", (str(inp.get("pullNumber") or ""), False), rec.get("cwd")))
         elif tool == "update_pull_request" and inp.get("draft") is True:
             events.append(("undo", str(inp.get("pullNumber") or ""), b.get("id"), "now"))
+            events.append(("track", b.get("id"), "draft", (str(inp.get("pullNumber") or ""), True), rec.get("cwd")))
         elif tool == "create_pull_request":
             events.append(("track", b.get("id"), "create_mcp",
-                           (inp.get("head"), "%s/%s" % (inp["owner"], inp["repo"]) if inp.get("owner") and inp.get("repo") else None),
+                           (inp.get("head"), "%s/%s" % (inp["owner"], inp["repo"]) if inp.get("owner") and inp.get("repo") else None,
+                            inp.get("draft") is True),
                            rec.get("cwd")))
         elif isinstance(inp.get("command"), str) and name in ("Bash", "PowerShell"):
-            events += track_events(inp["command"], b.get("id"), rec.get("cwd"))
-            for shell_words in shell_calls(inp["command"]):
+            powershell = name == "PowerShell"
+            events += track_events(inp["command"], b.get("id"), rec.get("cwd"), powershell)
+            for shell_words in shell_calls(inp["command"], powershell=powershell):
                 start = resolve_command(shell_words)  # `env -u A verdict merge 5 --confirm` runs merge
                 if start is None:
                     continue
                 words = shell_words[start:]
                 gh = gh_pr_call(words)
                 if gh and gh[0] == "ready":
+                    events.append(("track", b.get("id"), "draft", (pr_ref(gh[1]), "--undo" in gh[1]), rec.get("cwd")))
                     events.append(("undo", pr_ref(gh[1]), b.get("id"), "now") if "--undo" in gh[1]
                                   else ("ready", pr_ref(gh[1]), b.get("id"), repo_flag(words), rec.get("cwd")))
                 elif gh:
@@ -1627,7 +1695,7 @@ def ci_events(rec):
                         merged = gh[0] == "merge"  # a close ends the wait but leaves its check-ins alone
                         events.append(("merge", pr, b.get("id"), "now", merged) if pr
                                       else ("mergeany", None, b.get("id"), "now", merged))
-                elif words[0] == "merge" or words[0].replace("\\", "/").endswith("bin/merge"):
+                elif merge_word(words[0]):
                     if not merge_can_merge(words[1:]) or lookup_prefix(shell_words[:start]):  # a check mode, an unknown flag or a lookup merges nothing
                         continue
                     pr = pr_ref(words[1:])
@@ -1720,7 +1788,9 @@ def scan_ci_wait(transcript):
     time in epoch ms) tuples. live is the wait still open at the end when its PR has a number, as (PR, repo, its
     check-ins in the same tuple form), else None: the caller reads that PR's state, for a PR merged by hand.
     The first is the PR of a CI wait that is open with no check-in, as a string ('' when the call named none), or
-    None. The newest ready call opens a wait. A green, cancelled or none verdict closes it; an unknown verdict
+    None. The newest ready call opens a wait. A draft PR this session opened opens one too, on its create and on each push
+    that moves its branch ('draft'), unless the open wait has no check-in and is a ready wait or another PR's. A running
+    read of its PR turns a draft wait into a read wait. A green, cancelled or none verdict closes it; an unknown verdict
     leaves it open. A merge or close closes a numbered wait only when it names that PR, or is a gh pr merge
     or close that names no PR at all; it closes a wait whose ready call named no number (bare, a branch or
     a $var) when it names any PR or none. An undo (gh pr ready --undo, or MCP draft true) closes the wait on
@@ -1737,7 +1807,7 @@ def scan_ci_wait(transcript):
     call, so the real merge still finds it. A call that failed (an error or a refused call) hands over nothing. A wait
     that names no number takes only the check-ins whose own text names the merged PR, since another PR's merge says
     nothing about the PR a check-in waits on. The caller drops the fired ones: it holds the clock."""
-    wait = None  # [pr, ids of the check-ins since the anchor, repo, what opened it: 'ready' or 'read']
+    wait = None  # [pr, ids of the check-ins since the anchor, repo, what opened it: 'ready', 'read' or 'draft', folder]
     last = None  # the wait a verdict or a dry run closed: a real merge after it still finds it
     marks = []  # [call id, the wait before that ready call] for each ready call not yet answered
     kinds = {}  # check-in call id -> its tool
@@ -1745,6 +1815,7 @@ def scan_ci_wait(transcript):
     placed = {}  # check-in call id -> (id its tool returned, fire time in epoch ms), from its result
     deleted = {}  # CronDelete call id -> the id it cancels
     pending = []  # [merge call id, PR, check-in call id] for each merge of a wait in this turn
+    stale = {}  # PR -> check-in ids a replaced draft wait held: its merge still cancels them
     watch = {}  # (repo key, PR number) -> true when the desktop app watches it
     apps = {}  # call id of a desktop app call -> (tool, input text), until its result is read
     id_marks = set()  # the ids of those calls, and of each tracked call, as bytes: a result line holds no CI word, only the id of its call
@@ -1755,9 +1826,16 @@ def scan_ci_wait(transcript):
     def hits(w, ev):  # does this merge, close or return to draft close the wait w?
         return ev[0] == "mergeany" or (ev[0] in ("merge", "undo") and (not w[0].isdigit() or w[0] == ev[1]))
 
+    def replaced(w):  # a newer anchor takes this wait's place
+        if w is not None and w[3] == "draft":
+            stale.setdefault(w[0], set()).update(w[1])
+
+    def held(w):  # the check-ins set for the wait w, the replaced draft waits of its PR included
+        return w[1] | stale.get(w[0], set())
+
     def owed(ev, w):  # the pending rows that merge ev leaves behind on the wait w
         return [[ev[2], ev[1] or w[0], c] for c in placed
-                if c in w[1] and (w[0].isdigit() or not ev[1] or names_pr(texts.get(c), ev[1]))]
+                if c in held(w) and (w[0].isdigit() or not ev[1] or names_pr(texts.get(c), ev[1]))]
 
     with open(transcript, "rb") as f:
         for line in f:
@@ -1797,8 +1875,15 @@ def scan_ci_wait(transcript):
                     id_marks.discard(ev[1].encode())
                     for kind, data, folder in entry[0]:
                         act = prs.apply(kind, data, folder, ev[2], ev[3])
-                        if act and act[0] == "open":
-                            if wait is None:  # a running read anchors a new wait; a check-in set since the call covers it
+                        if act and act[0] == "anchor":
+                            if wait is None or wait[1] or (wait[0] == act[1] and wait[3] != "ready"):
+                                replaced(wait or last)
+                                marks = []
+                                wait, last = [act[1], set(entry[1]), act[2], "draft", folder], None
+                        elif act and act[0] == "open":
+                            # A running read is a draft wait's newer anchor: a check-in before it does not cover it.
+                            if wait is None or (wait[3] == "draft" and (wait[1] or wait[0] == act[1])):
+                                replaced(wait or last)
                                 marks = []
                                 wait, last = [act[1], set(entry[1]), act[2], "read", folder], None
                             elif not wait[0].isdigit() and wait[3] == "ready" and prs.names_wait(act[1], wait, folder):
@@ -1823,6 +1908,7 @@ def scan_ci_wait(transcript):
                     pending = [c for c in pending if c[0] != ev[1]]
                 if ev[0] == "ready":
                     marks.append([ev[2], wait and [wait[0], set(wait[1]), wait[2], wait[3], wait[4]]])
+                    replaced(wait or last)
                     wait, last = [ev[1], set(), ev[3], "ready", ev[4]], None
                     continue
                 if ev[0] == "failed" and ev[2]:
@@ -1834,6 +1920,8 @@ def scan_ci_wait(transcript):
                         else:
                             marks[i + 1][1] = marks[i][1]  # a later ready call now found what this one found
                         del marks[i]
+                if ev[0] == "merge" and ev[3] == "now":
+                    prs.drafts.discard(ev[1])  # a merged or closed PR takes no more draft runs
                 if ev[0] in ("merge", "mergeany", "undo", "verdict"):
                     marks = []  # the wait changed for another reason; a late refusal restores nothing
                 target = wait if wait is not None else last
@@ -1860,7 +1948,7 @@ def scan_ci_wait(transcript):
     live = None
     if wait is not None and wait[0].isdigit():
         live = (wait[0], wait[2], [(wait[0], kinds.get(c), placed[c][0], placed[c][1]) for c in placed
-                                   if c in wait[1] and placed[c][0] not in gone])
+                                   if c in held(wait) and placed[c][0] not in gone])
     open_pr = wait[0] if wait and not wait[1] else None
     return open_pr, cancels, live, desktop, bool(wait) and app_watches(watch, wait[0], wait[2])
 
@@ -1889,8 +1977,9 @@ def cancel_line(cancels, now):
     return ("The CI wait of this turn is closed. " + "; ".join(parts) + ".") if parts else ""
 
 
-# The Stop hook is killed at 10 s (settings.json). Its two bounded reads, the busy check (BUSY_BUDGET, 6 s) and the one
-# gh call (PR_STATE_TIMEOUT), run one after the other, so their sum is 8 s and leaves 2 s for the python start and scans.
+# settings.json gives the Stop entry no timeout, so the app's command-hook limit applies, not a short cut. The two bounded
+# reads, the busy check (BUSY_BUDGET, 6 s) and the one gh call (PR_STATE_TIMEOUT), run one after the other, so their sum
+# is 8 s: our own bound on how long a Stop waits.
 PR_STATE_TIMEOUT = 2  # seconds the one gh call may take
 SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR with no named repo
 
@@ -1925,38 +2014,25 @@ AGENT_CHECKIN_REMEDY = ("A background agent that runs this long needs one check-
                         "one-time send_later check-in, at most %d minutes ahead, whose text names its agent id, then stop. "
                         "At the check-in, read the last records of its transcript, then stop it or tell the owner."
                         % AGENT_CHECKIN_AHEAD)
+# The same for a desktop session, which has no send_later: the timer is DESKTOP_TIMER.
+AGENT_CHECKIN_REMEDY_DESKTOP = ("A background agent that runs this long needs one check-in (decision stall-watch). For each, "
+                                "set one one-time check-in, at most %d minutes ahead, whose text names its agent id: %s. "
+                                "Then stop. At the check-in, read the last records of its transcript, then stop it or tell "
+                                "the owner." % (AGENT_CHECKIN_AHEAD, DESKTOP_TIMER))
 
 
 def checkin_minutes_ahead(when, text):
-    """How many minutes ahead a check-in set at epoch seconds when asks to wake: the larger of its delay_minutes (a
-    number or a string of digits), its delaySeconds / 60 and its `at` time (ISO-8601, an offset-less one read in the local_time clock's
-    offset) minus when. text is the check-in's input as JSON. None when it holds neither, or neither reads: a
+    """How many minutes ahead a check-in set at epoch seconds when asks to wake, read by
+    lint/_transcript.py checkin_wait_minutes, the one home of the reader (delay_minutes, delaySeconds and `at`; an offset-less
+    `at` reads in the local_time clock's offset). text is the check-in's input as JSON. None when it holds none that reads: a
     check-in of another tool, or an unreadable value, is not judged here."""
     try:
-        inp = json.loads(text)
-        waits = []
-        delay = inp.get("delay_minutes")
-        if isinstance(delay, str) and re.fullmatch(r"\d+(?:\.\d+)?", delay.strip()):
-            waits.append(float(delay))
-        elif isinstance(delay, (int, float)) and not isinstance(delay, bool):
-            waits.append(delay)
-        seconds = inp.get("delaySeconds")  # a ScheduleWakeup check-in
-        if isinstance(seconds, (int, float)) and not isinstance(seconds, bool):
-            waits.append(seconds / 60)
-        at = inp.get("at")
-        if isinstance(at, str) and when is not None:
-            import datetime
-            import local_time  # the one home of the clock, as in the guard's ci_wait_minutes
-            raw = at.strip()
-            try:
-                target = datetime.datetime.fromisoformat(raw[:-1] + "+00:00" if raw[-1:] in ("Z", "z") else raw)
-            except ValueError:  # an `at` that does not read leaves the waits already read standing
-                target = None
-            if target is not None:
-                if target.tzinfo is None:
-                    target = target.replace(tzinfo=local_time.clock().tzinfo)
-                waits.append((target.timestamp() - when) / 60)
-        return max(waits) if waits else None
+        lint = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint")
+        if lint not in sys.path:
+            sys.path.append(lint)  # appended: a lint module never shadows a hooks module
+        import _transcript
+        import local_time  # the one home of the clock, as in the guard's ci_wait_minutes
+        return _transcript.checkin_wait_minutes(json.loads(text), when, local_time.clock().tzinfo)
     except Exception:  # an input that does not read is not judged
         return None
 
@@ -1976,6 +2052,21 @@ def checked_in(agent, crossed, sent):
         if ahead <= AGENT_CHECKIN_AHEAD and fire >= crossed:  # a delay over the limit never counts, however late the Stop
             return True
     return False
+
+
+def audit_hold_agent(call):
+    """The audit agent's id while the compaction-audit hold (flag `sent` or `paused`) holds the session, else None. The hold
+    is the only block while it holds, so a long-agent block does not ask for a second check-in on the audit agent
+    (decision precompact-handoff, item 21). Loaded by name and read only for an agent that has run past
+    AGENT_LONG, so an ordinary Stop starts no read. Never raises."""
+    try:
+        import reread_check
+        sid = call.get("session_id")
+        if reread_check.audit_flag_state(sid) in (reread_check.AUDIT_SENT, reread_check.ph.AUDIT_PAUSED):
+            return reread_check.audit_agent(call)
+    except Exception:
+        pass
+    return None
 
 
 def agent_transcripts(session, agent, output):
@@ -2034,6 +2125,7 @@ def stop():
     except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
         return 0
     out = {}
+    desktop = False  # scan_ci_wait returns the flag and this assigns it; a failed scan leaves it False, so the plain remedy prints
     try:
         global SESSION_CWD
         SESSION_CWD = call.get("cwd") if isinstance(call.get("cwd"), str) else None
@@ -2053,7 +2145,7 @@ def stop():
                         pass
             if pr is not None:
                 out["decision"] = "block"
-                out["reason"] = "PR %s has a CI run to wait on (it is marked ready, or its checks read as still running) and no check-in is set (decision ci-wait-reads-run-status). %s" % (pr or "(this branch)", (CI_REMEDY_DESKTOP_WATCHED if autofix else CI_REMEDY_DESKTOP) if desktop else CI_REMEDY)
+                out["reason"] = "PR %s has a CI run to wait on (it is marked ready, it is a draft this session opened or pushed to, or its checks read as still running) and no check-in is set (decision ci-wait-reads-run-status). %s" % (pr or "(this branch)", (CI_REMEDY_DESKTOP_WATCHED if autofix else CI_REMEDY_DESKTOP) if desktop else CI_REMEDY)
             # additionalContext reaches the model; a top-level systemMessage is shown to the owner only
             line = cancel_line(cancels, now)
             if line:
@@ -2077,7 +2169,8 @@ def stop():
             real = path
             if path and base:
                 real = os.path.join(base, re.split(r"[\\/]", path)[-1])
-            if CI_CHECKIN_TOOLS and agent and began is not None and now - began >= long_age and not checked_in(job, began + long_age, sent):
+            if CI_CHECKIN_TOOLS and agent and began is not None and now - began >= long_age and not checked_in(job, began + long_age, sent) \
+                    and job != audit_hold_agent(call):
                 long_rows.append('Agent "%s" (%s) has run %d min and has not finished%s.' % (
                     desc or "no description", job, (now - began) // 60,
                     "; it " + AGENT_WAITING_TEXT if waiting and AGENT_WAITING_TEXT else ""))
@@ -2128,7 +2221,7 @@ def stop():
             except Exception as exc:  # one job that does not read never hides the rows of the others
                 rows.append("%s: unread, the check could not read this job (%s); stop it or tell the owner" % (job, type(exc).__name__))
         if long_rows:
-            reason = " ".join(long_rows) + " " + AGENT_CHECKIN_REMEDY
+            reason = " ".join(long_rows) + " " + (AGENT_CHECKIN_REMEDY_DESKTOP if desktop else AGENT_CHECKIN_REMEDY)
             out["decision"] = "block"
             out["reason"] = (out["reason"] + " " + reason) if "reason" in out else reason
         busy = busy_outputs(list(quiet_shells.values()))  # a job whose process tree burns CPU is not quiet

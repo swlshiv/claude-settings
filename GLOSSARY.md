@@ -27,6 +27,7 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | integration branch | The branch that holds the commit of each lane in a batch. | `rule:git-integration-branch-merge` | `batch branch` |
 | integration PR | The one PR of a batch that goes ready. Its CI run is the only CI run for the batch. A lone lane is its own integration PR. | `rule:git-integration-branch-merge`, `skills/ci-hygiene/SKILL.md` | — |
 | stable branch | The branch that sessions and installers run from: `origin/stable`. It follows main: it moves to the head of each green push run or `schedule` run of checks on main (a manual run does not move it), and only fast-forward. | `docs/decisions/stable-branch.md` | `release branch` |
+| generated index | The pages a script writes and nobody edits: the records page (`docs/records.md`), the catalog (`docs/catalog.md`) and the generated block of each concept page (`docs/concepts/`). After each push to main, CI writes the first two to the orphan branch `pages`, each link absolute to main and each page naming the commit it was built from; the concept pages are a later slice. Main tracks neither of the first two; only the `pages` branch holds them. Main keeps its tracked `docs/concepts/` until the concept pages' cutover. Not the waiting page (see the `page` row). | `docs/decisions/records-index-at-merge.md` | — |
 | breaking merge | A merge after which main's newest finished run is red. Its revert PR undoes it. | `docs/decisions/no-merge-onto-red-main.md` | — |
 | revert PR | The lane PR that undoes a breaking merge's commit. It merges as an ordinary lane PR, with no flag on a known red. Once it is on main with its tree proven, main reads green and the red line stops (the revert lift, design reading R2 of that decision). There is no `merge --revert` flag, and none is to be added. | `docs/decisions/no-merge-onto-red-main.md` | — |
 | carried red | A merge onto a red main whose run adds no new red name. Its verdict line reads `carried`, and it wakes no one. | `docs/decisions/no-merge-onto-red-main.md` | — |
@@ -40,7 +41,7 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | note | A finding that Claude is not likely to hit in normal work. Each note is one file in `docs/notes/`. An old note is one line in `docs/debts/notes.md`, which takes deletes only. | `rule:roles-findings-are-debts-or-notes`, `docs/notes/README.md`, `docs/debts/notes.md` | — |
 | guard | A hook rule that refuses one act before the act runs. Its one ask is the agent-model cap write. It stops Claude's mistakes, not an attacker. | `hooks/guard.py`, `docs/decisions/guard-guards-mistakes-only.md` | `gate` |
 | check | A lint, test or CI job that passes or fails a change. A check never asks. `lint/rule_audit.py` gives a rule that a check holds the kind `check`. | `docs/decisions/guard-guards-mistakes-only.md` | `gate`, `merge gate` |
-| fix verifier | The reviewer that verifies one fix. It is a fresh reviewer's read of the diff from a reviewed head to a new head, after any review round. It confirms that a small fix fixes one named finding and adds nothing else. It is a reviewer's read, not a `check` and not a `round` of its own, though its brief may carry the `Round N of 3 (fix check)` form (see fix verifier marker). Every fix verifier runs on sonnet (owner item 444 a). Its PASS ends review after any round, for every change (owner item 741, 2026-11-13 13:29 CST; owner, 18:35 CST, relayed, extends it to a failed round 1 or 2). The name is the retrospective session's pick under the owner's leave, 2026-11-10 14:33 CST. Its flag `--fix-check` stays. | `rule:roles-review-cap-three`, `docs/decisions/hold-unsafe-after-round-3.md`, `agents/reviewer.md` | `fix check` |
+| fix verifier | The reviewer that verifies one fix. It is a fresh reviewer's read of the diff from a reviewed head to a new head, after any review round. It confirms that a small fix fixes one named finding and adds nothing else. It is a reviewer's read, not a `check` and not a `round` of its own, though its brief may carry the `Round N of 3 (fix check)` form (see fix verifier marker). Every fix verifier runs the reviewer round row `fix verifier` (`agent-model-cap`). Its PASS ends review after any round, for every change (owner item 741, 2026-11-13 13:29 CST; owner, 18:35 CST, relayed, extends it to a failed round 1 or 2). The name is the retrospective session's pick under the owner's leave, 2026-11-10 14:33 CST. Its flag `--fix-check` stays. | `rule:roles-review-cap-three`, `docs/decisions/hold-unsafe-after-round-3.md`, `agents/reviewer.md` | `fix check` |
 | record | One file in `docs/decisions/`, `docs/debts/` or `docs/plans/`, or one rule in `CLAUDE.md`. Its slug is its id. | `rule:git-record-own-file-per-kind`, `rule:git-one-record-per-question` | `entry (this sense)` |
 | feedback log | The one log of owner feedback for a repo. It replaces the per-session inbox file. | `docs/decisions/session-tiers.md`, `docs/decisions/owner-feedback-inbox.md` | `per-session inbox`, `inbox file` |
 | review log | A comment on a PR that holds the review rounds, verdicts and net value for one head sha. It is a PR comment and never a file, so it is not a `record`. Its slug `pr-review-record` stays. Its function `review_record_problem` stays. Its flag `--review-record` stays. | `docs/decisions/pr-review-record.md` | `review record` |
@@ -48,10 +49,9 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | prior work | What already exists for a job (test, record, debt, note, step, skill, guard or capability). Before you make a new one, find it with one search and remold it: reshape, merge or replace it in place. Make a new one only when nothing fits. | `docs/decisions/check-before-add.md` | `extend before add` |
 | defect | Wrong behaviour in code or a check. | `rule:outcomes-tests-are-statements` | `bug` |
 | round | One review and the fix after it. A change gets at most three. A fix is labelled by the review it answers, `Fix for review N`. Not built: the guard still reads the marker `Round N of 3`, which the builder brief for the fix after review N-1 carries today, on a line that starts with it, or as the leftmost marker in a first line that starts with none. | `rule:roles-review-cap-three`, `rule:roles-third-round-steps-up` | — |
-| fix verifier marker | Either of two forms on a reviewer brief. `Fix check` at the start of its first non-blank line, blanks allowed ahead of it, case-sensitive: it lifts any round. Or `Round N of 3 (fix check)` at the start of any line: the guard reads it as the round marker (see round), so it lifts rounds 2 and 3 only. Either form lets that reviewer run Sonnet. Not built: the code still reads these forms; the rename to fix verifier is not built. | `docs/decisions/agent-model-cap.md`, `hooks/shared_names.py` | — |
-| audit marker | The first `Audit:` on the brief's first non-blank line, with any text ahead of it. Case-sensitive. The guard lets an `Agent` or `Task` Explore spawn run Sonnet or Opus only with it; any other such spawn that names a model runs below Sonnet, and Opus without it is refused by the Opus ceiling. | `docs/decisions/agent-model-cap.md`, `hooks/shared_names.py` | — |
-| guard marker | A line of a reviewer's brief that starts `Guard or check: yes`. It selects the reviewer's `1 guard` round row, which the model record may set above the `1 other` row (today both read haiku). | `docs/decisions/agent-model-cap.md`, `hooks/shared_names.py` | — |
-| safety hole | A guard or check that lets through an act that main refuses or asks about. Always both words. | `rule:roles-review-cap-three`, `docs/decisions/hold-unsafe-after-round-3.md` | `hole` |
+| fix verifier marker | Either of two forms on a reviewer brief. `Fix check` at the start of its first non-blank line, blanks allowed ahead of it, case-sensitive: it lifts any round. Or `Round N of 3 (fix check)` at the start of any line: the guard reads it as the round marker (see round), so it lifts rounds 2 and 3 only. Either form lets that reviewer run the reviewer round row `fix verifier`. Not built: the code still reads these forms; the rename to fix verifier is not built. | `docs/decisions/agent-model-cap.md`, `hooks/shared_names.py` | — |
+| audit marker | The first `Audit:` on the brief's first non-blank line, with any text ahead of it. Case-sensitive. The guard lets an `Agent` or `Task` Explore spawn run above its row only with it (the `Explore that audits or judges meaning` row of `agent-model-cap`). | `docs/decisions/agent-model-cap.md`, `hooks/shared_names.py` | — |
+| safety hole | One kind of worse finding: a guard or check that lets through an act that main refuses or asks about. Always both words. | `rule:roles-review-cap-three`, `docs/decisions/hold-unsafe-after-round-3.md` | `hole` |
 | refuse | What a guard does when it stops an act. The code wraps Claude Code's own `deny` and `block` values in `refuse()`. | `hooks/guard_core.py`, `docs/decisions/guard-guards-mistakes-only.md` | `block (this sense)`, `deny` |
 | owner | The person who owns these repos. The owner makes grants and rulings. An arbiter makes grants and rulings too, each marked as the arbiter's and ranking below the owner's. An arbiter's grants and rulings hold inside its own repo. The owner can overturn either. `CLAUDE.md` speaks as the owner. | `rule:outcomes-grant-covers-named-act`, `docs/decisions/session-tiers.md` | — |
 | chat | The reply, or the terminal question box, where a session talks with the owner. | `rule:questions-go-to-owner`, `docs/decisions/questions-go-to-owner.md` | — |
@@ -81,10 +81,10 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | reviewer | An agent that judges the work of a builder against its brief and the governing decisions. A reviewer never edits. | `agents/reviewer.md` | — |
 | session | A top-level Claude Code conversation. | `rule:roles-pick-mode-from-request` | `bridge session` |
 | agent | Anything the Agent tool or a workflow starts. Claude Code's own names `SubagentStop`, `SubagentStart` and `subagent_type` stay as the platform spells them. | `rule:roles-one-role-per-agent` | `subagent`, `sub-agent`, `worker (this sense)`, `helper (this sense)` |
-| Explore | Claude Code's built-in read-only search agent. It runs Haiku. It runs Sonnet or Opus only with an audit marker. | `docs/decisions/agent-model-cap.md` | — |
-| Plan | Claude Code's built-in read-only planning agent. It runs Opus. | `docs/decisions/agent-model-cap.md` | — |
+| Explore | Claude Code's built-in read-only search agent. It runs its row, or the `Explore that audits or judges meaning` row with an audit marker. | `docs/decisions/agent-model-cap.md` | — |
+| Plan | Claude Code's built-in read-only planning agent. It runs its row. | `docs/decisions/agent-model-cap.md` | — |
 | advisor | The built-in second opinion, set by `advisorModel`. It decides nothing. | `rule:questions-go-to-owner` | — |
-| record-writer | An agent that writes Markdown records only. It runs Haiku. | `agents/record-writer.md` | — |
+| record-writer | An agent that writes Markdown records only. It runs its row. | `agents/record-writer.md` | — |
 | fan-out | One session starts several agents at once, each in its own checkout. | `rule:parallelism-each-own-checkout` | — |
 | suite | Every test a check runs. | `rule:roles-each-layer-proves-once` | — |
 | mutation test | A script that breaks the code on purpose, one mutant at a time, to prove the tests catch each break. | `hooks/mutate_guard.py`, `janitor/mutate_sweep.py` | `mutation harness` |
@@ -101,7 +101,7 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | directed designer | An informed designer plus one named direction, such as denser or phone first. | `skills/design-explore/SKILL.md` | `directed lane` |
 | fact line | An indented list line under a map line. Its prose ends with ` — ` and one backtick cite of a code symbol's value or of a `uses` relation. | `skills/plain-english-map/SKILL.md` | — |
 | value cite | The cite form that says a value: one backtick span, `file: NAME = literal`. MAP9 reads it as the tail of a fact line. The stale-cites check (STALE008) reads the same span in any prose line, for a `.py` file. | `docs/decisions/stale-cites-at-merge.md` | — |
-| Red-run trailer | A commit-message line on the commit that adds test lines: `Red-run: <command> -> <N> failed on <sha>`, or `Red-run: none: <reason>`. It records that each case failed on the old code. | `docs/decisions/red-run-trailer-on-test-commits.md` | — |
+| Red-run trailer | A commit-message line on the commit that adds test lines: `Red-run: <command> -> <N> failed on <sha>`, `Red-run: none: <reason>`, or, for a long file no case name narrows, `Red-run: ci-pending: <file>` and a later `Red-run: ci <run id> -> <N> failed on <sha>`. It records that each case failed on the old code. | `docs/decisions/red-run-trailer-on-test-commits.md` | — |
 | Case trailer | A commit-message line on a commit that adds test lines: `Case: extended <path>::<case>` (the case exists in the commit's parent tree; `<case>` may also be a table a loop registers cases from) or `Case: new: none covers <behaviour>` (needs a real red run, never `Red-run: none`). `lint/check_red_run.py` fails a missing case and a new case with `none`, and prints a missing line as OBSERVE. | `docs/decisions/red-run-trailer-on-test-commits.md` | — |
 | Verified line | A commit-message line on each lane commit that says how the commit was verified: `Verified: <command> -> <verdict>`, or `Verified: none: <reason>` when no command ran. `lint/check_red_run.py` reads it in observe mode, so a missing line is printed and fails nothing. `stamp` stays as the name of the tool in actions/stamp. | `docs/decisions/verified-trailer.md` | `stamp`, `gate` |
 | stalled step | A `doing` or `active` step with no live lane and no open PR. A `paused` field takes it off the list only when valid; a wrong-shaped one still stalls it (see paused step). The roadmap build prints `stalled step: <id>` and exits 1 until triage sets it `todo` or `done`, or pauses it. A waiting-page item whose lane is gone prints the same way. | `skills/roadmap/SKILL.md` | `stuck step` |
@@ -116,3 +116,71 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | Unvetted | A question that reaches the owner with no past-ruling check, because the check could not run. Its text carries the line `Unvetted: <reason>`, so he reads it as unchecked. | `docs/decisions/question-form.md` | — |
 | route row | One row of `hooks/route_rows.json`. It holds what a route does for one act on one surface, with its measure and its evidence. Prose cites a row as `(route <id>)` and never restates it. | `docs/decisions/claims-carry-backing.md` | — |
 | fixed limit | A number an outsider imposes on our runs, or one the owner picked. It is listed in one home, `hooks/limits.json`, and read through `hooks/limits.py`. Moving each reader to the home is a later step, and copies of the number stay until then. | `docs/decisions/outsider-fixed-numbers.md` | — |
+| brake mode | The owner's switch on how much CPU load the machine-load brake allows: `light` (a third less than normal), `normal` or `turbo` (a quarter more). He types `brake <mode> [8h\|30m]` or `/brake load <mode> [8h\|30m]` himself; it moves the CPU Busy and Full limits only, never memory or disk. It lives in the file `state/brake-mode.json` and ends at its `until`, at `brake normal` or at `/brake load normal`. | `docs/decisions/machine-load-brake.md` | `load mode`, `power mode` |
+
+## Retired names
+
+A name in the first column may not appear in any tracked file or path. `lint/check_retired_names.py` reads the names from this table only. A name is a whole word in a file; a name written `(inside words)` is a hit inside a longer word too, and in any path. The third column names the files that may keep an old name, on a line marked `glossary-ok`. The check holds two short exception lists in code, which name no word to find: `PLATFORM` (Claude Code's own names, such as the hook events) and `STAYS` (one old spelling that one file keeps, in a file type a marker cannot reach).
+
+| Old name | New name | Old name may stay in |
+|---|---|---|
+| `outcomes-word-covers-named-act` | `outcomes-grant-covers-named-act` | — |
+| `git-one-entry-per-question` | `git-one-record-per-question` | — |
+| `verification-never-dry-run-blocklist` | `verification-never-dry-run-refusal-list` | — |
+| `roles-holes-are-debts` | `roles-findings-are-debts-or-notes` | — |
+| `owner-override-pass` | `owner-override` | — |
+| `cite-by-id-blocks-unread-file` | `cite-by-id-refuses-unread-file` | — |
+| `reply-judge-samples-never-blocks` | `reply-judge-samples-never-refuses` | — |
+| `git-env-set-denied` | `git-env-set-refused` | — |
+| `settled-question-check-gap` | `settled-question-unchecked` | — |
+| `override_pass` | `override` | — |
+| `set_pass_context` | `set_override_context` | — |
+| `set_pass_veto` | `set_override_veto` | — |
+| `_pass_who` | `_override_who` | — |
+| `never_passed` | `never_lifted` | — |
+| `OPUS_PASSED` | `OPUS_LIFTED` | — |
+| `"opus-pass"` | `"opus-override"` | — |
+| `Override pass:` | `Override:` | — |
+| `override pass` | `override` | — |
+| `owner's word` | `owner's grant` | — |
+| `recovery-must-not-gate-on-its-own-state` | `recovery-independent-of-state` | — |
+| `gates-job-near-timeout` | `checks-job-near-timeout` | — |
+| `verification-recovery-not-gated-on-own-state` | `verification-recovery-independent-of-state` | — |
+| `roles-third-try-steps-up` | `roles-third-round-steps-up` | — |
+| `merge_gate` | `merge_check` | — |
+| `outcomes-tests-are-claims` | `outcomes-tests-are-statements` | — |
+| `ux-claims-are-true` | `ux-statements-are-true` | — |
+| `measured-claims-no-home` | `measured-statements-no-home` | — |
+| `roles-sonnet-is-the-default` | `roles-model-per-role-table` | — |
+| `running_lane_hit` | `running_agent_hit` | — |
+| `RUNNING_LANE_TOOLS` | `RUNNING_AGENT_TOOLS` | — |
+| `LANE_TOOLS` | `START_TOOLS` | — |
+| `Lane kind:` | `Designer kind:` | `hooks/test_blind_brief.py` |
+| `mutation harness` (inside words) | `mutation test` | — |
+| `AUTHOR_HARNESS` (inside words) | `AUTHOR_MUTATION_TESTS` | — |
+| `ask-steps-run-alone` (inside words) | `ask-commands-run-alone` | — |
+| `roles-one-role-per-worker` (inside words) | `roles-one-role-per-agent` | — |
+| `output-never-echo-worker-report` (inside words) | `output-never-echo-agent-report` | — |
+| `worker_transcript` (inside words) | `agent_transcript` | — |
+| `WORKER_FOLDED_KEYS` (inside words) | `AGENT_FOLDED_KEYS` | — |
+| `ask_step` | `ask_command` | — |
+| `ask_steps` | `ask_commands` | — |
+| `count_step` | `count_command` | — |
+| `count_steps` | `count_commands` | — |
+| `harmless_step` | `harmless_command` | — |
+| `harmless_steps` | `harmless_commands` | — |
+| `background_step` | `background_command` | — |
+| `background_steps` | `background_commands` | — |
+| `ask step` | `ask command` | — |
+| `ask steps` | `ask commands` | — |
+| `harmless step` | `harmless command` | — |
+| `harmless steps` | `harmless commands` | — |
+| `chained step` | `chained command` | — |
+| `chained steps` | `chained commands` | — |
+| `subagent` (inside words) | `agent` | — |
+| `sub-agent` (inside words) | `agent` | — |
+| `harness scope` (inside words) | `ci scope` | — |
+| `harness-scope` (inside words) | `ci-scope` | — |
+| `HARNESS_SCOPE` (inside words) | `CI_SCOPE` | — |
+| `red proof` (inside words) | `red run` | — |
+| `red-proof` (inside words) | `red run` | — |

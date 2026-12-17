@@ -213,8 +213,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        get_session record (read from the transcript) proves no cs-build tag. No record,
                        no transcript or no env id is a refusal.
   lane-closes-after-records
-                       deny. An archive_session of a lane (newest get_session record of the target, read from the
-                       transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
+                       deny. An archive_session, on the remote tool or the desktop tool, of a lane (newest
+                       get_session record of the target, read from the transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
                        equal to its cs-step slug, or while a branch of the record (external_metadata.current_branches)
                        is ahead of its repo's default branch and nothing covers it; the repos are the cs-repo tags,
                        the record's github sources and the repo-named current_branches keys, and a 404 on a compare
@@ -223,7 +223,12 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        one covers only when its head is the tip. A closed unmerged one covers only when the tip is in
                        an open or merged pull request's head. An `archive/<branch>` copy holding the tip covers. No record of the target, a lane with no cs-step or cs-repo
                        tag, and a read that fails (gh missing too) are refusals. A target with no lane tag passes.
-                       An override lifts it.
+                       On the desktop tool, a target with no tagged record is judged by its bare desktop record, with no
+                       gh read (guard_merge._desktop_archive_hit): a parentSessionId makes it a lane; a lane with an
+                       OPEN pull request is refused; MERGED or CLOSED passes. With no pull request, a branch is
+                       refused unless it is in the local origin/main, read in the record's worktreePath or cwd.
+                       On the desktop tool, session_id self is the calling session, read by override.remote_session_id;
+                       a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
                        (shared_names.LANE_GRANT_MARKER), starts with the marker
                        `Lane brief: <step>. Topic: <topic>.` (guard_merge.LANE_BRIEF_MARKER), when the target's newest
@@ -307,7 +312,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        and a run-list read per matched head.
   ready-mcp-mark-guard deny. Marking a pull request ready by MCP update_pull_request with draft false, or by the
                        shell `gh pr ready` without --undo, when this session's transcript shows no `merge <pr> --ready` run that passed its ready checks on the
-                       pull request's current head, in a repo that uses the merge tool. The head is read after the agent scan; a head
+                       pull request's current head (the merge tool's own pass line in the output of any Bash or PowerShell call, a wrapper script included, counts; a line the call's own text carries does not), in a repo that uses the merge tool. The head is read after the agent scan; a head
                        that cannot be read refuses as unknown. A draft true or body-only update and a pass on the current head pass.
                        A missing or unreadable transcript is not judged here: rule records-page-ready reads that page. (ready-mcp-mark-guard)
   pr-create-session-link
@@ -348,8 +353,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        call) that stages added lines on a test path is judged too, by its own `-m` text (or the heredoc body of `-F -`), and a test path written by an earlier step of the call counts when the commit takes the working tree; a
                        merge or other replay in progress is no hit. The refusal for a flagged tip names only
                        commit and push; for a flagged commit below the tip (under a merge at the tip too) it
-                       names commit, rebase and push; for a branch rewritten since its push it names no
-                       command. Cost: one `git log` per push, more only when a commit is a gap.
+                       names commit, rebase and push; for a branch rewritten since its push it names the reword
+                       and a `git push --force-with-lease=<ref>:<sha> origin HEAD:<branch>` push. Cost: one `git log` per push, more only when a commit is a gap.
                        (red-run-trailer-on-test-commits)
   octopus-push         deny. A `git push` whose range (the pushed ref, else HEAD, less every ref of the pushed
                        remote, else origin) adds a merge commit of more than two parents; a merge that a
@@ -372,9 +377,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   config-edit          noted. A write to a project's own settings or hooks. See below.
   agent-model-cap   ask. A write to a settings file that sets or changes
                        `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` or the `_FORCE` form.
-                       (agent-model-cap)
+                       deny, not ask, when the payload carries a non-empty agent_id: an agent cannot answer a prompt. (agent-model-cap)
                        deny. An Agent or Task spawn that sets model opus, unless Plan, designer,
-                       design-reviewer, refuter or an Explore's `Audit:` marker
+                       refuter or an Explore's `Audit:` marker
                        covers it, or sets model fable (no standing role covers Fable). The owner's typed model name lifts agent-model-floor only (owner_names_model). The general override,
                        the owner's held model on the spawn's own model, or a step grant whose words name that model lifts the refusal of an Opus or a Fable spawn
                        (override.take); none lifts the settings-write ask.
@@ -410,9 +415,9 @@ Other tools, in `judge` order:
                        lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
                        has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
                        (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
-                       only when the session transcript shows a pull-request listing in every state and a branch or main
-                       search for those words; a test-author none needs a 0-hit item-search of the test suite instead. A
-                       named line passes with no read. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide and a web-fetch pass. An override lifts it.
+                       only when the session transcript shows a `bin/item-search --prior-work` run of those words that
+                       read every source; a named line needs such a run too, sharing two roots with the brief. A
+                       test-author none needs a 0-hit item-search of the test suite instead. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide and a web-fetch pass. An override lifts it.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), or that names no model where the role has no `model:`
@@ -518,10 +523,14 @@ Other tools, in `judge` order:
                        it: no answers file and no lastAnswer. A sentence ending in `?`, text in a fence or inline code,
                        and a claim by an id slug alone pass. A number not in the store, an absent ref or registry, a git
                        error or a timeout passes with one stderr line. An override lifts it. (answered-claims-match-page)
-  search-claim-matches-search, check-before-add, case-new-searched
+  search-claim-matches-search, check-before-add, case-new-searched, refuter-line-unread
                        deny. Text: hooks/guard_search_claim.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   run-cancel           deny. Text: hooks/guard_run_cancel.py
+  pr-body-empty-edit-guard
+                       deny. Text: hooks/guard_merge.py
+  rerun-after-body-edit-guard
+                       noted. One context line, never a refusal. Text: hooks/guard_run_cancel.py
   merge-checks, draft-pr, impeccable-review-only
                        deny. The MCP merge, pull request and Skill forms of the rules above.
   simulator-boot-bypass  deny. Text: hooks/guard_simulator.py
@@ -547,8 +556,8 @@ are not frozen. They are allowed, and the guard logs one `config-edit` line, so 
 Stop hook can show the edit at turn end. `subject-unread` is logged the same way: an allow that a
 person still gets to see.
 
-`agent-model-cap` asks on a settings write and never refuses it, because that same write is how an Opus agent is
-enabled on purpose. It stands after `frozen-path`, so only a project-scoped write reaches it. Its
+`agent-model-cap` asks on the owner's own settings write, because that same write is how an Opus agent is
+enabled on purpose. An agent's settings write is denied instead (payload agent_id, `cap_verdict`): a prompt it cannot answer never times out. It stands after `frozen-path`, so only a project-scoped write reaches it. Its
 ask names the requested value and the file, which is not an exception to the remedy rule below:
 the ask tells the approver what is turned on and where. That text comes from a tool call, so the
 value and the path are cleaned of control characters and cut at a bound.
@@ -568,7 +577,7 @@ Every refusal names its rule and says what to do instead. The remedy never names
 command or path, because Claude would copy it as the way round (`git-remedy-never-names-target`).
 The matched text goes to the log, so a person can still see what fired.
 
-Only the agent-model cap write still asks: that decision puts the answer in the owner's hands. The one lift is the owner override
+Only the owner's own agent-model cap write still asks: that decision puts the answer in the owner's hands. The one lift is the owner override
 (decision owner-override): the owner types `override` as a whole prompt, and refuse() lets the
 next refused act through, or every refused act for a time. The narrower lift, the owner's typed words that name the
 model for a spawn (a held model), lifts only the refusal of a spawn on that model, and so does a step grant on the lane's
@@ -854,6 +863,7 @@ while True:
             cap_change,
             write_content_parts,
             cap_ask_reason,
+            cap_verdict,
             PENDING_ASK,
             FORCED_PUSH_LABEL,
             ASK_ALONE_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1169,9 +1179,11 @@ while True:
             _question_form_module,
             data_tool_judge,
             data_tool_label_hit,
+            data_tool_writer_writes,
             mockup_home_hit,
             page_design_hit,
             page_stale_hit,
+            page_writer_hit,
         )
         guard_pages.use_guard_home(_HERE)
         _loading = "guard_impeccable"
@@ -1258,8 +1270,8 @@ while True:
         import guard_load_brake  # noqa: F401  its names come in by the from-import below
         from guard_load_brake import (
             START_TOOLS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            LOAD_BUSY_MEMORY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            LOAD_FULL_MEMORY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MEMORY_BUSY_ROW,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MEMORY_FULL_ROW,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_BUSY_DISK_SHARE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_BUSY_DISK_GB,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_FULL_DISK_SHARE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1311,6 +1323,7 @@ while True:
             WORKFLOW_TOOL,
             lift_passed_hit,
             opus_spawn_hit,
+            loop_where,
         )
         _loading = "guard_brief"
         import guard_brief  # noqa: F401  its names come in by the from-import below
@@ -2056,8 +2069,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if matched:
         change = cap_change(raw)
         if change:
-            ask_command("agent-model-cap", cap_ask_reason(change, matched),
-                     log_path_and_text(matched, change), "settings write")
+            cap_decision = cap_verdict(payload)
+            ask_command("agent-model-cap", cap_ask_reason(change, matched, cap_decision),
+                     log_path_and_text(matched, change), "settings write", cap_decision)
     guard_core.run_family_hits(_FAMILY_MODULES, "shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
                                cwd, session_id, role, transcript, raw, stripped, cmd)
     # The bare merge script call runs last, so a call a family above refuses keeps that family's rule id (rule merge-bare-call).
@@ -2358,6 +2372,7 @@ def judge(payload) -> None:
     if opus_model:
         refuse(tool, "deny", "agent-model-cap",
                model_spawn_reason(opus_model)
+               + loop_where(tool_input, opus_role)
                + (" The scan could not read this brief, so it read no marker: " + BRIEF_LITERAL_REMEDY + "."
                   if opus_unread and role_key(opus_role) != "builder" and "fable" not in opus_model.lower() else ""),
                opus_model,
@@ -2376,7 +2391,7 @@ def judge(payload) -> None:
 
     # 9e1. A spawn names the prior work it searched (rule spawn-searches-existing-builds): any Agent, Task or Workflow agent() spawn but a
     # reader's (PRIOR_WORK_EXEMPT_ROLES), a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
-    unsearched = spawn_search_check(tool, tool_input, trust_transcript)
+    unsearched = spawn_search_check(tool, tool_input, trust_transcript, str(payload.get("session_id") or ""))
     if unsearched:
         refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[0], unsearched[1])
 
@@ -2470,6 +2485,10 @@ def judge(payload) -> None:
     if tool == DATA_TOOL:
         import override  # the writer's record id (cse_<x> read as session_<x>); the payload's id is a local UUID
         (rule, matched), item_writes = data_tool_judge(tool_input, cwd, override.remote_session_id())
+        if data_tool_writer_writes(tool_input, cwd):  # an item write or delete of this repo's waiting page: only the page writer makes one
+            not_writer = page_writer_hit(payload, cwd)
+            if not_writer[0]:
+                refuse(tool, "deny", "page-writer-only", not_writer[0], not_writer[1])
         if not rule and item_writes:
             rule, matched = data_tool_label_hit(item_writes, payload.get("transcript_path"), cwd)
         if rule:
@@ -2652,7 +2671,8 @@ def judge(payload) -> None:
         if is_settings_file(target, cwd):
             change = cap_change_parts(write_content_parts(tool_input))
             if change:
-                refuse(tool, "ask", "agent-model-cap", cap_ask_reason(change, target),
+                cap_decision = cap_verdict(payload)
+                refuse(tool, cap_decision, "agent-model-cap", cap_ask_reason(change, target, cap_decision),
                        log_path_and_text(target, change))
     scratchpad_owner_write(payload, tool, tool_input, cwd)   # every refusal above passed: refuse an overwrite, else record the writer
 

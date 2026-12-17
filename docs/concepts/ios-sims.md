@@ -20,13 +20,14 @@ iOS apps, phone simulators, and Xcode builds. A ruling or record belongs here wh
 - ruling: sim-lease-pid-expiry
 - ruling: ios-27-2-duo
 - ruling: load-def-memory-disk-309a
+- record: gone-workspace-derived-data
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
-Built from records commit 921e3e302d59256735383de6a35145289655065d
+Built from records commit 7de7cfc22f5d268d5d90acbef1928c091a5c1c7d
 
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
 - owner, 2026-11-12T21:59:00-06:00: `"Q5 A"` — store ios-27-2-duo, step sim-lease-gaps
@@ -39,6 +40,7 @@ Built from records commit 921e3e302d59256735383de6a35145289655065d
 - record, no date: A simulator boot is verified, ruling text: `` The record hook of `sweep-shuts-down-idle-simulators` (ruling 1) checks each device that an MCP `launch` took from `Shutdown` to `Booted`, and each device that … `` — sim-boot-is-verified, no step
 - record, 2026-10-27: iPhone and Mac app tests run in full at milestones, ruling text: `` Owner, 2026-10-27 12:07 CDT, roadmap step c95 (decision `ci-cut-in-steps`, step 3, milestone runs): full-scale test runs happen at milestones, not on every merg… `` — swift-tests-at-milestones, no step
 - record, 2026-10-26: A blind design brief is built from a template, ruling text: `Owner, 2026-10-26 22:58 CDT, on the mailaudit Duo mockups: "not a single one of them tried to break the mold".` — blind-briefs-use-a-template, no step
+- record, no date: A DerivedData folder whose workspace is gone is reaped after an hour, ruling text: `` The machine-wide sweep (`the-janitor-is-one-machine-wide-sweep`) removes an Xcode DerivedData folder whose project no longer exists. `` — gone-workspace-derived-data, no step
 - unknown: record duo-fold-tool has no ruling section
 - unknown: record sim-test-is-the-one-boot-path has no ruling section
 - unknown: record sim-lease-tool has no ruling section

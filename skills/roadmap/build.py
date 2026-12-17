@@ -1,7 +1,7 @@
 """Bake a repo's roadmap into one read-only page that opens straight from disk.
 
     python3 ~/.claude/skills/roadmap/build.py --repo <checkout> [--record-branch NAME] [--out FILE] [--block]
-        [--sessions-source NAME]
+        [--status-json FILE] [--sessions-source NAME]
 
 --sessions-source NAME (default live-file) names where the stale-draft row reads the live sessions. live-file is the
 live file's own sessions list. A name in SESSION_SOURCES replaces it for the lane check (live_lane_holds): its reader
@@ -21,6 +21,10 @@ branch is the one the checkout's extras file names ("record-branch", a fork work
 With --block this script writes only the marked data block (window.ROADMAP_DATA and window.ROADMAP_BUILD,
 never ROADMAP_DB) to --out. The one page of a repo is the waiting page: its writer splices that block into
 the live page and alone publishes (skills/waiting-page/splice.py). This script publishes nothing.
+
+With --status-json FILE this script also writes the same data ROADMAP_DATA holds, as canonical JSON (sorted keys, a
+trailing newline, no build time), to FILE. Without --out or --block it writes only that file, and needs no --out.
+The folder of FILE must exist: a missing folder stops the build before anything is written.
 
 The viewer in page/index.html reads its data through the artifact database (window.claude.use('db')).
 This script puts a small read-only stand-in for that database (window.ROADMAP_DB), holding every JSON
@@ -141,7 +145,16 @@ over 30 days old (decision notes-sightings-expiry) plus those with no valid Seen
 expired slug. It lists no note per line and never changes the exit code. No named checkout, or an unreadable layout, reads
 unknown. Cost: one folder listing and one file read per note, inside the build; no process start, no file written.
 
-The last upkeep row, "done without check", names each done step that closed without showing its Done check green on
+The "untouched" row lists each step while there are STALE_LIST_MAX or fewer. Over that it prints a line per phase (the
+STALE_PHASES with most steps, the rest folded into one line), each with its count and its STALE_OLDEST oldest steps and their
+age in days (stale_by_phase). The age is updatedAt, which a bulk triage edit resets; the steps hold no creation date. Cost:
+no read beyond the steps the row already reads; no process start, no file written.
+
+The upkeep row "open debts" (debts_summary) counts the debt files of the checkout and prints `next: <slug>`, the slug that
+`lint/check_record_slugs.py --next-debt` names (open_debts and next_debt). It never changes the exit code. Cost: one folder
+listing and one file read per debt, inside the build; no process start, no file written.
+
+The upkeep row "done without check" names each done step that closed without showing its Done check green on
 main (step done-needs-check). Only a done step whose updatedAt is on or after DONE_CHECK_SINCE (an ISO UTC time) is read.
 Its note, why and ask are searched for the whole phrase `Done check` (any case; `Done checks` does not count). With no
 such phrase the entry is `<step id>`. With the phrase, one of the three texts must hold exactly `Done check green on
@@ -150,6 +163,17 @@ main:` (any case, single spaces), then optional spaces, then a ref that DONE_REF
 With none the entry is `<step id> (not shown green on main)`. A missing or
 unparsable updatedAt gives `<step id> (updatedAt unreadable)`. The row reads the step files only, so it needs no live
 file. It adds no process, file, timer or log: it reads the notes already loaded.
+
+The last upkeep row, "test spot check" (spot_check_summary, decision test-spot-check), shows only in a checkout that holds
+lint/spot_check_labelled.json. It reads roadmap/data/meta/test-spot-check.json (the last-run file), which triage copies there
+from the file lint/spot_check_pack.py writes in score mode. It reads `due`, and prints the whole pack command (it starts with
+`git fetch origin main &&`, then the start commit and `--head origin/main`), when the last run is over 7 days old (the command
+starts at the commit judged), when a pack of it was not trusted or the file holds fewer packs than the run wrote (the command
+starts at the commit the run started from, "since"), and when there is no file (the command starts at the seed commit
+SPOT_CHECK_SEED). A file that parses and lacks a field reads `unknown`; so does a cut-off one, which prints the command from
+the seed commit. Each row that read a whole file ends with the pack tally ("35 packs, 34 checked, 1 not checked"; a pack with
+no plant is not checked). A cut-off meta file is skipped with a line on stderr and never stops the build.
+It adds no process, file, timer or log: the last-run file is read with the other meta files.
 
 Before it builds, it refuses a record branch with git conflict markers (step c72) in any file under
 SCANNED, and writes no page.
@@ -192,6 +216,12 @@ import urllib.request
 
 NOTE_WORDS = 250
 STALE_DAYS = 5
+# The untouched row lists each step up to STALE_LIST_MAX steps. Over that it prints a line per phase (the STALE_PHASES
+# phases with most steps; the rest fold into one line), each naming its STALE_OLDEST oldest steps. At most 1 + 12 + 1 = 14
+# lines. Without the grouping, hundreds of untouched steps print as one unreadable line of ids.
+STALE_LIST_MAX = 12  # time-pinned-ok: sets only how many lines a person reads
+STALE_PHASES = 12  # time-pinned-ok: sets only how many lines a person reads
+STALE_OLDEST = 3  # time-pinned-ok: sets only how many lines a person reads
 # A live file older than this counts a dead lane as live, so the stale-step row reads unknown.
 STALE_LIVE_MINUTES = 60
 STALE_DRAFT_HOURS = 12
@@ -303,6 +333,7 @@ try:
     from report_guard import DONE_REF_RE  # noqa: E402  the one home of a source ref in a Done line (lint/report_guard.py)
     import ruled_store  # noqa: E402  the one home of the ruling store reader (lint/ruled_store.py)
     import check_record_slugs  # noqa: E402  the one home of Seen dates, expired notes and open debts (lint/check_record_slugs.py)
+    import spot_check_pack  # noqa: E402  the one home of the pack tally line the spot-check row prints (lint/spot_check_pack.py)
 finally:
     sys.path.remove(str(LINT))
 
@@ -465,6 +496,15 @@ def conflict_markers(source):
     return hits
 
 
+class Meta(dict):
+    """The meta files, {file stem: JSON}, and `unreadable`: the stems of the spot check file when it was skipped as cut off. Page data
+    stays as it was, since a skipped file is not in it."""
+
+    def __init__(self):
+        super().__init__()
+        self.unreadable = set()
+
+
 def load(source):
     """{steps, topics, meta}, each {file stem: JSON}, in file-name order."""
     folders = ("steps", "topics", "meta")
@@ -472,10 +512,21 @@ def load(source):
     texts = source.read([n for folder in folders for n in names[folder]])
     data = {}
     for folder in folders:
-        data[folder] = {}
+        data[folder] = Meta() if folder == "meta" else {}
         for name in names[folder]:
-            if name in texts:
+            if name not in texts:
+                continue
+            try:
                 data[folder][pathlib.PurePosixPath(name).stem] = json.loads(texts[name])
+            except ValueError as err:
+                # The spot check's last-run file is written by a script and may be cut off. It is left out of the data, and its
+                # stem is kept for the row that reads it, so it never stops the build. Every other file stays a hard error: a
+                # step or a topic, since the whole page rests on it, and each other meta file, since the page reads it.
+                stem = pathlib.PurePosixPath(name).stem
+                if folder != "meta" or stem != SPOT_CHECK_LAST_RUN:
+                    raise
+                data[folder].unreadable.add(stem)
+                print("%s: unreadable, skipped (%s)" % (name, err), file=sys.stderr)
     return data
 
 
@@ -1181,6 +1232,32 @@ def render_block(data, info):
         MARK_OPEN, as_script(data), as_script(info), MARK_CLOSE)
 
 
+def status_json(data):
+    """The data render_block embeds as ROADMAP_DATA, as canonical JSON: sorted keys at every level, a trailing newline.
+    It carries no build info, so two runs on one store write the same bytes."""
+    return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+def status_path_refusal(raw):
+    """Why `raw`, the --status-json PATH, cannot be written, else None. main asks this before it writes anything, so a bad PATH
+    leaves the page and the PATH as they were. The empty string is a PATH the caller named, not a missing flag."""
+    if not raw:
+        return "the PATH is empty. Name a file"
+    path = pathlib.Path(raw)
+    if path.is_dir():
+        return "%s is a folder. Name a file in it" % path
+    parent = path.resolve().parent
+    if parent.exists() and not parent.is_dir():
+        return "the parent %s is a regular file, not a folder. Name a file in a folder" % parent
+    if not parent.is_dir():
+        return "the folder %s does not exist. Make it, or name a file in a folder that exists" % parent
+    if not os.access(parent, os.W_OK | os.X_OK):
+        return "the folder %s is not writable. Name a file in a folder you can write to" % parent
+    if path.exists() and not os.access(path, os.W_OK):
+        return "%s is not writable. Name another file" % path
+    return None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Bake a repo's roadmap into one read-only page.")
     ap.add_argument("--repo", default=".", help="the checkout to read (default: the current folder)")
@@ -1194,7 +1271,15 @@ def main(argv=None):
     ap.add_argument("--out", help="the page to write; needed unless the checkout stands on the record branch")
     ap.add_argument("--block", action="store_true",
                     help="write only the roadmap data block (needs --out), for the page writer to splice in")
+    ap.add_argument("--status-json", metavar="FILE",
+                    help="write the roadmap data as canonical JSON to FILE; with no --out it writes only FILE")
     args = ap.parse_args(argv)
+    status_path = pathlib.Path(args.status_json) if args.status_json is not None else None
+    refusal = status_path_refusal(args.status_json) if status_path is not None else None
+    if refusal:
+        print("--status-json: %s, so nothing was written." % refusal, file=sys.stderr)
+        raise SystemExit(1)
+    page_wanted = not status_path or bool(args.out) or args.block
     repo = pathlib.Path(args.repo).resolve()
     if args.record_branch is None:
         args.record_branch = default_record_branch(repo)
@@ -1203,6 +1288,8 @@ def main(argv=None):
         raise SystemExit("--block writes the data block to a file, so name it with --out FILE.")
     if args.out:
         out = pathlib.Path(args.out)
+    elif not page_wanted:
+        out = status_path
     elif isinstance(source, Tree):
         out = repo / OUTPUT
     else:
@@ -1235,12 +1322,19 @@ def main(argv=None):
                               "read": "unknown (%s)" % unread if unread else short(repo, ref) or "unknown (git could not name the commit)"})
     info["ready"] = (ready_steps(data["steps"], info["live"], marks, unread) if data else
                      {"why": "unknown (steps unknown)", "steps": None, "unknown": []})
-    out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
+    if page_wanted:
+        out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
+    if status_path is not None and data is not None:
+        status_path.write_text(status_json(data), encoding="utf-8")
     if data is None:
         print(f"{out.name}: steps unknown ({why})")
         print("%s: unknown (steps unknown)" % PAIR_LINE)
         print("\n".join(stalled_lines(info["stalled"])))
         print("\n".join(ready_lines(info["ready"])))
+        if status_path is not None:
+            # A null status file would replace a good one with nothing, so none is written and the run fails.
+            print("--status-json: no status file was written, because the steps are unknown (%s)." % why, file=sys.stderr)
+            raise SystemExit(1)
         return
     print(f"{out.name}: {len(data['steps'])} steps, {len(data['topics'])} topics, {len(data['meta'])} meta")
     pairs = todo_pairs(data["steps"], info["live"])
@@ -1254,7 +1348,8 @@ def main(argv=None):
     for sid, mid, why in unread_files:
         print("%s: %s %s (%s)" % (MOCKUP_UNREAD_LINE, sid, mid, why))
     upkeep(data["steps"], added_at(source), marks, strays if not unread else ["unknown (%s)" % unread], info["live"],
-           slug, repo, args.main_branch, unread, ref, source.ref if source is not None else None, args.sessions_source)
+           slug, repo, args.main_branch, unread, ref, source.ref if source is not None else None, args.sessions_source,
+           data["meta"])
     lines = stalled_lines(info["stalled"])
     if lines:
         print("\n".join(lines))
@@ -2049,6 +2144,98 @@ def notes_summary(repo):
     return len(expired) + len(undated), "%d expired%s, %d undated" % (len(expired), oldest, len(undated))
 
 
+def stale_by_phase(stale, ages, steps):
+    """The printed lines of the untouched row when it is over STALE_LIST_MAX: a head line, then one per phase (most
+    untouched steps first, then name) with its count and its STALE_OLDEST oldest steps, `id (Nd)`, a step whose age cannot
+    be read ranking oldest and showing `?`. Phases past STALE_PHASES fold into one `other phases` line. The age is
+    updatedAt, which a bulk triage edit resets, so such a step looks young: the steps hold no creation date to use instead."""
+    by = {}
+    for k in stale:
+        by.setdefault(steps[k].get("phase"), []).append(k)
+    order = sorted(by, key=lambda ph: (-len(by[ph]), str(ph)))
+    label = "untouched %d days in a live phase" % STALE_DAYS
+    out = ["  %s: %d in %d phase%s, largest first" % (label, len(stale), len(by), "" if len(by) == 1 else "s")]
+    for ph in order[:STALE_PHASES]:
+        oldest = sorted(by[ph], key=lambda k: (ages[k] is not None, -(ages[k] or 0), k))[:STALE_OLDEST]  # cut-ok: the count leads the line; these are its oldest
+        out.append("    %s: %d (%s)" % (ph, len(by[ph]), ", ".join(
+            "%s (%s)" % (k, "?" if ages[k] is None else "%dd" % ages[k]) for k in oldest)))
+    rest = order[STALE_PHASES:]
+    if rest:
+        out.append("    other phases: %d phases, %d steps" % (len(rest), sum(len(by[ph]) for ph in rest)))
+    return out
+
+
+DEBTS_ROW = "open debts"
+
+
+def debts_summary(repo):
+    """(count, detail) of the upkeep row DEBTS_ROW: the debt files of the checkout, and `next: <slug>`, the debt that
+    `check_record_slugs.py --next-debt` names (open_debts and next_debt, the one home). One listing and one read per
+    debt, inside the build; it writes nothing."""
+    if repo is None:
+        return 1, "unknown (the checkout was not named)"
+    try:
+        found = check_record_slugs.open_debts(repo)
+        return len(found), ("next: " + check_record_slugs.next_debt(repo, found)) if found else ""
+    except (check_record_slugs.layout.LayoutError, OSError, ValueError):
+        return 1, "unknown (the debt folder could not be read)"
+
+
+SPOT_CHECK_ROW = "test spot check"
+SPOT_CHECK_PLANTS = "lint/spot_check_labelled.json"
+SPOT_CHECK_LAST_RUN = "test-spot-check"  # the stem of roadmap/data/meta/test-spot-check.json
+SPOT_CHECK_DAYS = 7  # time-pinned-ok: only when the roadmap row reads due, a line a person reads; it stops no run. The cadence the owner set (14:18 CST Dec 12, 2026): once a week
+# The commit the first run starts at: main a week before the cost was measured (decision test-spot-check, "Who runs it").
+SPOT_CHECK_SEED = "816aaff2d7"
+COMMIT_WORD = re.compile(r"[0-9a-fA-F]{7,40}")
+
+
+def spot_check_command(since):
+    """The whole pack command, runnable as printed from any checkout: it fetches origin/main first, because a checkout with
+    an old origin/main reads an empty week. Each run takes a new folder, because a pack run refuses a folder that holds an
+    earlier run; the key folder is the default, beside the packs."""
+    return 'git fetch origin main && python3 lint/spot_check_pack.py --since %s --head origin/main --out "$(mktemp -d)/packs"' % since
+
+
+def spot_check_summary(repo, meta):
+    """(count, detail) of the upkeep row SPOT_CHECK_ROW, or None when the checkout holds no plants file (a repo that does
+    not run the spot check shows no row, never a permanent unknown). The last-run file is meta[SPOT_CHECK_LAST_RUN]:
+    {"commit", "since", "time", "packCount", "notChecked", "packs": [{"pack", "score", "trusted"}]}, written by
+    lint/spot_check_pack.py's score mode ("since" is the commit the run started from; "commit" is the commit judged, or, when a
+    pack was not trusted, "since"; "notChecked" is the packs that held no plant). The row is due, with the whole pack command,
+    when the file is over SPOT_CHECK_DAYS old, holds a pack not trusted, or holds fewer packs than the run wrote (the command
+    then starts at "since"), or is missing (the command starts at SPOT_CHECK_SEED). Every row that reads a whole file ends its
+    detail with the pack tally, "35 packs, 34 checked, 1 not checked". A file that load() skipped as cut off, and a file that
+    parses but lacks a field, read unknown; the cut-off one prints the command from SPOT_CHECK_SEED. No process, no file
+    written: the file is read by load()."""
+    if repo is None or not (pathlib.Path(repo) / SPOT_CHECK_PLANTS).is_file():
+        return None
+    now = datetime.datetime.now(datetime.timezone.utc)
+    where = "roadmap/data/meta/%s.json" % SPOT_CHECK_LAST_RUN
+    if SPOT_CHECK_LAST_RUN in getattr(meta, "unreadable", ()):
+        return 1, "unknown (the last-run file at %s is cut off or not JSON): %s" % (where, spot_check_command(SPOT_CHECK_SEED))
+    last = (meta or {}).get(SPOT_CHECK_LAST_RUN)
+    if last is None:
+        return 1, "due (no last run at %s): %s" % (where, spot_check_command(SPOT_CHECK_SEED))
+    fields = [last.get(k) if isinstance(last, dict) else None for k in spot_check_pack.LAST_RUN_FIELDS]
+    at, packs, commit, since, count, not_checked = zoned_time(fields[0]), *fields[1:]
+    if (at is None or not isinstance(packs, list) or not all(isinstance(p, dict) for p in packs)
+            or not all(isinstance(c, str) and COMMIT_WORD.fullmatch(c) for c in (commit, since))
+            or any(isinstance(n, bool) or not isinstance(n, int) for n in (count, not_checked))
+            or not 0 <= not_checked <= count):
+        return 1, "unknown (no readable last run at %s)" % where
+    if len(packs) != count:
+        return 1, "due (the run wrote %d packs, the last-run file holds %d): %s" % (count, len(packs), spot_check_command(since))
+    tally = spot_check_pack.pack_tally(count, not_checked)
+    untrusted = [str(p.get("pack")) for p in packs if p.get("trusted") is not True]
+    if untrusted:
+        return 1, "due (not trusted: %s; %s): %s" % (", ".join(untrusted), tally, spot_check_command(since))
+    age = now - at
+    if age <= datetime.timedelta(days=SPOT_CHECK_DAYS):
+        return 0, tally
+    return 1, "due (judged %d days ago; %s): %s" % (age.days, tally, spot_check_command(commit))
+
+
 def shown_green(text):
     """True when the text holds `Done check green on main:` (GREEN_PHRASE) and then, with no word between, a ref
     that DONE_REF_RE accepts. A URL holds its ref inside the word, and `PR 12` holds a space, so a ref counts when only
@@ -2536,11 +2723,12 @@ def status_drift(steps, work, repo, main_branch, ref):
 
 
 def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_branch="main", unread=None, ref=None,
-           record_ref=None, sessions_source=LIVE_FILE_SOURCE):
+           record_ref=None, sessions_source=LIVE_FILE_SOURCE, meta=None):
     now = datetime.datetime.now(datetime.timezone.utc)
     open_ = open_steps(steps)
     live = {d.get("phase") for _, d in open_ if d.get("status") in LIVE_STATUS and d.get("phase")}
     long_, stale, empty = [], [], []
+    stale_age = {}  # step id -> whole days since updatedAt, or None when it cannot be read
     for k, d in open_:
         note = d.get("note") or ""
         words = len(note.split())
@@ -2553,6 +2741,7 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
         at = zoned_time(d.get("updatedAt"))
         if at is None or (now - at).days >= STALE_DAYS:
             stale.append(k)
+            stale_age[k] = None if at is None else (now - at).days
     jumped = [k for k, d in open_[:TOP]
               if k in added and (now - added[k]).total_seconds() < 86400
               and "Placed ahead of" not in (d.get("note") or "")]
@@ -2589,14 +2778,21 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
             (NUDGE_LINE, lanes_to_nudge(work or {"read": "unknown (no --live file)"}, steps)),
             (DRIFT_LINE, [drift_why] if drift_why else ["%s (hand %s, derived %s)" % t for t in drift]),
             ("rulings with no step", rulings_with_no_step(repo)),
-            (NOTES_ROW, summary_row(*notes_summary(repo))),  # a summary row: it names no note per line
+            (NOTES_ROW, summary_row(*notes_summary(repo))),  # summary rows name no item per line
+            (DEBTS_ROW, summary_row(*debts_summary(repo))),
             ("done without check", done_without_check(steps))]
+    spot = spot_check_summary(repo, meta)
+    if spot is not None:  # only a checkout that holds the plants file runs the spot check
+        rows.append((SPOT_CHECK_ROW, summary_row(*spot)))
+    stale_lines = stale_by_phase(stale, stale_age, steps) if len(stale) > STALE_LIST_MAX else None
     # A hold line is shown, never counted as a lane to archive.
     print("upkeep: " + "; ".join(
         f"{label}: {v.count if isinstance(v, Summary) else len([x for x in v if not (label == IDLE_LANES_LINE and x.startswith('hold ('))])}"
         for label, v in rows))
     for label, v in rows:
-        if v:
+        if v and v is stale and stale_lines:
+            print("\n".join(stale_lines))
+        elif v:
             print(f"  {label}: {', '.join(v)}")
     for t in drift:
         print("%s: %s (hand %s, derived %s)" % ((DRIFT_LINE,) + t))

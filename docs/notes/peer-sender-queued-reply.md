@@ -1,0 +1,1 @@
+- peer-sender-queued-reply: `peer_sender` (lint/_transcript.py) now reads a queued peer attachment's origin, so `_replied_after` (lint/report_guard.py) counts a queued peer message as the writer's reply. Seen: 2026-12-10 x1

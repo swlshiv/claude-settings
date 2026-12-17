@@ -157,10 +157,10 @@ class Fixture(unittest.TestCase):
         self.serial += 1
         return "lint/test_widgets_%d.py" % self.serial
 
-    def commit(self, subject, files, red=None, verified=VERIFIED, case=None):
+    def commit(self, subject, files, red=None, verified=VERIFIED, case=None, extra=()):
         """Write files (a None value deletes one), commit them, return the full sha. `red` is the Red-run line.
         `verified` is the Verified line: the default is a valid one, and None leaves the line out. `case` is the
-        Case trailer, such as `Case: extended <path>::<case>`; None leaves it out."""
+        Case trailer, such as `Case: extended <path>::<case>`; None leaves it out. `extra` is more body lines, after `red`."""
         for rel, text in files.items():
             path = os.path.join(self.tree, *rel.split("/"))
             if text is None:
@@ -171,7 +171,7 @@ class Fixture(unittest.TestCase):
                 f.write(text)
         if files:
             self.git("add", "--", *files)  # only the named paths join the commit
-        body = ([red] if red else []) + ([case] if case else []) + ([verified] if verified else []) + ATTRIBUTION
+        body = ([red] if red else []) + list(extra) + ([case] if case else []) + ([verified] if verified else []) + ATTRIBUTION
         self.git("commit", "-q", "--allow-empty", "--cleanup=verbatim", "-F", "-",
                  input=subject + "\n\n" + "\n".join(body) + "\n")
         return self.git("rev-parse", "HEAD")
@@ -743,7 +743,9 @@ class CheckCase(Fixture):
         self.base()
         rel = self.new_test_path()
         found = self.pending_judge("add widget tests\n", rel)
-        self.assertEqual(found, [["new", "add widget tests", rel]], "a pending plain test commit is not one gap row")
+        # The path list ends with its total: one path, uncut, so the line says total: 1 (cut_list.joined).
+        self.assertEqual(found, [["new", "add widget tests", rel + "; total: 1"]],
+                         "a pending plain test commit is not one gap row")
 
     def judge_shas(self, base, remotes=""):
         """judge() on base..HEAD, with `remotes` as its remotes option when set (the guard's --remotes forms). Returns
@@ -785,6 +787,104 @@ class CheckCase(Fixture):
         self.assertEqual(self.judge_shas(base, "--remotes=other"), [first[:7]],
                          "--remotes=other leaves out the commit only other holds, and judges the one origin holds")
         self.assertEqual(self.judge_shas(base, "--remotes"), [], "--remotes, every remote's refs, leaves out both gaps")
+
+
+class CiPendingCase(Fixture):
+    """Cases for the ci-pending route (decision red-run-trailer-on-test-commits): a test commit whose Red-run line is `ci-pending`
+    passes the commit-time read, and the CLI fails it until a later commit names its CI run with `Red-run: ci <run> -> N failed on
+    <sha>`, N 1 or more. The gap line's phrase is held here as text, since a check without the route has no such line."""
+
+    PENDING_FAIL = "its Red-run is pending a CI run, and no later commit names it"
+    UNLISTED_FAIL = "names a file that the long-file table does not list"
+    TABLE_REL = ".github/scripts/suite-seconds.json"   # the long-file table the check reads at HEAD
+
+    def pending_commit(self, extra=()):
+        """A test commit of one new path whose Red-run line is `ci-pending`. Returns (sha, path)."""
+        self.base()
+        rel = self.new_test_path()
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel, extra=extra)
+        return sha, rel
+
+    def ci_line(self, run, failed, sha):
+        """A later commit, with no files, whose Red-run line says the CI run `run` failed `failed` tests on `sha`."""
+        return self.commit("record the draft run", {}, red="Red-run: ci %s -> %d failed on %s" % (run, failed, sha))
+
+    def assertClean(self):
+        rc, out = self.lint()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Traceback", out, out)
+
+    def test_ci_pending_line_is_a_valid_trailer(self):
+        """The commit-time read takes a ci-pending line as a trailer, so the test commit gets no `no valid Red-run trailer` gap.
+        The pending read still names it, which the cases below pin."""
+        self.pending_commit()
+        rc, out = self.lint()
+        self.assertNotIn("no valid Red-run trailer", out, "a ci-pending line is read as no trailer:\n" + out)
+
+    def test_pending_commit_resolved_by_a_later_ci_line_is_clean(self):
+        """A later ci line that cites the pending commit by a 7-character prefix, with N 1 or more, resolves it: the check is clean."""
+        sha, _rel = self.pending_commit()
+        self.ci_line("4321", 3, sha[:7])
+        self.assertClean()
+
+    def test_pending_commit_with_no_later_ci_line_is_flagged(self):
+        """Control for the resolved case: the pending commit alone is one pending gap, named by its short sha."""
+        sha, _rel = self.pending_commit()
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.PENDING_FAIL, out, "a pending commit with no ci line is not named as pending:\n" + out)
+        self.assertIn(sha[:7], out, out)
+
+    def test_ci_line_for_another_commit_does_not_resolve_it(self):
+        """A later ci line that cites a commit other than the pending one leaves the pending commit unresolved."""
+        self.pending_commit()
+        self.ci_line("4321", 3, self.base_sha[:7])
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.PENDING_FAIL, out, "a ci line for another commit resolves the pending one:\n" + out)
+
+    def test_ci_line_with_zero_failures_does_not_resolve_it(self):
+        """A later ci line that says the CI run failed 0 tests is no red run, so the pending commit stays unresolved."""
+        sha, _rel = self.pending_commit()
+        self.ci_line("4321", 0, sha[:7])
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.PENDING_FAIL, out, "a ci line with 0 failures resolves the pending commit:\n" + out)
+
+    def test_pending_revert_is_not_judged(self):
+        """A revert of a test commit, with a ci-pending line, is no gap: git's `This reverts commit` line leaves it out of the
+        pending read. The control is test_pending_commit_with_no_later_ci_line_is_flagged."""
+        self.base()
+        rel = self.new_test_path()
+        self.commit("Revert \"add widget tests\"", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel,
+                    extra=("This reverts commit %s." % self.base_sha,))
+        self.assertClean()
+
+    def test_pending_line_beside_a_real_red_is_not_pending(self):
+        """A commit with a real red run and a ci-pending line has run its tests, so nothing is pending and the check is clean."""
+        self.base()
+        rel = self.new_test_path()
+        self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, extra=("Red-run: ci-pending: " + rel,))
+        self.assertClean()
+
+    def test_ci_pending_for_an_unlisted_file_fails_even_with_a_ci_line(self):
+        """A ci-pending line for a file that the long-file table at HEAD does not list is a FAIL of its own: the commit's file has a red
+        run that this check can make, so a later ci line does not stand in for it. The control is the listed case below."""
+        rel = self.new_test_path()
+        self.base({self.TABLE_REL: '{"files": {"lint/test_other.py": {"s": 90}}}\n'})
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel)
+        self.ci_line("4321", 3, sha[:7])
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.UNLISTED_FAIL, out, "a ci-pending line for an unlisted file is judged as a CI-only run:\n" + out)
+
+    def test_ci_pending_for_a_listed_file_is_resolved_by_a_ci_line(self):
+        """Control for the unlisted case: a table that lists the pending file leaves the route as it was, so a later ci line resolves it."""
+        rel = self.new_test_path()
+        self.base({self.TABLE_REL: '{"files": {"%s": {"s": 90}}}\n' % rel})
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel)
+        self.ci_line("4321", 3, sha[:7])
+        self.assertClean()
 
 
 class VerifiedCase(Fixture):
@@ -1534,6 +1634,37 @@ class CaseNewCaptureCase(unittest.TestCase):
         """Control: a `Case: extended` line is no `Case: new` line, so CASE_NEW does not match it."""
         self.assertIsNone(self.case_new().match("Case: extended lint/test_x.py::test_widget"),
                           "CASE_NEW matches a Case: extended line")
+
+
+class ShownListTests(unittest.TestCase):
+    """_shown joins the paths it names and ends with the list's total. The lists run 3 past MAX_PATHS: three paths
+    past the cut is enough for a cut and a total to both show."""
+
+    def setUp(self):
+        sys.path.insert(0, HERE)
+        import check_red_run  # noqa: E402  the module under test, loaded in process for one joined list
+        self.module = check_red_run
+
+    def paths(self):
+        return ["p%02d" % i for i in range(self.module.MAX_PATHS + 3)]
+
+    def test_cut_list_keeps_the_first_paths_in_order(self):
+        # Control: holds on main too, so a red of the total test is the total and nothing else.
+        paths = self.paths()
+        text = self.module._shown(paths)
+        for path in paths[:self.module.MAX_PATHS]:
+            self.assertIn(path, text, "scope: _shown drops a path it should show")
+        self.assertNotIn(paths[-1], text, "scope: _shown shows a path it should cut")
+
+    def test_cut_list_ends_with_the_total(self):
+        paths = self.paths()
+        text = self.module._shown(paths)
+        want = "showing %d of %d" % (self.module.MAX_PATHS, len(paths))
+        self.assertTrue(text.endswith(want), "the cut list does not end with its total: %r" % text[-40:])
+
+    def test_uncut_list_ends_with_the_total(self):
+        text = self.module._shown(["p00", "p01"])
+        self.assertTrue(text.endswith("total: 2"), "the uncut list does not end with its total: %r" % text[-40:])
 
 
 if __name__ == "__main__":

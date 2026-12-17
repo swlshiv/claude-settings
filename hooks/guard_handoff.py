@@ -20,16 +20,19 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        later rule (main() marks it after judge() returns, or fails open on a crash); a refused, asked or
                        override-lifted spawn marks nothing. The reason names the remedy. While the flag reads `sent` the
                        session is held (`audit_hold_judge`): every call but Read, Grep, an `Audit:` spawn, the helper command
-                       and a disk cleanup is refused with COMPACTION_AUDIT_HELD_REASON, which says to end the turn and names
-                       the Central time the hold opens by itself. The hold opens, and the rewrite flag is set, on the
-                       audit's report, the agent's own end notice, a spawn older than reread_check.AUDIT_HOLD_CAP_SECONDS,
-                       an unreadable transcript, or no spawn after the last compact_boundary; a denied spawn owes the
-                       audit again. A payload with `agent_id` passes and marks nothing. An override lifts it and keeps the
-                       flag. A failed import allows.
+                       and a disk cleanup is refused with COMPACTION_AUDIT_HELD_REASON, which says to end the turn. The
+                       hold opens, and the rewrite flag is set, on the audit's report, the agent's `completed` notice, or no
+                       spawn after the last compact_boundary; a denied spawn owes the audit again. No time opens it. The
+                       audit agent silent for reread_check.AUDIT_SILENCE_SECONDS, a TaskStop of it, a failed, killed or
+                       stopped notice with no report, an unreadable transcript or a flag that refuses a write pauses:
+                       every call is refused with COMPACTION_AUDIT_PAUSED_REASON. TaskStop, CronCreate and
+                       ScheduleWakeup are not in this guard's matcher, so they never reach it. A payload with `agent_id`
+                       passes and marks nothing. An override lifts one refusal and keeps the flag, `paused` included. A
+                       failed import allows.
                        While the handoff is unread, handoff-unread speaks first. Cost: two flag-file
                        reads on a call with no flag; one transcript read per call while the flag reads `sent`;
                        one small file written at compaction (reread_check --post-compact); no log line, hook,
-                       timer or process start on an allowed call. (precompact-handoff, item 16)
+                       timer or process start on an allowed call. (precompact-handoff, items 16 and 21)
   handoff-sections     deny. A Write, Edit or MultiEdit to a session handoff (a `.md` file in
                        `<config dir>/handoffs/`) whose resulting text lacks a section that step 4 of the
                        installed `precompact_handoff_prompt.md` lists on its `handoff-sections` marker
@@ -42,7 +45,7 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        content (the `handoff-shell-write` entry below): a rewrite agent put a handoff there with
                        `cp`, and these rules ran on Write and Edit only.
                        An override lifts it. Cost: reads on demand inside this call, one small read of the
-                       prompt file and, for an edit, of the handoff; no new log, hook, file or process start.
+                       prompt file and, for an edit, of the handoff; no new log, hook or process start.
                        (precompact-handoff, item 14)
   handoff-too-big      deny. A Write, Edit or MultiEdit to a session handoff, from the session or an agent, whose resulting text
                        estimates over HANDOFF_MAX_TOKENS (reread_check.py; ceil(UTF-8 bytes / 3.5)), unless the result is
@@ -50,7 +53,8 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        (history, then past review rounds, then mid-run CI reads). An edit that cannot be applied allows.
                        A Bash call that puts content on the session handoff is judged too (see handoff-sections).
                        An override lifts it. Cost: a path compare for any other file; the handoff on
-                       disk is read for an Edit (as handoff-sections does) and statted for a Write whose text is over the limit.
+                       disk is statted for a Write whose text is over the limit. A write that passes reads it (record_handoff_cuts,
+                       described after this index).
                        (precompact-handoff, "Every handoff and compaction check", rule 1)
   handoff-checked-stamp
                        deny. A Write, Edit or MultiEdit to a session handoff (as handoff-sections judges it)
@@ -92,12 +96,20 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        An override lifts it. Cost: a substring test for a call that never says `handoffs`; for one
                        that does, the readers' parse and a read of the source file.
                        (precompact-handoff, "a Bash write onto the handoff is judged too")
+
+A handoff write the rules pass stores each line it removes (record_handoff_cuts), so the next compaction audits it. It
+refuses nothing. Cost: the handoff on disk is read once for a Write or `>`; one file per session,
+state/handoff/<handoff file name>.cuts, is appended only by a write that removes a line, and by inherit_handoff's copy after /clear or a fork; no process,
+timer or gh call.
+(precompact-handoff, item 22)
 """
 import importlib
 import json
 import os
 import re
+import sys
 
+import cut_list  # the one home of a cut list's total line
 import guard_core
 import reread_check
 from guard_core import (
@@ -304,7 +316,7 @@ def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
     unbacked = [(pid, tokens) for pid, tokens in need if pid not in backed]
     if not unbacked:
         return None
-    lines = ["  %s: %s." % (pid, "read or run " + " or ".join(tokens[:3]) if tokens else "any read")
+    lines = ["  %s: %s." % (pid, "read or run " + cut_list.joined(tokens, 3, " or ") if tokens else "any read")
              for pid, tokens in unbacked]
     return "\n".join(lines), ", ".join(pid for pid, _tokens in unbacked)
 
@@ -410,7 +422,8 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
     gathers the drop proofs for Stop (reread_check.gather_proofs) and queues its warnings (HANDOFF_WARNINGS). `result` is
     the (before, after) pair of texts the write leaves, as handoff_sections_result gives it; False asks that function
     (a Write, Edit or MultiEdit), and a Bash write passes the pair it built (`handoff_shell_judge`). Cost: a path
-    compare for any other file; the stat of the handoff on disk only for a Write whose text is over the limit."""
+    compare for any other file; for a handoff, the stat for a Write whose text is over the limit, and one read for a
+    Write or `>` that passes (record_handoff_cuts)."""
     if result is False:
         result = handoff_sections_result(tool, tool_input, target, cwd)
     dropped = handoff_sections_hit(tool, tool_input, target, cwd, result)
@@ -428,8 +441,22 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
         bare = handoff_item_desc_hit(result, cwd)
         if bare:
             refuse(tool, "deny", "handoff-item-desc", HANDOFF_ITEM_DESC_REASON, cap_safe(bare, 100))
+        record_handoff_cuts(result, handoff_target_path(target, cwd))
         if session_id and isinstance(result[1], str):
             HANDOFF_WARNINGS.extend(reread_check.gather_proofs(session_id, result[1], cwd))
+
+
+def record_handoff_cuts(result, path):
+    """Store the lines a write the handoff rules passed removes from the handoff at `path`, for the next compaction's
+    audit (swlshiv_precompaction.record_cuts). A Write or `>` carries no before text, so the file is read once; a
+    missing one removes nothing. Never refuses and never raises. Cost: that read, and an append only when a line goes."""
+    try:
+        import swlshiv_precompaction
+        before = result[0] if isinstance(result[0], str) else _read_text(path)
+        if before is not None:
+            swlshiv_precompaction.record_cuts(path, before, result[1])
+    except Exception as e:
+        sys.stderr.write("guard: could not record the cut handoff lines: %s\n" % e)
 
 
 # Warnings a write that passed carries (a merged `#N` kept under the stand section). audit_flag_clear_after_allow prints
@@ -863,58 +890,72 @@ AUDIT_SPAWN_PASSED: list = []
 def audit_flag_clear_after_allow(payload) -> None:
     """Two acts once judge() returned, or main() failed open on a crash in it, so no rule refused the call (a refusal,
     an ask or an override lift all end judge() in sys.exit). When the call was the Audit: spawn, mark the audit flag
-    sent: the hold keeps the session until the audit agent ends (audit_hold_judge). The main session's write to its
-    handoff consumes the Stop checkpoint's flag (checkpoint_write_seen), and sets no read. A bare `git show` of a
+    sent: the hold keeps the session until the audit agent ends (audit_hold_judge). A bare `git show` of a
     pointed plan counts as its read here, so a refused one counts for nothing (reread_check.note_plan_show). Then
-    print the write's warnings (HANDOFF_WARNINGS) as one systemMessage.
+    print the write's warnings (HANDOFF_WARNINGS) as one systemMessage, with the rules' context lines
+    (guard_core.CALL_CONTEXT) in the same JSON object.
     The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
             reread_check.audit_mark_sent(payload)
-        reread_check.checkpoint_write_seen(payload)
         reread_check.note_plan_show(payload)
     except Exception:
         pass
+    out = {}
     if HANDOFF_WARNINGS:
+        out["systemMessage"] = "Handoff: " + " ".join(HANDOFF_WARNINGS)
+        del HANDOFF_WARNINGS[:]
+    if guard_core.CALL_CONTEXT:
+        out["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "additionalContext": " ".join(guard_core.CALL_CONTEXT)}
+        del guard_core.CALL_CONTEXT[:]
+    if out:
         try:
-            print(json.dumps({"systemMessage": "Handoff: " + " ".join(HANDOFF_WARNINGS)}))
+            print(json.dumps(out))
         except Exception:
             pass
-        del HANDOFF_WARNINGS[:]
 
 
-# The refusal for a call while the audit agent runs: `%s` is the Central time the hold opens by itself. It ends with the
-# cite as a literal, as COMPACTION_AUDIT_REASON does.
+# The refusal for a call while the audit agent runs. It names no clock hour: the hold has no release by time (decision
+# precompact-handoff, item 21). `%s` is the agent's id, or "the agent" with none. It ends with the cite as a literal, as
+# COMPACTION_AUDIT_REASON does.
 COMPACTION_AUDIT_HELD_REASON = (
     "Rule (compaction audit): the handoff audit agent you sent is still running. "
     "Remedy: end your turn now. No other call runs until the audit reports, and the agent's end wakes you. Then rewrite "
     "the handoff whole from its report (step 3 and 4 of the handoff prompt). Reading the handoff, the audit-brief command, a "
-    "disk cleanup and a second Audit: spawn still pass. The audit-brief command should run alone, in its own call: "
-    "not chained, and not beside another call. If the agent never reports, this hold opens by itself at %s. "
-    "(decision precompact-handoff, item 16)"
+    "disk cleanup, a second Audit: spawn, a TaskStop of the agent and one one-time check-in (CronCreate with recurring false, "
+    "or ScheduleWakeup) whose text names %s, set about 11 minutes after the spawn, still pass. The audit-brief command "
+    "should run alone, in its own call: not chained, and not beside another call. If the agent writes nothing for 10 "
+    "minutes, or you stop it, this session pauses until the owner acts. (decision precompact-handoff, item 21)"
 )
-
-
+# The refusal for a call while the hold is paused. The owner's override line follows it, added by the refusal.
+COMPACTION_AUDIT_PAUSED_REASON = (
+    "Rule (compaction audit): the handoff audit is paused. Its agent was silent for 10 minutes, was stopped or ended "
+    "with no report, or its transcript cannot be read or its flag cannot be written, so this session stops until the "
+    "owner acts: no call runs, and no time releases it. Remedy: end your "
+    "turn and tell the owner the audit is paused. (decision precompact-handoff, item 21)"
+)
 def audit_hold_judge(payload, tool, tool_input, cleanup_hit) -> str:
-    """Judge a call while the session's audit flag reads `sent` (reread_check.audit_held). A report, the agent's end or a
-    stale spawn opens the hold there and the call goes on to the later rules. A call that is an `Audit:` spawn, the audit
-    helper command or a disk cleanup (`cleanup_hit`, guard_load_brake.audit_disk_cleanup_hit) passes while the agent runs;
-    any other call is refused. A denied spawn writes the flag back as owed, and the handoff path comes back so that
-    judge() runs its owed branch. "" otherwise. Read and Grep never reach here (judge() leaves them first). Never raises
-    but for the refusal."""
+    """Judge a call while the session's audit flag reads `sent` or `paused` (reread_check.audit_held). A report or the
+    `completed` notice opens the hold there and the call goes on to the later rules. Held: a call that is an `Audit:`
+    spawn, the audit helper command or a disk cleanup passes; any other call is refused. Paused: every call is refused.
+    A denied spawn writes the flag back as owed, and the handoff path comes back so that judge() runs its owed branch. ""
+    otherwise. Read and Grep never reach here (judge() leaves them first). Never raises but for the refusal."""
     held = getattr(reread_check, "audit_held", None)
     if held is None:
         return ""
-    state, path, opens = held(payload)
+    state, path, agent = held(payload)
     if state == "owed":
         return path
-    if state != "held":
+    if state not in ("held", "paused"):
+        return ""
+    if state == "paused":
+        refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_PAUSED_REASON, path)
         return ""
     if reread_check.audit_spawn(payload, reread_check.SPAWN_NAMES) or audit_helper_hit(tool, tool_input, path) \
             or cleanup_hit(tool, tool_input):
         return ""
-    import local_time   # the time line's own clock and zone rule (decision local-time-central)
-    refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_HELD_REASON % local_time.central_hhmm(opens), path)
+    refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_HELD_REASON % (("agent " + agent) if agent else "the agent"),
+           path)
     return ""
 
 

@@ -1,0 +1,1 @@
+- cns-page-glossary-row: GLOSSARY.md has no row for the page's title "CNS", and its "page" row lists "waiting page" as Not, while docs/design/cockpit-title-notes.md says to keep "waiting page" as the term. The owner picks the term. Seen: 2026-12-10 x1

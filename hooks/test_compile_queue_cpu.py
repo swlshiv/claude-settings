@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cases for the CPU each compile-queue run logs (CPU queue plan, Step 1): `--work LABEL` sets `work=`, and the log line gains
-`cpu_s=` and `wall_s=` after `exit=`. The CPU counts the run's whole process tree, a grandchild too. A nested run logs it as well.
+`cpu_s=` and `wall_s=` after `exit=`, and `prog=` (the program the run was) last. The CPU counts the run's whole process tree, a grandchild
+too. A nested run logs it as well.
 A CI or GITHUB_ACTIONS run takes no slot and loads no sim-lease. Without --work the label is `compile`, and `kind=` keeps its
 grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run where Git for Windows puts sh on PATH.
 
@@ -80,6 +81,10 @@ def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)
 
 
+PROG_PYTHON = r"^python[\d.]*[tw]?$"  # `python -c CODE`: the interpreter's file name alone, never its path or its -c text
+PROG_SCRIPT = r"^python[\d.]*[tw]?:prog_probe\.py$"  # the same interpreter on a script: program, then the script's file name
+
+
 class CompileCpuCase(unittest.TestCase):
     """A config folder per case, under the run folder, and helpers that run the queue and read its last log line."""
 
@@ -91,15 +96,26 @@ class CompileCpuCase(unittest.TestCase):
         return subprocess.run([sys.executable, QUEUE_CMD, "run", *args, "--", *cmd], env=clean_env(self.config, **extra),
                               stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
 
-    def last_run(self, label):
-        """The fields of the last compile-queue log line, as a dict. The case fails when the run wrote no line."""
+    def last_line(self, label):
+        """The last compile-queue log line, as text. The case fails when the run wrote no line."""
         try:
             with open(os.path.join(self.config, "state", "compile-queue.log"), encoding="utf-8") as handle:
                 lines = handle.read().splitlines()
         except FileNotFoundError:
             lines = []
         self.assertTrue(lines, "%s: the run wrote no compile-queue log line" % label)
-        return dict(re.findall(r"(\w+)=(\S+)", lines[-1]))
+        return lines[-1]
+
+    def last_run(self, label):
+        """The fields of the last compile-queue log line, as a dict. The case fails when the run wrote no line."""
+        return dict(re.findall(r"(\w+)=(\S+)", self.last_line(label)))
+
+    def assert_prog_logged(self, line, pattern, what):
+        """The line ends with `prog=`, and the name after it matches PATTERN: the program `what` ran, named from its command."""
+        fields = line.split()
+        last = fields[-1] if fields else ""
+        self.assertTrue(last.startswith("prog="), "the last field of the log line is not prog=: %s" % line)
+        self.assertRegex(last[len("prog="):], pattern, "%s: %s is not the program name the spec gives" % (what, last))
 
     def assert_exit(self, proc, want=0):
         self.assertEqual(proc.returncode, want, "exit %s, want %s: %s" % (proc.returncode, want, proc.stderr.strip()))
@@ -131,6 +147,9 @@ class CpuLogTest(CompileCpuCase):
         fields = self.last_run("--work lint")
         self.assertEqual(fields.get("work"), "lint", "work=%s: --work lint did not name the run" % fields.get("work"))
         self.assert_cpu_logged(fields, "the busy loop of the direct child")
+        line = self.last_line("--work lint")
+        self.assertIn("work=lint cpu_s=", line, "work= is not directly followed by cpu_s=: %s" % line)
+        self.assert_prog_logged(line, PROG_PYTHON, "the busy loop of the direct child")
 
     def test_cpu_logged_without_the_work_flag(self):
         proc = self.run_queue([], busy_cmd())
@@ -154,6 +173,13 @@ class CpuLogTest(CompileCpuCase):
         self.assertEqual(fields.get("work"), "compile", "work=%s: a run with no --work is logged as compile" % fields.get("work"))
         self.assertIn(fields.get("kind"), GRANT_KINDS,
                       "kind=%s is not a grant result: kind= names the grant, not the work type" % fields.get("kind"))
+        self.assert_prog_logged(self.last_line("no --work"), PROG_PYTHON, "python -c pass")
+        script = os.path.join(self.config, "prog_probe.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("pass\n")
+        proc = self.run_queue([], [sys.executable, script])
+        self.assert_exit(proc)
+        self.assert_prog_logged(self.last_line("a script run"), PROG_SCRIPT, "python on prog_probe.py")
 
     def test_control_exit_code_passes_through(self):
         """The run returns CMD's exit code. A control: it proves the harness reaches the queue and its result."""
@@ -230,10 +256,12 @@ STOP_IN_POPEN = ('import signal; real = q.subprocess.Popen; '
                  'q.acquire = lambda *a, **k: q.Grant("compile-abcd1234-1", "taken"); '
                  'import argparse; sys.exit(q.queued(argparse.Namespace(repo_dir=None, remote=None, work="lint"), sys.argv[1:], 5))')
 UNREAD_CPU = "q.CpuMeter.close = lambda self, _c=q.CpuMeter.close: dict(_c(self), cpu=None, src=''); "  # the meter reads no CPU
-SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
+# Lines 1 and 4 carry prog=make:test (the new shape, under two work labels); lines 2 and 3 are the old shape, with no prog. `waits`
+# counts the old lines in the work lines only, so the prog line for make:test holds just lines 1 and 4.
+SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00 prog=make:test\n"
               "t=2026-01-01T00:00:01Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
               "t=2026-01-01T00:00:02Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=- wall_s=0.00\n"
-              "t=2026-01-01T00:00:03Z slot=- waited=0 kind=skip exit=0 work=compile cpu_s=2.00 wall_s=1.00\n")
+              "t=2026-01-01T00:00:03Z slot=- waited=0 kind=skip exit=0 work=compile cpu_s=2.00 wall_s=1.00 prog=make:test\n")
 # A floor run's CPU is a lower bound that `waits` keeps out of the totals: its 3.00 s would move lint's CPU and max cores if it counted.
 FLOOR_LOG = SAMPLE_LOG + ("t=2026-01-01T00:00:04Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=3.00 wall_s=1.00 cpu_src=floor\n")
 
@@ -347,6 +375,11 @@ class WaitsAndWorkTest(CompileCpuCase):
         lines = self.waits_lines(SAMPLE_LOG)
         self.assertIn("work compile: runs 1, CPU 2.0 s, median cores 2.00, max cores 2.00", lines, "no per-work line for compile: %s" % lines)
         self.assertIn("work lint: runs 3, CPU 1.0 s, median cores 0.50, max cores 0.50", lines, "no per-work line for lint: %s" % lines)
+        prog = [line for line in lines if line.startswith("prog ")]
+        self.assertEqual(prog, ["prog make:test: runs 2, CPU 2.5 s, median cores 1.25, max cores 2.00"],
+                         "want one prog line, for make:test over its two new lines, and none for the old lines: %s" % lines)
+        work_at = max(i for i, line in enumerate(lines) if line.startswith("work "))
+        self.assertGreater(lines.index(prog[0]), work_at, "the prog line is not after the work lines: %s" % lines)
 
     def test_a_floor_run_is_left_out_of_the_cpu_and_cores_and_counted_apart(self):
         lines = self.waits_lines(FLOOR_LOG)
@@ -367,6 +400,109 @@ class WaitsAndWorkTest(CompileCpuCase):
         self.assertEqual(proc.returncode, 2, "exit %s for a bad --work label, want 2" % proc.returncode)
         self.assertIn("--work takes letters", proc.stderr, "the refusal does not name the label rule: %s" % proc.stderr.strip())
         self.assertFalse(os.path.exists(os.path.join(self.config, "state", "compile-queue.log")), "a refused --work label wrote a log line")
+
+
+# prog_name(argv) over the spec's examples. `cmd` is an argv list, as queued receives it, so each row is one. A tuple lists the answers
+# the spec allows; None pins only the 120-byte cut. The names are literal, so no path of this machine enters the table.
+PROG_ROWS = [
+    (["bash", "-c", "cd hooks && make test && pytest -q"], "make:test,pytest"),
+    (["sh", "script.sh"], "sh:script.sh"),
+    (["python3", "-m", "pytest", "-q"], "python3:pytest"),
+    (["python3", "-W", "ignore", "x.py"], "python3:x.py"),
+    (["python3", "-c", "print(1)"], "python3"),
+    (["sh", "-o", "pipefail", "s.sh"], "sh:s.sh"),
+    (["env", "X=1", "make", "test"], "make:test"),
+    (["make", "-C", "web", "-j", "8", "test", "V=1"], "make:test"),
+    (["xcodebuild", "-scheme", "A", "test"], "xcodebuild:test"),
+    (["swift", "build"], "swift:build"),
+    (["npm", "run", "test"], "npm:test"),
+    (["npm", "--otp", "abc123", "publish"], ("npm:publish", "npm")),
+    (["npm", "--prefix", "web", "test"], ("npm:test", "npm")),
+    (["/Users/x/bin/sim-test", "--udid", "U"], "sim-test"),
+    (["curl", "-H", "Auth: k", "u"], "curl"),
+    (["timeout", "300", "make"], "make"),
+    (["bash", "-c", 'echo "# x /* y // z" && make test'], "make:test"),
+    (["bash", "-c", "echo Don't && make test"], "bash"),
+    (["bash", "-c", "make test\npytest -q"], "make:test,pytest"),
+    (["cd", "x"], "-"),
+    ([], "-"),
+    (["p" * 300, "test"], None),
+    (["bash", "-c", " && ".join(["make test"] * 20)], "make:test,make:test,make:test,+17"),
+]
+
+
+def name_of(module, argv):
+    """prog_name(argv) as text, or the exception it raised: a raise shows as a failed assert, never as an error."""
+    try:
+        return str(module.prog_name(argv))
+    except Exception as error:  # the spec says prog_name never raises, so a raise is the failure the assert names
+        return "raised %s: %s" % (type(error).__name__, error)
+
+
+class ProgNameTableTest(unittest.TestCase):
+    """prog_name over the spec's examples, in process: no shell runs, so the table holds on Windows too."""
+
+    def test_prog_name_gives_each_spec_example(self):
+        module = load_queue_module()
+        self.assertTrue(hasattr(module, "prog_name"), "compile_queue has no prog_name: the table cannot run")
+        for argv, want in PROG_ROWS:
+            with self.subTest(argv=argv):
+                got = name_of(module, argv)
+                self.assertLessEqual(len(got.encode("utf-8")), 120,
+                                     "prog_name(%r) is %d bytes: the field is cut at 120" % (argv, len(got.encode("utf-8"))))
+                if want is not None:
+                    allowed = (want,) if isinstance(want, str) else want
+                    self.assertIn(got, allowed, "prog_name(%r) gave %r, want %s" % (argv, got, " or ".join(allowed)))
+
+
+# A child that patches subprocess.Popen to refuse, loads the queue, and reports what prog_name did. The fault check patches
+# guard_core.split_segments, which prog_name reads the command through: a fault must give `-`, not a raise.
+PROG_CHILD = r'''
+import importlib.util, json, os, subprocess, sys
+queue, config = sys.argv[1], sys.argv[2]
+popens = []
+def popen_refused(*args, **kwargs):
+    popens.append(args)
+    raise OSError("subprocess.Popen is patched in this child: prog_name must start no process")
+subprocess.Popen = popen_refused
+spec = importlib.util.spec_from_file_location("compile_queue_prog_child", queue)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+def listing():
+    return sorted(os.path.join(d, f) for d, _, names in os.walk(config) for f in names)
+out = {"has_prog_name": hasattr(module, "prog_name")}
+if out["has_prog_name"]:
+    before = listing()
+    out["name"] = str(module.prog_name(["make", "test"]))
+    out["files_before"], out["files_after"] = before, listing()
+out["popen_calls"] = len(popens)
+out["loaded"] = sorted(name for name in ("guard_stream", "guard_simulator") if name in sys.modules)
+import guard_core
+def split_broken(*args, **kwargs):
+    raise RuntimeError("split_segments is patched to fail in this child")
+guard_core.split_segments = split_broken
+try:
+    out["fault"] = str(module.prog_name(["make", "test"])) if out["has_prog_name"] else None
+except Exception as error:
+    out["fault"] = "raised %s: %s" % (type(error).__name__, error)
+print(json.dumps(out))
+'''
+
+
+class ProgNameCostTest(CompileCpuCase):
+    """prog_name starts no process, writes no file, loads neither guard_stream nor guard_simulator, and gives `-` on a fault."""
+
+    def test_starts_no_process_writes_no_file_and_loads_no_guard_module(self):
+        proc = subprocess.run([sys.executable, "-c", PROG_CHILD, QUEUE_MODULE, self.config], env=clean_env(self.config),
+                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+        self.assert_exit(proc)
+        got = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertTrue(got["has_prog_name"], "compile_queue has no prog_name: the cost pin cannot run")
+        self.assertEqual(got["name"], "make:test", "prog_name(make test) gave %r with Popen patched: a process start or a fault" % got["name"])
+        self.assertEqual(got["popen_calls"], 0, "prog_name started %d process(es) with Popen patched to refuse" % got["popen_calls"])
+        self.assertEqual(got["loaded"], [], "prog_name loaded %s: it must load neither guard module" % got["loaded"])
+        self.assertEqual(got["files_after"], got["files_before"], "prog_name wrote files: %s" % got["files_after"])
+        self.assertEqual(got["fault"], "-", "with guard_core.split_segments failing, prog_name gave %r: a fault must give -" % got["fault"])
 
 
 class CpuWaitTest(CompileCpuCase):
@@ -800,6 +936,63 @@ class CompileQueueWaitHomeTest(unittest.TestCase):
             queue.wait_for_cpu(1.0)
         self.assertEqual(recorder.callers, ["compile-queue"],
                          "the queue's CPU wait did not go through the brake's wait as compile-queue: %s" % (recorder.callers,))
+
+
+# The brake mode (decision machine-load-brake, the modes): the mode file is <config dir>/state/brake-mode.json. The opens of it are
+# counted by an audit hook (every open() and pathlib read raises the "open" event), only while MODE_WATCH is set, so a case counts the
+# reads its own wait makes and no other.
+MODE_OPENS = []
+MODE_WATCH = [False]
+
+
+def count_mode_opens(event, args):
+    if event == "open" and MODE_WATCH[0] and args and isinstance(args[0], (str, bytes, os.PathLike)):
+        path = os.fsdecode(args[0])
+        if path.endswith(os.path.join("state", "brake-mode.json")):
+            MODE_OPENS.append(path)
+
+
+sys.addaudithook(count_mode_opens)
+
+
+class ModeWaitTest(CpuWaitHarness):
+    """The brake mode and the wait (decision machine-load-brake): a switch to turbo ends a wait at its next poll, and each poll
+    reads the mode file once, beside the override read. The fake clock and the cap bound each case, so a wait that never
+    ends fails its assert and does not hang."""
+
+    def mode_path(self):
+        return os.path.join(self.config, "state", "brake-mode.json")
+
+    def write_mode(self, mode, until=None):
+        os.makedirs(os.path.dirname(self.mode_path()), exist_ok=True)
+        with open(self.mode_path(), "w", encoding="utf-8") as handle:
+            json.dump({"mode": mode, "until": until}, handle)
+
+    def test_switching_to_turbo_mid_wait_ends_the_wait_at_its_next_poll(self):
+        def after(n):
+            if n == 1:
+                self.write_mode("turbo")
+        run = self.wait_run(lambda s: 4.5, after=after, cap=25)
+        self.assertTrue(run.returned, "the wait parked past 25 polls at 4.5 per CPU after a switch to turbo: turbo Busy is 5.0, "
+                        "so the wait should end at the next poll")
+        self.assertEqual(len(run.sleeps), 1, "the wait slept %d time(s) before it returned, want 1: the switch is read at the next poll"
+                         % len(run.sleeps))
+
+    def test_control_the_same_wait_with_no_switch_parks_at_4_5_per_cpu(self):
+        run = self.wait_run(lambda s: 4.5, cap=5)
+        self.assertFalse(run.returned, "the wait returned at 4.5 per CPU with no mode file: normal Busy is 4.0, so it must park")
+
+    def test_each_poll_reads_the_mode_file_once(self):
+        self.write_mode("light")
+        del MODE_OPENS[:]
+        MODE_WATCH[0] = True
+        try:
+            run = self.wait_run(lambda s: 4.1, cap=25)
+        finally:
+            MODE_WATCH[0] = False
+        self.assertGreater(len(run.reads), 1, "scope: the wait polled %d time(s), so one read per poll is not counted" % len(run.reads))
+        self.assertEqual(len(MODE_OPENS), len(run.reads),
+                         "the wait opened the mode file %d time(s) for %d polls: want one open per poll" % (len(MODE_OPENS), len(run.reads)))
 
 
 if __name__ == "__main__":

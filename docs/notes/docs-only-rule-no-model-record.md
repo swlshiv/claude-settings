@@ -1,0 +1,1 @@
+- docs-only-rule-no-model-record: docs/decisions/docs-only-prs-skip-review.md lacks the model record (#4736 review). Seen: 2026-12-12 x1

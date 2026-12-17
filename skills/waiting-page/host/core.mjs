@@ -1,0 +1,275 @@
+/* The waiting-page Worker's core: route(request, env, deps) -> Response, deps = { fetch, now }.
+   Web globals only (fetch, crypto.subtle, TextEncoder, atob/btoa, URL, Response), so a plain node test runs the same
+   code the Worker runs. No `node:` import: that would need the nodejs_compat flag and test another runtime.
+
+   Slice 1 holds two routes: POST /send writes one mail file through the GitHub Contents API, and GET / serves a bare
+   send form. env: DEVICE_KEY_HASHES (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined page addresses),
+   MAILBOX_REPO, APP_ID, INSTALLATION_ID, APP_PRIVATE_KEY (PKCS#8 PEM). */
+import { buildMessage, safe, safeId } from "./message.mjs";
+
+const GITHUB = "https://api.github.com";
+const MAX_BODY_BYTES = 64 * 1024;
+const MAIL_BRANCH = "mail";
+const TOKEN_MARGIN_MS = 60e3;
+const JWT_BACKDATE_S = 60; // GitHub advises an iat in the past, for clock drift
+const JWT_LIFETIME_S = 600; // GitHub's cap on a JWT's life is 10 minutes
+const PKCS1_FIX = "the App key is PKCS#1 (BEGIN RSA PRIVATE KEY), which WebCrypto cannot import: convert it with `openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>` and put the PKCS#8 file in the APP_PRIVATE_KEY secret";
+
+/* Installation tokens by app and installation, so a send inside a token's hour makes no token request. It lives as long
+   as the Worker's isolate; a cold isolate asks again. */
+const tokenCache = new Map();
+
+const enc = new TextEncoder();
+
+function base64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+const base64url = (bytes) => base64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const jsonPart = (value) => base64url(enc.encode(JSON.stringify(value)));
+
+async function sha256hex(text) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(text)));
+  return [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/* The label of the device whose key matches, or null. Every entry is compared, so the time does not say which one hit. */
+async function deviceOf(key, env) {
+  const got = await sha256hex(key);
+  let label = null;
+  for (const entry of (env.DEVICE_KEY_HASHES || "").split(",")) {
+    const at = entry.indexOf(":");
+    if (at < 1) continue;
+    const want = entry.slice(at + 1).trim();
+    let diff = want.length ^ got.length;
+    for (let i = 0; i < got.length; i++) diff |= got.charCodeAt(i) ^ (want.charCodeAt(i) || 0);
+    if (diff === 0) label = entry.slice(0, at).trim();
+  }
+  return label;
+}
+
+class ConfigError extends Error {}
+/* A PUT whose reply never came: the file may be on the branch. */
+class WriteUncertain extends Error {}
+
+async function importAppKey(pem) {
+  if (typeof pem !== "string" || !pem.includes("-----BEGIN")) throw new ConfigError("APP_PRIVATE_KEY is not a PEM key");
+  if (pem.includes("BEGIN RSA PRIVATE KEY")) throw new ConfigError(PKCS1_FIX);
+  const body = /-----BEGIN PRIVATE KEY-----([\s\S]*?)-----END PRIVATE KEY-----/.exec(pem);
+  if (!body) throw new ConfigError("APP_PRIVATE_KEY is not a PKCS#8 PEM key (BEGIN PRIVATE KEY)");
+  try {
+    const der = Uint8Array.from(atob(body[1].replace(/\s/g, "")), (c) => c.charCodeAt(0));
+    return await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  } catch {
+    throw new ConfigError("APP_PRIVATE_KEY could not be imported as a PKCS#8 RSA key");
+  }
+}
+
+async function appJwt(env, nowMs) {
+  const key = await importAppKey(env.APP_PRIVATE_KEY);
+  const iat = Math.floor(nowMs / 1000) - JWT_BACKDATE_S;
+  const head = `${jsonPart({ alg: "RS256", typ: "JWT" })}.${jsonPart({ iat, exp: iat + JWT_LIFETIME_S, iss: String(env.APP_ID) })}`;
+  const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, enc.encode(head)));
+  return `${head}.${base64url(sig)}`;
+}
+
+const ghHeaders = (auth) => ({
+  authorization: `Bearer ${auth}`,
+  accept: "application/vnd.github+json",
+  "x-github-api-version": "2022-11-28",
+  "user-agent": "page-host", // GitHub refuses a request with none
+});
+
+async function installationToken(env, deps) {
+  const id = `${env.APP_ID}:${env.INSTALLATION_ID}`;
+  const hit = tokenCache.get(id);
+  if (hit && hit.expires - deps.now() > TOKEN_MARGIN_MS) return hit.token;
+  const jwt = await appJwt(env, deps.now());
+  const res = await deps.fetch(`${GITHUB}/app/installations/${env.INSTALLATION_ID}/access_tokens`, {
+    method: "POST",
+    headers: ghHeaders(jwt),
+  });
+  if (res.status !== 201) throw new Error(`token request ${res.status}`);
+  const { token, expires_at: expiresAt } = await res.json();
+  const expires = Date.parse(expiresAt);
+  if (!token || Number.isNaN(expires)) throw new Error("token reply unreadable");
+  tokenCache.set(id, { token, expires });
+  return token;
+}
+
+function reply(body, status) {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+}
+
+/* One PUT of the message file onto the mail branch. A 409 means the branch moved under the write: re-read the branch
+   tip, then PUT once more. A second 409 is the caller's 503. A PUT that throws may have committed before its reply was
+   lost, so it surfaces as WriteUncertain; a failed token or re-read call wrote nothing and does not. */
+async function putMessage(env, deps, token, path, text, id) {
+  const url = `${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${path}`;
+  const put = async () => {
+    try {
+      return await deps.fetch(url, {
+        method: "PUT",
+        headers: { ...ghHeaders(token), "content-type": "application/json" },
+        body: JSON.stringify({ message: `page send ${id}`, content: base64(enc.encode(text)), branch: MAIL_BRANCH }),
+      });
+    } catch {
+      throw new WriteUncertain();
+    }
+  };
+  let res = await put();
+  if (res.status === 409) {
+    await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/git/ref/heads/${MAIL_BRANCH}`, { headers: ghHeaders(token) });
+    res = await put();
+  }
+  return res;
+}
+
+const uncertainText = (id) => `send ${id} may have gone through; send the same id again to find out`;
+
+/* True only when the file on the mail branch decodes to exactly `text`. A missing file, other text, or a failed or
+   thrown read all give false, so the caller never calls the send done on a guess. */
+async function storedTextIs(env, deps, token, path, text) {
+  try {
+    const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${path}?ref=${MAIL_BRANCH}`, { headers: ghHeaders(token) });
+    if (res.status !== 200) return false;
+    const file = await res.json();
+    if (file.encoding !== "base64" || typeof file.content !== "string") return false;
+    const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, "")), (c) => c.charCodeAt(0));
+    return new TextDecoder().decode(bytes) === text;
+  } catch {
+    return false;
+  }
+}
+
+async function send(request, env, deps) {
+  const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") || "");
+  const label = bearer ? await deviceOf(bearer[1], env) : null;
+  if (!label) return reply({ error: "unauthorized" }, 401);
+
+  let input;
+  try {
+    input = await request.json();
+  } catch {
+    return reply({ error: "bad body" }, 400);
+  }
+  const { addr, id, re = null, body } = input && typeof input === "object" ? input : {};
+  if (typeof body !== "string") return reply({ error: "bad body" }, 400);
+  // The address list is config, so safe() is checked as well: a listed address with `..` must not reach a path.
+  const listed = (env.ALLOWED_ADDRS || "").split(",").map((a) => a.trim());
+  if (!safe(addr) || !listed.includes(addr)) return reply({ error: "address not allowed" }, 400);
+  if (!safeId(id)) return reply({ error: "bad id" }, 400);
+  // Bytes, not characters: the file holds UTF-8.
+  if (enc.encode(body).length > MAX_BODY_BYTES) return reply({ error: "body over 64 KB" }, 413);
+
+  let text;
+  try {
+    text = buildMessage(id, `page/${label}`, addr, "answer", re, 1, body);
+  } catch (err) {
+    // A label from DEVICE_KEY_HASHES that is not path-safe is config, not the caller's input.
+    return safe(`page/${label}`) ? reply({ error: String(err.message) }, 400) : reply({ error: "device label is not path-safe" }, 500);
+  }
+
+  try {
+    const token = await installationToken(env, deps);
+    const res = await putMessage(env, deps, token, `mail/${addr}/${id}.md`, text, id);
+    if (res.status === 200 || res.status === 201) return reply({ id }, 200);
+    // The PUT carries no sha, so GitHub answers 422 when the file exists. That is no proof this send landed: another
+    // answer may hold the id, so the id counts as sent only when the stored file holds this send's text.
+    if (res.status === 422) {
+      return (await storedTextIs(env, deps, token, `mail/${addr}/${id}.md`, text))
+        ? reply({ id, already: true }, 200)
+        : reply({ error: `send ${id} not sent: the id is taken by a different file` }, 502);
+    }
+    // A gateway error leaves the same doubt as a lost reply: GitHub may have committed before it failed.
+    if (res.status === 502 || res.status === 504) return reply({ error: uncertainText(id) }, 502);
+    if (res.status === 409) return reply({ error: "mailbox busy, try again" }, 503);
+    if (res.status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
+    return reply({ error: `mailbox write refused (${res.status})` }, 502);
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    if (err instanceof WriteUncertain) return reply({ error: uncertainText(id) }, 502);
+    return reply({ error: "mailbox unreachable" }, 502);
+  }
+}
+
+const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/* The bare form. Its script and style carry the per-load nonce; the CSP allows nothing else to run, and connect-src
+   'self' keeps a script that did run from sending the device key anywhere but this origin. The key is typed per send and
+   held in no storage. */
+function formPage(env) {
+  const nonceBytes = crypto.getRandomValues(new Uint8Array(16));
+  const nonce = base64url(nonceBytes);
+  const first = (env.ALLOWED_ADDRS || "").split(",")[0].trim();
+  const csp = [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}'`,
+    `style-src 'nonce-${nonce}'`,
+    "connect-src 'self'",
+    "form-action 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+  const script = `
+const $ = (name) => document.getElementById(name);
+let id = null;
+$("f").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("out").textContent = "sending";
+  // The id is the retry key: a failed send keeps it so the retry cannot write the answer twice; only a 200 clears it.
+  id = id || "ans-" + Date.now().toString(36) + "-" + crypto.randomUUID().slice(0, 8);
+  try {
+    const res = await fetch("/send", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + $("key").value },
+      body: JSON.stringify({ addr: $("addr").value, id, re: $("re").value || null, body: $("body").value }),
+    });
+    if (res.ok) {
+      $("out").textContent = "sent " + id;
+      id = null;
+    } else {
+      $("out").textContent = "failed: " + res.status + " " + (await res.text());
+    }
+  } catch (err) {
+    $("out").textContent = "failed: " + err.message;
+  }
+});`;
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send</title>
+<style nonce="${nonce}">body{font:16px system-ui;margin:16px;max-width:32rem}label{display:block;margin:12px 0 4px}input,textarea,button{font:inherit;width:100%;box-sizing:border-box;padding:8px}</style>
+</head><body>
+<form id="f">
+<label for="key">Device key</label><input id="key" type="password" autocomplete="off" required>
+<label for="addr">Address</label><input id="addr" value="${escapeHtml(first)}" required>
+<label for="re">Re (item id, optional)</label><input id="re">
+<label for="body">Answer</label><textarea id="body" rows="5" required></textarea>
+<button type="submit">Send</button>
+</form>
+<p id="out" role="status"></p>
+<script nonce="${nonce}">${script}</script>
+</body></html>`;
+  return new Response(html, {
+    status: 200,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": csp,
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+    },
+  });
+}
+
+export async function route(request, env, deps = {}) {
+  // A bare fetch taken off globalThis throws "illegal invocation" in a Worker, so the default wraps it.
+  const d = { fetch: deps.fetch || ((...args) => fetch(...args)), now: deps.now || (() => Date.now()) };
+  const path = new URL(request.url).pathname;
+  if (path === "/") return request.method === "GET" ? formPage(env) : reply({ error: "method not allowed" }, 405);
+  if (path === "/send") return request.method === "POST" ? send(request, env, d) : reply({ error: "method not allowed" }, 405);
+  return reply({ error: "not found" }, 404);
+}
+
+export default { fetch: (request, env) => route(request, env) };

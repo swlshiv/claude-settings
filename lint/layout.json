@@ -49,7 +49,7 @@
     },
     "records-index": {
       "path": "docs/records.md",
-      "set": "core"
+      "set": "optional"
     },
     "map": {
       "path": "docs/map",

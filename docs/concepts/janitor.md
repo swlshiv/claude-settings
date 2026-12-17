@@ -21,13 +21,14 @@ Janitor covers sweeps, reaping, and temp files. A rule belongs here when it says
 - ruling: dead-host-lock-keeps-tree
 - ruling: own-828-a-sessionend-this-repo-only
 - ruling: watchers-sessionend-250a
+- record: gone-workspace-derived-data
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit f89ac3422419aa5701705dd8a0cd585d6f01b2aa
 
-Built from records commit d6ecf50913a76ffa778ccb3fa114f698c5ed8e12
+Built from records commit a0291915a76dc4f3b05e698912b5b1e3c39f5d16
 
 - owner, 2026-11-14T19:57:58-06:00: `"a"` — store own-828-a-sessionend-this-repo-only, step watcher-builtin-hook-survey
 - owner, 2026-11-07T15:05:00-06:00: `"a live-form lock whose pid is dead keeps the tree unless the agent's stop row and idle proof exist (owner pick 15:05 CST Nov 7, confirmed 07:51 CST Nov 12)"` — store dead-host-lock-keeps-tree, step backlog-drain
@@ -38,6 +39,7 @@ Built from records commit d6ecf50913a76ffa778ccb3fa114f698c5ed8e12
 - record, 2026-10-25: "A stale agent lock does not keep a worktree." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Worktree removal." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Every `--confirm` run leaves a trace." — the-janitor-is-one-machine-wide-sweep, no step
+- record, 2026-12-15: "One installer core, two thin installers." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "The daily job's logs have a reader and no cap." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "A branch leaves "checked out" with its worktree, in the same run." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "`--tier1` is the one mode that acts without `--confirm`." — the-janitor-is-one-machine-wide-sweep, no step
@@ -60,6 +62,7 @@ Built from records commit d6ecf50913a76ffa778ccb3fa114f698c5ed8e12
 - record, 2026-10-22: Test temp files live in one run folder per test run, ruling text: `Each test run writes temp files only in its own run folder, under one temp root per repo, and removes that folder at teardown.` — test-temp-standard, no step
 - record, 2026-11-20: A red run or mutant copies an old commit to the test temp root, and the copy goes when its run ends, ruling text: `Owner, 2026-11-20 13:26 CST: a red-run or mutant copy of an old commit is made where the guards allow and the sweep knows, and is removed when its run ends.` — red-run-copies-in-temp, no step
 - record, 2026-11-23: A non-draft PR that is red and idle for 2 hours returns to draft, ruling text: `Owner ruling R6, typed 2026-11-23 10:54 CST.` — idle-red-pr-returns-to-draft, no step
+- record, no date: A DerivedData folder whose workspace is gone is reaped after an hour, ruling text: `` The machine-wide sweep (`the-janitor-is-one-machine-wide-sweep`) removes an Xcode DerivedData folder whose project no longer exists. `` — gone-workspace-derived-data, no step
 - unknown: record leftover-temp-reap has no ruling section
 - unknown: record windows-temp-sweep has no ruling section
 - unknown: record sweep-shuts-down-idle-simulators has no ruling section

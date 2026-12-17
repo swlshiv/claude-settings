@@ -22,7 +22,7 @@ machine runs its hooks, lint and agents out of it, so an edit there is live for 
     the `frozen-path` rule (refuses writes to frozen files and checkouts) already refuses them. The
     `never_lifted` list reads `is_frozen`, so no override lifts them.
   - A config-dir spelling that resolves into a frozen directory. The same reason applies.
-- **Value.** Reviewer round 3 judged the net safety value small and positive (the `hold-unsafe-after-round-3`
+- **Value.** Reviewer round 3 judged the net value small and positive (the `hold-unsafe-after-round-3`
   decision, the net-value test).
   - Safety holes closed: a session whose cwd is in the pointer checkout; a session in another repo, or with no
     checkout, writing a pointer path; a non-isolated agent writing a pointer path.

@@ -6,8 +6,9 @@ FAMILY = "compaction-audit"
 # AND the brake refuses the audit spawn for disk, compaction-audit lets through each disk-cleanup shell call (the janitor
 # sweep, or rm -rf of an absolute /tmp path). Every other shell call stays refused. The cleanup clears nothing: the audit
 # stays owed. A disk that is not full, or memory that is full, changes nothing: a sweep frees disk, not memory.
-# The helpers are the compaction-audit ones of section 43700 (ca_copy, ca_config, ca_owed, ca_env) and the load-brake
-# probe of section 39497 (LB_PROBE, which patches read_load). Nothing here copies them.
+# The helpers are the compaction-audit ones of section 43700 (ca_copy, ca_config, ca_owed, ca_env), the transcript writers
+# of section 43741 (ah_write_transcript, ah_spawn, ah_result) and the load-brake probe of section 39497 (LB_PROBE, which
+# patches read_load). Nothing here copies them.
 # Double-quoted: bash strips an unquoted backslash, so a Windows REPO (D:\a\...) must arrive whole.
 SWEEP_ROOT = '"%s"' % REPO
 CD_SWEEP = "python3 ~/.claude/janitor/sweep.py --root %s --attended --fast" % SWEEP_ROOT
@@ -157,16 +158,17 @@ def cd_bash(folder, cfg, reading, command, tag):
     return cd_call(folder, cfg, reading, "Bash", {"command": command}, tag)
 
 
-# THE AUDIT SPAWN AT A FULL MEMORY. A pending audit must be able to clear when memory is over 95%: its spawn marks it sent,
+# THE AUDIT SPAWN AT A FULL MEMORY. A pending audit must be able to clear when memory is over 90%: its spawn marks it sent,
 # and the next call opens the hold and clears it. A recovery control must not depend on the state it recovers
 # (verification-recovery-independent-of-state). The spawn is judged by the whole guard, so these cases hold wherever the
 # exemption is placed.
-def cd_spawn_allowed_check(name, reading, label):
-    """The Audit: spawn while the audit is owed, as the whole guard judges it under `reading`: allowed."""
+def cd_spawn_allowed_check(name, reading, label, tool_input=None):
+    """The Audit: spawn while the audit is owed, as the whole guard judges it under `reading`: allowed. `tool_input` is the brief
+    (CA_AUDIT when None)."""
     folder, cfg, _flag, why = cd_owed(name)
     if why:
         return False, why
-    decision, reason, _side, why = cd_call(folder, cfg, reading, "Agent", CA_AUDIT, name)
+    decision, reason, _side, why = cd_call(folder, cfg, reading, "Agent", tool_input or CA_AUDIT, name)
     if why:
         return False, why
     problem = ov_want(decision, reason, "allow", "compaction-audit")
@@ -209,6 +211,9 @@ def cd_spawn_marks_sent_check(name, reading, label):
     why = ca_sent_why(flag)
     if why:
         return False, "%s, %s" % (why, label)
+    # The probe reads the transcript from hooks/, as the cleanup case of section 43741 does.
+    ah_write_transcript(os.path.join(folder, "hooks"),
+                        [ah_spawn("t1", AH_RUNNING), ah_result("t1", AH_REPLY, AH_RUNNING)])
     decision, reason, _side, why = cd_bash(folder, cfg, reading, CD_ORDINARY, name + "-next")
     if why:
         return False, why
@@ -229,6 +234,9 @@ def cd_spawn_then_bash_check(name, reading, label):
     _decision1, _reason1, _side1, why = cd_call(folder, cfg, reading, "Agent", CA_AUDIT, name)
     if why:
         return False, why
+    # The probe reads the transcript from hooks/, as the cleanup case of section 43741 does.
+    ah_write_transcript(os.path.join(folder, "hooks"),
+                        [ah_spawn("t1", AH_RUNNING), ah_result("t1", AH_REPLY, AH_RUNNING)])
     decision, reason, _side2, why = cd_bash(folder, cfg, reading, CD_ORDINARY, name + "-after")
     if why:
         return False, why
@@ -429,13 +437,16 @@ CD_CHECKS = (
                               cd_sweep_root(CD_WIN_DQ_BS) + ";rm -rf /tmp/claude-disk-cleanup/run-2", "wdqsemi")),
     ("compaction-audit: the cloud disk-full refusal shows the sweep with a double-quoted --root, so a Windows shell keeps its backslashes",
      cd_remedy_check),
-    ("compaction-audit: an owed audit with an Audit: brief that names no transcript path is refused and stays owed, at memory over 95%",
+    ("compaction-audit: an owed audit with an Audit: brief that names no transcript path is refused and stays owed, at memory over 90%",
      lambda: cd_pathless_refused_check("spawn-mem-pathless", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
-    ("compaction-audit: an owed audit at memory over 95% and a fine disk lets the Audit: spawn through",
+    ("compaction-audit: an owed audit at memory over 90% and a fine disk lets the Audit: spawn through",
      lambda: cd_spawn_allowed_check("spawn-mem-allowed", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
-    ("compaction-audit: an Audit: spawn that passes at memory over 95% marks the audit flag sent, and the next call opens the hold",
+    ("compaction-audit: an owed Audit: spawn at memory 90.1% with run_in_background true is refused by load-brake, as busy judges it: the full exemption lifts Full only",
+     lambda: cd_spawn_refused_check("spawn-mem-901-bg", {"memory_pct": 90.1, "disk_free_gb": 500.0, "disk_total_gb": 926.0},
+                                    "memory", CA_AUDIT_BG, "at memory 90.1% busy and a fine disk, run_in_background true")),
+    ("compaction-audit: an Audit: spawn that passes at memory over 90% marks the audit flag sent, and the next call opens the hold",
      lambda: cd_spawn_marks_sent_check("spawn-mem-marks", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
-    ("compaction-audit: after an Audit: spawn that passes at memory over 95%, an ordinary Bash call is allowed",
+    ("compaction-audit: after an Audit: spawn that passes at memory over 90%, an ordinary Bash call is allowed",
      lambda: cd_spawn_then_bash_check("spawn-mem-bash", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
     ("compaction-audit: control, an owed audit at memory 40% lets the Audit: spawn through, marks the flag sent, and the next call opens the hold",
      lambda: cd_spawn_marks_sent_check("spawn-fine", CD_FINE, "at memory 40% and a fine disk")),

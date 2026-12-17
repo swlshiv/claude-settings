@@ -24,7 +24,6 @@ ORIGIN="https://github.com/swlshiv/claude-settings.git"
 RAW_REPO="https://raw.githubusercontent.com/swlshiv/claude-settings"  # the org repo cloud-setup.sh fetches from (its REPO)
 DEAD_RAW="http://127.0.0.1:9/raw"
 DEAD_PROXY="http://127.0.0.1:9"
-BASE_PATH="$PATH"
 ONLY="$*"
 
 PASS=0
@@ -43,6 +42,13 @@ fi
 # The python step above exits before this suite writes into the folder, and its exit may remove the folder: make it here.
 mkdir -p "$RUN" || { echo "FAIL - run folder: the folder could not be made"; exit 1; }
 trap 'rm -rf "$RUN"' EXIT
+
+# Case h runs install.sh under the real uname, and install.sh writes the user PATH through reg.exe on Windows. The stub
+# goes first on PATH for every run here, and run_script passes its override, so no run reaches the real reg.exe.
+# shellcheck source=../testing/reg_stub.sh
+. "$REPO_ROOT/testing/reg_stub.sh"  # the one home of the reg.exe stub
+reg_stub_suite "$RUN/reg-stub"
+BASE_PATH="$PATH"  # after the stub, so run_script's env -i keeps it first
 
 # shellcheck source=../testing/tracked_tree.sh
 TRACKED_ROOT=$REPO_ROOT
@@ -109,7 +115,7 @@ run_script() {
   rs_s=$3
   rs_extra=${4:-}
   rs_t0=$(date +%s)
-  ( cd "$rs_c/cwd" && env -i PATH="$rs_c/bin:$BASE_PATH" HOME="$rs_c/home" \
+  ( cd "$rs_c/cwd" && env -i "$REG_STUB_ENV" PATH="$rs_c/bin:$BASE_PATH" HOME="$rs_c/home" \
       CLAUDE_CONFIG_DIR="$rs_c/cfg" TMPDIR="$rs_c/tmp" GIT_CEILING_DIRECTORIES="$rs_c/cwd" \
       CLAUDE_SETTINGS_SEARCH_ROOTS="$rs_c/roots" CLAUDE_SETTINGS_RAW="$DEAD_RAW" \
       CLAUDE_SETTINGS_TEMP_ROOTS="$rs_c/no-such-temp-root" \

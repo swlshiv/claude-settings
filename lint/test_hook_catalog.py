@@ -149,7 +149,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 GEN = os.path.join(HERE, "hook_catalog.py")
 INLINE_JSON = os.path.join(HERE, "hook_catalog_inline.json")
-PAGE = os.path.join(ROOT, "docs", "catalog.md")
+PAGE = "docs/catalog.md"  # the generated catalog page, relative to the root: real_page reads it from the generator's output folder
 TABLE = os.path.join(ROOT, "docs", "decisions", "agent-model-cap.md")
 COLUMNS = ["Key", "Kind", "Event", "Matcher", "If", "Model", "Effort", "What it does"]
 CMD_PATH = re.compile(r"\$\{CLAUDE_CONFIG_DIR:-\$HOME/\.claude\}/([\w./-]+\.(?:py|sh|mjs|js))")
@@ -161,6 +161,7 @@ from test_settings_matcher import SETTINGS, JUDGE_TYPES, judge_hooks  # noqa: E4
 from check_skill_model_rows import skill_names  # noqa: E402  one home for "a skill is a folder with SKILL.md"
 from hook_catalog import pull_request_run  # noqa: E402  one home for the records waiver: the generator's own rule for a waived run
 import hook_catalog  # noqa: E402  the generator; render_concept is looked up by name (ConceptPage.render)
+import rule_audit  # noqa: E402  the one home of RULE_FILES, the files that hold rule markers
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 
 RUN_DIR = _test_temp.run_folder()  # the fixture trees of Tree below live in this run folder, never in the system temp dir
@@ -303,6 +304,22 @@ def generator(root, *args, cwd=None, flag_root=False, env=None):
     return proc.returncode, proc.stdout, proc.stderr
 
 
+_REAL_PAGES = {}  # the folder that lint/hook_catalog.py --out wrote the real repo's generated pages to, filled once per run
+
+
+def real_page(rel):
+    """Path of the real repo's generated page `rel` (PAGE or RECORDS_PAGE). The pages are not tracked (ruling 111c, Dec 4,
+    2026; "exactly yes, please fix it", 15:13 CST Dec 12, 2026), so each Real case reads what the generator writes now,
+    under this run's folder, and never a committed copy. A failed write fails the case with the generator's output."""
+    if "dir" not in _REAL_PAGES:
+        out = os.path.join(RUN_DIR, "real-pages")
+        code, stdout, stderr = generator(None, "--out", out)
+        if code != 0:
+            raise AssertionError("lint/hook_catalog.py --out failed (%d): %s%s" % (code, stdout, stderr))
+        _REAL_PAGES["dir"] = out
+    return os.path.join(_REAL_PAGES["dir"], *rel.split("/"))
+
+
 def fixture_git(root, *args):
     """One git start in the fixture repo `root`, without the variables ruled_store strips, so an outer repo never answers.
     Returns its stdout, stripped."""
@@ -337,9 +354,10 @@ FORCED_LOCAL_REFSPEC = re.compile(r"\+[A-Za-z][\w./$*{}-]*:(?:refs/heads/|(?!ref
 
 class RealRepo(unittest.TestCase):
     def page(self):
-        if not os.path.exists(PAGE):
-            self.fail("docs/catalog.md does not exist yet: the generator writes it")
-        return read(PAGE)
+        path = real_page(PAGE)
+        if not os.path.exists(path):
+            self.fail("lint/hook_catalog.py --out wrote no %s" % PAGE)
+        return read(path)
 
     def test_r3_every_enabled_repo_mod_has_a_row(self):
         plugins = json.loads(read(SETTINGS)).get("enabledPlugins", {})
@@ -468,13 +486,6 @@ class RealRepo(unittest.TestCase):
             problems.append("%s calls invoke_model but has no model-table row" % path)
         self.assertFalse(problems, "\n".join(problems))
 
-    def test_r7_committed_page_equals_generator_output(self):
-        code, out, err = generator(ROOT, "--print")
-        self.assertEqual(code, 0, out + err)
-        committed = self.page().replace("\r\n", "\n")
-        self.assertEqual(committed, out.replace("\r\n", "\n"),
-                         "docs/catalog.md is stale: run python3 lint/hook_catalog.py")
-
     def test_r8_header_says_a_row_that_names_an_event_gives_its_model_to_that_event_only(self):
         # A text lint on the page header. The page is all a reader sees of the rule, so it must say it.
         head = [p for p in self.page().split("\n\n") if p.startswith("Model and effort come from the model table")]
@@ -580,7 +591,7 @@ CLOCK_NAMES_STOP = "| clock (`hooks/clock.py`, Stop only) | haiku, through `deci
 
 RECORDS_COLUMNS = ["Slug", "Gist", "Link"]
 SECTIONS = ["Mandates", "Rulings", "Build designs", "Unsorted decisions", "Debts", "Plans"]
-RECORDS_PAGE = os.path.join(ROOT, "docs", "records.md")
+RECORDS_PAGE = "docs/records.md"  # the generated records page, relative to the root: real_page reads it from the generator's output folder
 LINK_TARGET = re.compile(r"\]\(([^)]*)\)")
 RULE_MARK = re.compile(r"<!--\s*rule:([a-z0-9][a-z0-9-]*)\s*-->")
 KIND_LINE = re.compile(r"^Kind:\s*(process|build)\s*$")
@@ -1542,8 +1553,10 @@ class RecordsStale(Tree):
     # A page is missing, and so passes, only when a tracked root .gitignore lists it by an exact line. Any other page on
     # disk is read: a tracked one is stale when it differs, listed or not, and an untracked one is read too.
     def test_b17_a_page_is_missing_only_when_a_tracked_gitignore_line_lists_it_and_a_tracked_one_is_stale(self):
-        for name, ignore, forced in (("tracked, and stale", None, False),
-                                     ("tracked though .gitignore lists it, and stale", "docs/records.md\n", True)):
+        # A tracked page that the tracked .gitignore lists is red whether it is stale or current: a forced add puts it back on main.
+        for name, ignore, forced, stale in (("tracked, and stale", None, False, True),
+                                            ("tracked though .gitignore lists it, and stale", "docs/records.md\n", True, True),
+                                            ("tracked though .gitignore lists it, and current", "docs/records.md\n", True, False)):
             with self.subTest(name):
                 root = self.published()
                 if ignore is not None:
@@ -1553,8 +1566,22 @@ class RecordsStale(Tree):
                     fixture_git(root, "add", "-f", "docs/records.md")
                 fixture_git(root, "add", "-A")
                 fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
-                put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))  # the page on disk is now stale
+                if stale:
+                    put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))  # the page on disk is now stale
                 self.check_exit(root, name, 1)
+        # On every kind of run, the pull request runs included: the waiver of a stale page there does not reach a tracked page
+        # that the tracked .gitignore lists, and the line names the remedy.
+        root = self.published()
+        put(root, ".gitignore", "docs/records.md\n")
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-f", "docs/records.md")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        for name, env in self.ANY_RUN:
+            with self.subTest("current, tracked, and listed, " + name):
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 1, "a tracked page that .gitignore lists, and that is current, is not red on %s:\n%s%s" % (name, out, err))
+                self.assertIn("git rm docs/records.md", out + err, name)
         # Untracked and on disk, stale: only a tracked .gitignore line that names the page makes it missing.
         for name, kwargs, want in (
                 ("listed by a tracked .gitignore, and untracked", {"gitignore": "docs/records.md\n"}, 0),
@@ -1805,13 +1832,14 @@ class OtherRepos(Tree):
 
 @unittest.skipIf(pull_request_run(), "the merge rebuilds the records page, so a waived run (a pull request or a dispatched lane) need not carry a fresh one")
 class RealRecords(unittest.TestCase):
-    """The committed page against the real records. Skipped on a waived run, the same test as the records waiver
+    """The generator's records page against the real records. Skipped on a waived run, the same test as the records waiver
     (pull_request_run); run on a laptop, on a dispatch of main and on a push to main."""
 
     def rows(self):
-        if not os.path.exists(RECORDS_PAGE):
-            self.fail("docs/records.md does not exist yet: the generator writes it")
-        return records_rows(read(RECORDS_PAGE))
+        path = real_page(RECORDS_PAGE)
+        if not os.path.exists(path):
+            self.fail("lint/hook_catalog.py --out wrote no %s" % RECORDS_PAGE)
+        return records_rows(read(path))
 
     def test_r10_every_record_file_has_one_row_and_a_link_that_resolves(self):
         rows = self.rows()
@@ -1836,9 +1864,10 @@ class RealRecords(unittest.TestCase):
 
     def test_r11_every_rule_marker_in_claude_md_has_one_mandate_row_in_order(self):
         ids = []
-        for line in unfenced_lines(read(os.path.join(ROOT, "CLAUDE.md"))):
-            ids += [i for i in RULE_MARK.findall(line) if i not in ids]
-        self.assertTrue(ids, "no rule marker in CLAUDE.md, so the scan proves nothing")
+        for rel in rule_audit.RULE_FILES:
+            for line in unfenced_lines(read(os.path.join(ROOT, rel))):
+                ids += [i for i in RULE_MARK.findall(line) if i not in ids]
+        self.assertTrue(ids, "no rule marker in the rule files, so the scan proves nothing")
         self.assertEqual([r["slug"] for r in self.rows() if r["section"] == "Mandates"], ids)
 
     def test_r12_every_gist_is_filled_in(self):
@@ -2050,9 +2079,10 @@ class CellCap(Tree):
 
 class RealCellCap(unittest.TestCase):
     def test_e8_every_description_cell_of_the_committed_page_is_at_or_under_the_cap(self):
-        if not os.path.exists(PAGE):
-            self.fail("docs/catalog.md does not exist yet: the generator writes it")
-        rows = page_rows(read(PAGE))
+        path = real_page(PAGE)
+        if not os.path.exists(path):
+            self.fail("lint/hook_catalog.py --out wrote no %s" % PAGE)
+        rows = page_rows(read(path))
         self.assertTrue(rows, "no catalog rows, so the scan proves nothing")
         cap = cell_cap()
         over = ["%s %d chars" % (r["Key"], len(r["What it does"])) for r in rows if len(r["What it does"]) > cap]
@@ -2106,6 +2136,11 @@ LONG_SENTENCE = "Owner ruling, 2026-11-20: " + "pilot " * 40 + "end."  # 270 cha
 NEWER_AT = "2026-11-21T09:00:00-06:00"
 OLDER_AT = "2026-11-10T09:00:00-06:00"
 UNREAD = "unread: triage has not read what this entry supersedes"
+
+
+# The layout's extras file of a rolled-out repo, as this repo has one: its decisions folder is docs/decisions, the folder the
+# decision check reads. A fixture with no extras file reads the legacy `decisions/` folder instead.
+ROLLED_OUT_EXTRAS = '{"kinds": {}, "rolled-out": true}\n'
 
 
 def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, lands_in=None, status=None, supersedes=None,
@@ -2733,6 +2768,17 @@ class ConceptPage(unittest.TestCase):
         """The one generated line that records the store commit a page was built from."""
         return "Built from store commit %s" % sha
 
+    def decisions_store(self, pages, decisions):
+        """A rolled-out fixture repo: `pages` (path -> text) and `decisions` (slug -> text, under docs/decisions), with one
+        ruling in the store. --concepts writes the pages first, so each one is fresh when a case runs the check."""
+        files = {".claude/layout-extras.json": ROLLED_OUT_EXTRAS}
+        files.update(pages)
+        files.update(("docs/decisions/%s.md" % slug, text) for slug, text in decisions.items())
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "scope: --concepts should write the pages of the fixture, got %d (stdout %r)" % (code, out))
+        return root
+
     def add_store_commit(self, root, rulings, files=None, move_store=True):
         """One more commit on the fixture's HEAD, holding `rulings` and `files` (path -> text). origin/roadmap moves to it
         unless move_store is False. Returns the new HEAD's sha."""
@@ -2758,13 +2804,33 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(read(path), before, "--concepts --check should leave the page's bytes alone")
 
     def test_concept_check_exits_0_on_a_fresh_page(self):
-        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
-                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
-        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
-        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
-        self.assertIn("\n" + self.built_from(self.head(root)) + "\n", read(path), "the written page does not record its store commit")
-        code, out = self.cli(root, "--check")
-        self.assertEqual(code, 0, "--concepts --check on a fresh page should exit 0, got %d (stdout %r)" % (code, out))
+        # Three rows: the page alone; a rolled-out repo whose one decision sits on the page, beside a README; and one
+        # decision on two pages. Every decision is on a page, so the check passes (decision shared-savings-every-surface, Read C).
+        rows = {
+            "page alone": {self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+            "decision on the page": {
+                self.FIXTURE_PAGE: concept_page(["ruling: r-one", "record: placed-decision"]),
+                ".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
+                "docs/decisions/placed-decision.md": concept_decision([MERGE_BULLET]),
+                "docs/decisions/README.md": "# Decisions\n\nOne file per decision.\n",
+            },
+            "decision on two pages": {
+                self.FIXTURE_PAGE: concept_page(["record: shared-decision"]),
+                "docs/concepts/second-page.md": concept_page(["record: shared-decision"]),
+                ".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
+                "docs/decisions/shared-decision.md": concept_decision([MERGE_BULLET]),
+            },
+        }
+        for name, files in rows.items():
+            with self.subTest(name):
+                root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+                path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+                self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+                self.assertIn("\n" + self.built_from(self.head(root)) + "\n", read(path), "the written page does not record its store commit")
+                code, out = self.cli(root, "--check")
+                self.assertEqual(code, 0, "--concepts --check on a fresh page with every decision on it should exit 0, got %d (stdout %r)" % (code, out))
+                code, out, err = generator(root, "--decisions-listed")
+                self.assertEqual(code, 0, "--decisions-listed on a fresh page with every decision on it should exit 0, got %d (output %r)" % (code, out + err))
 
     # The plain check, with no --concepts, is the one CI runs, so it must catch a stale concept page too.
     def test_plain_check_exits_1_and_names_a_stale_concept_page(self):
@@ -2783,6 +2849,8 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(code, 1, "plain --check on a page whose block is stale should exit 1, got %d (output %r)" % (code, out + err))
         self.assertIn(self.FIXTURE_PAGE, out + err, "plain --check should name the stale concept page, got %r" % (out + err))
         self.assertEqual(read(path), edited, "plain --check should leave the page's bytes alone")
+        code, out, err = generator(root, "--decisions-listed")
+        self.assertEqual(code, 0, "--decisions-listed reads no page block, so a stale concept page exits 0, got %d (output %r)" % (code, out + err))
 
     def test_plain_check_exits_0_on_a_fresh_concept_page(self):
         root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
@@ -2790,6 +2858,81 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
         code, out, err = generator(root, "--check")
         self.assertEqual(code, 0, "plain --check on a fresh concept page should exit 0, got %d (output %r)" % (code, out + err))
+
+    # Read C (decision shared-savings-every-surface): a decision under docs/decisions that no concept page lists fails the check.
+    # A decision that two pages list is on a page, so the check does not name it beside the orphan. Each row lists the orphan
+    # in one form that is no `- record:` member of a concept page, so the orphan is still named: a slug in prose, a
+    # case-different slug, a fenced member, a README, a `- ruling:` member (listed_record_slugs, decisions_on_no_page).
+    def test_concept_check_exits_1_and_names_a_decision_on_no_page(self):
+        shared = concept_page(["record: shared-decision"])
+        base = {self.FIXTURE_PAGE: shared, "docs/concepts/second-page.md": shared}
+        rows = {
+            "the base: a decision on two pages, and an orphan on none": ({}, "- record: shared-decision"),
+            "a slug in prose, outside a list line": (
+                {self.FIXTURE_PAGE: shared.replace("## Members\n\n", "## Members\n\nAlso see orphan-decision.\n\n")},
+                "Also see orphan-decision."),
+            "a case-different slug": (
+                {self.FIXTURE_PAGE: concept_page(["record: shared-decision", "record: Orphan-Decision"])},
+                "- record: Orphan-Decision"),
+            "a member in a fenced code block": (
+                {self.FIXTURE_PAGE: shared.replace("## Members\n\n", "## Members\n\n```\n- record: orphan-decision\n```\n\n")},
+                "```\n- record: orphan-decision\n```"),
+            "a member of a README under docs/concepts": (
+                {"docs/concepts/README.md": concept_page(["record: orphan-decision"])},
+                "- record: orphan-decision"),
+            "a ruling member with the orphan's slug": (
+                {self.FIXTURE_PAGE: concept_page(["record: shared-decision", "ruling: orphan-decision"])},
+                "- ruling: orphan-decision"),
+        }
+        decisions = {"shared-decision": concept_decision([MERGE_BULLET]), "orphan-decision": concept_decision([GREEN_BULLET])}
+        for name, (changed, form) in rows.items():
+            with self.subTest(name):
+                pages = dict(base)
+                pages.update(changed)
+                root = self.decisions_store(pages, decisions)
+                on_disk = "".join(read(os.path.join(root, *rel.split("/"))) for rel in pages)
+                self.assertIn(form, on_disk, "scope: the row's form %r should be on disk in the fixture's pages, or the row names nothing (files %r)" % (form, sorted(pages)))
+                code, out = self.cli(root, "--check")
+                self.assertNotIn("is stale", out, "scope: the pages are fresh, so the check fails on the decision alone (stdout %r)" % out)
+                self.assertEqual(code, 1, "--concepts --check with a decision on no page should exit 1, got %d (stdout %r)" % (code, out))
+                self.assertIn("decision orphan-decision is a member of no concept page", out, "--concepts --check should name the decision on no page, got %r" % out)
+                self.assertNotIn("shared-decision", out, "a decision on two pages is on a page, so the check should not name it (stdout %r)" % out)
+                code, out, err = generator(root, "--decisions-listed")
+                self.assertEqual(code, 1, "--decisions-listed with a decision on no page should exit 1, got %d (output %r)" % (code, out + err))
+                self.assertIn("decision orphan-decision is a member of no concept page", out + err, "--decisions-listed should name the decision on no page, got %r" % (out + err))
+                self.assertNotIn("shared-decision", out + err, "a decision on two pages is on a page, so --decisions-listed should not name it (output %r)" % (out + err))
+
+    # CI runs the plain check (checks.yml), which reaches the same decision check as --concepts --check does.
+    def test_plain_check_exits_1_and_names_a_decision_on_no_page(self):
+        root = self.decisions_store({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                                    {"orphan-decision": concept_decision([MERGE_BULLET])})
+        self.assertEqual(generator(root)[0], 0, "scope: the plain write should write the records page")
+        code, out, err = generator(root, "--check")
+        self.assertNotIn("is stale", out + err, "scope: the pages and the records page are fresh, so the check fails on the decision alone (output %r)" % (out + err))
+        self.assertEqual(code, 1, "plain --check with a decision on no page should exit 1, got %d (output %r)" % (code, out + err))
+        self.assertIn("orphan-decision", out + err, "plain --check should name the decision on no page, got %r" % (out + err))
+
+    # Read C is opt-in: a repo that keeps no concept page is not checked for the index, under any of the three checks (--concepts --check, the plain check, --decisions-listed).
+    def test_a_repo_with_decisions_and_no_concept_page_passes_both_checks(self):
+        rows = {
+            "no docs/concepts folder": {".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
+                                        "docs/decisions/lonely-decision.md": concept_decision([MERGE_BULLET])},
+            "docs/concepts holds only its README": {".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
+                                                    "docs/decisions/lonely-decision.md": concept_decision([MERGE_BULLET]),
+                                                    "docs/concepts/README.md": "# Concepts\n\nHand-written.\n"},
+            "unrolled decisions folder": {"decisions/lonely-decision.md": concept_decision([MERGE_BULLET])},
+        }
+        for name, files in rows.items():
+            with self.subTest(name):
+                root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+                self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should write nothing and exit 0 with no concept page")
+                code, out = self.cli(root, "--check")
+                self.assertEqual(code, 0, "--concepts --check with decisions and no concept page should exit 0, got %d (stdout %r)" % (code, out))
+                self.assertEqual(generator(root)[0], 0, "scope: the plain write should write the records page")
+                code, out, err = generator(root, "--check")
+                self.assertEqual(code, 0, "plain --check with decisions and no concept page should exit 0, got %d (output %r)" % (code, out + err))
+                code, out, err = generator(root, "--decisions-listed")
+                self.assertEqual(code, 0, "--decisions-listed with no concept page should exit 0, got %d (output %r)" % (code, out + err))
 
     def test_concepts_rewrites_only_the_block(self):
         tail = "Tail text the rewrite must keep.\n"
@@ -3675,6 +3818,14 @@ class GeneratedPageSet(unittest.TestCase):
         pages = getattr(hook_catalog, "GENERATED_PAGES", None)
         self.assertIsNotNone(pages, "lint/hook_catalog.py has no GENERATED_PAGES constant, so the page-only set has no home")
         self.assertEqual(set(pages), {"docs/records.md", "docs/catalog.md"}, "GENERATED_PAGES does not list exactly the records and catalog pages")
+        # hooks/guard_merge.py keeps its own literal copy of this list (IGNORED_PAGES), so a page added here must reach the guard too.
+        hooks = os.path.join(ROOT, "hooks")
+        sys.path.insert(0, hooks)
+        try:
+            from guard_merge import IGNORED_PAGES
+        finally:
+            sys.path.remove(hooks)
+        self.assertEqual(set(IGNORED_PAGES), set(pages), "hooks/guard_merge.py IGNORED_PAGES is not GENERATED_PAGES: the guard keeps a different page off main")
 
     def test_is_generated_page_accepts_the_two_pages_and_each_concept_page_and_no_other_path(self):
         predicate = getattr(hook_catalog, "is_generated_page", None)
@@ -3757,6 +3908,59 @@ class OutFolder(Tree):
             except (OSError, NotImplementedError) as err:
                 self.skipTest("this machine cannot make a symlink, so the symlink leg is not run: %s" % err)
             self.assert_out_refused("a symlink into the tree", root, link)
+
+    def test_g3_link_base_makes_each_row_link_absolute_with_or_without_a_trailing_slash(self):
+        # --link-base URL: each row of the records page links to URL and the record's path from the root. A slash is added when URL has none.
+        for link in ("https://host.example/o/r/blob/main", "https://host.example/o/r/blob/main/"):
+            with self.subTest(link):
+                root, folder = self.tree(with_records()), self.tree({})
+                code, out, err = generator(root, "--out", folder, "--link-base", link)
+                self.assertEqual(code, 0, "--link-base %s exit %d:\n%s%s" % (link, code, out, err))
+                page = read(os.path.join(folder, "docs", "records.md"))
+                self.assertIn("[`decisions/ruled.md`](https://host.example/o/r/blob/main/decisions/ruled.md)", page,
+                              "the row link is not absolute to the base for %s" % link)
+                self.assertNotIn("](../decisions/ruled.md)", page, "a relative row link is left on the page for %s" % link)
+
+    def test_g4_out_alone_keeps_relative_row_links_and_names_no_commit(self):
+        # The control for g3 and g5: with neither flag, the row links stay relative to docs/ and no line names a commit.
+        root, folder = self.tree(with_records()), self.tree({})
+        code, out, err = generator(root, "--out", folder)
+        self.assertEqual(code, 0, "--out exit %d:\n%s%s" % (code, out, err))
+        page = read(os.path.join(folder, "docs", "records.md"))
+        self.assertIn("](../decisions/ruled.md)", page, "without --link-base the row link is not the relative path")
+        self.assertNotIn("Built from commit", page, "without --built-from the page names a commit")
+
+    def test_g5_built_from_puts_the_commit_on_the_line_under_the_title_of_each_page(self):
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        root, folder = self.tree(with_records()), self.tree({})
+        code, out, err = generator(root, "--out", folder, "--link-base", "https://host.example/o/r/blob/main", "--built-from", sha)
+        self.assertEqual(code, 0, "--built-from exit %d:\n%s%s" % (code, out, err))
+        for rel in ("docs/records.md", "docs/catalog.md"):
+            with self.subTest(rel):
+                page = read(os.path.join(folder, *rel.split("/")))
+                lines = page.splitlines()
+                self.assertEqual(lines[2:3], ["Built from commit %s" % sha], "%s does not name its commit under the title: %r" % (rel, lines[:4]))
+                self.assertEqual(page.count("Built from commit"), 1, "%s names a commit more than once" % rel)
+
+    def test_g6_built_from_refuses_anything_but_a_full_commit_id_and_writes_no_page(self):
+        bad = ("0123456", "0123456789abcdef0123456789abcdef0123456", "0123456789abcdef0123456789abcdef012345678",
+               "0123456789ABCDEF0123456789ABCDEF01234567")
+        for sha in bad:
+            with self.subTest(sha):
+                root, folder = self.tree(with_records()), self.tree({})
+                code, out, err = generator(root, "--out", folder, "--built-from", sha)
+                self.assertEqual(code, 2, "--built-from %s exit %d, not 2:\n%s%s" % (sha, code, out, err))
+                self.assertIn("--built-from", out + err, "the refusal does not name --built-from:\n%s%s" % (out, err))
+                self.assertFalse(os.path.exists(os.path.join(folder, "docs", "records.md")), "--built-from %s wrote a page" % sha)
+
+    def test_g7_link_base_or_built_from_without_out_is_refused_and_writes_no_page_into_the_root(self):
+        for flags in (("--link-base", "https://host.example/o/r/blob/main"), ("--built-from", "0123456789abcdef0123456789abcdef01234567")):
+            with self.subTest(flags[0]):
+                root = self.tree(with_records())
+                code, out, err = generator(root, *flags)
+                self.assertEqual(code, 2, "%s without --out exits %d, not 2:\n%s%s" % (flags[0], code, out, err))
+                self.assertIn("--out", out + err, "the refusal does not name --out:\n%s%s" % (out, err))
+                self.assertFalse(os.path.exists(os.path.join(root, "docs", "records.md")), "%s without --out wrote a page into the root" % flags[0])
 
 
 if __name__ == "__main__":

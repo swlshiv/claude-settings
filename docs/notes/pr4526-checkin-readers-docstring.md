@@ -1,0 +1,1 @@
+- pr4526-checkin-readers-docstring: PR 4526 (queued-send count): the two check-in readers, checkin_wait_minutes (lint/_transcript.py:426) and ci_wait_minutes (hooks/guard_ci_wait.py:39), are recorded only in docstrings. No docs/ record names them. Seen: 2026-12-10 x1
