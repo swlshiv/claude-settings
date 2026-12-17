@@ -8,8 +8,10 @@ The store is roadmap/rulings/<id>.json on origin/roadmap. Each case builds a rea
 the module's functions or runs its CLI. RULED_STORE_UNDER_TEST overrides the module path, as a mutant run needs.
 hooks/test_session_start.py and hooks/test_question_form.py import this file as `fixture` for the same helpers.
 """
+import ast
 import errno
 import importlib.util
+import io
 import json
 import os
 import re
@@ -17,6 +19,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from datetime import datetime
@@ -30,6 +33,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
+import test_nowindow  # noqa: E402  the one walker of the repo's Python files (hooks/test_nowindow.py repo_python_files)
 
 # The store helpers. A store is the folder roadmap/rulings on origin/roadmap, one JSON file per ruling. The helpers
 # point refs with git plumbing only (hash-object, update-index on a temp index, write-tree, commit-tree, update-ref),
@@ -1790,6 +1794,276 @@ class LongPathListTests(RepoCase):
         self.assertTrue(refused, "scope: no git start was refused, so the case never reached the failed call")
         self.assertEqual(listed, (None, "unreadable"), "last_commit_touching over %d listed paths whose one git start failed "
                          "read %r, want (None, 'unreadable')" % (LONG_LIST, listed))
+
+
+# StepReadersOneHome: the roadmap step folder and the ruled store are read in one home, lint/ruled_store.py. Which
+# files count, and what a read is, is in reader_hits. Reads are keyed by (file, function), so a second reader inside a
+# kept file still fails. KEPT holds today's readers; a kept reader names the later item that moves it, or why it stays.
+REPO = os.path.abspath(os.path.join(HERE, ".."))
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+STEP_TEXT = ("data/steps", "roadmap/rulings")  # a string literal that holds one of these reads a step or ruled-store folder
+REF_TEXT = ("origin/roadmap", "refs/remotes/origin/roadmap")  # a string literal equal to one of these names the record branch
+FOLDER_NAMES = ("STEP_DIR", "STEP_REF", "STORE_REF", "STORE_DIR")  # the constants that hold those folders and refs
+HOME = "lint/ruled_store.py"  # the one home; the scan does not read it
+INCIDENTS = (  # the 2026-11-02 readers that the owner found out of line on 2026-12-16
+    ("e4ff6cd98c9ec315754aa4d6c700ec4ced2e383d", "hooks/question_form.py"),  # the question form's _read_steps
+    ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
+)
+KEPT = {
+    ("hooks/feedback_guard.py", "<module>"): "STEP_PATH, the path a step:<slug> home resolves to; the shared-home item moves it",
+    ("hooks/feedback_guard.py", "Homes._wanted_homes"): "reads a step home through STEP_PATH; the shared-home item moves it",
+    ("hooks/feedback_guard.py", "Homes.closed_problem"): "checks a step home through STEP_PATH; the shared-home item moves it",
+    ("hooks/feedback_guard.py", "Homes.problem"): "checks a step home through STEP_PATH; the shared-home item moves it",
+    ("hooks/feedback_guard.py", "Homes.step_names_template"): "names a step file through STEP_PATH; the shared-home item moves it",
+    ("hooks/feedback_guard.py", "roadmap_candidates"): "git grep of the step folder on STEP_REF; the shared-home item moves it",
+    ("hooks/guard_handoff.py", "handoff_item_desc_lines"): "builds step file paths for a handoff check; the shared-home item moves it",
+    ("hooks/guard_merge.py", "<module>"): "_STEP_FILE, the pattern that matches a step file path in an edit; the shared-home item moves it",
+    ("hooks/guard_merge.py", "_written_texts"): "matches a written step file path with _STEP_FILE; the shared-home item moves it",
+    ("hooks/override.py", "<module>"): "STEP_REF and STEP_DIR, the constants the hooks read; the shared-home item makes them one source",
+    ("hooks/override.py", "_take_step"): "reads a step on STEP_REF by git grep; the shared-home item moves it",
+    ("hooks/question_form.py", "_read_steps"): "the reader from incident e4ff6cd98c; the shared-home item moves it",
+    ("hooks/ruling_home.py", "_fast_refs"): "picks the ref that holds a step path; the shared-home item moves it",
+    ("hooks/sendmessage_state.py", "<module>"): "RULINGS_PATH and the store refs that the session message lists; the callers item moves it",
+    ("hooks/sendmessage_state.py", "read_rulings"): "lists the rulings on the store refs; the callers item moves it",
+    ("lint/check_artifact_cites.py", "<module>"): "STEP_FOLDER, the record branch's step folder; the callers item moves it",
+    ("lint/check_artifact_cites.py", "step_files"): "lists the step files of the record branch; the callers item moves it",
+    ("lint/hook_catalog.py", "_run_concepts"): "names the store ref in a message; the read is ruled_store's; stays",
+    ("lint/hook_catalog.py", "render_concept"): "names the store ref in a message; the read is ruled_store's; stays",
+    ("lint/search_claims.py", "<module>"): "ROADMAP_REFS and ROADMAP_STEPS, the record branch a prior-work search reads; the callers item moves it",
+    ("lint/search_claims.py", "_prior_roadmap"): "searches the record branch for prior work; the callers item moves it",
+    ("lint/search_claims.py", "prior_sources"): "lists the record branch refs for prior work; the callers item moves it",
+    ("merge/merge.py", "<module>"): "RULED_STORE_PATH, the path of one ruling in the store; the callers item moves it",
+    ("merge/merge.py", "express_refusal"): "reads one ruling file for --express; the callers item moves it",
+    ("merge/merge.py", "fetch_store"): "fetches the store ref before a concept write; the session-start fetch item moves it",
+    ("merge/merge.py", "idle_lanes_to_check"): "reads origin/roadmap through the roadmap build; the callers item moves it",
+    ("skills/project-ops/scripts/brief_from_step.py", "build"): "builds a brief from a step on STORE_REF; the callers item moves it",
+    ("skills/project-ops/scripts/brief_from_step.py", "main"): "reads the store for a brief; the callers item moves it",
+    ("skills/project-ops/scripts/brief_from_step.py", "read_step"): "reads one step file; the callers item moves it",
+    ("skills/project-ops/scripts/brief_from_step.py", "role_brief"): "reads the store for a role brief; the callers item moves it",
+    ("skills/project-ops/scripts/brief_from_step.py", "unreadable_files"): "names the store's unreadable files; the callers item moves it",
+    ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
+    ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",
+    ("skills/waiting-page/stale_pages.py", "<module>"): "RECORD_REF, the ref a page stamp is read from; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "read_record_stamp"): "reads the page stamp from RECORD_REF; the callers item moves it",
+}
+
+
+def _is_text(stmt):
+    """True for a bare string statement, which is a docstring when it opens a module, a class or a def."""
+    return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str)
+
+
+def reader_hits(src, name="<source>"):
+    """-> sorted [(line, function, what)], one per read of a step or ruled-store folder in `src`. `function` is the scope:
+    Class.method for a method, <module> outside any def. A docstring is text, and a comment is not in the tree at all."""
+    tree = ast.parse(src, filename=name)
+    docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, (ast.Module,) + SCOPES) and node.body and _is_text(node.body[0])}
+
+    def reads_text(node):
+        return (isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings
+                and (node.value in REF_TEXT or any(part in node.value for part in STEP_TEXT)))
+
+    def names_folder(node, tainted):
+        if isinstance(node, ast.Name):
+            return node.id in FOLDER_NAMES or node.id in tainted
+        return isinstance(node, ast.Attribute) and node.attr in FOLDER_NAMES
+
+    tainted = set()  # a module-level name bound to a read holds it too, so a function that uses that name is a reader
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and any(reads_text(n) or names_folder(n, tainted) for n in ast.walk(stmt.value)):
+            tainted.update(t.id for t in stmt.targets if isinstance(t, ast.Name))
+    found = []
+
+    def visit(node, scope):
+        if isinstance(node, SCOPES):
+            scope = scope + [node.name]
+        where = ".".join(scope) or "<module>"
+        if reads_text(node):
+            found.append((node.lineno, where, "text %r" % node.value[:40]))
+        elif names_folder(node, tainted):
+            found.append((node.lineno, where, "name %s" % (node.id if isinstance(node, ast.Name) else node.attr)))
+        elif isinstance(node, ast.ImportFrom) and any(alias.name in FOLDER_NAMES for alias in node.names):
+            found.append((node.lineno, where, "import"))
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
+
+    visit(tree, [])
+    return sorted(set(found))
+
+
+def scan(sources):
+    """-> ({(file, function): [(line, what), ...]}, [file:line of each file that does not parse]) for {file: source}."""
+    hits, unread = {}, []
+    for rel in sorted(sources):
+        if rel == HOME:
+            continue
+        try:
+            found = reader_hits(sources[rel], rel)
+        except SyntaxError as err:
+            unread.append("%s:%s" % (rel, err.lineno))
+            continue
+        for line, function, what in found:
+            hits.setdefault((rel, function), []).append((line, what))
+    return hits, unread
+
+
+def live_sources():
+    """-> {file: source} for the repo's non-test .py files, each read once from disk."""
+    sources = {}
+    for rel in test_nowindow.repo_python_files(REPO):
+        with open(os.path.join(REPO, rel), encoding="utf-8") as handle:
+            sources[rel] = handle.read()
+    return sources
+
+
+def tree_sources(rev):
+    """-> {file: source} for the non-test .py files of commit `rev`, from one `git archive` held in memory. None when git
+    cannot give that commit (a shallow clone has none of the older ones)."""
+    answer = _nowindow.run([VCS, "-C", REPO, "archive", "--format=tar", rev], capture_output=True, env=ENV, timeout=60)
+    if answer.returncode != 0:
+        return None
+    sources = {}
+    with tarfile.open(fileobj=io.BytesIO(answer.stdout)) as tar:
+        members = {m.name: m for m in tar.getmembers() if m.isfile()}
+        for rel in test_nowindow.repo_python_paths(list(members)):
+            sources[rel] = tar.extractfile(members[rel]).read().decode("utf-8")
+    return sources
+
+
+def git_text(*args):
+    """stdout of one git start in REPO, or None when git fails. Never origin/main: the growth check reads HEAD~1."""
+    try:
+        return git(REPO, *args)
+    except (RuntimeError, OSError):
+        return None
+
+
+def kept_of(src):
+    """The KEPT dict in a test file's source, read with ast and never imported. None when the file holds no KEPT."""
+    for stmt in ast.parse(src).body:
+        if isinstance(stmt, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "KEPT" for t in stmt.targets):
+            return ast.literal_eval(stmt.value)
+    return None
+
+
+def growth_verdict(base_src, message, kept):
+    """-> ("unknown", why) when git gave no base copy of this file or no HEAD message; else ("checked", [the pairs in `kept`
+    that the base lacks and that no `Reader-added: <file>::<function>` line of `message` names])."""
+    if base_src is None or message is None:
+        return "unknown", "git cannot read HEAD~1's copy of this file or HEAD's message, so KEPT growth is not checked"
+    base = kept_of(base_src) or {}
+    named = set(re.findall(r"^Reader-added: (\S+?)::(\S+)\s*$", message, re.M))
+    return "checked", sorted(pair for pair in kept if pair not in base and pair not in named)
+
+
+class StepReadersOneHome(unittest.TestCase):
+    """Cost: runs only inside a test run. Starts git only for the growth check (two reads of HEAD) and the replay (one
+    `git archive` for each incident commit and for its parent, only when present). Reads each repo .py file once, from disk.
+    Writes no file and adds no timer. The growth check reads HEAD~1 because origin/main is never read by a test."""
+
+    def test_no_read_of_a_step_or_ruled_store_folder_outside_kept(self):
+        hits, unread = scan(live_sources())
+        self.assertEqual(unread, [], "scope: these files do not parse, so the scan cannot read them: " + ", ".join(unread))
+        self.assertIn(("hooks/override.py", "<module>"), hits, "scope: the scan did not reach hooks/override.py, which holds the step constants")
+        stray = ["%s::%s line %d" % (rel, function, min(line for line, _ in lines))
+                 for (rel, function), lines in sorted(hits.items()) if (rel, function) not in KEPT]
+        self.assertEqual(stray, [], "a read of a step or ruled-store folder in code, outside KEPT: " + ", ".join(stray))
+
+    def test_every_kept_entry_matches_a_read(self):
+        hits, _ = scan(live_sources())
+        dead = ["%s::%s" % pair for pair in sorted(KEPT) if pair not in hits]
+        self.assertEqual(dead, [], "KEPT holds an entry with no read of a step or ruled-store folder: " + ", ".join(dead))
+
+    def test_kept_grows_only_with_a_reader_added_trailer(self):
+        state, detail = growth_verdict(git_text("show", "HEAD~1:lint/test_ruled_store.py"),
+                                       git_text("log", "-1", "--format=%B", "HEAD"), KEPT)
+        if state == "unknown":
+            self.skipTest("unknown: " + detail)
+        self.assertEqual(detail, [], "KEPT adds an entry that HEAD's message does not name in a Reader-added line: "
+                         + ", ".join("%s::%s" % pair for pair in detail))
+
+    def test_growth_names_each_added_pair_that_no_trailer_names(self):
+        base = "KEPT = {('a.py', 'f'): 'r'}\n"
+        kept = {("a.py", "f"): "r", ("b.py", "g"): "r", ("c.py", "h"): "r"}
+        self.assertEqual(growth_verdict(base, "Subject\n\nReader-added: c.py::h\n", kept), ("checked", [("b.py", "g")]))
+
+    def test_growth_trailer_must_name_the_pair_exactly(self):
+        kept = {("c.py", "h"): "r"}
+        self.assertEqual(growth_verdict("KEPT = {}\n", "Reader-added: c.py::hh\n", kept), ("checked", [("c.py", "h")]))
+        self.assertEqual(growth_verdict("KEPT = {}\n", "Reader-added: c.py::h\n", kept), ("checked", []))
+
+    def test_growth_with_no_base_copy_or_no_message_is_unknown_not_clear(self):
+        kept = {("c.py", "h"): "r"}
+        self.assertEqual(growth_verdict(None, "Reader-added: c.py::h\n", kept)[0], "unknown")
+        self.assertEqual(growth_verdict("KEPT = {}\n", None, kept)[0], "unknown")
+
+    def test_a_base_with_no_kept_list_counts_every_pair_as_added(self):
+        kept = {("c.py", "h"): "r", ("d.py", "i"): "r"}
+        self.assertEqual(growth_verdict("x = 1\n", "", kept), ("checked", [("c.py", "h"), ("d.py", "i")]))
+
+    def assertReplayFlags(self, rev, rel):
+        parent, commit = tree_sources(rev + "^"), tree_sources(rev)
+        if parent is None or commit is None:
+            self.skipTest("unknown: git cannot give %s or its parent here (a shallow clone has none of the older commits)" % rev[:10])
+        parent_hits, parent_unread = scan(parent)
+        commit_hits, commit_unread = scan(commit)
+        if parent_unread or commit_unread:
+            self.skipTest("unknown: a file of %s does not parse: %s" % (rev[:10], ", ".join(parent_unread + commit_unread)))
+        flagged = sorted(pair for pair in commit_hits if pair not in parent_hits)  # KEPT as the parent's readers were
+        self.assertTrue(any(pair[0] == rel for pair in flagged),
+                        "the replay of %s, with KEPT from its parent's readers, did not flag %s; it flagged %s"
+                        % (rev[:10], rel, flagged))
+
+    def test_replay_of_the_question_form_incident_flags_its_file(self):
+        self.assertReplayFlags(*INCIDENTS[0])
+
+    def test_replay_of_the_feedback_guard_incident_flags_its_file(self):
+        self.assertReplayFlags(*INCIDENTS[1])
+
+    def test_a_second_reader_in_a_kept_file_is_flagged_under_its_own_function(self):
+        src = 'def _read_steps():\n    return "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
+        hits, _ = scan({"hooks/question_form.py": src})
+        self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/question_form.py", "_again")])
+
+    def test_a_reader_through_build_load_with_a_bare_origin_roadmap_is_flagged(self):
+        src = 'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/roadmap"))\n'
+        hits, _ = scan({"hooks/new_sync.py": src})
+        self.assertEqual(sorted(hits), [("hooks/new_sync.py", "sync")])
+
+    def test_text_that_is_a_docstring_or_a_comment_is_not_a_read(self):
+        cases = (
+            ("a module docstring", '"""Reads roadmap/data/steps and origin/roadmap."""\n'),
+            ("a function docstring", 'def f():\n    """Reads roadmap/data/steps."""\n    return 1\n'),
+            ("a class docstring", 'class C:\n    """Holds STEP_DIR and roadmap/rulings."""\n'),
+            ("a comment", "x = 1  # roadmap/data/steps and origin/roadmap\n"),
+        )
+        for label, src in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                self.assertEqual(hits, {}, "%s is text, so it is no read: %s" % (label, hits))
+
+    def test_a_read_after_a_comment_opener_a_lone_quote_or_a_line_break_is_found(self):
+        cases = (
+            ("a comment opener inside a string, then a read", 'X = "# not a comment"; Y = "roadmap/data/steps"\n', 1),
+            ("a read inside a multi-line string", 'DOC = """\nsee the list\nroadmap/rulings\n"""\n', 1),
+            ("a lone quote in a comment, then a read", "# don't read it\nP = 'data/steps'\n", 2),
+        )
+        for label, src, line in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                self.assertEqual(sorted({at for at, _ in hits.get(("hooks/x.py", "<module>"), [])}), [line],
+                                 "the read at line %d was not found: %s" % (line, hits))
+
+    def test_a_module_level_name_bound_to_a_read_is_a_read_in_each_function_that_uses_it(self):
+        src = 'PATH = "roadmap/data/steps/%s.json"\n\n\ndef who(slug):\n    return PATH % slug\n'
+        hits, _ = scan({"hooks/x.py": src})
+        self.assertEqual(sorted(hits), [("hooks/x.py", "<module>"), ("hooks/x.py", "who")])
+
+    def test_an_attribute_or_an_import_of_a_folder_constant_is_a_read(self):
+        src = 'from override import STEP_REF\n\n\ndef g():\n    return override.STEP_DIR\n'
+        hits, _ = scan({"hooks/x.py": src})
+        self.assertEqual(sorted(hits), [("hooks/x.py", "<module>"), ("hooks/x.py", "g")])
 
 
 def tearDownModule():
