@@ -688,6 +688,34 @@ def lost_in_parent(cwd, m, p, bases, refs, blobs):
 # -------------------------------------------------------------------- reversal
 
 _hunks = {}
+HEADER = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+class Hunk(tuple):
+    """An (old lines, new lines) hunk that also knows where it sits: `spans` holds, per side, the 1-based first line and
+    the line count of its raw -U0 range, and `specs` the two blobs those lines are read from."""
+
+    def __new__(cls, o, n, spans, specs, cwd):
+        h = super().__new__(cls, (o, n))
+        h.spans, h.specs, h.cwd = spans, specs, cwd
+        return h
+
+    def around(self, side, line):
+        """{(line before, line after)} for each copy of `line` in this hunk's side (0 old, 1 new): the nearest
+        non-blank normalized line either way in the whole blob. None for a missing neighbour. None for the whole
+        answer when the blob cannot be read."""
+        rc, text = git(self.cwd, "show", self.specs[side], ok=(0, 128))
+        if rc:
+            return None
+        rows = [norm(x) for x in text.split("\n")]
+        start, count = self.spans[side]
+        found = set()
+        for i in range(start - 1, start - 1 + count):
+            if rows[i] == line:
+                before = next((x for x in reversed(rows[:i]) if x), None)
+                after = next((x for x in rows[i + 1:] if x), None)
+                found.add((before, after))
+        return found
 
 
 def hunks(cwd, old, new, path=None):
@@ -697,20 +725,22 @@ def hunks(cwd, old, new, path=None):
     key = (cwd, old, new, path)
     if key not in _hunks:
         _, out = git(cwd, "diff", "-U0", "--no-color", "--no-renames", old, new, *(() if path is None else ("--", path)))
+        specs = tuple(x if path is None else "%s:%s" % (x, path) for x in (old, new))
         res, cur = [], None
         for l in out.splitlines():
             if l.startswith("@@"):
-                cur = ([], [])
+                a, b, c, d = HEADER.match(l).groups()
+                cur = ([], [], ((int(a), int(1 if b is None else b)), (int(c), int(1 if d is None else d))))
                 res.append(cur)
             elif cur and l.startswith("-") and not l.startswith("---"):
                 cur[0].append(norm(l[1:]))
             elif cur and l.startswith("+") and not l.startswith("+++"):
                 cur[1].append(norm(l[1:]))
         keep = []
-        for o, n in res:
+        for o, n, spans in res:
             o, n = tuple(x for x in o if x), tuple(x for x in n if x)
             if o != n and any(WORD.search(x) for x in o + n):
-                keep.append((o, n))
+                keep.append(Hunk(o, n, spans, specs, cwd))
         _hunks[key] = keep
     return _hunks[key]
 
@@ -776,22 +806,38 @@ def misses(small, big):
     return min(sum(x != y for x, y in zip(small, big[i:])) for i in range(len(big) - len(small) + 1))
 
 
-def undone(o, n, mine, path=None):
-    """True when a hunk of `mine` reverses the earlier hunk (o -> n). Exact. Or the earlier hunk,
+def placed(h, big):
+    """False when `h` is a one-line removal and the copy of that line in `big` (a hunk of the change) sits elsewhere: neither the
+    line before it nor the line after it is the one that bordered the removal. Any other hunk, or a blob that cannot be read, is
+    placed. The line and its borders are read from the blobs, as -U0 hunks carry no context."""
+    o, n = h
+    if len(o) != 1 or n:
+        return True
+    then, now = h.around(0, o[0]), big.around(1, o[0])
+    return not then or not now or any(a == b and a is not None for t in then for w in now for a, b in zip(t, w))
+
+
+def undone(h, mine, path=None):
+    """True when a hunk of `mine` reverses the earlier hunk h (o -> n). Exact. Or the earlier hunk,
     whole and line for line, inside a bigger hunk that holds other edits (a stale value put back
     beside an edited neighbour). Or, with 6 lines or more, on all but one line (a re-worded line).
     Lines the earlier commit only added (o empty) count when this change removes them, edit
-    beside them or not, unless the hunk re-wrote them."""
-    for big_o, big_n in mine:
+    beside them or not, unless the hunk re-wrote them. A one-line removal counts only where the
+    line comes back beside the lines that bordered it (placed)."""
+    o, n = h
+    for big in mine:
+        big_o, big_n = big
         if (big_o, big_n) == (n, o):
-            return True
+            if placed(h, big):
+                return True
+            continue
         if not o:
             if wrapped(" ".join(n), list(big_n)):
                 continue  # the whole block survives, only its line breaks moved
             if n and misses(n, big_o) == 0 and any(not rewritten(l, [(big_o, big_n)], path=path) for l in n):
                 return True
             continue
-        if misses(o, big_n) + misses(n, big_o) <= (1 if len(o) + len(n) >= 6 else 0):
+        if misses(o, big_n) + misses(n, big_o) <= (1 if len(o) + len(n) >= 6 else 0) and placed(h, big):
             return True
     return False
 
@@ -817,7 +863,7 @@ def reversals(cwd, old, new, files, earlier):
             ea, eb = e.files[path]
             whole = ea == b and eb == a and a != b
             theirs = hunks(cwd, e.parent, e.sha, path) if e.parent else []
-            if not whole and not any(undone(o, n, mine, path) for o, n in theirs):
+            if not whole and not any(undone(h, mine, path) for h in theirs):
                 continue
             if elsewhere is None:
                 elsewhere = pool_of(cwd, old, new)

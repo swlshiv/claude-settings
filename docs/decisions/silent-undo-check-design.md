@@ -7,7 +7,8 @@
 
 - **Reversal.** Landing the branch on upstream puts a file back as an earlier first-parent commit of
   upstream had it: the exact blob, a `-U0` hunk reversed on all but one line, or lines main only added
-  that the change removes, even in a hunk that also edits a neighbour. It catches `git revert` of a merged
+  that the change removes, even in a hunk that also edits a neighbour. A one-line removal counts only where
+  the line comes back beside a line that bordered it; the same text added in another def is no undo. It catches `git revert` of a merged
   PR, a stale copy, and a rebase that took its own side when the lost work is the rebase-base commit or
   later. The branch check has no time bound and no commit-count floor.
 - **Lost line.** A merge commit in the branch loses a line one parent added since the merge base. It
