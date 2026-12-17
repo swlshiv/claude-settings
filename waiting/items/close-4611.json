@@ -28,6 +28,8 @@
   "rank": 89,
   "rankWhy": "Not blocking; one draft PR waits on it.",
   "recommended": "a",
+  "replied": "2026-12-17T00:05:30-06:00",
+  "reply": "The messaging lane takes this pick itself, since closing a draft PR can be undone, after a refuter checks it; you owe no answer. Your question \"windows and manual?\" (23:53 CST): per the lane, only the daily run and a manual run start without a merge, and Windows is jobs inside those runs. The lane sends the outcome, closed or kept, when the refuter reports.",
   "repo": "swlshiv/claude-settings",
   "short": "Close PR 4611",
   "shown": [
