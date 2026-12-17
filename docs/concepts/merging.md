@@ -108,9 +108,9 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 5101cf1fb39bdbdc89d5a7bcdcc4c2d068aeb19d
+Built from store commit 863209a54fb3ed628df6924026624e6d1768e928
 
-Built from records commit df8d45057fe43a8d47131e37b2a746d33140a9ec
+Built from records commit 3d46b23a7f406e45d14003f4e46fbb6c95e78885
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -142,7 +142,6 @@ Built from records commit df8d45057fe43a8d47131e37b2a746d33140a9ec
 - owner, 2026-11-15T11:15:00-06:00: `"the combines by hand r definitely probs right j think ure misunderstanding by saying it's x or y and im saying x and y together is best"` — store own-self-merge-and-combine, step rewrite-merge-decisions-for-lane-merge — newer ruling: own-merge-or-combine-by-speed
 - owner, 2026-11-15T11:12:00-06:00: `"lanes can merge claude settings prs yes i thought thats alrdy decided"` — store own-lanes-merge-claude-settings-prs, step rewrite-merge-decisions-for-lane-merge — newer ruling: own-merge-or-hand-off-by-speed
 - owner, 2026-11-15T11:03:00-06:00: `` "ios-adblock red-main exemption: none, so `git-red-main-reverts` holds." `` — store own-ios-adblock-no-red-main-exemption, step child-repos-decision-claude-md-gap
-- owner, 2026-11-15T08:39:00-06:00: `"take option 3 (keep as is; a full main run per merge) and yes to the decision-record line"` — store own-ready-push-keep-as-is, step ready-push-merges-main
 - owner, 2026-11-15T07:07:00-06:00: `"A same-tree replacing PR is the same act as the owner's 'a' (01:43 CST Nov 15, item 865). The owner's 'a' granted landing #3381's change as is; a new PR number with the identical tree and nothing wider lands exactly that change."` — store own-3381-replacing-pr-same-act, step start-session-not-pretooluse
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-15T01:19:00-06:00: `"the lane merges main (e46ab08f) into #2917, resolves the one conflicted file hooks/guard_merge.py, runs a fix verifier and pushes a second plain push"` — store own-2917-merge-main-pick, step handoff-lands-tracked-first
@@ -185,6 +184,7 @@ Built from records commit df8d45057fe43a8d47131e37b2a746d33140a9ec
 - owner, 2026-11-08T10:15:00-06:00: `"the batch runner isnt archiving and reviewing as well as it should ... mechanical flaw"` — store reviewed-sends-back-ask, step reviewed-sends-back
 - owner, 2026-11-08T02:57:00-06:00: `` "Coordinator ruling, 02:57 CST Nov 8: lane lint covers the `checks` job only." `` — store lane-lint-checks-job-only, step lane-lint-hook-suites
 - owner, 2026-11-07T19:18:00-06:00: `"The merge lock uses GhLock on the Mac. GitLock runs only when CLAUDE_CODE_REMOTE is true (decision merge-lock, Backends)."` — store merge-lock-gitlock-on-mac, step merge-lock-expired-delete-race
+- Consultant 08:39 CST Nov 15, relayed by the coordinator (08:39 CST) to triage. Consultant's pick, not owner-typed., 2026-11-15T08:39:00-06:00, store text: Consultant's pick, not owner-typed, undoable, under the owner's 20:18 CST Nov 14 words (consultant message 08:39 CST Nov 15 by its clock, relayed by the coordinator at 08:39 CST). Step ready-push-merges-main: take option 3, "keep as is; a full main run per merge" (the coordinator's wording of option 3; the step file does not list the options, so triage cannot quote them from the record), and yes to the decision-record line. The lane lands that one line as a docs-only PR, then closes. Lane finding behind it (from the lane's session summary, get_session, read by the coordinator at 08:37 CST; not a hand-in message; triage read none of it): the push skip fires only when main is unmoved since the PR's last proven head. COVERED: leaving the merge route and the push-skip rule as they are, and one docs-only PR adding one line to the decision record. NOT COVERED: any change to the push skip, the merge tool or CI scope; any other docs edit. The text of the decision-record line is not on the roadmap (unread by triage). Reopen if the owner says otherwise. — store own-ready-push-keep-as-is, step ready-push-merges-main
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 29, 2026-11-12T14:17:00-06:00, store text: 14:17 CST item 622 b, picked by the retrospective on his 14:13 CST instruction: merges resume when the revert merges (his 09:46 CST answer). Home: decision no-merge-onto-red-main. — store ow-29-q-max-past-rates-a
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 2, 2026-11-12T09:44:00-06:00, store text: Q2, 09:44 CST: a lane moves its PR from draft to ready by judgment: once, after its last review and lane lint — store ow-02-r42-part-2-the-mer
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 1, 2026-11-12T09:42:00-06:00, store text: Q1, 09:42 CST: option a. All repos, the child repos too, switch to per-lane merge together; each child repo — store ow-01-r42-part-2-the-mer
