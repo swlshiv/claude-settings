@@ -7783,12 +7783,12 @@ def queue_clash(host, wt, n, sha, base_ref):
         pages = bool(files) and all(is_generated_page(f) for f in files)
         shown = ", ".join(files[:5]) + (" and more" if len(files) > 5 else "") if files else "no path named"
         lines.append(f"#{m} (head {head[:9]}) in {shown}" + (": only generated pages, which are rebuilt, not merged by hand" if pages else ""))
-    text = ""
-    if lines:
-        text = (f"the head {sha[:9]} of #{n} conflicts with a merge-queue entry ahead of it, so the queue would drop it as UNMERGEABLE: " + "; ".join(lines)
-                + f".{unread_text} Nothing was enqueued. Run again once the entry has merged, and merge the base into the branch first if a conflict is in code {QUEUE_CITE}")
     section = queue_section_clash(wt, base_ref, n, sha, entries)
-    return "\n".join(t for t in (text, section) if t)
+    if not lines:
+        return section
+    text = (f"the head {sha[:9]} of #{n} conflicts with a merge-queue entry ahead of it, so the queue would drop it as UNMERGEABLE: " + "; ".join(lines)
+            + f".{unread_text} Nothing was enqueued. Run again once the entry has merged, and merge the base into the branch first if a conflict is in code {QUEUE_CITE}")
+    return f"{text}\n{section}" if section else text
 
 def enqueue_step(host, n, sha, info, lifts, fail, unlock=lambda: None):
     """The merge call under a merge_queue rule: enqueue `sha`, post the lift reasons in one comment, print QUEUED_LINE. -> 0. It never waits for the group run. The caller has read
