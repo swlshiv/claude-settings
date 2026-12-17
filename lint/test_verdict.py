@@ -3106,6 +3106,7 @@ def until(cond, cap=DISK_CAP):
 
 
 NESTED_WRITE_AFTER_S = 15  # the nested case's inner child writes its late file after this many s: the outer stop lands at the eleventh read, about 11 s in
+WRITE_AFTER_S = 5  # the kill case's child writes its late file after this many s: the stop lands at the second read, about 2 s in
 
 
 def timed_write_src(sleep_s, marker, first=""):
@@ -3305,6 +3306,25 @@ class DiskStopTest(unittest.TestCase):
                          + (open(marker).read() if os.path.exists(marker) else ""))
         self.assertTrue(wait_gone(child, DISK_CAP), "the disk stop did not end the child %d" % child)
 
+    def test_a_fall_under_the_floor_kills_the_child_before_its_late_write(self):
+        """Runs on every platform, with no TERM probe and no liveness probe: a disk stop ends the child before the child's late write.
+        The child writes `started`, sleeps WRITE_AFTER_S s, then writes `done`. A witness of the same body, started once the child has
+        started, writes `witness` after the child's write time, so when `witness` is there `done` must be absent. Red on the old code: a
+        stop that waits for the child instead of ending it (`proc.wait()` alone) lets the child reach its write."""
+        started, done, witness = (os.path.join(self.d, name) for name in ("started.txt", "done.txt", "witness.txt"))
+        proc = self.start_disk_run(timed_write_src(WRITE_AFTER_S, done, first="open(%r, 'w').close()\n" % started), home=FULL_FALLING)
+        try:
+            self.assertTrue(wait_for(started, DISK_CAP, proc), "scope: the child never started, so it was not stopped")
+            self.start_witness(WRITE_AFTER_S, witness)
+            out, _ = proc.communicate(timeout=DISK_CAP)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        self.assert_stopped(proc.returncode, out, "a child that writes its file a few seconds on")
+        self.assertTrue(wait_for(witness, DISK_CAP), "scope: the witness never wrote its file, so the child's write time was never reached")
+        self.assertFalse(os.path.exists(done), "the disk stop let the child run on to its write: done.txt exists")
+
     @unittest.skipIf(os.name == "nt", HANG_SKIP)
     def test_control_a_hang_stop_still_sends_term_first(self):
         """Control. The hang stop keeps TERM: a silent child with a TERM probe that exits on TERM leaves its line in the marker file, and
@@ -3480,7 +3500,7 @@ class DiskStopTest(unittest.TestCase):
         """A verdict inside another verdict does not watch: the env marker the outer sets keeps the inner one quiet. So every read is the
         outer's, and the one stop is the outer's: it ends the inner verdict and the child with it, and prints the one DISK line.
         The child's end is judged with a witness (start_witness): its late file must be absent once the witness's file appears. POSIX
-        also probes the child's pid at once, as it did before the witness."""
+        also probes the child's pid at once."""
         child_py = os.path.join(self.d, "fx.py")
         pidfile = os.path.join(self.d, "child.pid")
         late, witness_done = os.path.join(self.d, "late.txt"), os.path.join(self.d, "witness.txt")
@@ -3510,7 +3530,7 @@ class DiskStopTest(unittest.TestCase):
         self.assertEqual(pids, {proc.pid}, "the reads came from %s, not only from the outer verdict %d" % (sorted(pids), proc.pid))
         self.assertEqual(proc.returncode, 28, "the outer verdict exited %s, want 28: %s" % (proc.returncode, out))
         self.assertEqual(len([l for l in out.splitlines() if l.startswith("DISK ")]), 1, "want one DISK line from the nested run: " + out)
-        if os.name != "nt":  # POSIX: the child's pid is probed at once, as before the witness
+        if os.name != "nt":  # POSIX: the child's pid is also probed at once, where a liveness probe exists
             self.assertFalse(alive(int(open(pidfile, encoding="utf-8").read())), "the disk stop left the inner verdict's child running")
         self.assertTrue(wait_for(witness_done, DISK_CAP), "scope: the witness never wrote its file, so the child's write time was never reached")
         self.assertFalse(os.path.exists(late), "the disk stop left the inner verdict's child running: it wrote its late file after its sleep")
