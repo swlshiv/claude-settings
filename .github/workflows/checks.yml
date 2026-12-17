@@ -801,7 +801,7 @@ jobs:
         run: python3 hooks/test_case_runner.py
 
       - name: Zero-case runs suite
-        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_zero_case_runs.py ')) }}
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_zero_case_runs.py
 
       - name: Suites have main suite
