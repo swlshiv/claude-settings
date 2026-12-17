@@ -9,7 +9,7 @@ Usage:
   lease run NAME [--holder ID] [--roster TEXT] [--repo-dir D] [--remote R] -- CMD...   (an act's lease: held while CMD runs)
 
 A lease is the ref refs/heads/lease/NAME on the remote. Its record is a commit with an empty tree whose message lines are
-`lease NAME`, `holder:`, `repo:`, `taken:` and `roster:`. A standing lease has no expiry: it ends when the holder gives it back or
+`lease NAME`, `holder:`, `repo:`, `taken:` and `roster:`, and a `local:` line when the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID, `local_<uuid>`; the roster prints it as the id a send names; `holder:` stays the bare uuid). A standing lease has no expiry: it ends when the holder gives it back or
 the owner lifts it. An act's lease (`run`, or `take` with a pid) also names `pid:`, `host:` and, once `run` has started its command, `child:`: it ends when its act ends, and reads free once
 both pids are dead on this host. A run killed outright keeps the lease while its command lives. A pid on another host reads UNKNOWN, never free. A released record carries the line `expires: 0`. A give back and a lift push such a record and never
 delete the ref: the cloud git proxy refuses a ref delete and every push outside refs/heads. A ref the owner deleted by hand
@@ -17,6 +17,8 @@ reads as free.
 
 take    one force-with-lease push that names the sha it expects (empty when the ref is absent), so one of two takes at once
         loses. The holder taking again is `own` and pushes nothing. Another holder's live lease is `held`.
+        A take of a hat (`coordinator`, `triage`, `consultant`, `batch-runner`) that ends `taken` or `own` also prints the paths of the hat's
+        role text (the operating model's bullet for it) and its brief template, so the session that took the hat reads them. It reads no file and starts no process.
 give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there.
 lift    the owner's release. It reads only the ref's sha, never the commit message, so a corrupt record can still be lifted.
 show    prints the state and the holder.
@@ -55,6 +57,7 @@ from collections import namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import own_session  # noqa: E402  the one home of the local id shape (_LOCAL_ID)
 import override  # noqa: E402  the one home of the cloud session id (hooks/override.py, remote_session_id)
 
 READ_BUDGET_S = 10  # all the git calls of one read, together: a read past it is UNKNOWN, so a guard never hangs on a dead remote
@@ -62,7 +65,11 @@ PUSH_TIMEOUT_S = 30
 REF_PREFIX = "refs/heads/lease/"
 BATCH_HAT = "batch-runner"  # the hat whose lease makes a session a batch runner (merge/merge.py and hooks/guard_merge.py read it)
 STANDING_HATS = ("coordinator", "triage", "consultant")  # the hats whose lease makes a session the standing merge role (ruling own-993-a-standing-leases)
+HATS = (BATCH_HAT, *STANDING_HATS)  # the hats that name a session role: a take of one prints that role's text and brief paths
+TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
+ROLE_TEXT_FILE = "operating-model.md"
 LOCAL_ENV = "CLAUDE_CODE_SESSION_ID"
+HOST_ID_ENV = "CLAUDE_CODE_HOST_SESSION_ID"  # the desktop host's name for the session: `local_<uuid>`, the id a send_message takes
 READ_REF_PREFIX = "refs/lease-read/"  # the dry-run fetch names a ref it never writes; the old-git fallback writes and deletes one
 GIT_USAGE_EXIT = 129  # git exits 129 for an option it does not know
 NO_TRACK_REMOTE = "remote.lease-no-track"  # the -c key prefix of the second remote a push carries (see _push_record)
@@ -343,6 +350,9 @@ def _taken_message(repo, remote, name, holder, roster, pid=None, child=None):
              "taken: " + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())]
     if roster:
         lines.append("roster: " + _line(roster))
+    host_id = os.environ.get(HOST_ID_ENV, "")
+    if re.fullmatch(own_session._LOCAL_ID, host_id):  # the holder line stays the bare uuid; this line is the id a send names
+        lines.append("local: " + host_id)
     if pid is not None:  # an act's lease: it ends with the process that named it
         lines += ["pid: %d" % pid, "host: " + _host()]
         if child is not None:  # the command the run started: it keeps the lease when the run is killed
@@ -546,6 +556,24 @@ def run_act(repo, remote, name, holder, cmd, roster=None):
     return code, note
 
 
+def role_paths(hat):
+    """-> (role text file, role text label, brief file) for a hat that names a session role, else None. The role text is the
+    `- **<Role>.**` bullet of the operating model; the brief is templates/brief-<hat>.md (hat names are the brief names)."""
+    if hat not in HATS:
+        return None
+    label = "- **%s.**" % hat.replace("-", " ").capitalize()
+    return (os.path.join(TEMPLATES, ROLE_TEXT_FILE), label, os.path.join(TEMPLATES, "brief-%s.md" % hat))
+
+
+def _role_lines(hat):
+    """The lines a take of `hat` prints after its result: where the role text and the brief are. [] for a name that is no hat."""
+    paths = role_paths(hat)
+    if paths is None:
+        return []
+    text, label, brief = paths
+    return ["role text: %s (the bullet that starts \"%s\")" % (text, label), "brief: %s" % brief]
+
+
 def _show(record, name):
     if record is None:
         return "lease %s is free" % name
@@ -619,6 +647,8 @@ def main(argv=None):
             print("lease %s is held by %s; ask the owner to lift it (lease lift %s)" % (args.name, got.holder, args.name), file=sys.stderr)
             return 1
         print("lease %s: %s by %s" % (args.name, got.status, got.holder))
+        for line in _role_lines(args.name):
+            print(line)
         return 0
     except Unknown as err:
         print("lease: UNKNOWN: %s" % err, file=sys.stderr)

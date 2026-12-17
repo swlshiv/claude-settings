@@ -1,0 +1,1 @@
+- pr4449-busy-notes-stale: PR 4449 (mid-task loosening) removed the busy judge (find_reader, receiver_state, build_prompt). docs/debts/notes.md lines 239, 271 and 478 still describe that code. The brief counts four such notes; the fourth is not found. Seen: 2026-12-10 x1

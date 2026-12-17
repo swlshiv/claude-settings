@@ -21,6 +21,7 @@ sys.path.append(os.path.join(HERE, "..", "..", "hooks"))
 sys.path.append(os.path.join(os.path.expanduser("~"), ".claude", "hooks"))
 
 CHECK_DESIGNS = "check_designs.mjs"
+NODE_MISSING = "node is not installed"  # on this unknown export_page.py exits 2 and commits nothing
 CHECK_DESIGNS_CAP = 25  # seconds for one run; the checker caps itself at 20
 CHECK_BUDGET = 60  # seconds for the whole run of one export or --check: no run starts after it; the last one started keeps its cap
 
@@ -34,7 +35,7 @@ def run_check_designs(page_file, item, cap=CHECK_DESIGNS_CAP, answers=None):
     node = shutil.which("node")
     script = os.path.join(HERE, CHECK_DESIGNS)
     if node is None or not os.path.isfile(script):
-        return 3, "node is not installed" if node is None else CHECK_DESIGNS + " not found"
+        return 3, NODE_MISSING if node is None else CHECK_DESIGNS + " not found"
     with tempfile.TemporaryDirectory() as scratch:
         item_file = os.path.join(scratch, "item.json")
         with open(item_file, "w", encoding="utf-8") as handle:

@@ -13,9 +13,10 @@ writes, so a session cannot grant itself an override. It is valid only while now
   timed  `override 15m`, `override 2h`, `override 15` (minutes): every refused act until the end.
          It reaches agents. The owner picks the length, so there is no cap.
   A scoped grant names one rule and lifts only that rule's refusals (decision owner-override: the override is as narrow as
-  the block). `override <rule-id>` is a one-act grant of that rule, `override <rule-id> <n>[m|h]` a timed one. The id is
-  accepted only when this session's guard.log holds a refusal of it within ONCE_WINDOW of the prompt (_recent_refusal),
-  so an unknown id grants nothing: a hyphenated word that is no such rule is no reason either. A bare `override`, or one
+  the block). `override <rule-id>` is a one-act grant of that rule, `override <rule-id> <n>[m|h]` a timed one. The one-act
+  id is accepted only when this session's guard.log holds a refusal of it within ONCE_WINDOW of the prompt (_recent_refusal).
+  The timed id is accepted on a refusal of it in the log's tail (the last 256 KiB), else when the rule list names it (_known_rule), so it may be typed
+  in advance. An unknown id grants nothing: a hyphenated word that is no such rule is no reason either. A bare `override`, or one
   with a reason, binds to the rule of the newest refusal made by the session's own calls in that window, else the newest
   made by an agent (_recent_refusal; an agent's rule is lifted by `override <rule-id>`), and is the blanket one-act
   override only when the log holds none. The file's kind is `once-rule` or `timed-rule` with a `rule` field, a kind
@@ -35,6 +36,7 @@ writes, so a session cannot grant itself an override. It is valid only while now
   passes the gates below; none for any other prompt. The call fails closed. The rules:
     - The gates are the model ask's, one helper (_owner_ask): payload `source`, a notice start, pasted and notice blocks
       cut, a fired-task block, a promptSource `system` record, a cloud session's seed prompt.
+      Also session_wrote: text the session scheduled, a `claude -p` run, a child session's header (grants nothing; the first-word form too).
     - No judge call and no new grant for: no whole word `override` outside code spans (a pasted refusal line from
       offer() holds it only inside them), a NEGATIONS word or `off` within NEGATION_SPAN words of it, a `?`, two
       lengths, a decimal or compound length, or the whole word `opus` (the model ask owns it, and it takes no prompt that holds
@@ -122,7 +124,9 @@ override it was made for. The spent override file stays until a grant replaces i
 unreadable to a Windows racer mid-delete (CI, run 40303298492). grant() deletes markers older
 than CLAIM_KEEP.
 """
+import functools
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -131,11 +135,12 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 try:  # stdlib only: the one home of the machine-text tags, the model list and the config dir
-    from shared_names import MACHINE_TAGS, MODEL_FAMILIES, NOTICE_FRAMES, config_dir
+    from shared_names import DESKTOP_CHECKIN_TOOLS, MACHINE_TAGS, MODEL_FAMILIES, NOTICE_FRAMES, config_dir
     NOTICE_TAGS = MACHINE_TAGS + NOTICE_FRAMES
 except ImportError:  # a missing or stale helper: the keyword grants still run, the plain ask grants nothing
     NOTICE_TAGS = ()
     MODEL_FAMILIES = ()
+    DESKTOP_CHECKIN_TOOLS = ()
 
     def config_dir():  # a copy by need: an override file must stay readable while the helper lands late
         return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
@@ -193,15 +198,22 @@ BARE_NUMBER = re.compile(r"(\d+)(?![\w.,-])")
 FIRED_TASK = re.compile(r"<system-reminder>\s*This task fired at ")  # a fired scheduled task's block
 COMMAND_RECORDS = ("<local-command-caveat>", "<command-name>", "<command-message>", "<local-command-stdout>")
 SEED_READ_MAX = 1 << 20  # bytes of the transcript the seed check reads, from the top
+# Words the session or the harness wrote, never the owner (decision owner-override, The owner's words only). The header the
+# harness puts on a child session's first prompt (a bandaid: a text prefix, the one copy; the hook input and the transcript
+# hold no mark of it when the hook runs) and the loop wake-up's own frame.
+SESSION_TEXT_FRAME = re.compile(r"(?:(?:Background|Task) \(from the session that started this one\)|# Autonomous loop\b)")
+JUDGE_LABEL = "UserPromptSubmit"  # the label of the owner-word judges' judge-call lines (decision_watch.log_judge_call)
+SCHEDULED_MIN = 20  # characters: a shorter prompt is too short to be a check-in's text, so it is never matched to one
+UNATTENDED_ENV, UNATTENDED = "CLAUDE_CODE_SESSION_ATTENDED", "0"  # the harness sets it to 0 for a `claude -p` run: no owner types there
 DEFAULT_ASK_LENGTH = ("2", "h")
 HOLD_END_REPORT = "report"  # a hold's `end` value: it ends at the session's next report or the owner's next typed prompt
 SCOPE_CONTEXT_PROMPTS, SCOPE_CONTEXT_CHARS = 10, 2000  # the newest earlier prompts the scope read sees, and the cut of each
 OPUS_RULE = "agent-model-cap"  # the one rule a held model lifts, and only its spawn refusal
 # The roles an Opus spawn can ask for: the agents/ roles and the built-in ones, less Plan, which runs Opus by standing
-# grant (OPUS_STANDING_ROLES in hooks/guard.py). Explore is not in it: an Explore on Opus with no Audit: marker is
+# grant (OPUS_STANDING_ROLES in hooks/guard_agent_spawn.py). Explore is not in it: an Explore on Opus with no Audit: marker is
 # refused, and a model ask for explorers (MODEL_ROLES) or `override` lifts it (decision agent-model-cap).
 OPUS_ROLES = ("builder", "reviewer", "test-author", "record-writer", "claude-code-guide",
-              "general-purpose", "claude")
+              "general-purpose", "claude", "design-reviewer")
 # The roles a plain ask or its scope read can name: OPUS_ROLES less `claude`, which in prose addresses the assistant.
 ASK_ROLES = tuple(role for role in OPUS_ROLES if role != "claude")
 # The roles a model ask can name: ASK_ROLES and Explore, which has no Opus form of its own (an Explore on Opus is the
@@ -217,6 +229,9 @@ ID_CHAR = r"[\w.-]"  # the characters of a session id, for a reader that finds o
 SESSION_ID = re.compile(ID_CHAR + "{1,128}")  # the id names a file: no separator, no leading dot
 ONCE_RULE, TIMED_RULE = "once-rule", "timed-rule"  # the file kinds of a scoped grant; an older reader does not know them
 REFUSALS = ("deny", "ask")  # the guard.log decisions of a refusal (refuse() records one when no override lifts the act)
+WAITS = ("wait",)  # the decision of a wait's own row (guard_load_brake.wait_for_cpu): read only when a rule is named, never by a plain `override`
+FIRST_WORD_SOURCES = OPUS_ASK_SOURCES + ("system",)  # the payload `source` values the first-word route grants for: the owner's, and the system's blanket `override 15m`
+WAIT_RULE = "load-brake"  # the rule whose CPU wait (guard_load_brake.wait_for_cpu) the owner lifts: no refusal stands behind it
 LOG_TAIL_MAX = 1 << 18  # bytes of the guard.log tail the refusal read takes
 FUTURE_SLACK = timedelta(seconds=60)  # a log stamp this far ahead of the prompt's clock still counts as recent
 RULE_TOKEN = re.compile(r"[A-Za-z][\w.-]*")  # a word that may name a rule
@@ -235,11 +250,14 @@ HOOKS_DIR = os.path.dirname(os.path.realpath(__file__))  # where the hook script
 SERVICE_KIND, SERVICE_FOLDER = "service", "service"  # an in service file's kind, and its folder under state/override/
 # Names no in service grant may take: the rules and hooks that guard the session's own state or write and end the grants.
 # The pre-compact handoff family goes in by hook file and by rule id, so a grant for guard.py never lifts its rules.
-SERVICE_NEVER = ("load-brake", "guard-crash", "precompact_handoff.py", "reread_check.py", "local_time.py",
-                 "rm_prompt_answer.py", "compaction-audit", "handoff-checked-stamp", "handoff-item-desc",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
-                 "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread", "handoff-plan-unread")
+SERVICE_NEVER = ("load-brake", "guard-crash", "swlshiv_precompaction.py", "precompact_handoff.py", "reread_check.py", "local_time.py",
+                 "rm_prompt_answer.py", "compaction-audit", "handoff-checked-stamp", "handoff-item-desc", "handoff-ruling-home",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
+                 "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread", "handoff-plan-unread",
+                 "handoff-lost-ask")
 SERVICE_NAME = re.compile(r"[A-Za-z0-9][\w.-]*")  # a name that may be a file name under service/: no separator
 SERVICE_LINE = re.compile(r"in\s+service(?:\s+(off|here))?(?:\s+(\S+))?", re.I)  # `in service [off|here] [<name>]`
+BRAKE_MODES = ("light", "normal", "turbo")  # the load brake's modes (decision machine-load-brake, the modes): the one list
+BRAKE_LINE = re.compile(r"brake\s+(light|normal|turbo)(?:\s+([1-9]\d*)([mh]))?", re.I)  # `brake <mode> [<n>h|<n>m]`
 STEP_REF = "refs/remotes/origin/roadmap"  # the record branch as the lane last fetched it; never fetched here
 STEP_DIR = "roadmap/data/steps/"
 LANE_ENV, LANE_ENV_PREFIX, LANE_PREFIX = "CLAUDE_CODE_REMOTE_SESSION_ID", "cse_", "session_"
@@ -257,6 +275,8 @@ def offer(rule, spawn_role=None, agent_id=None, spawn_model=None):
     refusal of a spawn above its role's model, the line also offers the owner's own words that name the model for this
     work. `spawn_model` is accepted the same way; the line is the same for every model."""
     word = "override " + rule
+    if rule == WAIT_RULE:
+        return "To allow this act, type `%s`: it lifts the next refusal or hold of this rule, once." % word
     if rule == OPUS_RULE and spawn_role is not None:
         return ("The owner lifts this by naming the model for this work in his own words, or by typing `%s` for this "
                 "one act." % word)
@@ -328,10 +348,12 @@ def _log_reader():
     return _lint_module("guard_log_report")
 
 
-def _refusal_rows(session_id, at):
-    """(rule, by_agent) of each refusal this session's guard.log holds within ONCE_WINDOW before `at`, newest first, each
-    pair once. `by_agent` is true when the line's seventh field names an agent (guard_core.log_line). Each line is read by
-    guard_log_report.parse_line, the one reader. It reads the log's tail. A log that cannot be read, or a line that is no
+def _refusal_rows(session_id, at, decisions=REFUSALS, window=ONCE_WINDOW):
+    """(rule, by_agent) of each row of a decision in `decisions` this session's guard.log holds within `window` before `at`
+    (None: any age within the log's tail, the last 256 KiB; the FUTURE_SLACK bound still holds),
+    newest first, each pair once. The decisions are the refusals' unless a caller adds the wait's. `by_agent` is true when
+    the line's seventh field names an agent (guard_core.log_line). Each line is read by guard_log_report.parse_line, the one
+    reader. It reads the log's tail. A log that cannot be read, or a line that is no
     refusal of this session, adds nothing."""
     path = os.path.join(config_dir(), "guard.log")
     try:
@@ -354,12 +376,12 @@ def _refusal_rows(session_id, at):
     found = []
     for line in reversed(text.split("\n")):
         row = reader.parse_line(line)
-        if row is None or row.session != session_id or row.decision not in REFUSALS:
+        if row is None or row.session != session_id or row.decision not in decisions:
             continue
         pair = (row.rule, bool(row.agent))
         if pair in found:
             continue
-        if row.at is not None and -FUTURE_SLACK <= at - row.at <= ONCE_WINDOW:
+        if row.at is not None and -FUTURE_SLACK <= at - row.at and (window is None or at - row.at <= window):
             found.append(pair)
     return found
 
@@ -374,14 +396,17 @@ def _recent_refusals(session_id, at):
     return rules
 
 
-def _recent_refusal(session_id, at, rule=None):
+def _recent_refusal(session_id, at, rule=None, window=ONCE_WINDOW):
     """The rule a typed `override` binds to, or with `rule` that rule as the log spells it, else None. The one home of the
     choice of refusal (owner, "the targeted bypass of the specific blocker im encountering"): with `rule` named, a refusal
     of it by the session or by an agent. With none named, the newest refusal made by the session's own calls, else the
-    newest made by an agent, else None."""
-    rows = _refusal_rows(session_id, at)
+    newest made by an agent, else None. A rule named also binds to the rule's own `wait` row (WAITS), which a lint writes while
+    the CPU holds it: the owner's `override load-brake` is typed in answer to that wait, with no refusal behind it. `window` is how far back the
+    named rule's row may sit (None: any age within the log's tail, the last 256 KiB); the unnamed choice always reads ONCE_WINDOW."""
     if rule is not None:
+        rows = _refusal_rows(session_id, at, REFUSALS + WAITS, window)
         return next((r for r, _ in rows if r.lower() == rule.lower()), None)
+    rows = _refusal_rows(session_id, at)
     return next((r for r, by_agent in rows if not by_agent), rows[0][0] if rows else None)
 
 
@@ -433,9 +458,7 @@ def _write_opus(session_id, path, at, length, role, said, model, end=None, log=T
     result = ("opus" if model == "opus" else "model", until, role, end, model)
     if not log:
         return result
-    detail = "%s until %s" % (", ".join(role) if isinstance(role, list) else role or "every role", ends)
-    if model != "opus":
-        detail = "model %s, %s" % (model, detail)
+    detail = "model %s, %s until %s" % (model, ", ".join(role) if isinstance(role, list) else role or "every role", ends)
     if end:
         detail += " (or the next report)"
     if said:
@@ -505,7 +528,7 @@ def _names_models(text):
 
 def _family(model):
     """The family a model name holds (`claude-sonnet-5-5` is `sonnet`), the highest when it holds more than one, else
-    None. The one reader of a model name here; hooks/guard.py role_model_rank ranks the same names."""
+    None. The one reader of a model name here; hooks/guard_agent_spawn.py role_model_rank ranks the same names."""
     value = str(model or "").lower()
     return next((word for word in reversed(MODEL_FAMILIES) if word in value), None)
 
@@ -650,7 +673,7 @@ def _owner_text(rec, typed=True):
 def latest_owner_text(transcript):
     """The words of the owner's last typed turn in the transcript at path `transcript`, or None: no path, an unreadable or
     empty transcript, or no owner turn in it. The one reader of the last turn for a guard that lets the owner's own word
-    through (hooks/guard.py owner_names_model). Reads backward from the end in SEED_READ_MAX chunks and stops at the first
+    through (hooks/guard_lane_start.py owner_names_model). Reads backward from the end in SEED_READ_MAX chunks and stops at the first
     owner turn, so the latest turn is found however far back it sits. Cost, on demand: one open and one chunk read (at
     most 1 MiB) when the turn is in the last MiB, one more chunk per MiB of reply after it, and the whole file once when
     it holds no owner turn."""
@@ -763,6 +786,48 @@ def _scoped_roles(scope_judge, text, context):
     return sorted({w.strip().lower() for w in named if isinstance(w, str)} & set(ASK_ROLES))
 
 
+def _logged(judge, session_id):
+    """`judge` (a call_judge function) bound to write its judge-call line for `session_id`. A judge that takes no `log_as`
+    (one a caller swapped in on call_judge) is returned as it is: its call writes no line."""
+    try:
+        takes = "log_as" in inspect.signature(judge).parameters
+    except (TypeError, ValueError):
+        takes = False
+    return functools.partial(judge, log_as=(JUDGE_LABEL, session_id)) if takes else judge
+
+
+def session_wrote(prompt, transcript):
+    """True when the prompt is words a session or the harness wrote, never the owner's typed turn: it grants nothing. The
+    prompt's own transcript record is not on disk when the hook runs (measured, Claude Code 2.1.345), and the payload holds
+    no source, so the record's isMeta, promptSource and wakeupSource cannot decide. What is on disk is the text the session
+    scheduled: the `prompt` of an earlier CronCreate or ScheduleWakeup call (DESKTOP_CHECKIN_TOOLS), which a fire hands back
+    unchanged. Three tests, the cheap ones first: (1) a `claude -p` run (env UNATTENDED_ENV is 0, outside a cloud lane, whose
+    env is unmeasured); (2) a child session's header or the loop frame (SESSION_TEXT_FRAME); (3) a prompt, whitespace
+    folded, at least SCHEDULED_MIN long, that equals one such `prompt`. Test 3 reads the transcript backward through
+    _records_backward, which parses only a line that names one of those tools, and stops at the first match: it reaches a
+    check-in set long before (a bound of the last MiB missed 9 of 100 in a count over 250 transcripts). Unknown (no path, an
+    unreadable file, no match) is False: the owner's words are not refused for a read that could not run."""
+    if not isinstance(prompt, str):
+        return False
+    if os.environ.get(UNATTENDED_ENV) == UNATTENDED and not os.environ.get(LANE_ENV):
+        return True
+    text = " ".join(_typed(prompt).split())
+    if SESSION_TEXT_FRAME.match(text):
+        return True
+    if len(text) < SCHEDULED_MIN or not DESKTOP_CHECKIN_TOOLS:
+        return False
+    named = re.compile(b"|".join(b'"' + re.escape(t.encode()) + b'"' for t in DESKTOP_CHECKIN_TOOLS))
+    for rec in _records_backward(transcript, only=named):
+        content = (rec.get("message") or {}).get("content") if rec.get("type") == "assistant" else None
+        for block in content if isinstance(content, list) else ():
+            sent = block.get("input") if isinstance(block, dict) and block.get("type") == "tool_use" \
+                and block.get("name") in DESKTOP_CHECKIN_TOOLS else None
+            said = sent.get("prompt") if isinstance(sent, dict) else None
+            if isinstance(said, str) and " ".join(said.split()) == text:
+                return True
+    return False
+
+
 def _owner_ask(prompt, source, transcript, wanted, strip_quotes=False):
     """The gates of the plain asks (grant_model_ask, grant_override_ask), the one home. Returns (text, found, seed) for a
     prompt that may go to a judge, else None. `text` is the prompt less its pasted and notice blocks. `found` is the
@@ -780,6 +845,8 @@ def _owner_ask(prompt, source, transcript, wanted, strip_quotes=False):
     if strip_quotes:
         text = _strip_quotes(text)
     if not wanted(text):
+        return None
+    if session_wrote(prompt, transcript):
         return None
     found = _tail_prompts(transcript)
     if _system_prompt_last(found, prompt):
@@ -862,7 +929,8 @@ def grant_model_ask(session_id, prompt, at, judge=None, transcript=None, source=
         return None  # a seed brief is the session that started this one speaking, never the owner's choice of a model
     try:
         if judge is None:
-            from call_judge import model_ask as judge
+            from call_judge import model_ask
+            judge = _logged(model_ask, session_id)
         family = judge(text)
     except Exception as exc:
         print("override: model ask clears the held model: %s" % " ".join(str(exc).split()), file=sys.stderr)
@@ -886,7 +954,8 @@ def grant_model_ask(session_id, prompt, at, judge=None, transcript=None, source=
         # scope read, and a kill must leave the every-role file. A valid answer then narrows it.
         _write_opus(session_id, path, at, length, None, said, family, end, log=False)
         if scope_judge is None:
-            from call_judge import opus_scope as scope_judge
+            from call_judge import opus_scope
+            scope_judge = _logged(opus_scope, session_id)
         try:
             roles = _scoped_roles(scope_judge, text, context)
         except BaseException:  # an interrupt or an exit during the read: log the every-role hold that stands
@@ -921,7 +990,7 @@ def grant(session_id, prompt, at, defer=True, transcript=None, source=None):
     the plain asks' gates (_owner_ask) refuse a notice, a fired task, an agent's `source`, and in a cloud session the
     seed brief, which its coordinator wrote. Only the line route reads the transcript."""
     typed = _typed(prompt)
-    got = _grant_first_word(session_id, typed, at, defer)
+    got = _grant_first_word(session_id, typed, at, defer, source, transcript)
     if got is None:
         got = _grant_end_word(session_id, typed)
         if got is not None:
@@ -938,15 +1007,17 @@ def grant(session_id, prompt, at, defer=True, transcript=None, source=None):
     return got
 
 
-def _grant_first_word(session_id, prompt, at, defer=True):
-    """Write, replace or remove the session's override for one owner prompt. Returns (kind, until) for a
+def _grant_first_word(session_id, prompt, at, defer=True, source=None, transcript=None):
+    """Write, replace or remove the session's override for one owner prompt. A `source` outside FIRST_WORD_SOURCES (an agent's,
+    a loop or schedule wakeup's, a poll event's, the SDK's) grants nothing: the words are not the owner's, and this route reads
+    no other gate. Returns (kind, until) for a
     new override, ("off", None) when `override off` removed one, else None: the prompt is not a word. With `defer`, a
     first word `override` whose rest is no whole keyword form and holds a length returns None too, so the plain ask (grant_override_ask) judges it; grant_override_ask calls again
     with `defer` False for main's result."""
     said = PROMPT.match(prompt) if isinstance(prompt, str) else None
     path = _path(session_id)
-    if not said or path is None:
-        return None
+    if not said or path is None or source not in FIRST_WORD_SOURCES or session_wrote(prompt, transcript):
+        return None  # a check-in whose text starts with `override` is the session's own words (session_wrote)
     reason = " ".join(said.group(1).split())  # one log line: newlines and tabs fold to spaces
     word = WORD.fullmatch(reason)
     if not word and WORD.fullmatch(reason.split(" ")[0]):
@@ -955,8 +1026,13 @@ def _grant_first_word(session_id, prompt, at, defer=True):
         return None  # a plain ask with a length: grant_override_ask judges it
     form = None if word else _scoped_form(reason)
     if form:
-        found = _recent_refusal(session_id, at, form[0])
-        if found:  # a rule this session was refused: the grant is for that rule alone
+        timed = form[1] is not None and form[3]
+        # The timed hyphenated id takes a refusal of the rule in the log's tail, else an id on the rule list (owner, 10:31 CST
+        # Dec 10 2026, "ah ok fix that then"); every other scoped form needs a refusal within ONCE_WINDOW.
+        found = _recent_refusal(session_id, at, form[0], None if timed else ONCE_WINDOW)
+        if not found and timed:
+            found = _known_rule(form[0])
+        if found:  # a rule this session was refused, or the list names: the grant is for that rule alone
             kind = "once" if form[1] is None else "timed"
             return _write_override(session_id, path, kind,
                                    at + ONCE_WINDOW if kind == "once" else _length_end(at, form[1], form[2]), found)
@@ -1028,10 +1104,10 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
     keyword = first is not None
     form = _scoped_form(" ".join(first.group(1).split())) if first else None
     if form and form[3]:  # a hyphenated id grant() did not grant is no plain ask: no judge may widen it to a blanket grant
-        return _grant_first_word(session_id, prompt, at, defer=False)
+        return _grant_first_word(session_id, prompt, at, defer=False, source=source, transcript=transcript)
 
     def main():
-        return _grant_first_word(session_id, prompt, at, defer=False) if keyword else None
+        return _grant_first_word(session_id, prompt, at, defer=False, source=source, transcript=transcript) if keyword else None
 
     try:  # a gate that raises (a transcript read, an import) leaves main's result standing
         gated = _owner_ask(prompt, source, transcript, _override_wanted)
@@ -1043,7 +1119,8 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
         return main()
     try:
         if judge is None:
-            from call_judge import override_ask as judge
+            from call_judge import override_ask
+            judge = _logged(override_ask, session_id)
         said_yes = judge(gated[0]) is True
     except Exception as exc:
         print("override: plain ask grants nothing new: %s" % " ".join(str(exc).split()), file=sys.stderr)
@@ -1080,6 +1157,19 @@ def _wired_scripts():
     return {name.lower() for command in commands for name in re.findall(r"/(?:hooks|lint)/([\w.-]+\.py)", command)}
 
 
+def _rule_list():
+    """The rule ids the guards emit (rule_audit.emitted_rule_ids, the one list), else None when it cannot be read."""
+    try:
+        return list(_lint_module("rule_audit").emitted_rule_ids())
+    except Exception:
+        return None
+
+
+def _known_rule(word):
+    """`word` as the rule list spells it when the list names it (any case), else None: not listed, or the list is unreadable."""
+    return next((rule for rule in _rule_list() or () if rule.lower() == word.lower()), None)
+
+
 def _service_refusal(name):
     """Why an in service grant of `name` grants nothing, else None. A rule id must be one the guards emit
     (rule_audit.emitted_rule_ids, the one list); a hook name must be a script settings.json wires and that calls
@@ -1097,11 +1187,10 @@ def _service_refusal(name):
         except OSError:
             lifts = False
         return None if lifts else "that hook blocks without refuse(), so no grant reaches it yet"
-    try:
-        emitted = {rule.lower() for rule in _lint_module("rule_audit").emitted_rule_ids()}
-    except Exception:
+    rules = _rule_list()
+    if rules is None:
         return "the guards' rule ids could not be read"
-    return None if low in emitted else "no guard emits that rule id"
+    return None if low in {rule.lower() for rule in rules} else "no guard emits that rule id"
 
 
 def grant_service(session_id, prompt, at, transcript=None, source=None):
@@ -1147,6 +1236,45 @@ def grant_service(session_id, prompt, at, transcript=None, source=None):
     return "service", None, name, mode == "here"
 
 
+def brake_mode_path():
+    """The brake mode file (decision machine-load-brake, the modes): <config dir>/state/brake-mode.json. The one home of the path:
+    grant_mode writes it and guard_load_brake.brake_mode reads it."""
+    return os.path.join(config_dir(), "state", "brake-mode.json")
+
+
+def grant_mode(session_id, prompt, at, transcript=None, source=None):
+    """The owner's brake mode words (decision machine-load-brake, the modes): `brake light`, `brake turbo 8h`, `brake turbo 30m`,
+    `brake normal`. Only an owner-typed prompt writes, as the whole prompt or a whole line of a prose prompt (_keyword_line),
+    through the gates of grant_service (_owner_ask), and a local or cloud seed brief writes nothing either (_seed_turn). An
+    agent's, a notice's, a system's, a loop's, a schedule's, a poll's and the SDK's words write nothing: the `source` gate is
+    OPUS_ASK_SOURCES. The file is {"mode", "until": an ISO time or null, "id": the session, "at"}; `brake normal` removes it. No
+    timer: the brake compares `until` when it reads the file. Returns ("brake", until, mode) for a mode, ("brake-off", None,
+    "normal") for `brake normal`, else None: not these words. Cost: a prompt with no whole line `brake ...` reads nothing."""
+    if not isinstance(prompt, str):
+        return None
+    typed = _typed(prompt)
+    try:
+        gated = _owner_ask(typed, source, transcript, lambda text: _keyword_line(text, BRAKE_LINE) is not None)
+        if gated is None or _seed_turn(gated[1], typed):
+            return None
+    except Exception as exc:  # a gate that cannot run writes nothing
+        print("override: brake mode writes nothing: %s" % " ".join(str(exc).split()), file=sys.stderr)
+        return None
+    mode, number, unit = BRAKE_LINE.fullmatch(_keyword_line(gated[0], BRAKE_LINE)).groups()
+    mode = mode.lower()
+    path = brake_mode_path()
+    if mode == "normal":
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        return "brake-off", None, "normal"
+    until = _length_end(at, number, unit) if number else None
+    _write(path, {"mode": mode, "until": until.astimezone(timezone.utc).isoformat() if until else None,
+                  "id": session_id if isinstance(session_id, str) else None, "at": at.astimezone(timezone.utc).isoformat()})
+    return "brake", until, mode
+
+
 def _sweep_claims(folder):
     """Delete claim markers older than CLAIM_KEEP. A newer one may still stop a racer that read its
     override before the override was spent."""
@@ -1166,14 +1294,31 @@ def _sweep_claims(folder):
 
 
 def _claim(path, raw):
-    """True for the one call that creates this override's claim marker, else False."""
+    """True for the one call that creates this override's claim marker, else False. The marker holds the pid of the process that
+    made it (_spent_by_parent reads it); a marker an older grant left empty still claims."""
     marker = "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32])
     try:
-        os.close(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except OSError:
         return False  # another call claimed it first, or the marker cannot be made: no override
+    try:
+        os.write(fd, str(os.getpid()).encode("ascii"))
+    except OSError:
+        pass  # the claim stands with no pid: the spender's own children lift nothing
+    finally:
+        os.close(fd)
     _claimed_here.add(marker)
     return True
+
+
+def _spent_by_parent(path, raw, parent):
+    """True when this override's claim marker names the pid `parent`: the process that spent the grant is this call's parent."""
+    marker = "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32])
+    try:
+        with open(marker, encoding="ascii") as handle:
+            return handle.read().strip() == str(parent)
+    except (OSError, ValueError):
+        return False
 
 
 def _claimed_by_this_call(path, raw):
@@ -1597,7 +1742,11 @@ def timed_live(session_id, at, rule=None):
     return read[0] == TIMED_RULE and rule is not None and read[3].lower() == rule.lower()
 
 
-def _take_override(session_id, agent_id, at, rule=None, lifted=()):
+def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=False, parent=None):
+    """LIFTED when the session's override lifts a refusal of `rule` (a one-act override is spent), UNREAD when its file cannot
+    be read, else None. With `scoped_only` a blanket override lifts nothing and is left unspent: the CPU wait's lift
+    (guard_load_brake._owner_lift) takes only a grant the owner scoped to the rule. With `parent`, a scoped one-act grant
+    that the process with that pid spent lifts too (_spent_by_parent): the spender's own child waits under the same grant."""
     path = _path(session_id)
     if path is None:
         return None
@@ -1609,6 +1758,8 @@ def _take_override(session_id, agent_id, at, rule=None, lifted=()):
         return None
     if scope is not None and (rule is None or rule.lower() != scope.lower()):
         return None  # a scoped grant lifts its own rule only, and a refusal of another rule leaves it unspent
+    if scoped_only and scope is None:
+        return None
     if kind in ("timed", TIMED_RULE):
         return LIFTED
     if kind == "once" and agent_id:
@@ -1616,5 +1767,5 @@ def _take_override(session_id, agent_id, at, rule=None, lifted=()):
     if scope is not None and rule in lifted and _claimed_by_this_call(path, raw):
         return LIFTED
     if not _claim(path, raw):
-        return None
+        return LIFTED if parent is not None and _spent_by_parent(path, raw, parent) else None
     return LIFTED

@@ -5,12 +5,12 @@ calls turn_start_lines on each UserPromptSubmit. The cache is a bare clone (MAIL
 plumbing touches it, never a working tree. No log is written.
 
 Cost of a turn start: one git process (ls-remote) when the ref has not moved, and no file written. When it moved: at most four
-(ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 30 s, so a hung remote costs the
-prompt at most 30 s. A failure prints "mail unknown: <reason>", never "no mail".
+(ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 30 s, so on POSIX a hung remote costs
+the prompt at most 30 s (Windows is unmeasured, see debt mail-windows-timeout-hang). A failure prints "mail unknown: <reason>", never "no mail".
 
 Cost of `mail wait`: one process, one lock file, and one ls-remote per interval (30 s) while the ref has not moved. A moved
 ref adds one fetch and one grep. A wake adds one show (the subject) and the grep's age lookup, one log. Nothing else is
-written during a poll.
+written during a poll. Each `--also` address adds one grep path to the moved-ref grep, and no process or file.
 """
 import hashlib
 import json
@@ -25,11 +25,15 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start
+import limits  # noqa: E402  the one home of the limit rows
+import cut_list  # noqa: E402  the one home of a cut list's total line
 
 REF = "refs/heads/mail"
-# The git bounds of one moved turn start, in seconds. They sum to 30: each step may run its full bound. Bandaid: the owner
-# picked these (13:00 and 13:30 CST Dec 7, 2026) after ls-remote measured 2.3-3.9 s against the old 3 s; no error rate is measured.
-REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = 10, 10, 5, 5
+# The git bounds of one moved turn start, in seconds, read from the owner's rows mail-remote-seconds, mail-fetch-seconds,
+# mail-grep-seconds and mail-log-seconds. Each step may run its full bound, so the four sum to the longest a hung remote can
+# hold a prompt on POSIX (Windows is unmeasured, see debt mail-windows-timeout-hang). A bandaid: ls-remote measured above the old 3 s, and no error rate is measured.
+REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = (
+    limits.limit(row) for row in ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds"))
 TRANSFER_BOUND = 30  # every git call of bin/mail send, read, take and wait, and the grep and log of open_messages for read and wait: no prompt waits on them. The turn start passes GREP_BOUND and LOG_BOUND
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")
@@ -42,7 +46,7 @@ NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says 
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
 WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
 BODY_LIMIT = 160  # characters of a message's first body line that the wake line shows
-WAKE_MAX_NAMED = 5  # new messages one poll names in full; the rest count in one "more new" line
+WAKE_MAX_NAMED = 5  # time-pinned-ok: only how many new messages one poll names in full, then one "showing K of N" line
 BASELINE_RETRY_SECONDS = 300  # how long a failed start read is retried before `mail wait` gives up with exit 2
 
 
@@ -245,6 +249,13 @@ def push(env, commit):
     raise MailError(reason(err))
 
 
+def build_message(mid, sender, to, kind, re_id, attempt, body):
+    """The text of one message file: the header line HEADER parses, the Reply-to line, a blank line, the body. The one
+    home of that text: bin/mail send calls it."""
+    return "Msg %s from %s to %s kind %s re %s try %d\nReply-to: %s\n\n%s" % (
+        mid, sender, to, kind, re_id or "-", attempt, sender, body.rstrip("\n") + "\n")
+
+
 def host_slug():
     return re.sub(r"[^a-z0-9-]+", "-", socket.gethostname().lower()).strip("-") or "host"
 
@@ -273,7 +284,7 @@ def git_config(start):
 
 def repo_parts(start):
     """(owner, repo) from the origin url in .git/config, or None. The one reader of that url: repo_slug and the handoff
-    checks (precompact_handoff.own_repo) call it."""
+    checks (swlshiv_precompaction.own_repo) call it."""
     config = git_config(start) if start else None
     if not config or not os.path.exists(config):
         return None
@@ -586,11 +597,13 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
                 fresh = [m for m in open_messages(env, now_tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND) if m["id"] not in seen]
                 tip = now_tip
                 if fresh:
-                    for message in fresh[:WAKE_MAX_NAMED]:
+                    *named, total = cut_list.render(fresh, WAKE_MAX_NAMED)
+                    for message in named:
                         print(_wake_line(env, now_tip, message, run_git))
                     if len(fresh) > WAKE_MAX_NAMED:
                         # Plain `mail read`: the extras may sit at either of the waiter's addresses.
-                        print("mail: %d more new; read: `mail read`" % (len(fresh) - WAKE_MAX_NAMED))
+                        print("mail wait: %s new messages; read: `mail read`" % total)
+                    # An uncut list prints no total line: a waiter reads one wake line per new message.
                     return 0
             except MailError:
                 continue  # a transient failure: the tip stays as it was, so the next poll tries the same move again

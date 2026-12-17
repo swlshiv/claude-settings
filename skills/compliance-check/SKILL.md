@@ -43,6 +43,8 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
 - `Design`: screen readiness against `docs/design/`.
 - `Copies`: copies of shared things the child holds, from the probe in `copies.md`.
 - `iOS`: drift from the iOS standard of the `ios-apps` skill. A child with no iOS app is `n/a`.
+- `Excel`: tracked workbook or VBA files graded on the declared kind `excel` and the shared hidden-starts and
+  excel-checks actions. A child with no Excel file is `n/a`; an action that does not exist yet is `unknown`.
 - `Words`: each retired word the child uses, read live from the glossary check (`probes.md`, Words). Name the
   parent commit whose glossary the run read.
 - `Supersede`: child text that departs from a shared rule with no known exemption named (`probes.md`,

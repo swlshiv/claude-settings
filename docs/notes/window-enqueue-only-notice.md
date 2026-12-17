@@ -1,0 +1,1 @@
+- window-enqueue-only-notice: `report_window_models` does not read a completion held only as a `queue-operation` enqueue record; in one transcript every agent notice also had a user or attachment record (decision `guard-remedy-not-to-owner`). Seen: 2026-12-13 x1

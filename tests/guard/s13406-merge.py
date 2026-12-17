@@ -43,6 +43,48 @@ sh("draft-pr: -d is allowed", "gh pr create -d -t x", "allow", cwd=NOGIT)
 sh("draft-pr: marking a pull request ready is allowed", "gh pr ready 12", "allow", cwd=NOGIT)
 sh("draft-pr: viewing a pull request is allowed", "gh pr view 12", "allow", cwd=NOGIT)
 sh("draft-pr: listing pull requests is allowed", "gh pr list", "allow", cwd=NOGIT)
+# `pr-body-empty-edit-guard`. A `gh pr create` or `gh pr edit` that would leave the pull request body empty, or the whole body a
+# placeholder (`PLACEHOLDER`), is refused. A body that holds the word in prose is no placeholder: the controls below.
+PR_BODY_RULE = "pr-body-empty-edit-guard"
+for _name, _command in (
+    ("create with an empty body", "gh pr create --draft --title x --body ''"),
+    ("create with a placeholder body", "gh pr create --draft --title x --body PLACEHOLDER"),
+    ("edit to an empty body", "gh pr edit 12 --body ''"),
+    ("edit to a whitespace body", "gh pr edit 12 --body '   '"),
+    ("edit with the equals form of an empty body", "gh pr edit 12 --body="),
+    ("edit to a placeholder body with -b", "gh pr edit 12 -b PLACEHOLDER"),
+):
+    sh("pr-body-empty: %s is refused" % _name, _command, "deny", PR_BODY_RULE, cwd=NOGIT)
+sh("pr-body-empty: an edit with no body flag is allowed", "gh pr edit 12 --title x", "allow", cwd=NOGIT)
+sh("pr-body-empty: a body that holds the placeholder word in prose is allowed",
+   "gh pr edit 12 --body 'replace the PLACEHOLDER text in the summary'", "allow", cwd=NOGIT)
+# A body read from a file (--body-file) is judged on its text: a blank file is refused, a filled one is allowed.
+sh("pr-body-empty: create with a blank body file is refused",
+   "gh pr create --draft --title x --body-file " + slash(PR_BODY_BLANK), "deny", PR_BODY_RULE, cwd=NOGIT)
+sh("pr-body-empty: edit to a blank body file is refused",
+   "gh pr edit 12 --body-file " + slash(PR_BODY_BLANK), "deny", PR_BODY_RULE, cwd=NOGIT)
+sh("pr-body-empty: create with a filled body file is allowed",
+   "gh pr create --draft --title x --body-file " + slash(MSG_NOGIT), "allow", cwd=NOGIT)
+# The MCP create and update tools carry the body as a field, and the same rule judges that field (decision blank-pr-body-refused).
+# Each create passes draft true, so the draft-pr rule does not answer first.
+add("pr-body-empty: MCP create with an empty body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__create_pull_request", cwd=NOGIT, title="x", head="h", base="main", repo="x", owner="y",
+    draft=True, body="")
+add("pr-body-empty: MCP create with a placeholder body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__create_pull_request", cwd=NOGIT, title="x", head="h", base="main", repo="x", owner="y",
+    draft=True, body="PLACEHOLDER")
+add("pr-body-empty: MCP edit to an empty body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y", body="")
+add("pr-body-empty: MCP edit to a placeholder body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y", body="PLACEHOLDER")
+add("pr-body-empty: MCP create with a filled body is allowed", "allow",
+    tool="mcp__github__create_pull_request", cwd=NOGIT, title="x", head="h", base="main", repo="x", owner="y",
+    draft=True, body="Summary: the whole body.")
+add("pr-body-empty: MCP edit to a prose body that holds the placeholder word is allowed", "allow",
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y",
+    body="replace the PLACEHOLDER text in the summary")
+add("pr-body-empty: MCP edit with no body field is allowed", "allow",
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y", title="x")
 # Each is refused, or allowed, as the owner ruled.
 for _command in (
     "bash -lc 'gh pr create --title x'", "dash -c 'gh pr create --title x'",
@@ -397,9 +439,9 @@ sh("merge-checks: a flag value is no pull request", "gh pr merge -b note 12 -R y
 add("merge-checks: the host merge tool reads the pull request and repo it names", "allow",
     silent=True, tool="mcp__github__merge_pull_request", cwd=NOGIT, pullNumber=12, repo="x",
     owner="y", env_path=NEED_ON, config=MERGECFG)
-# A guard still judging at the hook's 60 s budget is past the point where the hook is cut off, so the case
-# stops it there, not after every slow call (4 calls x 20 s, its mutant took 98 s). The correct guard ends near
-# MERGE_READ_TIMEOUT (25 s). Off Windows only: a `.cmd` fake cannot be killed on time there.
+# A case whose guard is still judging at HOOK_BUDGET_S (this case's wall-time cap, in s00442-misc.py) fails there,
+# not after every slow call (4 calls x 20 s, its mutant took 98 s). The app's limit is the command-hook-timeout row, not this cap.
+# The correct guard ends near MERGE_READ_TIMEOUT (25 s). Off Windows only: a `.cmd` fake cannot be killed on time there.
 add("merge-checks: a gh slower than the guard waits is unknown, and denies", "deny", "merge-checks",
     carries="could not run", cwd=NOGIT, env_path=GHSLOW + os.pathsep + PY_PATH, config=MERGECFG,
     max_seconds=HOOK_BUDGET_S if os.name != "nt" else None, command="gh pr merge 12 --squash")
@@ -1427,6 +1469,10 @@ record_refuse("a bare push inside bash -c is judged by the checkout the call run
               'bash -c "' + VCS + ' push"', LANE_TRANSCRIPT, cwd=RECROADMAP)
 record_refuse("a push inside bash -c after a cd is judged by the folder it moved to",
               "cd " + slash(RECROADMAP) + ' && bash -c "' + VCS + ' push"', LANE_TRANSCRIPT)
+# The cd is in the outer shell's script and the push in the inner shell's: the nested reader reads one level only, so
+# the inner push is judged by the reader that carries the folder down from the outer script.
+record_refuse("a push two shells down, after a cd in the outer script, is judged by the folder it moved to",
+              "bash -c 'cd " + slash(RECROADMAP) + " && bash -c \"" + VCS + " push\"'", LANE_TRANSCRIPT)
 record_allow("a push to lane/foo inside bash -c is allowed", 'bash -c "' + VCS + ' push origin lane/foo"',
              LANE_TRANSCRIPT)
 record_refuse("a triage tag is no proof: a push to roadmap inside bash -c is refused without a lease (ruling 992a)",

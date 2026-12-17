@@ -1,0 +1,1 @@
+- old-comment-reads-none: a comment-only answer stored before `commentOnly` existed has `choice: "none"` and no mark, so the page draws "None of these." for it (`page.html` `answerParts`). Seen: 2026-12-10 x1

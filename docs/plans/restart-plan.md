@@ -283,7 +283,7 @@ it's how the limit batches that's the problem". How many lanes start is left to 
   lanes if it turns out to be problematic". One cull lane fixes or deletes each guard or check with a
   recorded wrong refusal (60 "false alarm" lines in docs/debts/notes.md). It fixes each one, and
   deletes it only when its wrong refusals cost more than the harm it stops (rule
-  building-guard-needs-incident stays; owner 15:23 CST: "b ... this is fine"). The list also covers the
+  building-guard-needs-mistake-or-grant stays; owner 15:23 CST: "b ... this is fine"). The list also covers the
   lane pick guard's wrong fires and the Departs-from separator and Recovered-line fires (owner 15:18
   CST: "A is fine -- but the coordinator probably has way more data on how hooks have been acting than
   your small sample size does"); the coordinator sends triage its record of hook fires for the same
@@ -817,6 +817,8 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   numbers; item 3 covers each one the owner did not rule. Two contradictions go in too: merge.py warns
   at 70% of a job cap where decision ci-job-caps says 80%, and bin/sim-lease refuses on load average,
   which decision machine-load-brake forbids.
+  Owner 14:31 and 14:39 CST Dec 12: the no "STE" name part is lifted for rule output-write-in-ste,
+  whose text names ASD-STE100 as a nudge. The rest of R37 stands.
   Home: decision plain-prose-lint, rewritten in place.
 
 - **R35. The global CLAUDE.md loads only what each session needs.** Owner 12:38 CST Nov 11: "im
@@ -827,9 +829,10 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   actual results of the review) but just marking it as an item for review is good to dos onow".
   1. A read-only audit maps each global section to the repos and session roles where it matters.
   2. The owner signs off the results before any section moves.
-  3. A lane moves the signed-off sections to path-scoped rules or skills, and the size check counts
-     words too.
-  Home: lint/check_claude_md_size.py; rule tokens-folder-rules-load-by-path.
+  3. A lane moves the signed-off sections to path-scoped rules or skills, with no size check:
+     a fixed number limit needs an exception that cites why
+     (ruled:own-static-numbers-banned-unless-exception, 2026-12-11).
+  Home: rule tokens-folder-rules-load-by-path.
 
 ## Stage 4. Make the roadmap and triage mechanical
 

@@ -119,7 +119,9 @@ from _transcript import last_human_epoch, head_moved_since, is_last_human  # noq
 # a run first. A direct run with no split flag also makes one model call (MODEL_TIMEOUT, 120s).
 # Changing these numbers means re-checking the mod's timers. A model timeout is an error from
 # invoke_model, which the caller reports as UNKNOWN, never ALLOW.
-MODEL = "haiku"
+from guard_agent_spawn import JUDGE_FALLBACK_MODEL as MODEL  # noqa: E402, F401  decision_watch.MODEL is read by hooks/test_feedback_inbox.py (the stub's default model); the fallback model of a table that cannot be read, the model table holds every other
+DECISION_WATCH_ROW = "decision watch"  # the row of a call that names none: this script's own judge
+DECISION_WATCH_MOD_ROW = "decision watch mod"  # the row the split run's emitted model is read from. The mod only prints it in its trace; its call types its own model, which lint/check_agent_models.py keeps equal to this row
 MODEL_TIMEOUT = 120
 GIT_TIMEOUT = 10
 MAX_DIFFED_FILES = 8
@@ -586,9 +588,10 @@ JUDGE_INSTRUCTIONS = (
 # shape list that can only grow. `JUDGE_ENV_ALLOWLIST` inverts it: the child's environment
 # holds only the named variables the runtime genuinely needs to execute and reach the API
 # host, built fresh, never copied from the parent and never carrying a name this list does
-# not say. A session authenticated by `ANTHROPIC_API_KEY` rather than the OAuth credential
-# file will see the isolated call fail closed, reported as UNKNOWN like any other model-
-# call failure, never silently allowed through with the key attached.
+# not say. A session authenticated only by its own `ANTHROPIC_API_KEY` sees the isolated
+# call fail closed (UNKNOWN, like any model-call failure) when no hook key, token or
+# login copy is stored; with one stored, the call uses that, never the parent's key. The
+# hook's own key is stored apart (`_hook_key`).
 #
 # WHAT REMAINS. `_judge_isolation`'s `cwd`/`CLAUDE_CONFIG_DIR` is the layer that does not
 # depend on any flag or env entry being right at all: there is no `.claude/settings.json`
@@ -598,34 +601,68 @@ JUDGE_INSTRUCTIONS = (
 # `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` counts `Task`-tool spawns (a raw `subprocess.run`
 # is neither a `Task` spawn nor governed by that cap).
 
-# THE TOKEN FILE. The copied credentials file never renews: its access token expires and
-# the child cannot refresh it (measured expiry 2026-09-23). `state/hook-token` in the config
-# directory holds a one-year token. `_hook_token` reads it; the child gets it as
-# `CLAUDE_CODE_OAUTH_TOKEN`. No file, an empty one, or one that cannot be opened means the old
-# path. A file that opens but is not text fails closed: no call is made. The
-# parent's own env token is never passed (the allowlist stays closed), and `invoke_model`
-# scrubs the token from any error text it returns. See docs/decisions/reply-judge-samples-never-refuses.md.
+# THE STORED CREDENTIALS. The copied credentials file never renews: its access token expires and
+# the child cannot refresh it. Two stored secrets replace it, and the
+# child gets exactly one auth variable, in this order. First, the API key: `HOOK_API_KEY` in the
+# environment (the cloud route), else the file `state/hook-api-key` in the config directory; the
+# child gets it as `ANTHROPIC_API_KEY`, billed per token, and no credentials file is copied. Second,
+# the one-year token in `state/hook-token`; the child gets it as `CLAUDE_CODE_OAUTH_TOKEN`. Third,
+# the copied credentials file. `_stored_secret` is the one reader of both files. No file, an empty
+# one, or one that cannot be opened means the next route. A file that opens but is not text fails
+# closed: no call is made. The parent's own `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` are
+# never passed (the allowlist stays closed), and `_scrubber` removes each stored secret from any
+# error text `_run_model` returns. See docs/decisions/reply-judge-samples-never-refuses.md.
 CREDENTIALS_FILENAME = ".credentials.json"
 TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
+KEY_ENV = "ANTHROPIC_API_KEY"  # the name the child reads; the parent's value under this name is never copied
+HOOK_KEY_ENV = "HOOK_API_KEY"  # where the key is stored in the parent's environment, so the parent's own key is never taken for it
 
 
 class TokenUnreadable(Exception):
-    """The token file exists but cannot be decoded. Carries no file bytes."""
+    """A stored secret file exists but cannot be decoded. Carries no file bytes, only the label of the file
+    (`token file` unless the key file)."""
+
+    def __init__(self, label="token file"):
+        super().__init__()
+        self.label = label
 
 
-def _hook_token():
-    """Return the stripped token from `<config dir>/state/hook-token`, or '' if none.
-    Raise `TokenUnreadable` when the file opens but does not decode as text."""
+def _stored_secret(filename, label):
+    """Return the stripped content of `<config dir>/state/<filename>`, or '' if none.
+    Raise `TokenUnreadable(label)` when the file opens but does not decode as text."""
     try:
-        with open(os.path.join(guard.config_dir(), "state", "hook-token"), "rb") as f:
+        with open(os.path.join(guard.config_dir(), "state", filename), "rb") as f:
             raw = f.read()
     except Exception:
-        return ""  # a read error (absent, a directory) means no token file
+        return ""  # a read error (absent, a directory) means no file
     enc = "utf-16" if raw[:2] in (bytes([0xFF, 0xFE]), bytes([0xFE, 0xFF])) else "utf-8-sig"
     try:
         return raw.decode(enc).replace("\0", "").strip()
     except Exception:
-        raise TokenUnreadable() from None  # not text: fail closed; `from None` drops the bytes
+        raise TokenUnreadable(label) from None  # not text: fail closed; `from None` drops the bytes
+
+
+def _hook_token():
+    """The stored one-year token, or ''."""
+    return _stored_secret("hook-token", "token file")
+
+
+def _hook_key():
+    """The stored API key: `HOOK_API_KEY` from the environment, else `state/hook-api-key`; '' if none."""
+    return os.environ.get(HOOK_KEY_ENV, "").strip() or _stored_secret("hook-api-key", "key file")
+
+
+def _scrubber(env):
+    """Return a function that replaces, in a text, the key and the token that `env` (a child env) holds."""
+    marks = [(env.get(name, ""), mark) for name, mark in ((KEY_ENV, "[key]"), (TOKEN_ENV, "[token]"))]
+
+    def scrub(text):
+        for secret, mark in marks:
+            if secret:
+                text = text.replace(secret, mark)
+        return text
+    return scrub
+
 
 # The only variables the judgment subprocess's environment is built from -- never a copy
 # of the parent's environment with entries removed. `PATH` to find the `claude` binary and
@@ -675,25 +712,29 @@ def _sweep_stale_isolation():
 def _judge_isolation():
     """Return (cwd, env) for the judgment subprocess: an empty directory that is not this
     project, holding only a copy of the login credential, and an environment built from
-    `JUDGE_ENV_ALLOWLIST`, plus `TOKEN_ENV` when the token file holds a readable token, never
+    `JUDGE_ENV_ALLOWLIST`, plus one auth variable (the stored key as `KEY_ENV`, else the stored token as
+    `TOKEN_ENV`, else the copied login credential), never
     copied from this process's own environment, so
     there is nothing here for a tool call to inherit, write into, or signal back to, even
     if one somehow ran, and the call can still authenticate and reach the API host."""
-    token = _hook_token()  # first, so a TokenUnreadable leaves no temp dir behind
+    key = _hook_key()  # first, so a TokenUnreadable leaves no temp dir behind
+    token = "" if key else _hook_token()  # the key wins: the child gets one auth variable
     _sweep_stale_isolation()
     root = tempfile.mkdtemp(prefix=ISOLATION_PREFIX)
     config_dir = os.path.join(root, "config")
     os.makedirs(config_dir, exist_ok=True)
     real_config_dir = guard.config_dir()
     creds = os.path.join(real_config_dir, CREDENTIALS_FILENAME)
-    if os.path.isfile(creds):
+    if not key and not token and os.path.isfile(creds):
         try:
             shutil.copyfile(creds, os.path.join(config_dir, CREDENTIALS_FILENAME))
         except Exception:
             pass  # no credential to copy: the call below fails closed, as an auth error
     env = {name: os.environ[name] for name in JUDGE_ENV_ALLOWLIST if name in os.environ}
     env["CLAUDE_CONFIG_DIR"] = config_dir
-    if token:
+    if key:
+        env[KEY_ENV] = key
+    elif token:
         env[TOKEN_ENV] = token
     return root, env
 
@@ -712,6 +753,7 @@ class EachOf(tuple):
 
 
 LINE_VERDICTS = {"verdicts": EachOf(("holds", "stale", "unbacked"))}
+LOST_VERDICTS = {"verdicts": EachOf(("kept", "done", "lost"))}  # the guard's handoff-lost-ask judge asks in this shape
 
 
 class EachPlace(tuple):
@@ -754,7 +796,18 @@ def log_judge_call(log_as, verdict, error, timeout, model):
         pass
 
 
-def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort="xhigh", log_as=None):
+_FROM_ROW = object()  # the `effort` of a call that does not set one: the row's effort stands, and None means no effort
+
+
+def judge_row(key):
+    """(model, effort) of judge row `key`, read from the model table when the call runs (hooks/guard_agent_spawn.py judge_model_effort,
+    the one reader; a table that cannot be read gives its fallback and says so on stderr). Loaded here so a path that makes no call reads
+    no table."""
+    import guard_agent_spawn
+    return guard_agent_spawn.judge_model_effort(key)
+
+
+def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort=_FROM_ROW, log_as=None, row=None):
     """Run the judgment prompt through `claude -p`, isolated. Return (verdict_dict, error).
 
     `verdict_dict` is `{"verdict": "ALLOW"}` or `{"verdict": "FLAG", "why": "..."}` on
@@ -764,11 +817,17 @@ def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE
 
     `shape` is the caller's accepted answer: one key and the values it may hold. The default
     is this hook's own ALLOW/FLAG verdict. `hooks/reply_judge.py` passes `{"ok": (True, False)}`.
-    `effort` None passes no --effort, so the model runs at its default, as a prompt hook does.
+    `row` is the key of the call's row of the model table (decision agent-model-cap). The call takes its model and effort from that row,
+    read now; a call with no row takes this script's own row, DECISION_WATCH_ROW. A caller types neither (lint/check_agent_models.py reds
+    one that does); a `model` or `effort` argument that is given stands in for the row's, and effort None passes no --effort, so the
+    model runs at its default, as a prompt hook does.
     A verdict carries the envelope's `duration_ms` and `duration_api_ms` when it holds both (DURATION_FIELDS); the return stays two values.
     `log_as` is (label, session id) for a judge hook's call: the call then writes its line (log_judge_call) on every path
     where _run_model returns. An exception that escapes _run_model propagates, and no line is written.
     """
+    row_model, row_effort = judge_row(row or DECISION_WATCH_ROW)
+    model = row_model if model is None else model
+    effort = row_effort if effort is _FROM_ROW else effort
     verdict, error = _run_model(prompt, model, timeout, shape, effort)
     if log_as is not None:
         log_judge_call(log_as, verdict, error, timeout, model)
@@ -779,10 +838,9 @@ def _run_model(prompt, model, timeout, shape, effort):
     """The model call itself: (verdict, error), no log line."""
     try:
         root, env = _judge_isolation()
-    except TokenUnreadable:
-        return None, "token file could not be read"
-    token = env.get(TOKEN_ENV, "")
-    scrub = lambda text: text.replace(token, "[token]") if token else text
+    except TokenUnreadable as exc:
+        return None, "%s could not be read" % exc.label
+    scrub = _scrubber(env)
     try:
         run = _nowindow.run(
             [
@@ -1345,7 +1403,7 @@ def main():
             # is already recorded). Silence here would read as an ALLOW. Say it was lost.
             message = LOST_MESSAGE
     except NeedsModel as need:
-        print(json.dumps({"needs_model": True, "prompt": need.args[0], "model": MODEL, "key": need.args[1]}))
+        print(json.dumps({"needs_model": True, "prompt": need.args[0], "model": judge_row(DECISION_WATCH_MOD_ROW)[0], "key": need.args[1]}))
         sys.exit(0)
     except Exception as exc:
         print(json.dumps({"systemMessage": UNKNOWN_PREFIX + "the watch itself raised (%s)." % exc}))

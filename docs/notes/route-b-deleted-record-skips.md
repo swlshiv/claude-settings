@@ -1,0 +1,1 @@
+- route-b-deleted-record-skips: The draft-run skip (decision `draft-until-reviewed`) still skips a docs-only push that deletes a `docs/decisions` record, though `lint/test_rule_audit.py` reads the record names. The ready run covers it. Seen: 2026-12-09 x1

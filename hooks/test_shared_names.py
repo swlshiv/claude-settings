@@ -72,9 +72,9 @@ GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN = "shivinate7", "ssemwal-cdc"  # the default
 CLOCK = "2026-07-04T10:30:00-05:00"
 TIME_LINE = "Local time: 2026-07-04 10:30 CDT (UTC-05:00)\n"
 # What local_time may load beyond the standard library: itself, shared_names, and the light
-# siblings its prompt path loads (stdlib only at import: precompact_handoff, override, _nowindow;
+# siblings its prompt path loads (stdlib only at import: swlshiv_precompaction, override, _nowindow;
 # hook_text, which imports sys and limits; limits, which imports json, os and re).
-LIGHT = {"local_time", "shared_names", "precompact_handoff", "override", "_nowindow", "hook_text", "limits"}
+LIGHT = {"local_time", "shared_names", "swlshiv_precompaction", "override", "_nowindow", "hook_text", "limits"}
 PROBE = r"""
 import json, runpy, sys
 before = set(sys.modules)
@@ -419,7 +419,7 @@ def case_precompact_builds_its_digest_without_shared_names():
     with open(transcript, "w", encoding="utf-8") as handle:
         handle.write(json.dumps({"type": "user", "message": {"role": "user", "content": "hello"}}) + "\n")
     payload = {"session_id": "s-nosh", "transcript_path": transcript, "cwd": repo, "hook_event_name": "PreCompact"}
-    done = subprocess.run([sys.executable, os.path.join(hooks, "precompact_handoff.py")], input=json.dumps(payload),
+    done = subprocess.run([sys.executable, os.path.join(hooks, "swlshiv_precompaction.py")], input=json.dumps(payload),
                           capture_output=True, text=True, env=dict(os.environ, CLAUDE_CONFIG_DIR=cfg), cwd=repo)
     digest = os.path.join(cfg, "state", "handoff", "s-nosh.digest.md")
     return (done.returncode == 0 and os.path.isfile(digest)), "rc=%s digest written=%s stderr=%r" % (
@@ -428,7 +428,7 @@ def case_precompact_builds_its_digest_without_shared_names():
 
 # The four hook modules that may hold a config dir copy (debt config-dir-copies). HOOKS_UNDER_TEST, when set,
 # names a fixture copy of hooks/, so the scan can be shown red on a copy outside the fallback.
-CONFIG_DIR_MODULES = ("daily_note.py", "override.py", "precompact_handoff.py", "sim_boot_record.py")
+CONFIG_DIR_MODULES = ("daily_note.py", "override.py", "swlshiv_precompaction.py", "sim_boot_record.py")
 CONFIG_DIR_ENV = "CLAUDE_CONFIG_DIR"
 HOME_DIRS = (".claude", "~/.claude")  # the default folder that shared_names.config_dir falls back to
 
@@ -680,7 +680,7 @@ CASES = [
     ("(m) every config dir copy in the four hook modules sits only in an ImportError fallback of shared_names",
      case_config_dir_copies_sit_only_in_the_import_fallback),
     ("(n) sim_boot_record exits 0 with shared_names.py absent", case_sim_boot_record_exits_zero_without_shared_names),
-    ("(o) precompact_handoff still writes its digest with shared_names.py absent",
+    ("(o) swlshiv_precompaction still writes its digest with shared_names.py absent",
      case_precompact_builds_its_digest_without_shared_names),
     ("(p) a copy whose .claude default sits in a helper, outside the import fallback, is flagged",
      case_scan_flags_a_copy_whose_default_sits_in_a_helper),

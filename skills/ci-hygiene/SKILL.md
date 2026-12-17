@@ -124,9 +124,9 @@ any, bumps them is set per repo.
    Put the fix on the lane branch, never on the integration branch. Run CI again, once, and merge the
    rest. A drop restarts CI at once and re-lints no lane that stays: each lane was linted at hand-off and
    once at the join, before the build, and the batch head once, before the merge (decision
-   `batch-freeze-lane-set`). Fix the dropped lane in its own lane. It joins the next batch after its fix. A held lane
-   (rule `roles-review-cap-three`, three review rounds) is the exception. Drop it and park it. It
-   gets no fix lane until the owner decides.
+   `batch-freeze-lane-set`). Fix the dropped lane in its own lane. It joins the next batch after its fix. A lane that failed
+   round 3 (rule `roles-review-cap-three`, three review rounds) is the exception. Drop it. Its part that works lands in its own
+   pull request, and the rest goes in a new lane that starts at round 1 (decision `hold-unsafe-after-round-3`). Nothing waits for the owner.
    Until the cutover, no merge to main while a batch's run is in progress. The owner is included. Decision
    `no-merge-during-batch-ci` (no merge while a batch runs) holds the rule. A merge needs a green
    run, or a lane-lint PASS on a pending one, and a clean merge with the base tip (decision
@@ -136,6 +136,12 @@ any, bumps them is set per repo.
    no line was lost either. Run `lint/check_silent_undo.py` before the merge. First run `git fetch origin <base>`. Then pass `--upstream origin/<base>`, the PR's base branch, `--head <head SHA>`, the PR's head commit, and `--strict`, as CI does. Without `--strict`, a local run exits 0 on UNKNOWN, so a skipped check reads as clean.
    GitHub's merge queue needs an organization-owned repo. A personal repo batches by hand or through
    the merge tool.
+
+   Observed 2026-12-13 on swlshiv/claude-settings. GitHub documents none of the first two.
+   - A queued PR (PR 4748) refuses pushes, even after it returns to draft. It stays in the queue. To push, dequeue it (GraphQL `dequeuePullRequest`), push, pass review again, then queue it again.
+   - An entry whose group run failed reads UNMERGEABLE. It stays while an entry ahead of it is unsettled. When that entry merges, GitHub removes it at once (reason `failed_checks`). Seen with PR 4778 behind PR 4759 (`read-only-no-ask`) at 18:12 CST. Entries behind it that failed too rebuild without it.
+   - An UNMERGEABLE entry with no group build (a clash) gets no CI runners. Later entries build past it. It stays after the merge it clashed with until a person removes it. Seen with PR 4748, 16:44 to 17:15 CST.
+
    **After a batch merges, route the PRs that now conflict with main.** In the same turn as the merge
    report, the batch runner runs `merge --release-check N... --lint N@<live head>:PASS` (the full 40-hex head) on the handed-in
    lane PRs. Without the lint verdicts, every line FAILs on the lint. A line that says `not clean (merge
@@ -149,19 +155,18 @@ any, bumps them is set per repo.
    1. If the PR is ready, return it to draft first. Merge main into the lane branch once: `git fetch origin main`, then `git merge origin/main`.
       Resolve the conflicted paths only. Never rebase, never force-push, never edit a path git merged
       without conflict. Push the merge. A review log can only name a head that is live.
-   2. Spawn a fresh fix verifier on Sonnet. Its brief opens `Fix check`, and gives the reviewed head (the
-      Head of the PR's newest review log), the conflicted paths as the named finding, and that log's
-      `Guard or check:` value. The brief names the read: for each conflicted path, `git diff <merge head>^1
+   2. Spawn a fresh fix verifier. Its brief opens `Fix check`, and gives the reviewed head (the
+      Head of the PR's newest review log), the conflicted paths as the named finding. The brief names the read: for each conflicted path, `git diff <merge head>^1
       <merge head> -- <path>` and the same with `^2`. `git show --cc` prints nothing for a conflict that
       took one side whole, and `git diff origin/main...<merge head>` holds the lane's whole diff.
-   3. Print the log with `merge <pr> --review-record --head <merge head> --kind K --guard G`, then the
+   3. Post the log with `~/.claude/bin/merge <pr> --review-record --head <merge head>`, then the
       earlier `--round` lines, and `--net-value` and `--grant` when the earlier log has them, copied in,
-      then `--fix-check <reviewed head>:reviewer:sonnet:<PASS|FAIL>`. The tool posts nothing: post the
-      printed text as a PR comment. The tool refuses a chain it cannot prove (record
+      then `--fix-check <reviewed head>:reviewer:sonnet:<PASS|FAIL>`, then `--post`. The tool posts the
+      log as a PR comment. The tool refuses a chain it cannot prove (record
       `pr-review-record`, the fix verifier order).
    4. Run `merge --lane-lint <pr>` at the merge head. Then hand in again.
    A passing round, or a PASS fix check after any round, ends review for every change, with no net value owed.
-   A negative net value still holds the change (record `pr-review-record`). A PR that merges clean needs no fix verifier and no new log: the log
+   A negative net value still does not land (record `pr-review-record`). A PR that merges clean needs no fix verifier and no new log: the log
    stays valid (record `pr-review-record`, clean merge survival). It still needs item 4 of this list, because the
    lint verdict names an exact head. A refused chain means that the lane gets the full review of its
    new head. Two examples: a second fix verifier on a head whose record is open (its fix verifier FAILed), and, after a
@@ -174,7 +179,7 @@ any, bumps them is set per repo.
    The lint step (`merge --lane-lint`) pushes no merge of main into a lane's branch. It lints the merged tree of
    the head and main's tip, a conflict still stops it, and its PASS names the head the branch holds (owner,
    23:31 CST Nov 28, 2026, question 20, option 20a, "approved"; decision `merge-needs-current-base`). The
-   `--ready` step's own merge of main stays (ruling `own-840-a-ready-merges-main-skip-page-commits`).
+   `--ready` step merges main into no head: a clean head is kept and the green draft run stands (owner, 21:53 CST Dec 7, 2026, extending pick 1072 a; decision `merge-needs-current-base`).
    Until the cutover, every repo except degen and home batches across sessions too (`git-integration-branch-merge`).
 9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`. A push starts no
    notice. Where the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route
@@ -185,7 +190,7 @@ any, bumps them is set per repo.
    Monitor tool (decision `agents-wait-with-monitor`, agents wait with the Monitor tool). See
    `snippets.md`, section 9.
    A cloud session waits on its PR subscription, with a `send_later` check-in (`git-ci-wait-checks-in`).
-   A red run's `ci-done-comment`, from the last job, wakes it (`git-ci-done-comment-wakes`).
+   A red run's `ci-done-comment` posts from the last job. In the desktop app a plain comment woke nothing, so the check-in and Auto-fix stay (`git-ci-wait-checks-in`).
 10. **Prove each new check red once** (`verification-trust-guard-after-red`; recipe: skill `fresh-prose`,
     Proof). A pipe hides a check's
     exit code. `lint | tail -1` exits 0 when lint fails. So a commit after it runs on a red check.

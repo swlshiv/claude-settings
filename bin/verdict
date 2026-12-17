@@ -10,9 +10,10 @@
 # Exit 0 is also FAIL (`cut`) for a pytest argv (`pytest`, `py.test`, `python -m pytest`, also through `env`, `uv run`, `uvx` and `bash -c`) with `-q` or a line-start session header, and no line-start summary: the run stopped early. A `-qq` run (no summary line) is complete when a line of progress chars ends `[100%]` (any padding, colour codes ignored), or, with `--co`, when it prints a `<file>: <count>` line. A `bash -c` script is read by its own scanner: a newline, `;`, `&`, `|` or `do`/`then`/`else`/`{`/`!` starts a command, a `#` starts a comment only at a word start, and heredoc text is no command.
 # A run with no $VERDICT_LOG deletes verdict-*.log files older than 1 day from the temp folder: regular files whose first line is our own header only; errors skipped.
 # $VERDICT_HANG_SECONDS=N (off when unset): a child with no new output byte and no CPU advance in any process under it for N s is stopped (where reaped children's CPU cannot be read, as on macOS, a process not seen at the first silent wake also counts as work, since a step that works through short children shows only as new pids): print its process tree and the log tail, end the tree (TERM, then KILL), print one `HANG ...` line, exit 124. It reads the process table (hooks/_nowindow.py) only on a silent wake, never while the child prints (decision hang-stop).
+# While the child runs, verdict reads the home and temp drives every second (hooks/_nowindow.py DiskWatch; row disk-watch-seconds). A drive under the stop floor whose free space fell kills the tree at once (no TERM, no grace), prints one `DISK ...` line, exit 28; with $VERDICT_FULL_LOG=1 the log follows it. Off in CI and inside a wrapper that can stop. A recovery act (merge, git, `ci-job --lint` or `--plan`, the janitor sweep) is never stopped (decision machine-load-brake).
 # A PASS, SKIP or FAIL also prints, after its line, each output line that opens a ready-run line the merge guard reads (READY_LITERAL_KEPT prefixes and READY_FIELD_LINES patterns), word for word, and no other log line: the merge guard reads the merge tool's ready-pass line, or in a repo with no ready checks its head-naming lines, from the transcript (hooks/guard_merge.py _ready_pass_shas), and a run that prints it can still exit 1. A FAIL with $VERDICT_FULL_LOG=1 prints the whole log, which holds those lines. A HANG prints as before.
 # Killed by signal N: exit 128+N. Ctrl-C: exit 130. Windows: bin/verdict.cmd.
-import codecs, os, re, shutil, signal, subprocess, sys, tempfile, time
+import codecs, os, re, signal, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 HOT = re.compile(r"FAIL|Error|assert|Traceback")
@@ -26,7 +27,7 @@ READY_LITERAL_KEPT = ("merge: the ready checks (",  # READY_PASS_FMT and READY_P
                       "merge: the records page on ",  # READY_RECORDS_CURRENT_FMT
                       "merge: the records page pushed to ")  # READY_RECORDS_PUSHED_FMT
 READY_FIELD_LINES = (rb"merge: \S+ is merged into \S+ at [0-9a-f]{7,40}, here only\. Nothing is pushed yet\.",  # READY_MERGED_FMT
-                     rb"merge: [0-9a-f]{7,40} on \S+ holds a Record-claim \([^)\n]*\), so the draft step adds no page commit on top of it\.")  # "merge: " + READY_CLAIM_STOP_FMT
+                     rb"merge: [0-9a-f]{7,40} on \S+ holds a Record-claim \([^\n]*\), so the draft step adds no page commit on top of it\.")  # "merge: " + READY_CLAIM_STOP_FMT
 # The lines of merge/merge.py's draft step that the merge guard reads (hooks/guard_merge.py _ready_stood_shas): the pass line, or, in a repo with no ready checks, the lines that name the head. bin/verdict imports no
 # merge.py (an 8000-line module, on every run), so each form is written here and lint/test_verdict.py (ReadyPassLine, NoChecksReadyLines) builds each line from merge.py's own templates and checks it is kept.
 # READY_FIELD_LINES: the merged-here and claim-stop lines open with a field, so a fixed prefix cannot name them; they match a pattern (merge.py READY_LINE_FIELDS holds the field shapes).
@@ -186,6 +187,11 @@ def hang_sample(proc):  # (the child's process-table rows, {pid: CPU seconds} fo
         if total is None: return None
         cpu[str(proc.pid)] = total
     return table[0], cpu
+def has_terminal():  # True when the process has a controlling terminal: /dev/tty opens only then
+    try: os.close(os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY)); return True
+    except OSError: return False
+
+
 def exited(proc):  # True when the child has exited, reaped or not: a peek that leaves the zombie for the wait loop to reap, so Popen still reads the real rc. On Windows (no zombie) Popen's own poll is the peek: it keeps the rc for the wait loop. False where os.waitid is missing (macOS before Python 3.13, where hang_check reads the Z state in its ps sample instead) or the pid is not our child
     try: return proc.poll() is not None if os.name == "nt" else os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
     except (OSError, AttributeError): return False
@@ -257,12 +263,12 @@ def main(argv):
     is_pytest, qlevel = pytest_argv(argv)
     quiet = qlevel > 0
     collect = bool(COLLECT.search(" ".join(argv)))
-    argv = [shutil.which(argv[0]) or argv[0]] + argv[1:]  # finds .cmd/.bat shims on Windows
+    argv = [_nowindow.resolve_program(argv[0])] + argv[1:]  # finds .cmd/.bat shims on Windows, and Git Bash for `bash` (System32's is the WSL launcher)
     log = os.environ.get("VERDICT_LOG")
     if not log:
         fd, log = tempfile.mkstemp(prefix="verdict-", suffix=".log"); os.close(fd)
     t = time.time()
-    note, hung = "", False
+    note, hung, disk = "", False, None
     if not os.environ.get("VERDICT_LOG"): prune(os.path.dirname(os.path.abspath(log)), os.path.normcase(os.path.abspath(log)))
     try: f = open(log, "ab")
     except OSError as e: print(f"FAIL {name} rc=1 cannot open log: {e} ({time.time() - t:.1f}s) log={log}"); return 1
@@ -274,20 +280,33 @@ def main(argv):
         except ValueError: beat = 120
         if beat < 1: beat = 120
         hang = hang_seconds()
+        watch_disk = _nowindow.DiskWatch(argv)  # off in CI and inside a wrapper that can stop
         if hang: _nowindow.warm_job_api()  # Windows: the one-time ctypes setup runs before the child starts, so a child cannot start in its window and fall outside the job
-        try: proc = _nowindow.Popen(argv, stdout=f, stderr=subprocess.STDOUT)  # the caller's group, so a KILL to it reaches the child; a TERM or HUP to verdict alone is forwarded down the tree
+        if os.name != "nt" and signal.getsignal(signal.SIGINT) == signal.SIG_IGN and not has_terminal():
+            # Claude Code starts a background command with INT ignored and no terminal, and a child inherits the ignore. A shell cannot trap an INT ignored at its start, so verdict takes INT itself; exec resets a Python handler, so the child starts with the default. With a terminal, `verdict x &` in a script ignores INT on purpose, so the ignore stays. Windows has no such inherited state.
+            signal.signal(signal.SIGINT, signal.default_int_handler)
+        try: proc = _nowindow.Popen(argv, env=watch_disk.child_env(dict(os.environ)), stdout=f, stderr=subprocess.STDOUT)  # the caller's group, so a KILL to it reaches the child; a TERM or HUP to verdict alone is forwarded down the tree
         except OSError as e: proc = None; f.write(f"verdict: cannot run {argv[0]}: {e}\n".encode()); rc = 127
         if proc:
             if hang: _nowindow.put_in_job(proc)  # Windows: the CPU read of the whole tree, only where the hang stop is on; a job that cannot be made leaves the stop with no sample, never a stop
             say, beat_file = True, os.environ.get("STALL_WATCH_BEAT")
             tick = min(beat, max(1.0, hang / 4)) if hang else beat
             next_beat, watch = time.monotonic() + beat, {"seen": os.fstat(f.fileno()).st_size, "quiet": None, "base": None}
+            wake = time.monotonic() + tick  # the next beat and hang check: the disk watch wakes more often and adds none
             try:
               with _nowindow.forward_signals(proc):
                 while True:
-                    try: rc = proc.wait(timeout=tick); break
+                    left = max(0.0, wake - time.monotonic())
+                    try: rc = proc.wait(timeout=min(left, watch_disk.tick_s) if watch_disk.on else left); break
                     except subprocess.TimeoutExpired:
+                        disk = watch_disk.tick()
+                        if disk and proc.poll() is None:  # a child that finished first keeps its real rc
+                            _nowindow.kill_tree_now(proc); proc.wait()
+                            rc = _nowindow.DISK_EXIT; break
+                        disk = None
                         now = time.monotonic()  # silence and the beat run on a clock a wall-clock jump cannot move
+                        if now < wake: continue
+                        wake = now + tick
                         if hang:
                             tree = hang_check(proc, f, watch, hang, now)
                             if tree is not None:
@@ -312,6 +331,10 @@ def main(argv):
                 finally: _nowindow.kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM), alive(proc, reached)); proc.kill(); proc.wait()
         f.flush(); end = f.tell()
     secs = f"{time.time() - t:.1f}s"
+    if disk:
+        print(f"{disk} ({secs}) log={log}")
+        if full_log(): print_log(log, first, end)
+        return rc
     if hung:
         shown = name if len(name) <= 80 else "..." + name[-77:]
         print(_nowindow.hang_line(shown, rc, hang, secs, log))

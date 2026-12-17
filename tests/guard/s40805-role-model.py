@@ -11,6 +11,8 @@ ROUND_MARKER = "Round N of 3"
 FREE_ROUND_MARKERS = tuple("Round %s of 3" % n for n in _load_guard_module().ROLE_REVIEWER_FREE_ROUNDS)
 # The sentence a reviewer's refusal says about the first round and the test-author, as a literal (never the guard's text).
 ROUND_ONE_SENTENCE = "round 1 and the test-author run on their role's model"
+# The sentence a reviewer's refusal says when the first round has a row above its row: the test-author alone, as a literal.
+TEST_AUTHOR_SENTENCE = "the test-author runs on its role's model"
 # The first-line form a fix check on a later round names: the round marker, then the fix check words.
 ROUND_FIX_FORM = "Round N of 3 (fix check)"
 # The Explore audit marker (shiv, Nov 1 11:43 CST, page item 107, pick a). A literal, not the guard's EXPLORE_AUDIT_MARKER:
@@ -66,7 +68,7 @@ def refuter_name_check():
 # The owner's real decision file: each role, with the first word of its Model cell.
 ROLE_REAL_WANT = {"Explore": "haiku", "claude-code-guide": "haiku", "test-author": "haiku",
                   "reviewer": "haiku", "record-writer": "haiku", "builder": "sonnet", "Plan": "opus",
-                  "designer": "opus", "design-reviewer": "opus", REFUTER: "opus", "general-purpose": "sonnet",
+                  "designer": "opus", "design-reviewer": "sonnet", REFUTER: "opus", "general-purpose": "sonnet",
                   "claude": "sonnet"}
 # Bytes that are not text, so no reader can take the decision file as a table.
 ROLE_TABLE_UNREADABLE = b"# Agent model cap\n\xff\xfe\x80 not text\n"
@@ -259,11 +261,13 @@ role_opus_refuse("role-model: a role with no row on opus is denied under agent-m
                "scout", "opus", "Look around.")
 role_opus_refuse("role-model: reviewer on opus with Round 3 of 3 is denied under agent-model-cap (item 127)",
                "reviewer", "opus", "Round 3 of 3. Re-check the diff.")
-# Standing grants stay allowed on Opus (rule 9d): Plan and the design reviewer. A builder's third round has no grant,
-# so its Opus spawn is refused like any builder's.
+# Standing grants stay allowed on Opus (rule 9d): Plan. The design reviewer has none, and it runs Sonnet at high effort.
+# A builder's third round has no grant, so its Opus spawn is refused like any builder's.
 role_model_allow("role-model: Plan on opus is allowed (standing grant)", "Plan", "opus", "Plan the change.")
-role_model_allow("role-model: design-reviewer on opus is allowed (standing grant)", "design-reviewer", "opus",
-                 "Review the mockup.")
+role_opus_refuse("role-model: design-reviewer on opus is refused (no standing grant, ruling 15:49 CST Dec 12, 2026)",
+                 "design-reviewer", "opus", "Review the mockup.")
+role_model_allow("role-model: design-reviewer on sonnet is allowed (its row, the control beside the refusal)", "design-reviewer",
+                 "sonnet", "Review the mockup.")
 role_opus_refuse("role-model: builder on opus with Round 3 of 3 is denied under agent-model-cap (no builder grant)",
                  "builder", "opus", "Round 3 of 3. Finish the fix.")
 # The refuter's grant (page item 279, pick d): an Agent or Task spawn on Opus is allowed. Failure class: a false deny,
@@ -417,9 +421,47 @@ workflow_refuse("role-model: Workflow Explore on sonnet with a variable brief is
                 rule=ROLE_MODEL_RULE, carries=BRIEF_LITERAL_REMEDY, lacks=ROLE_LACKS)
 
 # H4: a call whose agentType the scan cannot read is skipped, not judged as general-purpose (guard.py spawn_inputs).
-# A shorthand agentType is unread, so the designer and design-reviewer rows pass on opus.
-workflow_allow("role-model: Workflow designer and design-reviewer on opus, a shorthand agentType in a loop, are allowed",
-               "for (const agentType of ['designer', 'design-reviewer']) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# A shorthand agentType in a `for (const agentType of [...])` loop of string literals is read from the loop, one spawn per role, and
+# each spawn is judged as a plain spawn is (decision agent-model-cap). The design reviewer runs Sonnet and has no Opus grant (ruling
+# 15:49 CST Dec 12, 2026), so the loop's design-reviewer spawn is refused on opus, while its designer spawn is not. The refusal names
+# the loop's line and the role. The loop starts on line 3, below a two-line template literal, so a count that drops the lines a
+# string holds names line 1 and fails here.
+workflow_refuse("role-model: Workflow designer and design-reviewer on opus in a shorthand agentType loop is denied for the design reviewer",
+                "const note = `one\ntwo`;\n"
+                "for (const agentType of ['designer', 'design-reviewer']) agent(`Review the screen.`, {agentType, model: 'opus'});",
+                carries="The loop at line 3 of the script binds the role design-reviewer.")
+# The `agentType: role` form binds the key to the loop's variable, so the loop's literal roles are read the same way: refused.
+workflow_refuse("role-model: Workflow agentType: role loop over a literal design-reviewer on opus is denied",
+                "for (const role of ['design-reviewer']) agent(`Review the screen.`, {agentType: role, model: 'opus'});")
+# The designer's row is opus, so a loop of the designer alone is allowed: each spawn is judged on its own row.
+workflow_allow("role-model: Workflow designer-only loop on opus, a shorthand agentType, is allowed (the designer's row is opus)",
+               "for (const agentType of ['designer']) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# Two loops that bind one name, each over its own role: the designer on opus, then the design reviewer on sonnet. Each call is judged
+# by its own loop's role, so both are allowed. Read as one set of roles, the designer's call would be judged as a design reviewer on
+# opus, and refused.
+workflow_allow("role-model: Workflow designer on opus, then design-reviewer on sonnet, in two loops over one agentType, is allowed",
+               "for (const agentType of ['designer']) agent(`Review the screen.`, {agentType, model: 'opus'});\n"
+               "for (const agentType of ['design-reviewer']) agent(`Review the screen.`, {agentType, model: 'sonnet'});")
+# A role list held in a variable is not a literal, so the loop is unread and its call is allowed (pinned to main, as the variable
+# agentType case below it is).
+workflow_allow("role-model: Workflow loop over a variable role list on opus, a shorthand agentType, is allowed (pinned to main)",
+               "const roles = ['designer', 'design-reviewer'];\n"
+               "for (const agentType of roles) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# The `.map` and `.forEach` forms of a literal role list bind the name to each role, as the for-of loop does: the designer-only
+# map is allowed on opus, and a design reviewer in a forEach is refused on opus.
+workflow_allow("role-model: Workflow designer-only map on opus, a shorthand agentType, is allowed (the designer's row is opus)",
+               "['designer'].map((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+workflow_refuse("role-model: Workflow design-reviewer in a forEach on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].forEach((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+# The same literal role list through `.map` binds the name as the forEach does, so the map callback is refused too, in both
+# its parenthesised and its bare-parameter shapes. Without `map` in the loop read, each one is allowed.
+workflow_refuse("role-model: Workflow design-reviewer in a map on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].map((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+workflow_refuse("role-model: Workflow design-reviewer in a map with a bare arrow parameter on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].map(agentType => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+# The `.flatMap` callback is read with the same loop shapes: an async function parameter binds the name, so the design reviewer is refused.
+workflow_refuse("role-model: Workflow design-reviewer in a flatMap with an async function on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].flatMap(async function (agentType) { return agent(`Review the screen.`, {agentType, model: 'opus'}); });")
 # A spread of an object the scan cannot read hides the agentType, so the call is skipped and not judged as general-purpose.
 workflow_allow("role-model: Workflow opus agent() with a spread and no literal agentType is skipped, and allowed",
                "const base = {};\n"
@@ -1290,194 +1332,68 @@ FLIPPED_GUARD = flipped_guard_path("round-one-free", 'ROLE_REVIEWER_FREE_ROUNDS 
                                    'ROLE_REVIEWER_FREE_ROUNDS = ("1", "2", "3")')
 
 
-# ---- I: the reviewer's guard marker. A reviewer on Sonnet may run a guard or check diff when its brief carries the line
-# the review record writes, `Guard or check: yes` (rule agent-role-model). The marker must start a line and match case.
-# It lifts Sonnet on any round. It lifts no other role and no Opus spawn, and a `no` value, a mid-line marker,
-# a lowercase form or a line inside a fenced block lifts nothing. The marker text is a literal here: REVIEW_GUARD_MARKER in
-# shared_names is a new name, and a read at import would fail every case on the old code (as EXPLORE_MARKER is). The check
-# review_guard_marker_check holds shared_names to this text.
-def review_log_guard_line():
-    """The `Guard or check: yes` line merge/merge.py review_body writes for a guard or check change, read from the writer
-    so this file holds no copy of the text."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("merge_tool_guard_line", os.path.join(REPO, "merge", "merge.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    body = module.review_body(1, "0" * 40, "normal", "yes", [], "zero")
-    return next(line for line in body.splitlines() if line.startswith("Guard or check:"))
-
-
-def review_guard_marker_check():
-    """shared_names.REVIEW_GUARD_MARKER is the one name for the review record's Guard or check line. A missing name, or a
-    shared_names that does not load, fails the check and says so."""
-    try:
-        names = _shared_names_under_test()
-    except Exception as exc:
-        return False, "shared_names.py does not load: %r" % (exc,)
-    marker = getattr(names, "REVIEW_GUARD_MARKER", None)
-    if marker is None:
-        return False, "shared_names has no REVIEW_GUARD_MARKER, the one name for the review record's Guard or check line"
-    if marker != review_log_guard_line():
-        return False, "REVIEW_GUARD_MARKER is not the Guard or check line the review record writes"
-    return True, "REVIEW_GUARD_MARKER is the review record's Guard or check line"
-
-
-LOG_CHECKS_EXTRA.append(("role-model: shared_names' REVIEW_GUARD_MARKER is the review record's Guard or check line",
-                         review_guard_marker_check))
-FIXTURELESS_CHECKS.add(review_guard_marker_check)
-REVIEW_GUARD_MARKER = "Guard or check: yes"  # the review record's line; see the header above
-GUARD_NO_LINE = "Guard or check: no"
-# The record's `1 guard` row is sonnet in this fixture, so the marker cases below test how the marker is read (the line
-# start, the blanks, the fence, the boundary) whatever row the live record holds. The live row is haiku (decision
-# agent-model-cap), and section K reads the live record. ROUND_TABLE_HEAD is the header of a round table; it is
-# defined here, ahead of section J, which reads it too.
+# ---- I: the reviewer's first-round row. A brief with no `Round N of 3` line is first round, and it takes the record's one `1` row
+# (decision agent-model-cap, the round rows). A `Guard or check:` line in the brief lifts no row and changes no verdict. The
+# `1` row is sonnet in this fixture, so these cases read the row whatever the live record holds. Section K reads the live record.
 ROUND_TABLE_HEAD = "| Role | Round | Model | Effort |\n|---|---|---|---|\n"
-ROLE_GUARD_SONNET_CFG = role_config("guardsonnet", role_table(
-    "guardsonnet", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 1 guard | sonnet | xhigh |\n"))
+ROLE_ONE_SONNET_CFG = role_config("onesonnet", role_table(
+    "onesonnet", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 1 | sonnet | xhigh |\n"))
+GUARD_LINE_YES = "Guard or check: yes"  # a literal brief line: the guard reads no such line as a lift, or as a remedy
+GUARD_LINE_NO = "Guard or check: no"
+GUARD_STEP_UP_SONNET = "Reviewer round 1 runs on Sonnet. Spawn it with model sonnet."
 
 
-def guard_row_allow(name, role, model, prompt, tool="Agent", env=None):
-    """role_model_allow on the sonnet `1 guard` fixture."""
-    role_model_allow(name, role, model, prompt, tool=tool, config=ROLE_GUARD_SONNET_CFG, env=env)
+def one_row_allow(name, role, model, prompt, tool="Agent", env=None):
+    """role_model_allow on the sonnet `1` row fixture."""
+    role_model_allow(name, role, model, prompt, tool=tool, config=ROLE_ONE_SONNET_CFG, env=env)
 
 
-def guard_row_refuse(name, role, model, prompt, tool="Agent", carries=(ROLE_REMEDY,), lacks=ROLE_LACKS, env=None):
-    """role_model_refuse on the sonnet `1 guard` fixture."""
-    role_model_refuse(name, role, model, prompt, tool=tool, config=ROLE_GUARD_SONNET_CFG, carries=carries, lacks=lacks,
-                      env=env)
+def workflow_one_row_allow(name, script):
+    """workflow_allow on the sonnet `1` row fixture."""
+    add(name, "allow", tool="Workflow", config=ROLE_ONE_SONNET_CFG, script=script)
 
 
-def workflow_guard_row_allow(name, script):
-    """workflow_allow on the sonnet `1 guard` fixture."""
-    add(name, "allow", tool="Workflow", config=ROLE_GUARD_SONNET_CFG, script=script)
-
-
-def workflow_guard_row_refuse(name, script, rule="agent-model-cap", carries=(), lacks=()):
-    """workflow_refuse on the sonnet `1 guard` fixture."""
-    add(name, "deny", rule, tool="Workflow", config=ROLE_GUARD_SONNET_CFG, carries=carries, lacks=lacks, script=script)
-
-
-
-# A reviewer on Sonnet passes with the marker at a line start: on line 1 or later, on any round, with text after it on
-# its line, and as a whole brief. A Haiku reviewer with the marker is refused at the step-up, below.
-guard_row_allow("role-model: reviewer on sonnet with the guard marker on line 1 is allowed", "reviewer", "sonnet",
-                 REVIEW_GUARD_MARKER + "\nCheck the guard diff.")
-guard_row_allow("role-model: reviewer on sonnet with the guard marker on line 3 is allowed", "reviewer", "sonnet",
-                 "Check the diff.\nThe lane is c204.\n" + REVIEW_GUARD_MARKER)
-guard_row_allow("role-model: reviewer on sonnet on Round 1 with the guard marker is allowed (round 1 runs on Sonnet "
-                 "for a guard diff)", "reviewer", "sonnet", "Round 1 of 3. Check the guard diff.\n" + REVIEW_GUARD_MARKER)
-guard_row_allow("role-model: reviewer on sonnet with text after the guard marker on its line is allowed (it starts "
-                 "with the marker)", "reviewer", "sonnet", REVIEW_GUARD_MARKER + ". The diff edits the guard.")
-guard_row_allow("role-model: reviewer on sonnet whose whole brief is the guard marker is allowed", "reviewer", "sonnet",
-                 REVIEW_GUARD_MARKER)
-guard_row_allow("role-model: reviewer on sonnet with the guard marker at the end of a 400-line brief is allowed",
-                 "reviewer", "sonnet", "Check the diff.\n" * 399 + REVIEW_GUARD_MARKER)
-guard_row_allow("role-model: reviewer on sonnet as a Task with the guard marker is allowed", "reviewer", "sonnet",
-                 REVIEW_GUARD_MARKER + "\nCheck the guard diff.", tool="Task")
-# A guard-marked first-round reviewer below its `1 guard` row (sonnet) is refused at the step-up. The reason is a literal
-# here, never read from the guard, and it names the row's model.
-add("role-model: reviewer on haiku with the guard marker is denied at the step-up (its 1 guard row is sonnet)",
-    "deny", STEP_UP, tool="Agent", config=ROLE_GUARD_SONNET_CFG,
-    carries=("Reviewer round 1 on a guard or check change runs on Sonnet. Spawn it with model sonnet.",),
-    **role_input("reviewer", "haiku", REVIEW_GUARD_MARKER + "\nCheck the guard diff."))
-# A blank model and no model pass the role row (the reviewer's pin reads haiku, and no row sits above it), so only this
-# step-up refuses them on the sonnet row. Dropping its blank-model leg lets both through. The green control for the same
-# leg on a haiku row is rule9's GUARD_RECORD_CFG cases (floor step-up, blank and no model), which hold with or without it.
-GUARD_STEP_UP_SONNET = "Reviewer round 1 on a guard or check change runs on Sonnet. Spawn it with model sonnet."
-add("role-model: round 1 reviewer with the guard marker and a blank model is denied at the step-up (its 1 guard row is sonnet)",
-    "deny", STEP_UP, tool="Agent", config=ROLE_GUARD_SONNET_CFG, env=UNSET_DEFAULT, carries=(GUARD_STEP_UP_SONNET,),
-    **role_input("reviewer", "  ", REVIEW_GUARD_MARKER + "\nCheck the guard diff."))
-add("role-model: round 1 reviewer with the guard marker and no model field is denied at the step-up (its 1 guard row is sonnet)",
-    "deny", STEP_UP, tool="Agent", config=ROLE_GUARD_SONNET_CFG, env=UNSET_DEFAULT, carries=(GUARD_STEP_UP_SONNET,),
-    **role_input("reviewer", None, REVIEW_GUARD_MARKER + "\nCheck the guard diff."))
-# A marker line may start with leading blanks: the brief table's line-start rows allow them, and a brief indents its
-# template line. The first-pass brief is the case, since only the marker lifts Sonnet there.
-guard_row_allow("role-model: reviewer on sonnet on Round 1 with the guard marker after two spaces is allowed", "reviewer",
-                 "sonnet", "Round 1 of 3. Check the guard diff.\n  " + REVIEW_GUARD_MARKER)
-guard_row_allow("role-model: reviewer on sonnet on Round 1 with the guard marker after four spaces is allowed", "reviewer",
-                 "sonnet", "Round 1 of 3. Check the guard diff.\n    " + REVIEW_GUARD_MARKER)
-guard_row_allow("role-model: reviewer on sonnet on Round 1 with the guard marker after a tab is allowed", "reviewer",
-                 "sonnet", "Round 1 of 3. Check the guard diff.\n\t" + REVIEW_GUARD_MARKER)
-
-# A reviewer on Sonnet is refused with no marker, with `no` as the value, with the marker mid-line, or in lowercase.
-guard_row_refuse("role-model: reviewer on sonnet with Guard or check: no is denied", "reviewer", "sonnet",
-                  "Check the docs diff.\n" + GUARD_NO_LINE)
-guard_row_refuse("role-model: reviewer on sonnet on Round 1 with Guard or check: no is denied (round 1 stays on the row)",
-                  "reviewer", "sonnet", "Round 1 of 3. Check the docs diff.\n" + GUARD_NO_LINE)
-guard_row_refuse("role-model: reviewer on sonnet with the guard marker mid-line is denied", "reviewer", "sonnet",
-                  "Check the diff. " + REVIEW_GUARD_MARKER)
-# The boundary read takes the character at the marker's length from the line start, so a mid-line marker can put a space
-# there. It must still lift nothing. The case above reads `r` there and would pass a startswith swapped for `in`.
-guard_row_refuse("role-model: reviewer on sonnet with the guard marker mid-line, a space at the boundary offset, is denied",
-                  "reviewer", "sonnet", "Review the " + REVIEW_GUARD_MARKER)
-# A model the table does not rank sits above every row, so the marker lifts it no more than a Round N line does.
-guard_row_refuse("role-model: reviewer on an unranked model with the guard marker is denied (claude-mystery-9 is above "
-                  "the row)", "reviewer", "claude-mystery-9", REVIEW_GUARD_MARKER + "\nCheck the guard diff.")
-# A fenced block is quoted text, as cite-by-id reads it, so a marker line inside one is no marker. A fence that closes
-# before the marker line leaves the marker a line of the brief, so it counts.
-guard_row_refuse("role-model: reviewer on sonnet whose only guard marker line sits inside a ``` fence is denied",
-                  "reviewer", "sonnet", "Check the docs diff.\n" + MD_FENCE + "\n" + REVIEW_GUARD_MARKER + "\n" + MD_FENCE)
-guard_row_allow("role-model: reviewer on sonnet whose guard marker follows a closed ``` fence is allowed", "reviewer",
-                 "sonnet", "Check the guard diff.\n" + MD_FENCE + "\nsome code\n" + MD_FENCE + "\n" + REVIEW_GUARD_MARKER)
-guard_row_refuse("role-model: reviewer on sonnet with the guard marker in lowercase is denied (case-sensitive)",
-                  "reviewer", "sonnet", REVIEW_GUARD_MARKER.lower())
-# The marker is `yes` with the end of the line, a space, a tab, a CR or a full stop after it. A `|`, a `-` or a letter after yes (the
-# template line `Guard or check: yes|no`, `yesterday`, `yes-ish`) is not that value, so those lift nothing.
-guard_row_refuse("role-model: reviewer on sonnet with the template line Guard or check: yes|no is denied",
-                  "reviewer", "sonnet", "Check the docs diff.\nGuard or check: yes|no")
-guard_row_refuse("role-model: reviewer on sonnet with Guard or check: yesterday is denied",
-                  "reviewer", "sonnet", "Check the docs diff.\nGuard or check: yesterday")
-guard_row_refuse("role-model: reviewer on sonnet with Guard or check: yes-ish is denied",
-                  "reviewer", "sonnet", "Check the docs diff.\nGuard or check: yes-ish")
-guard_row_allow("role-model: reviewer on sonnet with Guard or check: yes alone on its line is allowed",
-                 "reviewer", "sonnet", "Check the guard diff.\n" + REVIEW_GUARD_MARKER)
-guard_row_allow("role-model: reviewer on sonnet with Guard or check: yes and a trailing space is allowed",
-                 "reviewer", "sonnet", "Check the guard diff.\n" + REVIEW_GUARD_MARKER + " \nThe lane is c204.")
-guard_row_allow("role-model: reviewer on sonnet with Guard or check: yes then a parenthesis is allowed",
-                 "reviewer", "sonnet", "Check the guard diff.\n" + REVIEW_GUARD_MARKER + " (`hooks/`)")
-guard_row_allow("role-model: reviewer on sonnet with Guard or check: yes then a full stop is allowed",
-                 "reviewer", "sonnet", "Check the guard diff.\n" + REVIEW_GUARD_MARKER + ".")
-guard_row_allow("role-model: reviewer on sonnet with Guard or check: yes then a tab and text is allowed",
-                 "reviewer", "sonnet", "Check the guard diff.\n" + REVIEW_GUARD_MARKER + "\tThe diff edits the guard.")
-# A CRLF brief ends every line `\r\n`, so its marker line ends `yes\r`. The CR after yes is a line end, not text after it.
-guard_row_allow("role-model: reviewer on sonnet with a CRLF brief whose Guard or check: yes line ends CR is allowed",
-                 "reviewer", "sonnet", "Check the guard diff.\r\n" + REVIEW_GUARD_MARKER + "\r\nThe lane is c204.\r\n")
-# The blanks allowance does not make an indented template line a value: `yes|no` after the blanks is not yes.
-guard_row_refuse("role-model: reviewer on sonnet with the indented template line Guard or check: yes|no is denied",
-                  "reviewer", "sonnet", "Check the docs diff.\n    Guard or check: yes|no")
-# The blanks allowance does not reach into a fence: an indented marker line inside one is quoted text, as before.
-guard_row_refuse("role-model: reviewer on sonnet whose only indented guard marker line sits inside a ``` fence is denied",
-                  "reviewer", "sonnet", "Check the docs diff.\n" + MD_FENCE + "\n  " + REVIEW_GUARD_MARKER + "\n" + MD_FENCE)
-# A bulleted marker does not start its line: the allowance is for blanks only, so the `-` ahead of the marker still refuses.
-guard_row_refuse("role-model: reviewer on sonnet with a bulleted Guard or check: yes is denied", "reviewer", "sonnet",
-                  "Check the docs diff.\n- " + REVIEW_GUARD_MARKER)
-# The refusal names the marker beside the Round N of 3 remedy, as a reviewer's second way past its row.
-guard_row_refuse("role-model: reviewer on sonnet with no marker is denied, and names the guard marker beside the "
-                  "Round N of 3 remedy", "reviewer", "sonnet", "Check the guard diff.",
-                  carries=(ROLE_REMEDY, ROUND_MARKER, REVIEW_GUARD_MARKER) + FREE_ROUND_MARKERS)
-# Opus stays refused under agent-model-cap, marker or not.
-role_opus_refuse("role-model: reviewer on opus with the guard marker is denied under agent-model-cap", "reviewer", "opus",
-                 REVIEW_GUARD_MARKER + "\nCheck the guard diff.")
-# The marker lifts a reviewer only. Other roles stay refused, and their refusals name no guard marker.
-role_model_refuse("role-model: test-author on sonnet with the guard marker is denied, and names no guard marker",
-                  "test-author", "sonnet", "Write the failing cases.\n" + REVIEW_GUARD_MARKER,
-                  lacks=ROLE_LACKS + (REVIEW_GUARD_MARKER,))
-role_model_refuse("role-model: Explore on sonnet with the guard marker and no Audit: is denied, and names no guard marker",
-                  "Explore", "sonnet", "Find where X is defined.\n" + REVIEW_GUARD_MARKER,
-                  carries=(EXPLORE_MARKER,), lacks=ROLE_LACKS + (REVIEW_GUARD_MARKER,))
-
-# A Workflow agent() call faces the same reading: a reviewer on Sonnet with the marker at a line start passes, and the
-# marker mid-line, a `no` value, or Opus does not.
-workflow_guard_row_allow("role-model: Workflow reviewer on sonnet with the guard marker on line 1 is allowed",
-               _step_flow("'%s. Check the guard diff.'" % REVIEW_GUARD_MARKER, "agentType: 'reviewer', model: 'sonnet'"))
-workflow_guard_row_refuse("role-model: Workflow reviewer on sonnet with the guard marker mid-line is denied under agent-role-model",
-                _step_flow("'Check the guard diff. %s'" % REVIEW_GUARD_MARKER, "agentType: 'reviewer', model: 'sonnet'"),
-                rule=ROLE_MODEL_RULE, carries=(ROLE_REMEDY,), lacks=ROLE_LACKS)
-workflow_guard_row_refuse("role-model: Workflow reviewer on sonnet with Guard or check: no is denied under agent-role-model",
-                _step_flow("'%s. Check the docs.'" % GUARD_NO_LINE, "agentType: 'reviewer', model: 'sonnet'"),
-                rule=ROLE_MODEL_RULE, carries=(ROLE_REMEDY,), lacks=ROLE_LACKS)
-workflow_refuse("role-model: Workflow reviewer on opus with the guard marker is denied under agent-model-cap",
-                _step_flow("'%s. Check the guard diff.'" % REVIEW_GUARD_MARKER, "agentType: 'reviewer', model: 'opus'"))
+# A first-round reviewer on Sonnet is allowed by the sonnet `1` row, with or without a round line, and whatever its guard line says.
+one_row_allow("role-model: reviewer on sonnet with no round line is allowed on the sonnet round 1 row",
+              "reviewer", "sonnet", "Check the diff for typos.")
+one_row_allow("role-model: reviewer on sonnet on Round 1 of 3 is allowed on the sonnet round 1 row",
+              "reviewer", "sonnet", "Round 1 of 3. Check the diff for typos.")
+one_row_allow("role-model: reviewer on sonnet with a guard or check yes line is allowed, the line lifts nothing and changes no row",
+              "reviewer", "sonnet", "Check the guard diff.\n" + GUARD_LINE_YES)
+one_row_allow("role-model: reviewer on sonnet with a guard or check no line is allowed, the line changes no row",
+              "reviewer", "sonnet", "Check the docs diff.\n" + GUARD_LINE_NO)
+one_row_allow("role-model: reviewer on sonnet whose whole brief is a guard or check yes line is allowed on the round 1 row",
+              "reviewer", "sonnet", GUARD_LINE_YES)
+one_row_allow("role-model: reviewer on sonnet as a Task on round 1 is allowed on the sonnet round 1 row",
+              "reviewer", "sonnet", "Check the diff.", tool="Task")
+# The second round and the fix check keep their sonnet rows, whatever the guard line says.
+role_model_allow("role-model: round 2 reviewer on sonnet is allowed (round 2 keeps its sonnet row)",
+                 "reviewer", "sonnet", "Round 2 of 3. Check the guard diff.\n" + GUARD_LINE_YES)
+role_model_allow("role-model: fix check reviewer on sonnet is allowed (the fix verifier row is sonnet)",
+                 "reviewer", "sonnet", "Fix check. Confirm the fix to the named finding.\n" + GUARD_LINE_YES)
+# A Haiku reviewer on the first round is refused at the step-up, whatever its guard line says. The Opus spawn is refused under agent-model-cap.
+add("role-model: reviewer on haiku on round 1 is denied at the step-up (its 1 row is sonnet)",
+    "deny", STEP_UP, tool="Agent", config=ROLE_ONE_SONNET_CFG, carries=(GUARD_STEP_UP_SONNET,),
+    **role_input("reviewer", "haiku", "Check the diff for typos.\n" + GUARD_LINE_YES))
+add("role-model: round 1 reviewer with a blank model is denied at the step-up (its 1 row is sonnet)",
+    "deny", STEP_UP, tool="Agent", config=ROLE_ONE_SONNET_CFG, env=UNSET_DEFAULT,
+    **role_input("reviewer", "  ", "Check the diff for typos."))
+add("role-model: round 1 reviewer with no model field is denied at the step-up (its 1 row is sonnet)",
+    "deny", STEP_UP, tool="Agent", config=ROLE_ONE_SONNET_CFG, env=UNSET_DEFAULT,
+    **role_input("reviewer", None, "Check the diff for typos."))
+role_opus_refuse("role-model: reviewer on opus with a guard or check yes line is denied under agent-model-cap", "reviewer", "opus",
+                 "Check the guard diff.\n" + GUARD_LINE_YES)
+# The lift is the reviewer's row alone. Other roles stay refused, and their refusals name no guard line.
+role_model_refuse("role-model: test-author on sonnet with a guard or check yes line is denied, and names no guard line",
+                  "test-author", "sonnet", "Write the failing cases.\n" + GUARD_LINE_YES,
+                  lacks=ROLE_LACKS + (GUARD_LINE_YES,))
+role_model_refuse("role-model: Explore on sonnet with a guard or check yes line and no Audit: is denied, and names no guard line",
+                  "Explore", "sonnet", "Find where X is defined.\n" + GUARD_LINE_YES,
+                  carries=(EXPLORE_MARKER,), lacks=ROLE_LACKS + (GUARD_LINE_YES,))
+workflow_one_row_allow("role-model: Workflow reviewer on sonnet on round 1 is allowed on the sonnet round 1 row",
+                       _step_flow("'Check the guard diff.'", "agentType: 'reviewer', model: 'sonnet'"))
+workflow_refuse("role-model: Workflow reviewer on opus is denied under agent-model-cap",
+                _step_flow("'Check the guard diff.'", "agentType: 'reviewer', model: 'opus'"))
 
 
 # ---- J: the round rows, one home (decision agent-model-cap). The record's round table names the model each round runs on, and
@@ -1489,18 +1405,15 @@ ROUND_HAIKU_TWO_CFG = role_config("roundhaiku", ROUND_HAIKU_TWO_POINTER)
 # constant step-up refuses it, so this case passes only because the row lifts that refusal.
 role_model_allow("role-model: round row: a record whose reviewer round 2 row names haiku lets a round 2 reviewer run haiku",
                  "reviewer", "haiku", "Round 2 of 3. Re-check the diff.", config=ROUND_HAIKU_TWO_CFG)
-# The same record does not open the first round without the guard marker: the first-round row does not lift an unmarked brief.
-role_model_refuse("role-model: round row: a record whose reviewer round 2 row names haiku still denies an unmarked round 1 "
-                  "reviewer on sonnet", "reviewer", "sonnet", "Round 1 of 3. Check the diff.", config=ROUND_HAIKU_TWO_CFG,
+# The second-round row does not open the first round: a first-round reviewer on sonnet with no first-round row takes the fallback, haiku.
+role_model_refuse("role-model: round row: a record whose reviewer round 2 row names haiku still denies a round 1 reviewer on sonnet",
+                  "reviewer", "sonnet", "Round 1 of 3. Check the diff.", config=ROUND_HAIKU_TWO_CFG,
                   carries=(ROLE_REMEDY,))
-# The record's first-round row names sonnet, so the first round is among the rows that lift a reviewer on sonnet. The refusal names
-# the first round among those rounds and says the test-author runs on its role's model. The fallback's free-rounds literal is not read.
-ROUND_SONNET_ONE_POINTER = role_table("roundsonnetone", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 1 other | sonnet | xhigh |\n")
+# The record's first-round row names sonnet, so a first-round reviewer on sonnet is allowed by that row.
+ROUND_SONNET_ONE_POINTER = role_table("roundsonnetone", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 1 | sonnet | xhigh |\n")
 ROUND_SONNET_ONE_CFG = role_config("roundsonnetone", ROUND_SONNET_ONE_POINTER)
-add("role-model: round 1 free: reviewer on sonnet names round 1 among the free rounds, and says the test-author runs on its role's model",
-    "deny", ROLE_MODEL_RULE, tool="Agent", config=ROUND_SONNET_ONE_CFG,
-    carries=("the test-author runs on its role's model", "review round 1 or 2 or 3", ROLE_REMEDY),
-    lacks=ROLE_LACKS + (ROUND_ONE_SENTENCE,), **role_input("reviewer", "sonnet", "Check the diff for typos."))
+role_model_allow("role-model: round 1 row: a record whose reviewer round 1 row names sonnet lets a round 1 reviewer run sonnet",
+                 "reviewer", "sonnet", "Check the diff for typos.", config=ROUND_SONNET_ONE_CFG)
 # The record's third-round row names haiku, the reviewer's own row, so a third-round reviewer on sonnet is not lifted. The step-up
 # does not decide first: the third round is not the exact round, and sonnet is not below haiku. The table read in role_model_one
 # decides it.
@@ -1509,10 +1422,20 @@ ROUND_HAIKU_THREE_CFG = role_config("roundhaikuthree", ROUND_HAIKU_THREE_POINTER
 role_model_refuse("role-model: round row: a record whose reviewer round 3 row names haiku denies a round 3 reviewer on sonnet",
                   "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_HAIKU_THREE_CFG,
                   carries=(ROLE_REMEDY, "`Round 2 of 3`"), lacks=ROLE_LACKS + ("`Round 3 of 3`",))
+# The record's first-round row names sonnet, above the reviewer's haiku row, so the first round is among the free rounds. The
+# third-round row names haiku, so a brief that names the third round is refused under this rule. The refusal then says the test-author runs on
+# its role's model, and no first-round sentence: that sentence holds only while no first-round row is above the reviewer's row.
+ROUND_SONNET_ONE_HAIKU_THREE_POINTER = role_table("roundsonethreehaiku", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD
+                                                  + "| reviewer | 1 | sonnet | xhigh |\n| reviewer | 3 | haiku | xhigh |\n")
+ROUND_SONNET_ONE_HAIKU_THREE_CFG = role_config("roundsonethreehaiku", ROUND_SONNET_ONE_HAIKU_THREE_POINTER)
+role_model_refuse("role-model: round 1 free: reviewer on sonnet on Round 3 of 3, with a sonnet round 1 row, is denied with the test-author note",
+                  "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_SONNET_ONE_HAIKU_THREE_CFG,
+                  carries=(ROLE_REMEDY, TEST_AUTHOR_SENTENCE, "`Round 1 of 3`", "`Round 2 of 3`"),
+                  lacks=ROLE_LACKS + (ROUND_ONE_SENTENCE,))
 
 # Case 4: with no decision record the round rows read as absent, and the spawn passes on the fallback rows.
-role_model_allow("role-model: no decision record, a reviewer round 1 on sonnet with the guard marker passes silently",
-                 "reviewer", "sonnet", "Round 1 of 3. Check the guard diff.\n" + REVIEW_GUARD_MARKER, config=ROLE_MISSING_CFG)
+role_model_allow("role-model: no decision record, a reviewer round 1 on sonnet passes silently",
+                 "reviewer", "sonnet", "Round 1 of 3. Check the diff.", config=ROLE_MISSING_CFG)
 # A missing record must not turn the step-up's refusal of a second-round reviewer on haiku into an allow. The constant
 # refuses it, and the record's absence changes nothing. The round-row reader must keep this refusal.
 add("role-model: no decision record still refuses a round 2 reviewer on haiku at the step-up", "deny", STEP_UP,
@@ -1520,32 +1443,31 @@ add("role-model: no decision record still refuses a round 2 reviewer on haiku at
     **role_input("reviewer", "haiku", "Round 2 of 3. Re-check the diff."))
 
 
-# ---- K: the live record's `1 guard` row (decision agent-model-cap: haiku at xhigh). These cases read this checkout's record,
-# so that row decides them: each refusal below holds only while the row reads haiku. Section I holds the marker's own
+# ---- K: the live record's first-round row (decision agent-model-cap: haiku at xhigh). These cases read this checkout's record,
+# so that row decides them: each refusal below holds only while the row reads haiku. Section I holds the first-round row's own
 # reading, on a sonnet fixture, so it holds whatever the live row says. The Haiku and no-model allows are in section
 # 28508's step-up block.
-# A first-round reviewer on Sonnet is refused with the marker, with or without the brief's round line: the marker lifts
-# nothing above Haiku.
-role_model_refuse("role-model: round 1 reviewer on sonnet with the guard marker is denied (the live 1 guard row is haiku)",
-                  "reviewer", "sonnet", REVIEW_GUARD_MARKER + "\nCheck the guard diff.")
-role_model_refuse("role-model: round 1 reviewer on sonnet with a Round 1 line and the guard marker is denied (the live 1 guard row "
-                  "is haiku)", "reviewer", "sonnet", "Round 1 of 3. Check the guard diff.\n" + REVIEW_GUARD_MARKER)
-workflow_refuse("role-model: Workflow round 1 reviewer on sonnet with the guard marker is denied under agent-role-model",
-                _step_flow("'%s. Check the guard diff.'" % REVIEW_GUARD_MARKER, "agentType: 'reviewer', model: 'sonnet'"),
+# A first-round reviewer on Sonnet is refused with a guard or check line, with or without the brief's round line: the row
+# is haiku, and no line lifts it above Haiku.
+role_model_refuse("role-model: round 1 reviewer on sonnet with a guard or check yes line is denied (the live round 1 row is haiku)",
+                  "reviewer", "sonnet", "Check the guard diff.\n" + GUARD_LINE_YES)
+role_model_refuse("role-model: round 1 reviewer on sonnet with a Round 1 line is denied (the live round 1 row is haiku)",
+                  "reviewer", "sonnet", "Round 1 of 3. Check the guard diff.\n" + GUARD_LINE_YES)
+workflow_refuse("role-model: Workflow round 1 reviewer on sonnet is denied under agent-role-model (the live round 1 row is haiku)",
+                _step_flow("'Check the guard diff.'", "agentType: 'reviewer', model: 'sonnet'"),
                 rule=ROLE_MODEL_RULE, carries=(ROLE_REMEDY,), lacks=ROLE_LACKS)
-# With no round rows in the record, the fallback row stands in for the `1 guard` row, so the fallback must read haiku too.
-role_model_refuse("role-model: round 1 reviewer on sonnet with the guard marker is denied with no round rows (the fallback row is "
-                  "haiku)", "reviewer", "sonnet", REVIEW_GUARD_MARKER + "\nCheck the guard diff.", config=ROLE_UNPINNED_CFG)
-# Controls: a second round and a fix check keep their sonnet rows, with the marker on either.
-role_model_allow("role-model: round 2 reviewer on sonnet with the guard marker is allowed (round 2 keeps its sonnet row)",
-                 "reviewer", "sonnet", "Round 2 of 3. Check the guard diff.\n" + REVIEW_GUARD_MARKER)
-role_model_allow("role-model: fix check reviewer on sonnet with the guard marker on line two is allowed (the fix verifier row is "
-                 "sonnet)", "reviewer", "sonnet", "Fix check. Confirm the fix to the named finding.\n" + REVIEW_GUARD_MARKER)
-# The refusal of a first-round reviewer with no marker names no marker lift: the marker lifts nothing above Haiku, so naming it
-# sends the agent back to the same refusal.
-role_model_refuse("role-model: round 1 reviewer on sonnet with no marker is denied, and its remedy names no guard marker lift",
+# With no round rows in the record, the fallback row stands in for the first-round row, so the fallback must read haiku too.
+role_model_refuse("role-model: round 1 reviewer on sonnet is denied with no round rows (the fallback row is haiku)",
+                  "reviewer", "sonnet", "Check the guard diff.\n" + GUARD_LINE_YES, config=ROLE_UNPINNED_CFG)
+# Controls: a second round and a fix check keep their sonnet rows, with a guard line on either.
+role_model_allow("role-model: round 2 reviewer on sonnet with a guard or check yes line is allowed (round 2 keeps its sonnet row)",
+                 "reviewer", "sonnet", "Round 2 of 3. Check the guard diff.\n" + GUARD_LINE_YES)
+role_model_allow("role-model: fix check reviewer on sonnet with a guard or check yes line on line two is allowed (the fix verifier row "
+                 "is sonnet)", "reviewer", "sonnet", "Fix check. Confirm the fix to the named finding.\n" + GUARD_LINE_YES)
+# The refusal of a first-round reviewer names no guard line lift: no line lifts it above Haiku.
+role_model_refuse("role-model: round 1 reviewer on sonnet is denied, and its remedy names no guard or check line lift",
                   "reviewer", "sonnet", "Check the guard diff.", carries=(ROLE_REMEDY, ROUND_MARKER) + FREE_ROUND_MARKERS,
-                  lacks=ROLE_LACKS + (REVIEW_GUARD_MARKER,))
+                  lacks=ROLE_LACKS + (GUARD_LINE_YES,))
 
 
 LOG_CHECKS = LOG_CHECKS + tuple(LOG_CHECKS_EXTRA)
@@ -1632,6 +1554,8 @@ PW_NONE_PRUNE_PAREN = "Prior work: none found for prune (checked open PRs)"
 PW_NONE_PRUNE_DASH = "Prior work: none found for prune — checked open PRs"
 # Two terms, each with its own qualifier: the words after the first qualifier are a second term, so both must be searched.
 PW_NONE_PRUNE_TWO = "Prior work: none found for prune (gh pr list), merge queue (git log)"
+# Two terms, one root each in the brief: a none that a run of `prune stale` backs, since each term has a root in that run.
+PW_NONE_PRUNE_STALE = "Prior work: none found for prune, stale"
 PW_PRUNE_ALL = "gh pr list --state all --search prune"
 PW_PRUNE_OPEN = "gh pr list --state open --search prune"
 PW_PRUNE_CLOSED = "gh pr list --state closed --search prune"
@@ -1651,12 +1575,34 @@ def pw_bash(tool_id, command, result=""):
     return [role_use(tool_id, "Bash", {"command": command}), role_result(tool_id, result)]
 
 
+def pw_powershell(tool_id, command, result=""):
+    """One PowerShell call and its result."""
+    return [role_use(tool_id, "PowerShell", {"command": command}), role_result(tool_id, result)]
+
+
 def pw_mcp(tool_id, name, tool_input, result="[]"):
     """One call to the MCP tool `name` and its result."""
     return [role_use(tool_id, name, tool_input), role_result(tool_id, result)]
 
 
 PW_SEARCH_LINES = pw_bash("pw1", PW_PR_LIST, "[]") + pw_bash("pw2", PW_LOG, "")
+# A --prior-work run (decision shared-savings-every-surface, Read A) and the output the spawn check reads: `sources searched: N/N`
+# is the line before the last, and N/N names the sources that ran. Each run's words share a root with the brief it is judged with.
+PW_BUILD_PRUNE = "Round 1 of 3. Prune the stale feed."
+PW_BUILD_MQ = "Round 1 of 3. Prune the stale merge queue."  # a brief that shares a word with each term of a two-term none
+PW_BRIEF_ONE_ROOT = "Prune."  # a brief with one non-stop root: a one-word none passes on a run that holds that word
+PW_OUT_PRIOR = "sources searched: 9/9\n0 hits in docs/decisions for prior work"
+PW_OUT_PRUNE = "docs/decisions/feed.md:1: Prune the feed.\nsources searched: 9/9\n1 hits in docs/decisions for prune"
+PW_OUT_GAP = "unknown: pull requests (gh not logged in)\nsources searched: 8/9\n0 hits in docs/decisions for prune"
+PW_OUT_OTHER = "sources searched: 9/9\n0 hits in docs/decisions for merge queue"
+PW_RUN_PRIOR = pw_bash("pw60", "bin/item-search --prior-work prior work", PW_OUT_PRIOR)
+PW_RUN_PRUNE = pw_bash("pw61", "bin/item-search --prior-work prune", PW_OUT_PRUNE)
+PW_RUN_OTHER = pw_bash("pw62", "bin/item-search --prior-work merge queue", PW_OUT_OTHER)
+PW_RUN_GAP = pw_bash("pw63", "bin/item-search --prior-work prune", PW_OUT_GAP)
+# A run of two roots of the brief with one source unknown: a named line that names the unknown source backs on it.
+PW_OUT_GAP_STALE = "unknown: pull requests (gh not logged in)\nsources searched: 8/9\n0 hits in docs/decisions for prune stale"
+PW_RUN_GAP_STALE = pw_bash("pw81", "bin/item-search --prior-work prune stale", PW_OUT_GAP_STALE)
+PW_GREP_PRUNE = pw_bash("pw64", "grep -rn prune docs/decisions", "docs/decisions/feed.md:1: Prune the feed.")
 
 
 def pw_session(*searches):
@@ -1665,6 +1611,56 @@ def pw_session(*searches):
             role_result("pw0", ""), role_use("pw9", "Read", {"file_path": "README.md", "offset": 1, "limit": 20}),
             role_result("pw9", "# claude-settings")]
     return head + [line for search in searches for line in search]
+
+
+def pw_timed(lines, when, session="session_A"):
+    """The records of `lines` with a timestamp and a session id, as a transcript record carries them. The session starts at
+    its first record's timestamp, so a run stamped before that time is older than the session."""
+    out = []
+    for line in lines:
+        record = json.loads(line)
+        record["timestamp"] = when
+        record["sessionId"] = session
+        out.append(json.dumps(record))
+    return out
+
+
+PW_SESSION_START = "2026-12-06T10:00:00Z"  # the first record of a stamped session
+PW_OUT_STALE = "sources searched: 9/9\n1 hits in docs/decisions for prune stale"  # a run of two words of the brief
+PW_OUT_CRLF = "sources searched: 9/9\r\n1 hits in docs/decisions for prune stale\r\n"  # the same run, with CRLF line ends
+PW_OUT_STOP = "sources searched: 9/9\n0 hits in docs/decisions for and"  # a run whose only word is a stop word
+PW_OUT_UNKNOWN_NOTES = ("unknown: docs/notes (a file of it could not be read)\nsources searched: 8/9\n"
+                        "0 hits in docs/decisions for prune stale")  # a store the run could not read
+PW_OUT_BOTH = "sources searched: 9/9\n1 hits in docs/decisions for prune merge queue"
+PW_OUT_PRUNE_MERGE = "sources searched: 9/9\n1 hits in docs/decisions for prune merge"  # a run of one root of each term
+PW_OUT_STOP_ROOT = "sources searched: 9/9\n0 hits in docs/decisions for and the prune"  # stop words and one root the brief shares
+PW_NONE_THREE = "Prior work: none found for prune stale feed, merge queue lane"  # two terms of three roots each
+PW_BUILD_STOP = "Round 1 of 3. Prune and feed the stale queue."  # a brief whose stop words are no root
+
+
+# A --prior-work run piped into a filter (decision spawn-searches-existing-builds). PW_OUT_LONG is a run of 24 hit lines: its
+# sources line comes first and again just before its last line. A filter that cuts before that last line leaves the run unbacked.
+PW_OUT_LONG_HITS = ["docs/decisions/feed-%d.md:1: Prune the stale feed %d." % (n, n) for n in range(1, 25)]
+PW_OUT_LONG_LINES = (["sources searched: 9/9"] + PW_OUT_LONG_HITS
+                     + ["sources searched: 9/9", "24 hits in docs/decisions for prune stale"])
+PW_OUT_HEAD12 = "\n".join(PW_OUT_LONG_LINES[:12])  # `| head -12`: the first 12 lines, the last one cut off
+PW_OUT_HEAD14 = "\n".join(PW_OUT_LONG_LINES[:14])  # `| cut -c1-300 | head -14`
+PW_OUT_SELECT20 = "".join(line + "\r\n" for line in PW_OUT_LONG_LINES[:20])  # `| Select-Object -First 20`, CRLF ends
+PW_OUT_LAST_LINE = PW_OUT_LONG_LINES[-1]  # `| tail -1`: the last line alone, no sources line
+PW_OUT_TAIL_TWO = "\n".join(PW_OUT_LONG_LINES[-2:])  # `| tail -2`: the second sources line, then the last line
+
+# Closest matches: a run with no hit prints its closest steps and records, and its last line names the first step. The sources
+# lines stay plain, so an older guard still counts the run (lint/test_item_search.py measures each shape).
+PW_OUT_CLOSEST = ("sources searched: 9/9\nclosest step: beta-step: Feed the stale lanes.\n"
+                  "closest record: docs/decisions/feed-queue.md: Feed the queue later.\n"
+                  "sources searched: 9/9\n0 hits in docs/decisions for prune (closest: beta-step)")
+PW_NONE_PRUNE_CLOSEST = "Prior work: none found for prune (closest: beta-step, unrelated because it only holds the lanes)"
+PW_NONE_PRUNE_CLOSEST_NESTED = "Prior work: none found for prune (closest: beta-step, unrelated because it holds the lanes (not the feed))"
+PW_NONE_PRUNE_CLOSEST_ALPHA = "Prior work: none found for prune (closest: alpha-beta-step, unrelated because it only holds the lanes)"
+PW_NONE_PRUNE_CLOSEST_PREFIX = "Prior work: none found for prune (closest: beta-step-2, unrelated because it only holds the lanes)"
+# A run that showed 100 of its 150 hits: the unshown-hits line sits before the closing sources line.
+PW_OUT_MORE = ("sources searched: 9/9\ndocs/decisions/feed.md:1: Prune the feed.\nshowing 100 of 150\n"
+               "sources searched: 9/9\n150 hits in docs/decisions for prune")
 
 
 PW_LINES = {
@@ -1717,7 +1713,99 @@ PW_LINES = {
     "test-tail-c5": pw_session(pw_bash("pw50", PW_FOO_ITEM + " | tail -c5", PW_FOO_ZERO)),
     "test-tail-plus2": pw_session(pw_bash("pw51", PW_FOO_ITEM + " | tail +2", PW_FOO_ZERO)),
     "test-tail-f": pw_session(pw_bash("pw52", PW_FOO_ITEM + " | tail -f", PW_FOO_ZERO)),
+    # The same searches as above, each with a --prior-work run added: the none or the named line is backed by that run.
+    "both-run": pw_session(PW_SEARCH_LINES, PW_RUN_PRIOR),
+    "mcp-run": pw_session(pw_mcp("pw11", "mcp__github__search_pull_requests", {"query": "repo:o/r prior work"}),
+                          pw_bash("pw12", PW_LOG, ""), PW_RUN_PRIOR),
+    "mcp-plugin-run": pw_session(pw_mcp("pw21", "mcp__plugin_github_github__search_pull_requests",
+                                        {"query": "repo:o/r prior work"}),
+                                 pw_bash("pw22", PW_LOG, ""), PW_RUN_PRIOR),
+    "prune-all-branch-run": pw_session(pw_bash("pw25", PW_PRUNE_ALL, "[]"), pw_bash("pw26", PW_BRANCH_LIST, "  main"),
+                                       PW_RUN_PRUNE),
+    "prune-mq-all-branch-run": pw_session(pw_bash("pw35", PW_PRUNE_ALL, "[]"), pw_bash("pw36", PW_OTHER_ALL, "[]"),
+                                          pw_bash("pw37", PW_BRANCH_LIST, "  main"), PW_RUN_PRUNE),
+    "prune-open-closed-run": pw_session(pw_bash("pw27", PW_PRUNE_OPEN, "[]"), pw_bash("pw28", PW_PRUNE_CLOSED, "[]"),
+                                        pw_bash("pw29", PW_BRANCH_LIST, "  main"), PW_RUN_PRUNE),
+    # The --prior-work runs the spawn check refuses: a one-keyword grep, a run of other words, a run with a source unknown,
+    # and a none that has both searches but no run.
+    "grep-prune": pw_session(PW_GREP_PRUNE),
+    "run-other": pw_session(PW_RUN_OTHER),
+    "run-gap": pw_session(PW_RUN_GAP),
+    "run-gap-two": pw_session(PW_RUN_GAP_STALE),
+    "run-full": pw_session(PW_RUN_PRUNE),
+    "prune-all-branch-other": pw_session(pw_bash("pw65", PW_PRUNE_ALL, "[]"), pw_bash("pw66", PW_BRANCH_LIST, "  main"),
+                                         PW_RUN_OTHER),
+    # Runs of one or two words of a brief, a stop word, CRLF ends, a store the run could not read, and runs stamped before
+    # the session or by another session.
+    "run-two-roots": pw_session(pw_bash("pw70", "bin/item-search --prior-work prune stale", PW_OUT_STALE)),
+    "run-stop-word": pw_session(pw_bash("pw71", "bin/item-search --prior-work and", PW_OUT_STOP)),
+    "run-crlf": pw_session(pw_bash("pw72", "bin/item-search --prior-work prune stale", PW_OUT_CRLF)),
+    "run-unknown-notes": pw_session(pw_bash("pw73", "bin/item-search --prior-work prune stale", PW_OUT_UNKNOWN_NOTES)),
+    "run-stale-start": pw_timed(pw_session(), PW_SESSION_START)
+    + pw_timed(pw_bash("pw74", "bin/item-search --prior-work prune stale", PW_OUT_STALE), "2026-12-05T09:00:00Z"),
+    "run-other-session": pw_timed(pw_session(), PW_SESSION_START)
+    + pw_timed(pw_bash("pw75", "bin/item-search --prior-work prune stale", PW_OUT_STALE), "2026-12-06T10:05:00Z",
+               session="session_B"),
+    "prune-mq-all-branch-both-run": pw_session(pw_bash("pw76", PW_PRUNE_ALL, "[]"), pw_bash("pw77", PW_OTHER_ALL, "[]"),
+                                               pw_bash("pw78", PW_BRANCH_LIST, "  main"),
+                                               pw_bash("pw79", "bin/item-search --prior-work prune merge queue", PW_OUT_BOTH)),
+    # The depth rule: a none for one word backs on a run of two roots of the brief, and each term of a none needs its roots.
+    "prune-all-branch-two": pw_session(pw_bash("pw82", PW_PRUNE_ALL, "[]"), pw_bash("pw83", PW_BRANCH_LIST, "  main"),
+                                       pw_bash("pw84", "bin/item-search --prior-work prune stale", PW_OUT_STALE)),
+    "prune-open-closed-two": pw_session(pw_bash("pw85", PW_PRUNE_OPEN, "[]"), pw_bash("pw86", PW_PRUNE_CLOSED, "[]"),
+                                        pw_bash("pw87", PW_BRANCH_LIST, "  main"),
+                                        pw_bash("pw88", "bin/item-search --prior-work prune stale", PW_OUT_STALE)),
+    "prune-merge-run": pw_session(pw_bash("pw89", "bin/item-search --prior-work prune merge", PW_OUT_PRUNE_MERGE)),
+    "stop-root-run": pw_session(pw_bash("pw90", "bin/item-search --prior-work and the prune", PW_OUT_STOP_ROOT)),
+    # Exists, and cannot be opened: the writer makes it unreadable after it is written.
+    "unreadable-file": pw_session(pw_bash("pw91", "bin/item-search --prior-work prune stale", PW_OUT_STALE)),
+    # The --prior-work run piped into a filter: a filter that keeps its sources line and last line backs it; one that cuts either
+    # refuses the spawn, and the refusal quotes the filter.
+    "pipe-kept-head": pw_session(pw_bash("pw92", "bin/item-search --prior-work prune stale 2>&1 | head -20", PW_OUT_STALE)),
+    "pipe-kept-select": pw_session(pw_powershell("pw93", "bin/item-search --prior-work prune stale | Select-Object -First 20",
+                                                 PW_OUT_CRLF)),
+    "pipe-kept-tail-2": pw_session(pw_bash("pw94", "bin/item-search --prior-work prune stale | tail -2", PW_OUT_TAIL_TWO)),
+    "pipe-cut-head": pw_session(pw_bash("pw95", "bin/item-search --prior-work prune stale | head -12", PW_OUT_HEAD12)),
+    "pipe-cut-head-cut": pw_session(pw_bash("pw96", "bin/item-search --prior-work prune stale | cut -c1-300 | head -14",
+                                            PW_OUT_HEAD14)),
+    "pipe-cut-select": pw_session(pw_powershell("pw97", "bin/item-search --prior-work prune stale | Select-Object -First 20",
+                                                PW_OUT_SELECT20)),
+    "pipe-cut-tail-1": pw_session(pw_bash("pw98", "bin/item-search --prior-work prune stale | tail -1", PW_OUT_LAST_LINE)),
+    "prune-closest": pw_session(pw_bash("pw99", "bin/item-search --prior-work prune", PW_OUT_CLOSEST)),
+    "prune-more": pw_session(pw_bash("pw100", "bin/item-search --prior-work prune", PW_OUT_MORE)),
 }
+
+
+# On Windows chmod 0 does not stop a read, so the guard would read the file and print no note. The fixture holds the file
+# open with no sharing instead, so another process's open fails as an unopenable file's does on POSIX. Each handle is
+# released before the run folder goes (RELEASE_BEFORE_CLEANUP in hooks/test_guard.py), or Windows keeps the folder.
+UNOPENABLE_HANDLES = []
+
+
+def hold_unopenable(path):
+    """Open `path` for read with no sharing, and keep the handle until release_unopenable closes it."""
+    import ctypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = ctypes.c_void_p
+    kernel32.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                     ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    # GENERIC_READ, a share mode of 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL
+    handle = kernel32.CreateFileW(path, 0x80000000, 0, None, 3, 0x80, None)
+    if handle in (None, ctypes.c_void_p(-1).value):
+        raise OSError(ctypes.get_last_error(), "could not hold %s open with no sharing" % path)
+    UNOPENABLE_HANDLES.append((kernel32, handle))
+
+
+def release_unopenable():
+    """Close each handle hold_unopenable kept. A second call does nothing."""
+    while UNOPENABLE_HANDLES:
+        kernel32, handle = UNOPENABLE_HANDLES.pop()
+        kernel32.CloseHandle(handle)
+
+
+RELEASE_BEFORE_CLEANUP.append(release_unopenable)
+atexit.register(release_unopenable)
 
 
 def write_pw_transcripts():
@@ -1730,8 +1818,12 @@ def write_pw_transcripts():
     agent_dir = os.path.join(PW_DIR, "agent", "subagents")  # agent_transcript_dir: the session's path minus .jsonl, then the subagents/ folder
     os.makedirs(agent_dir, exist_ok=True)
     with open(os.path.join(agent_dir, "agent-a1.jsonl"), "w", encoding="utf-8") as handle:
-        handle.write("\n".join(pw_session(PW_SEARCH_LINES)) + "\n")
+        handle.write("\n".join(pw_session(PW_SEARCH_LINES + PW_RUN_PRIOR)) + "\n")
     os.makedirs(pw_path("unreadable"), exist_ok=True)
+    if os.name == "nt":
+        hold_unopenable(pw_path("unreadable-file"))
+    else:
+        os.chmod(pw_path("unreadable-file"), 0)  # a file that exists and cannot be opened: no read of it succeeds
 
 
 lazy_fixture([pw_path(name) for name in PW_LINES] + [pw_path("unreadable")], write_pw_transcripts)
@@ -1760,16 +1852,16 @@ add("prior-work: a record-writer spawn with no Prior work line is refused", "den
     config=ROLE_REAL_CFG, tool="Agent", **role_input("record-writer", "haiku", "Record the decision."))
 add("prior-work: a designer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("designer", "opus", "Draw the mockup."))
-add("prior-work: a record-writer spawn whose none found for its words is allowed when the pull-request listing and a branch search ran",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
+add("prior-work: a record-writer spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("record-writer", "haiku", "Record the decision.\n" + PW_NONE_FOR))
-add("prior-work: a designer spawn whose none found for its words is allowed when the pull-request listing and a branch search ran",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
+add("prior-work: a designer spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("designer", "opus", "Draw the mockup.\n" + PW_NONE_FOR))
 add("prior-work: a refuter spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(REFUTER, "opus", "Refute the plan."))
 add("prior-work: a design-reviewer spawn with no Prior work line is allowed", "allow",
-    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "opus", "Review the mockup."))
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "sonnet", "Review the mockup."))
 # Only a reader's spawn is exempt (rule spawn-searches-existing-builds). A Plan spawn and a spawn with no subagent_type are
 # judged, since neither is a reader. A `plugin:` prefix does not hide a reader's role, and a `plugin:` builder is still judged.
 add("prior-work: a Plan spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
@@ -1926,9 +2018,10 @@ add("prior-work: a builder spawn whose Prior work line is tbd is refused", "deny
 add("prior-work: a builder spawn whose Prior work line is a placeholder beside n/a is refused", "deny", PW_RULE,
     carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
     **role_input("builder", "sonnet", PW_BUILD + "\nPrior work: <#N|branch> | n/a"))
-# A line that names a path passes with no search read: the path is not resolved, and the transcript holds no search.
-add("prior-work: a builder spawn whose Prior work line names a path is allowed with no search in its transcript", "allow",
-    config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
+# A line that names a path is not resolved, and it passes only after a --prior-work run in the session (decision
+# shared-savings-every-surface, Read A): with a readable transcript that holds no run, it is refused.
+add("prior-work: a builder spawn whose Prior work line names a path is refused with no --prior-work run in its transcript", "deny",
+    PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\nPrior work: docs/decisions/spawn-searches-existing-builds.md"))
 # A parenthesised qualifier after n/a, or after a bare none, names nothing. The same qualifier after a pull-request number names
 # that pull request, so it passes: the control below holds the parser to the words before the parenthesis.
@@ -1959,17 +2052,17 @@ add("prior-work: a builder spawn whose none found for its words is refused when 
 add("prior-work: a builder spawn whose none found for its words is refused when only an item-search ran", "deny", PW_RULE,
     carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("zero-item"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is allowed when the pull-request listing and a branch search ran",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
+add("prior-work: a builder spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is allowed when an agent of its session ran both searches",
+add("prior-work: a builder spawn whose none found for its words is allowed when an agent of its session ran both searches and a --prior-work run",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("agent"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is allowed for the cloud form, a GitHub MCP pull-request search and a branch search",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp"),
+add("prior-work: a builder spawn whose none found for its words is allowed for the cloud form, a GitHub MCP pull-request search, a branch search and a --prior-work run",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-run"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-add("prior-work: a builder spawn whose none found for its words is allowed for the session connector form, a plugin GitHub MCP pull-request search and a branch search",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-plugin"),
+add("prior-work: a builder spawn whose none found for its words is allowed for the session connector form, a plugin GitHub MCP pull-request search, a branch search and a --prior-work run",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-plugin-run"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
 add("prior-work: a builder spawn whose none found for its words is refused when the pull-request search is not a GitHub MCP tool",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-prefix"),
@@ -1983,30 +2076,31 @@ add("prior-work: a builder spawn whose none found for its words is refused when 
 add("prior-work: a builder spawn whose none found for its words is allowed when its transcript cannot be read", "allow",
     config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
-# The words of a none end at a parenthesis or an em dash. A qualifier after them is no word that the searches must hold, so a
-# none for `prune` is backed by an every-state listing of `prune` and one branch search, with or without the qualifier.
-add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is allowed when an every-state listing and a branch search ran",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch"),
-    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_PAREN))
-add("prior-work: a builder spawn whose none found for prune, with an em dash before its qualifier, is allowed when an every-state listing and a branch search ran",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch"),
-    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_DASH))
+# The words of a none end at a parenthesis or an em dash. A qualifier after them is no word that the searches must hold. A none
+# for one word backs nothing, with or without the qualifier: a run must share two roots with the brief, and a none needs a root
+# of each term, so a none for `prune` alone is never backed.
+add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is allowed when an every-state listing, a branch search and a --prior-work run of two roots ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch-two"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_PAREN))
+add("prior-work: a builder spawn whose none found for prune, with an em dash before its qualifier, is allowed when an every-state listing, a branch search and a --prior-work run of two roots ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch-two"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_DASH))
 # A none's words run on past a parenthesised qualifier when a comma follows it. Each term needs its own search: a search of
 # `prune` alone does not back the second term, `merge queue`.
 add("prior-work: a builder spawn whose none found for prune, with a second term after its parenthesised qualifier, is refused when only the first term was searched",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_TWO))
-add("prior-work: a builder spawn whose none found for prune, with a second term after its parenthesised qualifier, is allowed when both terms were searched",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-mq-all-branch"),
-    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_TWO))
+add("prior-work: a builder spawn whose none found for prune, with a second term after its parenthesised qualifier, is allowed when both terms were searched and a --prior-work run ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-mq-all-branch-both-run"),
+    **role_input("builder", "sonnet", PW_BUILD_MQ + "\n" + PW_NONE_PRUNE_TWO))
 add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is refused with no search in its transcript",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_PAREN))
-# Two pull-request listings, open and closed as separate calls, are every state together. Either one alone is not, and a
-# listing of other words is not either.
-add("prior-work: a builder spawn whose none found for prune is allowed when the open and closed pull-request listings and a branch search ran",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-closed"),
-    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE))
+# Two pull-request listings, open and closed as separate calls, are every state together. A none for one word backs on a run
+# of two roots of the brief, so the listings and the run allow it.
+add("prior-work: a builder spawn whose none found for prune is allowed when the open and closed pull-request listings, a branch search and a --prior-work run of two roots ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-closed-two"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE))
 add("prior-work: a builder spawn whose none found for prune is refused when only the open pull-request listing and a branch search ran",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-branch"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE))
@@ -2015,14 +2109,14 @@ add("prior-work: a builder spawn whose none found for prune is refused when the 
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE))
 
 # The forms of the Prior work line that the none cases above re-point, each with a backed none: the parser reads each form.
-add("prior-work: a builder spawn whose Prior work line has its colon outside the bold is allowed when a search backs its none",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
+add("prior-work: a builder spawn whose Prior work line has its colon outside the bold is allowed when a search and a --prior-work run back its none",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("builder", "sonnet", PW_BUILD + "\n**Prior work**: none found for prior work"))
-add("prior-work: a builder spawn whose Prior work line is a numbered list item is allowed when a search backs its none",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
+add("prior-work: a builder spawn whose Prior work line is a numbered list item is allowed when a search and a --prior-work run back its none",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("builder", "sonnet", PW_BUILD + "\n1. Prior work: none found for prior work"))
 add("prior-work: a builder spawn with a fenced example and a backed none outside the fence is allowed", "allow",
-    config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
+    config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_FENCED + "\n" + PW_NONE_FOR))
 
 # A test-author's none means no covering case, so it is backed by an item-search of the suite with 0 hits, and by nothing else.
@@ -2085,13 +2179,159 @@ add("prior-work: a test-author spawn whose none found for foo is refused when th
 add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -f",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-f"),
     **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+# The --prior-work run piped into a filter (the rows above are the no-`--prior-work` tail rule, unchanged). A filter that keeps the
+# run's sources line and last line backs the Prior work line; a filter that cuts either refuses it, and the refusal names the pipe.
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into head -20 keeps both lines",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-kept-head"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into PowerShell's Select-Object keeps both CRLF lines",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-kept-select"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into tail -2 keeps both lines",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-kept-tail-2"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into head -12 cut its last line, and the refusal names that pipe",
+    "deny", PW_RULE, carries=("head -12",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-head"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into cut and head -14 cut its last line, and the refusal names that pipe",
+    "deny", PW_RULE, carries=("head -14",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-head-cut"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into PowerShell's Select-Object cut its last line, and the refusal names that pipe",
+    "deny", PW_RULE, carries=("Select-Object -First 20",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-select"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into tail -1 lost its sources line, and the refusal names that pipe",
+    "deny", PW_RULE, carries=("tail -1",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-tail-1"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+
+# ---- the --prior-work run (decision shared-savings-every-surface, Read A): a Prior work line passes only after that run in the
+# session, with words that share a root with the brief and with every source run. A named line needs the run as well. A line
+# that names a branch in flight passes with the run. A none with both searches and no run is refused.
+# A named line with a one-keyword grep, a run of other words, or a run with a source unknown that the line does not name, is refused.
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its transcript holds only a one-keyword grep",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("grep-prune"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run used words the brief does not share",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a branch is refused when its --prior-work run left a source unknown and the line names no pull request",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-gap-two"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\nPrior work: branch lane-step-dup"))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run left a source unknown and the line names that pull request",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-gap-two"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\nPrior work: #3285 (open)"))
+add("prior-work: a builder spawn whose Prior work line names a pull request and a branch in flight is allowed after a --prior-work run that printed every source",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-two-roots"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+# A none passes only with the run: both searches alone, or the run alone, is not enough for a builder's none.
+add("prior-work: a builder spawn whose none found for prune is refused when the pull-request listing and a branch search ran with no --prior-work run",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE))
+add("prior-work: a builder spawn whose none found for prune, stale is allowed when a --prior-work run of both roots printed every source, with no pull-request listing or branch search",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-two-roots"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE_STALE))
+add("prior-work: a builder spawn whose none found for prune is refused when its --prior-work run used other words, though both searches ran",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch-other"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE))
+add("prior-work: a builder spawn whose none found for its words is refused when the pull-request listing and a branch search ran with no --prior-work run",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
 
 
-# ---- cost (rule outcomes-mechanize-rules): a line that names no none starts no process and reads no transcript. The probe
-# is guard_probe in section 43860, the one home of the open and start counts. The control proves the probe sees a transcript
-# read on a none, so the pin below is not vacuous. The pin is green on the old code too: it guards the new reader's cost.
+# ---- The --prior-work run backs a line only as its rules say. A none needs its run to share a root with every term of the
+# none. A named or none line needs the run to share two non-stop words with the brief, or every word of a one-word brief. A
+# stop word backs nothing. A run older than the session start, or run by another session, backs nothing. A CRLF run passes.
+# A store the run could not read is named by its path.
+add("prior-work: a builder spawn whose none found for prune, merge queue is refused when its --prior-work run shares a word with the first term only",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-two-roots"),
+    **role_input("builder", "sonnet", PW_BUILD_MQ + "\n" + PW_NONE_PRUNE_TWO))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run shares one word with the brief",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run shares two words with the brief",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-two-roots"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run's only word is a stop word",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-stop-word"),
+    **role_input("builder", "sonnet", "Round 1 of 3. Prune and feed the stale queue.\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run is older than the session start",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-stale-start"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run was run by another session",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", session="session_A", transcript=pw_path("run-other-session"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when the brief has one word and the run has it",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+    **role_input("builder", "sonnet", "Prune.\n" + PW_PR))
+add("prior-work: a builder spawn whose none found for prune is refused when its --prior-work run shares one word with the brief",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run ends its lines in CRLF",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-crlf"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names an unreadable store by its path is allowed when the run printed it unknown",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-unknown-notes"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\nPrior work: docs/notes"))
+
+
+# ---- closest matches (decision spawn-searches-existing-builds): a none over a run that printed a closest step names its closest id,
+# and a none over a run that showed only part of its hits is refused. A none over a run with no closest step needs no id (the
+# none-allowed cases above).
+add("prior-work: a builder spawn whose none found for prune is refused without the closest id when its --prior-work run printed a closest step",
+    "deny", PW_RULE, carries=("closest",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE))
+add("prior-work: a builder spawn whose none found for prune names the closest id and says why it is unrelated is allowed",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST))
+add("prior-work: a builder spawn whose none found for prune names the closest id, with a parenthesis inside its why, is allowed",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST_NESTED))
+# An id that holds the closest id as a part (`alpha-beta-step`) or as a prefix (`beta-step-2`) names another step, so the none is refused.
+add("prior-work: a builder spawn whose none found for prune names alpha-beta-step, not the closest beta-step, is refused",
+    "deny", PW_RULE, carries=("closest",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST_ALPHA))
+add("prior-work: a builder spawn whose none found for prune names beta-step-2, not the closest beta-step, is refused",
+    "deny", PW_RULE, carries=("closest",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST_PREFIX))
+add("prior-work: a builder spawn whose none found for prune is refused when its --prior-work run showed only part of its hits",
+    "deny", PW_RULE, carries=(("showing", "not shown"),), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-more"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE))
+
+
+# ---- the depth rule (decision shared-savings-every-surface, Read A): a none's every term needs its roots in the run, and the run
+# needs two roots of the brief, or every root of a brief with fewer. A stop word is no root. A transcript that exists and cannot
+# be opened backs nothing, and the spawn is allowed with a note that the transcript was unknown.
+# A one-word none backs on a run that holds its word, when the brief has one root.
+add("prior-work: a builder spawn whose none found for prune is allowed when its brief has one root and its --prior-work run holds prune",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+    **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
+add("prior-work: a builder spawn whose none found for prune is refused when its brief has one root and its --prior-work run lacks prune",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
+    **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
+# Two terms of three roots each: a run of one root of each term shares a root with each, not two with each, so it backs nothing.
+add("prior-work: a builder spawn whose none found for two three-root terms is refused when its --prior-work run shares one root with each term",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-merge-run"),
+    **role_input("builder", "sonnet", PW_BUILD_MQ + "\n" + PW_NONE_THREE))
+# Stop words and one root of the brief: the brief needs two roots, and `and` and `the` are no root, so the run backs nothing.
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run holds stop words and one root the brief shares",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("stop-root-run"),
+    **role_input("builder", "sonnet", PW_BUILD_STOP + "\n" + PW_PR))
+# A transcript that exists and cannot be opened: the spawn is allowed, and the note (on stderr: an allow prints no reason on
+# stdout) says the check failed open, unknown and not refused.
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed, with an unknown note, when its transcript cannot be opened",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable-file"), stderr_carries=("unknown, not refused",),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose none found for prune, stale is allowed, with an unknown note, when its transcript cannot be opened",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable-file"), stderr_carries=("unknown, not refused",),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE_STALE))
+
+
+# ---- cost (rule outcomes-mechanize-rules): a Prior work line reads the session transcript once, to find the --prior-work run,
+# and starts no process. The probe is guard_probe in section 43860, the one home of the open and start counts. The control proves
+# the probe sees a transcript read on a none, so the pin below is not vacuous. The pin reads one open on the run-two-roots transcript,
+# and was 0 opens before the run was read (red on the old code, the named line reads no transcript). The run is one of two roots
+# of the brief, so it backs the line under the depth rule.
 PW_CONTROL_LABEL = "prior-work: the probe sees the transcript open on a builder spawn whose none is searched"
-PW_PIN_LABEL = "prior-work: a builder spawn whose Prior work line names a PR opens no transcript and starts no process"
+PW_PIN_LABEL = "prior-work: a builder spawn whose Prior work line names a PR, after a --prior-work run, opens its transcript once and starts no process"
 PW_PROBE_LABEL = "prior-work: the probe counts one child start for one child process"
 
 
@@ -2111,16 +2351,17 @@ def pw_control_check():
 
 
 def pw_pin_check():
-    verdict, reason, opened, started = pw_probe(PW_BUILD + "\n" + PW_PR, pw_path("unsearched"))
+    verdict, reason, opened, started = pw_probe(PW_BUILD_PRUNE + "\n" + PW_PR, pw_path("run-two-roots"))
     if verdict == "error":
         return False, "the guard run failed under the probe: %s" % reason
     if verdict != "allow":
-        return False, "a builder spawn whose Prior work line names a PR was not allowed: %s" % reason[:100]
-    if opened:
-        return False, "a builder spawn whose Prior work line names a PR opened its transcript %d time(s), not 0" % opened
+        return False, "a builder spawn whose Prior work line names a PR, after a full run, was not allowed: %s" % reason[:100]
+    if opened != 1:
+        return False, ("a builder spawn whose Prior work line names a PR, after a full run, opened its transcript %d time(s), "
+                       "not 1" % opened)
     if started:
         return False, "a builder spawn whose Prior work line names a PR started %d child process(es), not 0" % started
-    return True, "a builder spawn whose Prior work line names a PR opens its transcript 0 times and starts no process"
+    return True, "a builder spawn whose Prior work line names a PR, after a full run, opens its transcript once and starts no process"
 
 
 def pw_probe_check():

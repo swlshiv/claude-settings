@@ -1,0 +1,1 @@
+- export-all-leftover-untested: no case pins the --all verdict line for a leftover copy that the run commits. PR 4565, F11. Decision: page-moves-off-claude-artifacts. Seen: 2026-12-09 x1

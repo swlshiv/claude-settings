@@ -1,0 +1,1 @@
+- pr4526-escalation-queued-fails: PR 4526 (queued-send count): an escalation whose own result is queued counts as failed, because the failed set includes undelivered ids (hooks/feedback_guard.py:931; lint/_transcript.py:689). So an escalation to a busy parent never counts. The note at hooks/feedback_guard.py:1008-1012 does not say so. Seen: 2026-12-10 x1

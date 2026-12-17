@@ -1,30 +1,54 @@
-# Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop
+# Usage brake: 82% no Workflow, 85% no new sessions, 88% wind-down, 92% saving step, 96% hardstop
 
 ## The ruling
 
-Owner, 2026-11-26 13:57 CST, the newest words on the thresholds. Quoted exactly:
+Owner, 2026-12-13 21:47 CST: "Yes, build them", the five lines: 82, 85, 88, 92 and 96.
 
-> "ya make it basically 90% is cautious, 93% is the wind down beginning, 97% hard stop"
+Owner, 2026-12-13 21:27 CST: "And ya build them": the report that answers a safe stop, the prompt's wording, and resuming stopped sessions in bulk.
 
-On close items the owner said: "This should be resumed to land". On the new-work line he said: "this should be 90%".
+Owner, 2026-12-13 21:38 CST: "Yes, add it": the check for idle sessions.
 
-Far work: owner, 2026-11-26 13:47 CST: "those that are far get their stuff saved/committed and marked as a handoff part of their agenda". Its 94% start is replaced by the 13:57 words.
-
-It replaces the earlier numbers.
+Owner, 2026-12-06 16:09 CST, typed in the usage-brake lane: "stop at 95% and override lfits probably fits right?" The typed override still lifts a refusal; the lines above replace the number. At the same time he picked "Sessions only" for the session-start line, then 90% and now 85%: every Agent and Task spawn still passes there. On 2026-12-13 13:34 CST, typed in the usage-brake lane, he said: "funnily enough, this specific account does have the 5 hour limit i said none of my accounts would have, are u able to see it // fix it so that even these kinds of accounts will dynamically work?"
 
 ## The rule
 
-- At 90% usage, cautious. Start no new work.
-- At 93%, wind-down begins.
-  - Work close to main: resume it to land.
-  - Work far from main: save and commit it. Mark it in the session's handoff as part of its agenda.
-- At 97%, hard stop. All agents stop.
+The numbers in this table are the defaults, not the live numbers. The person can save other lines (see "Saved lines" below), so this table can drift from what a session enforces. `/brake` shows the lines in force.
+
+| at | action | refuses | still passes |
+|---|---|---|---|
+| 82 | no Workflow | `Workflow` | the rest |
+| 85 | no new sessions | + session starts | all Agent and Task spawns |
+| 88 | wind-down | + new-work spawns; one `/safe-stop` prompt | `reviewer`, `refuter`, `Explore`, briefs opening `Round 2 of 3`, `Round 3 of 3` or `Fix check` |
+| 92 | saving step | everything else | main session only: one git line, the read and write of its own handoff |
+| 96 | hardstop | everything | nothing; the typed override lifts it |
+
+- Wind-down: close work lands, far work is saved, committed and marked in the handoff.
+- The level is the higher of the all-models `five_hour` and `seven_day` readings. Per-model windows and `spend_limit` do not count. The same five lines serve both windows: a session pick under his 13:34 CST Dec 13 words, not his ruling. A five-hour window refills often, so it can cross the wind-down line, and send its `/safe-stop` prompt, several times a day. A window whose reset time has passed sets no level, so a refilled five-hour window stops refusing before the next reading. The reading comes from the session's own `session.measure` event, the account that session runs on, never from a shell login: a `claude -p` probe on 2026-12-06 read the other account (98%, while the session's account read 61%). Measured 2026-12-13 13:49 CST, a throwaway mod in a desktop session: `rateLimits` held `five_hour` 31% and `seven_day` 8%.
+
+## Saved lines
+
+The five lines are the defaults. The person can save others with `/brake 82 85 88 92 96` (owner, three Dec 10 2026 box answers, filed as ruling `own-usage-brake-slash-command-picks`, roadmap commit f1d5edfcd6). The mod keeps them in its store under the key `brake-levels` and reads that key at each `session.measure` reading, so a save reaches every session on the machine at its next reading, and nothing is read on a tool call. A save reads it too, as does a `/brake` or `/brake usage` read-out before the first reading. The forms of the one command (owner, typed 2026-12-13 14:14 CST: "One /brake command"):
+
+- `/brake` shows both brakes: each usage line with its number, its word and what happens there, and the load brake's mode (decision `machine-load-brake`, the modes).
+- `/brake usage` shows the usage lines.
+- `/brake usage 82 85 88 92 96`, and the older `/brake 82 85 88 92 96`, set all five.
+- `/brake usage <word> <n>` sets one line, from the saved lines. The words are `workflows` (82), `sessions` (85), `winddown` (88), `save` (92) and `hardstop` (96). `wind down`, `hard stop` and `93%` are read too. The usage-brake lane relayed this form as the owner's; he approved sending it, not each word.
+
+Any other words are refused, and a refused input saves nothing and says why.
+
+The same reading is shown by `/brake`, `/brake usage` and `/board text`: each window's percent and reset time, the level in force, the next line and the lines in force. Lines that are not ascending numbers from 1 to 100 save nothing. A stored value that is missing, bad, out of order, not five numbers or unreadable gives the defaults, never no brake. The wind-down prompt marker `brake:<id>` records the line it was set under, and a crossing ends under the lower of that line and the line now, so moving the line mid-crossing sends no second prompt.
+
+Gap, accepted (ruling `own-usage-brake-slash-command-picks`, the self-edit pick): the store file is plain JSON at `~/.claude/plugins/store/session-board_<install>.json` with no guard on it. A session under 92% can still edit that file, and so move or loosen the lines, or change a saved reading, stop mark or resume request. The owner chose to add no guard.
+
+The mod sends no message to another session. A Resume press on `/board` saves a request in the store. The session it names reads its own request on its heartbeat and sends the prompt to itself, never while its level is at or over the wind-down line. So a press in one session starts a turn in another.
+
+Whether the desktop app and a terminal share one store file is unmeasured. Observed 2026-12-10: one `session-board_claude-settings-*.json` exists on this Mac, last written 2026-12-05.
 
 ## Why
 
-The gap from 93% to 97% leaves room to land close work and save far work before the hard stop.
+The steps cost less at each level than one wall. A seven-day window can hold the 92% and 96% lines for days, so the override matters.
 
-Unmeasured: how often an account runs out mid-work, and how much unsaved work each time is lost.
+Measured 2026-12-06 (Haiku probes, one run each): a mod's `{ deny }` refuses a main-session call and a call inside an Explore agent. Measured 2026-12-06 17:46 CST in this desktop session: a throwaway mod's `session.measure` read `seven_day` 68%, resetting 2026-12-12 19:00 UTC; `get_usage` for the same session read 69%, same reset. In that one reading the mod matched the session's own account, one point apart (the shell login read the other one). Unmeasured: workflow agents and engine forks; how often an account runs out mid-work.
 
 ## Where the brake lives
 
@@ -46,12 +70,18 @@ The brake applies to subscription accounts only. Token-billed accounts have no l
 
 ## Build (not ruled, unmeasured)
 
-Built in `mods/session-board`. These are design picks, not owner rulings. Each one agrees with the ruled thresholds above. The type file read for the picks is `mods/types/claude-code.d.ts` of the claude-code-plugins marketplace (not tracked in this repo).
+Built in `mods/session-board`. These are design picks, not owner rulings. Each one agrees with the ruled levels above. The type file read for the picks is `mods/types/claude-code.d.ts` of the claude-code-plugins marketplace (not tracked in this repo).
 
-- Read: the `session.measure` event. Its `rateLimits` list holds windows `{ kind, percentUsed, resetsAt }`. The level is the higher of `five_hour` and `seven_day`. `spend_limit` is ignored. An empty list, or no reading yet, means no brake: a token-billed account never brakes, and a subscription account is free until its first reading.
-- At 90%: start no new work. `tool.call` returns `{ deny }` for `Workflow`, the two session starts (`SESSION_START_TOOLS`) and each `Agent` or `Task` spawn. A spawn passes when its `subagent_type` is `reviewer`, `refuter` or `Explore`, or its brief's first non-blank line begins `Round 2 of 3`, `Round 3 of 3` or `Fix check`, so open work can land.
-- At 93%: wind-down. The mod sends the session one queued prompt, the `/safe-stop` text (`safeStop` in `mods/session-board/hooks/register.mjs`), once per crossing. Close work lands. Far work is saved, committed and marked in the handoff. The store key `brake:<id>` marks the crossing, so a mod reload inside it sends nothing. A reading under 93% removes the marker.
-- At 97%: all agents stop. `tool.call` returns `{ deny }` for every call, the main session's and each agent's, except, in the main session only, one `git push`, `git status`, `git add` or `git commit` line and a write to the session's own `handoffs/<id>.md`. Every agent call is refused, `git push` included. The command must not chain a second command. `chainsCommands` in `mods/session-board/hooks/lib.mjs` reads a command as chaining when:
+- Lines: `BRAKE_LEVELS` holds the defaults. `brakeRows` in `lib.mjs` builds the rows in force from the saved lines at each reading; `/brake` is in `register.mjs`.
+- Table: one list, `BRAKE_LEVELS` in `mods/session-board/hooks/lib.mjs`. A level is a row (`at`, the refusal text, a test for the calls it stops). Each row adds to the rows under it, and the refusal text is built from the row, so it never names a stale number. A new level is a row, not a branch.
+- Read: the `session.measure` event of the session itself. Its `rateLimits` list holds windows `{ kind, percentUsed, resetsAt }`. The level is the higher of the `five_hour` and `seven_day` windows. Per-model windows and `spend_limit` are ignored. An empty list, or no reading yet, means no brake: a token-billed account never brakes, and a subscription account is free until its first reading.
+- Peer readings: an idle session gets no reading, so each reading is saved as `usage:<id>`. At turn start and on the heartbeat a session takes the newest saved reading whose `seven_day` window resets at the same time as its own, and only when that one is newer. A session with no reading of its own uses none; after a mod reload it reads its own saved one back. No store read happens in `tool.call`. The record outlives its session and is deleted a day after its reading.
+- At 82%: `tool.call` returns `{ deny }` for `Workflow`.
+- At 85%: also for the two session starts (`SESSION_START_TOOLS`). Every `Agent` and `Task` spawn passes.
+- At 88%: also for each `Agent` or `Task` spawn, unless its `subagent_type` is `reviewer`, `refuter` or `Explore`, or its brief's first non-blank line begins `Round 2 of 3`, `Round 3 of 3` or `Fix check`, so open work can land. The mod sends the session one queued prompt, the `/safe-stop` text (`safeStop` in `mods/session-board/hooks/register.mjs`), once per crossing. Only a reading of the session's own sends it: a peer's reading refuses calls but wakes no idle session. Close work lands. Far work is saved, committed and marked in the handoff. The store key `brake:<id>` marks the crossing, so a mod reload inside it sends nothing. The marker clears at the first reading under 88%. A window whose reset time has passed sets no level here either: it sends no prompt and writes no marker. A jump from 80% to 96% is one crossing and sends one prompt.
+- Stopped sessions: a safe stop that was sent, typed or from the wind-down, writes `stopped:<id>`. A resume prompt, a session end, a `/clear` and a prompt the person submits delete it. That prompt is a `prompt.submit` with origin `composer` or `bridge`. A turn start clears nothing, and a prompt of any other origin keeps the mark: the mod's own, a background notice, a desktop wake note (`sdk`), a peer, a schedule, a continuation, `unclassified`. Measured 2026-12-14 00:56 CST, desktop app: a typed prompt arrived at `prompt.submit` as `composer`; a transcript stores it as `human`. Desktop wake notes arrive as `sdk`. `/board` shows Resume on each marked row and Resume all stopped. A row with no mark says "not told" while the newest reading of its account is at or over the wind-down line.
+- Resume: a press writes `resume:<id>`. The session reads its own on each beat, waits at or over the wind-down line, then deletes it and sends itself one prompt: read your handoff and go on from its next steps. A send that fails keeps the mark.
+- At 92%, the saving step: all agents stop. `tool.call` returns `{ deny }` for every call, the main session's and each agent's, except, in the main session only, one `git push`, `git status`, `git add` or `git commit` line and a `Read`, `Write` or `Edit` of the session's own `handoffs/<id>.md`. Every agent call is refused, `git push` included. The command must not chain a second command. `chainsCommands` in `mods/session-board/hooks/lib.mjs` reads a command as chaining when:
   - Outside quotes: `;`, `|`, `&`, a backtick, `$(`, a line break (`\n` or `\r`), or a `<` or `>` redirect. A fd duplicate does not chain: `>&N`, `<&N` or `>&-`, such as `2>&1` or `>&2`.
   - Inside double quotes: a backtick or `$(`. Nothing else.
   - Inside single quotes: nothing.
@@ -59,18 +89,20 @@ Built in `mods/session-board`. These are design picks, not owner rulings. Each o
   - An unclosed single or double quote.
   - A backslash makes the next character plain, outside quotes and inside double quotes.
   `(`, `)`, `{` and `}` are not in the list.
-  So at 97%, a `$(` or a backtick inside double quotes, a line break outside quotes, and a file redirect each make the command chain, so it is refused. A heredoc commit message (`git commit -m "$(cat <<'EOF' ... EOF)"`) is refused. Commit with a plain `-m` instead. A session pick, not an owner ruling: the owner's words are "97% hard stop".
-- Where it refuses: `tool.call`, not `tool.check`, because only `tool.call` carries `agentId` (type file, `AgentLoop`). The refusal names rule `usage-brake`.
+  So at 92%, a `$(` or a backtick inside double quotes, a line break outside quotes, and a file redirect each make the command chain, so it is refused. A heredoc commit message (`git commit -m "$(cat <<'EOF' ... EOF)"`) is refused. Commit with a plain `-m` instead.
+- At 96%, the hardstop: every call is refused. Only the typed override lifts it.
+- Where it refuses: `tool.call`, not `tool.check`, because only `tool.call` carries `agentId` (type file, `AgentLoop`). The refusal names rule `usage-brake`. It sits inside the mod's one `tool.call` hook: the host refuses a whole module that registers one event twice without a matcher, or passes `$` to an inner function. Measured 2026-12-13 00:49 to 00:51 CST, Haiku probes: the older two-hook mod did not load, and the one-hook mod loaded and refused `Read`, `Bash` and `Write` with the lines set to 1, 2, 3 and 4. The mod's test host is a fake and checks only the first of those two limits.
 - Override: `hooks/override.py` `take` is the one home. A refusal runs one python start that calls `take`, writes the `guard.log` line and prints the override offer. A timed override or a scoped one lifts; a one-act blanket override never reaches an agent's call (`_take_override`). A python that cannot start leaves the refusal standing.
 - Platform: no switch. Python finds the config folder itself when the mod has none.
-- Cost: no process start while nothing refuses and no 93% crossing happens. A refusal starts python once, and a second time with `python` when `python3` fails (unmeasured); the same start writes its `guard.log` line. Each 93% crossing starts python for the handoff paths, as `/safe-stop` does, with nothing refused (unmeasured; two starts when `python3` fails), and writes one store key (unmeasured). It deletes the key at the first reading under 93% (unmeasured). No timer. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing refuses, at most one start per refusal when `python3` runs, and one store write per crossing.
+- Cost: no process start while nothing refuses, no wind-down crossing happens and no resume request waits. A refusal starts python once, and a second time with `python` when `python3` fails (unmeasured); the same start writes its `guard.log` line. Each wind-down crossing starts python for the handoff paths, as `/safe-stop` does, with nothing refused (unmeasured; two starts when `python3` fails), and writes one store key (unmeasured). It deletes the key at the first reading under the lower of the line saved at the crossing and the current wind-down line (unmeasured). Unmeasured, and pinned by no test: each reading writes one `usage:<id>` key; at each turn start and beat a session with a reading lists the keys and gets each saved reading, at most 200, and a session with none gets its own key only; each beat also gets `resume:<id>`; a safe stop writes one key and deletes one; each prompt the person submits (origin `composer` or `bridge`) deletes `stopped:<id>`; a press writes one key per session; a resume starts python once for the handoff path, and a second time with `python` when `python3` fails. No timer. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing refuses, at most one start per refusal when `python3` runs, and one store write per crossing.
 
-Departs from: the earlier build note read the override file directly and claimed zero process starts. The build asks `hooks/override.py` instead, so the override rules stay in one home, and pays one python start per refusal. It also sends the 93% prompt to every session, update-ready ones too, where the note said non-update-ready only: the session cannot know that a reload left its handoff current, and the prompt is cheap. It reads `session.measure` only, not `$.session.usage()` on the 30-second beat, and it refuses in `tool.call`, where the note said `tool.check`.
+Departs from: the earlier build note read the override file directly and claimed zero process starts. The build asks `hooks/override.py` instead, so the override rules stay in one home, and pays one python start per refusal. It also sends the wind-down prompt to every session, update-ready ones too, where the note said non-update-ready only: the session cannot know that a reload left its handoff current, and the prompt is cheap. It reads `session.measure` only, not `$.session.usage()` on the 30-second beat, and it refuses in `tool.call`, where the note said `tool.check`.
 
 Open points:
 
-- Whether a mod's `deny` reaches calls inside agents. Unmeasured. The type file says `tool.call` carries `agentId` for an agent's loop, and the probes that tested the refusal hung. Until a probe returns, the 97% hard stop is certain for the main session only.
-  Probe: a test `tool.call` returns `{ deny }` for one tool name. An Agent then calls that tool. The probe records whether the inner call is refused.
+- Reading the handoff hook's prompt file at the saving step: no ruling, so it stays refused. A session that gets its safe-stop prompt at 92% or over cannot read the rules the prompt names.
+- Whether `session.measure` can repeat an old reading, which would then count as newer than a peer's. Unmeasured.
+- Whether a mod's `deny` reaches calls inside agents. Measured for an Explore agent only: one Haiku run on 2026-12-06 refused the inner `Read` and the mod log showed `agentId` set (null in the main session). The output was in a scratch folder and is not kept; one run, so a repeat is owed. Other agent types: unmeasured.
 - Whether a workflow's agents and the engine's own forks pass through `tool.call` at all. The type file says they carry ids no agent list names. Unmeasured.
 
 Clash, settled at build: decision `session-board-mod-limits` (the mod's limits record) said session-board's other hooks only observe. It now names `usage-brake` as the second guard. The figure from `$.session.usage()` is not read for this; the `session.measure` event is.
@@ -78,14 +110,14 @@ Clash, settled at build: decision `session-board-mod-limits` (the mod's limits r
 ## Unmeasured
 
 - Whether a cloud session or a terminal hook can read the percentages. Unmeasured.
-- Where the host gets the percentages. The value comes through the engine's `$.session.usage()`. This repo does not show its source. Unmeasured.
+- Where the host gets the `rateLimits` it puts in `session.measure`. This repo does not show its source. Unmeasured.
 
 ## Measured on main
 
 Measured at main commit `7639443c62`, all tracked files, for `rateLimits`, `percentUsed`, `five_hour` and `seven_day`:
 
 - One reader: the desktop status line mod, `mods/desktop-statusline/hooks/register.tsx`. Its `refresh` reads `$.session.usage()` and maps `usage.rateLimits` to `percentUsed`. If `isOnDesktop` does not hold, it returns early. It reads on the desktop surface only.
-- Its warnings fire at 80% and 95% (`WARN_AT`). They do not fire at 90%, 93% or 97%.
+- Its warnings fire at 80% and 95% (`WARN_AT`). They are separate from the brake's levels.
 - Two other mods call `$.session.usage()` for context fill, not rate limits: `mods/session-board/hooks/register.mjs` and `mods/token-weather/hooks/token-weather.mjs`.
 - `mods/desktop-statusline/desktop-statusline.test.mjs` mocks an empty `rateLimits` list. It reads no percentage.
 

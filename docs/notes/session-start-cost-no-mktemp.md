@@ -1,0 +1,1 @@
+- session-start-cost-no-mktemp: hooks/session_start.sh makes one `mktemp -d` (:211) and one `rm -rf` (:213) per run for its temp folder. No cost comment states them. The cost comment at :234-236 lists process starts for the main-ref line only and omits them. Seen: 2026-12-09 x1

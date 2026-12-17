@@ -19,11 +19,11 @@ A bad `if` never runs its hook and prints nothing (probe (a)), so each filter sh
 |---|---|---|---|---|
 | `config_watch` | `^Edit$` | `Edit(*.json)`, `Edit(*.JSON)` | the extension of each name in `WATCHED_NAMES` (`hooks/config_watch.py`), in both cases | Bash, PowerShell and MultiEdit: a script or `cp` changes a watched file without naming it |
 | `config_watch` | `^Write$` | `Write(*.json)`, `Write(*.JSON)` | the same | the same |
-| `ci_wake` | `Bash` | `Bash(*ready*)` | `READY_WORD` (`hooks/ci_wake.py`), which `ready_call` and the hook's own text check read | the MCP route (`mcp__github__update_pull_request`) |
+| `ci_wake` | `Bash` | `Bash(*ready*)` | `READY_WORD` (`hooks/ci_wake.py`), which `ready_call`, `merge_ready_calls` and the hook's own text check read | the MCP route (`mcp__github__update_pull_request`) |
 | `ci_wake` | `PowerShell` | `PowerShell(*ready*)` | the same | the same |
 | `ci_wake` | `Bash` | `Bash(*confirm*)` | `CONFIRM_WORD` (`hooks/ci_wake.py`), which the hook's own text check reads | none: a merge is a shell call, and the MCP route covers `ready` only |
 | `ci_wake` | `PowerShell` | `PowerShell(*confirm*)` | the same | the same |
-| `reread_check` | `Read` | `Read(*.md)` | the suffix of `precompact_handoff.handoff_path` | none: its own check picks the Read of the session's handoff |
+| `reread_check` | `Read` | `Read(*.md)` | the suffix of `swlshiv_precompaction.handoff_path` | none: its own check picks the Read of the session's handoff |
 
 Why the extension form for `config_watch`: a path outside the cwd reaches the hook as the call spelled it and matches case-sensitively (probe (d)). A name glob such as `Edit(*settings.json)` misses a call that spells the file `SETTINGS.JSON`, and the hook would never see the write. The extension in both cases covers that spelling. The hook's own name check (`WATCHED_NAMES`, `watched_paths`) still decides what it acts on, so a `.json` file that is not watched costs one start and nothing else.
 

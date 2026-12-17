@@ -8,14 +8,14 @@ Coordinator pick, 2026-11-06 11:47 CST, process-only, reversible: facts about ou
 
 A route row has the fields `id`, `act`, `route`, `surface`, `outcome`, `measured`, `cc_version`, `evidence`, `by` and `pattern`. `pattern` is a regex over the tool call, read by `hooks/route_match.py` (the route matcher). A row may also carry `alternates`, the other acts that reach the same outcome.
 
-Backing form, 2026-11-06 12:28 CST, process-only: a backing is `(KIND source)`, with KIND from `PREMISE_KINDS` (the kinds list in `hooks/precompact_handoff.py`). The weak kinds `notes` and `assumed` do not back a claim. `(test path::name)` and `(read path:line)` back a claim only if the file exists at head. Spec: Backing form below.
+Backing form, 2026-11-06 12:28 CST, process-only: a backing is `(KIND source)`, with KIND from `PREMISE_KINDS` (the kinds list in `hooks/swlshiv_precompaction.py`). The weak kinds `notes` and `assumed` do not back a claim. `(test path::name)` and `(read path:line)` back a claim only if the file exists at head. Spec: Backing form below.
 
 Code spans, 2026-11-06 12:28 CST, process-only: a code span used as a claim's subject still counts as a claim.
 
 Part (v), the owner hand-off check. Coordinator agreed 2026-11-06 12:00 and 12:21 CST, process-only.
 
 - (a) At Stop, report_guard (the Stop check in `lint/report_guard.py`) refuses an owner hand-off whose "Why yours" line gives a capability reason, unless the line carries a cite that the rulings below allow (read `hand_off_problem` and `why_yours_verdict` in lint/report_guard.py).
-- (b) `hooks/reply_judge.py` (the reply judge) judges the hand-off's cite against the cited route row and the act's alternates. When the cited id has no row on this surface, it reads the act from the other surface's row and carries neither that row nor its alternates (read hooks/reply_judge.py:146-152; read hooks/reply_judge.py:174-176).
+- (b) `hooks/reply_judge.py` (the reply judge) judges the hand-off's cite against the cited route row and the act's alternates. When the cited id has no row on this surface, it reads the act from the other surface's row and carries neither that row nor its alternates (read hooks/reply_judge.py route_rows_block).
 
 Lane ruling, 2026-11-06 12:34 CST, process-only: layer (a) checks only "Why yours" lines. A route cite passes only when the row's outcome is refused or asks. A row whose outcome is works refuses the cite. An unknown outcome reads UNKNOWN.
 
@@ -61,7 +61,7 @@ Coordinator, 2026-11-07 14:36 CST, process-only: the waiting page judges a task'
 
 A definitive claim in prose carries one of these backings:
 
-- `(KIND source)`, with KIND from `PREMISE_KINDS` (the kinds list in `hooks/precompact_handoff.py`). The weak kinds `notes` and `assumed` do not back a claim.
+- `(KIND source)`, with KIND from `PREMISE_KINDS` (the kinds list in `hooks/swlshiv_precompaction.py`). The weak kinds `notes` and `assumed` do not back a claim.
 - `(route <id>)`, citing a route row.
 - `(test path::name)` or `(read path:line)`. Either backs a claim only if the file exists at head.
 
@@ -87,7 +87,7 @@ Built, report-only. `merge/merge.py` `prose_judge_lines` selects prose lines, `p
 - Packing: the selected lines of all files go into at most 3 calls (`merge/merge.py` `PROSE_JUDGE_MAX_CALLS`), each at most 24000 UTF-8 bytes, excerpts included (`merge/merge.py` `PROSE_JUDGE_CALL_BYTES`). A file may split across calls at a line boundary. A line over the budget alone is cut (`merge/merge.py` `PROSE_JUDGE_LINE_CHARS`) and takes a call of its own. This packing is the consultant's pick (2026-11-24 04:00 CST), not an owner ruling; the owner may reverse it.
 - Run: the calls run at once, each under 300 s (`merge/merge.py` `PROSE_JUDGE_TIMEOUT`), a timeout for this judge only. Verdicts map to lines by path and line (`merge/merge.py` `prose_judge_run`).
 - Not judged: a line that fits no call reads UNKNOWN, counted under "past the call cap" (`merge/merge.py` `prose_judge_plan`; `merge/merge.py` `PROSE_JUDGE_CAUSES`). So does each line of a call that fails, times out, gives no readable reply, or is missing from the reply. UNKNOWN is never a pass. The report prints one UNKNOWN count line by cause, with no raw error text (`merge/merge.py` `prose_judge_cause`; `merge/merge.py` `prose_judge_run`). A failure of the whole plan prints one UNKNOWN line that names the exception type (`merge/merge.py` `prose_judge_plan`; `merge/merge.py` `prose_judge_run`).
-- Output: the report prints each stale or unbacked line, at most 20 (`merge/merge.py` `PROSE_JUDGE_MAX_LINES`), then one count line for the rest. It is report only: the prompts are built under the lock, the calls run after it is released, and nothing refuses a merge (`merge/merge.py` `prose_judge_plan`; `merge/merge.py` `prose_judge_run`).
+- Output: the report prints each stale, unbacked or unknown row in file order, at most 20 (`merge/merge.py` `PROSE_JUDGE_MAX_LINES`), then one count line for the rest. Past the cap the stale rows stay first, then the unbacked, then the unknown. An unbacked verdict on a line whose prompt left out a source that exists (a file too big, unreadable or past the call budget) prints as an unknown row with that reason; a cite of a file that is not at the head leaves nothing out, so that verdict stays unbacked (`merge/merge.py` `prose_judge_run`; `merge/merge.py` `prose_judge_row_block`). The last line is the total, `stale, unbacked, unknown, not judged`: it counts the stale, unbacked and unknown rows and the lines not judged, past the cap too, and not the lines that hold. It is absent when all four are 0. It is report only: the prompts are built under the lock, the calls run after it is released, and nothing refuses a merge (`merge/merge.py` `prose_judge_plan`; `merge/merge.py` `prose_judge_run`).
 
 Scored. `lint/prove_route_judge.py` scores the judge on `lint/route_claims_labelled.json`. The file has 38 rows. Each row holds its line text (`text`), a summary (`text_summary`) and the commit it was judged at (`rev`) (read lint/route_claims_labelled.json). Only a `stale` verdict counts against the labels. A false alarm is a TRUE row judged stale. A hit is a STALE, PARTLY_STALE or HALF row judged stale (read lint/prove_route_judge.py score). `unbacked` is counted apart, out of all scored rows, and is neither (read lint/prove_route_judge.py score). UNKNOWN and HISTORY rows are skipped, and so is a row with no rev (read lint/prove_route_judge.py score). Source: "only a 'stale' verdict scores against the labels; 'unbacked' is counted on its own" (lane pick, 2026-11-07 02:46 CST, process-only).
 
@@ -130,7 +130,7 @@ Built:
 - Part (vi), `cannot_problem`, run at Stop (read `cannot_problem` in lint/report_guard.py; its call is `cannot_problem(ack_turn, text, cannot_refused)` in lint/report_guard.py).
 - Part (v) layer (a), `hand_off_problem`, run at Stop (read `hand_off_problem` in lint/report_guard.py; its call is `hand_off_problem(hook, reply)` in lint/report_guard.py).
 - Part (v) on the waiting page: guard rule `task-why-cited` refuses a task's Why yours line that gives a capability reason with no route-row or dated measured cite (`why_cited_hit` in hooks/question_form.py; the verdict is `why_yours_verdict` in lint/report_guard.py).
-- The reply judge's route block (read hooks/reply_judge.py:146-152).
+- The reply judge's route block (read hooks/reply_judge.py route_rows_block).
 - STALE005, report-only (read lint/stale_cites.py:1180-1187).
 - The merge's model judge, report-only (see Model judge at merge).
 - A labelled set that can score the merge judge (see Model judge at merge).

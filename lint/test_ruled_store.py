@@ -8,7 +8,11 @@ The store is roadmap/rulings/<id>.json on origin/roadmap. Each case builds a rea
 the module's functions or runs its CLI. RULED_STORE_UNDER_TEST overrides the module path, as a mutant run needs.
 hooks/test_session_start.py and hooks/test_question_form.py import this file as `fixture` for the same helpers.
 """
+import ast
+import errno
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -16,6 +20,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from datetime import datetime
@@ -29,6 +34,8 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
+import test_nowindow  # noqa: E402  the one walker of the repo's Python files (hooks/test_nowindow.py repo_python_files)
+import check_red_run  # noqa: E402  the one reader of a commit range's messages (lint/check_red_run.py commits)
 
 # The store helpers. A store is the folder roadmap/rulings on origin/roadmap, one JSON file per ruling. The helpers
 # point refs with git plumbing only (hash-object, update-index on a temp index, write-tree, commit-tree, update-ref),
@@ -74,9 +81,10 @@ def git_time(iso):
     return "%d +0000" % int(datetime.fromisoformat(iso).timestamp())
 
 
-def point_ref(repo, ref, files, scratch, parents=(), when=None):
+def point_ref(repo, ref, files, scratch, parents=(), when=None, message=None):
     """Points `ref` at a new commit whose whole tree is `files` ({path: text}). `parents` (shas) make the commit a child
-    of those, the first one its first parent; `when` (an ISO time with a zone) sets its committer date. Returns it."""
+    of those, the first one its first parent; `when` (an ISO time with a zone) sets its committer date; `message` sets
+    its message, which a trailer can ride on. Returns it."""
     index = os.path.join(scratch, "index-" + ref.replace("/", "_"))
     if os.path.exists(index):
         os.remove(index)
@@ -85,7 +93,7 @@ def point_ref(repo, ref, files, scratch, parents=(), when=None):
         blob = git(repo, "hash-object", "-w", "--stdin", text=text, env=env)
         git(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, path), env=env)
     tree = git(repo, "write-tree", env=env)
-    args = ["commit-tree", tree, "-m", "fixture for " + ref]
+    args = ["commit-tree", tree, "-m", message or "fixture for " + ref]
     for parent in parents:
         args += ["-p", parent]
     commit_env = dict(env, GIT_COMMITTER_DATE=git_time(when)) if when else env
@@ -180,6 +188,25 @@ def names(text, key):
 def entry_lines(lines):
     """The entry lines of a session block: every line between the header and the command line."""
     return lines[1:-1]
+
+
+def git_start_stub(refuses, answer):
+    """(refused, stub): stub stands in for ruled_store._nowindow.run, the one call every git start of ruled_store makes.
+    A start that `refuses(argv)` is true for is appended to refused and answered by `answer(argv)`: a result to return, or
+    an exception to raise. Every other start, input= included, goes to the real run, captured here before any patch."""
+    real = ruled_store._nowindow.run
+    refused = []
+
+    def stub(argv, *args, **kwargs):
+        if not refuses(argv):
+            return real(argv, *args, **kwargs)
+        refused.append(list(argv))
+        result = answer(argv)
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+    return refused, stub
 
 
 class RepoCase(unittest.TestCase):
@@ -694,7 +721,7 @@ CUT_REFS = 11
 CUT_REF = "lint/test_ruled_store.py::case_" + "x" * 70  # 101 characters: shown as REF_CUT characters and "..."
 CUT_AT = "2026-11-%02dT09:00:00-06:00"
 PRINTED = "p" * 2100  # text the session start printed before this block, as its ss_seen holds it
-POINTER = re.compile(r"^\[(\d+) more not shown: the command below\]$")
+POINTER = re.compile(r"^showing (\d+) of (\d+): the command below$")  # the cut block's last list line: shown of total
 
 
 class SessionLineCapTests(RepoCase):
@@ -733,8 +760,9 @@ class SessionLineCapTests(RepoCase):
         kept = [line.split()[0] for line in lines[1:-2]]
         self.assertGreaterEqual(len(kept), 1, "%s: no entry line was kept: %r" % (cause, lines))
         self.assertEqual(kept, newest[:len(kept)], "%s: the kept entries are not the newest ones, first: %r" % (cause, kept))
-        self.assertEqual(len(kept) + int(found.group(1)), ruled_store.SESSION_ENTRIES,
-                         "%s: the kept and not-shown entries do not add up to the five the block shows" % cause)
+        self.assertEqual(len(kept), int(found.group(1)), "%s: the pointer does not count the entries kept" % cause)
+        self.assertEqual(int(found.group(2)), ruled_store.SESSION_ENTRIES,
+                         "%s: the pointer does not give the five entries the block shows as its total" % cause)
 
     def test_a_block_over_its_room_is_cut_and_keeps_the_first_entries(self):
         repo = self.make_repo("cut", store=fixture.ruling_files({
@@ -769,7 +797,7 @@ class SessionLineCapTests(RepoCase):
         self.assertEqual(len(lines), 4, "control: two entries did not print whole: %r" % lines)
         self.assertEqual([line.split()[0] for line in lines[1:3]], ["pair-2", "pair-1"],
                          "control: the two entries are not newest first: %r" % lines)
-        self.assertFalse(any("more not shown" in line for line in lines), "control: a pointer line printed: %r" % lines)
+        self.assertFalse(any(POINTER.match(line) for line in lines), "control: a pointer line printed: %r" % lines)
 
 
 def step_file(slug, status):
@@ -1502,16 +1530,8 @@ class ReadStoreAtCommitTests(RepoCase):
 
     def fetch_stub(self):
         """(fetches, stub): stub stands in for ruled_store._nowindow.run; fetches lists the argv of each fetch it sees."""
-        real = ruled_store._nowindow.run  # captured before any patch, so every other git start is the real one
-        fetches = []
-
-        def stub(argv, *args, **kwargs):
-            if "fetch" in argv:
-                fetches.append(list(argv))
-                return subprocess.CompletedProcess(argv, 1, stdout=b"", stderr=b"stub: fetch refused\n")
-            return real(argv, *args, **kwargs)
-
-        return fetches, stub
+        return git_start_stub(lambda argv: "fetch" in argv,
+                              lambda argv: subprocess.CompletedProcess(argv, 1, stdout=b"", stderr=b"stub: fetch refused\n"))
 
     def test_a_commit_the_repo_holds_starts_no_fetch(self):
         repo = self.make_repo("held", store=fixture.ruling_files({"o1": fixture.entry("o1")}))
@@ -1576,10 +1596,813 @@ class FilesAtCommitStates(RepoCase):
         self.assertEqual(state, "unreadable", "a lost tree gave state %r, want unreadable" % state)
 
 
+WINDOWS_COMMAND_LINE_LIMIT = 32767  # CreateProcess counts the terminating NUL, so a line of this many characters already fails
+LONG_LIST = 1000  # its paths alone pass the limit, so one git start cannot carry them
+SAME_SECOND = "2026-12-01T09:00:00-06:00"  # a parent and its child committed in one second: their committer dates tie
+
+
+def listed_path(index):
+    """The repo-relative path of listed record `index`, about forty characters. The fixture writes only a few of them."""
+    return "docs/zz-synthetic/pad-record-%04d-list.md" % index
+
+
+def at_windows_limit(argv):
+    """True when the command line for `argv` is at or over the Windows limit."""
+    return len(subprocess.list2cmdline(argv)) >= WINDOWS_COMMAND_LINE_LIMIT
+
+
+def paths_at_the_limit(prefix):
+    """Listed paths that make one command line of exactly the limit after `prefix` (an argv). The last path is
+    lengthened by the characters that are left over."""
+    paths, length = [], len(subprocess.list2cmdline(prefix))
+    while length + 2 * (len(listed_path(len(paths))) + 1) <= WINDOWS_COMMAND_LINE_LIMIT:
+        paths.append(listed_path(len(paths)))
+        length += len(paths[-1]) + 1
+    last = listed_path(len(paths))
+    paths.append(last + "x" * (WINDOWS_COMMAND_LINE_LIMIT - length - 1 - len(last)))
+    return paths
+
+
+class LongPathListTests(RepoCase):
+    """uncommitted_paths splits a long path list into batches, one git start each, and combines their answers.
+    last_commit_touching sends its paths on stdin, so one git start answers for any length. Each case states the answer
+    for the short list first, then requires the long list to match it. over_limit refuses each start at or over the
+    Windows limit with the error CreateProcess raises, so the cases mean the same on every platform."""
+
+    def over_limit(self):
+        """(refused, stub): refuses each git start at or over the Windows command-line limit."""
+        return git_start_stub(at_windows_limit,
+                              lambda argv: OSError(errno.ENAMETOOLONG, "The filename or extension is too long"))
+
+    def write_files(self, repo, files):
+        """Writes {path: text} into repo on disk. Git hears of a file only when a case stages or commits it."""
+        for path, text in files.items():
+            full = os.path.join(repo, *path.split("/"))
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+
+    def commit_all(self, repo, message, when=None):
+        """Stages and commits every change with one git add and one git commit. `when` (an ISO time with a zone), if
+        given, is both the author and the committer date. Returns the new commit."""
+        git(repo, "add", "-A")
+        dates = {"GIT_AUTHOR_DATE": git_time(when), "GIT_COMMITTER_DATE": git_time(when)} if when else {}
+        git(repo, "commit", "-q", "-m", message, env=dict(ENV, **dates))
+        return git(repo, "rev-parse", "HEAD")
+
+    def test_uncommitted_paths_of_a_long_list_is_the_short_list_answer(self):
+        repo = self.make_repo("dirty")
+        self.write_files(repo, {listed_path(0): "a\n", listed_path(250): "b\n", listed_path(500): "c\n"})
+        self.commit_all(repo, "fixture: three committed records")
+        self.write_files(repo, {listed_path(0): "a, edited\n", listed_path(500): "c, edited\n", listed_path(999): "new\n"})
+        git(repo, "add", listed_path(500))  # staged; 0 stays unstaged, 999 is untracked, 250 stays clean
+        full = [listed_path(i) for i in range(LONG_LIST)]
+        short = [listed_path(i) for i in (0, 250, 500, 999)]
+        dirty = sorted(listed_path(i) for i in (0, 500, 999))
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "status", "--porcelain",
+                                          "--untracked-files=all", "--"] + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.uncommitted_paths(repo, short)
+            listed = ruled_store.uncommitted_paths(repo, full)
+        self.assertEqual(sorted(short_answer or []), dirty,
+                         "scope: the short list gave %r, want the dirty records %r" % (short_answer, dirty))
+        self.assertIsNotNone(listed, "uncommitted_paths over %d listed paths gave None: one git start over the Windows "
+                                     "command-line limit failed" % LONG_LIST)
+        self.assertEqual(sorted(listed), sorted(short_answer), "uncommitted_paths over %d listed paths gave %r, want the "
+                         "short list's %r" % (LONG_LIST, sorted(listed), sorted(short_answer)))
+
+    def test_last_commit_touching_of_a_long_list_finds_the_newest_touch_in_any_part(self):
+        repo = self.make_repo("touched")
+        self.write_files(repo, {listed_path(0): "first\n"})
+        parent = self.commit_all(repo, "fixture: the parent touches the first listed record", when=SAME_SECOND)
+        self.write_files(repo, {listed_path(LONG_LIST - 1): "second\n"})
+        newest = self.commit_all(repo, "fixture: the child touches the last listed record", when=SAME_SECOND)
+        ends = [listed_path(0), listed_path(LONG_LIST - 1)]
+        full = [listed_path(i) for i in range(LONG_LIST)]
+        self.assertEqual(git(repo, "rev-parse", newest + "^"), parent, "scope: the newest commit is not the child of the parent")
+        self.assertEqual(git(repo, "show", "-s", "--format=%ct", parent), git(repo, "show", "-s", "--format=%ct", newest),
+                         "scope: the parent and the child differ in committer time, so their dates do not tie")
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+                                         + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.last_commit_touching(repo, "HEAD", ends)
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertEqual(short_answer, (newest, "ok"),
+                         "scope: the two ends in one call read %r, want the child %s" % (short_answer, newest))
+        self.assertEqual(listed, (newest, "ok"), "last_commit_touching over %d listed paths read %r, want the child %s, the "
+                         "newest touch" % (LONG_LIST, listed, newest))
+
+    def test_last_commit_touching_of_a_long_list_that_no_commit_touched_is_none_and_ok(self):
+        repo = self.make_repo("untouched")
+        self.write_files(repo, {"README.md": "not listed\n"})
+        self.commit_all(repo, "fixture: an unlisted file")
+        full = [listed_path(i) for i in range(LONG_LIST)]
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+                                         + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.last_commit_touching(repo, "HEAD", [listed_path(0)])
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertEqual(short_answer, (None, "ok"), "scope: a short list no commit touched read %r, want (None, 'ok')"
+                         % (short_answer,))
+        self.assertEqual(listed, (None, "ok"), "last_commit_touching over %d listed paths no commit touched read %r, want "
+                         "(None, 'ok') and not unreadable" % (LONG_LIST, listed))
+
+    def test_uncommitted_paths_of_a_list_at_the_limit_is_split(self):
+        repo = self.make_repo("at-limit-dirty")
+        self.write_files(repo, {"README.md": "committed\n"})
+        self.commit_all(repo, "fixture: a README")
+        self.write_files(repo, {listed_path(0): "new\n"})  # untracked: the one listed path that is dirty
+        prefix = ["git", "-C", repo, "--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--"]
+        full = paths_at_the_limit(prefix)
+        self.assertEqual(len(subprocess.list2cmdline(prefix + full)), WINDOWS_COMMAND_LINE_LIMIT,
+                         "scope: the listed paths do not make one command line of exactly the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.uncommitted_paths(repo, [listed_path(0)])
+            listed = ruled_store.uncommitted_paths(repo, full)
+        self.assertEqual(short_answer, [listed_path(0)],
+                         "scope: the one listed path read %r, want it dirty" % (short_answer,))
+        self.assertIsNotNone(listed, "uncommitted_paths over a list at the limit gave None: its one git start was refused")
+        self.assertEqual(listed, [listed_path(0)], "uncommitted_paths over a list at the limit gave %r, want the dirty record"
+                         % (listed,))
+
+    def test_last_commit_touching_of_a_list_at_the_limit_is_one_call(self):
+        repo = self.make_repo("at-limit-touched")
+        self.write_files(repo, {listed_path(0): "first\n"})
+        touched = self.commit_all(repo, "fixture: a listed record")
+        prefix = ["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+        full = paths_at_the_limit(prefix)
+        self.assertEqual(len(subprocess.list2cmdline(prefix + full)), WINDOWS_COMMAND_LINE_LIMIT,
+                         "scope: the listed paths do not make one command line of exactly the limit")
+        refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.last_commit_touching(repo, "HEAD", [listed_path(0)])
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertEqual(short_answer, (touched, "ok"), "scope: the one listed path read %r, want the commit %s"
+                         % (short_answer, touched))
+        self.assertEqual(refused, [], "last_commit_touching sent a start at the limit: git refused %d start(s), so the list "
+                         "did not go on stdin" % len(refused))
+        self.assertEqual(listed, (touched, "ok"), "last_commit_touching over a list at the limit read %r, want the commit %s"
+                         % (listed, touched))
+
+    def test_last_commit_touching_of_a_long_list_whose_newest_touch_is_a_merge_names_the_merge(self):
+        repo = self.make_repo("merged")
+        self.write_files(repo, {"README.md": "base\n"})
+        base = self.commit_all(repo, "fixture: a base")
+        git(repo, "checkout", "-q", "-b", "side-a")
+        self.write_files(repo, {listed_path(0): "from side a\n"})
+        self.commit_all(repo, "fixture: side a changes the first listed record")
+        git(repo, "checkout", "-q", "-b", "side-b", base)
+        self.write_files(repo, {listed_path(LONG_LIST - 1): "from side b\n"})
+        self.commit_all(repo, "fixture: side b changes the last listed record")
+        git(repo, "merge", "-q", "--no-ff", "-m", "fixture: the merge changes both listed records", "side-a")
+        merge = git(repo, "rev-parse", "HEAD")
+        side_b, side_a = git(repo, "rev-parse", merge + "^1"), git(repo, "rev-parse", merge + "^2")
+        ends = [listed_path(0), listed_path(LONG_LIST - 1)]
+        full = [listed_path(i) for i in range(LONG_LIST)]
+        self.assertTrue(git(repo, "diff", "--name-only", side_b, merge, "--", *ends),
+                        "scope: the merge changes no listed record against its first parent, so it is not a touch of its own")
+        self.assertTrue(git(repo, "diff", "--name-only", side_a, merge, "--", *ends),
+                        "scope: the merge changes no listed record against its second parent, so it is not a touch of its own")
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+                                         + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.last_commit_touching(repo, "HEAD", ends)
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertEqual(short_answer, (merge, "ok"),
+                         "scope: the two ends in one call read %r, want the merge %s" % (short_answer, merge))
+        self.assertEqual(listed, (merge, "ok"), "last_commit_touching over %d listed paths read %r, want the merge %s, the "
+                         "newest touch" % (LONG_LIST, listed, merge))
+
+    def test_a_failed_git_start_of_last_commit_touching_is_unreadable_not_a_commit(self):
+        repo = self.make_repo("failed-start")
+        self.write_files(repo, {listed_path(0): "first\n"})
+        self.commit_all(repo, "fixture: a listed record")
+        full = [listed_path(i) for i in range(LONG_LIST)]
+
+        def answer(argv):
+            return subprocess.CompletedProcess(argv, 128, b"", b"fatal: the log start failed")
+
+        refused, stub = git_start_stub(lambda argv: "log" in argv, answer)
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertTrue(refused, "scope: no git start was refused, so the case never reached the failed call")
+        self.assertEqual(listed, (None, "unreadable"), "last_commit_touching over %d listed paths whose one git start failed "
+                         "read %r, want (None, 'unreadable')" % (LONG_LIST, listed))
+
+
+# StepReadersOneHome: the roadmap step folder and the ruled store are read in one home, lint/ruled_store.py. Which
+# files count, and what a read is, is in reader_hits. Reads are keyed by (file, function), so a second reader inside a
+# kept file still fails. KEPT holds today's readers; a kept reader names the later item that moves it, or why it stays.
+REPO = os.path.abspath(os.path.join(HERE, ".."))
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+STEP_TEXT = ("data/steps", "roadmap/rulings")  # a string literal that holds one of these reads a step or ruled-store folder
+REF_TEXT = ("origin/roadmap", "refs/remotes/origin/roadmap")  # a string literal equal to one of these names the record branch
+ENV_TEXT = ("ROADMAP_STEPS_FOLDER",)  # an env name whose value is the step folder; a literal equal to it reads that folder
+DATA_ROOT = "roadmap/data"  # the folder the step, topic and meta folders sit in; a join that ends here with an unnamed folder reads one
+FOLDER_NAMES = ("STEP_DIR", "STEP_REF", "STORE_REF", "STORE_DIR")  # the constants that hold those folders and refs
+HOME = "lint/ruled_store.py"  # the one home; the scan does not read it
+INCIDENTS = (  # two readers found out of line once; each replay test checks that the scan flags its reader at its commit
+    ("e4ff6cd98c9ec315754aa4d6c700ec4ced2e383d", "hooks/question_form.py"),  # the question form's _read_steps
+    ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
+)
+KEPT = {
+    ("hooks/feedback_guard.py", "<module>"): "STEP_PATH, the path a step:<slug> home resolves to; the shared-home item moves it",
+    ("hooks/feedback_guard.py", "Homes._wanted_homes"): "reads a step home through STEP_PATH; the shared-home item moves it",
+    ("hooks/feedback_guard.py", "Homes.closed_problem"): "checks a step home through STEP_PATH; the shared-home item moves it",
+    ("hooks/feedback_guard.py", "Homes.problem"): "checks a step home through STEP_PATH; the shared-home item moves it",
+    ("hooks/feedback_guard.py", "Homes.step_names_template"): "names a step file through STEP_PATH; the shared-home item moves it",
+    ("hooks/feedback_guard.py", "roadmap_candidates"): "git grep of the step folder on STEP_REF; the shared-home item moves it",
+    ("hooks/guard_handoff.py", "<module>"): "RULING_ROADMAP_FILES and RULING_ROADMAP_PREFIXES, a second spelling of the step folder list; the shared-home item moves it to lint/ruled_store.py",
+    ("hooks/guard_handoff.py", "handoff_item_desc_lines"): "builds step file paths for a handoff check; the shared-home item moves it",
+    ("hooks/guard_handoff.py", "handoff_ruling_hit"): "reads the step and ruling folders through those two constants, a second spelling of the step folder list; the shared-home item moves it to lint/ruled_store.py",
+    ("hooks/guard_merge.py", "<module>"): "_STEP_FILE, the pattern that matches a step file path in an edit; the shared-home item moves it",
+    ("hooks/guard_merge.py", "_written_texts"): "matches a written step file path with _STEP_FILE; the shared-home item moves it",
+    ("hooks/override.py", "<module>"): "STEP_REF and STEP_DIR, the constants the hooks read; the shared-home item makes them one source",
+    ("hooks/override.py", "_take_step"): "reads a step on STEP_REF by git grep; the shared-home item moves it",
+    ("hooks/question_form.py", "_read_steps"): "the reader from incident e4ff6cd98c; the shared-home item moves it",
+    ("hooks/ruling_home.py", "_fast_refs"): "picks the ref that holds a step path; the shared-home item moves it",
+    ("hooks/sendmessage_state.py", "<module>"): "RULINGS_PATH and the store refs that the session message lists; the callers item moves it",
+    ("hooks/sendmessage_state.py", "read_rulings"): "lists the rulings on the store refs; the callers item moves it",
+    ("lint/check_artifact_cites.py", "<module>"): "STEP_FOLDER, the record branch's step folder; the callers item moves it",
+    ("lint/check_artifact_cites.py", "step_files"): "lists the step files of the record branch; the callers item moves it",
+    ("lint/hook_catalog.py", "_run_concepts"): "names the store ref in a message; the read is ruled_store's; stays",
+    ("lint/hook_catalog.py", "render_concept"): "names the store ref in a message; the read is ruled_store's; stays",
+    ("lint/search_claims.py", "<module>"): "ROADMAP_REFS and ROADMAP_STEPS, the record branch a prior-work search reads; the callers item moves it",
+    ("lint/search_claims.py", "_roadmap_lines"): "git grep of the roadmap steps and the ruled store on the record branch, for prior work; the callers item moves it",
+    ("lint/search_claims.py", "_step_units"): "filters the step rows that _roadmap_lines already read, and opens no step folder itself; the shared-home item moves it",
+    ("lint/search_claims.py", "prior_sources"): "lists the record branch refs for prior work; the callers item moves it",
+    ("merge/merge.py", "<module>"): "RULED_STORE_PATH, the path of one ruling in the store; the callers item moves it",
+    ("merge/merge.py", "express_refusal"): "reads one ruling file for --express; the callers item moves it",
+    ("merge/merge.py", "fetch_store"): "fetches the store ref before a concept write; the session-start fetch item moves it",
+    ("merge/merge.py", "idle_lanes_after_merge"): "reads the live file on origin/roadmap after a merge; the callers item moves it",
+    ("merge/merge.py", "idle_lanes_to_check"): "reads origin/roadmap through the roadmap build; the callers item moves it",
+    ("skills/project-ops/scripts/brief_from_step.py", "build"): "builds a brief from a step on STORE_REF; the callers item moves it",
+    ("skills/project-ops/scripts/brief_from_step.py", "main"): "reads the store for a brief; the callers item moves it",
+    ("skills/project-ops/scripts/brief_from_step.py", "read_step"): "reads one step file; the callers item moves it",
+    ("skills/project-ops/scripts/brief_from_step.py", "role_brief"): "reads the store for a role brief; the callers item moves it",
+    ("skills/project-ops/scripts/brief_from_step.py", "unreadable_files"): "names the store's unreadable files; the callers item moves it",
+    ("skills/project-ops/scripts/check_runner_state.py", "<module>"): "HOME, the runner-state file on origin/roadmap that the runner check reads; the callers item moves it",
+    ("skills/project-ops/scripts/check_runner_state.py", "handoff_problems"): "names the runner-state file on origin/roadmap in a message that asks for a pointer line; the callers item moves it",
+    ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
+    ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",
+    ("skills/roadmap/build.py", "Ref.jsons"): "lists the json files of a roadmap data folder on a git ref, the steps among them; the callers item moves it",
+    ("skills/roadmap/build.py", "Tree.jsons"): "lists the json files of a roadmap data folder in the checkout, the steps among them; the callers item moves it",
+    ("skills/roadmap/build.py", "added_at"): "reads each step's first-commit time from the git log of roadmap/data/steps; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "<module>"): "RECORD_REF, the ref a page stamp is read from; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "parked_mode"): "lists and reads the folder ROADMAP_STEPS_FOLDER names, for the parked lines; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "read_record_stamp"): "reads the page stamp from RECORD_REF; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "read_steps"): "reads the step files of the folder its caller gives, the one ROADMAP_STEPS_FOLDER names; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "single_page"): "reads the folder ROADMAP_STEPS_FOLDER names, for the found-false lines; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "unread_mode"): "lists the folder ROADMAP_STEPS_FOLDER names, for the notify and undelivered lines; the callers item moves it",
+}
+
+
+def _is_text(stmt):
+    """True for a bare string statement, which is a docstring when it opens a module, a class or a def."""
+    return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str)
+
+
+def reader_hits(src, name="<source>"):
+    """-> sorted [(line, function, what)], one per read of a step or ruled-store folder in `src`. `function` is the scope:
+    Class.method for a method, <module> outside any def. A docstring is text, and a comment is not in the tree at all."""
+    tree = ast.parse(src, filename=name)
+    docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, (ast.Module,) + SCOPES) and node.body and _is_text(node.body[0])}
+
+    consts = {}  # a module-level name bound to a string the file spells out in full, so a use of the name reads that string
+
+    def reads_text(text):
+        bare = text.strip("/")  # a join's "/" pieces sit at the edge of a run whose other end is unknown
+        return bare in REF_TEXT or bare in ENV_TEXT or any(part in text for part in STEP_TEXT) \
+            or any(text.startswith(ref + ":") for ref in REF_TEXT)  # a ref prefix that begins a run: `git show origin/roadmap:<path>`
+
+    def is_join(func):
+        if isinstance(func, ast.Attribute):
+            return func.attr in ("join", "joinpath")
+        return isinstance(func, ast.Name) and func.id in ("Path", "PurePath")
+
+    def is_format(func):
+        return isinstance(func, ast.Attribute) and func.attr == "format"
+
+    def pieces(node):
+        """The pieces of a string-valued expression: a str where the text is known, None where it is not. A join or a `/`
+        puts a "/" between its parts, so a folder spelled across arguments reads as one run."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return [node.value]
+        if isinstance(node, ast.Name) and node.id in consts:
+            return [consts[node.id]]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return pieces(node.left) + pieces(node.right)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            return pieces(node.left) + ["/"] + pieces(node.right)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            return format_pieces(node)
+        if isinstance(node, ast.JoinedStr):
+            out = []
+            for part in node.values:
+                out += pieces(part.value) if isinstance(part, ast.FormattedValue) else pieces(part)
+            return out
+        if isinstance(node, ast.Call) and is_format(node.func):
+            return format_call_pieces(node)
+        if isinstance(node, ast.Call) and is_join(node.func):
+            out = []
+            for i, arg in enumerate(node.args):
+                out += (["/"] if i else []) + pieces(arg)
+            return out
+        return [None]
+
+    def filled(template, args, mark):
+        """`template` with each `mark` replaced by the pieces of the argument that takes its place, in order."""
+        parts = template.split(mark)
+        if len(args) != len(parts) - 1:
+            return [template]
+        out = [parts[0]]
+        for arg, part in zip(args, parts[1:]):
+            out += pieces(arg) + [part]
+        return out
+
+    def format_pieces(node):
+        """`"%s/%s" % (a, b)`: the template's text between its %s marks, with each argument's pieces between them."""
+        template = pieces(node.left)
+        if len(template) != 1 or template[0] is None:
+            return [None]
+        return filled(template[0], node.right.elts if isinstance(node.right, ast.Tuple) else [node.right], "%s")
+
+    def format_call_pieces(node):
+        """`"roadmap/data/{}".format(folder)`: the same fill as `%`, with each {} mark taking one positional argument."""
+        template = pieces(node.func.value)
+        if len(template) != 1 or template[0] is None:
+            return [None]
+        return filled(template[0], node.args, "{}")
+
+    def hits_of(parts):
+        """The `what` of each read in one string expression. The known text between two unknown pieces is one run: a run that
+        names a folder is a read, and a run that ends at the data root with an unknown piece after it reads an unnamed folder."""
+        runs = [""]
+        for part in parts:
+            if part is None:
+                runs.append("")
+            else:
+                runs[-1] += part
+        out = ["text %r" % run[:40] for run in runs if reads_text(run)]
+        out += ["data root joined with an unnamed folder" for run in runs[:-1] if run.rstrip("/").endswith(DATA_ROOT)]
+        return out
+
+    def names_folder(node, tainted):
+        if isinstance(node, ast.Name):
+            return node.id in FOLDER_NAMES or node.id in tainted
+        return isinstance(node, ast.Attribute) and node.attr in FOLDER_NAMES
+
+    tainted = set()  # a module-level name bound to a read holds it too, so a function that uses that name is a reader
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign):
+            value, names = pieces(stmt.value), [t.id for t in stmt.targets if isinstance(t, ast.Name)]
+            if len(names) == 1 and None not in value:
+                consts[names[0]] = "".join(value)
+            # A tuple or a call (`re.compile(...)`) is not a piece-wise string, so each string it spells is judged as well.
+            spelled = [n.value for n in ast.walk(stmt.value) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+            if hits_of(value) or any(reads_text(text) for text in spelled) \
+                    or any(names_folder(n, tainted) for n in ast.walk(stmt.value)):
+                tainted.update(names)
+    found = []
+
+    def builds(node):
+        """A string expression built from pieces: a join, a `/`, a `+`, a `%`, a `.format` or an f-string, or a module name
+        bound to a string."""
+        if isinstance(node, ast.Name):
+            return node.id in consts
+        if isinstance(node, ast.BinOp):
+            return isinstance(node.op, (ast.Add, ast.Div, ast.Mod))
+        if isinstance(node, ast.Call):
+            return is_join(node.func) or is_format(node.func)
+        return isinstance(node, ast.JoinedStr)
+
+    def visit(node, scope):
+        if isinstance(node, SCOPES):
+            scope = scope + [node.name]
+        where = ".".join(scope) or "<module>"
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if id(node) not in docstrings and reads_text(node.value):
+                found.append((node.lineno, where, "text %r" % node.value[:40]))
+        elif builds(node):
+            # A run can hold a read that no one constant holds, so each builder is judged on its pieces. A nested builder
+            # is judged again, on a part of the same text: the set below keeps one hit per read.
+            found.extend((node.lineno, where, what) for what in hits_of(pieces(node)))
+        if names_folder(node, tainted):
+            found.append((node.lineno, where, "name %s" % (node.id if isinstance(node, ast.Name) else node.attr)))
+        elif isinstance(node, ast.ImportFrom) and any(alias.name in FOLDER_NAMES for alias in node.names):
+            found.append((node.lineno, where, "import"))
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
+
+    visit(tree, [])
+    return sorted(set(found))
+
+
+_FOUND = {}  # reader_hits by file name and source digest: a text that two trees share is parsed once per run
+
+
+def found_in(rel, src):
+    """reader_hits(src, rel), memoized on the text. A replay's two trees and the live tree share most files."""
+    key = (rel, hashlib.sha256(src.encode("utf-8")).digest())
+    if key not in _FOUND:
+        _FOUND[key] = reader_hits(src, rel)
+    return _FOUND[key]
+
+
+def scan(sources):
+    """-> ({(file, function): [(line, what), ...]}, [file:line of each file that does not parse]) for {file: source}."""
+    hits, unread = {}, []
+    for rel in sorted(sources):
+        if rel == HOME:
+            continue
+        try:
+            found = found_in(rel, sources[rel])
+        except SyntaxError as err:
+            unread.append("%s:%s" % (rel, err.lineno))
+            continue
+        for line, function, what in found:
+            hits.setdefault((rel, function), []).append((line, what))
+    return hits, unread
+
+
+def live_sources():
+    """-> {file: source} for the repo's non-test .py files, each read once from disk."""
+    sources = {}
+    for rel in test_nowindow.repo_python_files(REPO):
+        with open(os.path.join(REPO, rel), encoding="utf-8") as handle:
+            sources[rel] = handle.read()
+    return sources
+
+
+def tree_sources(rev):
+    """-> {file: source} for the non-test .py files of commit `rev`, from one `git archive` held in memory. None when git
+    cannot give that commit (a shallow clone has none of the older ones)."""
+    answer = _nowindow.run([VCS, "-C", REPO, "archive", "--format=tar", rev], capture_output=True, env=ENV, timeout=60)
+    if answer.returncode != 0:
+        return None
+    sources = {}
+    with tarfile.open(fileobj=io.BytesIO(answer.stdout)) as tar:
+        members = {m.name: m for m in tar.getmembers() if m.isfile()}
+        for rel in test_nowindow.repo_python_paths(list(members)):
+            sources[rel] = tar.extractfile(members[rel]).read().decode("utf-8")
+    return sources
+
+
+RULED_FILE = "lint/test_ruled_store.py"  # the file whose KEPT a growth check compares, at each rev
+
+
+def git_show(root, rev, path):
+    """The text of `path` at `rev` in `root`, or None when git cannot give it. The growth check takes its base ref from its
+    caller: a test never names origin/main."""
+    try:
+        return git(root, "show", "%s:%s" % (rev, path))
+    except (RuntimeError, OSError):
+        return None
+
+
+class KeptUnreadable(ValueError):
+    """A test file whose KEPT cannot be read: it does not parse, or its KEPT is not a literal dict."""
+
+
+def kept_of(src):
+    """The KEPT dict in a test file's source, read with ast and never imported. None when the file has no KEPT statement;
+    KeptUnreadable when the file does not parse or its KEPT is not a literal dict."""
+    try:
+        body = ast.parse(src).body
+    except SyntaxError as err:
+        raise KeptUnreadable("the file does not parse at line %s" % err.lineno)
+    for stmt in body:
+        if isinstance(stmt, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "KEPT" for t in stmt.targets):
+            value = stmt.value
+        elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.target.id == "KEPT":
+            value = stmt.value
+        else:
+            continue
+        try:
+            kept = ast.literal_eval(value)
+        except (ValueError, TypeError):  # a non-literal node, or a bare `KEPT: dict` with no value
+            kept = None
+        if not isinstance(kept, dict):
+            raise KeptUnreadable("KEPT is not a literal dict")
+        return kept
+    return None
+
+
+def growth_verdict(base_src, messages, kept):
+    """-> ("unknown", why) when git gave no base copy of the file or no range messages; else ("checked", [the pairs in
+    `kept` that the base lacks and that no `Reader-added: <file>::<function>` line of any message names])."""
+    if base_src is None or messages is None:
+        return "unknown", "git cannot read the base's copy of this file or the commits of the range, so KEPT growth is not checked"
+    try:
+        base = kept_of(base_src) or {}  # no KEPT in the base is a base with no list, so every pair counts as added
+    except KeptUnreadable as err:
+        return "unknown", "KEPT in the base's copy of this file is unreadable (%s), so KEPT growth is not checked" % err
+    named = set()
+    for message in messages:
+        named.update(re.findall(r"^Reader-added: (\S+?)::(\S+)\s*$", message, re.M))
+    return "checked", sorted(pair for pair in kept if pair not in base and pair not in named)
+
+
+def growth_check(root, base, head="HEAD"):
+    """The growth verdict for base..head in `root`: the KEPT pairs that head's copy of this file adds over base's, and that no
+    commit of the range names. The range is read by check_red_run.commits, the read the commit checks use. It leaves out
+    merge commits, so a trailer on a merge names nothing: a pair a merge adds needs a Reader-added line on another commit."""
+    try:
+        messages = [row[3] for row in check_red_run.commits(root, base, head, "", lambda rel: False)]
+    except check_red_run.Unknown as err:
+        return "unknown", str(err)
+    head_src = git_show(root, head, RULED_FILE)
+    if head_src is None:
+        return "unknown", "git cannot read %s at %s, so KEPT growth is not checked" % (RULED_FILE, head)
+    try:
+        kept = kept_of(head_src)
+    except KeptUnreadable as err:
+        return "unknown", "KEPT in %s at %s is unreadable (%s), so KEPT growth is not checked" % (RULED_FILE, head, err)
+    if kept is None:
+        return "unknown", "%s at %s has no KEPT statement, so KEPT growth is not checked" % (RULED_FILE, head)
+    return growth_verdict(git_show(root, base, RULED_FILE), messages, kept)
+
+
+def kept_source(pairs):
+    """A test file's source whose KEPT holds `pairs`, each with the reason 'r'."""
+    return "KEPT = {%s}\n" % ", ".join("(%r, %r): 'r'" % pair for pair in pairs)
+
+
+def growth_repo(name):
+    """-> (repo, scratch): a repo for one growth case under this run's folder. Its .git folder is point_ref's scratch."""
+    root = init_repo(os.path.join(run_folder(), name))
+    return root, os.path.join(root, ".git")
+
+
+class StepReadersOneHome(unittest.TestCase):
+    """Cost: runs only inside a test run. Reads each repo .py file from disk once per live scan, and parses each distinct
+    text once per run (found_in), so the two live scans and the replays share their parses. The replay parses only the
+    files its commit changed. Starts git for the replay (one `git archive` for each incident commit and for its parent,
+    four in all, only when present) and for each growth case (its own repo under the run folder). Starts one Python
+    process, this file under `--base` with an unreadable ref, in the exit-2 subtest of the unreadable-base case. Writes
+    only into the run folder, which teardown removes. Adds no timer. The growth check takes its base ref from its caller: a test never
+    reads origin/main."""
+
+    def test_no_read_of_a_step_or_ruled_store_folder_outside_kept(self):
+        hits, unread = scan(live_sources())
+        self.assertEqual(unread, [], "scope: these files do not parse, so the scan cannot read them: " + ", ".join(unread))
+        self.assertIn(("hooks/override.py", "<module>"), hits, "scope: the scan did not reach hooks/override.py, which holds the step constants")
+        stray = ["%s::%s line %d" % (rel, function, min(line for line, _ in lines))
+                 for (rel, function), lines in sorted(hits.items()) if (rel, function) not in KEPT]
+        self.assertEqual(stray, [], "a read of a step or ruled-store folder in code, outside KEPT: " + ", ".join(stray))
+
+    def test_every_kept_entry_matches_a_read(self):
+        hits, _ = scan(live_sources())
+        dead = ["%s::%s" % pair for pair in sorted(KEPT) if pair not in hits]
+        self.assertEqual(dead, [], "KEPT holds an entry with no read of a step or ruled-store folder: " + ", ".join(dead))
+
+    def test_kept_grows_only_with_a_reader_added_trailer(self):
+        """KEPT growth is judged over base..head. A pair that a commit of the range adds with no Reader-added line is flagged,
+        on any commit of the range; the same range with the line is clear. A merge of a base that already holds the pair
+        adds nothing over that base, so its message needs no line."""
+        root, scratch = growth_repo("grows")
+        pair = ("skills/x.py", "read_it")
+        base = point_ref(root, "refs/heads/main", {RULED_FILE: kept_source([])}, scratch, message="base")
+        bare = point_ref(root, "refs/heads/pr-bare", {RULED_FILE: kept_source([pair])}, scratch, parents=[base],
+                         message="Test: add a reader")
+        point_ref(root, "refs/heads/pr-bare", {RULED_FILE: kept_source([pair])}, scratch, parents=[bare], message="Test: tidy")
+        with self.subTest("an unnamed pair on an earlier commit of the range"):
+            self.assertEqual(growth_check(root, "refs/heads/main", "refs/heads/pr-bare"), ("checked", [pair]))
+        named = point_ref(root, "refs/heads/pr-named", {RULED_FILE: kept_source([pair])}, scratch, parents=[base],
+                          message="Test: add a reader\n\nReader-added: %s::%s" % pair)
+        point_ref(root, "refs/heads/pr-named", {RULED_FILE: kept_source([pair])}, scratch, parents=[named], message="Test: tidy")
+        with self.subTest("the same range with the line on the commit that adds the pair"):
+            self.assertEqual(growth_check(root, "refs/heads/main", "refs/heads/pr-named"), ("checked", []))
+        ahead = point_ref(root, "refs/heads/base-ahead", {RULED_FILE: kept_source([pair])}, scratch, parents=[base],
+                          message="Test: a reader on the base\n\nReader-added: %s::%s" % pair)
+        branch = point_ref(root, "refs/heads/pr-merge", {RULED_FILE: kept_source([])}, scratch, parents=[base],
+                           message="Test: unrelated")
+        point_ref(root, "refs/heads/pr-merge", {RULED_FILE: kept_source([pair])}, scratch, parents=[branch, ahead],
+                  message="Merge the base into pr-merge")
+        with self.subTest("a merge of a base that already holds the pair"):
+            self.assertEqual(growth_check(root, "refs/heads/base-ahead", "refs/heads/pr-merge"), ("checked", []))
+
+    def test_growth_names_each_added_pair_that_no_trailer_names(self):
+        base = "KEPT = {('a.py', 'f'): 'r'}\n"
+        kept = {("a.py", "f"): "r", ("b.py", "g"): "r", ("c.py", "h"): "r"}
+        self.assertEqual(growth_verdict(base, ["Subject\n\nReader-added: c.py::h\n"], kept), ("checked", [("b.py", "g")]))
+
+    def test_growth_trailer_must_name_the_pair_exactly(self):
+        kept = {("c.py", "h"): "r"}
+        self.assertEqual(growth_verdict("KEPT = {}\n", ["Reader-added: c.py::hh\n"], kept), ("checked", [("c.py", "h")]))
+        self.assertEqual(growth_verdict("KEPT = {}\n", ["Reader-added: c.py::h\n"], kept), ("checked", []))
+
+    def test_growth_with_no_base_copy_or_no_range_is_unknown_not_clear(self):
+        kept = {("c.py", "h"): "r"}
+        self.assertEqual(growth_verdict(None, ["Reader-added: c.py::h\n"], kept)[0], "unknown")
+        self.assertEqual(growth_verdict("KEPT = {}\n", None, kept)[0], "unknown")
+        with self.subTest("the --base mode, run as the CI step runs it, exits 2 and says unknown"):
+            proc = subprocess.run([sys.executable, os.path.abspath(__file__), "--base", "refs/heads/no-such-base-ref"],
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(proc.returncode, 2, "--base with a ref git cannot read exited %d, not 2; stdout %r; stderr %r"
+                             % (proc.returncode, proc.stdout, proc.stderr))
+            self.assertTrue(proc.stdout.startswith("unknown:"), "--base with a ref git cannot read printed no unknown line: %r" % proc.stdout)
+        root, scratch = growth_repo("unreadable-kept")
+        base = point_ref(root, "refs/heads/main", {RULED_FILE: "KEPT = {}\n"}, scratch, message="base")
+        shapes = (
+            ("an annotated KEPT counts its pairs", 'KEPT: dict = {("c.py", "h"): "r"}\n', ("checked", [("c.py", "h")])),
+            ("no KEPT statement", "x = 1\n", "unknown"),
+            ("a KEPT that is not a literal", "KEPT = dict(c=1)\n", "unknown"),
+        )
+        for n, (label, src, want) in enumerate(shapes):
+            with self.subTest(label):
+                point_ref(root, "refs/heads/pr-%d" % n, {RULED_FILE: src}, scratch, parents=[base], message="Test: an unnamed pair")
+                try:
+                    got = growth_check(root, "refs/heads/main", "refs/heads/pr-%d" % n)
+                except Exception as err:  # the red names the cause: the check raised where it should answer
+                    got = "raised %s" % type(err).__name__
+                if want == "unknown":
+                    self.assertEqual(got[0] if isinstance(got, tuple) else got, "unknown", "KEPT as %s gives %r" % (label, got))
+                else:
+                    self.assertEqual(got, want, "KEPT as %s gives %r" % (label, got))
+
+    def test_a_base_with_no_kept_list_counts_every_pair_as_added(self):
+        kept = {("c.py", "h"): "r", ("d.py", "i"): "r"}
+        self.assertEqual(growth_verdict("x = 1\n", [], kept), ("checked", [("c.py", "h"), ("d.py", "i")]))
+
+    def assertReplayFlags(self, rev, rel):
+        parent, commit = tree_sources(rev + "^"), tree_sources(rev)
+        if parent is None or commit is None:
+            self.skipTest("unknown: git cannot give %s or its parent here (a shallow clone has none of the older commits)" % rev[:10])
+        # A reader is judged from its own file's text, so a file the commit did not change flags the same pairs in both trees:
+        # only the changed files can add a pair over the parent. Scanning them alone keeps the replay's flagged set the same.
+        changed = [name for name in sorted(set(parent) | set(commit)) if parent.get(name) != commit.get(name)]
+        parent_hits, parent_unread = scan({name: parent[name] for name in changed if name in parent})
+        commit_hits, commit_unread = scan({name: commit[name] for name in changed if name in commit})
+        if parent_unread or commit_unread:
+            self.skipTest("unknown: a file of %s does not parse: %s" % (rev[:10], ", ".join(parent_unread + commit_unread)))
+        flagged = sorted(pair for pair in commit_hits if pair not in parent_hits)  # KEPT as the parent's readers were
+        self.assertTrue(any(pair[0] == rel for pair in flagged),
+                        "the replay of %s, with KEPT from its parent's readers, did not flag %s; it flagged %s"
+                        % (rev[:10], rel, flagged))
+
+    def test_replay_of_the_question_form_incident_flags_its_file(self):
+        self.assertReplayFlags(*INCIDENTS[0])
+
+    def test_replay_of_the_feedback_guard_incident_flags_its_file(self):
+        self.assertReplayFlags(*INCIDENTS[1])
+
+    def test_a_second_reader_in_a_kept_file_is_flagged_under_its_own_function(self):
+        src = 'def _read_steps():\n    return "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
+        hits, _ = scan({"hooks/question_form.py": src})
+        self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/question_form.py", "_again")])
+
+    def test_a_reader_through_build_load_with_a_bare_origin_roadmap_is_flagged(self):
+        src = 'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/roadmap"))\n'
+        hits, _ = scan({"hooks/new_sync.py": src})
+        self.assertEqual(sorted(hits), [("hooks/new_sync.py", "sync")])
+
+    def test_text_that_is_a_docstring_or_a_comment_is_not_a_read(self):
+        cases = (
+            ("a module docstring", '"""Reads roadmap/data/steps and origin/roadmap."""\n'),
+            ("a function docstring", 'def f():\n    """Reads roadmap/data/steps."""\n    return 1\n'),
+            ("a class docstring", 'class C:\n    """Holds STEP_DIR and roadmap/rulings."""\n'),
+            ("a comment", "x = 1  # roadmap/data/steps and origin/roadmap\n"),
+        )
+        for label, src in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                self.assertEqual(hits, {}, "%s is text, so it is no read: %s" % (label, hits))
+
+    def test_a_read_after_a_comment_opener_a_lone_quote_or_a_line_break_is_found(self):
+        cases = (
+            ("a comment opener inside a string, then a read", 'X = "# not a comment"; Y = "roadmap/data/steps"\n', 1),
+            ("a read inside a multi-line string", 'DOC = """\nsee the list\nroadmap/rulings\n"""\n', 1),
+            ("a lone quote in a comment, then a read", "# don't read it\nP = 'data/steps'\n", 2),
+        )
+        for label, src, line in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                self.assertEqual(sorted({at for at, _ in hits.get(("hooks/x.py", "<module>"), [])}), [line],
+                                 "the read at line %d was not found: %s" % (line, hits))
+
+    def test_a_module_level_name_bound_to_a_read_is_a_read_in_each_function_that_uses_it(self):
+        """A name bound to a string that spells a read, to a tuple that holds one, or to a call (re.compile) that holds one
+        is a read in each function that uses it."""
+        sources = {
+            "a string": 'PATH = "roadmap/data/steps/%s.json"\n\n\ndef who(slug):\n    return PATH % slug\n',
+            "a tuple": 'FOLDERS = ("roadmap/data/steps", "briefs")\n\n\ndef who():\n    return FOLDERS\n',
+            "a call": 'import re\nSTEP = re.compile(r"roadmap/data/steps/[^/]+")\n\n\ndef who(text):\n    return STEP.search(text)\n',
+        }
+        for label, src in sources.items():
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                self.assertEqual(sorted(hits), [("hooks/x.py", "<module>"), ("hooks/x.py", "who")])
+
+    def test_an_attribute_or_an_import_of_a_folder_constant_is_a_read(self):
+        src = 'from override import STEP_REF\n\n\ndef g():\n    return override.STEP_DIR\n'
+        hits, _ = scan({"hooks/x.py": src})
+        self.assertEqual(sorted(hits), [("hooks/x.py", "<module>"), ("hooks/x.py", "g")])
+
+    def test_a_path_join_that_spells_a_step_folder_across_its_arguments_is_a_read(self):
+        cases = (
+            ("os.path.join across its arguments",
+             'import os\n\n\ndef f(root):\n    return os.path.join(root, "roadmap", "data", "steps")\n', "f"),
+            ("pathlib.Path across its arguments",
+             'from pathlib import Path\n\n\ndef g(root):\n    return Path(root, "roadmap", "data", "steps")\n', "g"),
+            ("control: a join of roadmap and briefs",
+             'import os\n\n\ndef h(root):\n    return os.path.join(root, "roadmap", "briefs", "x.md")\n', None),
+        )
+        for label, src, function in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                want = [("hooks/x.py", function)] if function else []
+                self.assertEqual(sorted(hits), want, ("the scan misses a read of the step folder in %s: %s" if function
+                                                      else "the scan flags a control, %s: %s") % (label, hits))
+
+    def test_a_data_root_joined_with_an_unnamed_folder_is_a_read(self):
+        cases = (
+            ("a path division",
+             'DATA = "roadmap/data"\n\n\ndef sync(repo, folder):\n    return (repo / DATA / folder).glob("*.json")\n', "sync"),
+            ("a percent format",
+             'DATA = "roadmap/data"\n\n\ndef names(repo, folder):\n    return "%s/%s/" % (DATA, folder)\n', "names"),
+            ("os.path.join with a folder taken from a tuple",
+             'import os\n\nDATA = "roadmap/data"\n\n\ndef load_all(repo):\n    for folder in ("steps", "topics"):\n'
+             '        yield os.path.join(repo, DATA, folder)\n', "load_all"),
+            ("an f-string",
+             'def sync(folder):\n    return f"roadmap/data/{folder}"\n', "sync"),
+            ("a format call",
+             'DATA = "roadmap/data"\n\n\ndef names(folder):\n    return "{}/{}/".format(DATA, folder)\n', "names"),
+            ("control: the data root with a meta folder",
+             'DATA = "roadmap/data"\n\n\ndef meta(repo):\n    return repo / DATA / "meta" / "page-built.json"\n', None),
+        )
+        for label, src, function in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                want = [("hooks/x.py", function)] if function else []
+                self.assertEqual(sorted(hits), want, ("the scan misses a data-root read with an unnamed folder in %s: %s"
+                                                      if function else "the scan flags a control, %s: %s") % (label, hits))
+
+    def test_a_ref_or_a_step_folder_built_by_plus_percent_fstring_or_format_is_a_read(self):
+        cases = (
+            ("a plus that spells the ref",
+             'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/" + "roadmap"))\n', "sync"),
+            ("a plus that spells the step folder",
+             'DATA = "roadmap/data"\n\n\ndef steps():\n    return DATA + "/steps"\n', "steps"),
+            ("adjacent literals that spell the ref",
+             'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/" "roadmap"))\n', "sync"),
+            ("an f-string that spells the step folder",
+             'DATA = "roadmap/data"\n\n\ndef steps(slug):\n    return f"{DATA}/steps/{slug}.json"\n', "steps"),
+            ("a format call that passes the step folder as an argument",
+             'def steps(slug):\n    return "roadmap/data/{}/{}.json".format("steps", slug)\n', "steps"),
+            ("a plus that begins with the ref prefix",
+             'def show(p):\n    return git("show", "origin/roadmap:" + p)\n', "show"),
+            ("a percent format that begins with the ref prefix",
+             'def show(p):\n    return git("show", "origin/roadmap:%s" % p)\n', "show"),
+            ("an f-string that begins with the ref prefix",
+             'def show(p):\n    return git("show", f"origin/roadmap:{p}")\n', "show"),
+            ("control: the ref prefix of another ref",
+             'def show(p):\n    return git("show", "origin/main:" + p)\n', None),
+            ("control: a plus of the data root and meta",
+             'DATA = "roadmap/data"\n\n\ndef m():\n    return DATA + "/meta"\n', None),
+        )
+        for label, src, function in cases:
+            with self.subTest(label):
+                hits, _ = scan({"hooks/x.py": src})
+                want = [("hooks/x.py", function)] if function else []
+                self.assertEqual(sorted(hits), want, ("the scan misses a read spelled by a plus or adjacent literals in %s: %s"
+                                                      if function else "the scan flags a control, %s: %s") % (label, hits))
+
 def tearDownModule():
     for folder in _RUN:
         shutil.rmtree(folder, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
 
+def growth_cli(argv):
+    """`--base REF`: the KEPT growth check of REF..HEAD in this repo, which CI runs on a pull request with REF = origin/<base>.
+    Exit 0 when clear, 1 when a pair is added that no commit of the range names, 2 when git cannot read the range.
+    Cost: 1 git log and 2 git show, no file written, once per pull request."""
+    if len(argv) != 2 or argv[0] != "--base":
+        print("usage: test_ruled_store.py --base REF", file=sys.stderr)
+        return 2
+    state, detail = growth_check(REPO, argv[1])
+    if state == "unknown":
+        print("unknown: " + detail)
+        return 2
+    if detail:
+        print("KEPT adds a pair that no Reader-added line in %s..HEAD names: %s"
+              % (argv[1], ", ".join("%s::%s" % pair for pair in detail)))
+        return 1
+    print("KEPT growth is clear for %s..HEAD" % argv[1])
+    return 0
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--base"]:
+        sys.exit(growth_cli(sys.argv[1:]))
     unittest.main(verbosity=2)

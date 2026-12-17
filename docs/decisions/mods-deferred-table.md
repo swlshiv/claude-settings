@@ -12,7 +12,7 @@ same vetting as the first eight mods (desktop support first). No row authorizes 
 | hamzafer/claude-code-mods | Consider later. Do not touch it now. | About 24 separate mods in one marketplace. The owner picks each one. |
 | claude-pokemon-mod | Later, optional | Fun only. It fetches sprites from the network and states no license. Skip unless the sprites are copied in and the license is clear. |
 | glowup | Skip | Poor fit. Haiku writes the pet lines, which spends usage. The Spotify tab does not run on Windows. Themes can load from web addresses. The side pane repeats the board and the built-in diff. |
-| Visible Compact | Skip | precompact_handoff covers the need. |
+| Visible Compact | Skip | swlshiv_precompaction covers the need. |
 | replay-theater | Skip | The plain-English diff covers the need (plain-diff-mod-limits). |
 | blast-radius | Skip | The guard hook covers it. |
 | fleet | Skip | It wraps `claude agents`. |
