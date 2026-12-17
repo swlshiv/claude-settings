@@ -3766,12 +3766,12 @@ class _BrokenPipeGit:
 def _unknown_after_broken_pipe(name, stderr):
     """The unknown lines of past_rulings for a folder with a .git entry, where git's stdin write raises a broken pipe."""
     from unittest import mock
-    import _nowindow  # the one home of a no-window child start, which _read_steps calls through
+    import ruled_store  # the one home of the step folder read, which the question form's step reader calls through
     import question_form  # the one form check (hooks/question_form.py)
     folder = os.path.join(RUN_FOLDER, name)
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, ".git"), "w", encoding="utf-8").close()
-    with mock.patch.object(_nowindow, "Popen", return_value=_BrokenPipeGit(stderr)):
+    with mock.patch.object(ruled_store._nowindow, "Popen", return_value=_BrokenPipeGit(stderr)):
         _candidates, unknown = question_form.past_rulings(tcj.APPS_GOAL, folder)
     return unknown
 

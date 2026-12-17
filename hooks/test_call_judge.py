@@ -225,6 +225,7 @@ def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visib
                 json.dump({"title": "Step " + step_id, "phase": "test", "status": "done", "note": note, "why": ""}, f)
         git(repo, "add", "roadmap")
         git(repo, "commit", "-q", "-m", "step notes")
+        git(repo, "update-ref", "refs/remotes/origin/roadmap", "refs/heads/roadmap")  # the record branch as a fetch leaves it
         git(repo, "checkout", "-q", "-")
     if notes or todo:
         if notes:
