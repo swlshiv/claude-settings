@@ -573,6 +573,105 @@ def git_reads_ancestor_shallow_case():
     return False, "branch_is_ancestor(HEAD, pin) in a shallow clone reads %r, want None (unknown)" % (got,)
 
 
+class _RunOnly(object):
+    """A stand-in for git_reads' `_nowindow`, holding only the `run` a git read calls."""
+    def __init__(self, run):
+        self.run = run
+
+
+def _git_reads_with(run):
+    """git_reads loaded by path, with its one git call (`_nowindow.run`) replaced by `run`. The module is loaded fresh, so the swap never leaks."""
+    module = _load_git_reads()
+    module._nowindow = _RunOnly(run)
+    return module
+
+
+def _run_that_caps(caps_when):
+    """A `run` for git_reads' `_nowindow`: a capped git read (a timeout that is not None) that `caps_when(args)` names raises
+    TimeoutExpired. Every other read runs real git."""
+    real = _load_git_reads()._nowindow.run
+    def run(args, **kwargs):
+        if kwargs.get("timeout") is not None and caps_when(args):
+            raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+        return real(args, **kwargs)
+    return run
+
+
+def git_reads_ancestor_uncapped_by_default_case():
+    """The ancestry read has no cap by default. With every capped git read timing out, a real ancestor still reads True."""
+    where, first, _ = _history_repo("ancestor-uncapped")
+    got = _git_reads_with(_run_that_caps(lambda args: True)).branch_is_ancestor(where, "main", first)
+    if got is True:
+        return True, "with every capped read timing out, an ancestor of main still reads True: the default read has no cap"
+    return False, "branch_is_ancestor(main, first commit), every capped read timing out, reads %r, want True: the default read is capped" % (got,)
+
+
+def git_reads_ancestor_false_when_shallow_probe_times_out_case():
+    """A full clone's exit 1 is False. Only the shallow probe is capped here, so the read reaches the probe and must not
+    take its timeout as unknown."""
+    where, _, side = _history_repo("ancestor-false-probe")
+    run = _run_that_caps(lambda args: "--is-shallow-repository" in args)
+    got = _git_reads_with(run).branch_is_ancestor(where, "main", side)
+    if got is False:
+        return True, "a commit off main in a full clone reads False when the shallow probe times out: the probe has no cap by default"
+    return False, "branch_is_ancestor(main, side commit), shallow probe capped, reads %r, want False" % (got,)
+
+
+def git_reads_ancestry_cause_names_git_exit_case():
+    """An unknown revision exits 128. The cause names that exit and git's first stderr line, and never a shallow clone (the clone is full)."""
+    where, _, _ = _history_repo("ancestry-cause-exit")
+    unknown = "f" * 40
+    done = run_vcs(where, "merge-base", "--is-ancestor", unknown, "main")
+    first_line = done.stderr.strip().splitlines()[0] if done.stderr.strip() else ""
+    answer, cause = _load_git_reads().branch_ancestry(where, "main", unknown)
+    if answer is None and "128" in cause and first_line and first_line in cause and "shallow" not in cause:
+        return True, "an unknown revision reads None, and its cause names git's exit 128 and its stderr, not a shallow clone"
+    return False, "branch_ancestry(main, unknown sha) reads (%r, %r), want (None, a cause naming 128 and %r, not a shallow clone)" % (answer, cause, first_line)
+
+
+def git_reads_ancestry_cause_names_start_failure_case():
+    """A git that cannot start reads None, and the cause says it could not start."""
+    where, first, _ = _history_repo("ancestry-cause-start")
+    def no_start(args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "git")
+    answer, cause = _git_reads_with(no_start).branch_ancestry(where, "main", first)
+    if answer is None and "could not start" in cause:
+        return True, "a git that cannot start reads None, and its cause says could not start"
+    return False, "branch_ancestry with git unable to start reads (%r, %r), want (None, a cause naming could not start)" % (answer, cause)
+
+
+def git_reads_ancestry_cause_names_the_cap_case():
+    """A read that hits the cap the caller passed names the cap: timed out after the seconds given."""
+    where, first, _ = _history_repo("ancestry-cause-cap")
+    answer, cause = _git_reads_with(_run_that_caps(lambda args: True)).branch_ancestry(where, "main", first, timeout=5)
+    if answer is None and "timed out after 5" in cause:
+        return True, "a read that hits the cap of 5 s reads None, and its cause names the cap"
+    return False, "branch_ancestry(main, first commit, timeout=5) with the read timing out reads (%r, %r), want (None, a cause naming timed out after 5)" % (answer, cause)
+
+
+def git_reads_ancestry_cause_names_the_cap_on_the_shallow_probe_case():
+    """A full clone's exit 1 asks the shallow probe. With only that probe capped, the read is unknown, and its cause names the cap."""
+    where, _, side = _history_repo("ancestry-cause-probe-cap")
+    run = _run_that_caps(lambda args: "--is-shallow-repository" in args)
+    answer, cause = _git_reads_with(run).branch_ancestry(where, "main", side, timeout=5)
+    if answer is None and "timed out after 5" in cause:
+        return True, "a full clone whose shallow probe hits the cap of 5 s reads None, and its cause names the cap"
+    return False, "branch_ancestry(main, side commit, timeout=5), shallow probe capped, reads (%r, %r), want (None, a cause naming timed out after 5)" % (answer, cause)
+
+
+def git_reads_ancestry_cause_names_git_fatal_line_past_an_ambiguous_ref_case():
+    """A tag named main beside the branch makes git warn on each read of main. The cause names git's fatal line for the unknown sha, not the warning."""
+    where, first, _ = _history_repo("ancestry-cause-ambiguous")
+    run_vcs(where, "tag", "main", first)
+    unknown = "f" * 40
+    fatal = [line for line in run_vcs(where, "merge-base", "--is-ancestor", "main", unknown).stderr.splitlines() if line.startswith("fatal:")]
+    answer, cause = _load_git_reads().branch_ancestry(where, unknown, "main")
+    if answer is None and fatal and fatal[0] in cause:
+        return True, "an unknown sha beside a branch and a tag named main reads None, and its cause names git's fatal line"
+    return False, "branch_ancestry(unknown sha, main), a tag named main beside the branch, reads (%r, %r), want (None, a cause naming %r)" % (
+        answer, cause, fatal[0] if fatal else "git's fatal line")
+
+
 def git_reads_origin_one_segment_case():
     """An origin path with one segment names no owner, so origin_slug reads None. A pin of the current parse."""
     got = _load_git_reads().origin_slug("https://host/r")
