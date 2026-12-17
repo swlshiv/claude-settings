@@ -86,8 +86,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   records page and pushes it. A repo that lists the page in `.gitignore` has none to push (claude-settings does: CI writes its page to the `pages` branch). When the draft run of the pushed head shows, the batch runner marks
   the PR ready, so the branch is final at ready (claude-settings
   record `records-index-at-merge`). Then it runs `--confirm --head <sha>` again to merge, with the head
-  the ready run ran on. Until the cutover, batches overlap
-  (claude-settings record `no-merge-during-batch-ci`: no merge while a batch's CI runs). Once
+  the ready run ran on. Batches overlap. Once
   batch N's ready run starts, the batch runner builds batch N+1 on N's head at ready, as a PR on
   the same base, and runs it. N may merge while N+1's run goes on, because N+1's head contains
   N's. If N goes red, the batch runner rebuilds N+1 from the base without N, and N's lane is
