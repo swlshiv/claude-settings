@@ -66,6 +66,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: no-merge-during-batch-ci
 - record: start-session-not-pretooluse
 - record: answered-needs-source
+- record: no-self-written-notification
 - record: answered-claims-match-page
 - record: claims-carry-backing
 - record: rewrite-cite-predates-ruling
@@ -142,9 +143,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 5101cf1fb39bdbdc89d5a7bcdcc4c2d068aeb19d
+Built from store commit 6284690cbbcea65caa7b3527fadc45509a6e126b
 
-Built from records commit f65559c17be8160992a7a20cdfd9d3256be7b73c
+Built from records commit eee5faa5f48e7c1cb5621096056a387718aad9c1
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -312,6 +313,7 @@ Built from records commit f65559c17be8160992a7a20cdfd9d3256be7b73c
 - record, no date: "The audit." — start-session-not-pretooluse, no step
 - record, no date: "The test." — start-session-not-pretooluse, no step
 - record, 2026-11-02: A reply line that says "answered" cites its source, ruling text: `` The answered-source check, in the Stop hook `lint/report_guard.py` (rule `answered-needs-source`), refuses a reply when a line of it says "answered" and cites n… `` — answered-needs-source, no step
+- record, 2026-11-08: A reply holds no notification markup as an opening tag, ruling text: `` The notification-markup check, in the Stop hook `lint/report_guard.py` (rule `no-self-written-notification`), refuses a reply when a line of it holds notificati… `` — no-self-written-notification, no step
 - record, 2026-11-15: A claim that a waiting-page item is answered matches the page, ruling text: `The answered-claim check refuses a sent message or brief that says a waiting-page item is answered, when the page's data in git holds no owner answer for that i…` — answered-claims-match-page, no step
 - record, 2026-11-06: A definitive prose claim carries its backing or a route row, ruling text: `Owner goal, 2026-11-06 11:36 CST: every definitive prose claim is backed and verifiable.` — claims-carry-backing, no step
 - record, 2026-11-01: A reply never says a record was rewritten for a ruling it predates, ruling text: `` The report guard (`lint/report_guard.py`) checks each landed turn's reply. `` — rewrite-cite-predates-ruling, no step
