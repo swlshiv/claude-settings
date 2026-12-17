@@ -2,11 +2,12 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "ready",
-  "updatedAt": "2026-12-07T19:35:53-06:00",
+  "status": "done",
+  "updatedAt": "2026-12-17T07:21:06-06:00",
   "id": "guard-shape-coverage",
   "title": "Prove a guard case covers its bypass shapes: a generated shape check, shape mutants, or a reviewer checklist",
   "why": "A guard let `python3 bin/ci-job` past the load brake, and the red-run check had no way to see the missing shape.",
-  "source": "lane:guard-case-practices (local_5fef721c-e7e2-455d-b187-1f5a34743233), 19:1x CST Dec 7, after the owner's 19:15 CST 'yes and land asap?' relayed by the Coordinator (scope unclear)",
-  "note": "Owner picked, typed 19:35 CST Dec 7 in the lane's chat (ruling own-1068-a-narrow-shape-check, relayed): 'ok go B for now' = option a, the narrowed generated check. Page item 1068 is closed. Build: one helper in hooks/test_guard.py takes one canonical deny row per rule and builds variants from the shape lists in hooks/guard_core.py (COMMAND_WRAPPERS, _INTERPRETERS, _WRAPPERS) plus a bash -c wrap and a harmless chain neighbour; each variant must print the same rule name. Known-open shapes (ANSI-C quoting, nested bash -c) need an expected-open list with a record each. Cost unmeasured, bounded by one row per rule. Part 3 of guard-case-practices; parts 1 and 2 are draft PRs 4513 and 4512. The lane starts a test-author red-first, then a builder, in a third draft PR. Lane read: the interpreter handling was missing, not broken, so a mutant could not have exposed it; the audit counted 70 near-duplicate case clusters. The lane files the unrecorded bash -c nesting gap as a note itself."
+  "source": "message from lane guard-case-practices, 07:20 CST Dec 17 2026 (relayed; PRs read on GitHub)",
+  "note": "Owner picked, typed 19:35 CST Dec 7 in the lane's chat (ruling own-1068-a-narrow-shape-check, relayed): 'ok go B for now' = option a, the narrowed generated check. Page item 1068 is closed. Build: one helper in hooks/test_guard.py takes one canonical deny row per rule and builds variants from the shape lists in hooks/guard_core.py (COMMAND_WRAPPERS, _INTERPRETERS, _WRAPPERS) plus a bash -c wrap and a harmless chain neighbour; each variant must print the same rule name. Known-open shapes (ANSI-C quoting, nested bash -c) need an expected-open list with a record each. Cost unmeasured, bounded by one row per rule. Part 3 of guard-case-practices; parts 1 and 2 are draft PRs 4513 and 4512. The lane starts a test-author red-first, then a builder, in a third draft PR. Lane read: the interpreter handling was missing, not broken, so a mutant could not have exposed it; the audit counted 70 near-duplicate case clusters. The lane files the unrecorded bash -c nesting gap as a note itself. 07:2x CST Dec 17 (lane guard-case-practices, relayed; PRs read on GitHub): done. PR 4641 (shape-variants check: one canonical deny row per rule re-run as 27 shapes, plus the nested-script fix in guard_core and guard) merged as b7b8dc13f2 at 06:57 CST; parts 1 and 2 landed earlier (PR 4513 as 4f91f4b9fb, PR 4512 as 256e047ef6, both Dec 10). The nested-script fix may close the guard_core.nested_script card that lane lint-load listed as open with him; not checked.",
+  "pr": 4641
 }
