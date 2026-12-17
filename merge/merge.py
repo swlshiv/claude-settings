@@ -451,7 +451,7 @@ DRAFT_CITE = "(decision draft-until-reviewed, every pull request opens as a draf
 STAMP_RUN_CITE = "(decision one-shared-record-stamp, the claim runs before the merge, on the pull request branch, in the merge tool)"
 STAMP_CFG_CITE = "(decision one-shared-record-stamp, each repo keeps its config in its own tree, and the tool never guesses a config field)"
 HTTP_DENIED = re.compile(r"\bHTTP 40[13]\b")  # GitHub answered a read with a refusal: gh prints "(HTTP 403)" or "HTTP 403:". A proven refusal; any other failed read is unknown
-QUEUE_CITE = "(decision merge-needs-current-base, ruling 20a: a one-day queue trial; delete the ruleset and the tool falls back to its PUT)"
+QUEUE_CITE = "(decision merge-needs-current-base, section The queue (on, standing): delete the ruleset and the tool falls back to its PUT)"
 QUEUE_DEFERRED_JOB = "queue-deferred"  # the marker job of the fast-PR run (build D): it runs only when the scope flag pr_full is false, and the suite jobs are skipped with it
 QUEUED_LINE = ("merge: enqueued, not merged. The merge queue merges the pull request when its group run is green. Run `merge N --confirm` again once it reads MERGED: "
                "that run does the after-merge steps. Nothing waits for the group run.")
@@ -7762,6 +7762,7 @@ def enqueue_step(host, n, sha, info, lifts, fail, unlock=lambda: None):
     return 0
 
 FIRST_PROOF_REMEDY = " Run `merge --lane-lint {n}` to prove the head, or wait for its run to finish, then run again."  # a pending proof under "first-proof": the two ways to a proof
+QUEUE_PROOF_REMEDY = " A merge queue takes a green run of the live head {sha}, and a lane-lint PASS is no proof there: wait for its run to finish, then run again."  # a pending proof under "first-proof" and a queue: the one way to a proof
 
 def proof_kw(needs_proof):
     """-> the keyword Host.head_state takes under "first-proof" (needs_head_proof); none otherwise, so a host that reads no such flag is asked as before."""
@@ -7890,7 +7891,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 raise Stop(f"{not_green}. Nothing was claimed or pushed. {GREEN_CITE}")
             if not_green:
                 raise Stop(f"{checks_read_of(proof, info['head'])} are not green, so nothing was claimed or pushed {GREEN_CITE}: {not_green}."
-                           + (FIRST_PROOF_REMEDY.format(n=n) if needs_proof and state.startswith("pending: ") else ""))
+                           + ((QUEUE_PROOF_REMEDY.format(sha=info["head"][:9]) if queue else FIRST_PROOF_REMEDY.format(n=n)) if needs_proof and state.startswith("pending: ") else ""))
             if proof != info["head"] and not not_green:  # the carried proof covers a run that has not finished, never one that failed or that this tool could not read, a lane-lint PASS on the pending proof included (decision merge-needs-current-base)
                 if head_check_red(own):
                     raise Stop(f"the own run of {info['head'][:9]} is red, so the green proof of {proof[:9]} under it does not cover it, and nothing was claimed or pushed {GREEN_CITE}: {head_not_green(own)}.")
