@@ -4200,14 +4200,16 @@ class ClaimSurvivesUnknown(Env):
         self.assertFalse(getattr(self.host, "merged", False), "the PUT was made")
 
     def test_a_holds_base_read_that_fails_after_the_claim_push_stops_unknown_and_keeps_the_claim(self):
+        import git_reads  # hooks/git_reads.py: the ancestry read holds_base makes goes through its _nowindow, the one seam every reader of it shares
         claimed = []
         self.host.on_claim = lambda: claimed.append(self.head())
-        real_ancestor = merge.ancestor
-        def ancestor_unknown(cwd, tip, base):
-            if claimed and base == claimed[0]:  # holds_base asks whether the claim holds the base tip: git cannot tell
-                return None
-            return real_ancestor(cwd, tip, base)
-        with unittest.mock.patch.object(merge, "ancestor", ancestor_unknown):
+        real_nowindow = git_reads._nowindow
+        class ClaimReadFails(object):
+            def run(self, args, **kwargs):
+                if claimed and "merge-base" in args and args[-1] == claimed[0]:  # holds_base asks whether the claim holds the base tip: git cannot tell
+                    return subprocess.CompletedProcess(args, 128, "", "fatal: simulated")
+                return real_nowindow.run(args, **kwargs)
+        with unittest.mock.patch.object(git_reads, "_nowindow", ClaimReadFails()):
             rc, out = self.run_merge("7", "--confirm")
         assert_unknown_stop_keeps_the_claim(self, rc, out, claimed[0] if claimed else None)
         self.assertIn("cannot read whether", out, "the stop does not name the unreadable base read")
@@ -15601,6 +15603,66 @@ class ReadyPageState(RecordsEnv):
         self.assertIn(merge.RECORDS_PAGE, self.tree_names("origin/feat-dropped"), "scope: the head does not track the records page the base dropped")
         self.assertNotIn(merge.RECORDS_PAGE, self.tree_names("origin/main"), "scope: origin/main still tracks the records page it dropped")
         self.assertNotEqual(self.ready_state(), "stale", "a page the base no longer tracks reads as stale on a head that lacks the base tip")
+
+
+class HoldsBaseCause(unittest.TestCase):
+    """holds_base's UNKNOWN text names the cause git gave (hooks/git_reads.branch_ancestry): git's exit and stderr, a git that cannot
+    start, or a shallow clone only when the shallow probe says so. A full clone never gets the shallow-clone cause."""
+
+    def setUp(self):
+        self.t = os.path.realpath(tempfile.mkdtemp(prefix="holds-base-", dir=run_folder()))
+        self.addCleanup(shutil.rmtree, self.t, True)
+        self.source = os.path.join(self.t, "source")
+        os.makedirs(self.source)
+        sh(self.source, "git", "init", "-q", "-b", "main")
+        put(os.path.join(self.source, "a.txt"), "one\n")
+        sh(self.source, "git", "add", "-A")
+        sh(self.source, "git", "commit", "-q", "-m", "first")
+        self.first = sh(self.source, "git", "rev-parse", "HEAD")
+        put(os.path.join(self.source, "b.txt"), "two\n")
+        sh(self.source, "git", "add", "-A")
+        sh(self.source, "git", "commit", "-q", "-m", "second")
+        self.second = sh(self.source, "git", "rev-parse", "HEAD")
+        sh(self.source, "git", "checkout", "-q", "-b", "side", self.first)
+        put(os.path.join(self.source, "side.txt"), "side\n")
+        sh(self.source, "git", "add", "-A")
+        sh(self.source, "git", "commit", "-q", "-m", "side")
+        self.side = sh(self.source, "git", "rev-parse", "HEAD")
+        sh(self.source, "git", "checkout", "-q", "main")
+
+    def test_an_unknown_revision_in_a_full_clone_names_git_exit_and_stderr_not_a_shallow_clone(self):
+        missing = "f" * 40
+        self.assertEqual(sh(self.source, "git", "rev-parse", "--is-shallow-repository"), "false", "scope: the clone is shallow, so the cause is not a full clone's")
+        done = subprocess.run(["git", "-C", self.source, "merge-base", "--is-ancestor", "main", missing], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 128, "scope: git does not exit 128 on an unknown revision")
+        first_line = done.stderr.strip().splitlines()[0]
+        why, _ = merge.holds_base(self.source, "main", missing)
+        self.assertIsNotNone(why, "an unknown revision was read as holding the base")
+        self.assertIn("128", why, "the UNKNOWN text does not name git's exit 128: " + why)
+        self.assertIn(first_line, why, "the UNKNOWN text does not name git's stderr: " + why)
+        self.assertNotIn("shallow", why, "the UNKNOWN text blames a shallow clone for a full clone: " + why)
+
+    def test_a_git_that_cannot_start_names_could_not_start_not_a_shallow_clone(self):
+        import git_reads  # hooks/git_reads.py: the ancestry read holds_base makes goes through its _nowindow
+        class NoStart(object):
+            def run(self, args, **kwargs):
+                raise FileNotFoundError(2, "No such file or directory", "git")
+        with unittest.mock.patch.object(git_reads, "_nowindow", NoStart()):
+            why, _ = merge.holds_base(self.source, "main", self.side)
+        self.assertIsNotNone(why, "a git that cannot start was read as holding the base")
+        self.assertIn("could not start", why, "the UNKNOWN text does not name a git that cannot start: " + why)
+        self.assertNotIn("shallow", why, "the UNKNOWN text blames a shallow clone for a git that cannot start: " + why)
+
+    def test_a_shallow_clone_that_cuts_the_path_names_the_shallow_clone(self):  # control: green on the old code, the shallow probe answers
+        where = os.path.join(self.t, "shallow")
+        error = shallow_clone.make(self.source, where, self.first)
+        self.assertEqual(error, "", "the shallow fixture could not be built: " + error)
+        facts = shallow_clone.facts(where, self.first)
+        self.assertTrue(facts["shallow"] and facts["pin_present"] and facts["ancestor_rc"] == 1,
+                        "scope: the clone does not reach the unknown shape: %r" % (facts,))
+        why, _ = merge.holds_base(where, self.first, self.second)
+        self.assertIsNotNone(why, "a shallow clone that cut the path was read as holding the base")
+        self.assertIn("shallow clone", why, "the UNKNOWN text does not name the shallow clone: " + why)
 
 
 class MergeImport(unittest.TestCase):
