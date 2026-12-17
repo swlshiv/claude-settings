@@ -1148,7 +1148,7 @@ add("test-author: Edit of a workflow that changes a non-test step in a mixed mer
     file_path=os.path.join(CI_MID, CI), old_string="        run: python3 lint/lane_lint.py\n",
     new_string="        run: python3 lint/other_lint.py\n", **AUTH_CI)
 # Case 11 with CRLF line ends, as a Windows checkout holds the workflow. The Edit's old text ends in LF, and the file
-# holds CRLF, so the gate finds the old text only if it reads the file's own line ends.
+# holds CRLF, so the check finds the old text only if it reads the file's own line ends.
 add("test-author: Edit of a workflow that changes a non-test step in a mixed merge is allowed with CRLF line endings",
     "allow", tool="Edit", file_path=os.path.join(CI_MID_CRLF, CI), old_string="        run: python3 lint/lane_lint.py\n",
     new_string="        run: python3 lint/other_lint.py\n", **AUTH_CI_CRLF)
