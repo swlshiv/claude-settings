@@ -2512,6 +2512,46 @@ cloud_startup_local1() {
   rm -rf "$h"
 }
 
+# playwright_checkout DIR: a checkout with install.sh and a package-lock.json, so a local install reaches the Playwright install.
+# Not hookfix_checkout: its copy_tracked lists files with git ls-files, which a red run's copy (no .git) cannot do.
+playwright_checkout() {
+  make_checkout "$1" "# playwright content"
+  cp "$INSTALL_SH" "$1/install.sh"
+  ( cd "$1" && printf '{}\n' > package-lock.json && git add -A && git commit -q -m lock )
+}
+# playwright_windows CO HOME NAME: a local install of CO on a Windows uname, with npm and npx stubs first on PATH and
+# LOCALAPPDATA in HOME's run folder. Sets pw_out (stdout and stderr), pw_rc and pw_calls (the npx stub's record).
+# No PLAYWRIGHT_BROWSERS_PATH is set: env -i strips it, and decision playwright-browsers-path forbids setting it.
+playwright_windows() {
+  pw_bin="$work/$3-uname"; pw_npm="$work/$3-npm"
+  make_uname_stub "$pw_bin" MINGW64_NT-10.0-26200
+  npm_stub_bin "$pw_npm"
+  mkdir -p "$2/AppData/Local"
+  pw_out=$(cd "$1" && env -i "$REG_STUB_ENV" PATH="$pw_bin:$pw_npm:$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$2/.claude-cfg" \
+    LOCALAPPDATA="$2/AppData/Local" bash ./install.sh 2>&1); pw_rc=$?
+  pw_calls="$pw_npm/npx.calls"
+}
+
+# ---- playwright, Windows: the browser install logs one line that says where the browsers land ----
+# With no PLAYWRIGHT_BROWSERS_PATH, a Windows install puts the browsers in %LOCALAPPDATA%\ms-playwright. The log does not
+# say so today: the install logs only that the browser build ran.
+tools_playwright1() {
+  name="tools_playwright1: a Windows install logs one line that says where the Playwright browsers land"
+  h=$(new_home); co="$work/tools_playwright1-checkout"
+  playwright_checkout "$co"
+  playwright_windows "$co" "$h" tools_playwright1
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    where_n=$(printf '%s\n' "$pw_out" | grep -c ms-playwright)
+    if [ "$where_n" -ne 1 ]; then
+      bad "$name" "$where_n lines name ms-playwright, not one"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
 # ---- skills backups, cloud mode: a repeat run replaces its own copy, and a needed backup lands outside skills/ ----
 # Each cloud run installs again, so a backup inside skills/ piled up and loaded as one more skill each.
 skills_bak_setup() {
@@ -6256,11 +6296,20 @@ advance_stable_fixture() {
 
 # local_stable_clone CLONE FX: a plain clone of the stable_fixture origin FX, its origin set to GitHub's URL, so
 # git reaches FX through the redirect in HOME's .gitconfig. Local main is origin's main; origin/stable is stable.
-# It also writes $work/npm-stub/npm, an npm that does nothing: a local install in a case must not reach the registry.
+# It also writes $work/npm-stub (npm_stub_bin): a local install in a case must not reach the registry.
 local_stable_clone() {
   git clone -q "$2/bare.git" "$1"
   git -C "$1" remote set-url origin https://github.com/swlshiv/claude-settings.git
-  mkdir -p "$work/npm-stub"; printf '#!/bin/sh\nexit 0\n' > "$work/npm-stub/npm"; chmod +x "$work/npm-stub/npm"
+  npm_stub_bin "$work/npm-stub"
+}
+
+# npm_stub_bin DIR: an npm that does nothing, and an npx that appends its arguments to DIR/npx.calls; both exit 0. A local
+# install must not reach the registry, or run a real Playwright install (decision playwright-install-once).
+npm_stub_bin() {
+  mkdir -p "$1"
+  printf '#!/bin/sh\nexit 0\n' > "$1/npm"
+  printf '#!/bin/sh\necho "$*" >> "%s/npx.calls"\nexit 0\n' "$1" > "$1/npx"
+  chmod +x "$1/npm" "$1/npx"
 }
 
 # ---- caseK12: with no CLAUDE_SETTINGS_REF, a fresh cloud install clones the stable branch, not main ----
@@ -8658,6 +8707,7 @@ run cloud_startup7
 run cloud_startup8
 run cloud_startup9
 run cloud_startup10
+run tools_playwright1
 run skills_bak1
 run skills_bak2
 run skills_bak3
