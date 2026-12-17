@@ -1137,11 +1137,11 @@ CB_YES_NO = [{"label": "Yes (Recommended)", "description": "Gain: the change lan
 CB_YES_PATH_BRIEF = "Refute the change to the guard file: check the yes path and the no rollback. Give one verdict first."
 CB_YES_OR_NO_BRIEF = ("Refute the change to the guard file before the owner sees it, and say which option holds: Yes or No. "
                       "Give one verdict first.")
-# Two briefs that list the options as a lettered list and as a numbered list. Each option label is set off by its marker.
-CB_LETTER_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which option holds: "
-                   "a) Ship it, b) Hold it. Give one verdict first.")
-CB_NUMBER_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which option holds: "
-                   "1. Ship it, 2. Hold it. Give one verdict first.")
+# Two briefs that list the options one to a line, as a lettered list and as a numbered list. Each option key starts its line.
+CB_LETTER_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which option holds:\n"
+                   "a) Ship it\nb) Hold it\nGive one verdict first.")
+CB_NUMBER_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which option holds:\n"
+                   "1. Ship it\n2. Hold it\nGive one verdict first.")
 
 
 def cb_refuter_call(tool_id, prompt):
