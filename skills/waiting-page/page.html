@@ -1226,6 +1226,8 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .askrcpt .in { width: 100%; min-height: 0; padding-block: 8px; max-height: 35dvh; overflow: auto; }
 /* Beside send receipts it takes about half the stack's 40%, so they keep room to show. */
 .bar:has(> #sent:not([hidden])) > .askrcpt .in { max-height: 17dvh; }
+/* On a phone the open sheet hides the send receipts, which then take no room, so the ask receipt keeps the cap it has alone. */
+@media (max-width: 520px) { .bar:has(> #sent.behind) > .askrcpt .in { max-height: 35dvh; } }
 /* At the page's phone width (520px) the sheet takes the whole width. */
 @media (max-width: 520px) { .asksheet { left: 0; right: 0; width: auto; bottom: 100%; border-radius: 16px 16px 0 0; border-bottom: 0; } }
 @media (forced-colors: active) { .fab, .asksheet { border-color: CanvasText; } }
