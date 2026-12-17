@@ -93,6 +93,7 @@ sys.path.insert(0, os.path.join(REPO, "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import lease  # noqa: E402  the lease reader (hooks/lease.py): rule page-writer-only reads the page writer's lease with it
+import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing/lease_fixture.py)
 import mutate_shared  # noqa: E402  the one copier of the hook family (hooks/mutate_shared.py guard_tree)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 ROOT = _test_temp.run_folder()
@@ -987,8 +988,11 @@ def case_question_box_prose_none_with_no_search_is_refused():
 
 def case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed():
     # Control: the box's Sheet check none, backed by the tool's 0 hits line over the sheet, passes.
-    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET),
-                                transcript=pw_transcript("sc-box-zero-pw", [PW_BACKING], with_zero_sheet=True)), answer=ALLOW)
+    # The box cites a finished refuter run that its turn holds, so the consult rule passes it (decision consult-before-ask).
+    run = cb_refuter_run("cb-r-sheet", CB_RUN, CB_REPORT, CB_POINTER)
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET, based=cb_based(CB_RUN)),
+                                transcript=pw_transcript("sc-box-zero-pw", [PW_BACKING], with_zero_sheet=True, before=run)),
+                 answer=ALLOW)
     check("question box: a Sheet check none backed by item-search 0 hits over the sheet is allowed",
           r.code == 0 and not (r.deny() or {}), detail(r))
 
@@ -1059,11 +1063,15 @@ def pw_refused(r):
 def case_question_box_prior_work():
     # Catches: a box that reaches the owner with no --prior-work run this session over its words, so a pull request, branch or
     # ruling that settles it was never looked for (the step's mistake). Old box: all three refused cases below pass the judge.
-    cases = (("no run at all", SC_BOX_UNSEARCHED, True), ("a run of the form's label words only", pw_transcript("pw-labels", [PW_LABELS_ONLY]), True),
-             ("a run that left sources unread", pw_transcript("pw-partial", [PW_PARTIAL]), True),
-             ("a run that shares the box's roots", pw_transcript("pw-backing", [PW_BACKING]), False))
-    for label, transcript, refused in cases:
-        r = run_hook(question_input(transcript=transcript), answer=ALLOW)
+    # The allowed row's box cites a finished refuter run that its turn holds (the consult rule, decision consult-before-ask);
+    # the refused rows keep the plain box, and prior-work refuses them before the consult check reads anything.
+    plain, cited = good_box(), good_box(based=cb_based(CB_RUN))
+    cases = (("no run at all", SC_BOX_UNSEARCHED, True, plain), ("a run of the form's label words only", pw_transcript("pw-labels", [PW_LABELS_ONLY]), True, plain),
+             ("a run that left sources unread", pw_transcript("pw-partial", [PW_PARTIAL]), True, plain),
+             ("a run that shares the box's roots", pw_transcript("pw-backing", [PW_BACKING],
+                                                                 before=cb_refuter_run("cb-r-pw", CB_RUN, CB_REPORT, CB_POINTER)), False, cited))
+    for label, transcript, refused, box in cases:
+        r = run_hook(question_input(box=box, transcript=transcript), answer=ALLOW)
         check("question box prior work: %s is %s" % (label, "refused on prior-work-at-answer" if refused else "allowed"),
               pw_refused(r) if refused else (r.code == 0 and not (r.deny() or {})), detail(r))
     # Catches: one backed question covering an unbacked one in the same box (the check joined every question's words).
@@ -1076,8 +1084,10 @@ def case_question_box_prior_work():
     r = run_hook(question_input(box=two, transcript=pw_transcript("pw-two", [PW_BACKING])), answer=ALLOW)
     check("question box prior work: a run that backs one question of two refuses the box", pw_refused(r), detail(r))
     # Catches: a run with a source left unknown backing no box, though the box names that source (the spawn guard passes `named`).
-    named = good_box(problem=PROBLEM_LINE + ", and the pull requests hold nothing on it")
-    r = run_hook(question_input(box=named, transcript=pw_transcript("pw-named", [PW_PARTIAL])), answer=ALLOW)
+    named = good_box(problem=PROBLEM_LINE + ", and the pull requests hold nothing on it", based=cb_based(CB_RUN))
+    r = run_hook(question_input(box=named, transcript=pw_transcript("pw-named", [PW_PARTIAL],
+                                                                    before=cb_refuter_run("cb-r-named", CB_RUN, CB_REPORT, CB_POINTER))),
+                 answer=ALLOW)
     check("question box prior work: a run whose unknown source the box names backs it", r.code == 0 and not (r.deny() or {}), detail(r))
     r = run_hook(question_input(), answer=ALLOW)  # no transcript path: unknown is not refused
     check("question box prior work: no transcript path is allowed", r.code == 0 and not (r.deny() or {}), detail(r))
@@ -1113,7 +1123,8 @@ CB_START, CB_END = "2026-12-16T15:00:00.000Z", "2026-12-16T15:20:00.000Z"  # a r
 CB_RUN = "f1e2d3c4b5a69788"  # a finished refuter run that a box cites; its brief may only point at a file
 CB_RUN_OTHER = "f1e2d3c4b5a69799"  # a finished refuter run on another question
 CB_RUN_ASYNC = "f1e2d3c4b5a697aa"  # a background refuter run that has not finished
-CB_CONSULTANT = "session_9cons01"  # the session that holds lease/consultant on the consult checkout
+CB_CONSULT_HOLDER = "7e2a9c4d-1b3f-4c8e-a5d6-2f9b0e7c3a18"  # the bare uuid a desktop session holds lease/consultant under
+CB_CONSULTANT = "local_" + CB_CONSULT_HOLDER  # the send id that lease names (its `local:` line): a consult is a send to it
 CB_CONSULT_REPO = "consult-lease"  # the checkout whose consultant lease the send is read from
 CB_REPORT = "holds\n\nNo premise fails, and no simpler route keeps the outcome."  # a refuter's report: its verdict opens it
 CB_POINTER = "Read /private/tmp/refute/plan.md and refute the plan. Give one verdict first."  # a brief that only points at a file
@@ -1159,12 +1170,16 @@ def cb_consultant_sent(consultant=CB_CONSULTANT):
 
 
 def cb_consult_repo():
-    """A checkout whose consultant lease names CB_CONSULTANT, so the lease's send id is the one a box is judged against."""
+    """A checkout whose live consultant lease names CB_CONSULTANT in its `local:` line, so that send id is the one a box is
+    judged against. The tracking ref is built as LeaseWriterTests.lease_root builds one: lease_fixture's record as a commit's
+    message, on refs/remotes/origin/lease/consultant. lease.take is not used: the take writes no `local:` line on the old code."""
     if CB_CONSULT_REPO in REPOS:
         return REPOS[CB_CONSULT_REPO]
     repo = make_repo(CB_CONSULT_REPO)
     hold_page_lease(repo, PAGE_WRITER)
-    lease.take(repo, "origin", "consultant", CB_CONSULTANT)
+    text = lease_fixture.lease_text("consultant", CB_CONSULT_HOLDER, "consultant", local=CB_CONSULTANT)
+    sha = git(repo, "commit-tree", lease_fixture.EMPTY_TREE, "-m", text).stdout.strip()
+    git(repo, "update-ref", lease_fixture.lease_ref("consultant"), sha)
     return repo
 
 
@@ -1246,8 +1261,10 @@ def case_box_route_refuses_a_main_box_with_no_send_to_the_writer():
 
 def case_box_route_sent_box_reaches_the_model_judge():
     # Control: the same box with a delivered send to the page writer in its turn passes the route check and reaches the
-    # model judge once, as it did before the route check.
-    r = run_hook(question_input(transcript=ROUTE_SENT), answer=ALLOW)
+    # model judge once, as it did before the route check. The box cites a finished refuter run its turn holds, so the
+    # consult rule passes it too (decision consult-before-ask).
+    sent = pw_transcript("route-sent-cited", [PW_BACKING], before=cb_refuter_run("cb-r-route", CB_RUN, CB_REPORT, CB_POINTER))
+    r = run_hook(question_input(box=good_box(based=cb_based(CB_RUN)), transcript=sent), answer=ALLOW)
     check("question box: a main-session box with a delivered send to the page writer reaches the model judge",
           r.code == 0 and not r.deny() and len(r.calls) == 1, detail(r))
 
