@@ -157,7 +157,7 @@ On a subscription account, the level is the higher of the all-models `five_hour`
 
 `/intercom` sends one typed message to each local session that qualifies. It reaches local sessions only. No session sends to another. Each session checks on its own 30 s beat and sends itself one prompt. Decision `intercom` holds the ruling, the states and the open points.
 
-A session qualifies if it was open when the message was confirmed, or if its mod loaded by the due time. A session that started after the due time gets nothing. The sender gets nothing.
+A session qualifies if it was open when the message was confirmed, or if its mod loaded by the due time and no ack for the message exists under an id this process left behind. A session loaded before the due time but not open at confirm gets the message once. A session that started after the due time gets nothing. The sender gets none of its own message, before or after a `/clear` or a resume. A `/clear` keeps the message under the new id, once.
 
 Commands, one per line:
 
@@ -175,13 +175,13 @@ States, one per session:
 
 - `queued`: the host took the prompt. It waits for the session's next turn.
 - `refused`: the host dropped the prompt.
-- `sent, ack not saved`: the ack still reads "sending" after the due time. The prompt may have gone out, but its result was not saved.
+- `may have sent`: the ack still reads "sending". The prompt may have gone out, but its result was not saved.
 - `waiting`: the due time has not come.
 - `not reached`: the due time came and the session wrote no final ack.
 
-A session at or over the wind-down line, or with a stop mark, waits until it clears. A message sent after its due time reads "Message from <sender> sent late, was due <time>: <text>". It sends at the next beat, and nothing drops it for lateness. "Delivered" never appears.
+A session at or over the wind-down line, or with a stop mark, waits until it clears. A message sent after its due time reads "Message from <sender> sent late, was due <time>: <text>". When the due time is not on the day of the send, the line names the day: "yesterday", or "<n> days ago". It sends at the next beat, and nothing drops it for lateness. "Delivered" never appears.
 
-A message leaves the store only when it is a day past its later of its write and its due time, and every recipient has acked it or has no live session left.
+A message leaves the store only when it is a day past the later of its sent and due time, and every listed recipient has acked it or has no live entry. A day alone drops nothing.
 
 What it cannot promise:
 
