@@ -4382,7 +4382,7 @@ class LintTreeFileMain(LaneFixture):
         self.assertEqual(len(self.lint_calls()), 1, "the lint did not run once on the control head: " + text)
 
 
-DECLARED_READY = ["STE lint", "Windows split guard", "Cost line pins"]  # the checks-job steps the pre-ready run runs by name
+DECLARED_READY = ["STE lint", "Windows split suite", "Cost line pins"]  # the checks-job steps the pre-ready run runs by name
 SCAFFOLD_READY = "checks-rest:project-ops skill scaffold suite"  # the scaffold suite as a qualified ready check: its job checks-rest, its step below
 SCAFFOLD_STEP = "project-ops skill scaffold suite"  # the same step's bare name, as checks.yml names it
 ACTION_READY = "Rules and records move together"  # a listed action step of job checks (uses: $/actions/claude-md-cites): a tool that cannot run an action prints it as not run
@@ -4484,8 +4484,8 @@ class StepVerdictRows(unittest.TestCase):
                          "a PASS line in a failing run did not read pass for its own check: %s" % rows)
 
     def test_a_declared_step_with_no_ci_job_line_reads_unknown_when_ci_job_exits_zero(self):  # F4
-        rows = merge.step_verdicts(["PASS STE lint: ok"], ["STE lint", "Windows split guard"], "pass")
-        self.assertEqual([(v, n) for v, n, _ in rows], [("pass", "STE lint"), ("unknown", "Windows split guard")],
+        rows = merge.step_verdicts(["PASS STE lint: ok"], ["STE lint", "Windows split suite"], "pass")
+        self.assertEqual([(v, n) for v, n, _ in rows], [("pass", "STE lint"), ("unknown", "Windows split suite")],
                          "a declared step that ci-job never printed read as a pass on exit 0: %s" % rows)
 
     def test_a_cached_pass_line_reads_pass(self):
@@ -4801,7 +4801,7 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(self.host.readies, [], out)
 
     def test_pre_ready_names_a_windows_split_guard_break_as_fail(self):
-        self.assert_step_refused_by_name("Windows split guard")
+        self.assert_step_refused_by_name("Windows split suite")
 
     def test_pre_ready_names_an_ste_lint_break_as_fail(self):
         self.assert_step_refused_by_name("STE lint")
@@ -5246,12 +5246,12 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
     def test_fast_checks_a_declared_step_that_ci_job_never_printed_is_unknown_and_never_a_pass(self):  # F4, the wiring
         self.pre_ready_lane()
         self.own_writes({"own.txt": "lane 7\n"})
-        self.use_ci_job([("PASS", "STE lint")], 0)  # Windows split guard and Cost line pins are declared, and ci-job prints no line for them
+        self.use_ci_job([("PASS", "STE lint")], 0)  # Windows split suite and Cost line pins are declared, and ci-job prints no line for them
         self.lock = NoLock("merge --fast-checks")
         refs_before = self.refs()
         rc, out = self.fast_checks_run()
-        self.assertFalse(verdict_line(out, "pass", "Windows split guard"), "a declared step with no ci-job line printed `pass Windows split guard`: " + out)
-        self.assertTrue(verdict_line(out, "unknown", "Windows split guard"), "a declared step with no ci-job line printed no `unknown Windows split guard` line: " + out)
+        self.assertFalse(verdict_line(out, "pass", "Windows split suite"), "a declared step with no ci-job line printed `pass Windows split suite`: " + out)
+        self.assertTrue(verdict_line(out, "unknown", "Windows split suite"), "a declared step with no ci-job line printed no `unknown Windows split suite` line: " + out)
         self.assertNotEqual(rc, 0, "a declared step with no ci-job line passed --fast-checks: " + out)
         self.assert_fast_checks_changed_nothing(out, refs_before)
 

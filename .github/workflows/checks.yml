@@ -613,7 +613,7 @@ jobs:
       # plain-english-map skill tests. The same step ends checks-windows and checks-macos. The `mods` flag
       # comes from ci-scope.sh.
 
-      - name: Windows split guard
+      - name: Windows split suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_windows_split.py
 
@@ -1647,7 +1647,7 @@ jobs:
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: node actions/stamp/test_stamp.mjs
 
-      - name: Scanner trap lint
+      - name: Scanner trap suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: node lint/test_scanner_traps.mjs
 
