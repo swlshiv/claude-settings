@@ -3163,6 +3163,19 @@ class CrossMeasure(LaneFixture):
                 skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
                 self.assertEqual(skipped, [], "scope %s skipped the concept page %s, which has two begin markers: %s" % (scope, CONCEPT_PAGE, printed))
 
+    def test_a_concept_page_deleted_on_one_side_and_edited_on_the_other_still_refuses_in_the_wide_scopes(self):  # the keep: a delete is no conflict marker, so the page holds no block clash to skip
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN), None, concept_text(BLOCK_LANE8))  # the lane head deletes the page; PR 8 edits its block
+        inside, outside = self.conflicts_by_block(self.merged_concept_page(head, sib))
+        self.assertEqual(inside + outside, 0, "precondition: the merged page holds a conflict marker, so the case probes the block-only skip, not the delete")
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a concept page deleted on one side and edited on the other did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertEqual(stop, "", "a concept page deleted on one side and edited on the other stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, which one side deletes: %s" % (scope, CONCEPT_PAGE, printed))
+
     def test_a_conflict_naming_no_file_still_refuses_in_the_wide_scopes(self):  # no path read is no skip: the clash stays, named "(no file name read)"
         head = self.own_writes({"shared-a.txt": "lane 7\n"})
         sib = self.pr_writes(8, {"shared-a.txt": "lane 8\n"}, lane_body(OTHER))  # another session's open PR: the same file, edited
