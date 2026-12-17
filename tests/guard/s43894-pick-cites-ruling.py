@@ -123,6 +123,9 @@ pick_mail("pick-cites-ruling: a heredoc mail send that cites a plan R-number pas
           HEREDOC % "Pick: route B, per R51.")
 pick_send("pick-cites-ruling: a pick that cites a ruling by its own-slug passes", "allow",
           "Pick: B, per ruling own-everyone-merges.")
+pick_send("pick-cites-ruling: a plan cite after a hyphenated word, per restart-plan R51, passes", "allow",
+          "Pick: B, per restart-plan R51.")
+pick_send("pick-cites-ruling: a ruling id in brackets, ruling (own-x), passes", "allow", "Pick: B, ruling (own-x).")
 pick_send("pick-cites-ruling: a pick that cites a record path passes", "allow",
           "Pick: B, per docs/decisions/lease.md.")
 pick_send("pick-cites-ruling: each of two picks with its own cite passes", "allow",
@@ -155,6 +158,14 @@ pick_send("pick-cites-ruling: The pick list is empty passes as a noun", "allow",
 pick_send("pick-cites-ruling: It does not match pick 9 passes as a noun phrase", "allow", "It does not match pick 9.")
 pick_send("pick-cites-ruling: an unlabeled imperative Pick the next item passes", "allow",
           "Pick the next item from the queue.")
+
+# ---- Passed: a conditional or phrasal use of pick states no pick. An `if` clause that names a pick is a condition, `the pick
+# is` is about the owner's choice, and `picked it up` is the phrasal verb `pick up` in the past tense.
+pick_send("pick-cites-ruling: a conditional If we pick is no pick", "allow", "If we pick B, the lane waits for the mailbox.")
+pick_send("pick-cites-ruling: a conditional If I pick after a list is no pick", "allow",
+          "Options: A or B. If I pick B, lane 3 waits.")
+pick_send("pick-cites-ruling: the pick is up to the owner is no pick", "allow", "The pick is up to the owner.")
+pick_send("pick-cites-ruling: I picked it up is the phrasal verb, no pick", "allow", "Lane 2 is done; I picked it up at 9.")
 
 # ---- Pinned: the forms the word list judges today. The scope keeps each one: a clock-time hold is no pick, a labeled
 # Hold: is a pick, and a first-person my pick, re-pick or picked is a pick.
