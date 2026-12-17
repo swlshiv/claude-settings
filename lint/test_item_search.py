@@ -458,7 +458,7 @@ class InWordsTests(unittest.TestCase):
 # gh answers the pull-request rows of PRIOR_STUB_GH_OUT and logs each call, and git logs each call and refuses the network
 # verbs. Each case runs the tool in a fixture repo of this run's run folder, so no run reaches the network or a real origin.
 PRIOR_WORD = "prune"
-SOURCES = re.compile(r"^sources searched: (\d+)/(\d+)$")
+SOURCES = re.compile(r"^sources searched: (\d+)/(\d+)(?: \(closest: [^()\r\n]*\))?$")  # the line before the last may name the first closest step
 NETWORK_VERBS = ("fetch", "ls-remote", "pull", "push", "clone")
 GH_PR_MARKER = "pr-marker-p1"
 BRANCH_MARKER = "marker-b1"  # the branch archive/prune-marker-b1: a branch of the archive/ kind, named in the run's branch read
@@ -577,14 +577,43 @@ def prior_repo():
     git_run(repo, "branch", "archive/prune-marker-b1")
     side = git_run(repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Prune the lane, commit-marker-m1").strip()
     git_run(repo, "update-ref", "refs/heads/side-commit", side)
-    index = os.path.join(repo, ".git", "roadmap-index")  # a temporary index, so the checkout is left as it is
-    blob = git_run(repo, "hash-object", "-w", "--stdin", stdin=ROADMAP_TEXT).strip()
-    git_run(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, ROADMAP_FILE), index=index)
-    ruling = git_run(repo, "hash-object", "-w", "--stdin", stdin=RULING_TEXT).strip()
-    git_run(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (ruling, RULING_FILE), index=index)
+    roadmap_ref(repo, {ROADMAP_FILE: ROADMAP_TEXT, RULING_FILE: RULING_TEXT})
+    return repo
+
+
+def roadmap_ref(repo, files):
+    """Build refs/remotes/origin/roadmap in `repo` from `files` ({repo path: text}), without a checkout: a temporary index holds
+    the files, so the checkout is left as it is."""
+    index = os.path.join(repo, ".git", "roadmap-index")
+    for rel, text in files.items():
+        blob = git_run(repo, "hash-object", "-w", "--stdin", stdin=text).strip()
+        git_run(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, rel), index=index)
     tree = git_run(repo, "write-tree", index=index).strip()
     roadmap = git_run(repo, "commit-tree", tree, "-m", "roadmap fixture").strip()
     git_run(repo, "update-ref", "refs/remotes/origin/roadmap", roadmap)
+
+
+# The closest-match cases: a repo where no line holds all of CLOSEST_WORDS, so the run is a none with no hit. Each record and
+# step holds one or two of the words. beta-step holds two (stale, feed) and is the closest step; the others hold stale only.
+# feed-queue holds two (feed, queue) and is the closest record; queue-debt and stale-note hold one each.
+CLOSEST_WORDS = ("stale", "queue", "feed")
+CLOSEST_FILES = {
+    "docs/decisions/feed-queue.md": "# Feed queue\n\nFeed the queue later.\n",
+    "docs/debts/queue-debt.md": "# Queue debt\n\nWhat: the queue is long.\n",
+    "docs/notes/stale-note.md": "- stale-note: stale sweep of the lanes.\n",
+}
+CLOSEST_STEPS = {
+    "roadmap/data/steps/beta-step.json": '{"why": "Feed the stale lanes."}\n',
+    "roadmap/data/steps/gamma-step.json": '{"why": "Stale branches wait."}\n',
+    "roadmap/data/steps/kappa-step.json": '{"why": "Stale notes sit."}\n',
+    "roadmap/data/steps/omega-step.json": '{"why": "Stale sweep."}\n',
+}
+
+
+def closest_repo():
+    """A fixture repo of CLOSEST_FILES, with CLOSEST_STEPS as its roadmap ref (refs/remotes/origin/roadmap)."""
+    repo = fixture_repo(CLOSEST_FILES)
+    roadmap_ref(repo, CLOSEST_STEPS)
     return repo
 
 
@@ -594,12 +623,13 @@ def run_with(repo, env, *args):
     return done.returncode, [line for line in done.stdout.splitlines() if line.strip()], done.stderr
 
 
-def piped_run(repo, env, pipe=""):
-    """(command, stdout) of the --prior-work run in `repo` with `pipe` (such as ` | tail -20`) after it, run by a shell as an
-    agent runs it. `command` is the command a transcript records; `stdout` is the text its tool result holds: the pipe's output."""
-    line = "%s %s --prior-work %s%s" % (shlex.quote(sys.executable), shlex.quote(TOOL), PRIOR_WORD, pipe)
+def piped_run(repo, env, pipe="", words=(PRIOR_WORD,)):
+    """(command, stdout) of the --prior-work run of `words` in `repo` with `pipe` (such as ` | tail -20`) after it, run by a shell
+    as an agent runs it. `command` is the command a transcript records; `stdout` is the text its tool result holds: the pipe's output."""
+    text = " ".join(words)
+    line = "%s %s --prior-work %s%s" % (shlex.quote(sys.executable), shlex.quote(TOOL), text, pipe)
     done = subprocess.run(["sh", "-c", line], cwd=repo, capture_output=True, text=True, env=env, timeout=120)
-    return "bin/item-search --prior-work %s%s" % (PRIOR_WORD, pipe), done.stdout
+    return "bin/item-search --prior-work %s%s" % (text, pipe), done.stdout
 
 
 def bash_transcript(command, text, name="Bash"):
