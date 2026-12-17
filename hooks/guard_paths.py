@@ -478,16 +478,20 @@ def workflow_builder_refused(old_text: str, new_text: str) -> bool:
             or workflow_drops_tests(old_text, new_text))
 
 
-def without_conflict_hunks(text: str) -> str:
+def without_conflict_hunks(text: str, keep_bodies: bool = False) -> str:
     """`text` with each conflict hunk, from its `<<<<<<<` line to its `>>>>>>>` line, cut out; an unclosed hunk
-    runs to the end. The lines left are the ones git merged clean: both sides agree on them, or only one side changed them."""
+    runs to the end. The lines left are the ones git merged clean: both sides agree on them, or only one side changed them.
+    With `keep_bodies`, only the marker lines go (`<<<<<<<`, `=======`, `>>>>>>>` at column 0, as git writes them) and
+    each side's lines stay, so a step that a hunk boundary splits reads as one step."""
     kept, inside = [], False
     for line in lf_text(text).splitlines(keepends=True):
         if not inside and line.startswith("<<<<<<<"):
             inside = True
         elif inside and line.startswith(">>>>>>>"):
             inside = False
-        elif not inside:
+        elif keep_bodies and inside and line.rstrip("\n") == "=======":
+            pass
+        elif keep_bodies or not inside:
             kept.append(line)
     return "".join(kept)
 
@@ -496,8 +500,10 @@ def workflow_result_refused(before: str, after: str) -> bool:
     """The merge route's verdict on a conflicted workflow `before` (git's markers still in it) resolved to `after`:
     the builder's check on the change, and on the lines the resolution takes from a conflict hunk, so a disabling
     line that one side already held and the resolution keeps is refused too. A line outside every hunk is one git
-    merged clean, so it counts as unchanged. Builders use `workflow_builder_refused` only."""
-    before, after = lf_text(before), lf_text(after)
+    merged clean, so it counts as unchanged. `after` is read without its marker lines: a step whose run line sits
+    in a hunk that is still open is read whole, so resolving hunk 1 to a disabler is refused before hunk 2 is.
+    Builders use `workflow_builder_refused` only."""
+    before, after = lf_text(before), without_conflict_hunks(after, keep_bodies=True)
     return workflow_builder_refused(before, after) or workflow_builder_refused(without_conflict_hunks(before), after)
 
 
