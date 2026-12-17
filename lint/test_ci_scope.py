@@ -24,6 +24,7 @@ Output names pinned (the `scope` job re-exports them as job outputs):
 Run with:  python3 lint/test_ci_scope.py -v
 """
 import ast
+import fnmatch
 import json
 import os
 import re
@@ -541,6 +542,28 @@ class FlagAsserts:
         self.assertEqual(got.get("suites"), "all", f"suites must be all on this run, got {got.get('suites')!r}: {got}")
 
 
+# The hot-path rows: paths that the case table names with an arm of their own, which before that arm fell to `*)` (every flag). Each
+# string holds the flags the path's readers need; checks_guard is on where code and guard are both on. Each row is an edit
+# (existing), so a landed-dir rule never sets a flag for it. Named failure: a row sets a flag no reader of its path needs, or leaves
+# one off that a reader needs. The comment on each row names the reader that sets the flag.
+HOT_PATH_ROWS = (
+    (".github/scripts/touched-tests.py", "code guard checks_guard"),  # GUARD_READ_FILES (hooks/mutate_guard.py) lists it
+    (".github/scripts/suite-seconds.json", "code guard checks_guard"),  # GUARD_READ_FILES lists it
+    (".github/workflows/lane-touched-tests.yml", "checks_windows_merge code guard checks_guard"),  # tests/guard/s43885 reads it
+    (".github/guard-inputs.txt", "checks_windows_merge code guard checks_guard"),  # merge/test_merge.py reads it
+    (".github/scripts/nightly-skip.py", "code"),  # actions/push-skip/test_action.sh copies it
+    (".github/workflows/cancel-on-close.yml", "code"),  # lint/test_cancel_on_close.py reads it
+    (".github/scripts/cancel_closed_pr_runs.py", "checks_windows_rest checks_windows_sweep code"),  # hooks/test_nowindow.py names it
+    ("tests/lift_line.py", "checks_windows checks_windows_rest checks_windows_sweep checks_macos code guard checks_guard"),  # hooks suites and tests/guard import it
+    ("skills/project-ops/scripts/scaffold.py", "code"),  # skills/project-ops/tests/test_scaffold.py runs it
+    ("skills/project-ops/templates/runner-state.json", "code"),  # skills/project-ops/tests/test_runner_state.py reads it
+    ("skills/waiting-page/stale_pages.py", "code shoot guard checks_guard"),  # tests/guard/s25539 copies it
+    ("skills/waiting-page/page.html", "code shoot guard checks_guard"),  # tests/guard/s25539 copies it
+    ("bin/ste-changed", "code"),  # actions/ste-lint/test_action.py runs it
+    ("bin/ste-changed.cmd", "code"),
+)
+
+
 @unittest.skipUnless(BASH, "bash not on PATH")
 class Scope(FlagAsserts, unittest.TestCase):
     def test_docs_only_pr_turns_every_job_off(self):
@@ -646,12 +669,39 @@ class Scope(FlagAsserts, unittest.TestCase):
             with self.subTest(path=p):
                 self.assertFlags(run([p]), want_true=ALL + DERIVED_FLAGS)
 
+    # The unmapped path, and two siblings that no hot-path row names, so each must still fall to `*)`: .github/scripts/zz-new.py sits
+    # beside the rows' files, and skills/roadmap/build.py is the one `skills/*/*.py` would catch (its shoot flag would drop). Each path
+    # runs alone: one run unions the flags of its paths, so one path's drop would hide behind another's full set.
     def test_unmapped_path_runs_everything(self):
         for event in ("pull_request", "merge_group"):
-            with self.subTest(event=event):
-                got = run(["zz-unmapped/blob.bin"], event=event)
-                self.assertFlags(got, want_true=ALL)
-                self.assertSuitesAll(got)  # fail-safe: a path no table row names runs every suite
+            for path in ("zz-unmapped/blob.bin", ".github/scripts/zz-new.py", "skills/roadmap/build.py"):
+                with self.subTest(event=event, path=path):
+                    got = run([path], event=event)
+                    self.assertFlags(got, want_true=ALL)
+                    self.assertSuitesAll(got)  # fail-safe: a path no table row names runs every suite
+
+    def test_each_hot_path_row_sets_its_readers_flags(self):
+        names = ALL + DERIVED_FLAGS
+        for path, flags in HOT_PATH_ROWS:
+            want = set(flags.split())
+            with self.subTest(path=path):
+                got = run([path], existing=[path])
+                self.assertEqual([n for n in names if n not in got], [], f"{path}: the script writes no output for these flags")
+                true = {n for n in names if got[n] == "true"}
+                self.assertEqual(true - want, set(), f"{path}: sets flags that none of its readers needs")
+                self.assertEqual(want - true, set(), f"{path}: leaves off a flag that one of its readers needs")
+
+    # .github/guard-inputs.txt lists the files the guard suite reads, one glob per line. A hot-path row whose path a glob matches must
+    # carry `guard`. The list is read from the checkout, not copied. Named failure: the list gains a glob for a row that has no guard.
+    def test_each_hot_path_row_a_guard_input_matches_carries_guard(self):
+        with open(os.path.join(HERE, "..", GUARD_INPUTS_REL), encoding="utf-8") as f:
+            globs = [s for s in (line.split("#", 1)[0].strip() for line in f) if s]
+        self.assertTrue(globs, f"{GUARD_INPUTS_REL} holds no glob, so the rows cannot be checked against it")
+        matched = [(p, flags) for p, flags in HOT_PATH_ROWS if any(fnmatch.fnmatchcase(p, g) for g in globs)]
+        self.assertTrue(matched, f"no hot-path row matches a glob of {GUARD_INPUTS_REL}, so the check would pass with nothing to check")
+        for path, flags in matched:
+            with self.subTest(path=path):
+                self.assertIn("guard", flags.split(), f"{path} matches a glob of {GUARD_INPUTS_REL}, so its row must carry guard: {flags}")
 
     def test_unreadable_diff_runs_everything(self):
         bogus = "f" * 40
