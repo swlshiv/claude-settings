@@ -59,4 +59,17 @@ ROWS = [
      'elif keep_bodies and inside and line.rstrip("\\n") == "=======":',
      'elif keep_bodies and inside and line.rstrip("\\n") == "=======" and False:',
      "guard", "run line is only on the second side"),
+    ("test-author merge route: a file with any base label is refused, so a diff3 hunk resolved to main's side is refused too",
+     "return workflow_builder_refused(before, after) or workflow_builder_refused(without_conflict_hunks(before), after)",
+     'return "||||||| " in before or workflow_builder_refused(before, after) or workflow_builder_refused(without_conflict_hunks(before), after)',
+     "guard", "resolves hunk 1 of a diff3 workflow to main's side"),
+    ("test-author merge route: the verdict cuts the baseline at a column-0 line, so an untouched -k not slow step below a "
+     "comment outside every hunk is read as added",
+     "before, after = lf_text(before), without_conflict_hunks(after, keep_bodies=True)",
+     'before, after = lf_text(before).split("\\n#")[0], without_conflict_hunks(after, keep_bodies=True)',
+     "guard", "column-0 comment outside every hunk sits above"),
+    ("test-author merge route: a step read runs into the next step, so an if false step holds the run line of the step after it",
+     "(not lines[end].strip() or indent(lines[end]) >= key)",
+     "(not lines[end].strip() or indent(lines[end]) >= key - 2)",
+     "guard", "resolves hunk 2 of a two-hunk workflow to the run line"),
 ]

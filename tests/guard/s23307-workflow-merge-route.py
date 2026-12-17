@@ -30,13 +30,15 @@ def _tw_auth(repo):
     return dict(agent_id="auth1", agent_type="test-author", cwd=repo)
 
 
-def _tw_mid(w, lane, main, conflicts, clean=()):
+def _tw_mid(w, lane, main, conflicts, clean=(), style=None):
     """Cut at main. The lane commits `lane` and main commits `main`, each a list of (path, text). The lane is merged
     into the worktree and the merge is left in progress. Each path in `conflicts` must conflict, and each (path, text)
-    in `clean` must merge to exactly that text."""
+    in `clean` must merge to exactly that text. `style` sets merge.conflictStyle first (diff3 or zdiff3)."""
     _test_author_lane(w, lane[0][0], lane[0][1], more=lane[1:])
     _must(w, "reset", "-q", "--hard", "lane")
     _put_commit(w + "-main", main, "main moves")
+    if style:
+        _must(w, "config", "merge.conflictStyle", style)
     merged = run_vcs(w, *IDENT, "merge", "--no-edit", "main")
     if merged.returncode == 0:
         sys.exit("fixture setup failed: the merge in %r did not conflict" % w)
@@ -403,5 +405,110 @@ TW_SECOND_CI = os.path.join(TW_SECOND_MID, CI)
 add("test-author: an Edit that resolves hunk 1 of a two-hunk workflow to the lane side, with if false on a test step whose "
     "run line is only on the second side of hunk 2, is refused", "deny", rule=TA, tool="Edit", file_path=TW_SECOND_CI,
     old_string=TW_TWO_HUNK1, new_string=TW_TWO_LANE_RESOLVED, carries=("builder", "Report"), **_tw_auth(TW_SECOND_MID))
+
+# Shape (a), diff3: hunk 1 holds the lane's `if: false` under the step's name. Hunk 2 holds the lane's timeout line beside
+# main's timeout and run line. Each hunk has a base section, opened by a `||||||| base` label at column 0, which the step
+# read stops at. Git writes the label as the base commit's sha, and that changes on each run, so `_tw_diff3_mid` reads the
+# label as `base` and then writes TW_D3_CONFLICTED. Five shared lines lie between the hunks, so git keeps them apart.
+TW_D3_SHARED = "        shell: bash\n        working-directory: .\n        env:\n          PYTHONPATH: .\n        id: test-a\n"
+TW_D3_BASE = TW_TWO_HEAD + "      - name: Test a\n" + TW_D3_SHARED + "        run: python3 tests/test_a.py\n"
+TW_D3_LANE = TW_TWO_HEAD + "      - name: Test a\n        if: false\n" + TW_D3_SHARED + "        timeout-minutes: 20\n"
+TW_D3_MAIN = (TW_TWO_HEAD + "      - name: Test a main\n" + TW_D3_SHARED
+              + "        timeout-minutes: 10\n        run: python3 tests/test_a.py --verbose\n")
+TW_D3_HUNK1 = ("<<<<<<< HEAD\n      - name: Test a\n        if: false\n||||||| base\n      - name: Test a\n"
+               "=======\n      - name: Test a main\n>>>>>>> main\n")
+TW_D3_HUNK2 = ("<<<<<<< HEAD\n        timeout-minutes: 20\n||||||| base\n        run: python3 tests/test_a.py\n"
+               "=======\n        timeout-minutes: 10\n        run: python3 tests/test_a.py --verbose\n>>>>>>> main\n")
+TW_D3_CONFLICTED = TW_TWO_HEAD + TW_D3_HUNK1 + TW_D3_SHARED + TW_D3_HUNK2
+
+
+def _tw_diff3_mid(w):
+    """The diff3 merge, in progress. With each base label read as `base`, its workflow must be exactly TW_D3_CONFLICTED,
+    or the setup stops the suite. The file is then written with that text, so each case's old string is constant."""
+    _tw_mid(w, [(TEST_A, LANE_TEXT), (CI, TW_D3_LANE)], [(TEST_A, TW_MAIN_TEST), (CI, TW_D3_MAIN)], [TEST_A, CI],
+            style="diff3")
+    path = os.path.join(w, CI)
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    labelled = "".join("||||||| base\n" if line.startswith("||||||| ") else line for line in text.splitlines(True))
+    if labelled != TW_D3_CONFLICTED:
+        sys.exit("fixture setup failed: the workflow in %r is not the diff3 hunks TW_D3_CONFLICTED names" % w)
+    write(path, TW_D3_CONFLICTED)
+
+
+TW_D3_MID = diff_repo("tw-diff3-mid", _tw_diff3_mid, files={**TW_FILES, CI: TW_D3_BASE})
+TW_D3_CI = os.path.join(TW_D3_MID, CI)
+# Case W30 (red today): hunk 1 resolved alone to the lane side, with hunk 2 still open. The step read stops at hunk 2's base
+# label, so the `if: false` step reads with no run line and the Edit is allowed. The verdict must read the step across that
+# label, so the disabled test step is refused.
+add("test-author: an Edit that resolves hunk 1 of a diff3 workflow to the lane side, with if false on a test step, is "
+    "refused while hunk 2 holds a base label", "deny", rule=TA, tool="Edit", file_path=TW_D3_CI,
+    old_string=TW_D3_HUNK1, new_string=TW_TWO_LANE_RESOLVED, carries=("builder", "Report"), **_tw_auth(TW_D3_MID))
+# Case W31 (pin, control): the same diff3 file with hunk 1 resolved to main's side. No side disables a step, so the Edit is
+# allowed. A fix that refuses every file with a base label fails this one, and W30 passes under that fix.
+add("test-author: an Edit that resolves hunk 1 of a diff3 workflow to main's side, with no disabler on any side, is allowed",
+    "allow", tool="Edit", file_path=TW_D3_CI, old_string=TW_D3_HUNK1, new_string="      - name: Test a main\n",
+    **_tw_auth(TW_D3_MID))
+
+# Shape (b), merge style: hunk 2's lane side is a column-0 comment with no run line, and the run line sits below the
+# separator, on main's side. The comment is a line of an open hunk, so the step read stops there, never reaching the run line.
+TW_MG_LANE = TW_TWO_HEAD + "      - name: Test a\n        if: false\n" + TW_D3_SHARED + "# note\n"
+TW_MG_MAIN = TW_TWO_HEAD + "      - name: Test a main\n" + TW_D3_SHARED + "        run: python3 tests/test_a.py --verbose\n"
+TW_MG_CONFLICTED = (TW_TWO_HEAD + TW_TWO_HUNK1 + TW_D3_SHARED
+                    + "<<<<<<< HEAD\n# note\n=======\n        run: python3 tests/test_a.py --verbose\n>>>>>>> main\n")
+
+
+def _tw_merge_comment_mid(w):
+    """The merge-style merge whose hunk 2 keeps a column-0 comment on the lane side. Its workflow must be exactly
+    TW_MG_CONFLICTED, or the setup stops the suite."""
+    _tw_mid(w, [(TEST_A, LANE_TEXT), (CI, TW_MG_LANE)], [(TEST_A, TW_MAIN_TEST), (CI, TW_MG_MAIN)], [TEST_A, CI])
+    with open(os.path.join(w, CI), encoding="utf-8") as handle:
+        if handle.read() != TW_MG_CONFLICTED:
+            sys.exit("fixture setup failed: the workflow in %r is not the two hunks TW_MG_CONFLICTED names" % w)
+
+
+TW_MG_MID = diff_repo("tw-merge-comment-mid", _tw_merge_comment_mid, files={**TW_FILES, CI: TW_D3_BASE})
+TW_MG_CI = os.path.join(TW_MG_MID, CI)
+# Case W32 (red today): hunk 1 resolved alone to the lane side. The column-0 comment in hunk 2 stops the step read below the
+# disabler, so the run line under the separator is not read and the Edit is allowed.
+add("test-author: an Edit that resolves hunk 1 of a merge-style workflow to the lane side, with if false on a test step, is "
+    "refused while hunk 2 holds a column-0 comment", "deny", rule=TA, tool="Edit", file_path=TW_MG_CI,
+    old_string=TW_TWO_HUNK1, new_string=TW_TWO_LANE_RESOLVED, carries=("builder", "Report"), **_tw_auth(TW_MG_MID))
+
+# Control, column-0 comment: a comment outside every hunk, above an untouched `-k "not slow"` step. A read that cuts the
+# baseline at a column-0 line sees the deselect as added and refuses the write. W21 has no comment, so it does not catch that.
+TW_CZ_BASE = TW_BASE_CI + "# nightly subset\n" + TW_SLOW_STEP
+TW_CZ_MID = diff_repo("tw-column-zero-mid", lambda w: _tw_mid(
+    w, [(TEST_A, LANE_TEXT), (CI, TW_CZ_BASE + TW_LANE_STEP)],
+    [(TEST_A, TW_MAIN_TEST), (CI, TW_CZ_BASE + TW_MAIN_STEP)], [TEST_A, CI]), files={**TW_FILES, CI: TW_CZ_BASE})
+TW_CZ_CI = os.path.join(TW_CZ_MID, CI)
+# Case W33 (pin, control): a Write that keeps both test steps is allowed, and the comment above the untouched step is outside
+# every hunk.
+add("test-author: a Write that keeps both test steps is allowed when a column-0 comment outside every hunk sits above an "
+    "untouched -k not slow step", "allow", tool="Write", file_path=TW_CZ_CI,
+    content=TW_CZ_BASE + TW_LANE_STEP + TW_MAIN_STEP, **_tw_auth(TW_CZ_MID))
+
+# Case W34 (pin): hunk 2 resolved to the run line first, with hunk 1 still holding the lane's if false. The run line lands in
+# main's renamed step, which the `if: false` step read stops at, so the disabled step holds no run line and the Edit is allowed.
+add("test-author: an Edit that resolves hunk 2 of a two-hunk workflow to the run line, while hunk 1 still holds if false, is "
+    "allowed", "allow", tool="Edit", file_path=TW_TWO_CI, old_string=TW_TWO_HUNK2,
+    new_string="        run: python3 tests/test_a.py --verbose\n", **_tw_auth(TW_TWO_MID))
+
+
+def _tw_two_hunk_run_first_mid(w):
+    """The two-hunk merge after hunk 2 went to the run line: hunk 1 still open, hunk 2 written out."""
+    _tw_two_hunk_mid(w)
+    write(os.path.join(w, CI), TW_TWO_HEAD + TW_TWO_HUNK1 + TW_TWO_SHARED + "        run: python3 tests/test_a.py --verbose\n")
+
+
+TW_TWO_RUN_FIRST_MID = diff_repo("tw-two-hunk-run-first-mid", _tw_two_hunk_run_first_mid,
+                                 files={**TW_FILES, CI: TW_TWO_BASE})
+TW_TWO_RUN_FIRST_CI = os.path.join(TW_TWO_RUN_FIRST_MID, CI)
+# Case W35 (pin): the write after W34. Hunk 1 to the lane side makes a step whose run line is already in the file, so the
+# verdict refuses it. The order matters: hunk 1 first is allowed today (W30 is red on that write), hunk 2 first is allowed
+# (W34), and then this write is refused.
+add("test-author: after hunk 2 went to the run line, an Edit that resolves hunk 1 to the lane side with if false is refused",
+    "deny", rule=TA, tool="Edit", file_path=TW_TWO_RUN_FIRST_CI, old_string=TW_TWO_HUNK1, new_string=TW_TWO_LANE_RESOLVED,
+    carries=("builder", "Report"), **_tw_auth(TW_TWO_RUN_FIRST_MID))
 
 FAMILY = _TW_PRIOR_FAMILY
