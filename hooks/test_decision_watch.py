@@ -1571,6 +1571,23 @@ def case_hook_key_other_failures_are_not_retried():
               len(attempts) == 1, "%d child start(s)" % len(attempts))
 
 
+# The login, billing and limit phrases: a child's error text that holds one of them moves the call to the next key. This is
+# the list the product classifies by, written out here so each phrase has its own row. The texts a provider really sends
+# are unmeasured; these rows pin the phrases, not the provider's wording.
+LIMIT_PHRASES = ("invalid api key", "authentication", "401", "403", "credit balance", "usage limit", "spend limit",
+                 "rate limit", "429", "quota", "billing", "insufficient")
+
+
+def case_hook_key_limit_phrases_fall_through():
+    for phrase in LIMIT_PHRASES:
+        with scratch_config("phrase-" + phrase.replace(" ", "-"), hook_key_env=FAKE_KEY + "," + FAKE_KEY2):
+            verdict, error, attempts = _run_attempts([(1, "", "Error: " + phrase + " for this key"), ANSWER])
+        starts = [a["key"] for a in attempts]
+        check("key_phrase(%s): the call answers from the next key" % phrase,
+              verdict == ALLOW and error is None and starts == [FAKE_KEY, FAKE_KEY2],
+              "verdict=%s starts=%d" % (verdict, len(attempts)))
+
+
 # --------------------------------------------------------------------------- case E1
 # The child writes UTF-8 (the judge's JSON carries an em dash in the why). The fake child
 # returns BYTES, and decodes them the way subprocess.run does for the call's own arguments:
@@ -2596,6 +2613,7 @@ def main():
     case_token_t10_undecodable_file_is_an_error()
     case_hook_key_falls_through_on_a_limit_error()
     case_hook_key_other_failures_are_not_retried()
+    case_hook_key_limit_phrases_fall_through()
     case_main_ordinary_turn()
     case_main_prints_the_config_report()
     case_main_powershell_config_report()
