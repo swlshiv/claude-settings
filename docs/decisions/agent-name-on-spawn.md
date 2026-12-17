@@ -27,7 +27,7 @@ The send half, under rule `sendmessage-session-id` (the rule that judges a SendM
 ## What the deny costs
 
 - A named spawn's launch result says `Use SendMessage with to: '<id>'`. A lane that sends the raw id is denied once, then retries by name: one retry.
-- Measured volume is low: a reviewer counted 0 raw-id sends to a current name holder in local transcripts, against 61 sends by name. This port did not re-measure it.
+- Volume: see Cost.
 
 ## What is dropped, and why
 
@@ -37,7 +37,11 @@ The send half, under rule `sendmessage-session-id` (the rule that judges a SendM
 
 ## Cost
 
-- No process, no network, no file written. Only for a built-in `SendMessage` with a non-empty `to`: a transcript read for the lane check, and another read for the spawns when the lane check passes.
+- Per call: no process, no network, no file written. A built-in `SendMessage` with a non-empty `to` reads the session transcript for the lane check, and again for the spawns when that check passes. A session with no cloud session id reads nothing, because the lane check fails first.
+- Scan result: 0 lane sessions proven, so 0 bare-id sends to a still-named spawn counted in lane sessions. Scope: 124 local main-session transcripts that hold a `SendMessage` and the lane tag.
+- Unmeasured for cloud lanes. The lane proof reads the session's own id from the environment, and local transcripts do not hold it.
+- Reviewer's count, not reproduced: 0 raw-id sends to a current name holder, against 61 sends by name.
+- Script: `count_bare_id.py`, a read-only scan kept in the agent's scratchpad, not in the repo. It calls the guard's `spawn_kinds`, `_own_record_is_lane` and `_AGENT_REF`.
 
 ## Limits
 
