@@ -7675,6 +7675,17 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
     code = 0 if ok else 1  # the merge landed either way; a failed ff or afterMerge exits non-zero
     return code, judge, where_else
 
+JUDGE_FLAGS_MARKER = "<!-- merge-flags -->"  # opens the comment that keeps a merge's judge report on its pull request
+
+def save_judge_flags(host, n, report):
+    """Post the judges' `report` as one comment on merged pull request n, so the flags outlive the run's printed output and each pull request carries its own
+    (decision claims-carry-backing, Model judge at merge; owner, 08:47 CST Dec 17, 2026). Cost: one POST per merge whose report is not empty, none otherwise.
+    The merge has landed, so a post that cannot run prints one line and never moves the exit code."""
+    try:
+        host.post_comment(n, "\n".join([JUDGE_FLAGS_MARKER, *report]))
+    except (Stop, subprocess.TimeoutExpired, OSError) as e:
+        say(f"merge: #{n} judge flags not saved: {' '.join(str(e).split())[:200]}")
+
 def after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code):
     """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the idle-lane pass, the judges' model calls, the safe sweep. -> the exit code.
     confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way."""
@@ -7686,6 +7697,7 @@ def after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, c
     report = prose_judge_run(judge, n) + where_else_run(where_else, n)  # the prose judge's calls run at once, each up to PROSE_JUDGE_TIMEOUT; the where-else call then waits up to MODEL_TIMEOUT; both run with the lock released
     if report:
         say(*report)
+        save_judge_flags(host, n, report)
     run_safe_sweep(root)  # last: the lint worktree and the lock are gone, so the sweep cannot take a tree this merge still reads. A failed sweep never changes the exit code
     return code
 
