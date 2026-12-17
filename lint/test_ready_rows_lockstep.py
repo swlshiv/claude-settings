@@ -169,9 +169,13 @@ class ReadyRowsLockstep(unittest.TestCase):
         found = uncovered(["STE lint"], self.checks_fixture(heavy), ())
         self.assertEqual([row for row, _ in found], ["STE lint"], "a step moved to a job that skips a draft still covered its row: %s" % describe(found))
 
-    def test_a_step_in_a_job_that_skips_a_draft_covers_nothing(self):  # control: the real checks-rest step, as main holds it
-        found = uncovered(["checks-rest:Map check"], self.checks_fixture(), ())
-        self.assertEqual([row for row, _ in found], ["checks-rest:Map check"], "a step in a job that skips a draft covered its row: %s" % describe(found))
+    def test_a_step_in_a_job_that_skips_a_draft_covers_nothing(self):  # control: a row whose step sits in checks-rest, which skips a draft
+        row = "checks-rest:Record stamp engine fixture suite"
+        jobs = parse_jobs(self.checks_fixture()[CHECKS_YML])
+        self.assertIn("Record stamp engine fixture suite", jobs["checks-rest"]["steps"], "scope: checks-rest does not hold the step of the row")
+        self.assertIn("pr_full", jobs["checks-rest"]["if"] or "", "scope: checks-rest does not skip a draft, so the control proves nothing")
+        found = uncovered([row], self.checks_fixture(), ())
+        self.assertEqual([r for r, _ in found], [row], "a step in a job that skips a draft covered its row: %s" % describe(found))
 
     def test_a_step_in_a_comment_covers_nothing(self):  # the scanner control: a commented-out step is no step
         def comment(text):
