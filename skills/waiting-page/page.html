@@ -1157,7 +1157,9 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 /* The fields never shrink below the box's first line (seatBox scrolls it into sight). Where that and the list's floor leave the form too little room, the list gives way
    past its floor (fitSheet sets .squeezed), so the buttons stay put and the box is never the part that goes. */
 .asksheet.squeezed .askfields { flex-shrink: 1000000; }
-.asksheet.squeezed .tray { min-height: 0; }
+.asksheet.squeezed .tray { min-height: 0; padding-top: 0; border-top: 0; }
+/* On a sheet too short for the box's first line and the buttons both, the buttons win (fitSheet sets .tight). */
+.asksheet.tight .askfields { min-height: 0; }
 .asksheet .askrow { flex: none; }
 /* What gives way, in order: the list down to its floor (9.5rem: its head and about one ask), then the fields. The buttons never do, so the tray's shrink weight is large. */
 .asksheet .tray { flex: 0 1000 auto; min-height: 9.5rem; display: flex; flex-direction: column; overflow: hidden; }
@@ -3878,13 +3880,15 @@ function armClose(p, ms, seen) {
 function fitSheet() {
   const box = $("sent"), sheet = $("askSheet");
   box.classList.remove("behind");
-  sheet.classList.remove("squeezed");
+  sheet.classList.remove("squeezed", "tight");
   syncBarH();
   const clipped = () => [$("askFields"), $("askForm"), $("askStack").querySelector(".stack")].some((e) => e && e.scrollHeight > e.clientHeight + 1);
   if (!$("askSheet").hidden && !box.hidden && clipped()) { box.classList.add("behind"); syncBarH(); }
   // The fields keep the box's first line, so a form that still overflows has its list too tall for the room: the list gives way past its floor.
-  const form = $("askForm");
+  const form = $("askForm"), row = form.querySelector(".askrow");
   if (!sheet.hidden && form.scrollHeight > form.clientHeight + 1) sheet.classList.add("squeezed");
+  // Add and Send come before the box: where even that cuts them, the fields give up their first line too.
+  if (!sheet.hidden && row.getBoundingClientRect().bottom > form.getBoundingClientRect().bottom + 1) sheet.classList.add("tight");
   if (!sheet.hidden) keepBoxLine();
   holdSent();
   paintSentUndo();
