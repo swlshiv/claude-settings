@@ -1,0 +1,11 @@
+{
+  "id": "own-reviewer-probe-text-fix-yes",
+  "at": "2026-12-17T08:43:00-06:00",
+  "title": "Yes: the reviewer probe text fix is built, with agents/reviewer.md as the one home",
+  "ruling": "Owner, 08:43 CST Dec 17, typed in lane agent-spawn-prompts' chat (relayed by that lane), replying to the lane's line \"on a yes I build the text fix and the note as one small PR\": \"yes go\". The lane reads it as page item 1184's option a: build the two-file reviewer text fix (hooks/probe.py lines 40 to 42 and agents/reviewer.md line 29) and fold a note into the existing note on the reviewer probe being refused. He also asked whether the text living in two places is a gap; the lane answered yes and makes agents/reviewer.md the one home in the same PR. His words name no option letter, so none is recorded; the option reading is the lane's.",
+  "quote": "yes go",
+  "source": "Message from lane agent-spawn-prompts to triage, 08:43 CST Dec 17 2026, quoting the owner (relayed; the option reading is the lane's and was not checked by triage).",
+  "status": "open",
+  "supersedes_none": "answers page item 1184 once; no earlier ruling on the reviewer probe text",
+  "step": "agent-model-cap-string-false-alarm"
+}
