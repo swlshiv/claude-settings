@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 3b34913d7c75c6b0c8d4da378b78ecb74577442a
+Built from commit 249bc0521c9381ded8806b72ced26193e01af838
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -713,7 +713,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `re-post-after-failed-round-3` | After a failed round 3, a re-post of rounds 1 to 3 on a moved head is taken as a valid record. | [`docs/debts/re-post-after-failed-round-3.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/re-post-after-failed-round-3.md) |
 | `read-only-guard-refuses-setup` | The read-only shell guard refuses a reviewer's setup command. | [`docs/debts/read-only-guard-refuses-setup.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/read-only-guard-refuses-setup.md) |
 | `readonly-write-paren-redirect` | A read-only agent's shell call (a reviewer or Explore, for example) is refused though it writes nothing when a `)` follows a descriptor duplicate, as in `x=$(git status 2>&1)`, `out=$(python3 -c "print(1)" 2>&1)`, `(ls 2>&1)` and `(cd /tmp && ls >&2)`. | [`docs/debts/readonly-write-paren-redirect.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/readonly-write-paren-redirect.md) |
-| `ready-ancestor-timeout-unknown` | `hooks/git_reads.py` `_git` runs each git read with a 10 s timeout, and returns None on any exception, a timeout included. | [`docs/debts/ready-ancestor-timeout-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-ancestor-timeout-unknown.md) |
+| `ready-ancestor-timeout-unknown` | PR 4955 took the 10 s cap off the ancestry read and made `holds_base` name the true cause (a timeout, git could not start, git's own exit code with its `fatal:` line, or a shallow clone). | [`docs/debts/ready-ancestor-timeout-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-ancestor-timeout-unknown.md) |
 | `ready-checks-skipped-by-mcp` | A ready mark by MCP `update_pull_request` with draft false, or by `gh pr ready`, skips `merge.readyChecks` when the guard cannot judge it. | [`docs/debts/ready-checks-skipped-by-mcp.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-checks-skipped-by-mcp.md) |
 | `ready-facts-read-has-no-token` | The ready step's local run of "Rules and records move together" reads GitHub for each `Facts:` claim with no token. | [`docs/debts/ready-facts-read-has-no-token.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-facts-read-has-no-token.md) |
 | `ready-merge-cite-refused` | A page-only commit (P) on top of a head (H) turns a `Retire-run:` cite of a green run on H red. | [`docs/debts/ready-merge-cite-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-merge-cite-refused.md) |
