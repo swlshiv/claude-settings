@@ -33607,6 +33607,16 @@ class DraftReady(CloudSession):
         self.assertIn("is not finished", out, "the refusal does not say the checks run is not finished: %s" % out)
         self.assertIn("limit", out, "the refusal does not name the Mac's limit: %s" % out)
 
+    def test_both_busy_lines_print_no_ready_pass_line_for_the_ready_mark_guard(self):  # red on the old code: a busy line the guard reads as a pass for the head
+        head = "e" * 40
+        fields = dict(busy="the Mac is over the load brake's limit (5-minute load 9.00 per CPU, limit 4.00)", sha=head[:9], n=101, checks="check invariants")
+        refusal = f"merge: the draft run of lane-touched-tests on {head[:9]} is not finished, not a pass, so #101 stays a draft and nothing was pushed."
+        for name, fmt in (("waiting", merge.READY_BUSY_WAITING_FMT), ("unfinished", merge.READY_BUSY_UNFINISHED_FMT)):
+            with self.subTest(line=name):
+                text = "\n".join([fmt.format(**fields), refusal])  # the full kwarg set: a mutant that adds a field still formats, and fails on its assert
+                self.assertIn(head[:9], text, "the text names no head, so an empty read of it proves nothing: %r" % text)
+                self.assertEqual(merge_guard._ready_stood_shas(text, merge), set(), "the %s busy line is read by the ready-mark guard as a pass for the head: %r" % (name, text))
+
     def test_a_busy_mac_with_no_draft_run_waits_once_and_runs_the_rows_as_today(self):  # control: green on the old code, which waits and runs the rows
         self.ready_checks_on_main()
         self.draft_run_rows_on_lane_draft([])  # no draft workflow on the head: no run is owed, so the rows run here
