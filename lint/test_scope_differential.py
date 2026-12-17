@@ -1,0 +1,712 @@
+"""The head-versus-base differential over the scope script's flags (decision D2, approved: "a head-versus-base differential over
+`git ls-files`, no stored list, exists before the first derive PR merges").
+
+What it runs. The base is a commit (env SCOPE_DIFF_BASE, required). Its .github/scripts/ci-scope.sh is the oracle. The head is the checkout
+this file sits in (or the commit in env SCOPE_DIFF_HEAD). For each path of either tree, and for each new-file probe, both scripts run with
+SCOPE_FILES=<that path> and their output lines are compared. No expected flag is stored: the base script says what each flag is.
+
+What a difference means.
+- A flag true on the base and not true on the head is a narrowing. It fails unless a Scope-narrow trailer names it (F1).
+- A trailer must match a narrowing, or it fails (F2). A trailer must also prove its narrowing (F3): the steps it names exist in the head
+  checks.yml and are gated on the dropped flag, no suite that the selector (hooks/mutate_guard.py --tests-for) picks for the path runs in a
+  step gated on that flag, and a path that matches .github/guard-inputs.txt may not lose `guard`.
+- A flag true on the head and not on the base is a widening. It is counted and printed, and it does not fail.
+- Each non-flag output (NON_FLAG_OUTPUTS) must be equal on both sides (F6).
+- A run that exits non-zero or writes no output on the head fails (F4). An unreadable base fails, and never skips (F5).
+
+Limits. In SCOPE_FILES mode `suites` is always `all` (the script sets it only for a diff), so a change to the suite selector shows as no
+difference here. Non-flag checks see only what that mode writes. A queue group of several pull requests puts all their trailers in one
+range, so one pull request's trailer can cover another's narrowing: the trailer is read from the whole range, not from one commit.
+
+Skip rule. The differential skips, and says why, when the scope inputs match on both sides: the script, the four files it reads (SCOPE_INPUTS),
+the selector it runs for F3, and this file. A skipped case still counts as a case (zero-cases-fail). The list is a named copy of what the
+script reads; ScopeInputs.test_skip_list_names_each_file_the_script_reads keeps it equal.
+
+Run folders: every fixture is made under the run folder of lint/_test_temp.py, which the teardown removes. No fixture is committed.
+"""
+import collections
+import concurrent.futures
+import fnmatch
+import functools
+import os
+import posixpath
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(REPO, "hooks"))
+import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import tree_export  # noqa: E402  the one home of a commit's export, and the name of its manifest (hooks/tree_export.py)
+import workflow_steps as ws  # noqa: E402  the one home of the workflow step parser (lint/workflow_steps.py)
+
+SCRIPT = ".github/scripts/ci-scope.sh"
+WORKFLOW = ".github/workflows/checks.yml"
+GUARD_INPUTS = ".github/guard-inputs.txt"
+SELECTOR = "hooks/mutate_guard.py"
+THIS_FILE = "lint/test_scope_differential.py"
+# The files the script reads in SCOPE_FILES mode (guard-inputs.txt is read only by a diff run, and the skip rule keeps it anyway).
+SCOPE_INPUTS = ("hooks/guard-set.txt", "landed-dirs.txt", "lint/layout.json", GUARD_INPUTS)
+# The skip list: the script, its inputs, the selector F3 runs, and this file. A change to any of them runs the differential.
+SKIP_LIST = (SCRIPT,) + SCOPE_INPUTS + (SELECTOR, THIS_FILE)
+# Names the script reads or names that the skip list leaves out, each with its reason (ScopeInputs.test_skip_list_names_each_file_the_script_reads).
+NOT_TAKEN = {
+    "lint/comment_only.py": "read only with GREEN_HEAD set, which no SCOPE_FILES run sets",
+    "hooks/precompact_handoff.py": "named in a comparison (`$f != hooks/precompact_handoff.py`), never read",
+}
+NON_FLAG_OUTPUTS = ("suites", "pr_full", "draft_unqueued", "queued_ready", "draft_proven", "records_only_skip", "skip_comment_delta",
+                    "records_only_short_run", "mutation_report")
+# The paths the sample case runs: real paths of each arm family the script's case table names. No flag is written here.
+SAMPLE_PATHS = ("bin/ci-job", "bin/verdict", "bin/sim-test", "hooks/guard.py", "hooks/guard-set.txt", "hooks/mutate_shared.py",
+                "hooks/config_watch.py", "lint/test_ci_scope.py", "lint/zz-scope-probe.py", "merge/merge.py", "settings.json",
+                "landed-dirs.txt", "docs/decisions/scope-queue-steps.md", "README.md", "agents/builder.md", "skills/ios-apps/SKILL.md",
+                ".github/workflows/checks.yml", "janitor/sweep.py", "output-styles/shiv-stylisms.md")
+RUN_TIMEOUT = 120  # seconds for one script run; a run takes about 0.1 s
+PROBE_NAME = "zz-scope-probe"
+
+RUN_DIR = None
+
+
+def setUpModule():
+    global RUN_DIR
+    RUN_DIR = _test_temp.run_folder()
+
+
+def tearDownModule():
+    _test_temp.rmtree_quiet(RUN_DIR)
+
+
+def git_env():
+    return {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+
+def git(folder, *args, check=True):
+    """One git call in `folder` (`git -C`). A failed call raises when check is set, with git's own words."""
+    done = _nowindow.run(["git", "-C", folder, *args], capture_output=True, timeout=600,
+                         env={**os.environ, **git_env()})
+    if check and done.returncode != 0:
+        raise RuntimeError("git %s failed in %s: %s" % (" ".join(args), folder, done.stderr.decode("utf-8", "replace").strip()))
+    return done
+
+
+def git_source():
+    """The repository whose commits a base or head names (env SCOPE_DIFF_GIT). A red run's copy has no .git, so the run names the checkout."""
+    return os.environ.get("SCOPE_DIFF_GIT") or REPO
+
+
+def make_fixture(dest):
+    """A git repository at `dest` with one empty commit: what the script needs to run `git diff` against HEAD."""
+    os.makedirs(dest, exist_ok=True)
+    git(dest, "init", "-q")
+    git(dest, "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "fixture")
+    return dest
+
+
+def new_folder(name):
+    folder = os.path.join(RUN_DIR, name)
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+def export_commit(sha, dest):
+    """The tree of commit `sha` in the git source, exported into `dest` (hooks/tree_export.py). -> the repo paths it lists, or raises
+    AssertionError with the F5 reason when the export fails."""
+    why = tree_export.export_tree(git_source(), sha, dest)
+    if why:
+        raise AssertionError("F5 the base commit %s cannot be exported (%s): the oracle is unread, so the result is unknown" % (sha, why))
+    with open(os.path.join(dest, tree_export.MANIFEST), encoding="utf-8", newline="") as f:
+        paths = [p for p in f.read().split("\n") if p and p != tree_export.MANIFEST]
+    os.remove(os.path.join(dest, tree_export.MANIFEST))
+    return sorted(set(paths))
+
+
+def checkout_paths(root):
+    """The repo paths of the checkout at `root`: git's index when it has a .git, else the export manifest (a red run's copy has none)."""
+    if os.path.lexists(os.path.join(root, ".git")):
+        done = _nowindow.run(["git", "-C", root, "ls-files", "-z", "--cached"], capture_output=True, timeout=600)
+        if done.returncode != 0:
+            raise AssertionError("F5 git cannot list the checkout at %s: %s" % (root, done.stderr.decode("utf-8", "replace").strip()))
+        names = done.stdout.decode("utf-8", "surrogateescape").split("\0")
+    else:
+        with open(os.path.join(root, tree_export.MANIFEST), encoding="utf-8", newline="") as f:
+            names = f.read().split("\n")
+    return sorted({n for n in names if n and n != tree_export.MANIFEST})
+
+
+def copy_files(root, rels, dest):
+    """Copy each listed file of `root` into `dest`, keeping its mode. A listed file the checkout lacks is left out."""
+    for rel in rels:
+        src = os.path.join(root, *rel.split("/"))
+        if not os.path.isfile(src):
+            continue
+        target = os.path.join(dest, *rel.split("/"))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copy2(src, target)
+    return dest
+
+
+def read_side(folder, rel):
+    try:
+        with open(os.path.join(folder, *rel.split("/")), "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def inputs_differ(base_dir, head_dir):
+    """True when a file of SKIP_LIST differs between the two sides, or is missing on one of them. The skip rule's one read."""
+    return [rel for rel in SKIP_LIST if read_side(base_dir, rel) != read_side(head_dir, rel)]
+
+
+def probe_paths(paths):
+    """One `<dir>/zz-scope-probe<ext>` per directory and extension pair of `paths`: a new file the tree does not hold yet."""
+    pairs = set()
+    for path in paths:
+        folder, name = posixpath.split(path)
+        pairs.add((folder, posixpath.splitext(name)[1]))
+    return sorted(posixpath.join(folder, PROBE_NAME + ext) for folder, ext in pairs)
+
+
+# ---- the script's runs ---------------------------------------------------------------------------------------------------------------
+
+def read_outputs(path):
+    """The name=value lines the script wrote to its GITHUB_OUTPUT file, as a dict (the last write of a name wins). None when the file is
+    missing or holds no line."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    outs = {}
+    for line in lines:
+        if "=" in line:
+            name, value = line.split("=", 1)
+            outs[name] = value
+    return outs or None
+
+
+def run_script(folder, path, out_file):
+    """Run the script of the fixture at `folder` by its file path, for one path. The environment is built here, not inherited, so no
+    caller variable (REPO, GH_TOKEN, DRAFT, PR_HEAD, GREEN_HEAD, PR_ACTION, GIT_DIR) reaches the script."""
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), "EVENT": "pull_request", "BASE_SHA": "HEAD",
+           "HEAD_REF": "", "SCOPE_FILES": path, "GITHUB_OUTPUT": out_file}
+    done = _nowindow.run(["bash", SCRIPT], cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                         timeout=RUN_TIMEOUT, tree=True)
+    return done.returncode, read_outputs(out_file), done.stderr.decode("utf-8", "replace").strip()
+
+
+def run_all(folder, paths, label):
+    """-> {path: (returncode, outputs, stderr)} for each path, run in parallel (os.cpu_count workers)."""
+    outdir = new_folder("out-" + label + "-" + os.urandom(4).hex())
+
+    def one(item):
+        index, path = item
+        return path, run_script(folder, path, os.path.join(outdir, "%d.txt" % index))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
+        return dict(pool.map(one, enumerate(paths)))
+
+
+# ---- trailers ------------------------------------------------------------------------------------------------------------------
+
+NARROW = re.compile(r"^Scope-narrow:[ \t]+(\S+)[ \t]+((?:-[a-z_0-9]+)(?:,-[a-z_0-9]+)*)[ \t]+reads:[ \t]+(.+?)[ \t]*$")
+Trailer = collections.namedtuple("Trailer", "glob flags reads line")
+
+
+def parse_trailers(messages):
+    """-> (trailers, malformed). `messages` is the text of commit messages; a `Scope-narrow:` line that does not parse is malformed.
+    `reads` is a list of (job, step) pairs; a read with no `/` is malformed too."""
+    trailers, malformed = [], []
+    for line in messages.splitlines():
+        if not line.startswith("Scope-narrow:"):
+            continue
+        m = NARROW.match(line)
+        reads = []
+        if m:
+            for part in m.group(3).split(";"):
+                part = part.strip()
+                if part:
+                    job, sep, step = part.partition("/")
+                    if not sep or not job or not step:
+                        m = None
+                        break
+                    reads.append((job, step))
+        if not m or not reads:
+            malformed.append(line)
+            continue
+        trailers.append(Trailer(m.group(1), frozenset(f[1:] for f in m.group(2).split(",")), tuple(reads), line))
+    return trailers, malformed
+
+
+def covers(trailer, path, flag):
+    return flag in trailer.flags and fnmatch.fnmatchcase(path, trailer.glob)
+
+
+def head_steps(head_dir):
+    """{(job, step name): the step's text} of the head's checks.yml, read with the step parser. Empty when the file is absent."""
+    try:
+        with open(os.path.join(head_dir, *WORKFLOW.split("/")), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return {}
+    steps = {}
+    for job in re.findall(r"^  ([\w-]+):\s*$", text, re.M):
+        for st in ws.step_blocks(ws.job_block(text, job) or ""):
+            name = ws.step_key(st, "name")
+            if name is not None:
+                steps.setdefault((job, name.strip().strip("\"'")), st)
+    return steps
+
+
+def flag_term(flag):
+    return "needs.scope.outputs.%s == 'true'" % flag
+
+
+def runs_on_flag(step, flag):
+    return flag_term(flag) in (ws.step_key(step, "if") or "")
+
+
+@functools.lru_cache(maxsize=None)
+def selector_picks(path):
+    """The suites the selector picks for `path` (hooks/mutate_guard.py --tests-for), run from this checkout. -> (suites, why). Cached per
+    path: one call takes tens of seconds on a loaded machine, and the cases name the same paths, so each path is asked once a run."""
+    done = _nowindow.run([sys.executable, os.path.join(REPO, SELECTOR), "--tests-for", path], cwd=REPO, capture_output=True,
+                         timeout=300, stdin=subprocess.DEVNULL)
+    if done.returncode != 0:
+        return (), done.stderr.decode("utf-8", "replace").strip() or "exit %d" % done.returncode
+    return tuple(line.strip() for line in done.stdout.decode("utf-8", "replace").splitlines() if line.strip().endswith(".py")), None
+
+
+def guard_input_globs(head_dir):
+    try:
+        with open(os.path.join(head_dir, *GUARD_INPUTS.split("/")), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return []
+    return [re.sub(r"\s", "", line.split("#", 1)[0]) for line in lines if line.split("#", 1)[0].strip()]
+
+
+def proof_problems(head_dir, path, flag, trailer, steps, globs):
+    """The F3 causes that stop one declared narrowing from being proven. Each message names one cause."""
+    out = []
+    for job, step in trailer.reads:
+        st = steps.get((job, step))
+        if st is None:
+            out.append("F3 the trailer for %s -%s names step %s/%s, which the head checks.yml lacks" % (path, flag, job, step))
+        elif not runs_on_flag(st, flag):
+            out.append("F3 the trailer for %s -%s names step %s/%s, which is not gated on %r" % (path, flag, job, step, flag_term(flag)))
+    picks, why = selector_picks(path)
+    if why is not None:
+        out.append("F3 the selector cannot name the suites of %s: %s" % (path, why))
+    for suite in picks:
+        for (job, step), st in steps.items():
+            if suite in (ws.run_body(st) or "") and runs_on_flag(st, flag):
+                out.append("F3 suite %s tests %s and runs in %s/%s, which is gated on the dropped %s" % (suite, path, job, step, flag))
+    if flag == "guard" and any(fnmatch.fnmatchcase(path, g) for g in globs):
+        out.append("F3 %s is a .github/guard-inputs.txt path, so it may not lose guard" % path)
+    return out
+
+
+class Verdict(collections.namedtuple("Verdict", "problems narrowings widenings runs")):
+    """problems: one message per cause; narrowings and widenings: (path, flag) pairs; runs: how many script runs the check made."""
+
+
+def differential(base_dir, head_dir, paths, trailers=(), malformed=()):
+    """Compare the two fixture folders over `paths`. Each folder is a git repository whose checkout holds the script and its inputs."""
+    problems = ["F2 malformed Scope-narrow trailer: %s" % line for line in malformed]
+    base = run_all(base_dir, paths, "base")
+    head = run_all(head_dir, paths, "head")
+    narrowings, widenings = [], []
+    for path in paths:
+        rc, outs, err = base[path]
+        if rc != 0 or not outs:
+            raise AssertionError("F5 the base script fails on %s (exit %d, outputs %s): the oracle is unread, so the result is unknown%s"
+                                 % (path, rc, "none" if not outs else "present", " — " + err[-200:] if err else ""))
+    for path in paths:
+        base_rc, outs, _ = base[path]
+        rc, houts, err = head[path]
+        if rc != 0 or not houts:
+            problems.append("F4 the head script exits %d on %s and writes %s" % (rc, path, "no output" if not houts else "output"))
+            continue
+        for name in sorted(set(outs) | set(houts)):
+            if name in NON_FLAG_OUTPUTS:
+                if outs.get(name) != houts.get(name):
+                    problems.append("F6 non-flag output %s changed on %s: base %r, head %r" % (name, path, outs.get(name), houts.get(name)))
+                continue
+            was, now = outs.get(name) == "true", houts.get(name) == "true"
+            if was and not now:
+                narrowings.append((path, name))
+            elif now and not was:
+                widenings.append((path, name))
+    steps = head_steps(head_dir)
+    globs = guard_input_globs(head_dir)
+    proven = {}
+    for path, flag in narrowings:
+        covering = [t for t in trailers if covers(t, path, flag)]
+        if not covering:
+            problems.append("F1 undeclared narrowing: %s drops %s (base true, head not true) and no Scope-narrow trailer names it" % (path, flag))
+        for trailer in covering:
+            key = (path, flag, trailer.line)
+            if key not in proven:
+                proven[key] = proof_problems(head_dir, path, flag, trailer, steps, globs)
+                problems.extend(proven[key])
+    for trailer in trailers:
+        if not any(covers(trailer, path, flag) for path, flag in narrowings):
+            problems.append("F2 trailer matches no narrowing in this run: %s" % trailer.line)
+    return Verdict(problems, narrowings, widenings, 2 * len(paths) + len(proven))
+
+
+# ---- the real checkout's sides ---------------------------------------------------------------------------------------------------
+
+def real_sides(name):
+    """(base_dir, head_dir, paths, trailers, malformed, head_label). The base is env SCOPE_DIFF_BASE (required, never skipped), exported
+    from the git source. The head is this checkout, or env SCOPE_DIFF_HEAD exported from the git source."""
+    base_ref = os.environ.get("SCOPE_DIFF_BASE", "").strip()
+    if not base_ref:
+        raise AssertionError("F5 SCOPE_DIFF_BASE is unset: the base commit is the oracle, so the differential cannot run (it never skips)")
+    done = git(git_source(), "rev-parse", "--verify", "--quiet", base_ref + "^{commit}", check=False)
+    if done.returncode != 0:
+        raise AssertionError("F5 SCOPE_DIFF_BASE %r names no commit here: the oracle is unread, so the result is unknown" % base_ref)
+    base_sha = done.stdout.decode().strip()
+    shallow = git(git_source(), "rev-parse", "--is-shallow-repository", check=False).stdout.decode().strip()
+    if shallow == "true":
+        raise AssertionError("F5 this checkout is shallow: the base commit %s may be missing history, so the result is unknown" % base_sha)
+    base_dir = make_fixture(os.path.join(new_folder(name), "base"))
+    base_paths = export_commit(base_sha, base_dir)
+    head_ref = os.environ.get("SCOPE_DIFF_HEAD", "").strip()
+    if head_ref:
+        head_sha = git(git_source(), "rev-parse", "--verify", "--quiet", head_ref + "^{commit}").stdout.decode().strip()
+        head_dir = make_fixture(os.path.join(new_folder(name), "head"))
+        head_paths = export_commit(head_sha, head_dir)
+        label = head_sha
+    else:
+        head_sha = git(git_source(), "rev-parse", "HEAD").stdout.decode().strip()
+        head_dir = make_fixture(os.path.join(new_folder(name), "head"))
+        head_paths = checkout_paths(REPO)
+        copy_files(REPO, head_paths, head_dir)
+        label = "this checkout"
+    log = git(git_source(), "log", "--format=%B", "%s..%s" % (base_sha, head_sha), check=False).stdout.decode("utf-8", "replace")
+    trailers, malformed = parse_trailers(log)
+    paths = sorted(set(base_paths) | set(head_paths))
+    return base_dir, head_dir, paths, trailers, malformed, label
+
+
+def fixture_sides(name, base_files, mutate=None):
+    """Two fixture folders for the machinery cases. Both hold this checkout's copy of the scope files and script, so the cases hold
+    without SCOPE_DIFF_BASE: the real differential is the only case that reads the base commit. `mutate(rel, text) -> text` is applied
+    to the head copy only. Only the SCOPE_INPUTS and the script are copied, so a fixture is small."""
+    base_dir = make_fixture(os.path.join(new_folder(name), "base"))
+    head_dir = make_fixture(os.path.join(new_folder(name), "head"))
+    for rel in base_files:
+        with open(os.path.join(REPO, *rel.split("/")), "rb") as f:
+            data = f.read()
+        for folder in (base_dir, head_dir):
+            target = os.path.join(folder, *rel.split("/"))
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as f:
+                f.write(data)
+    if mutate is not None:
+        for rel in base_files:
+            target = os.path.join(head_dir, *rel.split("/"))
+            with open(target, encoding="utf-8", newline="") as f:
+                text = f.read()
+            changed = mutate(rel, text)
+            if changed != text:
+                with open(target, "w", encoding="utf-8", newline="") as f:
+                    f.write(changed)
+    return base_dir, head_dir
+
+
+def replace_once(text, old, new):
+    if text.count(old) != 1:
+        raise AssertionError("the fixture's mutation text occurs %d times, so the mutant is not unique: %r" % (text.count(old), old))
+    return text.replace(old, new)
+
+
+FIXTURE_FILES = (SCRIPT, WORKFLOW, SELECTOR) + SCOPE_INPUTS
+
+
+# ---- the cases -------------------------------------------------------------------------------------------------------------------
+
+class ScopeInputs(unittest.TestCase):
+    """The skip rule's list, the scanner that keeps it equal to the script's reads, and the probe paths."""
+
+    def test_skip_list_names_each_file_the_script_reads(self):
+        with open(os.path.join(REPO, SCRIPT), encoding="utf-8") as f:
+            scanned = script_reads(f.read())
+        expected = set(SKIP_LIST) - {SCRIPT, THIS_FILE}
+        self.assertEqual(sorted(expected - scanned), [],
+                         "F7 the skip list names a file the script never reads: remove it from SKIP_LIST")
+        self.assertEqual(sorted(scanned - expected - set(NOT_TAKEN)), [],
+                         "F7 the script reads a file the skip list lacks (add it to SKIP_LIST, or to NOT_TAKEN with its reason)")
+
+    def test_scanner_keeps_a_hash_inside_quotes_as_text(self):
+        self.assertEqual(script_reads("sed 's/#.*//' hooks/guard-set.txt\n"), {"hooks/guard-set.txt"},
+                         "a `#` inside single quotes is text, so the read after it is still seen")
+        self.assertEqual(script_reads('echo "a#b.txt"\n'), set(), "a `#` inside double quotes is text, and `a#b.txt` is no path")
+        self.assertEqual(script_reads("v=${y##*/}; cat landed-dirs.txt\n"), {"landed-dirs.txt"},
+                         "a `##` inside a parameter expansion is no comment")
+        self.assertEqual(script_reads('echo "x # y"; cat landed-dirs.txt\n'), {"landed-dirs.txt"},
+                         "a `#` after a space inside double quotes is text: the read after it is seen")
+
+    def test_scanner_skips_a_lone_quote_in_a_comment(self):
+        text = "# don't read hooks/mutate_guard.py here\ncat lint/layout.json  # it's the layout\n"
+        self.assertEqual(script_reads(text), {"lint/layout.json"},
+                         "an apostrophe in a comment is no open quote, and a path named in a comment is no read")
+
+    def test_identical_scope_inputs_skip(self):
+        base = make_fixture(new_folder("skip-same-base"))
+        head = make_fixture(new_folder("skip-same-head"))
+        for folder in (base, head):
+            for rel in SKIP_LIST:
+                target = os.path.join(folder, *rel.split("/"))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, "w", encoding="utf-8") as f:
+                    f.write("same\n")
+        self.assertEqual(inputs_differ(base, head), [], "identical scope inputs leave the differential to skip")
+
+    def test_a_changed_guard_set_runs(self):
+        base = make_fixture(new_folder("skip-guard-base"))
+        head = make_fixture(new_folder("skip-guard-head"))
+        for folder, text in ((base, "agent_brief.py\n"), (head, "agent_brief.py\nlease.py\n")):
+            os.makedirs(os.path.join(folder, "hooks"), exist_ok=True)
+            with open(os.path.join(folder, "hooks", "guard-set.txt"), "w", encoding="utf-8") as f:
+                f.write(text)
+        self.assertEqual(inputs_differ(base, head), ["hooks/guard-set.txt"],
+                         "a change to hooks/guard-set.txt runs the differential (the skip rule's other side)")
+
+    def test_probes_take_one_path_per_directory_and_extension(self):
+        probes = probe_paths(["lint/a.py", "lint/b.py", "lint/c.sh", "README.md", "bin/x", "docs/map/y.md"])
+        self.assertEqual(probes, sorted(["bin/zz-scope-probe", "docs/map/zz-scope-probe.md", "lint/zz-scope-probe.py",
+                                         "lint/zz-scope-probe.sh", "zz-scope-probe.md"]),
+                         "one probe per directory and extension pair: lint/.py once, not once per file")
+
+
+def script_reads(text):
+    """The repo paths a shell script names as words it may read or run, from its code (comments and quoted text are skipped).
+    A word that ends in `)` and has no `$(` is a case pattern, so it is left out; a `$(dirname ...)/` prefix makes the word relative
+    to .github/scripts, and a bare word is relative to the repo root (the script's working directory)."""
+    lex = shlex.shlex(_strip_comments(text), posix=True)
+    lex.whitespace_split = True
+    lex.commenters = ""
+    try:
+        words = list(lex)
+    except ValueError as caught:
+        raise AssertionError("the scanner cannot tokenize the script: an unbalanced quote remains after comment blanking (%s)" % caught)
+    found = set()
+    for word in words:
+        prefix = re.search(r"\$\(dirname[^)]*\)/", word)
+        rest = word[prefix.end():] if prefix else word
+        if rest.endswith(")") and "$(" not in word:
+            continue
+        rest = re.sub(r"\)+$", "", rest)
+        if not re.fullmatch(r"[A-Za-z0-9_./-]+\.(?:txt|json|py|sh)", rest):
+            continue
+        found.add(posixpath.normpath(posixpath.join(".github/scripts" if prefix else ".", rest)))
+    return found
+
+
+def _strip_comments(text):
+    """Blank each comment of a shell script: a `#` that starts a word outside quotes, to the end of its line. Quotes are tracked across
+    lines, so a multi-line quoted argument (a python snippet) keeps its `#`."""
+    out, i, n, quote = [], 0, len(text), None
+    while i < n:
+        c = text[i]
+        if quote == "'":
+            out.append(c)
+            quote = None if c == "'" else quote
+            i += 1
+            continue
+        if c == "\\" and i + 1 < n:
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if quote == '"':
+            out.append(c)
+            quote = None if c == '"' else quote
+            i += 1
+            continue
+        if c in "'\"":
+            quote = c
+        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
+            end = text.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+class FixtureFailureClasses(unittest.TestCase):
+    """The differential's failure classes, each on a fixture the case makes from the base commit. Each case names its cause."""
+
+    def test_an_arm_that_drops_a_flag_is_an_undeclared_narrowing(self):
+        base, head = fixture_sides(
+            "f1", FIXTURE_FILES,
+            mutate=lambda rel, text: replace_once(text, 'bin/ci-job) on="$on code " ;;', 'bin/ci-job) on="$on " ;;')
+            if rel == SCRIPT else text)
+        verdict = differential(base, head, ["bin/ci-job"])
+        self.assertIn(("bin/ci-job", "code"), verdict.narrowings)
+        self.assertEqual([p for p in verdict.problems if p.startswith("F1 ")],
+                         ["F1 undeclared narrowing: bin/ci-job drops code (base true, head not true) and no Scope-narrow trailer names it"],
+                         "one undeclared narrowing, named by path and flag")
+
+    def test_identical_scripts_are_the_green_control(self):
+        base, head = fixture_sides("green", FIXTURE_FILES)
+        verdict = differential(base, head, ["bin/ci-job", "lint/zz-scope-probe.py", "hooks/guard.py"])
+        self.assertEqual(verdict.problems, [], "identical scripts show no narrowing and no non-flag change")
+        self.assertEqual(verdict.narrowings, [])
+
+    def test_a_trailer_that_matches_no_narrowing_is_f2(self):
+        base, head = fixture_sides("f2", FIXTURE_FILES)
+        trailers, malformed = parse_trailers("Scope-narrow: docs/* -code reads: checks-3/Scope differential suite\n")
+        verdict = differential(base, head, ["bin/ci-job"], trailers, malformed)
+        self.assertEqual(len(verdict.problems), 1, verdict.problems)
+        self.assertTrue(verdict.problems[0].startswith("F2 trailer matches no narrowing in this run: "), verdict.problems[0])
+
+    def test_a_malformed_trailer_is_f2(self):
+        trailers, malformed = parse_trailers("Scope-narrow: bin/ci-job code reads: checks-3/x\n")
+        self.assertEqual(trailers, [])
+        self.assertEqual(len(malformed), 1, "a trailer without a `-flag` is malformed, not ignored")
+
+    def test_a_declared_narrowing_whose_step_is_missing_is_f3(self):
+        base, head = fixture_sides(
+            "f3-missing", FIXTURE_FILES,
+            mutate=lambda rel, text: replace_once(text, 'bin/ci-job) on="$on code " ;;', 'bin/ci-job) on="$on " ;;')
+            if rel == SCRIPT else text)
+        trailers, _ = parse_trailers("Scope-narrow: bin/ci-job -code reads: checks-3/No such step\n")
+        verdict = differential(base, head, ["bin/ci-job"], trailers)
+        self.assertEqual([p for p in verdict.problems if p.startswith("F1 ")], [], "the trailer covers the narrowing")
+        self.assertEqual([p for p in verdict.problems if p.startswith("F3 the trailer")],
+                         ["F3 the trailer for bin/ci-job -code names step checks-3/No such step, which the head checks.yml lacks"])
+
+    def test_a_declared_narrowing_whose_step_is_not_gated_is_f3(self):
+        base, head = fixture_sides(
+            "f3-gate", FIXTURE_FILES,
+            mutate=lambda rel, text: replace_once(text, 'bin/ci-job) on="$on code " ;;', 'bin/ci-job) on="$on " ;;')
+            if rel == SCRIPT else (replace_once(text, "jobs:\n", "jobs:\n  ungated:\n    runs-on: ubuntu-latest\n    steps:\n"
+                                                "      - name: Lint step\n        run: python3 lint/test_scope_differential.py\n")
+                                   if rel == WORKFLOW else text))
+        trailers, _ = parse_trailers("Scope-narrow: bin/ci-job -code reads: ungated/Lint step\n")
+        verdict = differential(base, head, ["bin/ci-job"], trailers)
+        self.assertEqual([p for p in verdict.problems if p.startswith("F3 the trailer")],
+                         ["F3 the trailer for bin/ci-job -code names step ungated/Lint step, which is not gated on "
+                          "\"needs.scope.outputs.code == 'true'\""])
+
+    def test_a_guard_input_path_may_not_lose_guard(self):
+        base, head = fixture_sides(
+            "f3-guard", FIXTURE_FILES,
+            mutate=lambda rel, text: replace_once(text, 'hooks/guard.py|hooks/guard_*.py|hooks/guard-set.txt) on="$on $W $R $Z $X $S code guard sweep " ;;',
+                                                  'hooks/guard.py|hooks/guard_*.py|hooks/guard-set.txt) on="$on $W $R $Z $X $S code sweep " ;;')
+            if rel == SCRIPT else text)
+        trailers, _ = parse_trailers("Scope-narrow: hooks/guard.py -guard reads: checks-3/Lint step\n")
+        verdict = differential(base, head, ["hooks/guard.py"], trailers)
+        self.assertIn("F3 hooks/guard.py is a .github/guard-inputs.txt path, so it may not lose guard", verdict.problems)
+
+    def test_a_head_that_exits_non_zero_is_f4(self):
+        base, head = fixture_sides("f4", FIXTURE_FILES, mutate=lambda rel, text: text + "\nexit 3\n" if rel == SCRIPT else text)
+        verdict = differential(base, head, ["bin/ci-job"])
+        self.assertEqual([p.split(" on ")[0] for p in verdict.problems], ["F4 the head script exits 3"])
+
+    def test_an_unreadable_base_fails_and_never_skips(self):
+        saved = os.environ.pop("SCOPE_DIFF_BASE", None)
+        try:
+            with self.assertRaises(AssertionError) as caught:
+                real_sides("f5-unset")
+        finally:
+            if saved is not None:
+                os.environ["SCOPE_DIFF_BASE"] = saved
+        self.assertTrue(str(caught.exception).startswith("F5 SCOPE_DIFF_BASE is unset"), str(caught.exception))
+
+    def test_a_base_that_fails_is_f5(self):
+        base, head = fixture_sides("f5-base", FIXTURE_FILES)
+        with open(os.path.join(base, SCRIPT), "a", encoding="utf-8") as f:
+            f.write("\nexit 3\n")
+        with self.assertRaises(AssertionError) as caught:
+            differential(base, head, ["bin/ci-job"])
+        self.assertTrue(str(caught.exception).startswith("F5 the base script fails on bin/ci-job"), str(caught.exception))
+
+    def test_a_changed_non_flag_output_is_f6(self):
+        base, head = fixture_sides("f6", FIXTURE_FILES,
+                                   mutate=lambda rel, text: replace_once(text, "\npr_full=true\n", "\npr_full=false\n")
+                                   if rel == SCRIPT else text)
+        verdict = differential(base, head, ["bin/ci-job"])
+        self.assertEqual(verdict.problems, ["F6 non-flag output pr_full changed on bin/ci-job: base 'true', head 'false'"])
+
+    def test_a_widening_is_counted_and_does_not_fail(self):
+        base, head = fixture_sides(
+            "widen", FIXTURE_FILES,
+            mutate=lambda rel, text: replace_once(text, 'bin/ci-job) on="$on code " ;;', 'bin/ci-job) on="$on code guard " ;;')
+            if rel == SCRIPT else text)
+        verdict = differential(base, head, ["bin/ci-job"])
+        self.assertEqual(verdict.problems, [], "a widening does not fail")
+        self.assertIn(("bin/ci-job", "guard"), verdict.widenings)
+
+
+class ProbePaths(unittest.TestCase):
+    """A folder rule that stops covering a new file shows up on the probe path of that folder."""
+
+    def test_a_listed_lint_folder_shows_on_its_probe_as_a_widening(self):
+        base, head = fixture_sides(
+            "probe", FIXTURE_FILES,
+            mutate=lambda rel, text: replace_once(text, "testing/*|lint/*|.github/dependabot.yml) on=\"$on code \" ;;",
+                                                  "testing/*|lint/test_ci_scope.py|.github/dependabot.yml) on=\"$on code \" ;;")
+            if rel == SCRIPT else text)
+        probe = "lint/zz-scope-probe.py"
+        verdict = differential(base, head, [probe, "lint/test_ci_scope.py"])
+        self.assertIn((probe, "guard"), verdict.widenings,
+                      "the probe of lint/ takes the catch-all's flags once lint/* stops listing it: a widening, printed")
+        self.assertEqual(verdict.problems, [], "a widening does not fail; the probe shows it")
+
+
+class SampleDifferential(unittest.TestCase):
+    """The differential over SAMPLE_PATHS of this checkout against the base commit (the real product, no fixture mutant)."""
+
+    def test_sample_paths_show_no_undeclared_narrowing(self):
+        base, head, _, trailers, malformed, label = real_sides("sample")
+        paths = list(SAMPLE_PATHS) + probe_paths(SAMPLE_PATHS)
+        if not inputs_differ(base, head):
+            self.skipTest("the scope inputs match on both sides: the differential is skipped (the base is the head)")
+        verdict = differential(base, head, paths, trailers, malformed)
+        self.assertEqual(verdict.problems, [], "\n".join(verdict.problems))
+
+
+class EveryPath(unittest.TestCase):
+    """The differential over every path of the base and head trees, and the probe paths of their directory and extension pairs."""
+
+    def test_no_path_of_the_tree_narrows_without_a_trailer(self):
+        base, head, paths, trailers, malformed, label = real_sides("every")
+        if not inputs_differ(base, head):
+            self.skipTest("the scope inputs match on both sides: the differential is skipped (the base is the head)")
+        all_paths = sorted(set(paths) | set(probe_paths(paths)))
+        verdict = differential(base, head, all_paths, trailers, malformed)
+        sys.stderr.write("scope differential: %d paths, %d runs, head %s, %d widenings printed\n"
+                         % (len(all_paths), verdict.runs, label, len(verdict.widenings)))
+        for path, flag in verdict.widenings:
+            sys.stderr.write("  widening: %s %s\n" % (path, flag))
+        self.assertEqual(verdict.problems, [], "\n".join(verdict.problems[:20]) + ("" if len(verdict.problems) <= 20 else
+                                                                                    "\n... and %d more" % (len(verdict.problems) - 20)))
+
+
+class RealHistory(unittest.TestCase):
+    """The hook for a real history: base SCOPE_DIFF_BASE against head SCOPE_DIFF_HEAD, both commits. It skips when SCOPE_DIFF_HEAD is unset."""
+
+    def test_base_against_the_history_head(self):
+        if not os.environ.get("SCOPE_DIFF_HEAD", "").strip():
+            self.skipTest("SCOPE_DIFF_HEAD is unset: no real history is named for this run")
+        base, head, paths, trailers, malformed, label = real_sides("history")
+        verdict = differential(base, head, sorted(set(paths) | set(probe_paths(paths))), trailers, malformed)
+        self.assertEqual(verdict.problems, [], "\n".join(verdict.problems[:20]))
+
+
+if __name__ == "__main__":
+    unittest.main()
