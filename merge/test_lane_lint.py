@@ -3195,6 +3195,12 @@ class CrossMeasure(LaneFixture):
                 self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
                 self.assertEqual(stop, "", "a concept page whose merged tree cannot be read stopped in scope %s: %s" % (scope, stop))
 
+    def test_a_block_holding_only_a_closing_marker_line_is_no_block_only_conflict(self):  # the false pass: a `>>>>>>>` line with no `<<<<<<<` is no conflict hunk, so the page is no skip
+        hunk = concept_text("<<<<<<< lane seven\n- ruling: lane seven\n=======\n- ruling: lane eight\n>>>>>>> lane eight\n")  # a real conflict hunk inside the block
+        self.assertTrue(merge.block_only_conflict(hunk), "a block-only conflict hunk does not read as a block-only conflict, so the control probes nothing")
+        closing = concept_text(">>>>>>> lane seven\n" + BLOCK_MAIN)  # one closing marker line inside the block and no opening marker anywhere
+        self.assertFalse(merge.block_only_conflict(closing), "a block holding only a closing marker line reads as a block-only conflict, so its page is skipped with no hunk to rebuild")
+
     def test_a_conflict_naming_no_file_still_refuses_in_the_wide_scopes(self):  # no path read is no skip: the clash stays, named "(no file name read)"
         head = self.own_writes({"shared-a.txt": "lane 7\n"})
         sib = self.pr_writes(8, {"shared-a.txt": "lane 8\n"}, lane_body(OTHER))  # another session's open PR: the same file, edited
