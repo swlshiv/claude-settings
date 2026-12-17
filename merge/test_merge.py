@@ -74,6 +74,9 @@ os.environ.update(GIT_CONFIG_COUNT=str(_n + 1), **{"GIT_CONFIG_KEY_%d" % _n: "us
 # merge-role check and make a role writer write the live session's role file. A case that needs one sets it (CloudSession.cloud).
 for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
     os.environ.pop(_name, None)  # the local session id reads must not leak into a case
+# A HOOK_API_KEY in this machine's environment is the first key decision_watch's model call reads. A list there moves a limit reply
+# on to a second start, so the machine's own is removed: no case here sets one.
+os.environ.pop(decision_watch.HOOK_KEY_ENV, None)
 # The config folder is one that does not exist, under this run's folder: no session record is read, as on CI, and the real
 # ~/.claude is never read. A case that needs a record sets its own folder.
 os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(run_folder(), "config")
