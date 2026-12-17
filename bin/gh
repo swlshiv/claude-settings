@@ -58,6 +58,13 @@ for _p in python3 python; do
 done
 [ -n "$PY" ] || exec "$REAL" "$@"
 
+# Git Bash rewrites an argument like /repos/o/r to a Windows path when it starts a native program (Python here), and gh_app.REPO_ROUTE
+# would miss it. MSYS2_ARG_CONV_EXCL leaves only arguments that start with /repos/ alone: MSYS_NO_PATHCONV=1 would leave a path
+# argument such as --input /tmp/body.json unconverted too, and the real gh could not read it. Set only here, so the pass-through exec
+# above is as before. Inert on POSIX.
+MSYS2_ARG_CONV_EXCL="${MSYS2_ARG_CONV_EXCL:+$MSYS2_ARG_CONV_EXCL;}/repos/"
+export MSYS2_ARG_CONV_EXCL
+
 # gh_app.main never returns: it exits with the real gh's status. A helper that cannot load runs the real gh.
 exec "$PY" -I -c '
 import os, subprocess, sys
