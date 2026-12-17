@@ -101,11 +101,12 @@ def git(where, *args, env=None):
 
 # --------------------------------------------------------------------------- repo fixtures
 
-def registry(page_export="waiting", page_id=PAGE_ID, page_url=PAGE_URL):
+def registry(page_export="waiting", page_id=PAGE_ID, page_url=PAGE_URL, links=None):
     """The repo's extras file: a waiting page and a reference artifact. `page_export` names the copy folder; every entry
-    has its export path, which the registry requires, and its one link in the account `shivam`."""
+    has its export path, which the registry requires, and its one link in the account `shivam`. `links`, a list of
+    {account, url}, replaces the page's one link for a page with several account links."""
     page = {"id": page_id, "role": "waiting-page", "export": page_export,
-            "links": [{"account": "shivam", "url": page_url}]}
+            "links": [{"account": "shivam", "url": page_url}] if links is None else links}
     reference = {"id": REF_ID, "role": "reference", "export": "artifacts/" + REF_ID,
                  "links": [{"account": "shivam", "url": REF_URL}], "collections": ["notes"]}
     return json.dumps({"kinds": {}, "artifacts": [page, reference]})
