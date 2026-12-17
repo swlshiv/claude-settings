@@ -41,7 +41,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lint"))
 from _nowindow import HANG_SECONDS_DEFAULT  # noqa: E402  the hang stop's one home: the seconds with no byte after which a call ends
 from hook_catalog import CONCEPTS_DIR  # noqa: E402  the folder of the concept pages: one home
-from ruled_store import STORE_REF  # noqa: E402  the ruled store's remote branch: one home
+from ruled_store import fetch_store_tip  # noqa: E402  names the ruled store's branch: one home
 
 IDENTITY = {
     "GIT_AUTHOR_NAME": "github-actions[bot]",
@@ -141,7 +141,7 @@ def fetch_tip(repo, branch):
 
 def fetch_store(repo):
     """Fetch the ruled store's branch, which the concept pages are filled from. A repo with no such branch needs none."""
-    fetch_tip(repo, STORE_REF.partition("/")[2])
+    fetch_store_tip(lambda branch: fetch_tip(repo, branch))
 
 
 def holds_concept_pages(repo, tip):
