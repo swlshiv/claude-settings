@@ -83,7 +83,11 @@ GIT_TIMEOUT = 10
 # hangs), plus TERM_GRACE, must stay under the hook's own timeout in settings.json, the command-hook-timeout row. The harness
 # ends the advisory hook past it.
 INSTALL_ROW = "stale-install-run-seconds"
-# The cause in a failure line: the last ERROR or WARN line within the last CAUSE_WINDOW bytes of the output, cut to CAUSE_MAX.
+# The cause in a failure line: the last line a known script prefix starts, within the last CAUSE_WINDOW bytes of the output,
+# cut to CAUSE_MAX characters. The window is 256 KiB: far more than any install's few lines of ERROR/WARN, so the cause is
+# found, yet a read of the temp file stays one cheap read even when a script loops on output. The cap is 300: about
+# three terminal lines, enough for a reason and a path, short enough that the one line the model reads with every start
+# stays a notice and does not become a log dump (an installer line can carry a long path or a URL).
 CAUSE_WINDOW = 256 * 1024
 CAUSE_MAX = 300  # time-pinned-ok: a length that only changes how much of the cause a person reads
 # Seconds the installer gets to run its EXIT trap after SIGTERM, before SIGKILL.
@@ -95,6 +99,14 @@ INSTALL_HOOK_INPUT = '{"source":"stale-install"}'
 RESTART_PATHS = ("CLAUDE.md", "output-styles/")
 RESTART_SETTINGS_KEYS = ("model", "effortLevel")
 PREFIX = "claude-settings: "
+# The prefixes of the lines a script's own code writes for its ERROR/WARN lines. PREFIX is also install.sh's log() prefix.
+# Copies of the strings in install.sh and merge/install_from_main.sh, their home: bash and Python share no source. An
+# ERROR/WARN line with no such prefix comes from a tool the script ran (it can carry a URL with a credential), so it
+# is not a cause.
+SCRIPT_PREFIXES = (PREFIX, "install_from_main.sh: ")
+# install_from_main.sh's fail() line: its whole text after this is the reason, with no ERROR/WARN word.
+FAIL_PREFIX = "install not run: "
+CAUSE_LEVEL = re.compile(r"(?:ERROR|WARN(?:ING)?)\b")
 # The install lock the two installers take, and the age (seconds) past which they remove it as a dead run's. Copies of
 # INSTALL_LOCK in install.sh and merge/install_from_main.sh (their `find -mmin +10`), their home: bash and Python share
 # no source. The hook only reads it, to leave a refresh to the install that holds it.
@@ -286,7 +298,7 @@ class Failure(str):
 def run_script(record, argv, what, cwd=None):
     """Runs a recorded script once, in `cwd` when given. Returns None on success, else the failure text. Where there are
     process groups it runs in its own session so a stop reaches its children. Its output goes to a temp file, and only a
-    failed exit reads its last ERROR or WARN line into the failure text. Windows starts the Git Bash that
+    failed exit reads its last cause line (see last_cause) into the failure text. Windows starts the Git Bash that
     hooks/git_bash.py finds; elsewhere bash on PATH."""
     limit = install_timeout()
     env = dict(os.environ, CLAUDE_SETTINGS_REF=record["ref"], CS_HOOK_INPUT=INSTALL_HOOK_INPUT)
@@ -316,16 +328,28 @@ def run_script(record, argv, what, cwd=None):
 
 
 def last_cause(log_file):
-    """The last ERROR or WARN line in the end of the script's output (install.sh's log() puts "claude-settings: " before
-    it), cut to CAUSE_MAX characters, or "" when there is none or the file will not read."""
+    """The last cause line in the end of the script's output: an ERROR or WARN line after a SCRIPT_PREFIXES prefix, or a
+    FAIL_PREFIX line, with the prefix removed. It is cut to CAUSE_MAX characters and escaped to ASCII, so a non-ASCII
+    character cannot fail the print under a narrow stdout code page. "" when there is none or the file will not read."""
     try:
         log_file.seek(0, os.SEEK_END)
         log_file.seek(max(0, log_file.tell() - CAUSE_WINDOW))
         text = log_file.read().decode("utf-8", "replace")
     except (OSError, ValueError):
         return ""
-    found = re.findall(r"^(?:claude-settings: )?((?:ERROR|WARN)\b.*?)\s*$", text, re.MULTILINE)
-    return found[-1][:CAUSE_MAX] if found else ""
+    for line in reversed(text.split("\n")):
+        line = line.rstrip()
+        cause = None
+        if line.startswith(FAIL_PREFIX):
+            cause = line[len(FAIL_PREFIX):]
+        else:
+            for prefix in SCRIPT_PREFIXES:
+                if line.startswith(prefix) and CAUSE_LEVEL.match(line, len(prefix)):
+                    cause = line[len(prefix):]
+                    break
+        if cause:
+            return cause.encode("ascii", "backslashreplace").decode("ascii")[:CAUSE_MAX]
+    return ""
 
 
 def reinstall_lines(record, target):
