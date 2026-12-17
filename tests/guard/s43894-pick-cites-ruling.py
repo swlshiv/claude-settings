@@ -118,6 +118,8 @@ pick_send("pick-cites-ruling: a hold that cites a step passes", "allow", "Hold t
 pick_send("pick-cites-ruling: a pick that cites a page item with its letter after a space passes", "allow",
           "Pick: route B, per page item 644 b.")
 pick_send("pick-cites-ruling: a cite in the sentence after a pick clears that pick", "allow", "Pick: B. Per R51.")
+# A cite before the first pick clears that pick. The base passes this row, so its red is the mutant that drops that clearing.
+pick_send("pick-cites-ruling: a cite before the first pick clears that pick", "allow", "Per R51. Pick: B.")
 pick_send("pick-cites-ruling: a no ruling found: line that names its search passes", "allow",
           PICK_MESSAGE + " no ruling found: searched the decisions and R1 to R60 for pick.")
 pick_send("pick-cites-ruling: a SendMessage pick that cites a plan R-number passes", "allow",
