@@ -4063,7 +4063,7 @@ def blocked_prompts():
 #     with cliSessionId and priorCliSessionIds (HOME is the case's config dir: ov_type and config_dir_env set it);
 #   the sender's chat: <CLAUDE_CONFIG_DIR>/projects/<folder>/<cliSessionId>.jsonl;
 #   the spend-once key store: <CLAUDE_CONFIG_DIR>/state/relay/, one use per matched record;
-#   guard.log decisions: relay-unread (no one readable chat, a cloud receiver, an unwritable key store),
+#   guard.log decisions: relay-unread (no one readable chat, a cloud session that receives, an unwritable key store),
 #   relay-unmatched (no whole owner record equals the quote), relay-spent (the record was used once).
 RELAY_UUID = "3f9c2a1e-7b4d-4e8a-9c21-5d6e7f8a9b01"  # the sender's desktop session: its frame reads from="local_<uuid>"
 RELAY_CLI = "c1d2e3f4-0001-4000-8000-00000000aaa1"  # the sender's current chat file
@@ -4081,11 +4081,13 @@ def relay_text(words, uuid=RELAY_UUID, when="21:35 CST Dec 16", act="rm-guard fo
     return '%s\n%s\n</cross-session-message>' % (opening, line)
 
 
-def relay_sender(cfg, records, cli=RELAY_CLI, prior=(), project="-relay-sender", uuid=RELAY_UUID, omit_prior=False):
+def relay_sender(cfg, records, cli=RELAY_CLI, prior=(), project="-relay-sender", uuid=RELAY_UUID, omit_prior=False,
+                 app="Claude-Work", account="acct-0001"):
     """The sender's desktop record names `cli` and its `prior` chats. Chat file `cli` holds `records` (JSON lines), or
     no chat file when `records` is None. `omit_prior` leaves the priorCliSessionIds key out, as a record that was never
-    compacted or resumed has it; a `prior` that is no list is written as given (a wrong-typed value)."""
-    folder = os.path.join(cfg, "Library", "Application Support", "Claude-Work", "claude-code-sessions", "acct-0001", "org-0001")
+    compacted or resumed has it; a `prior` that is no list is written as given (a wrong-typed value). `app` and `account`
+    name the record's folders under Application Support (the Claude* root and the account folder)."""
+    folder = os.path.join(cfg, "Library", "Application Support", app, "claude-code-sessions", account, "org-0001")
     os.makedirs(folder, exist_ok=True)
     record = {"cliSessionId": cli}
     if not omit_prior:
@@ -4103,8 +4105,8 @@ def relay_sender(cfg, records, cli=RELAY_CLI, prior=(), project="-relay-sender",
 
 
 def relay_run(cfg, prompt, remote=None, transcript=None):
-    """The receiver's prompt hook run as a child, with the relayed prompt (ov_type: no judge model, HOME is `cfg`).
-    `transcript` is the receiver's own transcript path, passed as the payload's transcript_path."""
+    """The prompt hook of the session that receives, run as a child, with the relayed prompt (ov_type: no judge model, HOME is `cfg`).
+    `transcript` is the transcript path of the session that receives, passed as the payload's transcript_path."""
     return ov_type(cfg, prompt, remote=remote, transcript=transcript)
 
 
@@ -4120,7 +4122,7 @@ def relay_refusal_logged(cfg):
 
 
 def refusal_lines(out):
-    """How many lines of the receiver's stdout are the relayed refusal line, the one line a refused relay prints."""
+    """How many lines of the stdout of the session that receives are the relayed refusal line, the one line a refused relay prints."""
     return sum("a relayed grant counts nothing" in line for line in out.splitlines())
 
 
@@ -4146,7 +4148,7 @@ def unwritable_folder(folder):
 
 
 def relay_granted_timed(cfg):
-    """The relayed `override 15m` grant: the receiver's override is timed and ends 15 minutes after OV_NOW."""
+    """The relayed `override 15m` grant: the override of the session that receives is timed and ends 15 minutes after OV_NOW."""
     return ends_after(ov_pass(cfg), "timed", timedelta(minutes=15))
 
 
@@ -4310,7 +4312,7 @@ def case_relay_unreadable_chat_grants_nothing():
             relay_text("override 15m", frame=frame))
 
 
-def case_relay_cloud_receiver_grants_nothing():
+def case_relay_cloud_session_that_receives_grants_nothing():
     """a relay received in a cloud session grants nothing: the sender's chat is UNKNOWN there, and it is logged relay-unread"""
     cfg = ov_cfg()
     relay_sender(cfg, [owner_turn("override 15m")])
@@ -4363,11 +4365,11 @@ def case_relay_scheduled_prompt_grants_nothing():
               not ov_pass_files(cfg), "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
         cfg = ov_cfg()
         relay_sender(cfg, [owner_turn("override 15m")])
-        receiver = os.path.join(cfg, "receiver.jsonl")  # the receiver's own transcript holds the scheduled call
-        with open(receiver, "w", encoding="utf-8") as handle:
+        session_that_receives_transcript = os.path.join(cfg, "session_that_receives.jsonl")  # its transcript holds the scheduled call
+        with open(session_that_receives_transcript, "w", encoding="utf-8") as handle:
             handle.write(scheduled_call(tool, relay_text("override 15m")) + "\n")
-        relay_run(cfg, relay_text("override 15m"), transcript=receiver)
-        check("relay: a relay whose whole prompt is a %s prompt in the receiver's own transcript grants nothing" % tool,
+        relay_run(cfg, relay_text("override 15m"), transcript=session_that_receives_transcript)
+        check("relay: a relay whose whole prompt is a %s prompt in the transcript of the session that receives grants nothing" % tool,
               not ov_pass_files(cfg), "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
         cfg = ov_cfg()
         relay_sender(cfg, [owner_turn("override 15m"), scheduled_call(tool, "check the batch and report back")])
@@ -4378,13 +4380,13 @@ def case_relay_scheduled_prompt_grants_nothing():
 
 def case_relay_judge_no_keeps_the_record_spent():
     """a judge no on a matched relayed `use opus for builders` refuses once, with one guard.log line under the relay rule and
-    one line to the receiver, and keeps the record spent: the same record with a judge yes grants nothing, is not asked
+    one line to the session that receives, and keeps the record spent: the same record with a judge yes grants nothing, is not asked
     again, and is logged relay-spent"""
     cfg = ov_cfg()
     relay_sender(cfg, [owner_turn("use opus for builders")])
     _, calls, out, _ = opus_type(relay_text("use opus for builders"), answer={"ok": False}, cfg=cfg)
     check("relay: a judge no on a matched record asks the judge once", len(calls) == 1, "judge calls %d" % len(calls))
-    check("relay: a judge no on a matched record prints one refusal line to the receiver", refusal_lines(out) == 1,
+    check("relay: a judge no on a matched record prints one refusal line to the session that receives", refusal_lines(out) == 1,
           "stdout tail %r" % (out[-300:],))
     check("relay: a judge no on a matched record is logged under the relay rule", relay_refusal_logged(cfg),
           "log %r" % (ov_log(cfg),))
@@ -4398,7 +4400,7 @@ def case_relay_judge_no_keeps_the_record_spent():
 
 def case_relay_grant_not_on_its_own_line_is_refused_and_logged():
     """a Grant line that shares its line with other words grants nothing, is logged under the relay rule, and prints one
-    refusal line to the receiver"""
+    refusal line to the session that receives"""
     cfg = ov_cfg()
     relay_sender(cfg, [owner_turn("override 15m")])
     line = RELAY_LINE.format(words="override 15m", when="21:35 CST Dec 16", act="rm-guard for /x")
@@ -4408,7 +4410,7 @@ def case_relay_grant_not_on_its_own_line_is_refused_and_logged():
           "files %r" % (ov_pass_files(cfg),))
     check("relay: a Grant line on a line with other words is logged under the relay rule", relay_refusal_logged(cfg),
           "log %r" % (ov_log(cfg),))
-    check("relay: a Grant line on a line with other words prints one refusal line to the receiver", refusal_lines(out) == 1,
+    check("relay: a Grant line on a line with other words prints one refusal line to the session that receives", refusal_lines(out) == 1,
           "stdout tail %r" % (out[-300:],))
 
 
@@ -4463,6 +4465,112 @@ def case_relay_raised_grant_gives_the_record_back():
     got = opus_override(cfg)
     check("relay: the same record after a raised grant grants the builder hold", got is not None and got[2] == "builder",
           "got %r; files %r" % (got, ov_files(cfg)))
+
+
+def case_relay_in_service_quote_grants_nothing():
+    """a relayed quote of the owner's whole typed `in service machine-wide-kill` grants no in service state: the relay's chain
+    takes the override and held-model asks only, so no state file is written under state/override/"""
+    words = "in service machine-wide-kill"
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn(words)])
+    relay_run(cfg, relay_text(words))
+    check("relay: a relayed quote of the owner's `%s` grants no in service state" % words, not ov_pass_files(cfg),
+          "files %r" % (ov_pass_files(cfg),))
+
+
+def case_relay_brake_quote_grants_nothing():
+    """a relayed quote of the owner's whole typed brake line writes no brake mode file: the relay's chain takes the override
+    and held-model asks only"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn(BRAKE_LINE)])
+    relay_run(cfg, relay_text(BRAKE_LINE))
+    check("relay: a relayed quote of the owner's `%s` writes no brake mode file" % BRAKE_LINE, brake_state(cfg) is None,
+          "state %r" % (brake_state(cfg),))
+
+
+def case_relay_seed_brief_grants_nothing():
+    """the owner's words sit in the sender's chat only as a seed brief (turnOrigin host_synthetic): the session that started the
+    chat speaks there, not the owner, so the quote matches nothing. The same words as the owner's own human turn grant."""
+    cfg = ov_cfg()
+    relay_sender(cfg, [raw_turn("override 15m", turnOrigin="host_synthetic")])
+    relay_run(cfg, relay_text("override 15m"))
+    check("relay: a seed brief that holds the quote as a whole grants nothing", not ov_pass_files(cfg),
+          "files %r" % (ov_pass_files(cfg),))
+    check("relay: a seed brief that holds the quote as a whole is logged relay-unmatched", relay_logged(cfg, RELAY_UNMATCHED),
+          "log %r" % (ov_log(cfg),))
+    cfg = ov_cfg()
+    relay_sender(cfg, [raw_turn("override 15m", turnOrigin="human")])
+    relay_run(cfg, relay_text("override 15m"))
+    check("relay: control, the same words as the owner's own human turn grant the 15 minute override", relay_granted_timed(cfg),
+          "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
+
+
+def case_relay_two_desktop_records_grant_nothing():
+    """the sender's session id names two desktop records, one under Claude-Work and one under Claude, and each names a chat that
+    holds the owner's whole words: two records are no one sender, so the relay grants nothing and is logged relay-unread"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("override 15m")], cli=RELAY_CLI)
+    relay_sender(cfg, [owner_turn("override 15m")], cli=RELAY_CLI_OLD, project="-relay-sender-b", app="Claude", account="acct-0002")
+    relay_run(cfg, relay_text("override 15m"))
+    check("relay: a sender id with two desktop records grants nothing", not ov_pass_files(cfg),
+          "files %r" % (ov_pass_files(cfg),))
+    check("relay: a sender id with two desktop records is logged relay-unread", relay_logged(cfg, RELAY_UNREAD),
+          "log %r" % (ov_log(cfg),))
+
+
+def case_relay_from_the_receiving_session_grants_nothing():
+    """the sender's chat set holds the receiving session's own id, as its current chat or as a prior one: the owner's words
+    there are this session's own turns, not another session's, so the relay grants nothing and is logged relay-self"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("override 15m")], cli=OV_SESSION)
+    relay_run(cfg, relay_text("override 15m"))
+    check("relay: a sender whose current chat is the receiving session's own grants nothing", not ov_pass_files(cfg),
+          "files %r" % (ov_pass_files(cfg),))
+    check("relay: a sender whose current chat is the receiving session's own is logged relay-self", relay_logged(cfg, "relay-self"),
+          "log %r" % (ov_log(cfg),))
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("override 15m")], cli=OV_SESSION)
+    relay_sender(cfg, [owner_turn("continue")], cli=RELAY_CLI, prior=[OV_SESSION])
+    relay_run(cfg, relay_text("override 15m"))
+    check("relay: a sender whose prior chat is the receiving session's own grants nothing", not ov_pass_files(cfg),
+          "files %r" % (ov_pass_files(cfg),))
+    check("relay: a sender whose prior chat is the receiving session's own is logged relay-self", relay_logged(cfg, "relay-self"),
+          "log %r" % (ov_log(cfg),))
+
+
+def guard_write(cfg, path, session=OV_SESSION):
+    """The PreToolUse guard (hooks/guard.py) run as Claude Code runs it, judging a Write of `path` in the session `session`,
+    with the config folder `cfg`. Returns the finished child, or None when it timed out. No model runs (the PATH is empty)."""
+    env = dict(os.environ)
+    for name in ("PYTHONUTF8", "PYTHONIOENCODING"):
+        env.pop(name, None)
+    env.update(CLAUDE_CONFIG_DIR=cfg, HOME=cfg, USERPROFILE=cfg, LOCAL_TIME_NOW=OV_NOW.isoformat())
+    env.pop(REMOTE_ENV, None)
+    for name in [key for key in env if key.upper() == "PATH"]:
+        del env[name]
+    env["PATH"] = NO_MODEL_PATH
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "Write", "session_id": session, "cwd": HERE,
+               "tool_input": {"file_path": path, "content": "{}"}}
+    try:
+        return subprocess.run([sys.executable, os.path.join(HERE, "guard.py")], input=json.dumps(payload), capture_output=True,
+                              text=True, env=env, timeout=60)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def case_relay_blanket_override_leaves_a_frozen_path_refused():
+    """a relayed blanket `override 15m` grants the override, and a Write to the config folder's settings.json is still refused
+    under it: a frozen path is never lifted (decision owner-override, Outside every override)"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("override 15m")])
+    relay_run(cfg, relay_text("override 15m"))
+    check("relay: the relayed `override 15m` grants the override that the frozen-path write runs under", relay_granted_timed(cfg),
+          "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
+    proc = guard_write(cfg, os.path.join(cfg, "settings.json"))
+    stdout = proc.stdout if proc else ""
+    check("relay: a Write to the config folder's settings.json stays refused under the relayed blanket override",
+          proc is not None and '"permissionDecision":"deny"' in stdout.replace(" ", "") and "frozen-path" in stdout,
+          "stdout %r; stderr %r" % (stdout[-300:], (proc.stderr if proc else "")[-300:]))
 
 
 def case_override_ask_judge_yes_grants():
@@ -5851,7 +5959,7 @@ def suite_cases():
         case_relay_forged_or_cut_quote_grants_nothing,
         case_relay_peer_or_system_record_grants_nothing,
         case_relay_unreadable_chat_grants_nothing,
-        case_relay_cloud_receiver_grants_nothing,
+        case_relay_cloud_session_that_receives_grants_nothing,
         case_relay_unwritable_key_store_grants_nothing,
         case_relay_app_block_before_the_frame_grants,
         case_relay_scheduled_prompt_grants_nothing,
@@ -5860,6 +5968,12 @@ def suite_cases():
         case_relay_record_without_prior_chats_grants,
         case_relay_with_a_fired_task_block_grants_nothing,
         case_relay_raised_grant_gives_the_record_back,
+        case_relay_in_service_quote_grants_nothing,
+        case_relay_brake_quote_grants_nothing,
+        case_relay_seed_brief_grants_nothing,
+        case_relay_two_desktop_records_grant_nothing,
+        case_relay_from_the_receiving_session_grants_nothing,
+        case_relay_blanket_override_leaves_a_frozen_path_refused,
         case_override_ask_judge_not_yes_keeps_the_main_result,
         case_override_ask_not_asked_grants_nothing,
         case_override_ask_off_word_leaves_the_override_standing,
