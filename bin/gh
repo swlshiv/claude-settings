@@ -2,8 +2,8 @@
 # claude-settings-gh-shim
 # gh shim, ahead of the real gh on PATH (install.sh puts ~/.claude/bin first). Line 2 is the marker: the
 # search for the real gh skips every file whose line 2 is this line, so two copies never call each other.
-# Exec the real gh at once, with no python, when CLAUDECODE is unset, GH_TOKEN, GITHUB_TOKEN or CLAUDE_GH_OWNER is
-# set, the subcommand is not `api`, `run` or `pr diff`, or no App folder holds an app.json. Else hooks/gh_app.py
+# Exec the real gh at once, with no python, when CLAUDECODE is unset, CLAUDE_GH_OWNER is set, GH_TOKEN or GITHUB_TOKEN is
+# set and CLAUDE_GH_SESSION_LOGIN is not, the subcommand is not `api`, `run` or `pr diff`, or no App folder holds an app.json. Else hooks/gh_app.py
 # decides: a REST read of a repo that an App lists runs with that App's installation token, any other call
 # runs as it came (decision gh-api-budget). install.sh and install.ps1 land this file (install.ps1 skips only bin/rm). On
 # Windows only Git Bash reaches it: PowerShell and cmd run gh.exe and pass over a file with no extension.
@@ -33,7 +33,10 @@ if [ -z "$REAL" ]; then
   exit 127
 fi
 [ -n "${CLAUDECODE:-}" ] || exec "$REAL" "$@"
-[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${CLAUDE_GH_OWNER:-}" ] || exec "$REAL" "$@"
+[ -z "${CLAUDE_GH_OWNER:-}" ] || exec "$REAL" "$@"
+# A token in the env is the caller's own, so the shim steps aside, unless CLAUDE_GH_SESSION_LOGIN is set: the session hook sets it only when
+# the hook itself set GH_TOKEN, and then the call is judged as if no token were set (an owner call still runs the real gh with the env as it is).
+[ -n "${CLAUDE_GH_SESSION_LOGIN:-}" ] || [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] || exec "$REAL" "$@"
 
 case ${1-} in
   api|run) ;;
