@@ -31,6 +31,12 @@ printf() {
   return "$ss_rc"
 }
 input=$(cat 2>/dev/null)
+# An agent's compact SessionStart carries its agent_id and its parent's session_id. The orders and the records below
+# are the parent's, so an agent gets none: the exit needs a non-empty agent_id and source compact, and an agent's startup still
+# prints. Case tests on the text: no process.
+case $input in *'"agent_id":"'[!\"]* | *'"agent_id": "'[!\"]*)
+  case $input in *'"source":"compact"'* | *'"source": "compact"'*) exit 0 ;; esac ;;
+esac
 cwd=$(printf '%s' "$input" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
 [ -n "$cwd" ] || cwd=$(pwd)
 session_id=$(printf '%s' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
@@ -111,7 +117,7 @@ bounded_git() {
 # empty one, keys the memo by the folder (resolved with pwd -P), so a failed read never matches another checkout. The caller must
 # not run it in $( ), or the memo and fetch_target are lost with the subshell.
 # The refs come from the remote, not from local refs: one `git ls-remote --symref origin HEAD refs/heads/main refs/heads/stable`
-# and the four hat lease refs (refs/heads/lease/<hat>, the hats of hooks/lease.py HATS) names the remote HEAD's target and says
+# and the hat lease refs (refs/heads/lease/<hat> for each hat in fetch_hats) names the remote HEAD's target and says
 # whether main, stable and each hat lease exist. Git fails a whole fetch on a refspec the remote lacks, and a
 # local origin/HEAD goes stale when the remote's default is renamed, so a refspec read locally can fail every start.
 # The one fetch then names main when the remote lists it, the target when that is another branch, and stable when the
@@ -125,6 +131,10 @@ bounded_git() {
 # fetch_target is the remote HEAD's target from this call's ls-remote, and fetch_remote_read is 1 when that read ran;
 # a memo hit leaves both as the last run set them.
 fetch_memo=""
+# The one typed copy of HATS in hooks/lease.py (the shell cannot import it). The test
+# test_the_hook_lists_the_lease_ref_of_every_hat_in_lease_HATS keeps it equal. A lease/* glob is not used: compile cells
+# hold flat leases (lease/compile-...) that a glob would fetch.
+fetch_hats="coordinator triage consultant batch-runner"
 fetch_reported=""
 fetch_target=""
 fetch_remote_read=""
@@ -146,7 +156,12 @@ EOF
   fetch_remote_read=""
   bf_rc=1
   bf_ls="${ss_tmp:+$ss_tmp/ls}"
-  if [ -n "$bf_ls" ] && bounded_git "$bf_dir" "$bf_ls" ls-remote --symref origin HEAD refs/heads/main refs/heads/stable refs/heads/lease/coordinator refs/heads/lease/triage refs/heads/lease/consultant refs/heads/lease/batch-runner; then
+  bf_hat_refs=""
+  for bf_h in $fetch_hats; do
+    bf_hat_refs="$bf_hat_refs refs/heads/lease/$bf_h"
+  done
+  # $bf_hat_refs is unquoted on purpose: it must split into one ref argument per hat.
+  if [ -n "$bf_ls" ] && bounded_git "$bf_dir" "$bf_ls" ls-remote --symref origin HEAD refs/heads/main refs/heads/stable $bf_hat_refs; then
     fetch_remote_read=1
     # Lines read: "ref: refs/heads/<t> HEAD" for the target, "<sha> refs/heads/main" when main exists and
     # "<sha> refs/heads/stable" when stable exists. The pattern HEAD also matches refs that end in /HEAD, so only the
@@ -197,12 +212,13 @@ EOF
     # drops. The listing succeeded, so a hat missing from it is gone; a failed ls-remote never reaches here and keeps the refs.
     bf_tracked=$(cd "$bf_dir" 2>/dev/null && git for-each-ref --format='%(refname)' refs/remotes/origin/lease/ 2>/dev/null)
     for bf_ref in $bf_tracked; do
-      # Only a hat's ref goes (the same four names as the ls-remote above, hooks/lease.py HATS): another lease's tracking ref,
+      # Only a hat's ref goes (the names in fetch_hats, the same as the ls-remote above): another lease's tracking ref,
       # such as a compile cell's, is not this block's to delete.
-      case "${bf_ref#refs/remotes/origin/lease/}" in
-        coordinator|triage|consultant|batch-runner)
+      bf_name="${bf_ref#refs/remotes/origin/lease/}"
+      case " $fetch_hats " in
+        *" $bf_name "*)
           case " $bf_leases " in
-            *" ${bf_ref#refs/remotes/origin/lease/} "*) ;;
+            *" $bf_name "*) ;;
             *) (cd "$bf_dir" 2>/dev/null && git update-ref -d "$bf_ref" >/dev/null 2>&1) ;;
           esac ;;
       esac
