@@ -1985,12 +1985,21 @@ def svc_never_check():
     return True, "a kill of pid 1 gets the no-override line, and a write of the in service folder is refused"
 
 
-# Names the grant refuses: each one grants nothing and prints one line. Every name in override.SERVICE_NEVER (read
-# from its one home, so a name added there is tested here with no copy), then the names outside it: an unknown name,
-# a hook settings.json does not wire, and a hook that blocks without refuse() (stall_watch.py, ...). The run first
-# types a grant that does lift, so the case is red on a grant that never lifts anything.
+# Names the grant refuses: each one grants nothing and prints one line. The veto names are the members of
+# override.SERVICE_NEVER, typed here so that a member dropped from the constant turns this case red. A name added to the
+# constant is not tested until it is listed here. Then the names outside the veto: an unknown name, a hook settings.json
+# does not wire, and a hook that blocks without refuse() (stall_watch.py, ...). The run first types a grant that does
+# lift, so the case is red on a grant that never lifts anything.
+# copy-of: hooks/override.py: the case pins each member, so a dropped one goes red, which reading the constant cannot do
+SVC_VETO_NAMES = (
+    "load-brake", "guard-crash", "swlshiv_precompaction.py", "precompact_handoff.py", "reread_check.py", "local_time.py",
+    "rm_prompt_answer.py", "compaction-audit", "handoff-checked-stamp", "handoff-item-desc", "handoff-ruling-home",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
+    "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread", "handoff-plan-unread",
+    "agent-handoff-brief",
+    "handoff-lost-ask",
+)
 SVC_REFUSED_EXTRA = ("stall_watch.py", "feedback_guard.py", "no_such_hook.py", "no-such-rule")
-SVC_REFUSED_NAMES = tuple(ov_home("SERVICE_NEVER") or ()) + SVC_REFUSED_EXTRA
+SVC_REFUSED_NAMES = SVC_VETO_NAMES + SVC_REFUSED_EXTRA
 
 
 def svc_vetoed_names_check():
