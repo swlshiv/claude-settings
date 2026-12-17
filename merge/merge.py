@@ -571,6 +571,11 @@ def branch_refspec(branch):
     return f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
 
 
+def ancestry(cwd, tip, base):
+    """(answer, cause): `ancestor`'s answer with the cause of a None, for a text that names it. The one home is hooks/git_reads.branch_ancestry."""
+    import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
+    return git_reads.branch_ancestry(cwd, base, tip)
+
 def ancestor(cwd, tip, base):
     """True when `tip` is reachable from `base`, False when it is not, None when git could not tell. A shallow clone
     that cut the history reads None, never False. The one home is hooks/git_reads.branch_is_ancestor."""
@@ -3317,13 +3322,12 @@ def holds_base(wt, base_ref, sha, raise_unread=False):
     the tip. -> (None, None) when sha holds the tip; (None, why) when it does not but merge-tree reads the merge as clean; else (why not, None).
     The checks ran on sha, so a sha that lacks the tip was tested against an older base; a clean merge is the proof that the tip adds no clash.
     raise_unread: a read that could not run raises Unread with the same text, for a caller that keeps a claim on it."""
-    held = ancestor(wt, base_ref, sha)
+    held, cause = ancestry(wt, base_ref, sha)
     if held:
         return None, None
     base = base_ref.split("/", 1)[-1]
     if held is None:
-        text = (f"cannot read whether {sha[:9]} holds {base_ref}, so the run cannot be proved current: git could not "
-                f"tell (an unreadable revision, or a shallow clone: run `git fetch --unshallow`). {BASE_CITE}")
+        text = f"cannot read whether {sha[:9]} holds {base_ref}, so the run cannot be proved current: {cause}. {BASE_CITE}"
     else:
         c, tip = git(wt, "rev-parse", base_ref)  # the one commit the merge is read against
         if c:
