@@ -8099,7 +8099,8 @@ cloud_stale2() {
 
 # cloud_stale3 (green control): a TERM that reaches install.sh while it waits on a fetch releases its install lock.
 # The git shim stands in for a fetch that hangs. On its first fetch or clone it notes whether the lock is held, sends
-# TERM to the pid the lock names (install.sh's own $$), and fails. Bash runs its EXIT trap on an untrapped TERM, so
+# TERM to the pid the lock names (install.sh's own $$), and fails. The lock holds the run's id: 14 digits of time, then
+# the pid (INSTALL_ID_VALUE in install.sh), so the shim cuts the first 14 characters to get the pid. Bash runs its EXIT trap on an untrapped TERM, so
 # finish_install removes the lock. A TERM that did not end the install would give an exit other than 143.
 cloud_stale3() {
   name="cloud_stale3 (green control): a TERM to install.sh while it waits on a fetch releases its install lock"
@@ -8119,7 +8120,7 @@ cloud_stale3() {
 case " $* " in
   *" fetch "*|*" clone "*)
     [ -e "$CLAUDE_CONFIG_DIR/.claude-settings-install.lock" ] && printf 'held\n' >> "$CS3_STATE"
-    kill -TERM "$(head -n 1 "$CLAUDE_CONFIG_DIR/.claude-settings-install.lock" 2>/dev/null)" 2>/dev/null
+    kill -TERM "$(head -n 1 "$CLAUDE_CONFIG_DIR/.claude-settings-install.lock" 2>/dev/null | cut -c15-)" 2>/dev/null
     printf 'termed\n' >> "$CS3_STATE"
     exit 1 ;;
 esac
