@@ -9,6 +9,7 @@ the module's functions or runs its CLI. RULED_STORE_UNDER_TEST overrides the mod
 hooks/test_session_start.py and hooks/test_question_form.py import this file as `fixture` for the same helpers.
 """
 import ast
+import contextlib
 import errno
 import hashlib
 import importlib.util
@@ -2390,6 +2391,25 @@ def step_tree(*slugs):
     return {STEP_FILE % slug: json.dumps({"note": "n-" + slug, "why": "w-" + slug}) for slug in slugs}
 
 
+@contextlib.contextmanager
+def git_starts_recorded():
+    """Yields the argv of each git start that ruled_store makes through _nowindow in the block. Each start still runs."""
+    starts = []
+    real_popen, real_run = ruled_store._nowindow.Popen, ruled_store._nowindow.run
+
+    def popen(argv, *args, **kwargs):
+        starts.append(list(argv))
+        return real_popen(argv, *args, **kwargs)
+
+    def run(argv, *args, **kwargs):
+        starts.append(list(argv))
+        return real_run(argv, *args, **kwargs)
+
+    with mock.patch.object(ruled_store._nowindow, "Popen", new=popen), \
+            mock.patch.object(ruled_store._nowindow, "run", new=run):
+        yield starts
+
+
 class TimeoutSpy:
     """Wraps one Popen object. Each communicate and wait records the timeout it was given, by keyword or position, so a
     case can check the timeout reached the git process; every other attribute is the wrapped object's."""
@@ -2489,23 +2509,24 @@ class StepRecordsTests(RepoCase):
     def test_one_git_start_reads_every_step(self):
         repo = self.make_repo("one-start", store=step_tree("alpha", "beta", "gamma"))
         self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "gamma"), "blob")
-        starts = []
-        real_popen, real_run = ruled_store._nowindow.Popen, ruled_store._nowindow.run
-
-        def popen(argv, *args, **kwargs):
-            starts.append(list(argv))
-            return real_popen(argv, *args, **kwargs)
-
-        def run(argv, *args, **kwargs):
-            starts.append(list(argv))
-            return real_run(argv, *args, **kwargs)
-
-        with mock.patch.object(ruled_store._nowindow, "Popen", new=popen), \
-                mock.patch.object(ruled_store._nowindow, "run", new=run):
+        with git_starts_recorded() as starts:
             records, state, bad = self.reader()(repo)
         self.assertEqual((sorted(records), state), (["alpha", "beta", "gamma"], "ok"))
         self.assertEqual(len(starts), 1, "git starts: %r" % starts)
         self.assertIn("cat-file", starts[0])
+
+    def test_a_record_branch_key_that_is_no_branch_name_reads_as_unreadable_with_no_git_start(self):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        repo = self.make_repo("bad-key", store=step_tree("alpha"), record_branch="roadmap fork")
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob",
+                         "scope: the default ref holds a step, so a read that ignores the key would say ok")
+        with self.assertRaises(layout.BranchNameError, msg="scope: layout.record_branch must reject the key"):
+            layout.record_branch(repo)
+        with git_starts_recorded() as starts:
+            records, state, bad = self.reader()(repo)
+        self.assertTrue(state.startswith("unreadable"), "the state of a rejected record-branch key: %r" % state)
+        self.assertEqual((records, bad), ({}, []))
+        self.assertEqual(starts, [], "git starts for a rejected record-branch key: %r" % starts)
 
     def test_the_timeout_given_reaches_the_git_process(self):
         repo = self.make_repo("timeout", store=step_tree("alpha"))
