@@ -204,15 +204,17 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             json.dump(dict({"kinds": {}}, **keys), handle)
 
     def hook_launch(self, remote=None, fetch_timeout="30", session_cwd=None, source=None, compact=False,
-                    remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION):
+                    remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION, agent_id=None):
         """The hook's argv, environment, stdin payload and cwd, as the harness starts it. The arguments are run_hook's,
         and run_hook and the cut-off runs both start here, so the environment is built in one place.
-        session_id: the payload's session_id, or None to send none."""
+        session_id: the payload's session_id, or None to send none. agent_id: the payload's agent_id, or None to send none."""
         where = self.primary if session_cwd is None else session_cwd
         # Forward slashes: the hook reads "cwd" with sed, and a doubled backslash is not a path.
         body = {"cwd": where.replace("\\", "/")}
         if session_id is not None:
             body["session_id"] = session_id
+        if agent_id is not None:
+            body["agent_id"] = agent_id
         if source is not None:
             body["source"] = source
         payload = json.dumps(body, separators=(",", ":") if compact else None)
@@ -237,9 +239,10 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         return sh_argv(path_dir, HOOK), env, payload, where
 
     def run_hook(self, remote=None, fetch_timeout="30", session_cwd=None, source=None, compact=False,
-                 remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION):
+                 remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION, agent_id=None):
         """The hook's stdout lines. Its stderr lands in self.last_stderr.
 
+        agent_id: the payload's agent_id, as an agent's own SessionStart carries it, or None to send none.
         remote: the CLAUDE_CODE_REMOTE value, or None to unset it as a non-cloud runner does.
         remote_session_id: the CLAUDE_CODE_REMOTE_SESSION_ID value, "" for an empty one, or None to unset it.
         session_cwd: the session's cwd, in the payload and as the process cwd; None means the primary checkout.
@@ -253,7 +256,8 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         argv, env, payload, where = self.hook_launch(remote=remote, fetch_timeout=fetch_timeout,
                                                      session_cwd=session_cwd, source=source, compact=compact,
                                                      remote_session_id=remote_session_id, path_dir=path_dir,
-                                                     trace_file=trace_file, ref=ref, session_id=session_id)
+                                                     trace_file=trace_file, ref=ref, session_id=session_id,
+                                                     agent_id=agent_id)
         answer = subprocess.run(argv, input=payload, capture_output=True, text=True, env=env, cwd=where,
                                 timeout=120)
         self.last_stderr = answer.stderr
@@ -488,6 +492,34 @@ class SessionStartSessionHomeTests(SessionStartAgentWorktreeNoticeTests):
 
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
+
+class SessionStartAgentCompactTests(SessionStartAgentWorktreeNoticeTests):
+    """Rule session-start, an agent's compact SessionStart: the hook exits before it prints anything. An agent shares its
+    parent's session, so the checkout line, the orders and the records are the parent's and the agent gets none. The agent
+    is named by a non-empty agent_id. An empty agent_id is no agent, and a startup is not a compaction, so both print."""
+
+    # The 51-worktree case builds 51 worktrees; this class does not repeat it.
+    test_no_notice_at_fifty_and_one_notice_at_fifty_one = None
+    AGENT = "a7c133e7ebe87e487"
+
+    def test_an_agent_compact_start_prints_nothing_in_the_compact_spelling(self):
+        lines = self.run_hook(source="compact", agent_id=self.AGENT, compact=True)
+        self.assertEqual(lines, [], "an agent's compact start printed: %r" % lines)
+
+    def test_an_agent_compact_start_prints_nothing_in_the_spaced_spelling(self):
+        lines = self.run_hook(source="compact", agent_id=self.AGENT, compact=False)
+        self.assertEqual(lines, [], "an agent's compact start printed: %r" % lines)
+
+    def test_a_compact_start_with_an_empty_agent_id_still_prints_the_checkout_line(self):
+        lines = self.run_hook(source="compact", agent_id="")
+        self.assertTrue(any(line.startswith("checkout ") for line in lines),
+                        "a compact start with an empty agent_id printed no checkout line: %r" % lines)
+
+    def test_an_agent_startup_still_prints_the_checkout_line(self):
+        lines = self.run_hook(source="startup", agent_id=self.AGENT)
+        self.assertTrue(any(line.startswith("checkout ") for line in lines),
+                        "an agent's startup printed no checkout line: %r" % lines)
+
 
 class SessionStartMergeRoleTests(unittest.TestCase):
     """The tier line tells a cloud session how to prove its merge role: a lane records it with `merge --role lane`, and a batch
