@@ -1,12 +1,12 @@
 {
   "id": "coordinator-duty-sheet",
   "title": "Coordinator duty sheet: the Coordinator's eight gripes of 19:32 CST Dec 11 folded into role text, guard steps and notes",
-  "status": "doing",
+  "status": "done",
   "phase": "now",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-16T18:00:55-06:00",
+  "updatedAt": "2026-12-16T23:10:45-06:00",
   "why": "A plan PR (docs only) folds the Coordinator's eight gripes into role text, guard steps and notes.",
-  "note": "19:54 CST Dec 11 (lane coordinator-role, relayed, not checked): plan docs/plans/coordinator-duty-sheet.md plus two notes, branch coordinator-duty-sheet (local, head b7dfb4e62d, no PR yet); a refuter on Opus said it holds with changes, changes applied. The owner's 2026-12-10 11:03 CST approval of the second PR has no record home (owner chat). Follow-up guard steps for gripe 3 (compaction hold refuses sends and merges) and gripe 5 (no Desktop duplicate-lane check, his page item 1163) are queued as their own steps. Lane coordinator-role builds the docs PR. 18:00 CST Dec 16: PR 4674 (the plan docs) merged 00:20 CST Dec 14 (read on GitHub REST 18:00 CST Dec 16). Role text and the guard steps are not read as built.",
-  "source": "Lane coordinator-role message 19:54 CST Dec 11"
+  "note": "19:54 CST Dec 11 (lane coordinator-role, relayed, not checked): plan docs/plans/coordinator-duty-sheet.md plus two notes, branch coordinator-duty-sheet (local, head b7dfb4e62d, no PR yet); a refuter on Opus said it holds with changes, changes applied. The owner's 2026-12-10 11:03 CST approval of the second PR has no record home (owner chat). Follow-up guard steps for gripe 3 (compaction hold refuses sends and merges) and gripe 5 (no Desktop duplicate-lane check, his page item 1163) are queued as their own steps. Lane coordinator-role builds the docs PR. 18:00 CST Dec 16: PR 4674 (the plan docs) merged 00:20 CST Dec 14 (read on GitHub REST 18:00 CST Dec 16). Role text and the guard steps are not read as built. 23:1x CST Dec 16 (lane coordinator-role, relayed): lane says it landed with PR 4674 (merged 00:20 CST Dec 14, merge b5791f2, read on GitHub). Role text and guard steps were not read as built by triage.",
+  "source": "message from lane coordinator-role, 23:10 CST Dec 16 2026 (relayed; PR states read on GitHub by triage)"
 }

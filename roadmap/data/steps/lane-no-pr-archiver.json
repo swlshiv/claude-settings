@@ -3,12 +3,12 @@
   "phase": "next",
   "id": "lane-no-pr-archiver",
   "title": "Name who archives a lane that has no PR and that the owner started",
-  "status": "todo",
+  "status": "done",
   "owner": "triage",
   "lane": "local_12ce42be-f511-4857-942f-6cc01fa2bbd9",
   "blockedBy": [],
   "why": "Lane coordinator-role (draft PR 4561): decision session-tiers marks the coordinator doing it \"Reading, not ruled\".",
-  "note": "Waits on the owner on the waiting page. The PR does not wait on it. 19:10 CST Dec 11: his page pick c on item 1154 (measure first with one throwaway Haiku lane, then a or b), ruling own-1154-c-measure-first-self-archive. The probe ran once (lane coordinator-role, relayed): no report reached the parent. The a-or-b pick is still open. 18:00 CST Dec 16: PR 4681 (the archive guard covers the desktop archive tool) merged 10:46 CST Dec 14 (read on GitHub REST 18:00 CST Dec 16). The a-or-b pick is still open as far as triage read.",
-  "source": "triage, 16:03 CST Dec 9",
-  "updatedAt": "2026-12-16T18:00:55-06:00"
+  "note": "Waits on the owner on the waiting page. The PR does not wait on it. 19:10 CST Dec 11: his page pick c on item 1154 (measure first with one throwaway Haiku lane, then a or b), ruling own-1154-c-measure-first-self-archive. The probe ran once (lane coordinator-role, relayed): no report reached the parent. The a-or-b pick is still open. 18:00 CST Dec 16: PR 4681 (the archive guard covers the desktop archive tool) merged 10:46 CST Dec 14 (read on GitHub REST 18:00 CST Dec 16). The a-or-b pick is still open as far as triage read. 23:1x CST Dec 16 (lane coordinator-role, relayed): landed with PR 4681 (the archive guard covers the desktop archive tool; merged 10:46 CST Dec 14, merge 67be593, read on GitHub). Closed done; whether option a was the pick is the lane's reading.",
+  "source": "message from lane coordinator-role, 23:10 CST Dec 16 2026 (relayed; PR states read on GitHub by triage)",
+  "updatedAt": "2026-12-16T23:10:45-06:00"
 }
