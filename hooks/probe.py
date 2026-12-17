@@ -39,7 +39,7 @@ in progress, the guard's merge-tree check writes git objects. Bad input exits 2 
 message on stderr and no verdict.
 
 How to read a refusal of the probe call itself, and what to do, is in agents/reviewer.md: that file is
-the one home. A harness refusal ("too complex", worktree isolation) is not a verdict.
+the one home.
 """
 
 import argparse
