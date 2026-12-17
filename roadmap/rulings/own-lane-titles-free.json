@@ -1,0 +1,11 @@
+{
+  "id": "own-lane-titles-free",
+  "at": "2026-12-13T19:23:00-06:00",
+  "title": "Lane session titles are free labels; the title rule goes",
+  "ruling": "Owner, 19:00 and 19:23 CST Dec 13, typed in the chat of lane session-tags-unread (relayed by the Relabel sessions session): \"Titles for sure makes no sense it's so undurable\" and \"give that part over to the relabel session to handle below u\". The relabel session reads this as: lane titles are free, and it removes the rule in decision agent-model-cap (\"The lane title\") with draft PR 4825, held until the step-lease readers land.",
+  "quote": "Titles for sure makes no sense it's so undurable",
+  "source": "Message from session Relabel sessions as their work changes to triage, 21:44 CST Dec 16 2026, quoting the owner (relayed; the quotes as the session sent them, the reading is the session's and was not checked by triage).",
+  "status": "open",
+  "supersedes_none": "retires the lane-title rule in decision agent-model-cap (\"The lane title\"), a decision section, not a ruling record",
+  "step": "lane-title-slug"
+}

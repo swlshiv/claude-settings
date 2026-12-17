@@ -7,9 +7,9 @@
   "phase": "next",
   "lane": "role lane (claude-settings Roles)",
   "why": "An account that runs out mid-work loses unsaved work; no new work at 90%, a wind-down from 93% that lands close work and saves far work, and a hard stop at 97% let work finish and hand off.",
-  "note": "R43, rewritten to the owner's 13:57 CST Nov 26 words, relayed by Sim Manager: \"ya make it basically 90% is cautious, 93% is the wind down beginning, 97% hard stop\"; close items \"This should be resumed to land\"; new-work line \"this should be 90%\". Prose is PR #4017 (decision usage-brake, re-ported from PR #2663, closed unmerged). Open: question 14.Q2 (home: statusline mod or hooks/guard.py) and owner page item 540 (account scope and the clash with the Nov 1 17:56 CST no-limit ruling). No lane builds the brake code meanwhile; first step usage-hook-read-measure. PR 4784 merged 18:58 CST Dec 13: the brake reads the five-hour limit too.",
-  "source": "owner 2026-11-26 13:47 and 13:57 CST, relayed by Sim Manager; first ruling 2026-11-11 13:48 CST",
+  "note": "R43, rewritten to the owner's 13:57 CST Nov 26 words, relayed by Sim Manager: \"ya make it basically 90% is cautious, 93% is the wind down beginning, 97% hard stop\"; close items \"This should be resumed to land\"; new-work line \"this should be 90%\". Prose is PR #4017 (decision usage-brake, re-ported from PR #2663, closed unmerged). Open: question 14.Q2 (home: statusline mod or hooks/guard.py) and owner page item 540 (account scope and the clash with the Nov 1 17:56 CST no-limit ruling). No lane builds the brake code meanwhile; first step usage-hook-read-measure. PR 4784 merged 18:58 CST Dec 13: the brake reads the five-hour limit too. 21:5x CST Dec 16 (lane lint-load, relayed; PRs read on GitHub): the /brake command (usage and load in one) landed in PR 4855 (merged 18:48 CST Dec 14); the lane's own PR 4817 was closed unmerged as replaced. Disk stop PR 4827 merged 21:31 CST Dec 16: the brake stops a running job on a full, falling disk; CI is exempt.",
+  "source": "message from lane lint-load, 21:3x CST Dec 16 2026 (relayed; PRs read on GitHub by triage)",
   "owner": "triage",
-  "updatedAt": "2026-12-13T21:35:00-06:00",
+  "updatedAt": "2026-12-16T21:51:01-06:00",
   "blockedBy": []
 }
