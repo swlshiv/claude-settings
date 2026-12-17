@@ -94,6 +94,7 @@ import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import lease  # noqa: E402  the lease reader (hooks/lease.py): rule page-writer-only reads the page writer's lease with it
 import mutate_shared  # noqa: E402  the one copier of the hook family (hooks/mutate_shared.py guard_tree)
+import shared_names  # noqa: E402  the one home of the shared names, such as WIDENING_DEFINITION (hooks/shared_names.py)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 ROOT = _test_temp.run_folder()
 atexit.register(shutil.rmtree, ROOT, ignore_errors=True)
@@ -2361,6 +2362,20 @@ def case_widening_rule_bounds_the_settings_repo_never_flag():
           % (", ".join(repr(w) for w in missing) or "none, the words are in two sentences", sentences))
 
 
+# The widening slot holds the same three sentences as reply_judge's prompt. They are one constant, shared_names.
+# WIDENING_DEFINITION, and the judged prompt carries it verbatim, so the two judges' definitions of widening cannot drift
+# apart. getattr reads the name, so a build without it fails this case on its own cause, never on an import error.
+def case_widening_rule_carries_the_shared_widening_definition():
+    r = run_hook(page_input("set", good_page_item()), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    definition = getattr(shared_names, "WIDENING_DEFINITION", "")
+    defined = isinstance(definition, str) and bool(definition.strip())
+    cause = ("WIDENING_DEFINITION is not defined in shared_names.py" if not defined
+             else "the judged prompt does not hold WIDENING_DEFINITION verbatim")
+    check("widening definition: the judged prompt holds shared_names.WIDENING_DEFINITION verbatim",
+          defined and definition in prompt, cause)
+
+
 def case_fail_open():
     # A failed spawn call and an odd answer print the shared alert (decision judge-fail-alert, owner 23:32 CST Dec 16, 2026).
     # The unreadable and empty inputs never reach the model, so they print nothing.
@@ -3606,6 +3621,7 @@ def main():
                  case_widening_rule_never_flags_a_change_that_names_only_the_settings_repo,
                  case_widening_rule_defines_widening_as_other_than_the_settings_repo,
                  case_widening_rule_bounds_the_settings_repo_never_flag,
+                 case_widening_rule_carries_the_shared_widening_definition,
                  case_fail_open, case_settings_row, case_past_ruling_replay_item_145,
                  case_past_ruling_replay_item_133, case_past_ruling_cited_passes,
                  case_past_ruling_explained_premise, case_past_ruling_unknown_is_named,

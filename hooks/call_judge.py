@@ -87,7 +87,7 @@ if HERE not in sys.path:
 # shared_names is standard library only and adds about 2 ms.
 import shared_names  # noqa: E402
 from shared_names import EXPLORE_AUDIT_MARKER  # noqa: E402
-from shared_names import DATA_TOOL, MODEL_FAMILIES, SETTINGS_REPO  # noqa: E402  stdlib only: the one home of the tool name, the model list and the settings repo
+from shared_names import DATA_TOOL, MODEL_FAMILIES  # noqa: E402  stdlib only: the one home of the tool name and the model list
 
 OK_SHAPE = {"ok": (True, False)}
 SPAWN_RULE, QUESTION_RULE = "spawn-judge", "question-judge"
@@ -255,18 +255,14 @@ WIDENING_TEMPLATE = (
     "This call sets options. An option that widens what a shared tool accepts (a second accepted form, an allow-list "
     "entry, a per-repo exception) must carry `%s: true`, the JSON boolean true, not the string \"true\". Block an unmarked widening option, and name its option key in "
     "the reason. An option that only names a repo, or changes a repo to fit the shared tool, is not widening. "
-    "Widening means a shared tool is made so that the differing form of a repo other than %s passes. "
-    "Never flag a change to the shared tool that every repo gets alike, with no repo named as its reason. "
-    "Also never flag a change that names only %s, the tool's home, as where it applies, unless it lets the "
-    "differing form of a repo other than %s pass. A marked "
-    "option passes this rule. When unsure, allow."
+    + shared_names.WIDENING_DEFINITION + " A marked option passes this rule. When unsure, allow."
 )
 
 
 def widening_rule():
     """The widening rule's text, with the mark's key from question_form.WIDENS_KEY."""
     import question_form
-    return WIDENING_TEMPLATE % (question_form.WIDENS_KEY, SETTINGS_REPO, SETTINGS_REPO, SETTINGS_REPO)
+    return WIDENING_TEMPLATE % (question_form.WIDENS_KEY,)
 
 
 def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no import until it is read

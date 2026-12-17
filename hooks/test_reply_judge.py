@@ -47,6 +47,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 sys.path.insert(0, HERE)
+import shared_names  # noqa: E402  the one home of the shared names, such as WIDENING_DEFINITION (hooks/shared_names.py)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
@@ -2033,6 +2034,19 @@ def case_prompt_bounds_the_settings_repo_never_flag():
           % (", ".join(repr(w) for w in missing) or "none, the words are in two sentences", sentences))
 
 
+# The three sentences that define widening are one constant, shared_names.WIDENING_DEFINITION, the one home for this
+# prompt and call_judge's. This prompt carries it verbatim, so the two judges cannot drift apart. getattr reads the name,
+# so a build without it fails this case on its own cause, never on an import error.
+def case_prompt_carries_the_shared_widening_definition():
+    run = run_hook(WIDENS_ASK, answer=OK_ANSWER)
+    definition = getattr(shared_names, "WIDENING_DEFINITION", "")
+    defined = isinstance(definition, str) and bool(definition.strip())
+    cause = ("WIDENING_DEFINITION is not defined in shared_names.py" if not defined
+             else "the prompt does not hold WIDENING_DEFINITION verbatim")
+    check("prompt: the prompt holds shared_names.WIDENING_DEFINITION verbatim",
+          defined and definition in run.prompt(), cause)
+
+
 # Roadmap c135, item 31's shape: options that can all be done together, asked as pick-one. The prompt
 # flags it and says to ask it as a multi-select item (`multi: true`). Options that exclude each other,
 # such as now or later, stay a pick-one question.
@@ -3906,6 +3920,7 @@ CASES = (
     case_prompt_never_flags_a_change_that_names_only_the_settings_repo,
     case_prompt_defines_widening_as_other_than_the_settings_repo,
     case_prompt_bounds_the_settings_repo_never_flag,
+    case_prompt_carries_the_shared_widening_definition,
     case_widens_finding_logs_its_rule,
     case_prompt_flags_a_pick_one_question_whose_options_could_combine,
     case_route_cite_carries_cited_same_act_and_alternate_rows,
