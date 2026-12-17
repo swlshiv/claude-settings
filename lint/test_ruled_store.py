@@ -2256,6 +2256,10 @@ class StepReadersOneHome(unittest.TestCase):
             ("os.path.join with a folder taken from a tuple",
              'import os\n\nDATA = "roadmap/data"\n\n\ndef load_all(repo):\n    for folder in ("steps", "topics"):\n'
              '        yield os.path.join(repo, DATA, folder)\n', "load_all"),
+            ("an f-string",
+             'def sync(folder):\n    return f"roadmap/data/{folder}"\n', "sync"),
+            ("a format call",
+             'DATA = "roadmap/data"\n\n\ndef names(folder):\n    return "{}/{}/".format(DATA, folder)\n', "names"),
             ("control: the data root with a meta folder",
              'DATA = "roadmap/data"\n\n\ndef meta(repo):\n    return repo / DATA / "meta" / "page-built.json"\n', None),
         )
@@ -2266,7 +2270,7 @@ class StepReadersOneHome(unittest.TestCase):
                 self.assertEqual(sorted(hits), want, ("the scan misses a data-root read with an unnamed folder in %s: %s"
                                                       if function else "the scan flags a control, %s: %s") % (label, hits))
 
-    def test_a_ref_or_a_step_folder_spelled_by_plus_is_a_read(self):
+    def test_a_ref_or_a_step_folder_built_by_plus_percent_fstring_or_format_is_a_read(self):
         cases = (
             ("a plus that spells the ref",
              'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/" + "roadmap"))\n', "sync"),
@@ -2274,6 +2278,18 @@ class StepReadersOneHome(unittest.TestCase):
              'DATA = "roadmap/data"\n\n\ndef steps():\n    return DATA + "/steps"\n', "steps"),
             ("adjacent literals that spell the ref",
              'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/" "roadmap"))\n', "sync"),
+            ("an f-string that spells the step folder",
+             'DATA = "roadmap/data"\n\n\ndef steps(slug):\n    return f"{DATA}/steps/{slug}.json"\n', "steps"),
+            ("a format call that passes the step folder as an argument",
+             'def steps(slug):\n    return "roadmap/data/{}/{}.json".format("steps", slug)\n', "steps"),
+            ("a plus that begins with the ref prefix",
+             'def show(p):\n    return git("show", "origin/roadmap:" + p)\n', "show"),
+            ("a percent format that begins with the ref prefix",
+             'def show(p):\n    return git("show", "origin/roadmap:%s" % p)\n', "show"),
+            ("an f-string that begins with the ref prefix",
+             'def show(p):\n    return git("show", f"origin/roadmap:{p}")\n', "show"),
+            ("control: the ref prefix of another ref",
+             'def show(p):\n    return git("show", "origin/main:" + p)\n', None),
             ("control: a plus of the data root and meta",
              'DATA = "roadmap/data"\n\n\ndef m():\n    return DATA + "/meta"\n', None),
         )
@@ -2283,7 +2299,6 @@ class StepReadersOneHome(unittest.TestCase):
                 want = [("hooks/x.py", function)] if function else []
                 self.assertEqual(sorted(hits), want, ("the scan misses a read spelled by a plus or adjacent literals in %s: %s"
                                                       if function else "the scan flags a control, %s: %s") % (label, hits))
-
 
 def tearDownModule():
     for folder in _RUN:
