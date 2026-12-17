@@ -1,0 +1,12 @@
+{
+  "id": "check-in-never-fired",
+  "title": "A one-time check-in set with CronCreate never fired and vanished from CronList",
+  "status": "todo",
+  "phase": "later",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-17T11:52:54-06:00",
+  "why": "Finding from the messaging lane, relayed 11:56 CST Dec 17 (not reproduced by triage). Rule git-ci-wait-checks-in (the one-time check-in on a named outside event) depends on the check-in firing. A note reaches docs/notes only by PR, so triage files a step; the slug the lane asked for is check-in-never-fired.",
+  "note": "The single-fixes lane set a one-time check-in (CronCreate, recurring false) for 11:31 CST Dec 17 to watch super PR 4996. It never fired: the session's last activity was 11:27 CST, and by 11:51 CST CronList no longer listed it. With no Auto-fix on at the time, PR 4996 had no live watcher until the lane re-armed it at 11:51 CST. Cause unknown (the lane's words). Open: whether a check-in is dropped when its session sits idle, or lost at an app restart; a measure of how often it happens. One sighting; two make a debt. Guard or check: none yet; the fallback is Auto-fix on a PR, which the project rules already ask for in the desktop app. Not started, no builder.",
+  "source": "message from the messaging lane, 11:56 CST Dec 17 2026 (relayed)"
+}
