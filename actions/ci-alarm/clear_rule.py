@@ -56,7 +56,7 @@ LIST_PAGE = 100  # the runs of one event's list, alarm.sh's --limit; merge.py pa
 EVENTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "events.json")  # event -> group, the one home merge.py and alarm.sh read
 CONCLUSION_BUCKET = {"success": "pass", "neutral": "skipping", "skipped": "skipping", "cancelled": "cancel"}  # a job's conclusion to its bucket; a job not completed is pending, any other conclusion is a fail
 QUIET_BUCKETS = ("pass", "skipping", "pending")  # a bucket that is not red
-TIMED_OUT = "timed out"  # the start of the bucket of a cancelled job that ran its full cap
+TIMED_OUT = "timed out"  # the start of the bucket of a cancelled job that ran its full cap; no job of this repo has a cap, so only another repo reaches it
 
 
 def top_level_split(expr, op):
@@ -355,7 +355,7 @@ def run_row(r, link):
 
 
 def capped(bucket, cap, used):
-    """`bucket` after the job's cap: a cancel that ran its full cap (`used` minutes, `cap` the job's timeout-minutes) is a timeout, which reads red apart from a test failure."""
+    """`bucket` after the job's cap: a cancel that ran its full cap (`used` minutes, `cap` the job's timeout-minutes) is a timeout, which reads red apart from a test failure. With no cap (`cap` None or 0: no job of this repo sets one) the bucket stays."""
     if cap and used is not None and bucket == "cancel" and used >= cap:
         return f"{TIMED_OUT} at its {cap}-minute cap; re-cap or split"
     return bucket
@@ -372,7 +372,7 @@ def job_buckets(jobs, caps):
 
 def red_jobs(jobs, caps, ignore=()):
     """-> (got, red, names) for the jobs of one finished run: `got` is job_buckets; `red` the lines `name: bucket link` of its red jobs (a job in `ignore` has none; a job
-    cancelled or timed out at its cap is not red); `names` the red jobs' names, sorted, ignored ones too. The one home of what makes a job of a main run red."""
+    cancelled, or timed out at its cap in a repo that sets caps, is not red); `names` the red jobs' names, sorted, ignored ones too. The one home of what makes a job of a main run red."""
     got = job_buckets(jobs, caps)
     steps = {k: v for k, rows in got.items() if (v := [x for x in rows if x[0] != "cancel" and not x[0].startswith(TIMED_OUT)])}
     red = [f"{k}: {b} {link}".strip() for k, rows in steps.items() if k not in ignore for b, link in rows if b not in QUIET_BUCKETS]
@@ -543,7 +543,7 @@ def judge(runs, flows, ignore, caps, jobs_of, text_of, detail=True):
                 if not cleared(r):
                     red.append(Red(r, lines, names))
                     red_runs.append(r)
-            elif any(b.startswith(TIMED_OUT) for rows in got.values() for b, _ in rows):
+            elif any(b.startswith(TIMED_OUT) for rows in got.values() for b, _ in rows):  # only a repo whose jobs set timeout-minutes reaches this; this repo's jobs have no cap
                 continue
             elif r["conclusion"] == "cancelled":
                 if not cleared(r, cancelled=True):

@@ -401,12 +401,10 @@ def real_mutate_job():
     return body, shlex.split(run_body(step).strip())[1]
 
 
-def job_cap(body, job=MUTATE_JOB):
-    """The job's own timeout-minutes. Its keys sit at four spaces; a step's cap sits deeper."""
-    m = re.search(r"^    timeout-minutes:[ \t]*(\d+)", body, re.M)
-    if m is None:
-        raise AssertionError("job %s has no timeout-minutes of its own" % job)
-    return int(m.group(1))
+def with_cap(body, minutes):
+    """The job body with its timeout-minutes set to `minutes`, written after runs-on. For a case that sets its own cap, so it reads none from checks.yml."""
+    stripped = re.sub(r"^    timeout-minutes:[^\n]*\n", "", body, flags=re.M)
+    return re.sub(r"^(    runs-on:[^\n]*\n)", lambda m: m.group(1) + "    timeout-minutes: %d\n" % minutes, stripped, count=1, flags=re.M)
 
 
 def with_edit(body, pattern, replacement):
@@ -1538,27 +1536,15 @@ class LaneLint(LaneFixture):
         self.assertEqual(len(self.lint_calls()), 1, "the lint did not run once on an untouched lane: " + text)
         self.assertEqual(self.mutation_test_calls(), [], "the mutation test run started on a lane whose diff holds no mutation test file: " + text)
 
-    def test_mutation_test_run_over_the_cap_read_from_checks_yml_fails_the_lint(self):
+    def test_mutation_test_run_past_a_cap_in_checks_yml_passes(self):
+        # The lint reads no time cap from checks.yml: a 5-minute run passes at a head whose checks.yml names a 3-minute cap.
         body, script = real_mutate_job()
         self.use_ci_job(PASSING, 0)
-        head = self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
-        seconds = (job_cap(body) + 1) * 60  # one minute past the cap the head's checks.yml gives
-        rc, text = self.timed_lint(seconds, "--lane-lint", "7")
-        self.assertEqual(rc, 1, "the lint passed a mutation test run of %d s, over the %d-minute cap of checks.yml: %s" % (seconds, job_cap(body), text))
-        self.assertTrue(wall_time_shown(text, seconds), "the FAIL output does not name the wall time of the run: " + text)
+        head = self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(with_cap(body, 3))})
+        rc, text = self.timed_lint(300, "--lane-lint", "7")
+        self.assertEqual(rc, 0, "the lint refused a 5-min run at a head whose checks.yml names a 3-minute cap, which no run is held to: " + text)
         self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_cap_is_read_from_the_head_checks_yml(self):
-        body, script = real_mutate_job()
-        cap = job_cap(body)
-        self.use_ci_job(PASSING, 0)
-        clean = mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0))
-        self.push_lane({script: clean, WORKFLOW_REL: workflow_of(with_edit(body, r"^    timeout-minutes: \d+", "    timeout-minutes: 3"))})
-        rc, text = self.timed_lint(300, "--lane-lint", "7")  # 5 min against the 3-min cap the head's checks.yml now names
-        self.assertEqual(rc, 1, "the lint passed a 5-min run against the 3-min cap at its head's checks.yml: " + text)
-        self.push_lane({script: clean, WORKFLOW_REL: workflow_of(body)})  # the real file again: the same 5-min run is under its cap
-        rc, text = self.timed_lint(300, "--lane-lint", "7")
-        self.assertEqual(rc, 0, "the lint refused a 5-min run under the %d-min cap at its head's checks.yml: %s" % (cap, text))
 
     def test_mutation_test_command_is_read_from_the_head_checks_yml(self):
         body, script = real_mutate_job()
@@ -1640,26 +1626,27 @@ class LaneLint(LaneFixture):
                          "the FAIL shows a stdout line after a readable report, where the report already names the cause: " + text)
         self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_run_that_times_out_after_printing_shows_the_stdout_tail_in_the_fail(self):  # TimeoutExpired carries the stdout read so far
-        """Why: a run that prints its cause and then hits its cap keeps that cause in the TimeoutExpired it raises (.output, bytes on POSIX).
-        The FAIL must show the line, not say the run printed no stdout."""
+    def test_mutation_test_run_that_hangs_after_printing_shows_the_stdout_tail_in_the_fail(self):  # the hang stop ends it with exit 124 and its output
+        """Why: a mutation run that prints its cause and then hangs keeps that cause in the output the hang stop returns with exit 124
+        (no time limit: the stop ends a run only on a hang). The FAIL must name the hang and show the line, not say the run printed no stdout."""
         marker = "ERROR early cause: guard-case-7 stopped before its report"
         body, script = real_mutate_job()
         self.use_ci_job(PASSING, 0)
         self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
         real_sh = merge.sh
 
-        def sh_timing_out_after_printing(args, *rest, **kwargs):
+        def sh_hanging_after_printing(args, *rest, **kwargs):
             if mutation_test_run(args):
-                raise subprocess.TimeoutExpired(args, kwargs.get("timeout"), output=(marker + "\n").encode())
+                return _nowindow.HANG_EXIT, marker
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", sh_timing_out_after_printing):
+        with unittest.mock.patch.object(merge, "sh", sh_hanging_after_printing):
             rc, text = self.run_lane("--lane-lint", "7")
-        self.assertEqual(rc, 1, "the lint did not FAIL a mutation test run that timed out after printing: " + text)
+        self.assertEqual(rc, 1, "the lint did not FAIL a mutation test run that hung after printing: " + text)
+        self.assertIn("hung", text, "the FAIL does not say the mutation run hung, so the hang stop's cause is not named: " + text)
         self.assertTrue(stdout_tail_shown(text, marker),
-                        "the FAIL does not show the line the run printed before its timeout, so its cause is not read: " + text)
-        self.assertNotIn("printed no stdout", text, "the FAIL says the run printed no stdout, though it printed a line before its timeout: " + text)
+                        "the FAIL does not show the line the run printed before its hang, so its cause is not read: " + text)
+        self.assertNotIn("printed no stdout", text, "the FAIL says the run printed no stdout, though it printed a line before its hang: " + text)
 
     def test_mutation_test_touched_mjs_file_starts_the_run(self):
         body, script = real_mutate_job()
@@ -1816,52 +1803,44 @@ class LaneLint(LaneFixture):
         self.assertEqual(self.lint_calls(), [], "the lint ran on a touched lane with no merge base: " + text)
         self.assertEqual(self.mutation_test_calls(), [], "the mutation test run started on a lane with no merge base, whose history was unreadable: " + text)
 
-    def test_mutation_test_run_one_second_under_the_cap_passes(self):  # the cap edge: the cap comes from checks.yml, the run ends a second under it
+    def test_mutation_test_run_of_90_minutes_passes(self):
+        # No time cap bounds a run: a 90-minute run that prints its report passes. Only a hang stops one.
         body, script = real_mutate_job()
         self.use_ci_job(PASSING, 0)
         head = self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
-        rc, text = self.timed_lint(job_cap(body) * 60 - 1, "--lane-lint", "7")
-        self.assertEqual(rc, 0, "the lint refused a run one second under the %d-minute cap of checks.yml: %s" % (job_cap(body), text))
+        rc, text = self.timed_lint(90 * 60, "--lane-lint", "7")
+        self.assertEqual(rc, 0, "the lint refused a 90-minute run that printed its report: " + text)
         self.assertEqual(len(pass_lines(text)), 1, text)
         self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_run_one_second_over_the_cap_fails(self):  # the cap edge, the other side
-        body, script = real_mutate_job()
-        self.use_ci_job(PASSING, 0)
-        head = self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
-        rc, text = self.timed_lint(job_cap(body) * 60 + 1, "--lane-lint", "7")
-        self.assertEqual(rc, 1, "the lint passed a run one second over the %d-minute cap of checks.yml: %s" % (job_cap(body), text))
-        self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_run_is_started_with_the_cap_in_seconds_as_its_timeout(self):
+    def test_mutation_test_run_is_started_with_no_time_limit(self):
         body, script = real_mutate_job()
         self.use_ci_job(PASSING, 0)
         head = self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
         rc, text = self.timed_lint(437, "--lane-lint", "7")
         self.assertEqual(len(self.mutation_test_kwargs), 1, "the mutation test run started %d times, want once" % len(self.mutation_test_kwargs))
-        self.assertEqual(self.mutation_test_kwargs[0].get("timeout"), job_cap(body) * 60,
-                         "the lint started the mutation test run with a timeout other than the job's cap in seconds: " + text)
+        self.assertIsNone(self.mutation_test_kwargs[0].get("timeout"),
+                          "the lint started the mutation test run under a time limit, which decision time-limits-end-hangs-only removes: " + text)
         self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_run_that_times_out_fails_the_lint_and_names_the_cap(self):  # the runner raises TimeoutExpired: a FAIL, not a pass or a crash
+    def test_mutation_test_run_the_hang_stop_ends_fails_the_lint_and_names_the_hang(self):  # the hang stop ends the run with exit 124: a FAIL that names the hang
         body, script = real_mutate_job()
         self.use_ci_job(PASSING, 0)
         self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
         real_sh = merge.sh
 
-        def sh_timing_out(args, *rest, **kwargs):
+        def sh_hung(args, *rest, **kwargs):
             if mutation_test_run(args):
-                raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
+                return 124, ""
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", sh_timing_out):
+        with unittest.mock.patch.object(merge, "sh", sh_hung):
             rc, text = self.run_lane("--lane-lint", "7")
-        cap = job_cap(body)
-        self.assertEqual(rc, 1, "the lint did not FAIL a mutation test run that timed out at the %d-minute cap: %s" % (cap, text))
-        self.assertEqual(pass_lines(text), [], "the lint printed a PASS line for a mutation test run that timed out: " + text)
-        self.assertNotIn("Traceback", text, "the lint crashed on a mutation test run that timed out: " + text)
-        self.assertRegex(text, rf"\b{cap}\b", "the FAIL output does not name the %d-minute cap: %s" % (cap, text))
-        self.assertRegex(text, r"\bcap\b", "the FAIL output does not name the cap: " + text)
+        self.assertEqual(rc, 1, "the lint did not FAIL a mutation test run that the hang stop ended: " + text)
+        self.assertEqual(pass_lines(text), [], "the lint printed a PASS line for a mutation test run that the hang stop ended: " + text)
+        self.assertNotIn("Traceback", text, "the lint crashed on a mutation test run that the hang stop ended: " + text)
+        self.assertRegex(text, r"(?i)\bhang\b|\b124\b", "the FAIL output does not name the hang stop (its exit 124): " + text)
 
     def test_mutation_test_base_only_mutate_change_starts_no_run_on_a_normal_clone(self):  # the lane's own diff holds no mutation test file
         body, script = real_mutate_job()
@@ -1881,22 +1860,20 @@ class LaneLint(LaneFixture):
         self.assertEqual(rc, 0, text)
         self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_shard_jobs_each_start_in_turn_under_their_own_cap(self):
-        """Why: the mutation test runs in eight shard jobs, each with its own cap. The lint starts each shard's run in turn, with that shard's
-        MUTATE_SHARD and under its own job's cap. The caps differ here, since equal caps cannot tell a job's own cap from the first job's."""
-        jobs = shard_jobs()
-        jobs[SHARD_JOBS[1]] = with_edit(jobs[SHARD_JOBS[1]], r"^    timeout-minutes: \d+", "    timeout-minutes: 45")
-        jobs[SHARD_JOBS[2]] = with_edit(jobs[SHARD_JOBS[2]], r"^    timeout-minutes: \d+", "    timeout-minutes: 30")
+    def test_mutation_test_shard_jobs_each_start_in_turn_with_no_time_cap(self):
+        """Why: the mutation test runs in eight shard jobs. Decision time-limits-end-hangs-only removes every job time cap, so no shard
+        job names a cap, and the lint starts each shard's run in turn, with that shard's MUTATE_SHARD and no time cap of its own."""
+        jobs = {job: re.sub(r"^    timeout-minutes: \d+\n", "", text, flags=re.M) for job, text in shard_jobs().items()}
         for i, job in enumerate(SHARD_JOBS, 1):
             self.assertIn("      - name: Guard mutation test, shard %d/8\n" % i, jobs[job], "precondition: %s has no step for shard %d/8" % (job, i))
         self.use_ci_job(PASSING, 0)
         head = self.push_sharded_lane(jobs)
         rc, text = self.timed_lint(60, "--lane-lint", "7")
-        self.assertEqual(rc, 0, "the lint refused a sharded head whose eight shard runs are clean: " + text)
+        self.assertEqual(rc, 0, "the lint refused a sharded head whose eight shard runs are clean and carry no cap: " + text)
         self.assertEqual([c["shard"] for c in self.mutation_test_calls()], ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"],
                          "the lint did not start the eight shard runs in shard order, one each: " + text)
-        self.assertEqual([k.get("timeout") for k in self.mutation_test_kwargs], [job_cap(jobs[job], job) * 60 for job in SHARD_JOBS],
-                         "a shard run was not started under its own job's cap: " + text)
+        self.assertEqual([k.get("timeout") for k in self.mutation_test_kwargs], [None] * 8,
+                         "a shard run was started under a time cap, which decision time-limits-end-hangs-only removes: " + text)
         self.assert_mutation_test_runs_at(head, 8)
 
     def test_mutation_test_one_job_head_with_the_old_step_name_still_runs_once(self):  # the control: the one-job head the lint read before the split still runs once
@@ -1918,14 +1895,14 @@ class LaneLint(LaneFixture):
         self.assertNotEqual(rc, 0, "the lint passed a shard job whose run is not one line: " + text)
         self.assertIn(SHARD_JOBS[2], text, "the stop does not name the shard job whose run is not one line: " + text)
 
-    def test_mutation_test_shard_job_without_a_timeout_stops_the_lint_and_names_that_job(self):  # the second job, not the first, is the one without a cap
+    def test_mutation_test_shard_job_without_a_time_cap_is_not_a_stop_and_its_run_has_no_cap(self):  # the second job has no cap, the first keeps one
         jobs = shard_jobs()
-        jobs[SHARD_JOBS[1]] = with_edit(jobs[SHARD_JOBS[1]], r"^    timeout-minutes: \d+\n", "")
+        jobs[SHARD_JOBS[1]] = re.sub(r"^    timeout-minutes: \d+\n", "", jobs[SHARD_JOBS[1]], flags=re.M)
         self.use_ci_job(PASSING, 0)
         self.push_sharded_lane(jobs)
         rc, text = self.timed_lint(60, "--lane-lint", "7")
-        self.assertNotEqual(rc, 0, "the lint passed a shard job with no timeout-minutes: " + text)
-        self.assertIn(SHARD_JOBS[1], text, "the stop does not name the shard job with no timeout-minutes: " + text)
+        self.assertEqual(rc, 0, "the lint stopped on a shard job with no time cap, which decision time-limits-end-hangs-only removes: " + text)
+        self.assertIsNone(self.mutation_test_kwargs[1].get("timeout"), "the second shard run was started under a time cap: " + text)
 
     def test_mutation_test_shard_that_fails_fails_the_lint_names_its_job_and_starts_no_later_shard(self):
         """Why: a FAIL in one shard decides the lint, so the shards after it are not run. Shard 2/8 lets a mutant survive here."""
@@ -1937,27 +1914,28 @@ class LaneLint(LaneFixture):
         self.assertEqual([c["shard"] for c in self.mutation_test_calls()], ["1/8", "2/8"],
                          "the lint started a shard after the one that failed, or did not start the one before it: " + text)
 
-    def test_mutation_test_shard_that_times_out_fails_the_lint_names_its_job_and_starts_no_later_shard(self):
-        """Why: a shard that reaches its cap is a FAIL, and the shards after it are not run, as for a shard that FAILs. Shard 2/8 times out here."""
+    def test_mutation_test_shard_the_hang_stop_ends_fails_the_lint_names_its_job_and_starts_no_later_shard(self):
+        """Why: a shard the hang stop ends is a FAIL, and the shards after it are not run, as for a shard that FAILs. Shard 2/8 hangs here."""
         self.use_ci_job(PASSING, 0)
         self.push_sharded_lane(shard_jobs())
         real_sh = merge.sh
         started = []
 
-        def sh_timing_out_on_shard_2(args, *rest, **kwargs):
+        def sh_hung_on_shard_2(args, *rest, **kwargs):
             if mutation_test_run(args):
                 shard = (kwargs.get("env") or {}).get("MUTATE_SHARD")
                 started.append(shard)
                 if shard == "2/8":
-                    raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
+                    return 124, ""
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", sh_timing_out_on_shard_2):
+        with unittest.mock.patch.object(merge, "sh", sh_hung_on_shard_2):
             rc, text = self.run_lane("--lane-lint", "7")
-        self.assertEqual(rc, 1, "the lint did not FAIL a shard run that timed out: " + text)
-        self.assertEqual(pass_lines(text), [], "the lint printed a PASS line for a shard run that timed out: " + text)
-        self.assertIn(SHARD_JOBS[1], text, "the FAIL does not name the shard job that timed out: " + text)
-        self.assertEqual(started, ["1/8", "2/8"], "the lint started a shard after the one that timed out, or did not start the one before it: " + text)
+        self.assertEqual(rc, 1, "the lint did not FAIL a shard run that the hang stop ended: " + text)
+        self.assertEqual(pass_lines(text), [], "the lint printed a PASS line for a shard run that the hang stop ended: " + text)
+        self.assertIn(SHARD_JOBS[1], text, "the FAIL does not name the shard job that hung: " + text)
+        self.assertRegex(text, r"(?i)\bhang\b|\b124\b", "the FAIL output does not name the hang stop (its exit 124): " + text)
+        self.assertEqual(started, ["1/8", "2/8"], "the lint started a shard after the one the hang stop ended, or did not start the one before it: " + text)
 
     def test_mutation_test_missing_shard_stops_the_lint_and_names_the_missing_shard(self):
         jobs = shard_jobs()
@@ -2024,24 +2002,24 @@ class LaneLint(LaneFixture):
         self.assertEqual([c["shard"] for c in self.mutation_test_calls()], ["1/8", "2/8"],
                          "the lint started a shard after the one that failed, or did not start the one before it: " + out + err)
 
-    def test_mutation_test_progress_timed_out_shard_prints_start_and_end_and_no_heartbeat_thread_outlives_it(self):  # a shard at its cap is a FAIL, and its heartbeat thread ends with the call
+    def test_mutation_test_progress_hung_shard_prints_start_and_end_and_no_heartbeat_thread_outlives_it(self):  # a shard the hang stop ends is a FAIL, and its heartbeat thread ends with the call
         self.use_ci_job(PASSING, 0)
         self.push_sharded_lane(shard_jobs(), sleeps={"2/8": 0.6})
         self.assertEqual(live_heartbeat_threads(), [], "precondition: a heartbeat thread is alive before the run, so the case probes nothing")
         real_sh = merge.sh
 
-        def sh_timing_out_on_shard_2(args, *rest, **kwargs):
+        def sh_hung_on_shard_2(args, *rest, **kwargs):
             if mutation_test_run(args) and (kwargs.get("env") or {}).get("MUTATE_SHARD") == "2/8":
-                real_sh(args, *rest, **kwargs)  # the run takes its sleep, while the heartbeats print; then it is past its cap
-                raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
+                real_sh(args, *rest, **kwargs)  # the run takes its sleep, while the heartbeats print; then the hang stop ends it
+                return 124, ""
             return real_sh(args, *rest, **kwargs)
 
-        with heartbeat_every(HEARTBEAT_FAST), unittest.mock.patch.object(merge, "sh", sh_timing_out_on_shard_2):
+        with heartbeat_every(HEARTBEAT_FAST), unittest.mock.patch.object(merge, "sh", sh_hung_on_shard_2):
             rc, out, err = self.lane_streams("--lane-lint", "7")
-        self.assertEqual(rc, 1, "the lint did not FAIL a shard run that timed out: " + out + err)
-        self.assertEqual(pass_lines(out), [], "the lint printed a PASS line for a shard run that timed out: " + out)
-        self.assertEqual(len(shard_lines(out, 2, 8, "start")), 1, "the timed-out shard 2/8 printed no start line: " + out)
-        self.assertEqual(len(shard_lines(out, 2, 8, "end")), 1, "the timed-out shard 2/8 printed no end line: " + out)
+        self.assertEqual(rc, 1, "the lint did not FAIL a shard run that the hang stop ended: " + out + err)
+        self.assertEqual(pass_lines(out), [], "the lint printed a PASS line for a shard run that the hang stop ended: " + out)
+        self.assertEqual(len(shard_lines(out, 2, 8, "start")), 1, "the hung shard 2/8 printed no start line: " + out)
+        self.assertEqual(len(shard_lines(out, 2, 8, "end")), 1, "the hung shard 2/8 printed no end line: " + out)
         for t in live_heartbeat_threads():
             t.join(timeout=2 * HEARTBEAT_FAST)
         self.assertEqual(live_heartbeat_threads(), [], "a heartbeat thread outlived the call that ran its shard: " + out)
@@ -2221,9 +2199,9 @@ class MutateReportReader(unittest.TestCase):
 
 
 class MutateLoadCap(unittest.TestCase):
-    """The shard caps that merge.mutate_run_check stretches by the 5-minute load per CPU, read at each shard's start.
-    Why: the caps come from the real sharded checks.yml (shard_jobs), so a cap edit moves these cases with it. merge.sh is stubbed, so no
-    mutation run starts, and the clock is synthetic, so no verdict reads the host's time."""
+    """The time limit of each shard run, at each load the reader gives. Why: no job of checks.yml holds a time cap, so no shard run has a
+    limit, and a run ends only at the hang stop. merge.sh is stubbed, so no mutation run starts, and the clock is synthetic, so no verdict
+    reads the host's time."""
 
     def setUp(self):
         self.wt = tempfile.mkdtemp(prefix="mutate-load-", dir=RUN_FOLDER)  # this run's folder: its teardown removes the tree
@@ -2236,8 +2214,8 @@ class MutateLoadCap(unittest.TestCase):
     def run_check(self, load, timeout_first=False, walls=None, partial=b""):
         """mutate_run_check on the sharded workflow. `load` is one reading (None: no reading), or a list that the reader gives in turn; self.reader
         is that mock, so a case counts its calls. `walls` gives the seconds each merge.sh call takes, shard by shard (none when omitted). The first
-        call raises TimeoutExpired, with `partial` as its stdout, when `timeout_first` says so. -> (failures, the timeout of each merge.sh call,
-        the printed text)."""
+        call exits 124, the hang stop's code, with `partial` as its output, when `timeout_first` says so. -> (failures, the timeout of each
+        merge.sh call, the printed text)."""
         timeouts, clock = [], WallClock()
         self.calls = []  # the keyword arguments of each merge.sh call, in order
         walls = walls or [0] * len(SHARD_JOBS)
@@ -2247,7 +2225,7 @@ class MutateLoadCap(unittest.TestCase):
             self.calls.append(kwargs)
             timeouts.append(kwargs.get("timeout"))
             if timeout_first and n == 0:
-                raise subprocess.TimeoutExpired(args, kwargs.get("timeout"), output=partial)
+                return 124, partial.decode("utf-8", errors="replace") if isinstance(partial, bytes) else partial
             clock.advance(walls[n])  # the run took this long: mutate_run_check reads its wall time from the clock
             return 0, mutate_report(694, 694, 0, 0)
 
@@ -2259,26 +2237,11 @@ class MutateLoadCap(unittest.TestCase):
             _, failures = merge.mutate_run_check(self.wt)
         return failures, timeouts, printed.getvalue()
 
-    def assert_caps_at(self, load, factor):
-        """Each shard run starts under its job's cap in seconds, stretched by `factor`."""
-        _, timeouts, _ = self.run_check(load)
-        want = [job_cap(self.jobs[job], job) * 60 * factor for job in SHARD_JOBS]
-        self.assertEqual(timeouts, want, "at load %s per CPU the shard runs are not under caps x%s: got timeouts %s, want %s" % (load, factor, timeouts, want))
 
-    def test_shard_caps_are_kept_at_half_a_run_per_cpu(self):
-        self.assert_caps_at(0.5, 1.0)
 
-    def test_shard_caps_are_kept_at_one_run_per_cpu(self):
-        self.assert_caps_at(1.0, 1.0)
 
-    def test_shard_caps_are_stretched_by_the_load_at_2_5_per_cpu(self):
-        self.assert_caps_at(2.5, 2.5)
 
-    def test_shard_caps_stop_stretching_at_four_times_under_load_6_per_cpu(self):
-        self.assert_caps_at(6.0, 4.0)
 
-    def test_shard_caps_are_kept_when_the_load_cannot_be_read(self):
-        self.assert_caps_at(None, 1.0)
 
     def test_each_shard_run_is_a_tree_run_so_a_timeout_ends_its_tree(self):
         """Each shard run starts with tree=True: on Windows a shard that outlives its cap ends its whole process tree, not its leader alone."""
@@ -2287,41 +2250,27 @@ class MutateLoadCap(unittest.TestCase):
         untree = [i for i, kw in enumerate(self.calls) if kw.get("tree") is not True]
         self.assertEqual(untree, [], "mutate_run_check starts shard run(s) %s with no tree=True, so a timeout leaves their children running on Windows" % untree)
 
-    def test_shard_start_line_names_the_load_and_the_stretch(self):
+    def test_shard_start_line_names_no_cap(self):
         _, _, printed = self.run_check(2.5)
-        self.assertEqual(printed.count("load 2.5 per CPU, cap x2.5"), len(SHARD_JOBS),
-                         "the start line of each shard does not name the load and the stretch: " + printed)
+        self.assertNotRegex(printed, r"\bcap\b|\bload\b", "a shard's start line names a cap or a load, which no shard run is held to: " + printed)
 
-    def test_shard_cut_off_at_its_cap_under_load_fails_as_a_stop_not_a_mutant_verdict(self):
+    def test_shard_the_hang_stop_ends_fails_as_a_stop_not_a_mutant_verdict(self):
         failures, _, _ = self.run_check(6.0, timeout_first=True)
-        job = SHARD_JOBS[0]
-        cap = job_cap(self.jobs[job], job)
-        stops = [f for f in failures if "stopped at cap under load 6.0 per CPU" in f]
-        self.assertEqual(len(stops), 1, "no failure says the cut-off shard stopped at its cap under load 6.0 per CPU: %s" % failures)
-        self.assertIn("%d-minute cap of job %s" % (cap, job), stops[0], "the stop does not name its job's cap in minutes: " + stops[0])
-        self.assertNotIn("survived", " | ".join(failures), "a cut-off shard is reported as a survived mutant: " + " | ".join(failures))
+        stops = [f for f in failures if re.search(r"(?i)\bhang\b|\b124\b", f)]
+        self.assertEqual(len(stops), 1, "no failure says the shard the hang stop ended stopped on a hang: %s" % failures)
+        self.assertNotIn("survived", " | ".join(failures), "a hung shard is reported as a survived mutant: " + " | ".join(failures))
 
-    def test_shard_run_past_its_cap_within_the_load_stretch_passes(self):
-        """Why: a shard run between its own cap and the stretched cap is within the stretch the load allows, so it passes."""
-        cap_s = [job_cap(self.jobs[job], job) * 60 for job in SHARD_JOBS]
-        failures, _, _ = self.run_check(2.5, walls=[s + 1 for s in cap_s])
-        self.assertEqual(failures, [], "a shard run one second past its own cap was refused under load 2.5 per CPU, inside the stretch: %s" % failures)
-        failures, _, _ = self.run_check(2.5, walls=[s * 2.5 for s in cap_s])
-        self.assertEqual(failures, [], "a shard run at its stretched cap was refused under load 2.5 per CPU: %s" % failures)
+    def test_shard_runs_have_no_time_limit_at_any_load(self):
+        """No shard run has a time limit at any load, and a shard run of two hours passes: no cap bounds it."""
+        for load in (0.5, 1.0, 2.5, 6.0, None):
+            with self.subTest(load=load):
+                _, timeouts, _ = self.run_check(load)
+                self.assertEqual(timeouts, [None] * len(SHARD_JOBS), "at load %s per CPU a shard run has a time limit %s, which decision time-limits-end-hangs-only removes" % (load, timeouts))
+        failures, _, _ = self.run_check(2.5, walls=[2 * 3600] * len(SHARD_JOBS))
+        self.assertEqual(failures, [], "a shard run of two hours was refused, though no cap bounds it: %s" % failures)
 
-    def test_shard_run_just_past_the_load_stretch_fails_as_a_stop(self):
-        cap_s = [job_cap(self.jobs[job], job) * 60 for job in SHARD_JOBS]
-        failures, _, _ = self.run_check(2.5, walls=[cap_s[0] * 2.5 + 1, 0, 0])
-        self.assertEqual(len(failures), 1, "a shard run one second past its stretched cap did not fail the lint once: %s" % failures)
-        self.assertIn("stopped at cap under load 2.5 per CPU", failures[0], "a run past its stretched cap is not named as a stop under load: " + failures[0])
 
-    def test_load_is_read_once_and_every_shard_keeps_its_own_cap_at_load_0_4(self):
-        """Why: the reader gives 6.0 at its second and third reads. A read per shard would stretch the last two shards, so the one read at the
-        start must set every shard's cap."""
-        _, timeouts, _ = self.run_check([0.4, 6.0, 6.0])
-        self.assertEqual(self.reader.call_count, 1, "the load was read %d times in one run, want once, before the first shard" % self.reader.call_count)
-        want = [job_cap(self.jobs[job], job) * 60 for job in SHARD_JOBS]
-        self.assertEqual(timeouts, want, "a shard's cap follows a later read of the load, not the one read at the start: got %s, want %s" % (timeouts, want))
+
 
     def test_load_per_cpu_is_the_5_minute_average_over_the_cpu_count(self):
         with unittest.mock.patch.object(os, "getloadavg", return_value=(1, 8, 15)), unittest.mock.patch.object(os, "cpu_count", return_value=4):
@@ -2332,29 +2281,15 @@ class MutateLoadCap(unittest.TestCase):
             with self.subTest(error=type(error).__name__), unittest.mock.patch.object(os, "getloadavg", side_effect=error):
                 self.assertIsNone(merge.mutate_load_per_cpu(), "the reader gave a load when the load average raised %s" % type(error).__name__)
 
-    def test_stop_at_factor_1_names_neither_the_load_nor_the_stretch(self):
-        failures, _, _ = self.run_check(1.0, timeout_first=True)
-        stops = [f for f in failures if "stopped at" in f]
-        self.assertEqual(len(stops), 1, "no failure says the cut-off shard stopped at its cap: %s" % failures)
-        self.assertNotIn("load", stops[0], "a stop at factor 1 names a load: " + stops[0])
-        self.assertNotIn("stretched", stops[0], "a stop at factor 1 names a stretch: " + stops[0])
 
-    def test_stop_above_factor_1_names_the_load_and_the_stretch(self):
-        failures, _, _ = self.run_check(6.0, timeout_first=True)
-        stops = [f for f in failures if "stopped at cap under load 6.0 per CPU" in f]
-        self.assertEqual(len(stops), 1, "no failure says the cut-off shard stopped at its cap under load 6.0 per CPU: %s" % failures)
-        self.assertIn("stretched x4.0", stops[0], "the stop above factor 1 does not name the stretch: " + stops[0])
 
-    def test_shard_start_line_names_no_load_at_factor_1(self):
-        _, _, printed = self.run_check(0.5)
-        self.assertNotIn("load", printed, "a shard start line at factor 1 names a load that did not stretch its cap: " + printed)
 
     def test_cut_off_shard_that_printed_a_survivor_is_no_survived_failure(self):
         """Why: a shard cut off at its cap judged no mutant survived, so a survivor line it printed before the cut-off is no survived verdict."""
         survivor = b"SURVIVED    hooks/guard.py: flipped the guard\n"  # mutate_shared's per-mutant line
         failures, _, _ = self.run_check(6.0, timeout_first=True, partial=survivor)
-        stops = [f for f in failures if "stopped at cap under load 6.0 per CPU" in f]
-        self.assertEqual(len(stops), 1, "a cut-off shard that printed a survivor gave no stop line: %s" % failures)
+        stops = [f for f in failures if re.search(r"(?i)\bhang\b|\b124\b", f)]
+        self.assertEqual(len(stops), 1, "a hung shard that printed a survivor gave no stop line: %s" % failures)
         self.assertNotRegex(" | ".join(failures), r"\d+ mutants? survived", "a cut-off shard that printed a survivor is reported as survived mutants: %s" % failures)
 
 
@@ -3600,36 +3535,51 @@ class TouchedTests(LaneFixture):
                          "lint/test_one.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default" % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
         self.assertIsNone(kwargs.get("timeout"), "lint/test_one.py ran with a time limit of its own: %r" % (kwargs.get("timeout"),))
 
-    def test_a_touched_test_whose_path_names_mutate_keeps_the_skip_and_gets_no_hang_stop(self):
-        """HANG_DEFAULT_SKIP (bin/ci-job) names `mutate`: a touched test whose path names it runs through the tool's verdict with no
-        silence limit, as a mutation step does."""
+    def test_a_touched_test_whose_path_names_mutate_gets_the_hang_stop(self):
+        """A touched test whose path names `mutate` runs through the tool's verdict with the same hang stop as any test. No time cap or
+        skip word applies to a mutation step (owner, 23:30 CST Dec 13, 2026)."""
         self.push_commit("lane-x", {"lint/test_mutate_probe.py": logged_test(self.touched_log, "lint/test_mutate_probe.py")})
         timed = self.touched_test_calls("lane-x", "lint/test_mutate_probe.py")
         self.assertEqual(len(timed), 1, "lint/test_mutate_probe.py ran through sh %d times, want once" % len(timed))
         args, kwargs = timed[0]
         verdict = os.path.realpath(os.path.join(REPO, "bin", "verdict"))
         self.assertIn(verdict, [os.path.realpath(a) for a in args],
-                      "lint/test_mutate_probe.py did not run through the tool's own bin/verdict: %r" % (args,))
-        self.assertNotIn("VERDICT_HANG_SECONDS", kwargs.get("env") or {},
-                         "lint/test_mutate_probe.py got a hang stop, but its path names mutate, which keeps the skip")
+                      "lint/test_mutate_probe.py did not run through the tool's own bin/verdict, so no hang stop watches it: %r" % (args,))
+        self.assertEqual((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"), str(_nowindow.HANG_SECONDS_DEFAULT),
+                         "lint/test_mutate_probe.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default" % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
 
-    def test_an_hang_skip_the_tools_own_ci_job_does_not_read_is_unknown_and_no_test_runs_bare(self):
-        """The skip word is read by ast from the tool's own bin/ci-job, the one home. A file that holds no readable word is unknown,
-        never a run of every touched test with no hang stop."""
-        self.push_commit("lane-e", {"lint/test_plain.py": logged_test(self.touched_log, "lint/test_plain.py")})
+    def test_a_bin_ci_job_with_no_skip_word_still_runs_a_mutate_test_with_the_hang_stop(self):
+        """The tool needs no skip word from bin/ci-job. A copy of the tool whose bin/ci-job has no HANG_DEFAULT_SKIP line runs a touched
+        test whose path names `mutate` with the same hang stop as any test, and reads no unknown."""
+        self.push_commit("lane-e", {"lint/test_mutate_plain.py": logged_test(self.touched_log, "lint/test_mutate_plain.py")})
         tree = self.merge_tree_copy()
         ci_job = os.path.join(tree, "bin", "ci-job")
         with open(ci_job, encoding="utf-8") as f:
             text = f.read()
-        edited = re.sub(r"^HANG_DEFAULT_SKIP = .*\n", "", text, count=1, flags=re.M)
-        self.assertNotEqual(edited, text, "precondition: the tool's bin/ci-job has no HANG_DEFAULT_SKIP line to remove")
+        edited = re.sub(r"^HANG_DEFAULT_SKIP = .*\n", "", text, count=1, flags=re.M)  # no line to remove once the word is gone: the copy is then unchanged
         with open(ci_job, "w", encoding="utf-8") as f:
             f.write(edited)
         module = self.load_merge_from(tree)
-        ran, skips, fails, unknowns = module.run_touched_tests(self.other, "main", "lane-e")
-        self.assertTrue(unknowns, "a tool whose bin/ci-job holds no readable HANG_DEFAULT_SKIP read its touched tests as a pass: ran %r" % (ran,))
-        self.assertEqual(self.ran("lint/test_plain.py"), [], "the touched test ran with no hang stop read: " + "; ".join(unknowns))
-        self.assertEqual(ran, 0, "a touched test was counted as run when the skip word was unreadable")
+        real_sh, calls = module.sh, []
+
+        def sh_recording(args, *rest, **kwargs):
+            if args[0] == "git":  # the diff and the listing run for real
+                return real_sh(args, *rest, **kwargs)
+            calls.append((list(args), kwargs))
+            return 0, ""
+
+        with unittest.mock.patch.object(module, "sh", sh_recording):
+            ran, skips, fails, unknowns = module.run_touched_tests(self.other, "main", "lane-e")
+        self.assertEqual(unknowns, [], "a bin/ci-job with no skip word read its touched tests as unknown: " + "; ".join(unknowns))
+        timed = [(args, kw) for args, kw in calls if args[-1] == "lint/test_mutate_plain.py"]
+        self.assertEqual(len(timed), 1, "lint/test_mutate_plain.py ran through sh %d times, want once" % len(timed))
+        args, kwargs = timed[0]
+        verdict = os.path.realpath(os.path.join(tree, "bin", "verdict"))
+        self.assertIn(verdict, [os.path.realpath(a) for a in args],
+                      "lint/test_mutate_plain.py did not run through the tool's own bin/verdict, so no hang stop watches it: %r" % (args,))
+        self.assertEqual((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"), str(_nowindow.HANG_SECONDS_DEFAULT),
+                         "lint/test_mutate_plain.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default" % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
+        self.assertIsNone(kwargs.get("timeout"), "lint/test_mutate_plain.py ran with a time limit of its own: %r" % (kwargs.get("timeout"),))
 
     def push_commit(self, branch, files):
         """Push one commit on `branch`, made from origin/main with `files` ({path: text}) written. -> the pushed sha."""

@@ -54,7 +54,6 @@ GOOD = """jobs:
   scope:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - run: echo scope
   checks:
@@ -80,8 +79,7 @@ GOOD = """jobs:
     steps:
       - run: echo shard
   all-jobs-passed:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5 # the cap
+    runs-on: ubuntu-latest  # no time cap here
     if: @IF@
     needs:
       - scope
@@ -131,7 +129,7 @@ MUTATIONS = [
      "if: ${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}"),
     ("all-jobs-passed sets a name", "  all-jobs-passed:\n    runs-on", "  all-jobs-passed:\n    name: All jobs passed\n    runs-on"),
     ("all-jobs-passed runs on macOS", "  all-jobs-passed:\n    runs-on: ubuntu-latest", "  all-jobs-passed:\n    runs-on: macos-latest"),
-    ("a timeout that is only a comment", "timeout-minutes: 5 # the cap", "timeout-minutes: # the cap"),
+    ("a time cap on all-jobs-passed", "  all-jobs-passed:\n    runs-on: ubuntu-latest  # no time cap here\n", "  all-jobs-passed:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"),
     ("the checkout is not pinned", "actions/checkout@" + PIN + " # v5.0.0", "actions/checkout@v5"),
     ("the checkout keeps its token", "persist-credentials: false\n      - uses: $/actions", "persist-credentials: true\n      - uses: $/actions"),
     ("all-jobs-passed needs ci-done", "      - checks-macos\n    steps:\n      - uses: actions/checkout",
@@ -217,7 +215,6 @@ SKIPD_SCOPE_IF = ("    if: ${{ always() && (github.event_name != 'pull_request' 
 SKIP_JOB = """  nightly-skip:
     if: ${{ github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       actions: read
       contents: read
@@ -526,7 +523,7 @@ class AllJobsPassedFixtures(unittest.TestCase):
         self.assertEqual(all_problems(GOOD), [])
 
     def test_the_fixture_keeps_its_scanner_cases(self):
-        for case in ("# not a comment", "# a comment line in a block body", "Don't stop here", "# the cap"):
+        for case in ("# not a comment", "# a comment line in a block body", "Don't stop here", "# no time cap here"):
             self.assertIn(case, GOOD, case)
 
     def test_each_defect_is_red(self):
@@ -553,7 +550,6 @@ on:
 jobs:
   lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - name: "Lint # quoted, so its hash is text"
         run: |
@@ -573,8 +569,7 @@ jobs:
     steps:
       - run: echo publish
   all-jobs-passed:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5 # the cap
+    runs-on: ubuntu-latest  # no time cap here
     if: ${{ !github.event.pull_request.draft && always() && github.event_name == 'pull_request' }}
     needs:
       - lint
@@ -645,7 +640,7 @@ class ChildWorkflow(unittest.TestCase):
 
     def test_the_child_fixture_keeps_its_scanner_cases(self):
         for case in ('"Lint # quoted', "# a comment line in a block body", "if: not a key", "Don't stop here", "Mac's step",
-                     "# the cap", "# v1.2.0", "# every job above"):
+                     "# no time cap here", "# v1.2.0", "# every job above"):
             self.assertIn(case, CHILD_GOOD, case)
 
     def test_the_harness_runs_this_script_from_its_path(self):

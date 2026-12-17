@@ -1382,9 +1382,9 @@ class PushSkipWiring(unittest.TestCase):
         self.assertIn("id: decide", block, f"{JOB} has no step with id decide")
         self.assertIn("skip: ${{ steps.decide.outputs.skip }}", block, f"{JOB} does not output skip from steps.decide")
 
-    def test_push_skip_has_a_timeout_cap_and_read_only_permissions(self):
+    def test_push_skip_has_read_only_permissions(self):
+        # Named failure: the push-skip job does not restate contents: read. Its hang is stopped by the hang shell (test_hang_shell.py).
         block = job_block(self.text, JOB) or ""
-        self.assertIn("timeout-minutes:", block, f"{JOB} has no timeout-minutes cap")
         self.assertIn("contents: read", block, f"{JOB} does not restate contents: read")
 
     def test_scope_needs_push_skip_so_a_skipped_push_skips_every_job_through_needs(self):

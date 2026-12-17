@@ -40,7 +40,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
-from workflow_steps import CHECKS_SUITE_JOBS, drop_comment, gating_text, job_block, run_body, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser
+from workflow_steps import CHECKS_SUITE_JOBS, drop_comment, gating_text, job_block, run_body, shell_name, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser
 from test_install_src_shards import list_cases  # noqa: E402  the one home of the install suite's case selection (--list)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 CHECKS = os.environ.get("CHECKS_YML") or os.path.join(HERE, "..", ".github", "workflows", "checks.yml")
@@ -66,6 +66,17 @@ LINT_FAMILY = read_lint_family(MERGE_CONFIG)
 # adding the job: ShardFamilies fails until checks.yml holds both.
 SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 5, "checks-guard": 4, "checks-install-checkout": 3, "shell-macos": 2,
                 "checks-merge-git": 2}
+
+# The 28 jobs of checks.yml that held timeout-minutes 75. The 75-minute job cap is removed from each (decision ci-job-caps).
+CAP_75_JOBS = (
+    "checks", "checks-rest", "checks-merge-install", "checks-merge-git",
+    "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3",
+    "shell-macos", "shell-macos-2", "checks-macos", "checks-macos-b", "checks-macos-sweep",
+    "checks-windows-guard", "checks-windows-guard-2", "checks-windows-guard-3", "checks-windows-guard-4", "checks-windows-guard-5",
+    "checks-windows-merge", "checks-windows-merge-2", "checks-windows-merge-3", "checks-windows-merge-4", "checks-windows-merge-5",
+    "checks-windows-merge-6", "checks-windows-merge-7", "checks-windows-merge-8", "checks-windows-merge-9", "checks-windows-merge-10",
+    "checks-windows-sweep",
+)
 
 
 def family(base):
@@ -494,7 +505,7 @@ def mac_step_key(name, cond, run, env):
 
 def macos_conservation_problems(text):
     """Each old macOS job's steps land in the new jobs that split it (MAC_SPLIT_INTO): one new home each, and each install shard once.
-    Also each new job's runs-on and job-level if equal the old job's, it has a cap, its wake step names it, and ci-done needs it.
+    Also each new job's runs-on and job-level if equal the old job's, it carries no 75-minute cap, its wake step names it, and ci-done needs it.
     One problem per cause; a problem names the old job or the new job it is about."""
     problems = []
     jobs = all_jobs(text)
@@ -512,8 +523,6 @@ def macos_conservation_problems(text):
                 problems.append(f"{job}: runs-on is {jobs[job]['os']}, {old} has {MAC_RUNS_ON}")
             if jobs[job]["if"] != old_if:
                 problems.append(f"{job}: job-level if is not {old}'s: {jobs[job]['if']!r}")
-            if not re.search(r"^    timeout-minutes: \d+", blk, re.M):
-                problems.append(f"{job}: no timeout-minutes")
             if (f"          job: {job}\n") not in blk:
                 problems.append(f"{job}: its wake step does not name {job}")
             if not re.search(rf"^      - {re.escape(job)}$", ci_done, re.M):
@@ -1326,8 +1335,8 @@ def hardening_problems(text):
             pins = BASE_IF_PIN if shard_base(name) is None and cmd in BASE_IF_PIN else IF_PIN
             if cmd in pins and own_if != unwrap(pins[cmd]):
                 problems.append(f"{name}: {cmd!r} condition is not the pinned text: {step_if(st)}")
-            if st.get("shell") != SHELL.get(cmd):
-                problems.append(f"{name}: {cmd!r} shell is {st.get('shell')}, want {SHELL.get(cmd)}")
+            if shell_name(st.get("shell")) != SHELL.get(cmd):  # the shell a hang-shell line wraps, not the line
+                problems.append(f"{name}: {cmd!r} shell is {shell_name(st.get('shell'))}, want {SHELL.get(cmd)}")
     return problems
 
 
@@ -2298,7 +2307,7 @@ def without_need(text, job, name):
 
 class StepConservation(unittest.TestCase):
     """The macOS split keeps every old step: each step of shell-macos and checks-macos lands in exactly one new job, and each install
-    shard once. Each new job keeps the old runs-on and job-level if, has a cap, names its own wake step, and ci-done needs it. Each case
+    shard once. Each new job keeps the old runs-on and job-level if, carries no 75-minute cap, names its own wake step, and ci-done needs it. Each case
     reads the real checks.yml, or a fixture built from it with one defect."""
 
     def setUp(self):
@@ -2327,7 +2336,7 @@ class StepConservation(unittest.TestCase):
         blk = job_block(self.text, "checks-macos-sweep")
         self.assertIsNotNone(blk, "checks.yml has no checks-macos-sweep job")
         self.assertEqual(self.text.count(blk), 1, "the fixture: checks-macos-sweep's block appears once")
-        empty = self.text.replace(blk, "    runs-on: macos-latest\n    needs: scope\n    timeout-minutes: 75\n    steps:\n", 1)
+        empty = self.text.replace(blk, "    runs-on: macos-latest\n    needs: scope\n    steps:\n", 1)
         problems = macos_conservation_problems(empty)
         for name in ("Janitor sweep fixture suite", "Janitor sweep mutation test"):
             with self.subTest(step=name):
@@ -2790,13 +2799,11 @@ def skip_job_problems(text):
 
 
 def skip_block_problems(text):
-    """R61 part 3: the skip job's own block holds a timeout, exactly read-only actions and contents, and a skip output that a step sets."""
+    """R61 part 3: the skip job's own block holds exactly read-only actions and contents, and a skip output that a step sets."""
     if NIGHTLY_SKIP_JOB not in all_jobs(text):
         return [f"no {NIGHTLY_SKIP_JOB} job: a scheduled run has nothing to read"]
     block = job_block(text, NIGHTLY_SKIP_JOB) or ""
     problems = []
-    if not re.search(r"^    timeout-minutes:[ \t]*\d+", block, re.M):
-        problems.append(f"{NIGHTLY_SKIP_JOB} has no timeout-minutes number")
     perms = re.search(r"^    permissions:[ \t]*(?:#[^\n]*)?\n((?:      \S[^\n]*\n)+)", block, re.M)
     got = dict(re.findall(r"^      (\w+):[ \t]*(\S+)", perms.group(1), re.M)) if perms else {}
     if got != {"actions": "read", "contents": "read"}:
@@ -2946,8 +2953,8 @@ class MacOnceByBatch(unittest.TestCase):
         # Named failure: no skip job, or one with a job-level if, so it is skipped on a pull request and every job behind scope skips.
         self.assertEqual(skip_job_problems(self.text), [])
 
-    def test_the_nightly_skip_holds_a_timeout_read_only_permissions_and_a_skip_output(self):
-        # Named failure: the skip job can write, has no cap, or has no skip output for scope to read.
+    def test_the_nightly_skip_holds_read_only_permissions_and_a_skip_output(self):
+        # Named failure: the skip job can write, or has no skip output for scope to read.
         self.assertEqual(skip_block_problems(self.text), [])
 
     def test_scope_waits_on_the_skip_and_skips_a_scheduled_run_only_when_the_skip_says_skip(self):
@@ -2980,12 +2987,12 @@ class MacOnceByBatch(unittest.TestCase):
                 self.assertTrue(job_check_problems(name, all_jobs(job_text(name, if_))[name]), label)
 
     def test_checker_sees_the_nightly_skip_defects(self):
-        # The control: an ubuntu skip job with no job-level if, its timeout, read-only permissions and skip output passes, and so does
+        # The control: an ubuntu skip job with no job-level if, read-only permissions and skip output passes, and so does
         # a scope that waits on it. Each defect below is flagged, and only the named defect.
-        # Trailing comments on the if, the cap, the permissions and the outputs headers, and a # inside a quoted step, read as
+        # Trailing comments on the if, the permissions and the outputs headers, and a # inside a quoted step, read as
         # text or as a comment as YAML does: none of them changes the answer.
         nightly_skip = ("  nightly-skip:\n    runs-on: ubuntu-latest\n"
-                "    timeout-minutes: 5  # the cap\n    permissions:  # read-only\n      actions: read  # reads runs\n      contents: read\n"
+                "    permissions:  # read-only\n      actions: read  # reads runs\n      contents: read\n"
                 "    outputs:  # the gate's answer\n      skip: ${{ steps.decide.outputs.skip }}\n"
                 "    steps:\n      - id: gate\n        run: echo \"skip=false # not a comment\" >> \"$GITHUB_OUTPUT\"\n")
         scope = ("  scope:\n    if: ${{ always() && needs.nightly-skip.outputs.skip != 'true' && needs.push-skip.outputs.skip != 'true' }}\n"
@@ -3008,7 +3015,6 @@ class MacOnceByBatch(unittest.TestCase):
             with self.subTest(defect=label):
                 self.assertTrue(skip_job_problems("jobs:\n" + text), label)
         block_bad = {
-            "no timeout": nightly_skip.replace("    timeout-minutes: 5  # the cap\n", ""),
             "contents write": nightly_skip.replace("contents: read", "contents: write"),
             "no skip output": nightly_skip.replace("    outputs:  # the gate's answer\n      skip: ${{ steps.decide.outputs.skip }}\n", ""),
         }
@@ -3320,14 +3326,15 @@ class ReadyPullShards(unittest.TestCase):
         keys = [key(st) for st in jobs["checks-windows-merge"]["steps"]]
         self.assertEqual(keys.count(SLICE), 1, f"checks-windows-merge runs {SLICE!r} {keys.count(SLICE)} times, want 1")
 
-    def test_each_windows_slice_host_job_keeps_a_timeout_cap(self):
-        # Named failure: a base job that hosts a Windows slice has no timeout-minutes number, so a hung slice runs to the runner's limit.
-        # The value is not pinned: the stopgap cap moves under ci-job-caps.
+    def test_each_windows_slice_host_job_keeps_its_slice_step(self):
+        # Named failure: a base job that hosts a Windows slice no longer runs its slice step. The slice step is the claim here: the job's
+        # time cap is held by the global scan in lint/test_checks_step_scope.py.
         jobs = windows_jobs(self.text)
-        for name in (GUARD_JOB, "checks-windows-merge"):
-            self.assertIn(name, jobs, f"no {name} job")
-            m = re.search(r"^    timeout-minutes:\s*(\d+)", job_block(self.text, name) or "", re.M)
-            self.assertIsNotNone(m, f"{name} hosts a Windows slice and has no timeout-minutes cap")
+        for name, slice_step in SLICE_OF.items():
+            with self.subTest(job=name):
+                self.assertIn(name, jobs, f"no {name} job")
+                keys = [key(st) for st in jobs[name]["steps"]]
+                self.assertEqual(keys.count(slice_step), 1, f"{name} runs {slice_step!r} {keys.count(slice_step)} times, want 1")
 
     def test_the_windows_slice_env_is_set_once_on_a_step_of_each_windows_base_job_and_nowhere_else(self):
         # Named failure: a windows-slice value is set on a job, on the workflow, on a shard, or on a second step, so a run carries it twice.

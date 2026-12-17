@@ -220,11 +220,13 @@ check("the step runs only when system-deps is non-empty",
 check("the step hands the input to the script as DEPS and the CLI from the pin step",
       "DEPS: ${{ inputs.system-deps }}" in block and "CLI: ${{ steps.pin.outputs.cli }}" in block, block)
 
+# No time cap: a hang in the apt step is stopped by
+# the hang shell of the calling workflow's step, not by a timeout around the install-deps call.
 cap = env_value(block, "CAP")
-check("the step has a time cap CAP, in seconds, of at most 600 (under the 11 min incident)",
-      cap is not None and cap.isdigit() and 0 < int(cap) <= 600, block)
-check("the install-deps call runs under `timeout -k 30 \"$CAP\"`, so a process that ignores SIGTERM is killed",
-      re.search(r'timeout -k 30 "\$CAP" node "\$CLI" install-deps \$DEPS', script) is not None, script)
+check("the step sets no time cap: no CAP variable, which decision time-limits-end-hangs-only removes",
+      cap is None, block)
+check("the install-deps call runs with no `timeout` wrapper, so no time cap ends it",
+      re.search(r'timeout -k 30 "\$CAP"', script) is None and re.search(r'node "\$CLI" install-deps \$DEPS', script) is not None, script)
 
 if BASH is None:
     print("skip - the fake_run and pin_run checks: no Git Bash found on this Windows PC (find_git_bash() is None); "
@@ -249,9 +251,10 @@ if BASH is not None and script:
         check("blank system-deps %r: fails with one line, no install-deps (it would install every browser)" % deps,
               rc != 0 and calls == [] and len(out.splitlines()) == 1 and "::error" in out,
               "%s %r %s" % (rc, out, calls))
+    # No time cap ends the install-deps call, so a run past any old cap still finishes.
     rc, out, calls = fake_run(script, "webkit", cap="1", node_sleep=5)
-    check("a run past the cap fails with one line that names the cap",
-          rc != 0 and len(out.splitlines()) == 1 and "::error" in out and "1 s" in out, "%s %r" % (rc, out))
+    check("a run past the old 1 s cap is not cut: no time cap ends the install-deps call",
+          rc == 0 and "::error" not in out and calls == ["install-deps webkit"], "%s %r %s" % (rc, out, calls))
 
 others = {n: b for n, b in all_steps.items() if n != STEP_NAME}
 bad = [n for n, b in others.items() if APT.search("\n".join(l for l in b.splitlines() if not l.strip().startswith("#")))]
