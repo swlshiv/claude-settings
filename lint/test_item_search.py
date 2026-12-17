@@ -617,10 +617,19 @@ CLOSEST_STEPS = {
 }
 
 
-def closest_repo():
-    """A fixture repo of CLOSEST_FILES, with CLOSEST_STEPS as its roadmap ref (refs/remotes/origin/roadmap)."""
+# The step whose words sit on two of its lines: six of the eleven SPLIT_WORDS on its first line, five on its second, so no line holds
+# all eleven. solo-step holds seven of them on one line, so a step scored on its first line alone falls behind solo-step.
+SPLIT_WORDS = ("amber", "basil", "cobalt", "dingo", "ember", "fennel", "gravel", "harbor", "ivory", "jasper", "kelp")
+SPLIT_STEPS = {
+    "roadmap/data/steps/split-step.json": '{"title": "amber basil cobalt dingo ember fennel",\n  "why": "gravel harbor ivory jasper kelp."}\n',
+    "roadmap/data/steps/solo-step.json": '{"why": "amber basil cobalt dingo ember fennel gravel."}\n',
+}
+
+
+def closest_repo(steps=CLOSEST_STEPS):
+    """A fixture repo of CLOSEST_FILES, with `steps` (CLOSEST_STEPS by default) as its roadmap ref (refs/remotes/origin/roadmap)."""
     repo = fixture_repo(CLOSEST_FILES)
-    roadmap_ref(repo, CLOSEST_STEPS)
+    roadmap_ref(repo, steps)
     return repo
 
 
@@ -1063,6 +1072,19 @@ class PriorWorkTests(unittest.TestCase):
                          "the line before the last is not a plain sources line: %r" % lines[-2:])
         _, tail = piped_run(repo, self.env, " | tail -2", CLOSEST_WORDS)
         self.assertIn("(closest: beta-step)", tail, "`tail -2` of the run drops the closest id: %r" % tail)
+
+    def test_prior_work_scores_a_closest_step_on_the_words_of_all_its_lines(self):
+        # Catches: a closest step scored on its first line only (`in_text(lines[0])` in lint/search_claims.py `_closest`, where the
+        # unit's lines are joined). split-step holds six of the eleven words on its first line and five on its second, so scored on
+        # its first line it holds six, and solo-step, which holds seven on one line, prints first. Joined, split-step holds all eleven.
+        self.assert_tool()
+        repo = closest_repo(SPLIT_STEPS)
+        self.addCleanup(shutil.rmtree, repo, True)
+        code, lines, _ = run_with(repo, self.env, "--prior-work", *SPLIT_WORDS)
+        self.assertEqual(code, 0, "a run with no hit exited %d, which reads as a failed call" % code)
+        steps = [line for line in lines if line.startswith("closest step:")]
+        self.assertTrue(steps, "the run printed no closest step, so no step names the words: %s" % lines)
+        self.assertIn("split-step", steps[0], "the first closest step is not split-step, whose words sit on two of its lines: %r" % steps[:1])
 
     def run_found(self, rows):
         """(lines, searches) of a --prior-work run of PRIOR_WORD in the prior repo, with `rows` pull-request rows: the lines the run
