@@ -34,10 +34,23 @@ function Write-Utf8([string]$Path, [string]$Text) {
     [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding $false))
 }
 
+# The interpreter for the run folder: the first of python3, python, py that runs. Get-Command alone is not enough: the
+# Microsoft Store stub python3.exe is found on a PC with no Python, and it fails when it runs.
+function Get-Python {
+    foreach ($c in @('python3', 'python', 'py')) {
+        if (-not (Get-Command $c -ErrorAction SilentlyContinue)) { continue }
+        & $c -I -c 'pass' | Out-Null
+        if ($LASTEXITCODE -eq 0) { return $c }
+    }
+    return $null
+}
+$Py = Get-Python
+if (-not $Py) { Write-Host 'FAIL: run folder: no python3, python or py runs on this PC'; exit 1 }
+
 # The run folder (decision test-temp-standard): lint/_test_temp.py makes it under the repo's one temp root and sweeps
 # the old run folders. Its python removes the folder when that python exits, so this script makes the folder again,
 # and removes it at the end.
-$RunDir = (& python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())' (Join-Path $Here 'lint') | Select-Object -Last 1)
+$RunDir = (& $Py -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())' (Join-Path $Here 'lint') | Select-Object -Last 1)
 if (-not $RunDir) { Write-Host 'FAIL: run folder: lint/_test_temp.py made no run folder'; exit 1 }
 New-Item -ItemType Directory -Force -Path $RunDir | Out-Null
 
