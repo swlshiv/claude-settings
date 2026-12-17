@@ -536,7 +536,8 @@ def agent_handoff_judge(payload, tool, path):
     if brief is None:
         record(tool, "noted", "agent-handoff-brief", "unknown: no brief read")
     elif not re.search(r"(?<![\w.-])%s\.md(?![\w-])" % re.escape(sid), brief, re.IGNORECASE):
-        refuse(tool, "deny", "agent-handoff-brief", AGENT_HANDOFF_REASON % path, path)
+        # The shell reader hands over a Windows path with forward slashes (`_shell_text_paths`); the reason names it as the OS spells it.
+        refuse(tool, "deny", "agent-handoff-brief", AGENT_HANDOFF_REASON % os.path.normpath(path), path)
 
 
 HANDOFF_RULING_REASON = (
