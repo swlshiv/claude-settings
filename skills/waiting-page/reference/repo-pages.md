@@ -33,7 +33,7 @@ key. It never reuses main's.
    does not mark the repo as rolled out; that is its own key, `"rolled-out": true`, added only in the repo's roll-out.
 5. Check with `python3 ~/.claude/lint/layout.py waiting-page <repo root>`.
 
-This session's account. A session reads the link of its own account, not the first link. Its account UUID is
+This session's account. A session reads the link of its own account. When it has no account label, or its account has no link, it reads the first link (`lint/layout.py` `waiting_page` falls back to `links[0]`; `lint/layout.py` `link_for_account` itself never does). Its account UUID is
 the environment value `CLAUDE_CODE_ACCOUNT_UUID` (`lint/layout.py` `session_account`). The map `account-labels.json` (`{"<uuid>": "<label>"}`) sits in
 `${CLAUDE_CONFIG_DIR:-~/.claude}` (`lint/layout.py` `_account_labels_path`), never in a repo, and maps that UUID to the account label used in `links`.
 Record it once per account with `python3 ~/.claude/lint/layout.py account-label <label>`: exit 0 wrote the entry

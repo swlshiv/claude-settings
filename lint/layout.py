@@ -580,6 +580,13 @@ def set_account_label(label):
     os.replace(scratch, target)
 
 
+def link_for_account(links, account):
+    """The url of the link in `links` ([{account, url}]) whose account label equals `account` exactly, else None.
+    The one home of "the link of this account": waiting_page, set_waiting_page and export_page's --account filter
+    call it. It never falls back to another link: what a missing link means is the caller's choice."""
+    return next((link["url"] for link in links if link["account"] == account), None)
+
+
 def waiting_page(root, account=None):
     """The URL of the waiting page of `root` (skill waiting-page): the link of `account` in the registry entry whose
     role is "waiting-page", else its first link. An entry with no links falls through to the old "waiting-page" key. With no
@@ -591,7 +598,8 @@ def waiting_page(root, account=None):
         return "unknown"
     if account is None:
         account = session_account()
-    return next((link["url"] for link in links if link["account"] == account), links[0]["url"])
+    found = link_for_account(links, account)
+    return links[0]["url"] if found is None else found
 
 
 def set_waiting_page(root, url, account):
@@ -611,7 +619,7 @@ def set_waiting_page(root, url, account):
         held = next((e for e in found if e["role"] == WAITING_ROLE), None)
         if held is not None:
             links = data[ARTIFACTS][[e["id"] for e in found].index(held["id"])]["links"]
-            same = next((link for link in links if link["account"] == account), None)
+            same = next((link for link in links if link_for_account([link], account) is not None), None)
             if same is None:
                 links.insert(0, {"account": account, "url": url})
             elif artifact_id(same["url"]) == artifact_id(url):
