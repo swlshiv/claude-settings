@@ -4526,24 +4526,39 @@ def merge_tree(root, ours, theirs):
         return "conflict", fields[0], [f for f in fields[1:] if f]
     return "unknown", None, [f"git merge-tree exited {c}: {' '.join(out.split())[:200]}"]
 
-CONFLICT_MARKERS = ("<<<<<<<", ">>>>>>>")  # the lines git writes round a conflicted hunk; `=======` is left out, since a page's own text may hold such a line
+CONFLICT_OPEN, CONFLICT_BASE, CONFLICT_MID, CONFLICT_CLOSE = "<<<<<<<", "|||||||", "=======", ">>>>>>>"  # the lines git writes round a conflicted hunk; the base line shows only in a diff3 style
 
 def block_only_conflict(text):
-    """True when `text`, a concept page as `git merge-tree` wrote it, holds one marker pair of the generated block, at least one conflict marker line, and every
-    conflict marker line lies between the two block markers: the conflict is the block's alone, which the generator rewrites. False for no text (a failed read),
-    a page that concept_block_span rejects (not exactly one marker pair), no conflict marker line, or a marker line outside the block. Pure; no git start."""
+    """True when `text`, a concept page as `git merge-tree` wrote it, holds one marker pair of the generated block and at least one whole conflict hunk, and every
+    hunk and every `<<<<<<<` or `>>>>>>>` line lies between the two block markers: the conflict is the block's alone, which the generator rewrites. A hunk is a
+    `<<<<<<<` line, then `=======`, then `>>>>>>>`, in that order; a `=======` line outside a hunk is plain text. False for no text (a failed read), a page that
+    concept_block_span rejects (not exactly one marker pair), no whole hunk (a file-level conflict keeps the text and writes no hunk), a `>>>>>>>` with no `<<<<<<<`
+    before it, an unclosed hunk, a nested `<<<<<<<`, or a `<<<<<<<` or `>>>>>>>` line outside the block. Pure; no git start."""
     if text is None:
         return False
     try:
         begin, end = concept_block_span(text)
     except ConceptError:
         return False
-    marks, pos = [], 0
+    stage, hunks, pos = 0, 0, 0  # stage: 0 outside a hunk, 1 after `<<<<<<<`, 2 after its `=======`
     for line in text.splitlines(keepends=True):
-        if line.startswith(CONFLICT_MARKERS):
-            marks.append(pos)
+        word = line[:7]
+        if word in (CONFLICT_OPEN, CONFLICT_CLOSE) and not begin < pos < end:
+            return False
+        if word == CONFLICT_OPEN:
+            if stage:
+                return False
+            stage = 1
+        elif word == CONFLICT_BASE and stage == 1:
+            pass
+        elif line.rstrip("\r\n") == CONFLICT_MID and stage == 1:
+            stage = 2
+        elif word == CONFLICT_CLOSE:
+            if stage != 2:
+                return False
+            stage, hunks = 0, hunks + 1
         pos += len(line)
-    return bool(marks) and all(begin < at < end for at in marks)
+    return stage == 0 and hunks > 0
 
 def conflicting_files(root, ours, theirs):
     """-> (state, files) of `git merge-tree --write-tree` on two commits: "clean" (exit 0), "conflict" with the conflicted paths (exit 1),
