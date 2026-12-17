@@ -13,7 +13,7 @@
       "Copied lists check",
       "Record slug length",
       "Glossary homes and avoided names",
-      "Windows split guard",
+      "Windows split suite",
       "Cost line pins",
       "Prompt rule-id lint",
       "Mutant anchor census",
@@ -55,7 +55,7 @@
       "checks-3:Cut list check",
       "checks-3:Hook dup-name check",
       "checks-2:Map check",
-      "checks-2:Scanner trap lint"
+      "checks-2:Scanner trap suite"
     ],
     "lintJobs": [
       "checks",
@@ -65,7 +65,7 @@
     ],
     "lintSuites": [
       "Opt-in CI template fixture suites",
-      "checks-2:Scanner trap lint",
+      "checks-2:Scanner trap suite",
       "checks-rest:Record stamp engine fixture suite",
       "checks-rest:Record stamp action fixture suite",
       "shell-macos:Shell syntax check, install.sh",
