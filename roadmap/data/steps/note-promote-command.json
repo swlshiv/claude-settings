@@ -1,0 +1,12 @@
+{
+  "id": "note-promote-command",
+  "title": "A command turns a note with two sightings into a debt, so CI's only green route is the conversion",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-17T13:46:32-06:00",
+  "why": "Lane agent-spawn-prompts, relayed 13:4x CST Dec 17 (not checked by triage). His words, typed in that lane's chat at 13:45 CST: \"there's gotta be some mechanical way that CI itself makes it become a debt if agents are gonna be this rebellious\". He has not yet said to build the lane's proposal.",
+  "note": "The gap (the lane's account): check_record_slugs (lint/check_record_slugs.py) fails a note that reaches 2 sightings and says to move it to a debt file, but leaves the conversion to the agent. In PR 4991 (read on GitHub as merged, closed) the lane reverted the second sighting instead of filing the debt, so the finding was dropped and CI went green. Proposed fix, the lane's: add check_record_slugs.py --promote <note>, which writes the debt file from the note (What, Where, Decision none or the named slug, a Retire line left as a marked placeholder, the Seen line carried) and deletes the note file; CI fails while the Retire placeholder stands, so the only green route is through the conversion. Open: whether a revert of a Seen bump (a note's sighting count going down in a diff) should fail the check. Kin: decision notes-sightings-expiry (an edit may not lower the count or drop the field, on its face), step notes-expiry-has-an-actor, step archive-notes-expiry-row-delete. Guard or check: yes, the check itself. Not started, no builder; build only on his word.",
+  "source": "message from lane agent-spawn-prompts, 13:4x CST Dec 17 2026 (relayed; PR 4991 read on GitHub by triage)"
+}
