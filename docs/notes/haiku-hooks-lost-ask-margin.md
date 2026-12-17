@@ -1,0 +1,1 @@
+- haiku-hooks-lost-ask-margin: docs/decisions/haiku-prompt-hooks.md:44 leaves the lost-ask call out of its list of calls that take the margin row, but `handoff_lost_lines` (hooks/guard_handoff.py:534, rule handoff-lost-ask) takes judge-margin-past-ruling. Governing decision: outsider-fixed-numbers (its line 150 gives the lost-ask judge that row). Seen: 2026-12-17 x1
