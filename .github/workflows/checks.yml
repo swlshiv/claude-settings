@@ -299,7 +299,7 @@ jobs:
 
       # Judges base..HEAD for a KEPT pair that lint/test_ruled_store.py adds with no Reader-added trailer. It reads that one file and the
       # range's commit messages through lint/check_red_run.py, so it shares the Red-run trailer's flag: the flag also turns on for a change
-      # to check_red_run.py or the guard files it imports. Exit 3 (git cannot read the range) fails the step, as an unread base fails the lints above.
+      # to check_red_run.py or the guard files it imports. Exit 2 (git cannot read the range) fails the step, as an unread base fails the lints above.
       # Named a suite and given the records-only skip because it runs a test file, which the step-name and records-only rules read as a suite.
       - name: Kept growth suite
         if: ${{ !cancelled() && (github.event_name == 'pull_request' && needs.scope.outputs.lint_red_run == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
