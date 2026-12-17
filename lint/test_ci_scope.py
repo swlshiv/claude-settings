@@ -2162,6 +2162,27 @@ def import_time_nodes(stmts):
                          if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)))
 
 
+def import_time_closure(root, roots, folders):
+    """-> the repo files the roots import when they load, the roots included: the sibling of import_closure. Each module counts its
+    import-time imports (import_time_nodes, with imported_names on each import and call). The selector counts every import at any depth,
+    because its own lazy imports run in its functions. A module name counts only when it resolves under `folders`, as in import_closure."""
+    found, todo = set(roots), list(roots)
+    while todo:
+        rel = todo.pop()
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        nodes = ast.walk(tree) if rel == SELECTOR else import_time_nodes(tree.body)
+        for node in nodes:
+            if not isinstance(node, (ast.Import, ast.ImportFrom, ast.Call)):
+                continue
+            for name in imported_names(node):
+                hit = repo_module(root, name, folders)
+                if hit and hit not in found:
+                    found.add(hit)
+                    todo.append(hit)
+    return found
+
+
 def census_import_targets(node, stems):
     """The tracked files a module-level import statement names, by stem (an import of a name the repository does not hold names none)."""
     if isinstance(node, ast.Import):
@@ -2508,9 +2529,13 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         self.assertNotEqual(self.suites_of(got), "all", "control: a selector that answers inside the limit gives no `all`")
 
     def test_a_change_to_the_selector_or_any_file_it_imports_gives_all(self):
-        # Named failure: an edit to the selector, or to a module it imports, changes what the selector picks, so the run can no longer
-        # trust the picks, and every suite runs. The closure is the selector's own import closure: its imports at any depth.
-        closure = import_closure(REPO, [SELECTOR], ["hooks", "lint", "testing"])
+        # Named failure: an edit to the selector, or to a module it loads, changes what the selector picks, so the run can no longer
+        # trust the picks, and every suite runs. The closure is import_time_closure: each module's import-time imports, and every import
+        # at any depth in the selector itself. Not walked: a lazy import in any other module of the closure. hooks/_nowindow.py loads
+        # limits, guard_load_brake and guard_stream inside functions, and those run only when the disk watch is on, which CI never does.
+        # The CI selector run loads 5 repo modules, none of them those (measured with CI=true). ci-scope.sh's arm also lists
+        # hooks/cut_list.py and hooks/git_bash.py, which only a lazy import reaches: this walk does not check them, so they stay as extras.
+        closure = import_time_closure(REPO, [SELECTOR], ["hooks", "lint", "testing"])
         self.assertIn(SELECTOR, closure)
         self.assertGreater(len(closure), 1, "the selector imports at least one module of its own")
         for p in sorted(closure):
