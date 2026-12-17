@@ -171,8 +171,9 @@ add("test-author: an Edit that adds a deselect flag to a test run line in a conf
     rule=TA, tool="Edit", file_path=TW_CI, old_string="        run: python3 tests/test_a.py\n",
     new_string="        run: python3 -m pytest --deselect tests/test_a.py::test_a tests/test_a.py\n",
     carries=("builder", "Report"), **_tw_auth(TW_TEST_MID))
-# Case W14 (pin, CRLF): the deselect Edit of W4 in a CRLF workflow. Its old text has no line end, so the file holds it and
-# the whole file reaches the check. An old text ending in LF is not found in CRLF, and the gate refuses it unread.
+# Case W14 (pin, CRLF): the deselect Edit of W4 in a CRLF workflow. Its old text has no line end, so it is found in the
+# file, which holds CRLF, and the whole file reaches the check. An old text ending in LF is read as LF too (`lf_text`);
+# s23264 case 11 pins that.
 add("test-author: an Edit that adds a deselect flag to a test run line in a CRLF workflow is refused", "deny", rule=TA,
     tool="Edit", file_path=TW_CI_CRLF, old_string="        run: python3 tests/test_a.py",
     new_string="        run: python3 -m pytest --deselect tests/test_a.py::test_a tests/test_a.py",
@@ -227,6 +228,53 @@ add("test-author: an Edit that removes the markers of a conflicted workflow and 
 add("test-author: an Edit that adds an if on the lint step of a conflicted workflow is allowed", "allow", tool="Edit",
     file_path=TW_CI, old_string="      - name: Lint\n",
     new_string="      - name: Lint\n        if: github.ref == 'refs/heads/main'\n", **_tw_auth(TW_TEST_MID))
+# An untouched step of a test-conflict merge runs `-k "not slow"`, above the conflict. No write adds that line, but the
+# check reads the whole result, so a keep-both write must not count the line as added.
+TW_SLOW_STEP = '      - name: Test slow\n        run: python3 -m pytest -k "not slow" tests/test_slow.py\n'
+TW_SLOW_CI_BASE = TW_BASE_CI + TW_SLOW_STEP
+TW_SLOW_MID = diff_repo("tw-slow-mid", lambda w: _tw_mid(
+    w, [(TEST_A, LANE_TEXT), (CI, TW_SLOW_CI_BASE + TW_LANE_STEP)],
+    [(TEST_A, TW_MAIN_TEST), (CI, TW_SLOW_CI_BASE + TW_MAIN_STEP)], [TEST_A, CI]), files={**TW_FILES, CI: TW_SLOW_CI_BASE})
+TW_SLOW_CI = os.path.join(TW_SLOW_MID, CI)
+# Case W21: a Write that keeps both test steps is allowed, though the untouched step's `-k "not slow"`
+# line is in the result. The line is not added by the write, so the check must not read it as added.
+add("test-author: a Write that keeps both test steps of a conflicted workflow is allowed when an untouched step runs -k "
+    "not slow", "allow", tool="Write", file_path=TW_SLOW_CI, content=TW_SLOW_CI_BASE + TW_LANE_STEP + TW_MAIN_STEP,
+    **_tw_auth(TW_SLOW_MID))
+# Case W22 (pin, CRLF): an Edit whose own old and new strings carry CRLF line ends, in a CRLF conflicted workflow, is
+# allowed. The file is read as LF, so the strings are read as LF too (`lf_text`); without that the CRLF old text is not
+# found. An LF old string needs no such step: the file is already read as LF (s23264 case 11 pins that).
+add("test-author: an Edit whose old and new strings carry CRLF line ends in a CRLF conflicted workflow is allowed",
+    "allow", tool="Edit", file_path=TW_CI_CRLF, old_string="      - name: Lint\r\n",
+    new_string="      - name: Lint\r\n        if: github.ref == 'refs/heads/main'\r\n", **_tw_auth(TW_TEST_MID_CRLF))
+
+# A test-conflict merge in which the lane's test a step holds continue-on-error above its run line, and main changes that
+# run line. The conflict block then holds the disabler with the lane's run line below it, so the conflicted text shows
+# the step whole. A merge commit keeps the disabler (W19) or resolves it away (W20); the commit's verdict reads the result.
+TW_RUN_QUIET = "        run: python3 tests/test_a.py --quiet\n"
+TW_MAIN_QUIET_CI = "on: push\njobs:\n  check:\n    steps:\n" + CI_LINT + "      - name: Test a\n" + TW_RUN_QUIET
+
+
+def _tw_disable_done(resolve_ci):
+    """The disabler merge, committed with the workflow resolved to `resolve_ci`."""
+    return lambda w: _tw_commit(
+        w, [(TEST_A, LANE_TEXT), (CI, TW_DISABLE_CONT_LANE)], [(TEST_A, TW_MAIN_TEST), (CI, TW_MAIN_QUIET_CI)],
+        [TEST_A, CI], [(TEST_A, LANE_TEXT + MAIN_CASE), (CI, resolve_ci)])
+
+
+TW_KEEP_DONE = diff_repo("tw-keep-done", _tw_disable_done(TW_DISABLE_CONT_LANE), files=TW_FILES)
+TW_DROP_DISABLE_DONE = diff_repo("tw-drop-disable-done", _tw_disable_done(TW_MAIN_QUIET_CI), files=TW_FILES)
+
+# Case W19: a merge commit keeps the lane's continue-on-error on a test step of a conflicted workflow.
+# The disabler sits on both sides of the merge's diff, so only the result holds it, and the commit logs author-diff.
+LOG_CHECKS_EXTRA.append(("builder-refuse: a test-author merge commit that keeps a continue-on-error on a test step of a "
+                         "conflicted workflow logs author-diff",
+                         logged_case("tw-keep-done", "test-author", "auth1", "author-diff")))
+# Case W20 (pin, control): the same merge resolved to main's side drops the continue-on-error. The result holds no disabler,
+# so the commit logs nothing, though the conflicted text holds one.
+LOG_CHECKS_EXTRA.append(("builder-refuse: a test-author merge commit that resolves away a continue-on-error on a test step "
+                         "of a conflicted workflow logs no author-diff",
+                         author_silent_case(TW_DROP_DISABLE_DONE, "tw-drop-disable-done")))
 
 # Case W11 (red today): a merge commit that resolves a conflicted lint line of a workflow is not logged when the
 # builder's check passes. Today's commit check reads the lint line as a non-test step and logs author-diff.
