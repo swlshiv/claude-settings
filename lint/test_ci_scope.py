@@ -2431,15 +2431,35 @@ def census_files(root=REPO):
     return files
 
 
+# The entries of WHOLE_TREE_SUITES that census_hits does not find. The census stays static: it sees no call into another module's top
+# level, and no listing reached through a load_family alias (`_m.os.walk`). Each name here still lists the repository, or is kept on
+# the conservative side, so the queue runs it. Ratchet: a named suite that the census starts to find must leave this set.
+# copy-of: hooks/mutate_guard.py: the seven list entries the static census cannot see, a subset of WHOLE_TREE_SUITES; no pointer can name them
+CENSUS_BLIND_SUITES = frozenset((
+    "lint/test_report_guard_review.py",  # install_layout lists lint/ and hooks/ via a for-loop root (test:308); no census rule binds it
+    "merge/test_review_tally.py",  # imports test_merge, whose top level calls audit.cite_homes() (test_merge.py:48): lists output-styles/
+    "merge/test_lost_work.py",  # the same import-time listing, through test_merge.py:48
+    "merge/test_lane_lint.py",  # lane_lint, tool_key and tool_files walk the tool tree (merge_lane_lint.py, `_m.os.walk`) via load_family
+    "merge/test_ledger_out.py",  # kept: no in-process listing in a full run; child processes are not traced
+    "merge/test_merge_beat.py",  # kept: no in-process listing in a full run; its child job is not traced
+    "merge/test_combine_train.py",  # kept: no in-process listing in a full run (109 tests); its child merge runs are not traced
+))
+
+
 class WholeTreeCensus(unittest.TestCase):
-    """WHOLE_TREE_SUITES lists exactly the suites that census_hits finds in the tracked tree: a suite that lists the repository's own
-    files goes red on a file no Python import reaches (hooks/test_nowindow.py on a bare `gh` start in merge/merge.py), so the queue
-    always runs it. A listing inside a string is no read (merge/test_merge.py holds one, in a fixture)."""
+    """WHOLE_TREE_SUITES lists the suites that census_hits finds in the tracked tree, plus exactly CENSUS_BLIND_SUITES: a suite that lists
+    the repository's own files goes red on a file no Python import reaches (hooks/test_nowindow.py on a bare `gh` start in
+    merge/merge.py), so the queue always runs it. A listing inside a string is no read (merge/test_merge.py holds one, in a fixture)."""
 
     def test_whole_tree_suites_are_the_suites_the_census_finds(self):
         found = census_hits(census_files())
-        self.assertEqual(sorted(found), sorted(whole_tree_suites()),
-                         "WHOLE_TREE_SUITES must name each suite that lists the repository's own files; the census finds %s" % sorted(found))
+        listed = set(whole_tree_suites())
+        self.assertEqual(sorted(found - listed), [],
+                         "WHOLE_TREE_SUITES must name each suite that lists the repository's own files; "
+                         "the census finds these and the list lacks them")
+        self.assertEqual(sorted(listed - found), sorted(CENSUS_BLIND_SUITES),
+                         "WHOLE_TREE_SUITES minus the census's finds must be CENSUS_BLIND_SUITES exactly "
+                         "(a named suite the census finds leaves the set)")
         self.assertEqual(census_hits({"hooks/test_x.py": "S = '''os.walk(REPO)'''\n# os.walk(REPO)\n"}), set(),
                          "a listing inside a string or a comment is no read")
 
