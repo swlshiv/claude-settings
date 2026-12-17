@@ -121,7 +121,7 @@ SAVED_PASS_FOLDER = "lane-lint-pass"  # under the clone's git dir: one small fil
 SAVED_PASS_MAX_BYTES = 4096
 SAVED_PASS_KEEP = 3  # the most saved results kept after a save: the new one and the newest others; older ones are deleted
 SAVED_PART_STALE_SECONDS = 3600  # a .part file this old is the leftover of a killed save; a younger one may be a live save's
-TOOL_ROOT = _m.os.path.dirname(_m.os.path.dirname(_m.os.path.abspath(__file__)))  # the tool's own tree: merge/merge.py sits two levels under it
+TOOL_ROOT = _m.os.path.dirname(_m.os.path.dirname(_m.os.path.abspath(__file__)))  # the tool's own tree: this file, like merge/merge.py, sits two levels under it
 
 TOOL_TREE_FOLDERS = ("lint", "actions", "hooks", "bin", "merge")  # the folders of the tool's tree that the checks job reads or runs; each is hashed whole, and tool_files adds the files LINT_FILES names outside them
 TOOL_TREE_SKIP_DIRS = frozenset({"__pycache__", ".git"})  # bytecode and git state are not source: a run writes them with no edit
