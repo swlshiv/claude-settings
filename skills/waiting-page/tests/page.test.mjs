@@ -7582,8 +7582,8 @@ for (const [width, height] of ASK_AND_SEND_SIZES) {
     assert.ok(Object.values(parts).every((v) => v >= 0.9), `with an ask receipt showing, the send receipt's parts are not all in view at rest (${all}, 90% or more each)`);
   });
 }
-// At 520 px wide or less the ask receipt's Undo leads, in the first row above its words, not beside them (page.html, the `.askrcpt .sline` rule in its
-// 520 px query). A box that shows the Undo in full can cut the words under it; the first-line cases below read those words.
+// At 520 px wide or less the ask receipt's Undo leads the words only while no send receipt shows; beside send receipts it sits beside them (page.html,
+// the `.askrcpt .sline` rules in its 520 px queries). A box that shows the Undo in full can cut the words under it; the first-line cases below read those words.
 test("ask receipt: with a send receipt beside it, the ask receipt's Undo shows in view at rest, at 360 by 480", async (t) => {
   const page = await askAndSendReceipts(t, 360, 480); if (!page) return;
   const undo = await page.evaluate(() => window.__shown("#askRcpt #askUndo"));
