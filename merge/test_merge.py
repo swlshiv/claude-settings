@@ -20638,13 +20638,12 @@ class PullsHost(merge.Host):
 
 class OtherPrHoldsNoHead(unittest.TestCase):
     """head_read judges the settled head alone. Another ready pull request's running CI holds no merge, and no read of the open pull
-    requests is made for it (decision no-merge-during-batch-ci is retired)."""
+    requests is made for it."""
 
     def other_pr_busy_host(self):
-        """Own head green; pull request 2 on main, ready, with its check still running. The guard's old flag is set as the guard set it."""
+        """Own head green; pull request 2 on main, ready, with its check still running."""
         host = PullsHost([batch_pull(1, OWN_SHA), batch_pull(2, OTHER_SHA)],
                          {OWN_SHA: [batch_run("checks", "completed", "success")], OTHER_SHA: [batch_run("checks")]})
-        host.batch_brake = {}
         self.assertEqual(host.check_state(2, OTHER_SHA, "checks"), "pending", "precondition: pull request 2's check is running")
         return host
 
