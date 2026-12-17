@@ -200,7 +200,7 @@ To drop it, type:
 /intercom cancel
 ```
 
-The list: four header rows, then one block per message. The "Due" row reads "late" when one ack landed more than one beat past the due time. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each state. The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago". Two blocks, real output:
+The list: four header rows, then one block per message. The "Due" row reads "late" when one ack landed more than one beat past the due time. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each state. The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago". Three blocks, real output:
 
 ```
 From repo-a
@@ -218,6 +218,11 @@ From repo-a
     repo-b: refused
     repo-c: queued
     repo-d: not reached
+
+From repo-a
+  Due 07:00 yesterday.
+  Says: Lunch moved
+  No session was open then.
 ```
 
 The refusals. A refused input writes nothing:
@@ -230,6 +235,23 @@ Use one of:
 /intercom at 7am <text>
 /intercom at 19:30 <text>
 /intercom in 30m <text>
+```
+
+```
+Nothing was saved.
+Add the words to send.
+/intercom <text>
+```
+
+A confirm whose read-back fails:
+
+```
+Could not tell if it was saved.
+The draft is gone.
+If it is not listed, write it again.
+
+To check, type:
+/intercom
 ```
 
 A session at or over the wind-down line, or with a stop mark, waits until it clears. A message sent after its due time reads "Message from <sender> sent late, was due <time>: <text>". When the due time is not on the day of the send, the line names the day: "yesterday", or "<n> days ago". It sends at the next beat, and nothing drops it for lateness. "Delivered" never appears.

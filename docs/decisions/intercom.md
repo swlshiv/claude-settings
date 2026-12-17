@@ -1,5 +1,9 @@
 # Intercom: one typed message reaches every local session
 
+## The question
+
+How does one message that the person types reach every live local session on this computer?
+
 ## The ask
 
 Owner's ask, verbatim (the brief does not record its time):
@@ -28,8 +32,8 @@ Only the person's typed command can draft, confirm or cancel. The origin check i
 
 - Draft: `/intercom [at <time>] [wind down] <text>` writes the person's draft, the key `intercom-draft:<senderId>`. It sends nothing. The preview lists the sessions open now, the exact text with the sender line, the due time, and the line `/intercom confirm`.
 - Time forms: `at 7am`, `at 7:30pm` or `at 19:30` is the next such time on the computer's clock. `in 30m` or `in 2h` is that long from now. With no time, the message is due now. Only the leading words are read. A time word in the middle of the text is text.
-- Text: any words. The text is written into the prompt whole. A leading `wind down` (after the time, if there is one) sets the wind-down action. The prompt then also holds the `/safe-stop` text (decision `safe-stop-queues-one-prompt`). A `wind down` later in the text is text.
-- Confirm: `/intercom confirm` deletes the draft first, then writes the message, the key `intercom:<msgId>`. The message holds the sender, the text, the due time, the action and the list of recipients. The reply says "saved", not "queued". If the write throws and the read-back also throws, the reply reads "Could not tell if it was saved." If the write throws and the read-back finds the message, the reply adds "The write reported an error, but the message was saved." If no other session is open now, the reply says so. With a due time ahead, it adds "Sessions open at the due time also get it." The sample replies are in "Commands and output".
+- Text: any words, written into the prompt whole. A leading `wind down` (after the time, if there is one) sets the wind-down action. The prompt then also holds the `/safe-stop` text (decision `safe-stop-queues-one-prompt`). A `wind down` later in the text is text.
+- Confirm: `/intercom confirm` deletes the draft first, then writes the message, the key `intercom:<msgId>`. The message holds the sender, the text, the due time, the action and the list of recipients. The reply says "Intercom saved.", not "queued". If the write throws and the read-back also throws, the reply reads "Could not tell if it was saved.", "The draft is gone." and "If it is not listed, write it again." If the write throws and the read-back finds the message, the reply adds "The write reported an error, but the message was saved." The reply also says how many sessions are open now, and with a due time ahead it adds "Sessions open at the due time also get it." Sample replies are in `mods/session-board/README.md`.
 - Who gets it: a session gets the message if either of these holds. Its id is on the list frozen at confirm. Or its mod loaded at or before the due time, and no ack for the message exists under an id this process left behind. A session that started after the due time gets nothing. A session loaded before the due time but not on the list gets the message once. The sender gets none of its own message, before or after a `/clear` or a resume. A listed session that has ended gets nothing.
 - `/clear` and resume: a session that does `/clear` keeps its message, and the message reaches it under its new id. A session that already took the message under the old id does not take it again under the new id.
 - Cancel: `/intercom cancel` deletes the draft. Nothing is sent.
@@ -37,182 +41,6 @@ Only the person's typed command can draft, confirm or cancel. The origin check i
 - The prompt reads "Message from <sender> sent <HH:MM>: <text>". A message sent more than one beat past its due time reads "Message from <sender> sent late, was due <HH:MM>: <text>" instead. When the due time is not on the day of the send, the line names the day: "yesterday" for one day before, or "<n> days ago". Lateness drops no message. The late message sends at the next beat.
 - Waiting: a session at or over the wind-down line (88%, decision `usage-brake`) waits. A session with a stop mark (`stopped:<id>`) also waits. Each gets its message once its usage drops or its mark clears. After a wind-down message, the session's other due messages wait for a later beat.
 - Sweep: at session start and at each board read, the mod deletes a message only when two things hold. First, it is a day past the later of its sent and due time (`GC_MS`, the mod's one-day limit for its records). Second, every listed recipient has an ack for it, or has no live session entry left. A day alone drops nothing. Its ack keys go with it. The second test reads the confirm-time list only, so a session loaded by the due time and not on the list does not hold a message back.
-
-## Commands and output
-
-The commands, one per line:
-
-- `/intercom <text>`: writes a draft and shows the preview. It sends nothing.
-- `/intercom at 7am <text>`: the same, due at the next 7am. `at 7:30pm` and `at 19:30` also read. `at 7` alone is refused.
-- `/intercom in 30m <text>`: due 30 minutes from now. `in 2h` also reads, and so do `in 30 minutes` and `in 2 hours`.
-- `/intercom wind down <text>` and `/intercom at 7am wind down <text>`: the same, and the prompt also holds the safe-stop text.
-- `/intercom confirm`: saves the draft as the message.
-- `/intercom cancel`: drops the draft.
-- `/intercom`: lists each message and each recipient's state.
-
-The preview, with no time, one session open:
-
-```
-Intercom draft. Nothing goes out until you confirm.
-It reaches local sessions only.
-
-To 1 session open now:
-  repo-b
-
-Due now.
-
-Message from repo-a, sent at the due time:
-  Stand up
-
-To send it, type:
-/intercom confirm
-
-To drop it, type:
-/intercom cancel
-```
-
-The preview, with a wind-down time, two sessions open:
-
-```
-Intercom draft. Nothing goes out until you confirm.
-It reaches local sessions only.
-
-To 2 sessions open now:
-  repo-b
-  repo-c
-
-Sessions open at the due time will get it too.
-
-Due 07:00 tomorrow.
-Each session then runs a safe stop.
-
-Message from repo-a, sent at the due time:
-  Wifi cuts off at 7:30. Save your work.
-
-To send it, type:
-/intercom confirm
-
-To drop it, type:
-/intercom cancel
-```
-
-The confirm reply, two sessions open:
-
-```
-Intercom saved.
-2 sessions are open now.
-Sessions open at the due time also get it.
-Due 07:00 tomorrow.
-Each open session checks every 30 s.
-It reaches local sessions only.
-
-To see each session, type:
-/intercom
-```
-
-The confirm reply, one session open, due now:
-
-```
-Intercom saved.
-1 session is open now.
-Due now.
-Each open session checks every 30 s.
-It reaches local sessions only.
-
-To see each session, type:
-/intercom
-```
-
-The confirm reply, nobody open, due ahead:
-
-```
-Intercom saved.
-No other session is open now.
-Sessions open at the due time also get it.
-Due 09:42 today.
-Each open session checks every 30 s.
-It reaches local sessions only.
-
-To see each session, type:
-/intercom
-```
-
-The list: four header rows, then one block per message. Each block has a "Due" row, which reads "late" when one ack landed more than one beat past the due time. The label "Says:" shows the text, cut at 52 characters with an ellipsis, and the characters `<`, `>`, `&`, `"` and a backtick show as underscores. The label "Sessions:" lists each recipient's state. A wind-down message has a "Wind down." row. A block with no recipient reads "No session was listed.". Two samples, both real:
-
-```
-Intercom reaches local sessions only.
-Each open session checks every 30 s.
-Queued means the session took the prompt.
-A closed or sleeping session is checked again when it wakes.
-
-From repo-a
-  Wind down.
-  Due 07:00.
-  Says: Wifi cuts off at 7:30. Save your work.
-  Sessions:
-    repo-b: queued
-    repo-c: may be queued
-```
-
-```
-Intercom reaches local sessions only.
-Each open session checks every 30 s.
-Queued means the session took the prompt.
-A closed or sleeping session is checked again when it wakes.
-
-From repo-a
-  Due 07:00 yesterday, late.
-  Says: Standup moved to 10
-  Sessions:
-    repo-b: refused
-    repo-c: queued
-    repo-d: not reached
-```
-
-The day word in a "Due" row is "yesterday", "tomorrow", "in <n> days" or "<n> days ago". A due time on today's date has no day word. With no message yet, the list shows the four header rows and "No messages yet. To write one, type:" and "/intercom <text>".
-
-The refusals. Most start with "Nothing was saved." A message from anyone but the person starts with "Ignored.":
-
-```
-Nothing was saved.
-Time not understood.
-
-Use one of:
-/intercom at 7am <text>
-/intercom at 19:30 <text>
-/intercom in 30m <text>
-```
-
-```
-Nothing was saved.
-Add the words to send.
-```
-
-```
-Nothing was saved.
-Nobody is at this session.
-The draft stays.
-```
-
-```
-Ignored. Only a person typing it can write a message.
-Nothing was saved.
-```
-
-```
-Nothing was saved.
-There is no draft to confirm.
-
-To write one, type:
-/intercom <text>
-```
-
-The sent prompt, on time, and late from the day before:
-
-```
-Message from repo-a sent 07:00: Wifi cuts off at 7:30. Save your work.
-Message from repo-a sent late, was due yesterday 07:00: Standup moved to 10
-```
 
 ## States
 
@@ -235,13 +63,15 @@ Message from repo-a sent late, was due yesterday 07:00: Standup moved to 10
 - A session loaded another way may use another store file, so it is not reached (`mods/session-board/README.md`, Limits; unmeasured).
 - The origin check does not prove a person typed the command. `/brake` has the same limit.
 
+## Cost
+
+The cost, in short: the beat adds no process and no timer. The beat lists the store keys once when no intercom key exists. When a message exists, it reads each intercom key once, and a delivery writes at most two ack writes. The counts are pinned by the named test cases in decision `session-board-mod-limits`, section "The intercom command". The per-call cost is unmeasured.
+
 ## Why
 
 - Route A adds no process and no timer. The due time is a value in the store. The session's own 30 s beat checks it, inside a process already running (rule `outcomes-mechanize-rules`).
 - Route B, the mailbox, reaches cloud sessions and other machines. An idle session wakes for it only through `mail wait`, a background process (decision `session-messages`, section "The doorbell: mail wait"). Route A needs no such process.
 - The usage brake already prompts each session from its own beat (decision `usage-brake`, "The mod sends no message to another session"). Route A uses the same shape.
-
-The cost is in decision `session-board-mod-limits`, section "The intercom command".
 
 ## Open points
 
@@ -250,7 +80,7 @@ The cost is in decision `session-board-mod-limits`, section "The intercom comman
 
 ## Build (picks, not ruled)
 
-These picks come from the coordinator's final design, built in commits dd8809a5d0 and 2a9478fd31 (round 3, code 601e8cc7c4). The owner did not word them:
+These picks come from the coordinator's design. The owner did not word them:
 
 - Eligibility: the list frozen at confirm, or a mod loaded by the due time, as in "The rule".
 - Time forms `at <time>` and `in <length>`, as above.
@@ -261,7 +91,7 @@ These picks come from the coordinator's final design, built in commits dd8809a5d
 
 ## Unmeasured
 
-- The per-call cost of each store read and write. The cost line in `session-board-mod-limits` gives the pinned counts.
+- The per-call cost of each store read and write.
 - Whether a queued prompt starts a turn in the app.
 - How often a session with the mod runs its beat.
 
