@@ -1074,12 +1074,20 @@ EOF
   if [ $rc -ne 0 ] || { [ ! -e "$landed" ] && [ ! -L "$landed" ]; }; then
     bad "$name" "run 1 did not land hooks/retired-hook.sh (rc $rc): $(install_problems)"; rm -rf "$h"; return
   fi
+  # An own file in the checkout, beside the shipped hooks and outside the tarball record: run 2 must keep it.
+  own="$h/claude-settings/hooks/own-hook.sh"; printf 'mine\n' > "$own"
+  record="$h/.claude-cfg/backups/tarball-files.txt"
+  if [ ! -f "$record" ] || grep -qx 'hooks/own-hook.sh' "$record"; then
+    bad "$name" "scope: run 1 did not write the tarball record without the own file: $record"; rm -rf "$h"; return
+  fi
   cp "$work/repo.tar.gz" "$stub_bin/serve.tar.gz"
   cloud_install "$h" "$cwd" "$stub_bin" ""
   if [ $rc -ne 0 ]; then
     bad "$name" "run 2 exited $rc: $(install_problems)"
   elif [ -e "$landed" ] || [ -L "$landed" ]; then
     bad "$name" "main no longer ships hooks/retired-hook.sh, yet its landed copy is still there after a tarball install"
+  elif [ ! -f "$own" ]; then
+    bad "$name" "run 2 removed an own file the tarball never shipped: $own"
   else
     ok "$name"
   fi
