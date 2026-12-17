@@ -114,7 +114,7 @@ EMBEDDED_TEMPLATES = (
 UUID_INSIDE_LABELS = tuple(label % part for label, uuid_text in EMBEDDED_TEMPLATES for part in (uuid_text, uuid_text.upper()))
 NOT_HEX_32 = "0123456789abcdef0123456789abcdeg"  # 32 characters, 31 hex digits and a g: not a UUID in any spelling
 # Labels in use, and labels a fix must keep accepting: the hex-like ones, the short hyphenated ones, and the 32-character one.
-PLAIN_LABELS = ("gmail", "dec7", "outlook", "work", "a1b2c3d4", "deadbeef", "dec-7", "work-2", NOT_HEX_32)
+PLAIN_LABELS = ("gmail", "dec7", "outlook", "work", "a1b2c3d4", "deadbeef", "dec-7", "work-2", "1234-5678", NOT_HEX_32)
 
 
 class Tree(unittest.TestCase):
