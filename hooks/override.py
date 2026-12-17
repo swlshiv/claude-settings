@@ -1146,6 +1146,9 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
 # receiver, two chat files for one id, a record the quote only cuts, a record already used once. There is no clock or age limit.
 RELAY_RULE = "owner-override"  # the rule column of the relay's guard.log lines
 RELAY_UNREAD, RELAY_UNMATCHED, RELAY_SPENT = "relay-unread", "relay-unmatched", "relay-spent"
+RELAY_SCHEDULED = "relay-scheduled"  # the prompt is text a session scheduled or the harness wrote (session_wrote)
+RELAY_MISPLACED = "relay-misplaced"  # a Grant line that shares its line with other words
+RELAY_DECLINED = "relay-declined"  # the grants took the matched words and granted nothing (a judge no, an unreadable ask)
 RELAY_SOURCE = OPUS_ASK_SOURCES[1]  # the `source` the matched words carry into the grant chain: "user", what the owner's own typed turn carries
 RELAY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")  # a desktop session's or a chat's id as a file name: no separator, no dot
 RELAY_KEY_FOLDER = ("state", "relay")  # the spend-once keys, one file per matched record
@@ -1229,34 +1232,43 @@ def _relay_refused(session_id, decision, why):
     return None
 
 
-def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None):
+def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcript=None):
     """A relayed override or held model (decision owner-override). The prompt opens with a peer frame and holds one RELAY_LINE
-    (shared_names): `Grant: "<words>" (owner, <time>) covers <act>`. The act text and the time are never read. The sender is the
-    frame's own `from="local_<uuid>"`, never text the relayer typed. The words count when they equal one whole record the
+    (shared_names): `Grant: "<words>" (owner, <time>) covers <act>`, alone on its line. The act text and the time are never
+    read. The sender is the frame's own `from="local_<uuid>"`, never text the relayer typed. A `from="uds:..."` frame (a
+    socket peer, whose `from-session` is text the relayer chose) names no desktop record, so it is RELAY_UNREAD: no live
+    desktop frame is measured to carry anything but `local_<uuid>`. The words count when they equal one whole record the
     owner typed in the sender's chat or one of its prior chats (desktop_chats, transcript_for, _whole_records). Then they go
     to grant, grant_model_ask and grant_override_ask as the owner's typed turn (source RELAY_SOURCE), with the receiver's own
     session id and no transcript: that is the whole route. No in service or brake line goes this way, and a refusal no
     override lifts stays: a relay writes only an override or a held model. Returns what the first of the three returns.
-    Fails closed, each a guard.log line: UNKNOWN (cloud receiver, sender or chat not found uniquely, unreadable chat, a
-    key store that cannot be written) is RELAY_UNREAD; no whole record equals the quote is RELAY_UNMATCHED; every matching
-    record was used once before is RELAY_SPENT. The use is spent before the grant, as a file in state/relay/, and given back
-    when the grant returns nothing, so a judge's no does not burn the record (a judge error that ends a hold returns a
-    value, so that use stays spent). Every chat of the sender must read: one unknown chat is RELAY_UNREAD. No clock. Cost: no read for a prompt with no peer frame."""
+    Fails closed, each a guard.log line under RELAY_RULE and one line to the receiver. RELAY_UNREAD: UNKNOWN (cloud receiver,
+    sender or chat not found uniquely, unreadable chat, a key store that cannot be written, a grant whose write failed).
+    RELAY_UNMATCHED: no whole record equals the quote. RELAY_SPENT: every matching record was used once before.
+    RELAY_SCHEDULED: session_wrote reads the whole relayed prompt against the receiver's `transcript` and each chat of the
+    sender, so a prompt a session scheduled (CronCreate, ScheduleWakeup) or the harness wrote grants nothing, whatever it
+    quotes. RELAY_MISPLACED: a Grant line that shares its line. RELAY_DECLINED: the grants granted nothing. The use is
+    spent before the grant, as a file in state/relay/, and stays spent on a judge no or a judge error, so the same record
+    cannot be asked again; it is given back only when the grant itself raised (a read or write failed). Every chat of the
+    sender must read: one unknown chat is RELAY_UNREAD. No clock. Cost: no read for a prompt with no peer frame."""
     if relay_line_re is None or not PEER_FRAME_TAGS or _path(session_id) is None or not isinstance(prompt, str):
         return None
     text = _typed(prompt).lstrip()
-    transcript = _transcript_module()
-    if not transcript.opens_with_frame({"message": {"content": prompt}}, PEER_FRAME_TAGS):
+    transcript_mod = _transcript_module()
+    if not transcript_mod.opens_with_frame({"message": {"content": prompt}}, PEER_FRAME_TAGS):
         return None
-    lines = [hit for hit in (relay_line_re().fullmatch(line.strip()) for line in text.splitlines()) if hit]
+    pattern = relay_line_re()
+    lines = [hit for hit in (pattern.fullmatch(line.strip()) for line in text.splitlines()) if hit]
     if not lines:
+        if any(pattern.search(line) for line in text.splitlines()):
+            return _relay_refused(session_id, RELAY_MISPLACED, "the Grant line shares its line with other words")
         return None  # a peer message with no quote
     if len(lines) > 1:
         return _relay_refused(session_id, RELAY_UNMATCHED, "the message holds more than one Grant line")
     if os.environ.get(LANE_ENV) or _cloud():
         return _relay_refused(session_id, RELAY_UNREAD, "a cloud session cannot read the sender's chat")
     start = text.find("<cross-session-message")  # the frame opens_with_frame found, past any app block ahead of it
-    sender = transcript.CROSS_SESSION_FROM.match(text, start) if start >= 0 else None
+    sender = transcript_mod.CROSS_SESSION_FROM.match(text, start) if start >= 0 else None
     local = sender.group(1) if sender else ""
     chats = desktop_chats(local[len(DESKTOP_PREFIX):]) if local.startswith(DESKTOP_PREFIX) else None
     if chats is None:
@@ -1265,24 +1277,31 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None):
     chat_records = [(chat_id, _whole_records(chat_id, wanted)) for chat_id in chats]
     if any(records is None for _, records in chat_records):
         return _relay_refused(session_id, RELAY_UNREAD, "a chat of the sender could not be read")
+    if any(session_wrote(prompt, path) for path in [transcript] + [transcript_for(chat_id) for chat_id in chats]):
+        return _relay_refused(session_id, RELAY_SCHEDULED, "the prompt is text a session scheduled or the harness wrote")
     spent = False
     for chat_id, records in chat_records:
         for key, words in records:
             folder = os.path.join(config_dir(), *RELAY_KEY_FOLDER)
+            keyfile = os.path.join(folder, key + ".key")
             try:
                 os.makedirs(folder, exist_ok=True)
-                os.close(os.open(os.path.join(folder, key + ".key"), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+                os.close(os.open(keyfile, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
             except FileExistsError:
                 spent = True
                 continue
             except OSError:
                 return _relay_refused(session_id, RELAY_UNREAD, "the spend-once key store cannot be written")
-            result = _relay_chain(session_id, words, at, judge, scope_judge)
-            if result is None:  # nothing was written: the record is not used up
+            try:
+                result = _relay_chain(session_id, words, at, judge, scope_judge)
+            except Exception as exc:  # a read or write of the grant failed: nothing was granted, so the record is not used up
                 try:
-                    os.remove(os.path.join(folder, key + ".key"))
+                    os.remove(keyfile)
                 except OSError:
                     pass
+                return _relay_refused(session_id, RELAY_UNREAD, "the grant could not run (%s)" % " ".join(str(exc).split()))
+            if result is None:  # a judge no or error that ended no hold: the record stays spent
+                return _relay_refused(session_id, RELAY_DECLINED, "the owner's words, quoted whole, granted nothing")
             return result
     if spent:
         return _relay_refused(session_id, RELAY_SPENT, "that record of the owner was used once already")
@@ -1295,14 +1314,11 @@ def _cloud():
 
 
 def _relay_chain(session_id, words, at, judge, scope_judge):
-    """The matched words through the three grants, in local_time.grant_override's order, as the owner's typed turn."""
-    try:
-        return (grant(session_id, words, at, transcript=None, source=RELAY_SOURCE)
-                or grant_model_ask(session_id, words, at, judge=judge, transcript=None, source=RELAY_SOURCE, scope_judge=scope_judge)
-                or grant_override_ask(session_id, words, at, transcript=None, source=RELAY_SOURCE))
-    except Exception as exc:  # advisory: a grant that cannot run grants nothing
-        print("override: a relayed grant counts nothing (%s)." % " ".join(str(exc).split()))
-        return None
+    """The matched words through the three grants, in local_time.grant_override's order, as the owner's typed turn. An
+    exception goes to the caller, which gives the use back."""
+    return (grant(session_id, words, at, transcript=None, source=RELAY_SOURCE)
+            or grant_model_ask(session_id, words, at, judge=judge, transcript=None, source=RELAY_SOURCE, scope_judge=scope_judge)
+            or grant_override_ask(session_id, words, at, transcript=None, source=RELAY_SOURCE))
 
 
 def _service_folder():
