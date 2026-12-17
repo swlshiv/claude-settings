@@ -149,7 +149,7 @@ TW_SPLIT_MID = diff_repo("tw-split-mid", _tw_split_mid, files=TW_FILES)
 TW_SPLIT_CI = os.path.join(TW_SPLIT_MID, CI)
 
 # Case W1 (red today): a Write that keeps both test steps of a conflicted workflow is allowed. The result holds
-# no check the builder's verdict refuses. Today's gate reads the conflict markers as non-test lines and refuses.
+# no check the builder's verdict refuses. Today's check reads the conflict markers as non-test lines and refuses.
 add("test-author: a Write that keeps both test steps of a conflicted workflow in a test-conflict merge is allowed",
     "allow", tool="Write", file_path=TW_CI, content=KEEP_BOTH, **_tw_auth(TW_TEST_MID))
 # Case W2 (pin): a Write that resolves the conflicted workflow to the lane side drops the test step of main, so it is

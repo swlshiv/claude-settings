@@ -32,7 +32,7 @@ ROWS = [
      "if pairs and all(not workflow_builder_refused(o, n) for o, n in pairs):",
      "guard", "adds if false to a test step in a conflicted workflow is refused"),
     ("test-author merge route: the verdict reads only the lines a write adds, so a resolution that keeps a side's disabler is allowed",
-     'return workflow_builder_refused(before, after) or workflow_builder_refused("", after)',
+     "return workflow_builder_refused(before, after) or workflow_builder_refused(without_conflict_hunks(before), after)",
      "return workflow_builder_refused(before, after)",
      "guard", "a Write that resolves a conflicted workflow to the lane side and keeps continue-on-error on a test step"),
     ("test-author merge commit: the verdict reads only the lines a commit adds, so a merge that keeps a side's disabler logs nothing",
