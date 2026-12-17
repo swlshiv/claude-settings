@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -2563,6 +2564,65 @@ class StepRecordsTests(RepoCase):
                     proc.kill()
                 proc.wait()
             worker.join(5)
+
+    def test_a_grandchild_that_holds_the_pipes_does_not_hold_the_read_past_its_timeout(self):
+        """timeout ends the whole read when a child of git holds git's stdout and stderr open. The timer ends git and
+        every process below it, so the read answers "unreadable: git timed out" at the timeout, and the grandchild is
+        gone when the call returns. The stub git starts that grandchild, which inherits the pipes and blocks on a pipe
+        this test holds, then blocks on the grandchild. No clock is read: the answer is the state and the thread's join."""
+        if os.name == "nt":
+            self.skipTest("POSIX only: the stub passes a pipe to its grandchild with pass_fds, which has no Windows form")
+        reader = self.reader()
+        repo = self.make_repo("pipe-holder", store=step_tree("alpha"))
+        stub = (
+            "import os, subprocess, sys\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()'], stdin=int(sys.argv[1]))\n"
+            "os.write(int(sys.argv[2]), str(child.pid).encode() + b'\\n')\n"
+            "child.wait()\n"
+        )
+        hold_read, hold_write = os.pipe()  # the grandchild's stdin; only this test holds hold_write, so the grandchild blocks on it
+        ready_read, ready_write = os.pipe()  # the stub writes its grandchild's pid here, once the grandchild holds the pipes
+        started, holders, box = [], [], {}
+        real_popen = ruled_store._nowindow.Popen
+
+        def stalled(argv, *args, **kwargs):
+            proc = real_popen([sys.executable, "-c", stub, str(hold_read), str(ready_write)], *args,
+                              pass_fds=(hold_read, ready_write), **kwargs)
+            started.append(proc)
+            # The timer starts after this call returns, so it starts only once the grandchild holds the pipes.
+            holders.extend(int(pid) for pid in os.read(ready_read, 32).split())
+            return proc
+
+        def read():
+            try:
+                box["out"] = reader(repo, timeout=1)
+            except Exception as exc:  # a raise fails the case by name, not as an unhandled error in the thread
+                box["raised"] = exc
+
+        worker = threading.Thread(target=read, daemon=True)
+        try:
+            with mock.patch.object(ruled_store._nowindow, "Popen", new=stalled):
+                worker.start()
+                worker.join(10)  # a hang cap, far above timeout=1: only a read that never returns reaches it
+            self.assertTrue(started and holders, "scope: the stub git did not start its grandchild")
+            self.assertFalse(worker.is_alive(), "step_records still blocked 10 s after timeout=1: the timer ended git, "
+                                                "and the grandchild that holds git's pipes outlived it")
+            self.assertNotIn("raised", box, "step_records raised: %r" % (box.get("raised"),))
+            _records, state, _bad = box["out"]
+            self.assertTrue(state.startswith("unreadable"), "the state of a read whose git timed out: %r" % (state,))
+        finally:
+            os.close(hold_write)  # the grandchild reads EOF here and exits
+            for pid in holders:
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGKILL)  # reap the grandchild, whatever the read did
+            for proc in started:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+            os.close(ready_write)  # with the stub ended, this is the last write end: a read still waiting for a pid ends
+            worker.join(10)
+            os.close(ready_read)
+            os.close(hold_read)
 
     def test_an_extras_file_that_is_no_utf8_reads_as_unreadable_not_a_raise(self):
         """layout.record_branch reads the extras file as UTF-8. A file that is not UTF-8 raises UnicodeDecodeError, which
