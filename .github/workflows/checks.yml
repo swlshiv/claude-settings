@@ -3055,13 +3055,14 @@ jobs:
       # fetch bound (the CLAUDE_SETTINGS_FETCH_TIMEOUT export in hooks/test_install_src.sh). The next five are the bash twins of the
       # whole-install PowerShell cases retired in migration step 4d of decision install-sh-stays-off-windows (putfile_nogap1: no
       # gap in a refresh; winpath_*: the Windows user PATH). mvretry1 to mvretry3 pin the retry of a refused landing rename, and
-      # copyfallback1 pins the copy a run lands when no symlink can be made. The cap is provisional and unmeasured, on a
+      # copyfallback1 pins the copy a run lands when no symlink can be made. copystall1 and linkstall1 pin a copy-mode rerun
+      # that keeps a file link present through a stalled rename. The cap is provisional and unmeasured, on a
       # runner and on the owner's PC. A hang fails this CI step by name at its cap, not the job's.
       - name: install.sh Windows cases (session start, no-gap, user PATH) suite
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.code == 'true' }}
         shell: bash
         timeout-minutes: 20 # provisional
-        run: sh hooks/test_install_src.sh caseF1 caseG1 putfile_nogap1 winpath_table winpath_twice1 winpath_override1 winpath_rc1 mvretry1 mvretry2 mvretry3 copyfallback1
+        run: sh hooks/test_install_src.sh caseF1 caseG1 putfile_nogap1 winpath_table winpath_twice1 winpath_override1 winpath_rc1 mvretry1 mvretry2 mvretry3 copyfallback1 copystall1 linkstall1
 
       - name: Mod and map-skill tests
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.mods == 'true' }}
