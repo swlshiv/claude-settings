@@ -8,7 +8,7 @@
 #   draft_unqueued: true only on a draft pull request whose base is not known to have a merge_queue rule; checks.yml reads it in the if of all-jobs-passed, queue-deferred and ci-done.
 #   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   per lint step (the four pull-request steps of the `checks` job; each runs only when a file its lint reads changed):
-#     lint_red_run (Red-run trailer: any non-.md path, and a .md path under a test folder, since lint/check_red_run.py asks hooks/guard.py is_test_rel),
+#     lint_red_run (Red-run trailer: any non-.md path, and a .md path under a test folder, since lint/check_red_run.py asks hooks/guard.py is_test_rel. Kept growth suite shares it: it reads lint/test_ruled_store.py and the commit messages through check_red_run.py),
 #     lint_plan_refuter (Plan refuter line: a path under docs/plans/, and the files lint/check_plan_refuter.py imports),
 #     lint_ruling_kind (Ruling kind check: a path under docs/decisions/, and the rule files CLAUDE.md and output-styles/shiv-stylisms.md),
 #     lint_comment_narration (Comment narration check: any non-.md path; the checker reads no .md file. Time-pinned new-finding check and Copied lists check share it: each reads only non-.md paths).
@@ -135,9 +135,9 @@ if [ -n "$files" ]; then
       # directly: the guard flag would also start the guard suites, which this action does not touch. A .md edit runs none of these jobs.
       actions/playwright-setup/*.md) ;;
       actions/playwright-setup/*|.github/shoot/*) on="$on code shoot checks_guard " ;;
-      # merge.py: guard.py loads it. layout.json: guard.py reads it; layout.py: ste_lint.py and hook_catalog.py (merge.py) import it.
+      # merge.py: guard.py loads it; so does each merge/merge_<family>.py, which merge.py loads at its end (decision merge-split-by-family). layout.json: guard.py reads it; layout.py: ste_lint.py and hook_catalog.py (merge.py) import it.
       # check_silent_undo.py: merge.py imports it.
-      merge/merge.py) on="$on $M $W $X code guard " ;;
+      merge/merge.py|merge/merge_*.py) on="$on $M $W $X code guard " ;;
       lint/layout.json|lint/layout.py) on="$on $M $R $Z $W $X code guard " ;;
       lint/check_silent_undo.py) on="$on $M code " ;;
       merge/*|bin/merge|bin/merge.cmd|.github/stamp.json) on="$on $M $S code " ;;

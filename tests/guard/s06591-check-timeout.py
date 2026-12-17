@@ -62,11 +62,13 @@ add("check-timeout: a PowerShell lane lint under run_in_background with no limit
 # THE MERGE TOOL'S BOUND IS NOT READ. A copy of the guard whose merge tool assigns no LINT_SECONDS still refuses a lane
 # lint with a limit, in the foreground and in the background: the rule reads no bound to decide. The copy is the guard
 # family with its merge tool beside it, the tool's own imports, and the bound's line replaced by a no-op.
+# No verdict here depends on the copy's merge.py: a copy with merge.py alone gives the same verdict.
 CHECK_TIMEOUT_NOBOUND_FOLDER = os.path.join(ROOT, "guard-no-lint-bound")
 CHECK_TIMEOUT_NOBOUND_GUARD = os.path.join(CHECK_TIMEOUT_NOBOUND_FOLDER, "hooks", "guard.py")
 
 
 import re  # the copy's bound line is edited below
+import merge_tool_copy  # noqa: E402  the merge tool and the family files it loads by path (testing/merge_tool_copy.py)
 
 
 def _build_no_lint_bound():
@@ -74,8 +76,8 @@ def _build_no_lint_bound():
     hooks = os.path.join(folder, "hooks")
     os.makedirs(hooks, exist_ok=True)
     copy_guard_family(hooks)
-    os.makedirs(os.path.join(folder, "merge"), exist_ok=True)
-    with open(os.path.join(REPO, "merge", "merge.py"), encoding="utf-8") as handle:
+    merge_tool_copy.copy_merge_tool(REPO, folder)  # merge.py and each family file it loads by path, so the copy loads
+    with open(os.path.join(folder, "merge", "merge.py"), encoding="utf-8") as handle:
         text = handle.read()
     edited = re.sub(r'^(\s*)LINT_SECONDS = limits\.limit\("merge-lint-seconds"\)\s*$', r"\1pass", text, flags=re.M)
     with open(os.path.join(folder, "merge", "merge.py"), "w", encoding="utf-8") as handle:

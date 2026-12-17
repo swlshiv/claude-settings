@@ -364,18 +364,10 @@ MUTATIONS = [
     # ---- the keep rule, both directions (plan, "Phase 2") ----
     ("keep rule: the ancestry test never proves a branch empty",
      "git_reads",
-     '    answer = _git(where, "merge-base", "--is-ancestor", branch, base)\n'
-     '    if answer is None:\n'
-     '        return None\n'
      '    if answer.returncode == 0:\n'
-     '        return True\n'
-     '    if answer.returncode == 1:\n'
-     '        return False if is_shallow(where) is False else None\n'
-     '    return None',
-     '    answer = _git(where, "merge-base", "--is-ancestor", branch, base)\n'
-     '    if answer is None:\n'
-     '        return None\n'
-     '    return False',
+     '        return True, ""',
+     '    if answer.returncode == 0:\n'
+     '        return False, ""',
      "test_ancestor_reaps"),
     ("keep rule: the git-cherry patch test never proves a branch empty",
      "git_reads",

@@ -345,6 +345,13 @@ def _fetch_store_ref(repo_dir):
     return done.returncode == 0
 
 
+def fetch_store_tip(fetch_branch):
+    """Fetch the store's branch through the caller's own fetch, and return what it returns. `fetch_branch(branch)` takes the
+    branch name alone: the caller's fetch carries its own limits (depth, token, silence stop), so a caller that must send no
+    token or ask for one commit keeps that rule and does not spell the store's branch. Starts nothing itself."""
+    return fetch_branch(STORE_REF.partition("/")[2])
+
+
 def read_store_at_commit(repo_dir, commit):
     """(entries, state) of the store at a recorded `commit`. When repo_dir does not hold the commit, one fetch of the
     store branch from origin runs and the read is tried again. A commit still missing, or a failed fetch, gives
