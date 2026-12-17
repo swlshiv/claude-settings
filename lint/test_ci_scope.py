@@ -3079,6 +3079,18 @@ def conjuncts(value):
     return None if m is None else {part.strip().strip("()").strip() for part in m.group(1).split("&&")}
 
 
+def if_without_suites_term(value):
+    """The `${{ ... }}` value with the suites term a suite step ends in taken off (split.drop_suites_term, the one home of that read).
+    The term is a suite's own scope, which test_checks_step_scope.py checks, so the flag and pull-request conjuncts compare without it.
+    A value with no term comes back as it is. A value that is only the term comes back as it is too, so its flag is missing and the
+    comparison fails."""
+    m = re.fullmatch(r"\$\{\{(.*)\}\}", value or "")
+    if m is None:
+        return value
+    expr = split.drop_suites_term(m.group(1).strip())
+    return value if expr is None else f"${{{{ {expr} }}}}"
+
+
 class LintStepWorkflow(unittest.TestCase):
     """checks.yml: each pull-request lint step names its scope flag with the pull-request condition, the scope job declares
     each flag, and the Silent undo check, which reads every merge, keeps the pull-request condition alone."""
@@ -3110,7 +3122,8 @@ class LintStepWorkflow(unittest.TestCase):
                 with self.subTest(step=name):
                     raw = self.step_if(name)
                     want = {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"} | LINT_EXTRA.get(name, set())
-                    self.assertEqual(conjuncts(raw), want, f"{name} must run on {flag} and on a pull request; its if: is {raw!r}")
+                    self.assertEqual(conjuncts(if_without_suites_term(raw)), want,
+                                     f"{name} must run on {flag} and on a pull request; its if: is {raw!r}")
 
     def test_the_scope_job_declares_each_lint_flag(self):
         self.assertIsNotNone(self.scope, "checks.yml has no scope job")
