@@ -1,6 +1,6 @@
 # session-board
 
-A mod. It adds three commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, and sets either one. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs. It draws nothing else. It calls no model.
+A mod. It adds four commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, and sets either one. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs. `/intercom` sends one typed message to every live local session on this computer. It draws nothing else. It calls no model.
 
 ## /board
 
@@ -152,3 +152,35 @@ On a subscription account, the level is the higher of the all-models `five_hour`
 - At 96%, the hardstop: every call is refused, the git lines and the handoff too. Only the typed override lifts it.
 - Each refusal names rule `usage-brake`, writes one `guard.log` line and honours an owner override (`hooks/override.py`), all in one python start (a second with `python` when `python3` fails). Nothing starts while nothing is refused, except the python the wind-down prompt runs once per crossing.
 - Not known: whether a refusal reaches workflow agents and engine forks. One Haiku run saw it reach an Explore agent. See decision `usage-brake`.
+
+## /intercom
+
+`/intercom` sends one typed message to every live local session on this computer. It reaches local sessions only. No session sends to another. Each session checks on its own 30 s beat and sends itself one prompt. Decision `intercom` holds the ruling, the states and the open points.
+
+Commands, one per line:
+
+- `/intercom <text>` writes a draft and shows a preview. It sends nothing.
+- `/intercom at 7am <text>` writes the same draft, due at the next 7am on the computer's clock. `at 7:30pm` and `at 19:30` also read.
+- `/intercom in 30m <text>` writes the draft, due 30 minutes from now. `in 2h` also reads.
+- `/intercom at 7am wind down <text>` also sends the safe-stop text in the same prompt, once.
+- `/intercom confirm` sends the draft. Only the person can send it, and only in an attended session.
+- `/intercom cancel` deletes the draft.
+- `/intercom` lists each message and each session's state.
+
+The preview shows the recipients, the exact text with the sender line, the due time, and the line `/intercom confirm`.
+
+States, one per session:
+
+- `queued`: the host took the prompt. It waits for the session's next turn.
+- `refused`: the host dropped the prompt.
+- `waiting`: the due time has not come.
+- `not reached`: the due time came and the session wrote no final ack.
+
+A session at or over the wind-down line, or with a stop mark, waits until it clears. A message sent after its due time reads "sent late, was due <time>". "Delivered" never appears.
+
+What it cannot promise:
+
+- A closed app, a sleeping computer or a session without the mod gets nothing until it runs its beat again.
+- A cloud session or a session on another machine is not reached.
+- A queued prompt may never start a turn (debt `sb-command-turn-unknown`).
+- Nothing reads whether a session acted on the message.

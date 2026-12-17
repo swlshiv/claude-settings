@@ -40,7 +40,7 @@ The same reading is shown by `/brake`, `/brake usage` and `/board text`: each wi
 
 Gap, accepted (ruling `own-usage-brake-slash-command-picks`, the self-edit pick): the store file is plain JSON at `~/.claude/plugins/store/session-board_<install>.json` with no guard on it. A session under 92% can still edit that file, and so move or loosen the lines, or change a saved reading, stop mark or resume request. The owner chose to add no guard.
 
-The mod sends no message to another session. A Resume press on `/board` saves a request in the store. The session it names reads its own request on its heartbeat and sends the prompt to itself, never while its level is at or over the wind-down line. So a press in one session starts a turn in another.
+The mod sends no message to another session. A Resume press on `/board` saves a request in the store. The session it names reads its own request on its heartbeat and sends the prompt to itself, never while its level is at or over the wind-down line. So a press in one session starts a turn in another. `/intercom` is a second self-prompt route: a typed `/intercom` writes store keys, and each session's own beat sends its own prompt (decision `intercom`).
 
 Whether the desktop app and a terminal share one store file is unmeasured. Observed 2026-12-10: one `session-board_claude-settings-*.json` exists on this Mac, last written 2026-12-05.
 
