@@ -1205,8 +1205,10 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 /* The ask receipt's Undo sits in the first row, beside its words, on a phone too, so the receipt's own scroll, which a cap sets when send receipts show, is the only thing that cuts it. */
 .askrcpt .sline { align-items: start; }
 @media (max-width: 520px) {
-  .askrcpt .sline { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .askrcpt .sline .btn { grid-column: 3; justify-self: end; }
+  /* The Undo leads and the words follow under it, in the same column, so the words keep the whole width. */
+  .askrcpt .sline > .g { grid-row: 1 / span 2; }
+  .askrcpt .sline .btn { grid-column: 2; grid-row: 1; justify-self: start; }
+  .askrcpt .sline > span:not(.g) { grid-column: 2; grid-row: 2; }
 }
 /* Where the send receipts leave the open sheet too little room, they give way (fitSheet). Out of the flow they take no room and keep their layout, so a receipt lands and scrolls as it would in sight. */
 #sent.behind { position: absolute; left: 0; right: 0; bottom: 100%; visibility: hidden; }
@@ -1223,7 +1225,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 /* A long ask receipt scrolls inside, so the Send row and the cards stay in view. 35dvh picked by eye. */
 .askrcpt .in { width: 100%; min-height: 0; padding-block: 8px; max-height: 35dvh; overflow: auto; }
 /* Beside send receipts it takes about half the stack's 40%, so they keep room to show. */
-.bar:has(> #sent:not([hidden])) > .askrcpt .in { max-height: 17dvh; }
+.bar:has(> #sent:not([hidden], .behind)) > .askrcpt .in { max-height: 17dvh; }
 /* At the page's phone width (520px) the sheet takes the whole width. */
 @media (max-width: 520px) { .asksheet { left: 0; right: 0; width: auto; bottom: 100%; border-radius: 16px 16px 0 0; border-bottom: 0; } }
 @media (forced-colors: active) { .fab, .asksheet { border-color: CanvasText; } }
@@ -3892,7 +3894,7 @@ function armClose(p, ms, seen) {
 // The send receipts stay beside the open sheet while its whole content fits with them there. Else they give way, so the Ask box is in sight. Each call decides
 // from the layout with the receipts shown, so the answer does not depend on what the last call decided.
 function fitSheet() {
-  const box = $("sent"), sheet = $("askSheet");
+  const box = $("sent"), sheet = $("askSheet"), formAt = $("askForm").scrollTop;
   box.classList.remove("behind");
   sheet.classList.remove("tight");
   syncBarH();
@@ -3900,7 +3902,7 @@ function fitSheet() {
   if (!$("askSheet").hidden && !box.hidden && clipped()) { box.classList.add("behind"); syncBarH(); }
   // The fields keep the box's first line and the list its floor. A form that still overflows scrolls as one, with the buttons stuck to its foot.
   const form = $("askForm");
-  if (!sheet.hidden && form.scrollHeight > form.clientHeight + 1) sheet.classList.add("tight");
+  if (!sheet.hidden && form.scrollHeight > form.clientHeight + 1) { sheet.classList.add("tight"); $("askForm").scrollTop = formAt; } // the toggle clamps the form's scroll, so it is put back
   if (!sheet.hidden) keepBoxLine();
   holdSent();
   paintSentUndo();
