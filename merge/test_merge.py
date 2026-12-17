@@ -15650,6 +15650,15 @@ class MergeImport(unittest.TestCase):
         r = subprocess.run([sys.executable, tool, "7", "--confirm"], cwd=root, capture_output=True, text=True)
         self.assert_one_clear_line(r, "NameError")
 
+    def test_the_copy_holds_each_family_file_merge_loads(self):
+        """The copy holds merge.py and each family file it loads by path. Without them the copy fails to load, so the cases above
+        would pass on a copy that never ran the tool."""
+        root, _ = self.tool_root()
+        families = merge_tool_copy.family_files(os.path.dirname(HERE))
+        self.assertTrue(families, "merge.py loads no family file, so this case proves nothing")
+        for rel in families:
+            self.assertTrue(os.path.isfile(os.path.join(root, rel)), "the copy lacks %s, which merge.py loads by path" % rel)
+
 def parser_long_options(parser):
     """Every long option the parser's actions name."""
     return {s for action in parser._actions for s in action.option_strings if s.startswith("--")}
