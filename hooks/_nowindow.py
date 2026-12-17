@@ -2,7 +2,7 @@
 
 Why: console windows kept popping into the foreground on
 Windows when a hook, mod or tool started a helper program. Every product file that starts a child
-process calls the wrappers here, never `subprocess` directly. lint/test_no_window_spawn.py scans for
+process calls the wrappers here, never `subprocess` directly. lint/check_no_window_spawn.py scans for
 a raw call. hooks/test_nowindow.py pins this contract.
 
 Each wrapper is a drop-in for the `subprocess` function of the same name. On Windows it ORs
@@ -163,6 +163,10 @@ def resolve_program(name, env=None):
     lookup. With no Git Bash, `bash` comes back as Git's usual install path, never the launcher. On POSIX this is plain shutil.which. For any other
     program `name` itself comes back when PATH holds no such program, so the start fails the way a bare name does."""
     env = env or os.environ
+    if name == "gh" and os.name != "nt":  # the gh shim (bin/gh, decision gh-api-budget): found whatever PATH says, so a hook or tool reaches it
+        shim = os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude", "bin", "gh")
+        if os.path.isfile(shim) and os.access(shim, os.X_OK):
+            return shim
     if name == "bash" and os.name == "nt":
         from git_bash import find_git_bash  # hooks/git_bash.py, beside this file
         found = find_git_bash(nt=True, environ=env)

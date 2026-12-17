@@ -1,0 +1,1 @@
+- dry-merge-dates-unpinned: No case pins the fixed dates of the dry merge commit on another base (#4720 review). Seen: 2026-12-12 x1
