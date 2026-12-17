@@ -2,12 +2,12 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "doing",
-  "updatedAt": "2026-12-16T22:26:34-06:00",
+  "status": "todo",
+  "updatedAt": "2026-12-16T23:05:43-06:00",
   "id": "grant-asks-read-claude-md",
   "title": "past_rulings also reads CLAUDE.md rule sentences and Standing grants bullets, so an over-ask about a grant is caught",
   "why": "Even-mechanization lane (S5): the owner's rule that a fact fix needs no grant lives only in a ruling that leaves the ruled store when its step lands.",
-  "source": "message from lane even-mechanization, 22:26 CST Dec 16 2026 (relayed; PR states read on GitHub by triage)",
-  "note": "S5. File ruling own-fact-fix-needs-no-grant in a decision record, then widen past_rulings to CLAUDE.md rule sentences and Standing grants bullets. Remolds step fact-fix-not-a-grant (the CLAUDE.md sentence); the ruling leaves the ruled store when that step lands, so the decision-record home is needed first. The lane also asks the owner whether past_rulings should read CLAUDE.md sentences (draft PR 4445). Home: decision shared-savings-every-surface (draft PR 4445). Not started by triage; the lane's own words, not re-read by me. 22:2x CST Dec 16 (lane even-mechanization, relayed): PR 4673 is open and ready (not a draft), reported in the merge queue (queue state not read by triage).",
-  "pr": 4673
+  "source": "message from lane even-mechanization, 23:06 CST Dec 16 2026 (relayed; PR states read on GitHub by triage at 23:05 CST)",
+  "note": "S5. File ruling own-fact-fix-needs-no-grant in a decision record, then widen past_rulings to CLAUDE.md rule sentences and Standing grants bullets. Remolds step fact-fix-not-a-grant (the CLAUDE.md sentence); the ruling leaves the ruled store when that step lands, so the decision-record home is needed first. The lane also asks the owner whether past_rulings should read CLAUDE.md sentences (draft PR 4445). Home: decision shared-savings-every-surface (draft PR 4445). Not started by triage; the lane's own words, not re-read by me. 22:2x CST Dec 16 (lane even-mechanization, relayed): PR 4673 is open and ready (not a draft), reported in the merge queue (queue state not read by triage). PR 4673 (S5, first change) merged 22:56 CST Dec 16 (merge 61168ca229). The second change, also reading the pointer checkout's CLAUDE.md (item 1169), can now start; no lane or PR yet, so the step is set back to todo.",
+  "pr": null
 }

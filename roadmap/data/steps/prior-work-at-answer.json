@@ -5,11 +5,11 @@
     "prior-work-search-depth"
   ],
   "status": "doing",
-  "updatedAt": "2026-12-16T22:26:34-06:00",
+  "updatedAt": "2026-12-16T23:05:43-06:00",
   "id": "prior-work-at-answer",
   "title": "The question box reads the same prior-work search before a question reaches the owner, and past_rulings folds into it",
   "why": "Even-mechanization lane (S4): a question can reach the owner that a past ruling already settles.",
-  "source": "message from lane even-mechanization, 22:26 CST Dec 16 2026 (relayed; PR states read on GitHub by triage)",
-  "note": "S4. Runs after step prior-work-search-depth (S2), which builds the search it reads. Folds the past_rulings reader into that one search. Home: decision shared-savings-every-surface (draft PR 4445). Not started by triage; the lane's own words, not re-read by me. 21:5x CST Dec 16 (lane even-mechanization, relayed; PRs read on GitHub): now on draft PR 4926 (branch prior-work-at-answer-s4b, head 1768ccae04), replacing PR 4666 and PR 4664, both closed unmerged. Its second part, the past_rulings fold, still waits on draft PR 4673. 22:2x CST Dec 16 (lane even-mechanization, relayed): now draft PR 4936 (branch prior-work-at-answer-s4c, head b915dee7c4), replacing PR 4926, 4666 and 4664, all closed unmerged; this supersedes the 21:56 note naming 4926.",
+  "source": "message from lane even-mechanization, 23:06 CST Dec 16 2026 (relayed; PR states read on GitHub by triage at 23:05 CST)",
+  "note": "S4. Runs after step prior-work-search-depth (S2), which builds the search it reads. Folds the past_rulings reader into that one search. Home: decision shared-savings-every-surface (draft PR 4445). Not started by triage; the lane's own words, not re-read by me. 21:5x CST Dec 16 (lane even-mechanization, relayed; PRs read on GitHub): now on draft PR 4926 (branch prior-work-at-answer-s4b, head 1768ccae04), replacing PR 4666 and PR 4664, both closed unmerged. Its second part, the past_rulings fold, still waits on draft PR 4673. 22:2x CST Dec 16 (lane even-mechanization, relayed): now draft PR 4936 (branch prior-work-at-answer-s4c, head b915dee7c4), replacing PR 4926, 4666 and 4664, all closed unmerged; this supersedes the 21:56 note naming 4926. 23:0x CST Dec 16: PR 4936 is now ready (head 70b6d10de5), waiting for its live-head run before enqueue. The past_rulings fold waited on PR 4673, which merged 22:56 CST.",
   "pr": 4936
 }
