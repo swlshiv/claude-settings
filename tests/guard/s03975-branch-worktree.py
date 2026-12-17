@@ -649,6 +649,29 @@ def git_reads_ancestry_cause_names_the_cap_case():
     return False, "branch_ancestry(main, first commit, timeout=5) with the read timing out reads (%r, %r), want (None, a cause naming timed out after 5)" % (answer, cause)
 
 
+def git_reads_ancestry_cause_names_the_cap_on_the_shallow_probe_case():
+    """A full clone's exit 1 asks the shallow probe. With only that probe capped, the read is unknown, and its cause names the cap."""
+    where, _, side = _history_repo("ancestry-cause-probe-cap")
+    run = _run_that_caps(lambda args: "--is-shallow-repository" in args)
+    answer, cause = _git_reads_with(run).branch_ancestry(where, "main", side, timeout=5)
+    if answer is None and "timed out after 5" in cause:
+        return True, "a full clone whose shallow probe hits the cap of 5 s reads None, and its cause names the cap"
+    return False, "branch_ancestry(main, side commit, timeout=5), shallow probe capped, reads (%r, %r), want (None, a cause naming timed out after 5)" % (answer, cause)
+
+
+def git_reads_ancestry_cause_names_git_fatal_line_past_an_ambiguous_ref_case():
+    """A tag named main beside the branch makes git warn on each read of main. The cause names git's fatal line for the unknown sha, not the warning."""
+    where, first, _ = _history_repo("ancestry-cause-ambiguous")
+    run_vcs(where, "tag", "main", first)
+    unknown = "f" * 40
+    fatal = [line for line in run_vcs(where, "merge-base", "--is-ancestor", "main", unknown).stderr.splitlines() if line.startswith("fatal:")]
+    answer, cause = _load_git_reads().branch_ancestry(where, unknown, "main")
+    if answer is None and fatal and fatal[0] in cause:
+        return True, "an unknown sha beside a branch and a tag named main reads None, and its cause names git's fatal line"
+    return False, "branch_ancestry(unknown sha, main), a tag named main beside the branch, reads (%r, %r), want (None, a cause naming %r)" % (
+        answer, cause, fatal[0] if fatal else "git's fatal line")
+
+
 def git_reads_origin_one_segment_case():
     """An origin path with one segment names no owner, so origin_slug reads None. A pin of the current parse."""
     got = _load_git_reads().origin_slug("https://host/r")

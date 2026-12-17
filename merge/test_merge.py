@@ -15664,6 +15664,18 @@ class HoldsBaseCause(unittest.TestCase):
         self.assertIsNotNone(why, "a shallow clone that cut the path was read as holding the base")
         self.assertIn("shallow clone", why, "the UNKNOWN text does not name the shallow clone: " + why)
 
+    def test_a_shallow_clone_read_that_exits_128_names_the_shallow_clone(self):
+        where = os.path.join(self.t, "shallow-128")
+        error = shallow_clone.make(self.source, where, self.second)  # the clone holds main's tip, cut before its parent
+        self.assertEqual(error, "", "the shallow fixture could not be built: " + error)
+        facts = shallow_clone.facts(where, self.first)
+        self.assertTrue(facts["shallow"] and not facts["pin_present"] and facts["ancestor_rc"] == 128,
+                        "scope: the clone does not reach an exit 128 past the cut: %r" % (facts,))
+        why, _ = merge.holds_base(where, "HEAD", self.first)
+        self.assertIsNotNone(why, "a read past the cut was read as holding the base")
+        self.assertIn("128", why, "the UNKNOWN text does not name git's exit 128: " + why)
+        self.assertIn("shallow clone", why, "the UNKNOWN text does not name the shallow clone for a read past the cut: " + why)
+
 
 class MergeImport(unittest.TestCase):
     """merge.py imports the records generator when it loads. With that import blocked, the tool prints one clear line and
