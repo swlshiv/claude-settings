@@ -20,36 +20,37 @@ Nothing argued back against a Plan agent.
 - The verdict goes on the plan record's `Refuter:` line, which names the run: `Refuter: refuter <model>, <date>, <verdict> (run <agent id>)` (decision `plan-needs-refuter`). Lane step-done-needs-check, pending, adds that line.
   This record adds no second line.
 
-## A pick gets a refuter
+## A question gets a refuter
 
-Owner, 2026-11-25 10:02 CST: before a session takes a pick it would otherwise bring to the owner, it asks
-the consultant when one is reachable, else a refuter (decision `questions-go-to-owner`).
+Rule `consult-before-ask`. Before a session asks the owner a question, or takes a pick it would otherwise bring to him, it
+asks the consultant when one is reachable, else a refuter (decision `questions-go-to-owner`).
 
-Practice, not ruled: that refuter gets one pick, the question, its options and the session's lean, word for
-word, and nothing else. It runs the refuter's model, as decision `agent-model-cap` sets it.
+The ask. Owner, 2026-11-25 10:02 CST: that rule, as prose. Owner, 2026-12-07 18:55 CST, to a lane: "did these go through a
+pland refute round before being asked to me?" They had not. Owner, 2026-12-17 10:14 CST: "wait this hasn't been landed yet?
+land it then?" The last ask is the go for the guard below.
+
+Practice, not ruled: the refuter gets one pick, the question, its options and the session's lean, word for word, and nothing
+else. It runs the refuter's model, as decision `agent-model-cap` sets it.
 
 Practice, not ruled (Sim Manager's pick, not an owner ruling; roadmap step `refuter-runs-guard-on-main`, filed by Triage): a refuter or reviewer runs the guard on main for any premise about that guard's verdict, before it agrees.
 Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-ok`) was built on the premise that main refuses a plain `merge --review-record`; nobody ran the guard, and main never did.
 
-## A question gets a refuter, rule `consult-before-ask`
-
-The ask. Owner, 2026-12-07 18:55 CST, to a lane: "did these go through a pland refute round before being asked to me?"
-They had not. Owner, 2026-12-17 10:14 CST: "wait this hasn't been landed yet? land it then?" The second ask is the go
-for the guard below. Before it, the duty to consult before asking the owner lived in prose only.
-
-The rule. A question with two or more options, asked through the question box or as an Input Needed pick, reaches the
+The guard. A question with two or more options, asked through the question box or as an Input Needed pick, reaches the
 owner only when the session holds one of these:
 
 - A finished refuter run that the question cites by agent id, on a labelled line (Based on or Problem): `Refuter: <agent id>`.
   The id must be a finished refuter run of the session; a background run counts once it has finished. A refuter whose brief only
   points at a file passes when its id is cited.
-- With no id cited: a finished refuter run whose whole brief holds every option label, compared folded.
+- With no id cited: a finished refuter run whose whole brief holds every option label as a phrase, compared folded.
+  A label stands as a phrase when it is set off by punctuation, a line end, or `or`, `and`, `vs`: `Yes` is not in "the yes path".
 - A delivered send to the consultant's lease id (`own_session.lease_send_id`), which backs every question of the call.
 
 Exempt: a question with the line `Owner-only: meaning` (what he means) or `Owner-only: test` (a test only he can
 run). The reason comes from that list, in `question_form.CONSULT_EXEMPT_REASONS`; a grant is no reason, and free text does
 not pass. A write of a waiting-page item is exempt: a session relays it, and the page writer vets it (decision
-`shared-savings-every-surface`). A report pick that was never asked, with no box call in its turn, is left to the Pick guard.
+`shared-savings-every-surface`). A Stop check judges a pick only when its turn holds the session's own box call and no relay:
+a send to the page writer or the parent, or a write of the page's items. A report pick that was never asked, with no box call
+in its turn, is left to the Pick guard.
 
 The refusal tells the session to spawn a refuter, or send to the consultant, with the question, its options and its lean,
 word for word, to read the report, to cite the refuter's agent id on a `Refuter:` line, and to ask again.
@@ -64,8 +65,10 @@ Needed holds a pick asked through the box. `git for-each-ref` (at most one local
 refuter run backs the question.
 
 Known gaps. The exempt line is declared by the session; no code checks that the question is the owner's alone. A cited
-id is trusted: no code checks that the refuter's brief held this question. In a repo with no consultant lease, only a
-refuter counts. A pick relayed through the page writer is not judged here.
+id passes whatever its run's brief held, so a refuter that read another question backs this one: the same weakness as the plan
+Refuter-line check. A send to the consultant backs every question of the call, whatever its text: the same weakness. In a repo
+with no consultant lease, only a refuter counts. A pick relayed through the page writer is not judged here. A pick split into
+one-option questions, or listed in a one-option box, passes.
 
 ## Mechanism
 

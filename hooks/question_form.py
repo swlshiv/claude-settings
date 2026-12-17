@@ -4087,10 +4087,23 @@ def reply_option_texts(section) -> list:
     return [label for label in (_option_label(m.group(1)) for m in numbered if m) if label]
 
 
+_PHRASE_OPEN = re.compile(r"(?:^|[:,;(\"'/-]\s*|\b(?:or|and|vs|either)\s+)$")  # what may stand before a label that is set off
+_PHRASE_CLOSE = re.compile(r"^(?:$|\s*[,;.:)(\"'/?!-]|\s+(?:or|and|vs)\b)")  # what may stand after it
+
+
 def folded_in(text, label) -> bool:
-    """True when the folded `label` is inside the folded `text`, as whole words: the one comparison of an option against a
-    brief. `No` is not found in `know`."""
-    return bool(_fold(label)) and bool(re.search(r"(?<!\w)%s(?!\w)" % re.escape(_fold(label)), _fold(text)))
+    """True when the folded `label` stands in the folded `text` as a phrase: whole words, set off before and after by the
+    text's start or end, a mark (`: , ; ( " ' / -` before, `, ; . : ) ( " ' / ? ! -` after, each line's end counting as one) or
+    `or`, `and`, `vs`. The one comparison of an option against a brief: `Yes` is not found in `the yes path`, nor `No` in
+    `no rollback`, nor `No` in `know`."""
+    want = _fold(label)
+    if not want:
+        return False
+    flat = " ; ".join(_fold(line) for line in str(text).splitlines() if line.strip())
+    for found in re.finditer(r"(?<!\w)%s(?!\w)" % re.escape(want), flat):
+        if _PHRASE_OPEN.search(flat[:found.start()]) and _PHRASE_CLOSE.search(flat[found.end():]):
+            return True
+    return False
 
 
 # ------------------------------------------------------------------ option keys: one letter, one question
