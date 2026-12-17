@@ -4968,7 +4968,7 @@ if a[:1] != ["api"]:
         if S.get("runs_fail"):  # the text of every failing `gh run list`
             print(S["runs_fail"]); sys.exit(1)
         commit = a[a.index("--commit") + 1] if "--commit" in a else ""
-        if commit and commit in {r[1] for r in S.get("open_prs", [])} and commit != feat_head():  # another open pull request's head, read by the batch brake: its own runs, and the head's script is not used
+        if commit and commit in {r[1] for r in S.get("open_prs", [])} and commit != feat_head():  # another open pull request's head: its own runs, and the head's script is not used
             print(json.dumps([{"name": n, "status": st, "conclusion": c} for n, st, c in S.get("other_runs", {}).get(commit, [])])); sys.exit(0)
         print(run_list_json(next_runs(commit or feat_head()), commit or feat_head(), a))
         sys.exit(0)
@@ -5139,7 +5139,7 @@ try:
 
     elif method == "GET" and (m_run or m_sta):
         sha = (m_run or m_sta).group(1)
-        if sha != feat_head() and sha in {r[1] for r in rows}:  # another open pull request's head, read by the batch brake: its check rows as the case set them (default: the required check passed), and the read does not count against the head's script
+        if sha != feat_head() and sha in {r[1] for r in rows}:  # another open pull request's head: its check rows as the case set them (default: the required check passed), and the read does not count against the head's script
             other = S.get("other_rows", {}).get(sha, [("checks", "pass", "")])
             if m_run:
                 crs = [check_run(r, k) for k, r in enumerate(other)]
@@ -5193,7 +5193,7 @@ try:
             seen = [c for c in seen if (c.get("created_at") or "") >= params["since"]]
         answer_list(seen, None)
 
-    elif method == "GET" and rel.startswith("compare/"):  # the batch brake's containment read: diverged, so no other ready pull request holds this head
+    elif method == "GET" and rel.startswith("compare/"):  # a containment read (holds_head_gh): diverged, so neither head holds the other
         finish(one({"status": "diverged"}, jq), 0, include)
 
     elif method == "GET" and rel == "actions/runs":
@@ -5705,7 +5705,7 @@ class GhHalf(Env):
         self.assertEqual([l for l in lines[put + 1:] if l.startswith(LIST_CALL)], [], self.calls())
 
     def other_pr(self, runs, rows=(), ignore=None):
-        """Pull request 8 on main, ready, with its own check rows and workflow runs: the other half of the batch brake. -> the Host for run_merge."""
+        """Pull request 8 on main, ready, with its own check rows and workflow runs: the other ready pull request a confirm must not wait on. -> the Host for run_merge."""
         other = "c" * 40
         self.set(open_prs=[["feat2", other, "main", 8]], other_rows={other: list(rows)}, other_runs={other: list(runs)})
         return self.gh_host(ignore=ignore)
@@ -17150,7 +17150,7 @@ class CapsHost(merge.Host):
             return 0, REST.listing(rows, "check_runs", params, flags, jq, 100, {"total_count": len(rows)})
         if method == "GET" and rel == f"commits/{HEAD_SHA}/status":
             return 0, REST.listing([], "statuses", params, flags, jq, 100, {"state": "pending", "total_count": 0})  # GitHub's combined state for no statuses
-        if method == "GET" and rel == "pulls":  # the batch read: no other open pull request in these cases
+        if method == "GET" and rel == "pulls":  # the open pull list: no other open pull request in these cases
             return 0, REST.listing([], None, params, flags, jq, 100)
         if method == "GET" and rel == "actions/runs":  # the head's runs (Host.runs): the fixture's runs, in REST shape
             return 0, REST.one({"total_count": len(self.fixture["runs"]), "workflow_runs": rest_runs(self.fixture["runs"], params["head_sha"])}, jq)
@@ -20452,10 +20452,10 @@ class SignalReleasesLock(Env):
         self.stop_with(signal.SIGHUP, launched=True)
 
 
-# The batch brake (roadmap step c195): nothing merges to a base while another ready pull request on it has a required check pending.
+# Open pull requests and check runs, as the reads of a head script them (PullsHost). Another ready pull request's CI holds no merge.
 BATCH_LINK = "https://github.com/o/r/actions/runs/88"
 OWN_SHA, OTHER_SHA = "a" * 40, "b" * 40
-# Containment: a busy ready pull request whose head holds this one's head (compare status ahead or identical) does not block it.
+# Containment: a head that holds another head (compare status ahead or identical).
 N63_SHA = "476f456c" + "0" * 32  # head of #63, the pull request that merges
 P65_SHA = "b8416ca" + "1" * 33  # head of #65, which holds N63_SHA
 Q66_SHA = "c0ffee0" + "2" * 33  # head of #66, which does not hold N63_SHA
@@ -20663,8 +20663,8 @@ class OtherPrHoldsNoHead(unittest.TestCase):
                 self.assertFalse(hasattr(merge.Host, name), "merge.Host still has %s, the read of another ready pull request's CI" % name)
 
 
-class BatchBrake(Env):
-    """Lone-lane merges with no other ready pull request. The brake's other-PR cases are in GhHalf, the one home of that read (act 4 removes the brake)."""
+class LoneLaneConfirm(Env):
+    """A confirm of a lone lane, with no other ready pull request on its base, merges. The other-PR confirm cases are in GhHalf."""
 
     def test_confirm_proceeds_when_no_other_pr_blocks(self):
         rc, out = self.run_merge("1", "--confirm")
@@ -20798,9 +20798,9 @@ class ExpressPath(ScopedRepo, Env):
         self.assertEqual(getattr(merge, "RULED_STORE_PATH", None), "roadmap/rulings/{id}.json",
                          "merge.RULED_STORE_PATH is not the one store path the express check reads")
 
-    def test_the_express_usage_text_no_longer_says_the_batch_brake_still_holds(self):
-        """The --express block of merge's usage text (its docstring, the block that starts at `merge <pr> --confirm --express`) no longer
-        says the batch brake still holds: act 4 removes that brake. The block is read on its own, up to the next usage line."""
+    def test_the_express_usage_text_does_not_say_the_batch_brake_holds(self):
+        """The --express block of merge's usage text (its docstring, the block that starts at `merge <pr> --confirm --express`) does not
+        say a batch brake holds. The block is read on its own, up to the next usage line."""
         doc = merge.__doc__ or ""
         start = doc.find("merge <pr> --confirm --express")
         self.assertNotEqual(start, -1, "the usage text has no --express block")
@@ -35712,8 +35712,7 @@ class StaleBatchCites(unittest.TestCase):
                       f"RED_CITE does not name rule git-red-main-reverts: {text!r}")
 
     def test_the_frozen_block_cite_names_the_batch_freeze_decision(self):
-        # FREEZE_CITE governs the frozen-block refusals and the duplicate-head stop (decision batch-freeze-lane-set). Red on the code before the change:
-        # it names no-merge-during-batch-ci, the decision the batch brake's text came from.
+        # FREEZE_CITE governs the frozen-block refusals and the duplicate-head stop (decision batch-freeze-lane-set).
         text = getattr(merge, "FREEZE_CITE", "")
         self.assertIn(("decision", "batch-freeze-lane-set"), audit.CITE_RE.findall(text),
                       f"FREEZE_CITE does not name decision batch-freeze-lane-set: {text!r}")
