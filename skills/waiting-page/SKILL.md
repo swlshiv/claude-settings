@@ -291,7 +291,7 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
   asks a yes/no. It passes only when the same turn sent the question to the writer or wrote a page item, and the
   reply then takes the chat form below. The form check reads two line shapes and refuses no other line: a reply with
   options holds `Page item: <id>` and one `a) <label>` line per option; a reply with no options holds the one cite line
-  `Page item: <id>`, with the id the session sent. The Goal, Problem, Based on and Departs from lines keep their own
+  `Page item: <id>`. The Goal, Problem, Based on and Departs from lines keep their own
   checks (`form_problem`). No code check stops a long evidence paragraph in chat: the one-sentence rule (ruling
   own-1122-c) holds that, as prose. (Owner ruling own-713-a keeps the no-options form to its cite line; the wording
   is a lane pick, decision questions-go-to-owner.) Only the

@@ -2624,27 +2624,47 @@ LANE_QUEUED_REFUSAL = owner_line(
 def on_page_form_problem(text):
     """ON_PAGE_FORM_REASON unless the reply's Input Needed item holds the chat form of a question already on the page.
     It reads two line shapes and refuses no other line: the cite line (`Page item: <id>`, with no other words on it) and
-    the option lines. With options, the cites sit above them, or the last cite sits below them all (the cites rule in
-    skills/waiting-page/SKILL.md): a reply with an option line after its last cite is refused. With none, one cite line
-    is enough. Every other line (Goal, Problem, Based on, Departs from, Unvetted, evidence) is form_problem's and the
+    the option lines. With options, each cite owns its own option lines (the cites rule in skills/waiting-page/SKILL.md):
+    cites above own the option lines after them, up to the next cite; cites below own the lines before them, back to
+    the cite before. The side is the reply's: cites below when an option line comes before the first cite and none after
+    the last. An option line after the last cite is refused only when no cite owns it: when an option line comes before
+    the first cite as well, or when that cite repeats an earlier cite's id (it is then that question's cite below its
+    options, and owns none). The last cite may sit below every option. A letter that repeats under one cite is a second
+    block with no cite of its own, and the reply is refused. With no options, one cite line is enough.
+    Every other line (Goal, Problem, Based on, Departs from, Unvetted, evidence) is form_problem's and the
     past-ruling check's to judge, so this check keeps no list of allowed lines. The two line shapes are
     hooks/question_form.py's, the one home of each."""
     _hooks_on_path()
     import question_form
     lines = [x.strip() for x in input_needed_section(text).splitlines() if x.strip()]
-    cites, options = [], []
+    cites, ids, options = [], [], []
     for n, line in enumerate(lines):
         cite = question_form.PAGE_ITEM_CITE.search(line)
         if cite and not re.sub(r"[\s*_`.,;:()\-]+", "", line[:cite.start()] + line[cite.end():]):
             cites.append(n)
-        elif question_form.CHAT_OPTION_LINE.match(line):
-            options.append(n)
+            ids.append(cite.group(1).rstrip(".,;:)"))
+        else:
+            option = question_form.CHAT_OPTION_LINE.match(line)
+            if option:
+                options.append((n, option.group(1).lower()))
     if not cites:
         return ON_PAGE_FORM_REASON
     if not options:
         return ""
-    # Every cite sits above the options, or the last cite sits below them all.
-    return "" if cites[-1] < options[0] or options[-1] < cites[-1] else ON_PAGE_FORM_REASON
+    below = options[0][0] < cites[0] and options[-1][0] < cites[-1]
+    if not below and options[0][0] < cites[0]:
+        return ON_PAGE_FORM_REASON  # option lines before the first cite and after the last: no cite owns the first ones
+    # The option letters between each pair of cites: a block before a cite is that cite's (cites below), after it too (above).
+    blocks = [[] for _ in range(len(cites) + 1)]
+    for n, letter in options:
+        blocks[sum(c < n for c in cites)].append(letter)
+    for i, block in enumerate(blocks):
+        if len(block) != len(set(block)):
+            return ON_PAGE_FORM_REASON
+        # With cites above, a cite that repeats an earlier cite's id is that question's cite below its options: it owns none.
+        if not below and i and block and ids[i - 1] in ids[:i - 1]:
+            return ON_PAGE_FORM_REASON
+    return ""
 
 
 def question_problem(records, turn, text, hook, relayed=False):

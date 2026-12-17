@@ -1,6 +1,6 @@
 # Lowercase pick with no send passes
 
-**What.** A reply whose Input Needed offers a pick in lowercase shapes the pick check does not read passes with no send to the page writer: `a.` lines, `**a**)` lines, or one line `a) x; b) y`. `OPTION_LINE_RE` reads lowercase only as `a)` at a line start, and the inline readers read capital letters only. Likely in normal work: the chat form allows `a.` and `**a**)` option lines (`CHAT_OPTION_LINE`), so Claude may write them. The check had the same gap before the chat-form work.
+**What.** A reply whose Input Needed offers a pick in lowercase shapes the pick check does not read passes with no send to the page writer: `a.` lines, `**a**)` lines, a lowercase `a:` list (not read as a pick either; the gap is named here, not closed), or one line `a) x; b) y`. `OPTION_LINE_RE` reads lowercase only as `a)` at a line start, and the inline readers read capital letters only. Likely in normal work: the chat form allows `a.` and `**a**)` option lines (`CHAT_OPTION_LINE`), so Claude may write them. The check had the same gap before the chat-form work.
 
 **Where.** `lint/report_guard.py`, `OPTION_LINE_RE`, `OPTION_INLINE_RE` and `offers_a_pick`.
 
