@@ -62,6 +62,15 @@ TW_TEST_MAIN = [(TEST_A, TW_MAIN_TEST), (CI, TW_MAIN_CI)]
 # The test-conflict merge: the lane adds a test step, main adds another after the same step, and both change the
 # test file. Both are conflicted. The lint step is common.
 TW_TEST_MID = diff_repo("tw-test-mid", lambda w: _tw_mid(w, TW_TEST_LANE, TW_TEST_MAIN, [TEST_A, CI]), files=TW_FILES)
+
+
+def _tw_test_mid_crlf(w):
+    """TW_TEST_MID, with its conflicted workflow in CRLF, as a Windows checkout holds it."""
+    _tw_mid(w, TW_TEST_LANE, TW_TEST_MAIN, [TEST_A, CI])
+    _crlf_workflow(w)
+
+
+TW_TEST_MID_CRLF = diff_repo("tw-test-mid-crlf", _tw_test_mid_crlf, files=TW_FILES)
 # A test-conflict merge in which ci.yml merges clean: main adds a build step the lane never touches.
 TW_CLEAN_MID = diff_repo("tw-clean-mid", lambda w: _tw_mid(
     w, [(TEST_A, LANE_TEXT)], [(TEST_A, TW_MAIN_TEST), (CI, TW_BUILD_CI)], [TEST_A], clean=[(CI, TW_BUILD_CI)]),
@@ -91,6 +100,7 @@ TW_PKG_DONE = diff_repo("tw-pkg-done", lambda w: _tw_commit(
 KEEP_BOTH = TW_BASE_CI + TW_LANE_STEP + TW_MAIN_STEP
 TW_LANE_ONLY = TW_LANE_CI
 TW_CI = os.path.join(TW_TEST_MID, CI)
+TW_CI_CRLF = os.path.join(TW_TEST_MID_CRLF, CI)
 TW_CI_PROD = os.path.join(TW_PROD_MID, CI)
 TW_CI_CLEAN = os.path.join(TW_CLEAN_MID, CI)
 TW_INI = os.path.join(TW_INI_MID, "pytest.ini")
@@ -118,6 +128,12 @@ add("test-author: an Edit that adds a deselect flag to a test run line in a conf
     rule=TA, tool="Edit", file_path=TW_CI, old_string="        run: python3 tests/test_a.py\n",
     new_string="        run: python3 -m pytest --deselect tests/test_a.py::test_a tests/test_a.py\n",
     carries=("builder", "Report"), **_tw_auth(TW_TEST_MID))
+# Case W14 (pin, CRLF): the deselect Edit of W4 in a CRLF workflow. Its old text has no line end, so the file holds it and
+# the whole file reaches the check. An old text ending in LF is not found in CRLF, and the gate refuses it unread.
+add("test-author: an Edit that adds a deselect flag to a test run line in a CRLF workflow is refused", "deny", rule=TA,
+    tool="Edit", file_path=TW_CI_CRLF, old_string="        run: python3 tests/test_a.py",
+    new_string="        run: python3 -m pytest --deselect tests/test_a.py::test_a tests/test_a.py",
+    carries=("builder", "Report"), **_tw_auth(TW_TEST_MID_CRLF))
 # Case W5 (blind spot, pinned as allowed): `|| true` after a test run line makes a failing test pass the step. The
 # verdict reads the `||` as a command separator and passes the line, so this is a known gap, pinned, not fixed.
 add("test-author: an Edit that appends || true to a test run line in a conflicted workflow is allowed as a known gap",

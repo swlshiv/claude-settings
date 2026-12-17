@@ -1112,11 +1112,26 @@ def _mixed_workflow_mid_merge(w):
     _require_conflict(w, CI)
 
 
+def _crlf_workflow(w):
+    """Rewrite the conflicted workflow of a merge in progress with each line end as CRLF, as a Windows checkout holds
+    it. Only the line endings change. Each CRLF is read as one LF first: on Windows `write` already wrote CRLF, and a
+    plain LF-to-CRLF pass would leave CR CR LF."""
+    _rewrite_bytes(os.path.join(w, CI), lambda raw: raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+
+
+def _mixed_workflow_mid_crlf(w):
+    """`_mixed_workflow_mid_merge`, with its conflicted workflow in CRLF."""
+    _mixed_workflow_mid_merge(w)
+    _crlf_workflow(w)
+
+
 PROD_MID = diff_repo("ta-prod-mid", _product_mid_merge, files=MIXED_FILES)
 PROD_DONE = diff_repo("ta-prod-done", _product_merge_commit, files=MIXED_FILES)
 CI_MID = diff_repo("ta-ci-mixed-mid", _mixed_workflow_mid_merge, files=CI_FILES)
+CI_MID_CRLF = diff_repo("ta-ci-mixed-mid-crlf", _mixed_workflow_mid_crlf, files=CI_FILES)
 AUTH_PROD = dict(agent_id="auth1", agent_type="test-author", cwd=PROD_MID)
 AUTH_CI = dict(agent_id="auth1", agent_type="test-author", cwd=CI_MID)
+AUTH_CI_CRLF = dict(agent_id="auth1", agent_type="test-author", cwd=CI_MID_CRLF)
 # Case 9: a product-only conflict merge. The test-author's Edit of the conflicted product file is refused,
 # because no test path is conflicted and the merge route has no product path to give.
 add("test-author: Edit of a product file its merge conflicts, with no test path conflicted, is refused", "deny",
@@ -1132,6 +1147,11 @@ LOG_CHECKS_EXTRA.append(("builder-refuse: a test-author's merge commit that reso
 add("test-author: Edit of a workflow that changes a non-test step in a mixed merge is allowed", "allow", tool="Edit",
     file_path=os.path.join(CI_MID, CI), old_string="        run: python3 lint/lane_lint.py\n",
     new_string="        run: python3 lint/other_lint.py\n", **AUTH_CI)
+# Case 11 with CRLF line ends, as a Windows checkout holds the workflow. The Edit's old text ends in LF, and the file
+# holds CRLF, so the gate finds the old text only if it reads the file's own line ends.
+add("test-author: Edit of a workflow that changes a non-test step in a mixed merge is allowed with CRLF line endings",
+    "allow", tool="Edit", file_path=os.path.join(CI_MID_CRLF, CI), old_string="        run: python3 lint/lane_lint.py\n",
+    new_string="        run: python3 lint/other_lint.py\n", **AUTH_CI_CRLF)
 
 # ---- the merge route for a mutation test (decision builders-cannot-edit-tests, "Merge route"). A mutation test is test
 # code only a test-author edits, so a merge that conflicts one of the three (AUTHOR_MUTATION_TESTS) gives its
