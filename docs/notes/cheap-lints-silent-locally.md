@@ -1,0 +1,1 @@
+- cheap-lints-silent-locally: On this PC, `cheap-lints --diff origin/main` printed nothing for 10 to 25 minutes in three local runs on 2026-12-16 and 2026-12-17. Each run then finished or was stopped. A reader cannot tell a slow run from a stuck one. The cost of waiting on it is in the debt agents-wait-on-whole-cheap-lints. Seen: 2026-12-17 x1
