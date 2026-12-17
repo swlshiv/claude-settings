@@ -6096,6 +6096,30 @@ def CI203_fired_checkin_on_a_pr_merged_or_closed_by_hand_prints_no_auto_fix_bloc
     return problems
 
 
+@case
+def CI204_bare_ready_with_checkin_then_set_monitor_or_refusal_asks_no_auto_fix():
+    """CI204. Finding F5: a bare `gh pr ready` with a CronCreate check-in, then the app's answer to set_monitor for this PR:
+    Auto-fix on, or refused. The bare wait's Auto-fix ask must then go, and the Stop prints nothing. app_watches and
+    app_refused match no bare wait, since its number is '', so the ask stays and the Stop still blocks.
+    Scope: with no set_monitor, the same wait blocks and names (this branch), as CI202 does.
+    Control: a numbered ready with the same check-in and Auto-fix on is silent, as CI129 does"""
+    bare = ready(command="gh pr ready")
+    recs, _ = cron_set(RET_A)
+    on = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    problems = ["scope: " + p
+                for p in watched_out_problems(ci_in_process(desktop_wait(*recs, ready_rec=bare)), THIS_BRANCH)]
+    numbered = ci_in_process(desktop_wait(*recs, *app_call("set_monitor", on, monitor_text(PR_REF))))
+    problems += expect(numbered.strip() == "",
+                       f"control: numbered ready with a check-in and Auto-fix on printed: {numbered[:200]!r}")
+    arms = (("Auto-fix on", app_call("set_monitor", on, monitor_text(PR_REF))),
+            ("refused", app_call("set_monitor", on, unavailable_text(PR_REF), is_error=True)))
+    for label, app in arms:
+        out = ci_in_process(desktop_wait(*recs, *app, ready_rec=bare))
+        problems += expect(out.strip() == "",
+                           f"bare ready with a check-in, then set_monitor {label}, the Stop printed: {out[:200]!r}")
+    return problems
+
+
 def paused_job(job_id, command):
     """A Bash call started with run_in_background that runs `command`, and its result."""
     cid = "toolu_" + job_id
