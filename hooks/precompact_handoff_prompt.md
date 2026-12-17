@@ -99,7 +99,11 @@ The handoff holds these sections, in this order:
 - Where things stand: the branch, the head commit, and the GitHub query for its open PRs and their CI state.
 - Work in flight: agents, workflow runs, lanes, steps and servers. Give each server its pid
   and its port. Name each step as `step:<slug>` and each lane as `lane:<slug>`, with a description
-  of 4 or more words or a pointer (a file path, `#N` or `page:N`) on the same line.
+  of 4 or more words or a pointer (a file path, `#N` or `page:N`) on the same line. Name each plan
+  you work from that sits on the record branch as `plan:<slug>`, with a description of 4 or more words,
+  every time you write the handoff (decision `precompact-handoff`, item 20). The slug is the file name
+  under `plans/` on that branch, without `.md` and without a slash. A plan only under `~/.claude/plans`
+  gets no pointer.
 - Next steps.
 - Files and commands: the files and commands that matter.
 
@@ -130,6 +134,8 @@ Quotes: keep the words token of each MISSING owner ask inside double quotes on i
 compaction stores it as a quote. Keep each quote of the owner word for word, inside double quotes. It may go only when a list item
 under DONE says in words that its work landed, names no other PR number, and has as its first token one that
 the old handoff held once, inside that quote. A prose line or a STALE line frees no quote.
+
+Removed lines: a model reads each line your write removes. The guard refuses the write (`handoff-lost-ask`) when a line held an owner ask or ruling that the new text keeps in no wording. Keep what it says, write it as done with its proof, or point to the home that holds it.
 
 Summary lines: a ruling is one line with its home. A PR is `#N`, its head, and its next
 act. A server is its pid and port.

@@ -3732,6 +3732,12 @@ MUTATIONS = [
      '        refuse(tool, "deny", "handoff-plan-unread", HANDOFF_PLAN_UNREAD_REASON % commands, ", ".join(slugs))',
      '        pass',
      "guard", "handoff-plan-unread: after compaction, a Agent spawn that names an unread pointed plan is refused"),
+    # ---- handoff-lost-ask (decision precompact-handoff): the refusal in guard_handoff.py. Its cases are
+    # tests/guard/s43893-handoff-lost-ask.py, run by test_guard.py under GUARD_FAMILY=handoff-lost-ask.
+    ("handoff-lost-ask: a removed lost ask is never refused",
+     '            if lost:',
+     '            if False:',
+     "guard", "handoff-lost-ask: a Write that removes a lost ask is refused once"),
     # ---- compaction-audit (decision precompact-handoff, item 16): one mutant per arm the rule needs. Each is
     # judged by test_handoff_wave2.py part 4 (target "audit"), so its required name is one of that suite's checks.
     ("compaction-audit: the refusal is never printed",
@@ -4329,8 +4335,10 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_impeccable.py": ["impeccable"],
     # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
     "hooks/guard_simulator.py": ["simulator"],
-    # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet four family sections.
-    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-plan-unread"],
+    # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet these family sections.
+    # copy-of: hooks/test_guard.py: keys of FAMILIES, not importable (its cases run on import); test_mutate_ci checks each key
+    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-plan-unread",
+                               "handoff-lost-ask"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
