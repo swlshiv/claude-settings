@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 465b6dde914f5280a0f99def9ca0e3c5b78cd729
+Built from commit 573a84f56180a89221023dbebe494f6859d77111
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -447,7 +447,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `plain-diff-mod-limits` | The plain-diff mod (`mods/plain-diff`, command `/plain-diff`) sends a diff to `$.model.complete` only for a file that passes the secret filter. | [`docs/decisions/plain-diff-mod-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/plain-diff-mod-limits.md) |
 | `plan-needs-refuter` | Ruling: coordinator, 2026-11-06 12:37 CST, pick a. | [`docs/decisions/plan-needs-refuter.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/plan-needs-refuter.md) |
 | `pointer-edit` | The guard refuses a Write, Edit, MultiEdit or NotebookEdit whose target is one of the pointer checkout's own files. | [`docs/decisions/pointer-edit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/pointer-edit.md) |
-| `post-merge-hook-is-a-fallback` | Owner, 2026-10-22: `install.ps1` writes its git post-merge hook only when it installs a copy, not a link. | [`docs/decisions/post-merge-hook-is-a-fallback.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/post-merge-hook-is-a-fallback.md) |
+| `post-merge-hook-is-a-fallback` | owner, 2026-12-15 11:12 CST: no installer writes a git post-merge hook. | [`docs/decisions/post-merge-hook-is-a-fallback.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/post-merge-hook-is-a-fallback.md) |
 | `pr-create-session-link` | Question: may a session open a pull request by the GitHub MCP create tool with a body that holds no `Session: https://claude.ai/code/<id>` line for its own session? | [`docs/decisions/pr-create-session-link.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/pr-create-session-link.md) |
 | `pr-ledger` | Owner, 2026-11-07 12:22 CST, in chat to the coordinator. | [`docs/decisions/pr-ledger.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/pr-ledger.md) |
 | `private-repos-no-ci` | This record says how CI works in a private (paid) repo, under the owner's 2026-12-03 ruling, which replaces the Nov 16 and Nov 28 rulings on hosted CI. | [`docs/decisions/private-repos-no-ci.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/private-repos-no-ci.md) |
