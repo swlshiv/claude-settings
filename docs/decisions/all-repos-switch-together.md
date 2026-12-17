@@ -6,7 +6,7 @@ Owner, 2026-12-16 21:01 CST, typed in chat: "the cutover shouldn't be at thing g
 
 History: the switch was ruled for all child repos together on 2026-11-12 09:42 CST (Q1 a), and degen and home went first on 2026-11-13 22:13 CST (`own-degen-home-switch-now`). Git keeps the wording.
 
-State: live in every child repo. The switch was act 4 of R42 part 2, the removal act (entry R42 of `docs/plans/restart-plan.md`).
+State: live in every child repo. The switch was act 4 of R42 part 2, the removal act (`docs/plans/r42-part2-design.md`, item 4).
 
 - The merge tool is one shared script that every repo runs (`merge/merge.py`). It has one rule set, the same in every repo.
 - Decision `uniform-over-variants` forbids one rule set per repo. The one rule set applies in every repo.
