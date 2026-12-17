@@ -1,0 +1,11 @@
+{
+  "id": "own-merge-flags-saved-on-the-pr",
+  "at": "2026-12-17T08:47:00-06:00",
+  "title": "The merge tool saves its post-merge flags as part of the PR, so over time there is a record of a log (or a note per merged PR)",
+  "ruling": "Owner, 08:47 CST Dec 17, typed in the chat of the lane that checks for unposted review logs (relayed by that lane), on page item 1188: \"I think it's more so merge tool saves that as part of the PR so that way over time there's like a record / source of a log? that or merge tool directly commits a note per PR it sees merged?\" The lane reads it as its first form: the merge tool posts the judge flags as one comment on the merged PR, the record is the PR itself, and no note file is committed per PR; his second form, a note commit per merged PR, is not built. His words name no option letter and no reader; the reading is the lane's.",
+  "quote": "I think it's more so merge tool saves that as part of the PR so that way over time there's like a record / source of a log? that or merge tool directly commits a note per PR it sees merged?",
+  "source": "Message from the lane that checks for unposted review logs to triage, 08:48 CST Dec 17 2026, quoting the owner (relayed; the reading is the lane's and was not checked by triage).",
+  "status": "open",
+  "supersedes_none": "answers page item 1188 once; no earlier ruling on where the merge tool's flags are saved",
+  "step": "merge-judge-flags-saved"
+}
