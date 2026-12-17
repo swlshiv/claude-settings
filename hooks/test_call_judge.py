@@ -482,10 +482,10 @@ def good_options():
              "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]
 
 
-def good_box(goal=GOAL_LINE, problem=PROBLEM_LINE, based=BASED_LINES, options=None, departs=DEPARTS_LINE):
+def good_box(goal=GOAL_LINE, problem=PROBLEM_LINE, based=BASED_LINES, options=None, departs=DEPARTS_LINE, extra=()):
     """An AskUserQuestion input that meets the form and the Departs from line. A line passed as None or
-    empty is left out, so a case drops one line and keeps the rest."""
-    text = "\n".join(line for line in (goal, problem, *based, departs) if line)
+    empty is left out, so a case drops one line and keeps the rest. `extra` lines follow the Departs from line."""
+    text = "\n".join(line for line in (goal, problem, *based, departs, *extra) if line)
     return {"questions": [{"question": text, "header": "Ship", "multiSelect": False,
                            "options": options or good_options()}]}
 
@@ -947,11 +947,11 @@ def transcript_file(name, records):
     return path
 
 
-def sc_box_transcript(name, results, sent=True):
+def sc_box_transcript(name, results, sent=True, before=()):
     """A session transcript file of `name`: the user's ask, the turn's delivered send to the page writer (so the route
-    check passes and the search-claim check is what a case tests), then one Bash call per (command, result, error) of
-    `results`."""
-    records = [ask_record(), *(writer_sent_records() if sent else [])]
+    check passes and the search-claim check is what a case tests), the records of `before`, then one Bash call per
+    (command, result, error) of `results`."""
+    records = [ask_record(), *(writer_sent_records() if sent else []), *before]
     for index, (command, text, error) in enumerate(results):
         use = "sc%d" % index
         records.append({"type": "assistant", "message": {"role": "assistant", "content": [
@@ -1042,12 +1042,13 @@ PW_PARTIAL = ("ship change today guard touches needs word", "sources searched: 1
               "sources searched: 10/11\n0 hits in docs/decisions for ship change today guard")
 
 
-def pw_transcript(name, runs, with_zero_sheet=False, sent=True):
-    """A session transcript with one `bin/item-search --prior-work <words>` call per (words, result) of `runs`."""
+def pw_transcript(name, runs, with_zero_sheet=False, sent=True, before=()):
+    """A session transcript with one `bin/item-search --prior-work <words>` call per (words, result) of `runs`, and the
+    records of `before` ahead of them."""
     results = [("bin/item-search --prior-work " + words, text, False) for words, text in runs]
     if with_zero_sheet:
         results.append(('bin/item-search "merge queue"', "0 hits in %s for merge queue" % SC_BOX_SHEET, False))
-    return sc_box_transcript(name, results, sent)
+    return sc_box_transcript(name, results, sent, before)
 
 
 def pw_refused(r):
@@ -1101,6 +1102,129 @@ def case_question_box_prior_work_reads_the_transcript_once():
         search_claims.prior_run_searches = real
     check("question box prior work: the check opens the session transcript once and finds it backed",
           why == "" and opened == [transcript], "refusal=%r opened=%r" % (why, opened))
+
+
+# The consult evidence (decision consult-before-ask): a question box with two or more options is refused unless a finished
+# refuter run that it cites by id, or whose brief holds every option label, or a delivered send to the consultant backs it.
+# A line `Owner-only: <reason>` exempts the box when the reason is one the rule lists. The builders below are the one home of
+# a refuter run as a transcript holds it: hooks/test_report_guard.py reuses them through this module.
+CB_RULE = "consult-before-ask"
+CB_START, CB_END = "2026-12-16T15:00:00.000Z", "2026-12-16T15:20:00.000Z"  # a refuter run's call, and its result
+CB_RUN = "f1e2d3c4b5a69788"  # a finished refuter run that a box cites; its brief may only point at a file
+CB_RUN_OTHER = "f1e2d3c4b5a69799"  # a finished refuter run on another question
+CB_RUN_ASYNC = "f1e2d3c4b5a697aa"  # a background refuter run that has not finished
+CB_CONSULTANT = "session_9cons01"  # the session that holds lease/consultant on the consult checkout
+CB_CONSULT_REPO = "consult-lease"  # the checkout whose consultant lease the send is read from
+CB_REPORT = "holds\n\nNo premise fails, and no simpler route keeps the outcome."  # a refuter's report: its verdict opens it
+CB_POINTER = "Read /private/tmp/refute/plan.md and refute the plan. Give one verdict first."  # a brief that only points at a file
+CB_OTHER_BRIEF = "Refute the rename of the queue reader in lib/queue.py. Give one verdict first."
+CB_FULL_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which of these two options "
+                 "holds: Ship it (Recommended), or Hold it.")  # both option labels fall after the twelfth word
+
+
+def cb_refuter_call(tool_id, prompt):
+    """The Agent call that spawns a refuter with `prompt`, stamped the start of its run."""
+    return {"type": "assistant", "timestamp": CB_START, "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": tool_id, "name": "Agent", "input": {"subagent_type": "refuter", "prompt": prompt}}]}}
+
+
+def cb_refuter_run(tool_id, agent, report, prompt):
+    """One finished refuter run: its call, and the result whose text is `report`. The result's harness record names the run
+    by `agent`, which is the id a box cites."""
+    done = {"type": "user", "timestamp": CB_END, "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tool_id, "content": [{"type": "text", "text": report}]}]},
+        "toolUseResult": {"status": "completed", "agentId": agent, "agentType": "refuter", "resolvedModel": "claude-opus-5"}}
+    return [cb_refuter_call(tool_id, prompt), done]
+
+
+def cb_refuter_launch(tool_id, agent, prompt):
+    """A background refuter run that has not finished: its call, and the launch result that names its agent id."""
+    launched = {"type": "user", "timestamp": CB_START, "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tool_id,
+         "content": [{"type": "text", "text": "Async agent launched successfully.\nagentId: " + agent}]}]},
+        "toolUseResult": {"isAsync": True, "status": "async_launched", "agentId": agent, "agentType": "refuter"}}
+    return [cb_refuter_call(tool_id, prompt), launched]
+
+
+def cb_consultant_sent(consultant=CB_CONSULTANT):
+    """A send to the consultant's session, and its delivered result: what a box's turn holds when the consultant read it."""
+    return [
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "cb-send", "name": "SendMessage",
+             "input": {"to": consultant, "summary": "pick", "message": "Two ways"}}]}},
+        {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "cb-send", "content": json.dumps({"status": "delivered"}),
+             "is_error": False}]}},
+    ]
+
+
+def cb_consult_repo():
+    """A checkout whose consultant lease names CB_CONSULTANT, so the lease's send id is the one a box is judged against."""
+    if CB_CONSULT_REPO in REPOS:
+        return REPOS[CB_CONSULT_REPO]
+    repo = make_repo(CB_CONSULT_REPO)
+    hold_page_lease(repo, PAGE_WRITER)
+    lease.take(repo, "origin", "consultant", CB_CONSULTANT)
+    return repo
+
+
+def cb_refused(r):
+    d = r.deny() or {}
+    return d.get("permissionDecision") == "deny" and CB_RULE in r.reason()
+
+
+def cb_allowed(r):
+    return r.code == 0 and not (r.deny() or {})
+
+
+def cb_based(cite):
+    # The Based on line carries the cite. The question form refuses a line with no label on main, so a cite on its own line
+    # never reaches the consult check; the labelled line is the shape that reaches it.
+    return ("Based on (read): the refuter run (Refuter: %s) read the diff, which changes one rule (hooks/guard.py:120)" % cite,)
+
+
+def cb_problem(reason):
+    # The Problem line carries the Owner-only declaration, for the same reason as cb_based.
+    return "Problem (risk): the change touches the guard, so it needs your word (Owner-only: %s)" % reason
+
+
+def case_question_box_consult_before_ask():
+    # Catches: a box with two or more options that reaches the owner with no finished refuter run that it cites or whose brief
+    # holds its options, and no delivered send to the consultant (the owner's Dec 7 complaint: a pick asked with no refute round).
+    # Old box: each "refused" row passes the judge, so each fails on the rule name. Each "allowed" row is a control that passes
+    # the old box, and holds an exemption a builder must not refuse. Every box keeps its lines in labelled form, so the form
+    # (hooks/question_form.py) passes it and the consult check is the only judge of the row.
+    pw = [PW_BACKING]
+    rows = (
+        ("no refuter run and no consultant send", "refused", good_box(), pw_transcript("cb-none", pw), PAGE_REPO),
+        ("a finished refuter run on another question", "refused", good_box(),
+         pw_transcript("cb-other", pw, before=cb_refuter_run("cb-r-other", CB_RUN_OTHER, CB_REPORT, CB_OTHER_BRIEF)), PAGE_REPO),
+        ("a background refuter run that has not finished, whose brief holds every option label", "refused", good_box(),
+         pw_transcript("cb-async", pw, before=cb_refuter_launch("cb-r-async", CB_RUN_ASYNC, CB_FULL_BRIEF)), PAGE_REPO),
+        ("a cited finished refuter whose brief only points at a file", "allowed", good_box(based=cb_based(CB_RUN)),
+         pw_transcript("cb-pointer", pw, before=cb_refuter_run("cb-r-ptr", CB_RUN, CB_REPORT, CB_POINTER)), PAGE_REPO),
+        ("no id cited, and a finished refuter's full brief holds every option label", "allowed", good_box(),
+         pw_transcript("cb-brief", pw, before=cb_refuter_run("cb-r-brief", CB_RUN, CB_REPORT, CB_FULL_BRIEF)), PAGE_REPO),
+        ("a delivered send to the consultant", "allowed", good_box(),
+         pw_transcript("cb-consultant", pw, before=cb_consultant_sent()), cb_consult_repo()),
+        ("a box with one option", "allowed", good_box(options=good_options()[:1]), pw_transcript("cb-one", pw), PAGE_REPO),
+        ("Owner-only: meaning", "allowed", good_box(problem=cb_problem("meaning")), pw_transcript("cb-meaning", pw), PAGE_REPO),
+        ("Owner-only: test", "allowed", good_box(problem=cb_problem("test")), pw_transcript("cb-test", pw), PAGE_REPO),
+        ("Owner-only: grant, which is no listed reason", "refused", good_box(problem=cb_problem("grant")),
+         pw_transcript("cb-grant", pw), PAGE_REPO),
+        ("Owner-only: a free-text reason", "refused", good_box(problem=cb_problem("he said so in chat")),
+         pw_transcript("cb-free", pw), PAGE_REPO),
+    )
+    for label, want, box, transcript, cwd in rows:
+        r = run_hook(question_input(box=box, cwd=cwd, transcript=transcript), answer=ALLOW)
+        ok = cb_refused(r) if want == "refused" else cb_allowed(r)
+        check("question box consult-before-ask: %s is %s" % (label, "refused on consult-before-ask" if want == "refused"
+                                                             else "allowed"), ok, detail(r))
+    # Catches: a box with no transcript path, which the check cannot read, passing with no word about it. It says once, on stderr.
+    r = run_hook(question_input(), answer=ALLOW)
+    named = [line for line in r.err.splitlines() if CB_RULE in line]
+    check("question box consult-before-ask: no transcript path is allowed, with one stderr line that names the rule",
+          cb_allowed(r) and len(named) == 1, detail(r))
 
 
 # The route check (call_judge _box_route_refusal) in the hook. Its transcripts: one turn with no send to the page writer,
@@ -3563,6 +3687,7 @@ def main():
                  case_agent_override, case_explore_row_is_vetoed,
                  case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
                  case_question_departs, case_question_box_prior_work, case_question_box_prior_work_reads_the_transcript_once,
+                 case_question_box_consult_before_ask,
                  case_question_box_prose_none_with_no_search_is_refused,
                  case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed,
                  case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,
