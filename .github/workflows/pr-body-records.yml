@@ -45,8 +45,12 @@ jobs:
         uses: $/actions/claude-md-cites
 
       # A run a newer edit cancelled posts nothing: the newer run posts the status for the newer description.
+      # continue-on-error: on a fork or Dependabot pull request the token is read-only and the write gets 403. A failed write must not turn the job red,
+      # because the merge tool reads any red run of the head as a red check and `merge --ready` would refuse every head. A failed records check
+      # (the step above) still turns it red. With no status posted the row runs on the Mac, the designed fallback.
       - name: Post the result as the records-body status
         if: ${{ !cancelled() }}
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
