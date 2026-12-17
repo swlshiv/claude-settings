@@ -1301,7 +1301,8 @@ def printed_reason(tool_input, cwd=PAGE_REPO):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         try:
-            guard.judge({"tool_name": "ArtifactData", "tool_input": tool_input, "cwd": cwd})
+            guard.judge({"tool_name": "ArtifactData", "tool_input": tool_input, "cwd": cwd,
+                         "session_id": tcj.PAGE_WRITER})
         except SystemExit:
             pass
     text = out.getvalue().strip()
@@ -1326,7 +1327,7 @@ def case_page_reasons_are_one_table():
             ("a step that sends the owner to a file for a command",
              dict(task, steps=["Open plans/merge.md", "Run its command"])),
             ("a task with no Why yours line", dict(task, context="Nothing here.")),
-            ("a gh command with no switch", gh_task(GH_PATCH, GH_PATCH))):
+            ("a gh command with no token login", gh_task(GH_PATCH, GH_PATCH))):
         tool_input = {"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC, "data": data}
         rule = guard.data_tool_hit(tool_input, PAGE_REPO)[0]
         if rule not in table:
@@ -1362,6 +1363,15 @@ def gh_task(mac, ps, **over):
     return task
 
 
+def token_pair(login, *cmds):
+    """(mac, powershell) for one block that runs `cmds` as `login`, in the two accepted forms. Bash: a subshell
+    that exports GH_TOKEN from `gh auth token -u <login>`, checks it is not empty, and exits when it is. PowerShell:
+    one wrapped statement that throws when the token is empty and clears it in finally."""
+    return ("( export GH_TOKEN=$(gh auth token -u %s); [ -n \"$GH_TOKEN\" ] || exit 1; %s )" % (login, "; ".join(cmds)),
+            "& { $env:GH_TOKEN = (gh auth token -u %s); if (-not $env:GH_TOKEN) { throw 'no token' }; "
+            "try { %s } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }" % (login, "; ".join(cmds)))
+
+
 def gh_hit(name, data, deny):
     """gh_login_hit(data) is a non-empty string for a deny and "" for a pass. A missing function, or a call
     that raises, fails the case by name: neither can pass for a deny."""
@@ -1375,13 +1385,22 @@ def gh_hit(name, data, deny):
     check(name, bool(got) == deny, "want %s, got %r" % ("deny" if deny else "pass", got))
 
 
+def edit_hit(name, old, new, deny):
+    """gh_edit_hit(old, new) is a non-empty string for a deny and "" for a pass, as gh_hit is for a whole task."""
+    got = call("gh_edit_hit", old, new)
+    if not isinstance(got, str):
+        check(name, False, "want a str, got %r" % (got,))
+        return
+    check(name, bool(got) == deny, "want %s, got %r" % ("deny" if deny else "pass", got))
+
+
 def case_gh_login_hit_direct():
-    gh_hit("gh login switch: the incident PATCH with no switch is denied", gh_task(GH_PATCH, GH_PATCH), True)
+    gh_hit("gh login switch: the incident PATCH with no token login is denied", gh_task(GH_PATCH, GH_PATCH), True)
     gh_hit("gh login switch: a switch after the gh line is denied",
            gh_task(GH_PATCH + "\ngh auth switch -u shivinate7", GH_PATCH + "\ngh auth switch -u shivinate7"), True)
     gh_hit("gh login switch: ssemwal-cdc before a swlshiv/ settings repo is denied",
            gh_task("gh auth switch -u ssemwal-cdc && " + GH_PATCH, "gh auth switch -u ssemwal-cdc; " + GH_PATCH), True)
-    gh_hit("gh login switch: a cd then gh pr ready, with no switch, is denied",
+    gh_hit("gh login switch: a cd then gh pr ready, with no token login, is denied",
            gh_task("cd x && gh pr ready 5", "cd x; gh pr ready 5"), True)
     gh_hit("gh login switch: a login outside the pair is denied",
            gh_task("gh auth switch -u someoneelse && gh pr ready 5", "gh auth switch -u someoneelse; gh pr ready 5"), True)
@@ -1390,7 +1409,7 @@ def case_gh_login_hit_direct():
                    "'{}' | gh api -X PUT repos/swlshiv/claude-settings/branches/main/protection --input -"), True)
     gh_hit("gh login switch: a gh command after a semicolon is denied",
            gh_task("cd x; gh pr ready 5", "cd x; gh pr ready 5"), True)
-    gh_hit("gh login switch: a continued gh api with no switch is denied",
+    gh_hit("gh login switch: a continued gh api with no token login is denied",
            gh_task("gh api -X PATCH \\\n  repos/swlshiv/claude-settings/branches/main/protection/required_status_checks \\\n  -f strict=true",
                    "gh api -X PATCH `\n  repos/swlshiv/claude-settings/branches/main/protection/required_status_checks `\n  -f strict=true"),
            True)
@@ -1409,21 +1428,25 @@ def case_gh_login_hit_direct():
     gh_hit("gh login switch: a lone quote in text before a gh command is denied",
            gh_task("echo Don't && gh pr ready 5", 'echo "Don\'t"; gh pr ready 5'), True)
 
-    gh_hit("gh login switch: a switch to shivinate7, then gh api, is allowed",
-           gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), False)
-    gh_hit("gh login switch: the long form, --user shivinate7, is allowed",
+    gh_hit("gh login switch: a token from shivinate7, then gh api, is allowed",
+           gh_task(*token_pair("shivinate7", GH_PATCH)), False)
+    gh_hit("gh login switch: a token from shivinate7 with two gh commands, joined by semicolons, is allowed",
+           gh_task(*token_pair("shivinate7", "gh pr ready 5", "gh pr list")), False)
+    gh_hit("gh login switch: the long form, a switch to shivinate7, then gh, is denied",
            gh_task("gh auth switch --user shivinate7 && gh pr ready 5", "gh auth switch --user shivinate7; gh pr ready 5"),
-           False)
-    gh_hit("gh login switch: a switch and a gh command joined by a semicolon are allowed",
-           gh_task("gh auth switch -u shivinate7; gh pr ready 5", "gh auth switch -u shivinate7; gh pr ready 5"), False)
-    gh_hit("gh login switch: a cd line, then the switch, then gh, is allowed",
-           gh_task("cd x\ngh auth switch -u shivinate7\ngh pr ready 5", "cd x\ngh auth switch -u shivinate7\ngh pr ready 5"),
-           False)
-    gh_hit("gh login switch: a # open Git Bash line, cd, the switch, then gh, is allowed",
-           gh_task("# open Git Bash\ncd x\ngh auth switch -u shivinate7\ngh pr ready 5",
-                   "# open Git Bash\ncd x\ngh auth switch -u shivinate7\ngh pr ready 5"), False)
-    gh_hit("gh login switch: a switch with no gh command after it is allowed",
-           gh_task("gh auth switch -u shivinate7", "gh auth switch -u shivinate7"), False)
+           True)
+    gh_hit("gh login switch: a switch to shivinate7, then gh api, is denied: a switch no longer chooses a login",
+           gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), True)
+    gh_hit("gh login switch: a bare switch to shivinate7 is denied",
+           gh_task("gh auth switch -u shivinate7", "gh auth switch -u shivinate7"), True)
+    gh_hit("gh login switch: a bare gh auth token is denied: it prints the token",
+           gh_task("gh auth token -u shivinate7", "gh auth token -u shivinate7"), True)
+    gh_hit("gh login switch: a token printed by echo or Write-Output is denied",
+           gh_task("echo $(gh auth token -u shivinate7)", "Write-Output (gh auth token -u shivinate7)"), True)
+    gh_hit("gh login switch: GH_TOKEN echoed is denied", gh_task("echo $GH_TOKEN", "Write-Output $env:GH_TOKEN"), True)
+    gh_hit("gh login switch: a PowerShell token set with no Remove-Item is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); gh auth status )",
+                   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh auth status"), True)
     gh_hit("gh login switch: a gh command only in a # comment line is allowed",
            gh_task("# gh pr ready 5", "# gh pr ready 5"), False)
     gh_hit("gh login switch: a gh command echoed as text is allowed",
@@ -1434,86 +1457,143 @@ def case_gh_login_hit_direct():
            gh_task("python3 hooks/test_guard.py", "python3 hooks/test_guard.py"), False)
     gh_hit("gh login switch: ghq is not gh and is allowed", gh_task("ghq get x", "ghq get x"), False)
     gh_hit("gh login switch: ssemwal-cdc on a repo not under shivinate7 is allowed",
-           gh_task("gh auth switch -u ssemwal-cdc && gh api repos/ssemwal-cdc/ops-tools/pulls/5",
-                   "gh auth switch -u ssemwal-cdc; gh api repos/ssemwal-cdc/ops-tools/pulls/5"), False)
-    gh_hit("gh login switch: a lone quote in a comment line before the switch is allowed",
-           gh_task("# Don't forget\ngh auth switch -u shivinate7\ngh pr ready 5",
-                   "# Don't forget\ngh auth switch -u shivinate7\ngh pr ready 5"), False)
+           gh_task(*token_pair("ssemwal-cdc", "gh api repos/ssemwal-cdc/ops-tools/pulls/5")), False)
+    mac, ps = token_pair("shivinate7", "gh pr ready 5")
+    gh_hit("gh login switch: a cd line, then the token, then gh, is allowed", gh_task("cd x\n" + mac, "cd x\n" + ps), False)
+    gh_hit("gh login switch: a # open Git Bash line, cd, the token, then gh, is allowed",
+           gh_task("# open Git Bash\ncd x\n" + mac, "# open Git Bash\ncd x\n" + ps), False)
+    gh_hit("gh login switch: a lone quote in a comment line before the token is allowed",
+           gh_task("# Don't forget\n" + mac, "# Don't forget\n" + ps), False)
     gh_hit("gh login switch: a decision holding a gh command is not judged",
            gh_task(GH_PATCH, GH_PATCH, kind="decision"), False)
 
-    # Deny pins: each shell judges its own text. A switch in one shell does not stand for the other.
-    gh_hit("gh login switch: a switch to shivinate7 in mac only is denied",
-           gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, GH_PATCH), True)
-    gh_hit("gh login switch: a switch to shivinate7 in powershell only is denied",
-           gh_task(GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), True)
-    gh_hit("gh login switch: ssemwal-cdc on a swlshiv/ settings repo in mac only is denied",
-           gh_task("gh auth switch -u ssemwal-cdc && " + GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), True)
+    # Deny pins: each shell judges its own text. A token in one shell does not stand for the other.
+    gh_hit("gh login switch: a token in mac only is denied",
+           gh_task(token_pair("shivinate7", GH_PATCH)[0], GH_PATCH), True)
+    gh_hit("gh login switch: a token in powershell only is denied",
+           gh_task(GH_PATCH, token_pair("shivinate7", GH_PATCH)[1]), True)
     gh_hit("gh login switch: ssemwal-cdc on a swlshiv/ settings repo in powershell only is denied",
-           gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, "gh auth switch -u ssemwal-cdc; " + GH_PATCH), True)
-    gh_hit("gh login switch: a switch to shivinate7 on a swlshiv/ settings repo is allowed",
-           gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), False)
+           gh_task(token_pair("shivinate7", GH_PATCH)[0],
+                   "$env:GH_TOKEN = (gh auth token -u ssemwal-cdc)\n" + GH_PATCH + "\nRemove-Item Env:GH_TOKEN"), True)
 
     # Cases for PowerShell paths, gh text in a quoted body, a lone quote, sudo and env.
     # The mac twin of a PowerShell path uses forward slashes: bash reads `"C:\repo\"` as an open quote.
-    gh_hit("gh login switch: a PowerShell Set-Location with a trailing backslash, then the switch, then gh, is allowed",
-           gh_task('cd "/repo/"\ngh auth switch -u shivinate7\ngh pr view 5',
-                   r'Set-Location "C:\repo\"' + "\ngh auth switch -u shivinate7\ngh pr view 5"), False)
-    gh_hit("gh login switch: a PowerShell cd to a backslash path, then the switch, then gh, is allowed",
-           gh_task("cd /Users/me/repo\ngh auth switch -u shivinate7\ngh pr view 5",
-                   r"cd C:\Users\me\repo" + "\ngh auth switch -u shivinate7\ngh pr view 5"), False)
-    gh_hit("gh login switch: a PowerShell Set-Location with a trailing backslash, then gh with no switch, is denied",
-           gh_task('cd "/repo/"\ngh pr view 5', r'Set-Location "C:\repo\"' + "\ngh pr view 5"), True)
-    gh_hit("gh login switch: a multi-line quoted body that holds gh text, after the switch, is allowed",
-           gh_task('gh auth switch -u shivinate7\ngh pr comment 5 --body "first\ngh pr merge 5\nsecond"',
-                   'gh auth switch -u shivinate7\ngh pr comment 5 --body "first\ngh pr merge 5\nsecond"'), False)
-    gh_hit("gh login switch: a lone quote in text after the switch is allowed",
-           gh_task("gh auth switch -u shivinate7\necho Don't\ngh pr ready 5",
-                   'gh auth switch -u shivinate7\necho "Don\'t"\ngh pr ready 5'), False)
-    gh_hit("gh login switch: sudo gh after the switch is allowed",
-           gh_task("gh auth switch -u shivinate7 && sudo gh pr ready 5", "gh auth switch -u shivinate7; sudo gh pr ready 5"),
+    gh_hit("gh login switch: a PowerShell Set-Location with a trailing backslash, then the token, then gh, is allowed",
+           gh_task('cd "/repo/"\n' + token_pair("shivinate7", "gh pr view 5")[0],
+                   r'Set-Location "C:\repo\"' + "\n" + token_pair("shivinate7", "gh pr view 5")[1]),
            False)
-    gh_hit("gh login switch: sudo gh with no switch is denied",
+    gh_hit("gh login switch: a PowerShell cd to a backslash path, then the token, then gh, is allowed",
+           gh_task("cd /Users/me/repo\n" + token_pair("shivinate7", "gh pr view 5")[0],
+                   r"cd C:\Users\me\repo" + "\n" + token_pair("shivinate7", "gh pr view 5")[1]),
+           False)
+    gh_hit("gh login switch: a PowerShell Set-Location with a trailing backslash, then gh with no token, is denied",
+           gh_task('cd "/repo/"\ngh pr view 5', r'Set-Location "C:\repo\"' + "\ngh pr view 5"), True)
+    gh_hit("gh login switch: a multi-line quoted body that holds gh text, after the token, is allowed",
+           gh_task(*token_pair("shivinate7", 'gh pr comment 5 --body "first\ngh pr merge 5\nsecond"')), False)
+    gh_hit("gh login switch: a lone quote in text after the token is allowed",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7)\n[ -n \"$GH_TOKEN\" ] || exit 1\necho Don't\ngh pr ready 5 )",
+                   '& {\n  $env:GH_TOKEN = (gh auth token -u shivinate7)\n  if (-not $env:GH_TOKEN) { throw \'no token\' }\n'
+                   '  echo "Don\'t"\n  try { gh pr ready 5 } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue }\n}'),
+           False)
+    gh_hit("gh login switch: sudo gh after the token is allowed",
+           gh_task(*token_pair("shivinate7", "sudo gh pr ready 5")), False)
+    gh_hit("gh login switch: sudo gh with no token is denied",
            gh_task("sudo gh pr ready 5", "sudo gh pr ready 5"), True)
-    gh_hit("gh login switch: env GH_HOST=x gh after the switch is allowed",
-           gh_task("gh auth switch -u shivinate7 && env GH_HOST=x gh pr ready 5",
-                   "gh auth switch -u shivinate7; env GH_HOST=x gh pr ready 5"), False)
-    gh_hit("gh login switch: env GH_HOST=x gh with no switch is denied",
+    gh_hit("gh login switch: env GH_HOST=x gh after the token is allowed",
+           gh_task(*token_pair("shivinate7", "env GH_HOST=x gh pr ready 5")), False)
+    gh_hit("gh login switch: env GH_HOST=x gh with no token is denied",
            gh_task("env GH_HOST=x gh pr ready 5", "env GH_HOST=x gh pr ready 5"), True)
     gh_hit("gh login switch: a bare switch to ssemwal-cdc, then gh api on a shivinate7 repo, is denied",
            gh_task("gh auth switch -u ssemwal-cdc\ngh api repos/shivinate7/x",
                    "gh auth switch -u ssemwal-cdc\ngh api repos/shivinate7/x"), True)
+    gh_hit("gh login switch: gh auth status -t beside a token set is denied: it prints the token",
+           gh_task(*token_pair("shivinate7", "gh auth status -t")), True)
+    gh_hit("gh login switch: gh auth status --show-token beside a token set is denied: it prints the token",
+           gh_task(*token_pair("shivinate7", "gh auth status --show-token")), True)
+    gh_hit("gh login switch: gh auth token with another login beside a token set is denied: it prints a token",
+           gh_task(*token_pair("shivinate7", "gh auth token -u ssemwal-cdc")), True)
+    gh_hit("gh login switch: gh auth status alone is allowed", gh_task("gh auth status", "gh auth status"), False)
+    gh_hit("gh login switch: gh after a closed token subshell is denied: it runs as the machine login",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 ); gh pr merge 3", "Write-Output done"), True)
+    gh_hit("gh login switch: a token subshell with a non-gh command after it is allowed",
+           gh_task(token_pair("shivinate7", "gh pr view 3")[0] + "; echo done",
+                   token_pair("shivinate7", "gh pr view 3")[1] + "\nWrite-Output done"), False)
+    gh_hit("gh login switch: a bare export of the token on a plain line, then gh, is denied",
+           gh_task("export GH_TOKEN=$(gh auth token -u shivinate7)\ngh pr view 3",
+                   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN"), True)
+    gh_hit("gh login switch: a bash subshell inside a PowerShell block is denied",
+           gh_task("echo done", "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 )"), True)
+    gh_hit("gh login switch: a PowerShell token set inside a mac block is denied",
+           gh_task("$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3", "Write-Output done"), True)
+    gh_hit("gh login switch: an unparsable segment beside a token set is denied: it fails closed",
+           gh_task('( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 "unbalanced ); gh auth switch -u ssemwal-cdc',
+                   "Write-Output done"), True)
+    gh_hit("gh login switch: set -x beside a token set is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); set -x; gh pr view 3 )", "Write-Output done"), True)
+    gh_hit("gh login switch: printenv beside a token set is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); printenv; gh pr view 3 )", "Write-Output done"), True)
+    gh_hit("gh login switch: env piped to grep for token beside a token set is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); env | grep -i token; gh pr view 3 )", "Write-Output done"), True)
+    # The str_replace path judges the new text alone: a token subshell that closes itself does not cover gh after it.
+    edit_hit("gh login switch: a str_replace that adds a token subshell that closes itself, then gh, is denied",
+             "step one", "( export GH_TOKEN=$(gh auth token -u shivinate7) )\ngh pr merge 3", True)
+    edit_hit("gh login switch: a str_replace that adds a token subshell with gh inside is allowed",
+             "step one", token_pair("shivinate7", "gh pr merge 3")[0], False)
+    # The token check: an empty token falls back to the machine login, so the check must come first and must stop.
+    gh_hit("gh login switch: a token block with no emptiness check before gh is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr ready 5 )", "Write-Output done"), True)
+    gh_hit("gh login switch: a token check placed after the first gh command is denied",
+           gh_task('( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr ready 5; [ -n "$GH_TOKEN" ] || exit 1; gh pr list )',
+                   "Write-Output done"), True)
+    gh_hit("gh login switch: a token check that cannot stop, with || true, is denied",
+           gh_task('( export GH_TOKEN=$(gh auth token -u shivinate7); [ -n "$GH_TOKEN" ] || true; gh pr ready 5 )',
+                   "Write-Output done"), True)
+    gh_hit("gh login switch: a PowerShell old line form, with no wrap and no throw check, is denied",
+           gh_task("echo done", "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr ready 5\nRemove-Item Env:GH_TOKEN"), True)
+    gh_hit("gh login switch: a PowerShell wrapper with no throw check is denied",
+           gh_task("echo done", "& { $env:GH_TOKEN = (gh auth token -u shivinate7); try { gh pr ready 5 } "
+                                "finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }"), True)
+    gh_hit("gh login switch: exit in a PowerShell wrapper is denied: it must throw",
+           gh_task("echo done", "& { $env:GH_TOKEN = (gh auth token -u shivinate7); if (-not $env:GH_TOKEN) { exit 1 }; "
+                                "try { gh pr ready 5 } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }"),
+           True)
+    gh_hit("gh login switch: a gh command after the PowerShell wrapper's closing brace is denied",
+           gh_task("echo done", token_pair("shivinate7", "gh pr ready 5")[1] + "; gh pr list"), True)
+    gh_hit("gh login switch: the PowerShell wrapper with its pieces on separate lines is allowed",
+           gh_task("echo done", "& {\n  $env:GH_TOKEN = (gh auth token -u shivinate7)\n  if (-not $env:GH_TOKEN) { throw 'no token' }\n"
+                                "  try {\n    gh pr ready 5\n  } finally {\n    Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue\n  }\n}"),
+           False)
 
 
 def case_gh_login_switch_on_the_page():
-    page("gh login switch: a gh command with no switch is refused as gh-login-switch", "set",
+    page("gh login switch: a gh command with no token login is refused as gh-login-switch", "set",
          entry_of(gh_task(GH_PATCH, GH_PATCH)), ("gh-login-switch", None))
     page("gh login switch: a file step that holds a gh command is refused by command-in-item first", "set",
          entry_of(gh_task(GH_PATCH, GH_PATCH, steps=["Open plans/gh.md", "Run its command"])), ("command-in-item", None))
-    page("gh login switch: a switch first is allowed on the page", "set",
-         entry_of(gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH)), None)
+    page("gh login switch: a token first is allowed on the page", "set",
+         entry_of(gh_task(*token_pair("shivinate7", GH_PATCH))), None)
     # A str_replace on the task's command is judged on the text that replaces old_str.
     page("gh login switch: a str_replace that adds a gh command with no switch to command is refused", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "command", "old_str": "step one",
           "new_str": "step one\ngh pr merge 5"}, ("gh-login-switch", None))
-    page("gh login switch: a str_replace on command that adds a switch, then gh, is allowed", "str_replace",
+    page("gh login switch: a str_replace on command that adds a token, then gh, is allowed", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "command", "old_str": "step one",
-          "new_str": "gh auth switch -u shivinate7\ngh pr merge 5"}, None)
+          "new_str": token_pair("shivinate7", "gh pr merge 5")[0]}, None)
     page("gh login switch: a str_replace on command with no gh text is allowed", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "command", "old_str": "step one",
           "new_str": "step two"}, None)
-    # A str_replace that changes one gh line to another adds no gh line. Rule gh-login-switch asks for the switch
-    # when an edit adds a gh line (the waiting-page skill's wording); the stored command keeps its own switch.
-    page("gh login switch: a str_replace that changes one gh line to another, on a command that keeps its switch, is allowed",
+    # A str_replace that changes one gh line to another adds no gh line and holds no token in old or new, so it removes
+    # none; the stored command keeps its own token.
+    page("gh login switch: a str_replace that changes one gh line to another, with no token in either, is allowed",
          "str_replace", {"collection": "items", "doc_id": DOC, "field": "command",
                          "old_str": "gh pr view 3", "new_str": "gh pr view 4"}, None)
-    # An edit that removes the switch from a command that still runs gh is refused, and so is one that adds a gh
-    # line with no switch beside the line it keeps.
-    page("gh login switch: a str_replace that removes the switch and leaves a gh line is refused", "str_replace",
+    # An edit that removes the token from a command that still runs gh is refused, and so is one that adds a gh
+    # line with no token beside the line it keeps.
+    page("gh login switch: a str_replace that removes the token and leaves a gh line is refused", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "command",
-          "old_str": "gh auth switch -u shivinate7\ngh pr view 3", "new_str": "gh pr view 3"},
+          "old_str": token_pair("shivinate7", "gh pr view 3")[0], "new_str": "gh pr view 3"},
          ("gh-login-switch", None))
-    page("gh login switch: a str_replace that adds a gh line beside a gh line, with no switch, is refused",
+    page("gh login switch: a str_replace that adds a gh line beside a gh line, with no token, is refused",
          "str_replace", {"collection": "items", "doc_id": DOC, "field": "command",
                          "old_str": "gh pr view 3", "new_str": "gh pr view 3\ngh pr merge 3"},
          ("gh-login-switch", None))
@@ -1522,7 +1602,7 @@ def case_gh_login_switch_on_the_page():
          "str_replace", {"collection": "items", "doc_id": DOC, "field": "command",
                          "old_str": "gh pr view 3", "new_str": "gh pr view 3 -R shivinate7/repo"},
          ("gh-login-switch", None))
-    page("gh login switch: a full write of a gh line that names a shivinate7/ repo with no switch is refused",
+    page("gh login switch: a full write of a gh line that names a shivinate7/ repo with no token is refused",
          "set", entry_of(gh_task("gh pr view 3 -R shivinate7/repo", "gh pr view 3 -R shivinate7/repo")),
          ("gh-login-switch", None))
 
@@ -2298,6 +2378,57 @@ def case_past_rulings_finds_a_note_and_a_todo_item():
           CONTROL_MARK in text, text[:300])
     check("past rulings notes: a ruling in docs/notes reaches the candidates", NOTE_MARK in text, text[:300])
     check("past rulings todo: a ruling in docs/todo.md reaches the candidates", TODO_MARK in text, text[:300])
+
+
+CLAUDE_MD_TEXT = ("# Rules\n\nA quartzrule sentence stays as written.<!-- rule:quartz-rule -->\n\n## Standing grants\n\n"
+                  "- **Zephyr grant** (owner, 2026-12-01 09:00 CST). Any session may do the zephyrgrant act.\n"
+                  "- **Other grant** (owner). Something else. " + ("filler " * 150) + "tailclausemark ends here.\n\n## Next\n\n- **Not a grant** bullet outside Standing grants.\n")
+
+
+def case_past_rulings_reads_claude_md_rules_and_standing_grants():
+    # Catches: the 13:13 and 13:47 CST Dec 6 over-asks, a question about a grant CLAUDE.md already gives. Red on a reader
+    # that does not read CLAUDE.md.
+    import question_form  # the one form check (hooks/question_form.py)
+    repo = tcj.make_repo("past-claude-md", decisions={"quartz-control": CONTROL_RULING})
+    with open(os.path.join(repo, "CLAUDE.md"), "w", encoding="utf-8") as handle:
+        handle.write(CLAUDE_MD_TEXT)
+    candidates, unknown = question_form.past_rulings("quartzcontrol quartzrule zephyrgrant tailclausemark: ask for a grant?", repo)
+    ids = question_form.candidate_ids(candidates)
+    check("past rulings claude-md: a rule sentence is a candidate under its rule id", "claude-md/rule-quartz-rule" in ids, str(ids))
+    check("past rulings claude-md: a Standing grants bullet is a candidate", "claude-md/grant-zephyr-grant" in ids, str(ids))
+    check("past rulings claude-md: a bullet outside Standing grants is not", not [i for i in ids if "not-a-grant" in i or "notagrant" in i], str(ids))
+    check("past rulings claude-md: a long grant bullet keeps its last clause",
+          any(c.startswith("claude-md/grant-other-grant") and "tailclausemark ends here" in c for c in candidates),
+          str(ids))
+    check("past rulings claude-md: a rule id never equals a decision slug (its id has a rule- prefix)",
+          all(i.split("/", 1)[1].startswith(("rule-", "grant-")) for i in ids if i.startswith("claude-md/")), str(ids))
+    check("past rulings claude-md: no CLAUDE.md read failure", not question_form.unreadable_sources(unknown), str(unknown))
+
+
+def case_past_rulings_reads_the_pointer_checkouts_claude_md():
+    # Catches: a question in another repo about a grant that claude-settings' `.claude/CLAUDE.md` already gives (owner
+    # page pick 1169 a, Dec 11 2026). Red on a reader that reads only the session repo's CLAUDE.md files.
+    import question_form  # the one form check (hooks/question_form.py)
+    own = tcj.make_repo("past-claude-md-own", decisions={"quartz-control": CONTROL_RULING})
+    home = tcj.make_repo("past-claude-md-home", decisions={"quartz-home": CONTROL_RULING})
+    os.makedirs(os.path.join(home, ".claude"), exist_ok=True)
+    with open(os.path.join(home, ".claude", "CLAUDE.md"), "w", encoding="utf-8") as handle:
+        handle.write("A dupewordrule sentence in the home file.<!-- rule:dupe-rule -->\n\n"
+                     "## Standing grants\n\n- **Pointer grant** (owner). Any session may do the pointergrantact.\n")
+    with open(os.path.join(own, "CLAUDE.md"), "w", encoding="utf-8") as handle:
+        handle.write("A dupewordrule sentence in the own file.<!-- rule:dupe-rule -->\n")
+    with mock.patch(POINTER_CHECKOUT, return_value=home):
+        candidates, unknown = question_form.past_rulings("pointergrantact dupewordrule quartzcontrol: ask?", own)
+    ids = question_form.candidate_ids(candidates)
+    check("past rulings claude-md pointer: a rule id in both files is read once",
+          ids.count("claude-md/rule-dupe-rule") == 1, str(ids))
+    check("past rulings claude-md pointer: the pointer checkout's Standing grants bullet is a candidate",
+          "claude-md/grant-pointer-grant" in ids, str(ids))
+    check("past rulings claude-md pointer: no CLAUDE.md read failure", not question_form.unreadable_sources(unknown), str(unknown))
+    with mock.patch(POINTER_CHECKOUT, return_value=own):
+        same, _ = question_form.past_rulings("pointergrantact quartzcontrol: ask for a grant?", own)
+    check("past rulings claude-md pointer: a pointer equal to the repo adds nothing and repeats no id",
+          "claude-md/grant-pointer-grant" not in question_form.candidate_ids(same), str(question_form.candidate_ids(same)))
 
 
 def case_past_rulings_empty_or_absent_stores_never_refuse():
@@ -4325,11 +4456,17 @@ def writer_input(checked=None, **over):
     return dict(ma144_write(checked=checked, **over), url=PAGE_URL, action="set")
 
 
+def writer_holder(lane_env):
+    """The id the page writer's lease must name for a guard call with this lane env: the cloud session's record id when the env
+    is set (guard_merge._own_role_proved reads it there), else the payload's session id, LOCAL_UUID."""
+    return CLOUD_RECORD if lane_env else LOCAL_UUID
+
+
 def guard_refusal(tool_input, lane_env):
     """The reason guard.judge prints for one ArtifactData call at the page's checkout, with the payload's session_id
     LOCAL_UUID and CLAUDE_CODE_REMOTE_SESSION_ID set to lane_env (None unsets it: a local session). None when the
     call passes. guard.judge exits through refuse(), which prints the deny JSON, so the print is what is read."""
-    payload = {"tool_name": "ArtifactData", "hook_event_name": "PreToolUse", "cwd": tcj.origin_page_repo(),
+    payload = {"tool_name": "ArtifactData", "hook_event_name": "PreToolUse", "cwd": tcj.origin_page_repo(writer_holder(lane_env)),
                "session_id": LOCAL_UUID, "tool_input": tool_input}
     printed = io.StringIO()
     with mock.patch.dict(os.environ):  # the env is put back as it was on exit
@@ -4393,7 +4530,7 @@ def case_cross_repo_writer_page_item_hit():
 def model_calls_of_call_judge(checked):
     """How many model calls hooks/call_judge.py makes for one ArtifactData write of the page, the payload's session_id
     LOCAL_UUID and CLAUDE_CODE_REMOTE_SESSION_ID set to CLOUD_LANE. A write that a rule refuses makes none."""
-    payload = {"tool_name": "ArtifactData", "hook_event_name": "PreToolUse", "cwd": tcj.origin_page_repo(),
+    payload = {"tool_name": "ArtifactData", "hook_event_name": "PreToolUse", "cwd": tcj.origin_page_repo(writer_holder(CLOUD_LANE)),
                "session_id": LOCAL_UUID, "tool_input": writer_input(checked=checked, owner="coordinator")}
     with mock.patch.dict(os.environ, {LANE_ENV: CLOUD_LANE}):
         run = tcj.run_hook(json.dumps(payload))
@@ -4857,8 +4994,7 @@ def home_repo(steps=None):
     (tcj.PAGE_ORIGIN_URL, which names PAGE_REPO_NAME), so `_page_repo` reads it: without an origin the page's repo is unknown, and
     an item of this repo is not told from another."""
     repo = tcj.make_repo("home-steps" if steps else "home-no-roadmap", steps=steps)
-    if not tcj.git(repo, "remote").stdout.strip():
-        tcj.git(repo, "remote", "add", "origin", tcj.PAGE_ORIGIN_URL)
+    tcj.hold_page_lease(repo, tcj.PAGE_WRITER, origin=tcj.PAGE_ORIGIN_URL)
     return repo
 
 
@@ -6007,7 +6143,9 @@ def main():
                  case_past_rulings_caps_and_ranks, case_past_rulings_reads_debts, case_key_overlap,
                  case_key_overlap_resend_and_fact_lists, case_key_overlap_similar_questions_clash,
                  case_past_rulings_skips_the_debt_notes_file,
-                 case_past_rulings_finds_a_note_and_a_todo_item, case_past_rulings_empty_or_absent_stores_never_refuse,
+                 case_past_rulings_finds_a_note_and_a_todo_item, case_past_rulings_reads_claude_md_rules_and_standing_grants,
+                 case_past_rulings_reads_the_pointer_checkouts_claude_md,
+                 case_past_rulings_empty_or_absent_stores_never_refuse,
                  case_past_rulings_full_notes_store_keeps_the_rare_word_inside_the_cap,
                  case_past_rulings_one_common_word_record_survives_a_flood_under_the_cap, case_past_rulings_finds_a_ledger_gripe,
                  case_refusal_naming_an_unshown_note_is_bogus, case_refusal_naming_an_unshown_todo_item_is_bogus,

@@ -194,7 +194,7 @@ FAMILIES = {
     "merge": "merge into main, draft pull requests and the merge guard",
     "merge-bare-call": "a bare script call of merge/merge.py is refused; run the merge tool `merge <pr> ...`",
     "lane-may-mark-ready": "a lane marks its own lane PR ready with --role lane --step <its step> <pr> --ready: allowed when the head is the step's branch, refused for another branch or an unreadable pull request; the --confirm rules pass or refuse as before",
-    "lane-closes-after-records": "archive_session of a lane: refused while the lane's repo has an open pull request on its step slug, while a branch of the lane is ahead of its repo's default branch with no pull request, or when the lane's record cannot be read",
+    "lane-closes-after-records": "archive_session of a lane, on the remote tool and the desktop tool (mcp__ccd_session_mgmt__archive_session): refused while the lane's repo has an open pull request on its step slug, while a branch of the lane is ahead of its repo's default branch with no pull request, or when the lane's record cannot be read; session_id self is the calling session, and refused when it cannot be resolved",
     "lane-one-topic": "one lane, one topic: a send_message brief whose Topic differs from the lane's cs-topic, or names none, is refused; an older lane with no cs-topic is judged by its cs-step tags; a message without the marker passes unread",
     "lane-step-dup":"one live session per step (part one): a create_session tagged cs-step:<slug>, or a send_message brief naming that step, is refused when another live session in the cs-repo carries the step, and names that session; a session an earlier create_session of the transcript started counts as live until an archive_session names it; an archived carrier, a near-miss step, a carrier in another repo, a target that carries the step, and a whole list read that finds none pass; a list read that is not whole, or cannot be read, is refused",
     "lane-step-dup-pr": "one open lane pull request per step (part two): a create_session tagged cs-step:<slug>, or a brief naming it, is refused while an open pull request in the cs-repo has the slug as its head (lane/<slug> counts), and names that pull request; `continues #N` or `replaces #N` in the brief passes when #N is that open pull request; a closed or merged pull request, or one on another slug, passes; a pull request read that cannot run is refused; a lane start or lane brief with no `Prior work:` line is refused (rule spawn-searches-existing-builds)",
@@ -227,7 +227,7 @@ FAMILIES = {
     "uniform-pick": "the page writer: a pick never names an option that widens a shared tool",
     "press-link": "the page writer: a press in a web app carries a link to the exact page",
     "command-in-item": "the page writer: a task step never sends the owner to a file for a command",
-    "gh-login-switch": "the page writer: a gh command in a task switches login first, shivinate7 by default and ssemwal-cdc only for a repo shivinate7 cannot reach",
+    "gh-login-switch": "the page writer: a gh command in a task takes its login through GH_TOKEN from gh auth token, scoped to the block, shivinate7 by default and ssemwal-cdc only for a repo shivinate7 cannot reach",
     "task-names-check": "the page writer: a task carries a Why yours line naming the check that showed only the owner can do it",
     "owner-judge": "the page writer: a decision states the question form (Goal, Problem with its stake, one to three Based on lines, gain and lose in each option), or is a closed decision or a task",
     "question-departs": "the page writer: a decision says how it departs from main in a Departs from line, not a restatement of main",
@@ -235,6 +235,7 @@ FAMILIES = {
     "rework-off-page": "the page writer: an item whose text says being reworked is not written unless its status is closed, and a str_replace that adds the phrase is refused",
     "item-field-rendered": "the page writer: a write names only item fields the page renders (the itemFields block of page.html)",
     "page-item-design": "the page writer: a design picture that misses its focus, its state or its height is refused at write, and an allowed publish of the waiting page records the published file",
+    "page-writer-only": "the page writer: an item write of the waiting page is refused unless the session holds lease/triage, an agent of the holder passes, and a lease that cannot be read refuses",
     "rule9": "rule 9, the agent model floor",
     "role-model": "agent-role-model: a spawn's model against its role's row in the decision table, the missing-model default, and the fail-open read; a builder, test-author, record-writer or designer spawn with no `Prior work:` line is refused (rule spawn-searches-existing-builds), and a reviewer, Explore, refuter or design-reviewer spawn passes",
     "mask-script": "mask_script lexemes",
@@ -246,8 +247,10 @@ FAMILIES = {
     "override": "the owner override: one act or a timed override, one session, the exclusions it never lifts",
     "handoff-unread": "after compaction, the guard refuses each call it judges until the session reads its handoff: the refusals, the allows, the cost, the copies without reread_check.py or swlshiv_precompaction.py (refused, never allowed), and the override",
     "handoff-plan-unread": "after compaction, a main-session Agent or Task spawn that names a plan the handoff points at is refused until the session reads the plan's text on the record branch: the refusal, the allows (agent_id, no plan named, a plan the branch does not give)",
+    "handoff-ruling-home": "a write to a session handoff that adds or changes a [ruling] premise whose Source holds no token that resolves to a record some branch holds is refused; NO HOME YET with a branch, an unchanged ruling and a cwd that is no git work tree pass",
     "handoff-item-desc": "a write to a session handoff whose line holds a step: or lane: token with fewer than 4 words beside its tokens and no pointer (a tracked path, #N, page:N, or a step blob) is refused, naming the rule and a remedy of a 4-word description or a pointer; a line with 4 words or a pointer passes, and so does a line of several step: ids that share one description; a write to a file that is not a session handoff is not judged",
     "handoff-sections": "a write that leaves a session's handoff without a section the prompt's marker names is refused, naming the sections; the marker is the one list; the fail-open copies; and the cost",
+    "handoff-lost-ask": "a write that removes a line from a session handoff is refused when the model reads that line as a lost ask: the refusal names the line by its number and the override line from override.offer, and carries no model words; a line the model marks kept or done passes; the stub model's verdicts for each write shape, the prompt it is sent, and a model failure (decision precompact-handoff, rule handoff-lost-ask)",
     "handoff-checked-stamp": "a write to a session handoff that restamps a premise's Checked value is refused without evidence in the session's transcript after its last compact boundary: the incident, the evidence forms, the boundary, the agent and handoff reads, the fail-open copies, the non-handoff files, and the cost",
     "handoff-too-big": "a write that leaves a session handoff over HANDOFF_MAX_TOKENS (10000 estimated tokens, ceil(bytes / 3.5)) is refused, naming the estimate and the limit: a Write one byte over, a Write of an over-limit handoff's size, and a Write, Edit or MultiEdit that grows an over-limit handoff on disk; a Write at the limit, and a Write or Edit that shrinks an over-limit handoff on disk, pass",
     "compaction-audit": "after compaction, an Audit: spawn that the guard allows marks the audit flag sent, also when a later rule crashes and fails open; while the agent runs the hold refuses each call but the helper, a disk cleanup and a second spawn, and a reply, a terminal notice, an old or unreadable spawn opens it; a denied spawn owes the audit again; a refused spawn and a spawn with no Audit: first line mark nothing",
@@ -507,6 +510,8 @@ MACOS_REACH = {
     # hooks/test_precompact_handoff.py proves that line. The row names the handoff family, the nearest
     # reach in the same module, so the arm check passes.
     ("hooks/swlshiv_precompaction.py", "_lint_targets"): lambda family, session: family == "handoff-sections",
+    # No guard case reaches this arm. A fork start calls it, and hooks/test_handoff_wave2.py proves it.
+    ("hooks/swlshiv_precompaction.py", "_ps"): lambda family, session: family == "handoff-sections",
     # No guard case reaches this arm. bin/verdict's hang stop and the stall watch's wrappers call it, and
     # lint/test_verdict.py and hooks/test_stall_watch.py prove them. The row names the kill family, the nearest
     # reach in the same module (descendants above), so the arm check passes.
@@ -751,8 +756,14 @@ def load_sections(section_dir):
     if faults:
         sys.exit("\n".join("fixture setup failed: %s %s" % (os.path.join(section_dir, name), message)
                            for name, message in faults))
+    _loading["folder"] = os.path.abspath(section_dir)
+    LOADED_SECTIONS.update(name for name, _, _ in sections)
     for name, _, text in sorted(sections, key=lambda section: section[1]):
+        before = len(globals().get("LOG_CHECKS", ()))  # the first section to define LOG_CHECKS starts from none
         exec(compile(text, os.path.join(section_dir, name), "exec"), globals())
+        if SECTION_NAMES is not None:  # a log check a section adds to LOG_CHECKS directly is that section's
+            for label, _check in globals().get("LOG_CHECKS", ())[before:]:
+                SECTION_OWNERS.setdefault(("log", label), set()).add(name)
 
 
 # The holders the kill section starts outlive a run unless the run stops them. The sections load at import, so the
@@ -914,7 +925,51 @@ signal.signal(signal.SIGTERM, _on_term)
 if os.name != "nt":  # Windows has no SIGHUP
     if signal.getsignal(signal.SIGHUP) is signal.SIG_DFL:  # a closed terminal sends HUP; a run that starts with HUP ignored (nohup) keeps the ignore
         signal.signal(signal.SIGHUP, _on_term)
-load_sections(os.environ.get("GUARD_SECTION_DIR") or SECTION_DIR)
+# GUARD_SECTIONS=<tests/guard file>[,<file>...]: run only the checks the named section files registered. The whole suite
+# still loads, so the filter sees who registers what. A registration is credited to every section file on the stack
+# when it is made, so a helper one file defines and another calls belongs to both. A section that adds to LOG_CHECKS
+# directly is credited to that section. A run without GUARD_SECTIONS keeps the plain list and dict.
+SECTION_NAMES = [p for p in os.environ["GUARD_SECTIONS"].split(",") if p] if "GUARD_SECTIONS" in os.environ else None
+SECTION_OWNERS = {}  # ("case", name) or ("log", label) -> the section file names that registered it
+LOADED_SECTIONS = set()  # the section file names load_sections ran
+_loading = {"folder": None}  # the section folder load_sections is running
+
+
+def _credit(key):
+    """Credit a registration to each section file on the stack: the one that made it and every caller above it."""
+    frame = sys._getframe(1)
+    while frame is not None:
+        if _loading["folder"] and os.path.dirname(os.path.abspath(frame.f_code.co_filename)) == _loading["folder"]:
+            SECTION_OWNERS.setdefault(key, set()).add(os.path.basename(frame.f_code.co_filename))
+        frame = frame.f_back
+
+
+class _CreditedCases(list):
+    def append(self, case):
+        _credit(("case", case["name"]))
+        list.append(self, case)
+
+
+class _CreditedFamilies(dict):
+    def __setitem__(self, label, family):
+        _credit(("log", label))
+        dict.__setitem__(self, label, family)
+
+    def setdefault(self, label, family=None):
+        _credit(("log", label))  # credited even when the label is already set: a second registration is still one
+        return dict.setdefault(self, label, family)
+
+    def update(self, *args, **kwargs):
+        for label, family in dict(*args, **kwargs).items():
+            self[label] = family
+
+
+if SECTION_NAMES is not None:
+    CASES = _CreditedCases(CASES)
+    LOG_FAMILY = _CreditedFamilies(LOG_FAMILY)
+# The filter's stdout holds only its own lines: a section's load chatter (a print, a warning) goes to stderr.
+with contextlib.redirect_stdout(sys.stderr) if SECTION_NAMES is not None else contextlib.nullcontext():
+    load_sections(os.environ.get("GUARD_SECTION_DIR") or SECTION_DIR)
 # A log check appended to LOG_CHECKS_EXTRA after its join is in no run. Refuse that, rather than drop it.
 UNJOINED = [label for label, check in LOG_CHECKS_EXTRA if (label, check) not in LOG_CHECKS]
 if UNJOINED:
@@ -1117,7 +1172,8 @@ LOG_RULE_FAMILY = (
     ("env: heredoc-allow-strip", "env"),
     ("roadmap-one-writer: a push starts one rev-parse", "push-delete"),
 )
-for _prefix, _family_name in LOG_RULE_FAMILY:
+# The prefixes name the repo's own sections' checks. Another section folder (GUARD_SECTION_DIR) holds none of them.
+for _prefix, _family_name in (() if os.environ.get("GUARD_SECTION_DIR") else LOG_RULE_FAMILY):
     _hits = [label for label in LOG_FAMILY if label.startswith(_prefix)]
     if len(_hits) != 1:
         sys.exit("fixture setup failed: log family prefix %r matches %d log checks, want 1"
@@ -1229,7 +1285,7 @@ def run_cases():
     if RULE_EXACT not in RULE_EXACT_MODES:
         say("GUARD_RULE_EXACT=%r: want unset, 'report' or 'exact'. Nothing ran." % RULE_EXACT)
         return 2
-    problems = macos_arm_problems()
+    problems = macos_arm_problems() if not os.environ.get("GUARD_SECTION_DIR") else []  # its rows name the repo's own sections
     if problems:
         for problem in problems:
             say("macos arm check FAIL: " + problem)
@@ -1241,7 +1297,19 @@ def run_cases():
             if (not mode or (tag == "windows" and check in WINDOWS_CHECKERS)
                 or (tag == "macos" and check not in WINDOWS_CHECKERS
                     and macos_reached(LOG_FAMILY.get(label), None)))
-            and (LOG_FAMILY.get(label) == fam if fam else LOG_FAMILY.get(label) not in OPT_IN)]
+            and (LOG_FAMILY.get(label) == fam if fam
+                 else SECTION_NAMES is not None or LOG_FAMILY.get(label) not in OPT_IN)]  # a named file runs its opt-in checks
+    names = None
+    if SECTION_NAMES is not None:  # GUARD_SECTIONS: only the checks the named section files registered
+        names = section_names()
+        if names is None:
+            return 2
+        if not names:
+            say("GUARD_SECTIONS: no named file registers a check. PASS, nothing ran.")
+            return 0
+        wanted = set(names)
+        cases = [c for c in cases if SECTION_OWNERS.get(("case", c["name"]), set()) & wanted]
+        logs = [(label, check) for label, check in logs if SECTION_OWNERS.get(("log", label), set()) & wanted]
     total = len(cases) + len(logs)
     if mode and not total:
         say("GUARD_TESTS=%s: no case is tagged. Nothing ran." % mode)
@@ -1260,15 +1328,30 @@ def run_cases():
     say("GUARD_TESTS=%s GUARD_FAMILY=%s: %d cases selected to run"
         % (mode or "(unset)", fam or "(unset)", len(picked) if only else total))
     say("GUARD_SHARD=%d/%d: %d of those cases run in this shard" % (GUARD_SHARD + (len(picked),)))
-    if only:  # a prefix that is no PASS, FAIL or SKIP, so the case-line count does not read these as results
+    skip_checks = {check for _, check in SKIP_ROWS}  # a skip row returns SKIP without any fixture
+    if only or names is not None:  # a prefix that is no PASS, FAIL or SKIP, so the case-line count does not read these as results
         for item in picked:
-            say("selected: " + (item["name"] if isinstance(item, dict) else "log: " + item[0]))
+            label = item["name"] if isinstance(item, dict) else "log: " + item[0]
+            if names is None:
+                say("selected: " + label)
+            else:  # the filter's view: the section files that registered it, then run or skip on this system
+                key = ("case", item["name"]) if isinstance(item, dict) else ("log", item[0])
+                kind = "skip" if not isinstance(item, dict) and item[1] in skip_checks else "run"
+                say("selected: %s\t%s\t%s" % (label, ",".join(sorted(SECTION_OWNERS.get(key, ()))), kind))
+    if names is not None and os.environ.get("GUARD_SECTIONS_LIST") == "1":  # the listing only: no check runs
+        return 0
+    if names is not None and logs and not cases and all(check in skip_checks for _, check in logs):
+        for label, check in logs:
+            say("SKIP  %s  (%s)" % (label, check()[1]))
+        say("GUARD_SECTIONS: every check of %s skips on this system (%d skipped, none ran), so this passes"
+            % (", ".join(names), len(logs)))
+        return 0
     say("fixtures under " + ROOT)
     say("")
     failed = 0
     ran = 0
     skipped = 0
-    if not fam:  # one row per opt-in family that has checks here, shard or not, so no run drops it silently
+    if not fam and names is None:  # one row per opt-in family that has checks here, shard or not, so no run drops it silently
         for name in sorted(OPT_IN):
             if any(LOG_FAMILY.get(label) == name for label, _ in LOG_CHECKS):
                 skipped += 1
@@ -1337,7 +1420,11 @@ def run_cases():
         say("%s  %-6s(want %-6s)  [%-11s] %s  (%s)" % (
             "PASS" if ok else "FAIL", "logged" if ok else "wrong", "logged", "Bash", label, note))
     say("")
-    if (mode or fam or only or GUARD_SHARD != (1, 1)) and not ran:
+    if names is not None and not ran and not failed and skipped:  # every named check skips here: nothing to fail
+        say("GUARD_SECTIONS: every check of %s skips on this system (%d skipped, none ran), so this passes"
+            % (", ".join(names), skipped))
+        return 0
+    if (mode or fam or only or GUARD_SHARD != (1, 1) or names is not None) and not ran:
         say("test_guard FAIL: ran 0 cases (GUARD_TESTS=%s, GUARD_FAMILY=%s, MUTATE_ONLY=%s, "
             "GUARD_SHARD=%d/%d matched none, or matched only skips: %d skipped)" % (
                 mode or "(unset)", fam or "(unset)", only or "(unset)", GUARD_SHARD[0], GUARD_SHARD[1],
@@ -1348,6 +1435,44 @@ def run_cases():
         return 1
     say("test_guard PASS: %d of %d cases right, %d skipped" % (ran, ran, skipped))
     return 0
+
+
+# A section file whose text names one of these registers a check, so a file with no credited check that has one is refused.
+REGISTRATION_TEXT = re.compile(r"(?<![\w.])(?:add|sh|chained_ask|skip_case)\(|\bLOG_CHECKS|\bLOG_FAMILY|(?<![\w.])CASES\b")
+
+
+def section_names():
+    """The file names in GUARD_SECTIONS. A name that cannot be read, or is not a section file of the loaded folder, gives
+    None (nothing runs). A file that no check is credited to is said so and dropped, unless its text names a registration,
+    which is refused as None: the record missed a check, and a pass would hide it."""
+    folder = os.path.realpath(_loading["folder"])
+    names = []
+    for path in SECTION_NAMES:
+        try:
+            with open(path, "rb"):
+                pass
+        except OSError as err:
+            say("GUARD_SECTIONS: %s cannot be read: %s. Nothing ran." % (path, err.strerror))
+            return None
+        name = os.path.basename(path)
+        if os.path.dirname(os.path.realpath(path)) != folder or name not in LOADED_SECTIONS:
+            say("GUARD_SECTIONS: %s is not a section file of %s. Nothing ran." % (path, _loading["folder"]))
+            return None
+        names.append(name)
+    if not names:
+        say("GUARD_SECTIONS names no file. Nothing ran.")
+        return None
+    kept = []
+    for name in names:
+        if any(name in files for files in SECTION_OWNERS.values()):
+            kept.append(name)
+            continue
+        with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as section:
+            if REGISTRATION_TEXT.search(section.read()):
+                say("GUARD_SECTIONS: %s names a registration that no check is credited to. Nothing ran." % name)
+                return None
+        say("%s: registers no check, so it runs none" % name)
+    return kept
 
 
 def main():

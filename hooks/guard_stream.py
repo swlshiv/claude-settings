@@ -756,7 +756,7 @@ def _full_lint_stage(segment: str) -> str:
 
 # A WHOLE-FILE RUN OF A HEAVY OR LONG SUITE (rule agent-full-lint, decision lanes-run-no-full-ci-job). The suites the batch's CI shards run are named by
 # HEAVY in .github/scripts/touched-tests.py, read from there and never copied (rule building-allow-list-is-the-constant). A LONG suite is a file
-# the table beside the selector lists (SUITE_SECONDS_TAIL); the draft run proves it, so it is not in HEAVY, which the selector skips on a draft.
+# the table beside the selector lists (SUITE_SECONDS_TAIL), and it is judged by its row there. The selector's header says what a draft run runs.
 # No number in code decides the set: the table's list does, since no outsider imposes a bound here (decision outsider-fixed-numbers). A run is narrowed by what its
 # own segment names: the suite behind GUARD_SUITE by an env word, or by an `export` or PowerShell `$env:` assignment in an earlier segment of
 # the same command; any other suite by a test name or `--list` after the file. A script named bare is the file in the folder its segment runs
@@ -1093,8 +1093,7 @@ SUITE_NARROWINGS = (
     "set an env word in the same command that names one family or one case, as `GUARD_FAMILY=<family>` or `MUTATE_ONLY=<case text>`. "
     "`GUARD_SHARD` alone is a slice of the whole run, not a narrowing. An `export` of one of them in an earlier segment of the same command counts. "
     "In PowerShell, assign it first, as `$env:GUARD_FAMILY='<family>'; <the run>`. "
-    "`GUARD_FAMILY=%s` alone is no narrowing: that family takes about 9 minutes on a CI runner, and only the merge queue's full run runs it "
-    "(the draft run's guard shards skip it), so add `MUTATE_ONLY=<case text>` to it." % ", ".join(LONG_GUARD_FAMILIES),
+    "`GUARD_FAMILY=%s` alone is no narrowing: that family takes about 9 minutes on a CI runner, so add `MUTATE_ONLY=<case text>` to it." % ", ".join(LONG_GUARD_FAMILIES),
     "name one test class, or one test of it, after the file, as `<Class>` or `<Class>.<test>`.",
     "name one case after the file, or pass `--list` to run none.",
 )
@@ -1110,7 +1109,8 @@ LONG_SUITE_WHOLE_REASON = (
     "(measured %s), more on a busy Mac while the lanes wait for CPU (decision lanes-run-no-full-ci-job).%s Remedy: run nothing of it here. %s"
 )
 LONG_SUITE_FLAGS = " Only %s runs less than the whole file."
-LONG_SUITE_DRAFT = ("The draft pull request's run runs the whole file for a change that reaches it, so push and let that run prove the rest. "
+LONG_SUITE_DRAFT = ("If your change edits the file, the draft pull request's run runs it whole, so push and let that run prove the rest. "
+                    "Do not take that run as proof of a file your change only reaches. "
                     "A lane with no draft pull request open opens its own first.")
 LONG_SUITE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                     "only the merge queue's full run does, so the cases you run by name are your proof until then.")
@@ -1952,21 +1952,70 @@ def _fg_package_hit(word: str, positional) -> str:
 # itself and the plan runs nothing). A `ci-job <job>` run of a job's suites is heavy (owner, 22:05 CST Dec 6 2026, "every heavy command").
 FG_CPU_RECOVERY_WORDS = frozenset(("git",))
 FG_CPU_CI_JOB_EXEMPT = ("--lint", "--plan")
+JANITOR_SWEEP_TAIL = "janitor/sweep.py"  # the sweep that frees a full disk (recovery_act)
+
+
+def _fg_script_path(tokens, at: int) -> str:
+    """The script the command at `tokens[at]` runs, with forward slashes, else ''. _script_run reads the python spellings; a shell or
+    other fg interpreter runs its first non-flag operand."""
+    script = _script_run(tokens, at) or (_script_operand(tokens, at) if program_name(tokens[at]) in FG_INTERPRETERS else "")
+    return script.replace("\\", "/")
+
+
+def _fg_cpu_word(tokens, at: int) -> str:
+    """The command word at `tokens[at]` as the CPU read judges it: an interpreter that runs the ci-job script
+    (`python3 bin/ci-job x`, `bash bin/ci-job x`) is a ci-job run."""
+    word = program_name(tokens[at])
+    if word not in CHECK_COMMANDS and _fg_script_path(tokens, at).endswith(CHECK_SCRIPT_TAIL):
+        return CHECK_COMMANDS[0]
+    return word
+
+
+def _fg_recovery_word(word: str, args) -> bool:
+    """True for git, and for `ci-job --lint` or `ci-job --plan` (the merge tool is read by guard_merge_runs)."""
+    return word in FG_CPU_RECOVERY_WORDS or (word == "ci-job" and any(a in FG_CPU_CI_JOB_EXEMPT for a in args))
+
+
+def recovery_act(argv, depth: int = 0) -> bool:
+    """True when a command a wrapper runs, given as its argument list, holds a recovery act the CPU brake exempts: the merge tool,
+    git, `ci-job --lint` or `--plan`, or the janitor sweep. The disk stop (hooks/_nowindow.py DiskWatch) never stops such a run: it
+    lands or frees what the full disk needs. One recovery segment of a `-c` script spares the whole run, since a stop ends the whole tree."""
+    return any(_recovery_segment(segment, depth) for segment in split_segments(shlex.join(argv)))
+
+
+def _recovery_segment(segment: str, depth: int) -> bool:
+    if guard_merge_runs(segment):
+        return True
+    tokens = segment_tokens(segment)
+    if not tokens:
+        return False
+    tokens = _fg_clean(tokens)
+    for start in command_indexes(tokens):
+        line, at = _unwrap_runner(tokens, _fg_skip_ionice(tokens, _skip_uv_run(tokens, start)))
+        if at >= len(line):
+            continue
+        if program_name(line[at]) == "verdict":
+            at += 1
+            if at >= len(line):
+                continue
+        if (_fg_recovery_word(_fg_cpu_word(line, at), line[at + 1:])
+                or _roster_word(line, at, interpreter_only=True, launcher_script=True)  # merge as `python3 bin/merge` or `merge.cmd`
+                or _fg_script_path(line, at).endswith(JANITOR_SWEEP_TAIL) or line[at].replace("\\", "/").endswith(JANITOR_SWEEP_TAIL)):
+            return True
+    index = resolve_command(tokens)
+    script = _inner_scripts(tokens, index) if depth < 3 and index is not None else ""
+    return any(_recovery_segment(part, depth + 1) for part in split_segments(script)) if script else False
 
 
 def _fg_word_hit(tokens, at: int, cpu: bool = False) -> str:
     """The matched text when the command at `tokens[at]` can run long, else ''. `cpu`: see FG_CPU_RECOVERY_WORDS."""
     word, args = program_name(tokens[at]), tokens[at + 1:]
-    if cpu and word not in CHECK_COMMANDS:
-        # An interpreter that runs the ci-job script (`python3 bin/ci-job x`, `bash bin/ci-job x`) is a ci-job run. _script_run
-        # reads the python spellings; a shell or other fg interpreter runs its first non-flag operand.
-        script = _script_run(tokens, at) or (_script_operand(tokens, at) if word in FG_INTERPRETERS else "")
-        if script.replace("\\", "/").endswith(CHECK_SCRIPT_TAIL):
-            word = CHECK_COMMANDS[0]
+    if cpu:
+        word = _fg_cpu_word(tokens, at)
     positional = _fg_positional(args)
     if _fg_info_read(word, args) or _fg_lookup(tokens, at):
         return ""
-    if cpu and (word in FG_CPU_RECOVERY_WORDS or (word == "ci-job" and any(a in FG_CPU_CI_JOB_EXEMPT for a in args))):
+    if cpu and _fg_recovery_word(word, args):
         return ""
     if not cpu and any(basename(token) in VERDICT_WORDS for token in tokens[:at]):
         return "verdict " + word

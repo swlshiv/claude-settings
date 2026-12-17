@@ -1,0 +1,1 @@
+- reviewer-report-length-unchecked: agents/reviewer.md, the round-1 check of a record that files an owner ruling, says the report "stays under about 10 lines" and cites page item 205 b. No check in lint/ or hooks/ reads a reviewer report's length, and that page item is not in the repo. Decision `docs-only-prs-skip-review` (docs-only PRs skip review). Seen: 2026-12-14 x1

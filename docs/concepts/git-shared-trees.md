@@ -43,9 +43,9 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a293a9bf3404c4fbd3a9539f48db53c8844ab3c5
+Built from store commit f89ac3422419aa5701705dd8a0cd585d6f01b2aa
 
-Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
+Built from records commit a0291915a76dc4f3b05e698912b5b1e3c39f5d16
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -99,6 +99,7 @@ Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
 - record, 2026-10-25: "A stale agent lock does not keep a worktree." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Worktree removal." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Every `--confirm` run leaves a trace." — the-janitor-is-one-machine-wide-sweep, no step
+- record, 2026-12-15: "One installer core, two thin installers." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "The daily job's logs have a reader and no cap." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "A branch leaves "checked out" with its worktree, in the same run." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "`--tier1` is the one mode that acts without `--confirm`." — the-janitor-is-one-machine-wide-sweep, no step
