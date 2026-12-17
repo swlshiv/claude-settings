@@ -94,6 +94,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 - record: merge-needs-current-base
 - record: merge-phase-timing
 - record: merge-practices
+- record: merge-split-by-family
 - record: no-merge-onto-red-main
 - record: pr-ledger
 - record: pr-review-record
