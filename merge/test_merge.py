@@ -13018,6 +13018,7 @@ QUEUE_RENUMBERED_TO = "tests/guard/s43885-hook-timeout-row.py"  # QueueClash: SE
 QUEUE_RENUMBER_HEAD = "tests/guard/s43885-queue-head.py"  # QueueClash: the head's section file, number 43885, the number the renamed file takes
 QUEUE_EDIT_HEAD = "tests/guard/s43880-queue-edit-head.py"  # QueueClash: the head's section file, number 43880, the number SECTION_ON_MAIN holds on main
 QUEUE_NEXT_SECTION = "tests/guard/s43883-queue-next.py"  # QueueClash: a section file the head adds beside a file it shares with an entry ahead, number 43883
+QUEUE_HEAD_TOP = "tests/guard/s43900-queue-head-top.py"  # QueueClash: a section file the head adds above main and every entry ahead, so the free number must clear it
 SECTION_TOP_ON_MAIN = "tests/guard/s43895-main-top.py"  # QueueClash: a section file main holds above every entry ahead, so the free number must clear it
 SECTION_BODY = "".join('FAMILY_%d = "body line %d of a section file"\n' % (i, i) for i in range(12))  # QueueClash: git pairs a renamed file with its old path only when it has a body, so a renumbered section file reads as a rename
 
@@ -13066,6 +13067,16 @@ class QueueClash(RecordsEnv):
         in the cases that use it is the section read's, not a moved base's."""
         self.main_moves(files)
         head_takes_base(self)
+
+    def free_number_fixture(self, head_files):
+        """main holds 43880 and 43895, the highest number of all. Entry #9 adds 43882 under another name, and entry #10 adds 43890, both ahead of the head.
+        The head takes main's base and adds `head_files` ({path: text}). -> (entry #9's head, entry #10's head)."""
+        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY, SECTION_TOP_ON_MAIN: section_text(43895)})
+        clash = self.queue_entry("queued-s", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        high = self.queue_entry("queued-h", {QUEUE_HIGH_SECTION: section_text(43890)})
+        self.on("feat", head_files)
+        self.host.queue_ahead = [(9, clash), (10, high)]
+        return clash, high
 
     def test_a_conflict_with_an_entry_ahead_refuses_and_enqueues_nothing(self):
         # The head and the entry ahead both add clash.txt with other text, so the queue would drop the head as UNMERGEABLE.
@@ -13196,11 +13207,7 @@ class QueueClash(RecordsEnv):
         # main holds 43880 and 43895, the highest number of all. Entry #9 takes 43882, the number the head takes. Entry #10 adds 43890 as its own file.
         # The free number is one above the highest of main, the head and both entries: 43896. Reading the entries alone names 43891, so the case
         # fails if the free number leaves main's sections out.
-        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY, SECTION_TOP_ON_MAIN: section_text(43895)})
-        clash = self.queue_entry("queued-s", {QUEUE_ENTRY_SECTION: section_text(43882)})
-        high = self.queue_entry("queued-h", {QUEUE_HIGH_SECTION: section_text(43890)})
-        self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
-        self.host.queue_ahead = [(9, clash), (10, high)]
+        clash, _ = self.free_number_fixture({QUEUE_HEAD_SECTION: section_text(43882)})
         head = self.head()
         self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
         self.assertIn(SECTION_TOP_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43895, so the free number is not above main")
@@ -13209,6 +13216,18 @@ class QueueClash(RecordsEnv):
         self.assertNotEqual(rc, 0, "a head adding section 43882, which entry #9 adds, was not refused:\n" + out)
         self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
         self.assertRegex(out, r"(?i)next free number is 43896\b", "the refusal does not name 43896, one above the highest section of main (43895), the head and both entries ahead:\n" + out)
+
+    def test_the_free_number_clears_a_section_the_head_adds_above_main_and_every_entry(self):
+        # The head adds 43900, above main's 43895 and entry #10's 43890, beside 43882, the number entry #9 holds. The free number is 43901. The case above
+        # holds the head's file below main, so it cannot tell a free number that reads the head's added files from one that does not.
+        clash, _ = self.free_number_fixture({QUEUE_HEAD_SECTION: section_text(43882), QUEUE_HEAD_TOP: section_text(43900)})
+        head = self.head()
+        self.assertIn(QUEUE_HEAD_TOP, self.tree_names(head), "fixture: the head does not hold section 43900")
+        self.assert_clean(head, clash)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head adding section 43882, which entry #9 adds, was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertRegex(out, r"(?i)next free number is 43901\b", "the refusal does not name 43901, one above the head's own section 43900:\n" + out)
 
     def test_the_heads_own_entry_ahead_is_not_read_for_its_section_numbers(self):
         # The queue holds an older entry of this pull request, number 7, that adds section 43882 under another name. queue_clash leaves out an entry
