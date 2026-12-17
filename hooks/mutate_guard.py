@@ -4395,6 +4395,9 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
+    # hooks/guard_send_verdict.py holds the verdict-claim rule: a send that forecasts a check's verdict needs its run this turn
+    # or a cite. Its mutants meet that family's section (tests/guard/s43896-verdict-claim-send.py).
+    "hooks/guard_send_verdict.py": ["verdict-claim-needs-run"],
 }
 # Suites a row's module never runs (step mutation-tests-for-cost). merge/test_merge.py times out at 180 s on the clean
 # source. The other three assert on guard.py's own text, which the report's ast.unparse copy drops comments from, so each
