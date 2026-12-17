@@ -257,7 +257,7 @@ export function register(on) {
       if (!given) {
         if (!usageWindows.length) await readLines($) // no reading has read the saved lines yet
         const usageText = brakeText(await $.clock.now())
-        return { text: args ? usageText : usageText + '\n' + await loadText($) }
+        return { text: args ? usageText : usageText + '\n\n' + await loadText($) }
       }
       if (!isUserOrigin(e.origin)) return { text: 'brake: ignored. Only the person sets the lines, not a plugin, a peer, or a schedule.' }
       const edit = word === 'usage' ? parseLineEdit(given) : null
@@ -269,14 +269,15 @@ export function register(on) {
       }
       if (!lines) {
         await readLines($)
+        const words = BRAKE_LEVELS.map(r => r.word).join(', ')
         const why = edit
-          ? `The lines must stay in ascending order (${BRAKE_LEVELS.map(r => r.word).join(', ')}), each from 1 to 100.`
-          : `Say /brake usage <word> <n> with one of ${BRAKE_LEVELS.map(r => r.word).join(', ')}, or give five ascending numbers from 1 to 100, such as /brake ${BRAKE_DEFAULT_LINES.join(' ')}.`
-        return { text: `brake: nothing saved. ${why}\n` + brakeText(await $.clock.now()) }
+          ? ['The lines must stay in ascending order.', `Order: ${words}.`, 'Each line is a number from 1 to 100.']
+          : ['Save one line with a word and a number:', '/brake usage <word> <n>', `Words: ${words}.`, 'Or save five ascending numbers from 1 to 100:', `/brake usage ${BRAKE_DEFAULT_LINES.join(' ')}`]
+        return { text: ['brake: nothing saved.', ...why, '', brakeText(await $.clock.now())].join('\n') }
       }
       await $.store.set(BRAKE_LEVELS_KEY, { levels: lines, at: await $.clock.now() })
       await readLines($)
-      return { text: 'Brake lines saved. Every session picks them up at its next reading.\n' + brakeText(await $.clock.now()) }
+      return { text: 'Brake lines saved.\nEvery session picks them up at its next reading.\n\n' + brakeText(await $.clock.now()) }
     } catch (err) {
       return { text: 'brake: failed, nothing saved: ' + clean(err && err.message, 100) }
     }
