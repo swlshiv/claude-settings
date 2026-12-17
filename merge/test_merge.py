@@ -9955,6 +9955,62 @@ class ReadyChecksRun(unittest.TestCase):
                 calls = self.ci_job_calls(checks, head=stamp(["check invariants"]), workflows=workflows)
                 self.assertEqual(run_steps(calls), want, "a dropped name whose step still stands was not run (%s): %s" % (where, calls))
 
+    def assert_left_out_once(self, name):
+        """The run printed one `left out ready check NAME` line, and it names NAME (ready_list_at_head)."""
+        left = [line for line in self.printed.splitlines() if "left out ready check" in line]
+        self.assertEqual(len(left), 1, "the left-out lines are not one for the one retired name %s: %r" % (name, left))
+        self.assertTrue(left[0].startswith("merge: left out ready check %s: " % name), "the left-out line does not name %s: %r" % (name, left[0]))
+
+    def test_a_qualified_name_whose_step_moved_to_another_job_is_retired(self):
+        """A `<job>:<step>` name is retired when only another job of the head holds its step: the job it names does not run it, and the
+        left-out line names it (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "checks:debt retire"], head=stamp(["check invariants", "docs:debt retire"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants"),
+                                             "docs.yml": ready_workflow("docs", "debt retire")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants")],
+                         "a name whose step moved to job docs ran in job checks: %s" % (calls,))
+        self.assert_left_out_once("checks:debt retire")
+
+    def test_a_qualified_name_whose_own_job_lost_its_step_is_retired_while_another_job_keeps_the_name(self):
+        """Two jobs hold a step of one name, and the head drops it from the job the name names: that name is retired, and the other job's
+        entry still runs (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "checks:records page", "docs:records page"],
+                                  head=stamp(["check invariants", "docs:records page"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants"),
+                                             "docs.yml": ready_workflow("docs", "records page")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("docs", "records page")],
+                         "a name whose own job lost its step ran there, or the other job's entry did not run: %s" % (calls,))
+        self.assert_left_out_once("checks:records page")
+
+    def test_a_bare_name_whose_step_moved_out_of_checks_is_retired(self):
+        """A bare name is a step of job checks: it is retired when checks no longer holds the step, though another job of the head does
+        (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "debt retire"], head=stamp(["check invariants"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants"),
+                                             "docs.yml": ready_workflow("docs", "debt retire")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants")],
+                         "a bare name whose step moved to job docs ran in job checks: %s" % (calls,))
+        self.assert_left_out_once("debt retire")
+
+    def test_a_bare_name_whose_checks_lost_its_step_is_retired_while_another_job_keeps_the_name(self):
+        """Checks and job docs hold a step of one name, and the head drops it from checks: the bare name is retired, and the docs entry
+        still runs (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "records page", "docs:records page"],
+                                  head=stamp(["check invariants", "docs:records page"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants"),
+                                             "docs.yml": ready_workflow("docs", "records page")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("docs", "records page")],
+                         "a bare name whose checks lost its step ran in job checks, or the docs entry did not run: %s" % (calls,))
+        self.assert_left_out_once("records page")
+
+    def test_a_qualified_name_whose_job_the_head_lacks_falls_back_to_the_bare_search(self):
+        """A `<job>:<step>` name whose job no workflow of the head holds is decided by the bare-name search: a workflow that holds the
+        step keeps the name, so it runs (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "docs:debt retire"], head=stamp(["check invariants"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants", "debt retire")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("docs", "debt retire")],
+                         "a name whose job the head lacks was retired though a workflow of the head holds its step: %s" % (calls,))
+
     def test_the_ready_checks_run_ci_job_with_pinned(self):
         calls = self.ci_job_calls(["check invariants"])
         self.assertEqual(len(calls), 1, calls)  # precondition: one ci-job run for the one ready check
@@ -10009,13 +10065,25 @@ class ReadyChecksRun(unittest.TestCase):
                 calls = self.ci_job_calls(checks, head=head, workflows=workflows)
                 self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("checks", "records page")],
                                  "a name was dropped (%s): %s" % (where, calls))
+        with self.subTest(where="a qualified name, with the checks workflow unreadable"):
+            calls = self.ci_job_calls(["check invariants", "docs:debt retire"], head=stamp(["check invariants"]),
+                                      workflows={"checks.yml": ready_workflow("checks", "check invariants").encode() + b"\xff\xfe\n"})
+            self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("docs", "debt retire")],
+                             "a qualified name was dropped on an unreadable workflow: %s" % (calls,))
 
     def test_a_list_where_every_name_is_retired_drops_none(self):
-        """A head that retires every name of main's list drops none, so the run keeps them all and is never empty (ready_list_at_head)."""
+        """A head that retires every name of main's list drops none, so the run keeps them all and is never empty, a qualified name
+        counted the same as a bare one (ready_list_at_head)."""
         calls = self.ci_job_calls(["records page", "debt retire"], head=stamp(["check invariants"]),
                                   workflows={"checks.yml": ready_workflow("checks", "check invariants")})
         self.assertEqual(run_steps(calls), [("checks", "records page"), ("checks", "debt retire")],
                          "a list that retires every name ran fewer names than it holds: %s" % (calls,))
+        with self.subTest(names="qualified"):
+            calls = self.ci_job_calls(["checks:records page", "docs:debt retire"], head=stamp(["check invariants"]),
+                                      workflows={"checks.yml": ready_workflow("checks", "check invariants"),
+                                                 "docs.yml": ready_workflow("docs", "other step")})
+            self.assertEqual(run_steps(calls), [("checks", "records page"), ("docs", "debt retire")],
+                             "a list whose qualified names are all retired ran fewer names than it holds: %s" % (calls,))
 
     def test_the_debt_part_ignores_covered_rows_and_runs_no_ci_job(self):
         """run_ready_checks with part "debt" runs the debt-close lint alone: a covered fail row does not refuse it, no ci-job step runs,
