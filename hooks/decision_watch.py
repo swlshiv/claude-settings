@@ -714,6 +714,7 @@ class EachOf(tuple):
 
 
 LINE_VERDICTS = {"verdicts": EachOf(("holds", "stale", "unbacked"))}
+LOST_VERDICTS = {"verdicts": EachOf(("kept", "done", "lost"))}  # the guard's handoff-lost-ask judge asks in this shape
 
 
 class EachPlace(tuple):
