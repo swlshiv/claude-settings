@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit bc5782f09e9dda9bef87d850da7a6c18a9572f15
+Built from commit eb00ea941b832a1dd17547884695d21e0c5cffee
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -562,7 +562,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `fixed-number-name-no-time-word` | The fixed-number scan in `lint/find_time_pinned.py` flags a number bound to a name only when the name holds a time or size word. | [`docs/debts/fixed-number-name-no-time-word.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fixed-number-name-no-time-word.md) |
 | `fixed-number-scan-misses-forms` | The fixed-number scan in `lint/find_time_pinned.py` does not flag these forms of a default number: `timeout = timeout if timeout is not None else 30`, `timeout = x or 30`, `{"timeout": 30}`, `add_argument("--timeout", default=30)`, `t.join(30)`, `wait_for(c, 30)`, `max_wait=30` as a keyword, `timedelta(hours=1)` and `timeout += 30`. | [`docs/debts/fixed-number-scan-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fixed-number-scan-misses-forms.md) |
 | `flaky-windows-symlink-test` | `ProseJudge.test_a_symlinked_backing_file_is_not_read_into_the_prompt` runs only when the runner allows `os.symlink`. | [`docs/debts/flaky-windows-symlink-test.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/flaky-windows-symlink-test.md) |
-| `floor-cache-purged-on-mac` | On a Mac, the Python 3.9 floor check exits 2 and prints "cannot check". | [`docs/debts/floor-cache-purged-on-mac.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/floor-cache-purged-on-mac.md) |
 | `floor-check-drop-rules-unpinned` | The `IntMemberReceiver` case pins only what stays dropped. | [`docs/debts/floor-check-drop-rules-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/floor-check-drop-rules-unpinned.md) |
 | `fork-actions-setting-unchecked` | The Mac runner is safe from fork code only while the repository's Actions setting for fork pull request workflows is `all_external_contributors` (read by REST at 14:05 CST Nov 25 2026). | [`docs/debts/fork-actions-setting-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fork-actions-setting-unchecked.md) |
 | `fork-step-grants-read-roadmap` | In a fork worktree, the Opus step-grant lookup reads `origin/roadmap`, main's record branch. | [`docs/debts/fork-step-grants-read-roadmap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fork-step-grants-read-roadmap.md) |
