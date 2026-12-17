@@ -214,10 +214,15 @@ class RepoCase(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="ruled_store_", dir=run_folder())
         self.addCleanup(shutil.rmtree, self.root, True)
 
-    def make_repo(self, name, store=None, main=None, when=None):
+    def make_repo(self, name, store=None, main=None, when=None, record_branch=None):
         """A repo under this case's folder. `store` and `main` are {path: text} trees, pointed at origin/roadmap
-        and origin/main. A tree left as None gives a repo with no such ref. `when` dates the store commit."""
+        and origin/main. A tree left as None gives a repo with no such ref. `when` dates the store commit.
+        `record_branch` writes the layout extras key of that name, the fork record branch lint/layout.py reads."""
         repo = fixture.init_repo(os.path.join(self.root, name))
+        if record_branch is not None:
+            os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
+            with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+                json.dump({"kinds": {}, "record-branch": record_branch}, handle)
         if store is not None:
             fixture.point_ref(repo, fixture.STORE_REF, store, self.root, when=when)
         if main is not None:
@@ -1820,7 +1825,6 @@ KEPT = {
     ("hooks/feedback_guard.py", "Homes.closed_problem"): "checks a step home through STEP_PATH; the shared-home item moves it",
     ("hooks/feedback_guard.py", "Homes.problem"): "checks a step home through STEP_PATH; the shared-home item moves it",
     ("hooks/feedback_guard.py", "Homes.step_names_template"): "names a step file through STEP_PATH; the shared-home item moves it",
-    ("hooks/feedback_guard.py", "roadmap_candidates"): "git grep of the step folder on STEP_REF; the shared-home item moves it",
     ("hooks/guard_handoff.py", "<module>"): "RULING_ROADMAP_FILES and RULING_ROADMAP_PREFIXES, a second spelling of the step folder list; the shared-home item moves it to lint/ruled_store.py",
     ("hooks/guard_handoff.py", "handoff_item_desc_lines"): "builds step file paths for a handoff check; the shared-home item moves it",
     ("hooks/guard_handoff.py", "handoff_ruling_hit"): "reads the step and ruling folders through those two constants, a second spelling of the step folder list; the shared-home item moves it to lint/ruled_store.py",
@@ -1828,7 +1832,6 @@ KEPT = {
     ("hooks/guard_merge.py", "_written_texts"): "matches a written step file path with _STEP_FILE; the shared-home item moves it",
     ("hooks/override.py", "<module>"): "STEP_REF and STEP_DIR, the constants the hooks read; the shared-home item makes them one source",
     ("hooks/override.py", "_take_step"): "reads a step on STEP_REF by git grep; the shared-home item moves it",
-    ("hooks/question_form.py", "_read_steps"): "the reader from incident e4ff6cd98c; the shared-home item moves it",
     ("hooks/ruling_home.py", "_fast_refs"): "picks the ref that holds a step path; the shared-home item moves it",
     ("hooks/sendmessage_state.py", "<module>"): "RULINGS_PATH and the store refs that the session message lists; the callers item moves it",
     ("hooks/sendmessage_state.py", "read_rulings"): "lists the rulings on the store refs; the callers item moves it",
@@ -2258,9 +2261,9 @@ class StepReadersOneHome(unittest.TestCase):
         self.assertReplayFlags(*INCIDENTS[1])
 
     def test_a_second_reader_in_a_kept_file_is_flagged_under_its_own_function(self):
-        src = 'def _read_steps():\n    return "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
-        hits, _ = scan({"hooks/question_form.py": src})
-        self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/question_form.py", "_again")])
+        src = 'def _take_step():\n    return "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
+        hits, _ = scan({"hooks/override.py": src})
+        self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/override.py", "_again")])
 
     def test_a_reader_through_build_load_with_a_bare_origin_roadmap_is_flagged(self):
         src = 'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/roadmap"))\n'
@@ -2377,6 +2380,151 @@ class StepReadersOneHome(unittest.TestCase):
                 want = [("hooks/x.py", function)] if function else []
                 self.assertEqual(sorted(hits), want, ("the scan misses a read spelled by a plus or adjacent literals in %s: %s"
                                                       if function else "the scan flags a control, %s: %s") % (label, hits))
+
+STEP_FOLDER = "roadmap/data/steps"  # the record branch's folder of step files, one JSON object each
+STEP_FILE = STEP_FOLDER + "/%s.json"
+
+
+def step_tree(*slugs):
+    """{path: text} for a steps folder holding one valid step per slug: its note is "n-<slug>", its why "w-<slug>"."""
+    return {STEP_FILE % slug: json.dumps({"note": "n-" + slug, "why": "w-" + slug}) for slug in slugs}
+
+
+class TimeoutSpy:
+    """Wraps one Popen object. Each communicate and wait records the timeout it was given, by keyword or position, so a
+    case can check the timeout reached the git process; every other attribute is the wrapped object's."""
+
+    def __init__(self, proc):
+        self.proc = proc
+        self.timeouts = []
+
+    def __getattr__(self, name):
+        return getattr(self.proc, name)
+
+    def communicate(self, *args, **kwargs):
+        self.timeouts.append(kwargs.get("timeout", args[1] if len(args) > 1 else None))
+        return self.proc.communicate(*args, **kwargs)
+
+    def wait(self, *args, **kwargs):
+        self.timeouts.append(kwargs.get("timeout", args[0] if args else None))
+        return self.proc.wait(*args, **kwargs)
+
+
+class StepRecordsTests(RepoCase):
+    """step_records in lint/ruled_store.py, the one reader of the step folder: (records, state, bad). Cost: each case
+    starts git through _nowindow in its own repo under this run's folder; the spy cases start it once more at most.
+    Writes only into that folder, which teardown removes. Adds no timer."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "step_records", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no step_records, the one reader of the step folder")
+        return fn
+
+    def test_reads_each_step_file_on_the_record_branch(self):
+        repo = self.make_repo("ok", store=step_tree("alpha", "beta"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        self.assertEqual(self.reader()(repo), ({"alpha": {"note": "n-alpha", "why": "w-alpha"},
+                                                "beta": {"note": "n-beta", "why": "w-beta"}}, "ok", []))
+
+    def test_a_steps_folder_with_no_step_file_reads_as_ok_with_no_records(self):
+        repo = self.make_repo("empty", store={STEP_FOLDER + "/README.txt": "no steps yet\n"})
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FOLDER), "tree")
+        self.assertEqual(self.reader()(repo), ({}, "ok", []))
+
+    def test_a_folder_that_is_no_repository_reads_as_absent(self):
+        folder = os.path.join(self.root, "plain")
+        os.makedirs(folder)
+        self.assertFalse(os.path.exists(os.path.join(folder, ".git")), "scope: the folder holds no .git entry")
+        self.assertEqual(self.reader()(folder), ({}, "absent", []))
+
+    def test_a_missing_default_ref_reads_as_absent_though_a_local_roadmap_branch_holds_steps(self):
+        repo = self.make_repo("no-default")
+        fixture.point_ref(repo, "refs/heads/roadmap", step_tree("local"), self.root)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", "refs/heads/roadmap:" + STEP_FILE % "local"), "blob")
+        self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/"), "",
+                         "scope: the repo holds no origin ref")
+        self.assertEqual(self.reader()(repo), ({}, "absent", []))
+
+    def test_a_missing_fork_ref_reads_as_absent_and_never_falls_back_to_the_default_ref(self):
+        repo = self.make_repo("no-fork", store=step_tree("old"), record_branch="roadmap-fork")
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "old"), "blob")
+        self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/roadmap-fork"), "",
+                         "scope: the fork ref is missing")
+        self.assertEqual(self.reader()(repo), ({}, "absent", []))
+
+    def test_a_ref_with_no_steps_folder_reads_as_absent(self):
+        repo = self.make_repo("no-steps", store=fixture.ruling_files({"alpha": entry("alpha")}))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + RULINGS_DIR), "tree")
+        self.assertEqual(self.reader()(repo), ({}, "absent", []))
+
+    def test_the_fork_ref_is_read_when_the_extras_name_it(self):
+        repo = self.make_repo("fork", store=step_tree("old"), record_branch="roadmap-fork")
+        fixture.point_ref(repo, "refs/remotes/origin/roadmap-fork", step_tree("fork-only"), self.root)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", "refs/remotes/origin/roadmap-fork:" + STEP_FILE % "fork-only"),
+                         "blob")
+        records, state, bad = self.reader()(repo)
+        self.assertEqual((sorted(records), state, bad), (["fork-only"], "ok", []))
+
+    def test_a_step_file_that_is_no_json_object_is_named_in_bad_and_left_out_of_records(self):
+        store = step_tree("good")
+        store[STEP_FILE % "list"] = "[1, 2]\n"
+        store[STEP_FILE % "broken"] = "{not json\n"
+        repo = self.make_repo("bad", store=store)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "list"), "blob")
+        records, state, bad = self.reader()(repo)
+        self.assertEqual(state, "ok")
+        self.assertEqual(sorted(bad), ["broken.json", "list.json"])
+        self.assertEqual(sorted(records), ["good"])
+
+    def test_a_git_start_that_fails_reads_as_unreadable(self):
+        repo = self.make_repo("refused", store=step_tree("alpha"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        with mock.patch.object(ruled_store._nowindow, "Popen", side_effect=OSError("no git")), \
+                mock.patch.object(ruled_store._nowindow, "run", side_effect=OSError("no git")):
+            records, state, bad = self.reader()(repo)
+        self.assertTrue(state.startswith("unreadable: "), "the state of a failed git start: %r" % state)
+        self.assertEqual((records, bad), ({}, []))
+
+    def test_one_git_start_reads_every_step(self):
+        repo = self.make_repo("one-start", store=step_tree("alpha", "beta", "gamma"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "gamma"), "blob")
+        starts = []
+        real_popen, real_run = ruled_store._nowindow.Popen, ruled_store._nowindow.run
+
+        def popen(argv, *args, **kwargs):
+            starts.append(list(argv))
+            return real_popen(argv, *args, **kwargs)
+
+        def run(argv, *args, **kwargs):
+            starts.append(list(argv))
+            return real_run(argv, *args, **kwargs)
+
+        with mock.patch.object(ruled_store._nowindow, "Popen", new=popen), \
+                mock.patch.object(ruled_store._nowindow, "run", new=run):
+            records, state, bad = self.reader()(repo)
+        self.assertEqual((sorted(records), state), (["alpha", "beta", "gamma"], "ok"))
+        self.assertEqual(len(starts), 1, "git starts: %r" % starts)
+        self.assertIn("cat-file", starts[0])
+
+    def test_the_timeout_given_reaches_the_git_process(self):
+        repo = self.make_repo("timeout", store=step_tree("alpha"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        spies = []
+        real_popen = ruled_store._nowindow.Popen
+
+        def popen(argv, *args, **kwargs):
+            spy = TimeoutSpy(real_popen(argv, *args, **kwargs))
+            spies.append(spy)
+            return spy
+
+        with mock.patch.object(ruled_store._nowindow, "Popen", new=popen):
+            records, state, bad = self.reader()(repo, timeout=7)
+        self.assertEqual(state, "ok")
+        timed = [t for spy in spies for t in spy.timeouts if t is not None]
+        self.assertTrue(timed, "no communicate or wait of the git process took a timeout")
+        self.assertEqual(set(timed), {7}, "timeouts given to the git process: %r" % timed)
+
 
 def tearDownModule():
     for folder in _RUN:
