@@ -562,6 +562,8 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 /* Under 340px high, 9.5rem cannot hold an ask receipt and a send receipt's headline, number and Undo. While both show, the stack may take 14rem. */
 @media (max-height: 339px) {
   .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) { max-height: 14rem; }
+  /* Inside that room the ask receipt keeps all its words: the send receipts give way first. */
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) > .askrcpt .in { max-height: none; }
 }
 @media (max-height: 500px) and (min-width: 600px) {
   .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
@@ -1200,9 +1202,10 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
   .asksheet .askrow:has(> .slot:not(:empty)) > .btn { grid-row: 2; }
   .asksheet .askrow:has(> .slot:not(:empty)) > .slot { grid-column: 1; grid-row: 2; justify-self: start; }
 }
-/* On a short, narrow screen the ask receipt's Undo sits beside its words, in the first row, so the receipt's own scroll is the only thing that cuts it. */
-@media (max-width: 520px) and (max-height: 500px) {
-  .askrcpt .sline { grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
+/* The ask receipt's Undo sits in the first row, beside its words, on a phone too, so the receipt's own scroll, which a cap sets when send receipts show, is the only thing that cuts it. */
+.askrcpt .sline { align-items: start; }
+@media (max-width: 520px) {
+  .askrcpt .sline { grid-template-columns: auto minmax(0, 1fr) auto; }
   .askrcpt .sline .btn { grid-column: 3; justify-self: end; }
 }
 /* Where the send receipts leave the open sheet too little room, they give way (fitSheet). Out of the flow they take no room and keep their layout, so a receipt lands and scrolls as it would in sight. */
