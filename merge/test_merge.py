@@ -34775,19 +34775,28 @@ def unit_failed_line(name):
 READY_SHA = "e" * 40  # the head the draft_ready_rows and draft_ready_covered cases read
 
 class ReadyRunsHost(merge.Host):
-    """The real Host with the two reads draft_ready_rows makes scripted: `runs` answers the workflow runs of a head (`runs_of`: sha -> runs),
-    and `pages` answers the jobs of a run (`jobs_of`: run id -> jobs). Every other read answers []. The judge is merge.Host.draft_ready_rows itself."""
+    """The real Host with the reads the ready rows make scripted: `runs` answers the workflow runs of a head (`runs_of`: sha -> runs),
+    `pages` answers the jobs of a run (`jobs_of`: run id -> jobs) and the statuses of a head (`statuses_of`: sha -> statuses, newest first).
+    `statuses_error` is the Stop message a statuses read raises. Every other read answers []. The judges are the real Host methods."""
 
-    def __init__(self, runs_of, jobs_of):
+    def __init__(self, runs_of, jobs_of, statuses_of=None, statuses_error=None):
         super().__init__(required=["checks"], base="main", minute=60, now=lambda: 0.0, pause=lambda s: None)
         self.runs_of, self.jobs_of = runs_of, jobs_of
+        self.statuses_of, self.statuses_error = statuses_of or {}, statuses_error
 
     def runs(self, sha):
         return list(self.runs_of.get(sha, []))
 
     def pages(self, rel, key=None, fields=None):
         m = re.fullmatch(r"actions/runs/(\d+)/jobs", rel)
-        return list(self.jobs_of.get(int(m.group(1)), [])) if m else []
+        if m:
+            return list(self.jobs_of.get(int(m.group(1)), []))
+        m = re.fullmatch(r"commits/([0-9a-f]+)/statuses", rel)
+        if m:
+            if self.statuses_error:
+                raise merge.Stop(self.statuses_error)
+            return list(self.statuses_of.get(m.group(1), []))
+        return []
 
 def ready_run(rid, status="completed", name=merge.Host.READY_FLOW, event="pull_request"):
     """One workflow run of a head, as Host.runs lists it: the ready flow's own pull request run unless a case names another."""
@@ -34878,6 +34887,74 @@ class DraftReadyCovered(unittest.TestCase):
             got = merge.draft_ready_covered(unittest.mock.Mock(draft_ready_rows=read), {"head": READY_SHA}, ["check invariants"])
         self.assertEqual(got, {}, "a read that stopped left rows covered: %r" % (got,))
         self.assertIn("were not read from the draft run", out.getvalue(), "the stopped read was not named: %r" % out.getvalue())
+
+    # The records row is covered by the body-edit run's commit status on the head. These cases read it through the real Host.records_body_status,
+    # so a status by another creator, in another state, or for another body is read as the row not covered.
+    RECORDS_BODY = "Fixes the é case.\r\nsecond line\r\n"  # CRLF and a non-ASCII byte: the hash is of the body's bytes as held
+
+    def records_hash(self, body):
+        import hashlib
+        return "body-sha256:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+    def records_status(self, state, description, creator=None):
+        return {"context": merge.Host.RECORDS_BODY_CONTEXT, "state": state, "description": description,
+                "target_url": "https://x/records-body", "creator": {"login": creator or merge.Host.RECORDS_BODY_CREATOR}}
+
+    def records_read(self, statuses, body=None, error=None):
+        host = ReadyRunsHost({READY_SHA: []}, {}, statuses_of={READY_SHA: list(statuses)}, statuses_error=error)
+        return merge.draft_ready_read(host, {"head": READY_SHA, "body": self.RECORDS_BODY if body is None else body}, [merge.RECORDS_STEP])
+
+    def test_a_records_status_whose_hash_is_the_body_held_covers_the_row_as_pass_or_fail_with_its_link(self):
+        for state, verdict in (("success", "pass"), ("failure", "fail")):
+            with self.subTest(state=state):
+                covered, _ = self.records_read([self.records_status(state, self.records_hash(self.RECORDS_BODY))])
+                self.assertEqual(covered, {merge.RECORDS_STEP: (verdict, "https://x/records-body")}, "a %s records status of the body held read as %r" % (state, covered))
+
+    def test_a_records_status_of_another_body_reads_nothing(self):
+        covered, _ = self.records_read([self.records_status("success", self.records_hash(self.RECORDS_BODY + "edited\r\n"))])
+        self.assertEqual(covered, {}, "a records status of an edited body covered the row: %r" % (covered,))
+
+    def test_a_records_status_by_another_creator_reads_nothing(self):
+        covered, _ = self.records_read([self.records_status("success", self.records_hash(self.RECORDS_BODY), creator="someone-else")])
+        self.assertEqual(covered, {}, "a records status by another creator covered the row: %r" % (covered,))
+
+    def test_a_records_status_in_another_state_reads_nothing(self):
+        for state in ("pending", "error"):
+            with self.subTest(state=state):
+                covered, _ = self.records_read([self.records_status(state, self.records_hash(self.RECORDS_BODY))])
+                self.assertEqual(covered, {}, "a %s records status covered the row: %r" % (state, covered))
+
+    def test_no_records_status_reads_nothing(self):  # control: the row runs here
+        covered, _ = self.records_read([])
+        self.assertEqual(covered, {}, "a head with no records status covered the row: %r" % (covered,))
+
+    def test_a_records_status_read_that_stops_prints_one_line_and_reads_nothing(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            covered, _ = self.records_read([], error="the commit statuses could not be read")
+        lines = out.getvalue().splitlines()
+        self.assertEqual(covered, {}, "a stopped records read covered the row: %r" % (covered,))
+        self.assertEqual(len(lines), 1, "a stopped records read printed %d lines, not one: %r" % (len(lines), lines))
+        self.assertIn("the records row was not read", lines[0], "the stopped records read was not named: %r" % lines[0])
+
+    # draft_ready_read at the function level, with a host that answers what the draft run and the records read answer.
+    def test_a_draft_run_not_finished_gives_no_row_and_says_unfinished(self):
+        host = unittest.mock.Mock(draft_ready_rows=lambda sha, groups: None)
+        got = merge.draft_ready_read(host, {"head": READY_SHA}, ["check invariants"])
+        self.assertEqual(got, ({}, True), "a draft run not finished was read as %r, not as no row and unfinished" % (got,))
+
+    def test_a_head_with_no_draft_run_gives_no_row_and_is_not_unfinished(self):  # control
+        host = unittest.mock.Mock(draft_ready_rows=lambda sha, groups: {})
+        got = merge.draft_ready_read(host, {"head": READY_SHA}, ["check invariants"])
+        self.assertEqual(got, ({}, False), "a head with no draft run was read as %r, not as no row and not unfinished" % (got,))
+
+    def test_a_records_status_that_matches_the_body_covers_the_records_row_at_function_level(self):
+        body = "Fixes the é case.\r\nsecond line\r\n"
+        host = unittest.mock.Mock(draft_ready_rows=lambda sha, groups: {},
+                                  records_body_status=lambda sha: ("success", self.records_hash(body), "https://x/records-body"))
+        covered, unfinished = merge.draft_ready_read(host, {"head": READY_SHA, "body": body}, [merge.RECORDS_STEP, "check invariants"])
+        self.assertEqual(covered, {merge.RECORDS_STEP: ("pass", "https://x/records-body")}, "a records status matching the body held did not cover the records row: %r" % (covered,))
+        self.assertFalse(unfinished, "a finished draft run read as unfinished")
 
 class DraftRunJudge(unittest.TestCase):
     """merge.Host.draft_run_state judges one head's draft rows (decision lanes-run-no-full-ci-job; workflow lane-touched-tests.yml). A touched job
