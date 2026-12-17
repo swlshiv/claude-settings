@@ -7,11 +7,11 @@
 - Exception (lane direction, 2026-12-13; it quotes no owner words): on a screen under 340px high, while an ask receipt and a send receipt both show, the bar may take 14rem, so the send receipt's headline, number and Undo stay in view. Every other size and state keeps the 40% limit.
 
 - Overflowing sheet (lane direction, no owner words): `.tight` applies wherever the sheet's form overflows, at any screen height. The whole form then scrolls as one, with Add and Send stuck to the foot and the queued list above the button row, so Add and Send stay in sight and the list stays reachable. This departs from the owner's 21:49 "queued list that scrolls on its own".
-- Accepted cuts (lane picks; refuters agreed). The ask receipt's not-told note scrolls inside its receipt, so a cut only hides the end of it until it scrolls. The send receipt's Undo and the ask receipt's first line stay whole. No number was added to fix a cut.
-  - Sheet shut, bar at its 40% limit: the note is cut at 667 by 375 (61px), 390 by 700 (39px) and 360 by 480 (53px). This is the cost of the owner's 22:39 "Every size" limit.
-  - Sheet shut, a phone: the note is cut 45px at 375 by 667 for an ask about a card (22px for an ask that names no card) and 49px at 360 by 640.
-  - Sheet open at 568 by 320: the note is cut 18px (the receipt is capped at 54px in a 116px bar).
-  - Sheet shut, two or more send receipts, under 600px wide and about 340 to 400px high: the ask receipt can shrink to nothing (measured at 360 by 400 and 360 by 360).
+- Accepted cuts (lane picks; refuters agreed). A cut hides the end of a receipt's text until it scrolls, because the receipt scrolls inside itself. The send receipt's Undo and the ask receipt's first line stay whole where the page cases pin them. No number was added to fix a cut. The page cases and the design read measure the cuts, so this record keeps no pixel counts.
+  - Sheet shut, bar at its 40% limit: the ask receipt's not-told note is cut at the sizes where the bar is full, such as 667 by 375, 360 by 480 and a phone. This is the cost of the owner's 22:39 "Every size" limit.
+  - Sheet open at 568 by 320, and at 360 by 480 and 375 by 480 beside a send receipt: the not-told note is cut.
+  - Sheet shut, two or more send receipts: the told ask receipt's second line is cut at 360 to 390 wide and 480 to 520 high.
+  - Sheet shut, two or more send receipts, under 600px wide and below about 440px high: the ask receipt's first line is cut, and below about 360px high it shrinks to nothing.
 - On-screen numbers in `skills/waiting-page/page.html`: 17dvh and 35dvh (the ask receipt's height cap, with and without a send receipt), 6rem (the list floor on short sheets), 9.5rem and 14rem (the bar floor and exception above), `max(5rem, 25dvh)`, 40dvh, the send box's floor `calc(16px + 44px)` (the receipt's padding plus the Undo button's height) and the ask receipt's shrink ratio of 1000. They only change what a person sees. Decision `outsider-fixed-numbers` approves such a number when a comment by it says what it keeps in view and how it was chosen (owner, 2026-12-13 12:15 CST). A number whose comment does not say so falls under the fixed-numbers rule.
 
 `docs/design/page-sheet-bar-fixes-notes.md` holds the design. On a screen 500px high or less, the 40% limit has a floor of 9.5rem.
