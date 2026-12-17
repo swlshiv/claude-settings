@@ -2909,7 +2909,7 @@ def placed_hit(op, entry, data) -> str:
 # ------------------------------------------------------------------ home: an open item's home names a roadmap step
 #
 # An answer goes back to the step its item's `home` names, so a new open decision or task whose home names no step has no receiver
-# (decision questions-go-to-owner, "An answer goes to the step its item names"). On a repo with a roadmap (the `roadmap` ref holds steps) the home names a step
+# (decision questions-go-to-owner, "An answer goes to the step its item names"). On a repo with a roadmap (the record branch on origin holds steps) the home names a step
 # (stale_pages.home_names_step, the one reader of the forms); on a repo with no roadmap it names a record: `decision <slug>`,
 # `debt <slug>` or `todo <slug>`. Only an item `added` after HOME_CUTOFF is judged, so export_page.py --rebuild of old items passes.
 # A write with no `added` is not judged (a set or an update that carries `home` with no `added`: the stored `added` is unseen; a known gap, note
@@ -2990,7 +2990,7 @@ CHAT_REASONS = {"uniform-pick": CHAT_WIDENS_REASON, "press-link": CHAT_PRESS_LIN
 # Decision question-form holds the ruling. `past_rulings` gathers what the owner already decided, so the one
 # question judge (hooks/call_judge.py, and lint/report_guard.py for a relayed question) can refuse a question a
 # standing record settles. Sources: docs/decisions and docs/debts (every record, one index line each), and the
-# ruling sentences of the `roadmap` ref's step notes (the 30 with the most word overlap). Three stores are searched
+# ruling sentences of the record branch's step notes (the 30 with the most word overlap). Three stores are searched
 # like the records (one line each, ranked with them): docs/notes (one note per file), the `- ` items of docs/todo.md,
 # and the `- ` bullets under `## Open gripes` of each ledger sheet that `item-stores.txt` lists. Of the records, only
 # those that share a word with the question go in (a record the question names always does), a rare word counting
