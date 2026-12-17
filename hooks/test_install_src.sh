@@ -1709,6 +1709,34 @@ retired_case17() {
   rm -rf "$h"
 }
 
+# retired18 (ported from install.test.ps1 retiredps1-c): in copy mode, a recorded hook the owner hand-edited is kept when
+# main retires it, and the next run logs that it is the owner's file. The stub ln copies each file, as a PC without
+# symlink rights does. The cloud link case is retired4.
+retired_case18() {
+  name="retired18: in copy mode, a hand-edited recorded hook that main retires is kept, and the next run names it as the owner's"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/retired18-checkout"
+  retired_checkout "$co" retired18
+  printf 'print("v1")\n' > "$co/hooks/edited_hook.py"
+  retired_commit "$co" "ship edited_hook"
+  copy_bin="$work/retired18-copy-bin"; make_fake_ln_bin "$copy_bin"
+  out1=$(run_local_install "$co" "$h" "$cfg" "$copy_bin"); rc1=$?
+  printf 'print("mine")\n' > "$cfg/hooks/edited_hook.py"
+  git -C "$co" rm -q hooks/edited_hook.py && git -C "$co" commit -q -m "retire edited_hook"
+  out2=$(run_local_install "$co" "$h" "$cfg" "$copy_bin"); rc2=$?
+  got=$(cat "$cfg/hooks/edited_hook.py" 2>/dev/null)
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ "$got" != 'print("mine")' ]; then
+    bad "$name" "edited_hook.py holds [$got] after the second run, expected the owner's edit"
+  elif ! printf '%s\n' "$out2" | grep -q 'edited_hook\.py: it is not what the last install put there, so it is yours'; then
+    bad "$name" "the second run does not name edited_hook.py as the owner's file: $out2"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # ---- Case F1-F5: session_start.sh origin-freshness check ---------------------------------
 # These cases use a real local bare repo as "origin", so `git fetch` succeeds with no
 # network and the behind-count is exact. They also confirm the fetch never runs, and
@@ -8606,6 +8634,7 @@ run retired_case14
 run retired_case15
 run retired_case16
 run retired_case17
+run retired_case18
 run skills_case1
 run skills_case2
 run cloud_settings1
