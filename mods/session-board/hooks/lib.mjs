@@ -564,7 +564,7 @@ export function brakeReadout(windows, now, lines, custom) {
   const next = rows.find(r => level === null || level < r.at)
   return [
     ...read,
-    row ? `In force: ${row.at}% ${row.word}` : `In force: nothing (under the ${rows[0].at}% line)`,
+    row ? `In force: ${row.at}% ${row.word}${row === rows[0] ? '' : ' and every line under it'}` : `In force: nothing (under the ${rows[0].at}% line)`,
     next ? `Next: ${next.at}% ${next.word}` : 'Next: none, this is the last line.',
     '',
     ...table,
