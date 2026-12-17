@@ -302,6 +302,9 @@ jobs:
       # range's commit messages through lint/check_red_run.py, so it shares the Red-run trailer's flag: the flag also turns on for a change
       # to check_red_run.py or the guard files it imports. Exit 2 (git cannot read the range) fails the step, as an unread base fails the lints above.
       # Named a suite and given the records-only skip because it runs a test file, which the step-name and records-only rules read as a suite.
+      # The step runs on pull_request only, and a pull request always gets suites=all (ci-scope.sh picks suites only on push or merge_group),
+      # so the suites term never changes a run today. It is there because every step that runs one named test file names it
+      # (test lint/test_checks_step_scope.py SuiteStepsNameTheirOwnSuite).
       - name: Kept growth suite
         if: ${{ !cancelled() && (github.event_name == 'pull_request' && needs.scope.outputs.lint_red_run == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ruled_store.py ')) }}
         env:
