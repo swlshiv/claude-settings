@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 9bfa9dfa80af2470943913373260d2375074123b
+Built from commit e46af9ea9949268bb6bde34cc02aa2c9ecf05d71
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -694,6 +694,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `pr-record-contradicts-itself` | Pair (a) of rules in `pr-review-record` clashes. | [`docs/debts/pr-record-contradicts-itself.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pr-record-contradicts-itself.md) |
 | `prejoin-skip-no-mutate-mark` | The batch runner's pre-join lint skips the mutation run when a hand-off lint PASS names the live head. | [`docs/debts/prejoin-skip-no-mutate-mark.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/prejoin-skip-no-mutate-mark.md) |
 | `press-clause-hides-owner-press` | The press-link check excuses a session-subject clause when it holds no `you` and no owner's name as subject of a present or future press or act verb. | [`docs/debts/press-clause-hides-owner-press.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/press-clause-hides-owner-press.md) |
+| `prior-none-hit-count` | `prior_none_gap` never reads the hit count of a `--prior-work` run. | [`docs/debts/prior-none-hit-count.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/prior-none-hit-count.md) |
 | `probe-misses-sibling-imports` | Case (h), "local_time's prompt path loads no guard-family module", misses the modules that `local_time` loads. | [`docs/debts/probe-misses-sibling-imports.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-misses-sibling-imports.md) |
 | `probe-runner-cannot-force-model` | The 2026-12-12 probe of whether agent types load the global CLAUDE.md cannot force a model, and it ran with hooks off. | [`docs/debts/probe-runner-cannot-force-model.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-runner-cannot-force-model.md) |
 | `prog-imports-guard-frozen` | Every python or node queued run also imports `hooks/guard_frozen.py`, to read the flags of python and node that take a value. | [`docs/debts/prog-imports-guard-frozen.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/prog-imports-guard-frozen.md) |
