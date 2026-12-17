@@ -16,7 +16,7 @@ Section numbers stay unique and ties are out (owner, 21:46 CST Dec 16, 2026). Th
 What stays open:
 
 - A clash that appears after the check. The lock ends with the enqueue call, and a branch outside the queue is not read, so such a clash shows only as a red run.
-- A header-number edit. A branch that edits an existing section file's `# section <n>` line to a number another PR holds adds no file, so neither read sees it. No case covers it.
+- A header-number edit. A branch that edits an existing section file's `# section <n>` line to a number another PR holds adds no file, so neither merge-tool read sees it, and no queue case covers it. Three checks still catch it. The name-versus-header fault (`lint/_guard_sections.py` `faults`, read by `hooks/test_guard.py` `load_sections`) fires because the file name keeps its old number. `Record slug length` is in the ready checks of `.github/stamp.json`. The merge-group run turns `code` and `guard` on for `tests/guard/*` (`.github/scripts/ci-scope.sh`). The PR's own run can skip them: a line-1 `# section <n>` edit reads as a comment-only change (`lint/comment_only.py`), so after a green head `ci-scope.sh` turns every test flag off and `Record slug length` does not run. The fix is to count a section-folder line-1 header as code in `lint/comment_only.py`. It is not built here.
 - A cloud session. It skips `queue_clash` (debt `cloud-enqueue-no-clash-read`), so the enqueue check does not run there.
 - A hand renumber after a refusal. The refusal names the free number, and the branch renames its file and header by hand.
 
