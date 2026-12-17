@@ -245,8 +245,9 @@ else
 fi
 
 # Cloud, a run of the pin's own install.sh (merge/install_from_main.sh runs it there): the pin stays the source,
-# at the commit the merge set. Only that script moves the pin, so both cloud blocks below skip this source,
-# and the pin_off_main refusal below still checks it.
+# at the commit the merge set. Only that script moves the pin, so both cloud blocks below skip this source.
+# The linked-worktree refusal below still runs on it: under a matching lock token it checks only that the pin is
+# detached, with no commit comparison; with no token it runs pin_off_main.
 FROM_LIVE_PIN=0
 if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$SRC" = "$SCRIPT_DIR" ] && live_pin_clone "$SRC" >/dev/null; then
   FROM_LIVE_PIN=1
@@ -402,17 +403,15 @@ if [ "$CLOUD" != 1 ] && [ -n "$SRC" ] && [ -e "$SRC/.git" ] && ! is_linked_workt
     PIN="$SRC-live"
     if [ ! -e "$PIN" ]; then
       err=$(git -C "$SRC" worktree add -q --detach --lock --reason "claude-settings live pin" "$PIN" "$main_commit" 2>&1) \
-        || { log "ERROR: cannot make the pinned checkout $PIN: $err; fix that and run the installer again."; exit 1; }
+        || refuse "cannot make the pinned checkout $PIN: $err; fix that and run the installer again."
       log "made the pinned checkout $PIN at $(pin_what "$SRC")"
     else
       pin_common=$(canon "$(common_dir "$PIN")")
       if [ -z "$pin_common" ] || [ "$pin_common" != "$(canon "$(common_dir "$SRC")")" ]; then
-        log "ERROR: $PIN is not a worktree of $SRC; move it aside and run the installer again."
-        exit 1
+        refuse "$PIN is not a worktree of $SRC; move it aside and run the installer again."
       fi
       if pin_off_main "$PIN"; then
-        log "ERROR: the pinned checkout $PIN is not detached at $(pin_what "$SRC"); run merge/install_from_main.sh from the clone $SRC to move it."
-        exit 1
+        refuse "the pinned checkout $PIN is not detached at $(pin_what "$SRC"); run merge/install_from_main.sh from the clone $SRC to move it."
       fi
       # Lock an unlocked pin, so the janitor sweep never removes it; a locked one stays as it is.
       git -C "$SRC" worktree lock --reason "claude-settings live pin" "$PIN" >/dev/null 2>&1
