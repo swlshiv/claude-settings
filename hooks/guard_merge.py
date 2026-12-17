@@ -4411,8 +4411,10 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 # names something, and a none (`none found for <words>`), pass only when the session's transcript (or its agents') shows a
 # `bin/item-search --prior-work` run (lint/search_claims.py, prior_run_backs) whose words share two roots with the brief (a
 # none: with its own words, and a root with each term) and whose `sources searched: N/N` read in full. A run with a source
-# unknown backs a named line that names that source. A run counts only when its record is of the call's session (the
-# payload's session_id, else the id the transcript's head holds) and no older than the transcript's first timestamp. A
+# unknown backs a named line that names that source. A none stands on a run that showed every hit (no `showing K of N` line),
+# and, when that run's last line names a closest step (`... for <words> (closest: <id>)`), the none names that id:
+# `none found for <words> (closest: <id>, unrelated because ...)`. A line that names work needs no closest id. A run counts
+# only when its record is of the call's session (the payload's session_id, else the id the transcript's head holds) and no older than the transcript's first timestamp. A
 # test-author's none is the exception: it needs an item-search of a test suite with 0 hits. An unreadable or missing
 # transcript lets the spawn through, as a hook timeout does (decision guard-hooks-fail-closed). A line inside a ``` fence is a
 # quoted example and does not count. The marker
@@ -4440,7 +4442,9 @@ PRIOR_WORK_NONE_REASON = (
     "`bin/item-search --prior-work <words>` in this session with the words of the line and of the brief: the run must share two roots with each term of the none (every root of a term that holds fewer) and with the brief. It reads the every-state pull-request "
     "listing (`gh pr list --state all --search \"<words>\"`), the branches (`git branch -a`, as `git for-each-ref`), the "
     "commit messages (`git log --all --grep \"<words>\"`) and the stores in one run. Read its `sources searched: N/N` "
-    "line (N/N is a full read), then write the line as `Prior work: none found for <words>`. A bare `none found` does not "
+    "line (N/N is a full read). The run must show every hit: a run that printed `showing K of N` backs no none, so add words until it does. If the "
+    "last line of the run reads `(closest: <id>)`, write the line as `Prior work: none found for <words> (closest: <id>, unrelated because <why>)`; "
+    "else write it as `Prior work: none found for <words>`. A bare `none found` does not "
     "count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
 PRIOR_WORK_NONE_TEST_REASON = (
