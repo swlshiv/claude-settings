@@ -3856,6 +3856,21 @@ refuse_pin2() {
   rm -rf "$pr_h"
 }
 
+# refuse_pin3: under a lock token that matches the lock's id, a pin checked out on a branch is still refused. The token
+# lifts only the commit comparison (pin_off_main); a branch is a pin the helper never leaves (install.sh, under_lock_token).
+refuse_pin3() {
+  name="refuse_pin3: under a matching lock token a pin checked out on a branch is still refused, and writes one install-log line naming the pin"
+  if ! pin_refuse_fixture refuse_pin3 branch 19990101000000777; then bad "$name" "FIXTURE $pr_msg"; rm -rf "$pr_h"; return; fi
+  if ! git -C "$pr_pin" symbolic-ref -q HEAD >/dev/null; then bad "$name" "FIXTURE the pin is not on a branch"
+  elif [ "$(head -n 1 "$pr_cfg/.claude-settings-install.lock")" != 19990101000000777 ]; then bad "$name" "FIXTURE the lock's id is not the token passed below"
+  else
+    out=$(cd "$pr_pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$pr_h" CLAUDE_CONFIG_DIR="$pr_cfg" CLAUDE_SETTINGS_LOCK_TOKEN=19990101000000777 $TMO bash ./install.sh 2>&1)
+    rc=$?
+    pin_refuse_check "$name" "$rc" "$out"
+  fi
+  rm -rf "$pr_h"
+}
+
 # keep_check NAME RC OUT CFG HOME TARGET: the run must exit 0 and point CFG/CLAUDE.md at TARGET.
 keep_check() {
   pointer=$(sed -n 's|^@\(.*\)/CLAUDE\.md$|\1|p' "$4/CLAUDE.md" 2>/dev/null | head -n1)
@@ -8937,6 +8952,7 @@ run refuse_wt1
 run refuse_wt2
 run refuse_pin1
 run refuse_pin2
+run refuse_pin3
 run keep_wt1
 run keep_plain1
 run pinned_wt1
