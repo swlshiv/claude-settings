@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 377f5e2d5914839385a83108c2ccc8e8063e0f82
+Built from commit b483411e55da4cfc09870075ca3651b9cfcf03b4
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -787,6 +787,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-fetch-leaves-refs-stale` | The session start fetches only origin's main and its HEAD target, so refs such as `origin/roadmap` age until a session runs `git fetch origin <branch>`. | [`docs/debts/start-fetch-leaves-refs-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-fetch-leaves-refs-stale.md) |
 | `start-session-checks-after` | Handoff-unread no longer refuses a `start_session` call. | [`docs/debts/start-session-checks-after.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-session-checks-after.md) |
 | `start-session-load-unbraked` | Status: open. | [`docs/debts/start-session-load-unbraked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-session-load-unbraked.md) |
+| `start-session-skips-prior-work` | A brief sent in a `start_session` call, or in a built-in `SendMessage` follow-up, is never read for a `Prior work:` line or a `bin/item-search --prior-work` run. | [`docs/debts/start-session-skips-prior-work.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-session-skips-prior-work.md) |
 | `state-claim-misses-bare-forms` | `STATE_CLAIM` matches a fixed set of phrases: "no stored" followed by a word, "cannot say anything true", "says nothing true", and the absence wording listed in decision `reply-judge-samples-never-refuses`. | [`docs/debts/state-claim-misses-bare-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/state-claim-misses-bare-forms.md) |
 | `stops-holds-reword-gap` | `stops_hit` judges a `set` and an `update` that carry `stops`, and passes an update or a `str_replace` that carries `holds` alone, since the stored `stops` is unseen. | [`docs/debts/stops-holds-reword-gap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stops-holds-reword-gap.md) |
 | `suite-cap-default-slow-pc` | The stamp suite hits its 180 s default cap on this PC: the 2026-12-04 01:40 CST mutant run hit it, and the control took 204 s. | [`docs/debts/suite-cap-default-slow-pc.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/suite-cap-default-slow-pc.md) |
