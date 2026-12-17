@@ -3027,9 +3027,11 @@ STOPWORDS = frozenset(("that", "this", "with", "from", "have", "will", "should",
                        "the", "and", "for", "may", "its", "are", "not", "can", "was", "has", "had", "but", "you",
                        "any", "all", "out", "who", "how", "why", "our", "did", "yet", "nor", "per", "via"))
 # The folder part of a candidate id `<folder>/<slug>` (records, notes, todo items, ledger gripes): its slug words count.
-RECORD_FOLDERS = ("decisions", "debts", "notes", "todo", "gripes", "claude-md")
-# An id a refusal may cite: `<folder>/<slug>` of a RECORD_FOLDERS folder.
-RECORD_REF = re.compile(r"(?<![\w/-])(?:%s)/[\w.-]*\w" % "|".join(RECORD_FOLDERS))
+RECORD_FOLDERS = ("decisions", "debts", "notes", "todo", "gripes")
+CLAUDE_MD_FOLDER = "claude-md"  # the candidate ids of _claude_md_lines: `claude-md/rule-<id>`, `claude-md/grant-<name>`
+ID_FOLDERS = RECORD_FOLDERS + (CLAUDE_MD_FOLDER,)
+# An id a refusal may cite: `<folder>/<slug>` of an ID_FOLDERS folder.
+RECORD_REF = re.compile(r"(?<![\w/-])(?:%s)/[\w.-]*\w" % "|".join(ID_FOLDERS))
 # The folders whose records rank before a note, a todo item or a gripe line in _best_first.
 RANKED_FIRST_FOLDERS = ("decisions", "debts")
 
@@ -3481,7 +3483,7 @@ def _line_words(line) -> set:
         return _words(line, plurals=True)
     if ident.startswith("ruled:"):
         text = text.rsplit(" (owner ", 1)[0]
-    elif "/" in ident and ident.split("/", 1)[0] in RECORD_FOLDERS:
+    elif "/" in ident and ident.split("/", 1)[0] in ID_FOLDERS:
         slug = ident.rsplit("/", 1)[-1]
         if not re.fullmatch(r"(?:line-)?\d+", slug):  # a todo or gripe numbered by its line says nothing in its id
             text += " " + slug.replace("-", " ")
