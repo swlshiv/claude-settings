@@ -1,0 +1,1 @@
+- role-brief-prints-fail-classes: PR 4686 (role-brief printer, merged): the designer, design-reviewer and record-writer briefs it prints still carry the Failure classes and test lines of the lane brief, which those roles do not use. No path here reaches harm; the lines are noise. Seen: 2026-12-16 x1

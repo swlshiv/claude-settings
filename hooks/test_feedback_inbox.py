@@ -380,15 +380,18 @@ def capture_counted(cfg, sid, prompt, cwd, env):
     return run(probe_path(), payload(obj), cfg, args=(HERE, LT_PATH), extra_env=env)
 
 
-def guard(cfg, sid, stop_active=False, cwd=None, transcript=None, extra_env=None):
+def guard(cfg, sid, stop_active=False, cwd=None, transcript=None, extra_env=None, last_message=None):
     """Runs the guard, as the Stop hook does, through the probe: its model call is stubbed to answer
     that nothing repeats, so no case reaches a real model. `cwd` is the session's folder in the
     payload: the shared fixture repo unless a case names another. `transcript` is the payload's
-    transcript_path, left out when None. `extra_env` adds variables for this run, such as GIT_START_LOG."""
+    transcript_path, left out when None. `extra_env` adds variables for this run, such as GIT_START_LOG.
+    `last_message` is the payload's last_assistant_message, left out when None."""
     obj = {"hook_event_name": "Stop", "session_id": sid, "stop_hook_active": stop_active,
            "cwd": cwd or fixture_repo()}
     if transcript is not None:
         obj["transcript_path"] = transcript
+    if last_message is not None:
+        obj["last_assistant_message"] = last_message
     log = os.path.join(os.path.dirname(cfg), "model-calls-guard.log")
     env = {"FG_STUB_LOG": log}
     env.update(extra_env or {})
@@ -768,6 +771,31 @@ def case_guard_all_jotted_passes_silently():
                                                 items=JOTTED_ITEMS))
     write_file(handoff_of(cfg, sid), JOTTED_HANDOFF)
     expect_silent("guard: all jotted, open ids in the handoff, passes silently", guard(cfg, sid))
+    # answered-mark-needs-sent-reply: an open `[question] -> answered` item needs a reply after the owner's message
+    # that holds the answer. No transcript keeps the silent pass above. The rows below run the guard on a transcript.
+    jotted_text = "fb: a jotted burst\nsecond line"
+    # The Stop payload's last_assistant_message is the reply the transcript may not hold yet (feedback_guard.py Pages.replied):
+    # a new one counts as the reply, and one equal to the reply before the owner's message does not.
+    for n, (label, records, last, blocks) in enumerate((
+            ("a reply after the owner's message", [owner_rec(jotted_text), said_rec("Answer: keep it.")], None, False),
+            ("no reply after the owner's message", [owner_rec(jotted_text),
+                                                    used_rec("Read", {"file_path": "a-ruling.md"})], None, True),
+            ("a reply only before the owner's message", [said_rec("Answer: keep it."), owner_rec(jotted_text),
+                                                        used_rec("Read", {"file_path": "a-ruling.md"})], None, True),
+            ("a new reply in the Stop payload", [owner_rec(jotted_text),
+                                                 used_rec("Read", {"file_path": "a-ruling.md"})], "Answer: keep it.", False),
+            ("a Stop payload reply equal to the reply before the owner's message",
+             [said_rec("Answer: keep it."), owner_rec(jotted_text),
+              used_rec("Read", {"file_path": "a-ruling.md"})], "Answer: keep it.", True))):
+        cfg2, sid2 = new_cfg(), "jotted-reply-%d" % n
+        write_file(inbox_of(cfg2, sid2), render_block(jotted_text, items=JOTTED_ITEMS))
+        write_file(handoff_of(cfg2, sid2), JOTTED_HANDOFF)
+        write_transcript(cfg2, sid2, records)
+        p = guard(cfg2, sid2, transcript=transcript_of(cfg2, sid2), last_message=last)
+        if blocks:
+            expect_block("guard: answered question, %s" % label, p, named=("fb-0958-3",))
+        else:
+            expect_silent("guard: answered question, %s, passes silently" % label, p)
 
 
 def case_guard_message_without_items_blocks_and_names_it():

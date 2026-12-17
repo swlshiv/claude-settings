@@ -541,24 +541,30 @@ _HEADING_LINE = re.compile(r"^#{1,6}[ \t]+(.*)")
 
 
 def _tagged_lines(text):
-    """[(section heading, line)] of `text`, spacing folded, blank lines and headings left out. A premise's `Checked`
-    stamp is cut first: a rewrite restamps premises, and a restamp drops nothing."""
+    """[(line number, section heading, line)] of `text`, spacing folded, blank lines and headings left out. A premise's
+    `Checked` stamp is cut first: a rewrite restamps premises, and a restamp drops nothing."""
     section, found = "", []
-    for raw in strip_premise_checks(text).splitlines():
+    for number, raw in enumerate(strip_premise_checks(text).splitlines(), 1):
         head = _HEADING_LINE.match(raw)
         if head:
             section = " ".join(head.group(1).split())
             continue
         line = " ".join(raw.split())
         if line:
-            found.append((section, line))
+            found.append((number, section, line))
     return found
 
 
+def removed_numbered(before, after):
+    """[(line number in `before`, section, line)] of each line of `before` that `after` lacks. A line moved to another
+    section is kept."""
+    kept = {line for _, _, line in _tagged_lines(after)}
+    return [row for row in _tagged_lines(before) if row[2] not in kept]
+
+
 def removed_lines(before, after):
-    """[(section, line)] of each line of `before` that `after` lacks. A line moved to another section is kept."""
-    kept = {line for _, line in _tagged_lines(after)}
-    return [(section, line) for section, line in _tagged_lines(before) if line not in kept]
+    """removed_numbered, as [(section, line)]."""
+    return [(section, line) for _, section, line in removed_numbered(before, after)]
 
 
 def dropped_lines(before, after):
@@ -618,7 +624,7 @@ def read_cuts(stem):
 
 def absent_cuts(rows, text):
     """The rows whose line `text` lacks, each once."""
-    kept = {line for _, line in _tagged_lines(text)}
+    kept = {line for _, _, line in _tagged_lines(text)}
     return [list(row) for row in dict.fromkeys(tuple(row) for row in rows) if row[1] not in kept]
 
 
@@ -638,7 +644,7 @@ _CUT_MARK = re.compile(r" \(cut in session [^()]*\)$")
 
 def _still_dropped(items, text):
     """The stored `dropped` items (`<section>: <line>`) whose line `text` still lacks, in any section."""
-    held = {line for _, line in _tagged_lines(text)}
+    held = {line for _, _, line in _tagged_lines(text)}
     return [item for item in items if _CUT_MARK.sub("", item).split(": ", 1)[-1] not in held]
 
 
@@ -1406,6 +1412,10 @@ READ_MCP_WORDS = ("get", "list", "read", "query", "search", "view")
 WRITE_MCP_WORDS = ("write", "create", "update", "delete", "send", "set", "post", "add", "remove", "merge", "push",
                    "resolve", "submit", "edit", "put", "patch", "run", "trigger", "reply", "comment", "fork")
 SHELL_WRITES = ("rm", "mv", "cp", "touch", "mkdir", "tee", "chmod", "ln", "install", "truncate", "dd")
+# A PATH probe: the shell asks whether a tool is on PATH. A probe that finds nothing exits non-zero, and that failure is
+# the proof of an absence claim. `X --version` counts only as the whole command's first word: after `python -m`, `npx` or
+# `uvx` it asks a wrapper, not PATH.
+PATH_PROBE = re.compile(r"\bcommand\s+-v\b|\bwhere(?:\.exe)?\s+\S|\bwhich\s+\S|\bGet-Command\b|\A\s*\S+\s+--version\b", re.I)
 
 
 def source_tokens(source):
@@ -1522,7 +1532,7 @@ def _lint_transcript():
     return _transcript
 
 
-def read_call_texts(records, skip=None, agents=False):
+def read_call_texts(records, skip=None, agents=False, failed_probes=False):
     """The text of each evidence call in `records` (a transcript's records), in order: a read-type tool_use
     (`_is_read`; a shell call must not write) of the main session after the newest `compact_boundary` record (none: the
     whole transcript). The text of a call is the strings of its input, one per line. The one reader of what this
@@ -1531,7 +1541,9 @@ def read_call_texts(records, skip=None, agents=False):
     (`_transcript.SEND_TOOLS`), a Read of the path `skip`, and a call whose result failed
     (`_transcript.failed_tool_use_ids`, over all of `records`). `agents` True counts the reads of an agent's records
     too (the reply judge: a reply may relay what an agent read); the default keeps them out, as the handoff stamp and
-    the question's Based on line need. Reads no file."""
+    the question's Based on line need. `failed_probes` True keeps a failed shell call whose command is a PATH probe
+    (`PATH_PROBE`): a probe that finds nothing exits non-zero, and that is the proof of an absence claim (the reply
+    judge's absence check). Every other failed call stays out. Reads no file."""
     _transcript = _lint_transcript()
     failed = _transcript.failed_tool_use_ids(records)
     texts = []
@@ -1543,8 +1555,11 @@ def read_call_texts(records, skip=None, agents=False):
             continue
         for use in _transcript.tool_uses(rec):
             name, given = use.get("name"), use.get("input")
-            if not isinstance(given, dict) or use.get("id") in failed or name in _transcript.SEND_TOOLS \
-                    or not _is_read(name):
+            if not isinstance(given, dict) or name in _transcript.SEND_TOOLS or not _is_read(name):
+                continue
+            if use.get("id") in failed and not (
+                    failed_probes and name in SHELL_TOOLS and isinstance(given.get("command"), str)
+                    and PATH_PROBE.search(given["command"])):
                 continue
             if name in SHELL_TOOLS and not _shell_reads(given.get("command")):
                 continue
@@ -2038,7 +2053,7 @@ def owner_waits_gap(payload):
 # ci_wake.gh_json (5 s bound), cached in the nudge state file for GOAL_PR_TTL seconds; a closed or
 # merged PR is final and stays cached. A running lint is a `--lane-lint <target>` process in the local
 # process table (one `ps`), so a lint in another machine's session is not seen. The whole reminder
-# shares one GOAL_BUDGET, far under the Stop hook's 30 s, so a slow read never costs the checkpoint
+# shares one GOAL_BUDGET, far under the app's own limit for a command hook (600 s, `hooks/limits.json` row `command-hook-timeout`; we set none), so a slow read never costs the checkpoint
 # and owner-wait blocks or the cache write: run_nudge computes those first, and the walk goes silent
 # once the budget is spent.
 GOAL_PR_TTL = 300  # seconds an OPEN, NOTPR or UNKNOWN read is reused

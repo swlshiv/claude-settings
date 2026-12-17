@@ -2,7 +2,7 @@
 # Cases for merge/install_from_main.sh, the afterMerge helper (record
 # merge-reinstalls-from-main): the links in ~/.claude point at one pinned checkout,
 # a worktree of the clone on a detached HEAD at main's commit, at the sibling path <clone>-live.
-# The helper moves that checkout to main, then runs its install from there (Windows: install.ps1).
+# The helper moves that checkout to main, then runs its install.sh from there on every platform.
 # Shell script, following the layout of hooks/test_install_src.sh: named cases, each isolated, a
 # pass/fail line per case, a SKIP line for a case this host cannot run, and a summary exit code.
 #
@@ -56,6 +56,12 @@ mkdir -p "$work" || { echo "FAIL - run folder: the folder could not be made"; ex
 work=$(realpwd "$work")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
+
+# The real-install cases run install.sh under the real uname, and install.sh writes the user PATH through reg.exe on
+# Windows. The stub goes first on PATH for every run here. Case 9 also passes its override, since its env -i drops PATH's.
+# shellcheck source=../testing/reg_stub.sh
+. "$REPO_ROOT/testing/reg_stub.sh"  # the one home of the reg.exe stub
+reg_stub_suite "$work/reg-stub"
 
 # Install-log stamps carry the zone offset, so a reader in another zone sees the true time. stamp_problems
 # LOG PREFIX OFFSET prints one line per problem: each line of LOG that names PREFIX (e.g. "install_from_main.sh:")
@@ -423,7 +429,7 @@ case9() {
   d="$work/case9"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"
   live_clone "$d/clone" payload
   c0=$(git -C "$d/clone" rev-parse main)
-  out=$(cd "$d/clone" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" MSYS=winsymlinks:nativestrict bash ./install.sh 2>&1)
+  out=$(cd "$d/clone" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" MSYS=winsymlinks:nativestrict bash ./install.sh 2>&1)
   rc=$?
   pointer=$(sed -n 's|^@\(.*\)/CLAUDE\.md$|\1|p' "$cfg/CLAUDE.md" 2>/dev/null | head -n 1)
   case "$pointer" in "~"/*) pointer="$h${pointer#\~}" ;; esac
@@ -473,27 +479,22 @@ case10() {
   fi
 }
 
-# ---- Case 11: Windows -> the after-merge step runs install.ps1, not the pointer ----------
-# No pinned checkout exists. The helper runs install.ps1, which makes the pinned checkout. A stub
-# cannot make it, so this case checks only that install.ps1 ran, from the clone or the pinned
-# checkout. install.test.ps1 (pinnedps1) checks that the real install.ps1 makes it.
+# ---- Case 11: a Windows uname -> the after-merge step runs install.sh from the pinned checkout, never install.ps1 ----------
+# install.sh is the one installer on every platform (decision install-sh-stays-off-windows, migration step 4b). The uname
+# is faked, so this runs on any host. A powershell.exe call from the helper leaves ran-ps1.txt in $HOME.
 case11() {
-  name="case11: on Windows the after-merge step runs install.ps1, not the pointer"
-  case "$(uname)" in
-    MINGW*|MSYS*|CYGWIN*) ;;
-    *) skip "$name" "not Windows"; return ;;
-  esac
-  d="$work/case11"; h="$d/home"; mkdir -p "$h"; SHIM=""
+  name="case11: on Windows (faked MINGW uname) the after-merge step runs install.sh from the pinned checkout, never install.ps1"
+  d="$work/case11"; h="$d/home"; mkdir -p "$h" "$d/shim"; SHIM="$d/shim"; make_mingw_shim "$SHIM"
   live_clone "$d/clone" stub
   git -C "$d/clone" worktree add -q -b caller "$d/linked"
   run_live "$d/linked"
 
   if [ "$rc" -ne 0 ]; then
     bad "$name" "script exited $rc: $out"
-  elif printf '%s\n' "$out" | grep -q 'by hand'; then
-    bad "$name" "printed the pointer instead of running install.ps1: $out"
-  elif [ ! -f "$d/clone-live/ran-ps1.txt" ] && [ ! -f "$d/clone/ran-ps1.txt" ]; then
-    bad "$name" "install.ps1 did not run: $out"
+  elif [ -e "$h/ran-ps1.txt" ]; then
+    bad "$name" "install.ps1 ran: the helper dispatched to PowerShell"
+  elif [ ! -f "$d/clone-live/ran-sh.txt" ]; then
+    bad "$name" "install.sh did not run from the pinned checkout: $out"
   else
     ok "$name"
   fi
@@ -1163,8 +1164,9 @@ case24() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-# A Windows uname, and stubs for the two tools the helper's MINGW branch calls: powershell.exe
-# records the commit of the install.ps1 it was given, and cygpath -w echoes the path it is given.
+# A Windows uname, and stubs for the two tools the helper's MINGW branch may call: powershell.exe
+# appends the commit of the folder it was given to $HOME/ran-ps1.txt, so a call to it leaves a line there,
+# and cygpath -w echoes the path it is given.
 make_mingw_shim() {
   printf '#!/bin/sh\necho MINGW64_NT-10.0-26200\n' > "$1/uname"
   cat > "$1/powershell.exe" <<'EOF'
@@ -1199,9 +1201,9 @@ case25() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-# ---- Case 26: Windows uname -> the hook moves the clone and the pin to origin/main, then install.ps1 runs from the pin ----
+# ---- Case 26: Windows uname -> the hook moves the clone and the pin to origin/main, then install.sh runs from the pin ----
 case26() {
-  name="case26: SessionStart hook under a Windows uname moves the clone to origin/main and the pin to origin/stable, then runs install.ps1 from the pin"
+  name="case26: SessionStart hook under a Windows uname moves the clone to origin/main and the pin to origin/stable, then runs install.sh from the pin, never install.ps1"
   d="$work/case26"; hook_fixture "$d" main
   make_mingw_shim "$d/shim"
   run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
@@ -1211,8 +1213,9 @@ case26() {
     || why="$why; the clone's checkout is at $(git -C "$d/clone" rev-parse HEAD), want origin/main $m1"
   [ "$(git -C "$d/clone-live" rev-parse HEAD)" = "$c1" ] \
     || why="$why; the pinned checkout is at $(git -C "$d/clone-live" rev-parse HEAD), want origin/stable $c1"
-  [ "$(tail -n 1 "$d/home/ran-ps1.txt" 2>/dev/null)" = "$c1" ] \
-    || why="$why; install.ps1 did not run from the pin at $c1: [$(cat "$d/home/ran-ps1.txt" 2>/dev/null)]"
+  [ "$(tail -n 1 "$d/home/ran-install.txt" 2>/dev/null)" = "$c1" ] \
+    || why="$why; install.sh did not run from the pin at $c1: [$(cat "$d/home/ran-install.txt" 2>/dev/null)]"
+  [ ! -e "$d/home/ran-ps1.txt" ] || why="$why; install.ps1 ran"
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 

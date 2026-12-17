@@ -94,6 +94,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 - record: merge-needs-current-base
 - record: merge-phase-timing
 - record: merge-practices
+- record: merge-split-by-family
 - record: no-merge-onto-red-main
 - record: pr-ledger
 - record: pr-review-record
@@ -107,9 +108,9 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 3ac9062b35177f856de776f6ea4a46f608552cd0
+Built from store commit 5101cf1fb39bdbdc89d5a7bcdcc4c2d068aeb19d
 
-Built from records commit d67a77ddac7fc6f6cec8798c925344ef530b1b4b
+Built from records commit df8d45057fe43a8d47131e37b2a746d33140a9ec
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -141,6 +142,7 @@ Built from records commit d67a77ddac7fc6f6cec8798c925344ef530b1b4b
 - owner, 2026-11-15T11:15:00-06:00: `"the combines by hand r definitely probs right j think ure misunderstanding by saying it's x or y and im saying x and y together is best"` — store own-self-merge-and-combine, step rewrite-merge-decisions-for-lane-merge — newer ruling: own-merge-or-combine-by-speed
 - owner, 2026-11-15T11:12:00-06:00: `"lanes can merge claude settings prs yes i thought thats alrdy decided"` — store own-lanes-merge-claude-settings-prs, step rewrite-merge-decisions-for-lane-merge — newer ruling: own-merge-or-hand-off-by-speed
 - owner, 2026-11-15T11:03:00-06:00: `` "ios-adblock red-main exemption: none, so `git-red-main-reverts` holds." `` — store own-ios-adblock-no-red-main-exemption, step child-repos-decision-claude-md-gap
+- owner, 2026-11-15T08:39:00-06:00: `"take option 3 (keep as is; a full main run per merge) and yes to the decision-record line"` — store own-ready-push-keep-as-is, step ready-push-merges-main
 - owner, 2026-11-15T07:07:00-06:00: `"A same-tree replacing PR is the same act as the owner's 'a' (01:43 CST Nov 15, item 865). The owner's 'a' granted landing #3381's change as is; a new PR number with the identical tree and nothing wider lands exactly that change."` — store own-3381-replacing-pr-same-act, step start-session-not-pretooluse
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-15T01:19:00-06:00: `"the lane merges main (e46ab08f) into #2917, resolves the one conflicted file hooks/guard_merge.py, runs a fix verifier and pushes a second plain push"` — store own-2917-merge-main-pick, step handoff-lands-tracked-first
@@ -183,7 +185,6 @@ Built from records commit d67a77ddac7fc6f6cec8798c925344ef530b1b4b
 - owner, 2026-11-08T10:15:00-06:00: `"the batch runner isnt archiving and reviewing as well as it should ... mechanical flaw"` — store reviewed-sends-back-ask, step reviewed-sends-back
 - owner, 2026-11-08T02:57:00-06:00: `` "Coordinator ruling, 02:57 CST Nov 8: lane lint covers the `checks` job only." `` — store lane-lint-checks-job-only, step lane-lint-hook-suites
 - owner, 2026-11-07T19:18:00-06:00: `"The merge lock uses GhLock on the Mac. GitLock runs only when CLAUDE_CODE_REMOTE is true (decision merge-lock, Backends)."` — store merge-lock-gitlock-on-mac, step merge-lock-expired-delete-race
-- Consultant 08:39 CST Nov 15, relayed by the coordinator (08:39 CST) to triage. Consultant's pick, not owner-typed., 2026-11-15T08:39:00-06:00, store text: Consultant's pick, not owner-typed, undoable, under the owner's 20:18 CST Nov 14 words (consultant message 08:39 CST Nov 15 by its clock, relayed by the coordinator at 08:39 CST). Step ready-push-merges-main: take option 3, "keep as is; a full main run per merge" (the coordinator's wording of option 3; the step file does not list the options, so triage cannot quote them from the record), and yes to the decision-record line. The lane lands that one line as a docs-only PR, then closes. Lane finding behind it (from the lane's session summary, get_session, read by the coordinator at 08:37 CST; not a hand-in message; triage read none of it): the push skip fires only when main is unmoved since the PR's last proven head. COVERED: leaving the merge route and the push-skip rule as they are, and one docs-only PR adding one line to the decision record. NOT COVERED: any change to the push skip, the merge tool or CI scope; any other docs edit. The text of the decision-record line is not on the roadmap (unread by triage). Reopen if the owner says otherwise. — store own-ready-push-keep-as-is, step ready-push-merges-main
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 29, 2026-11-12T14:17:00-06:00, store text: 14:17 CST item 622 b, picked by the retrospective on his 14:13 CST instruction: merges resume when the revert merges (his 09:46 CST answer). Home: decision no-merge-onto-red-main. — store ow-29-q-max-past-rates-a
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 2, 2026-11-12T09:44:00-06:00, store text: Q2, 09:44 CST: a lane moves its PR from draft to ready by judgment: once, after its last review and lane lint — store ow-02-r42-part-2-the-mer
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 1, 2026-11-12T09:42:00-06:00, store text: Q1, 09:42 CST: option a. All repos, the child repos too, switch to per-lane merge together; each child repo — store ow-01-r42-part-2-the-mer
@@ -192,7 +193,7 @@ Built from records commit d67a77ddac7fc6f6cec8798c925344ef530b1b4b
 - record, 2026-11-23: A bare merge in a merge-tool repo is denied, ruling text: `` Orchestrator call (lane bare-gh-merge-ask), changed by the owner's sort of 2026-11-23 11:07 CST (decision `guards-never-ask`). `` — bare-merge-asks, no step
 - record, no date: A merge config change that needs new tool code lands in two pull requests, ruling text: `A pull request may change the merge config alone when the merge tool on the stable branch already reads each value and key it adds.` — config-lands-after-its-reader, no step
 - record, 2026-10-10: Every PR opens as a draft, and a draft runs the lint jobs and the touched tests, ruling text: `Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft.` — draft-until-reviewed, no step
-- record, 2026-10-15: A passing round or fix check ends the review, and a guard or check change whose round 3 fails gets the net-value test, ruling text: `Owner, 2026-10-15 12:00 CDT.` — hold-unsafe-after-round-3, no step
+- record, 2026-12-12: A passing round or fix check ends the review, and after a failed round 3 what works lands and the rest goes in a new pull request, ruling text: `Owner, 2026-12-12 16:00 CST, "approved", relayed by the Coordinator.` — hold-unsafe-after-round-3, no step
 - record, 2026-11-23: A non-draft PR that is red and idle for 2 hours returns to draft, ruling text: `Owner ruling R6, typed 2026-11-23 10:54 CST.` — idle-red-pr-returns-to-draft, no step
 - record, 2026-11-15: main branch protection, ruling text: `` `main` of swlshiv/claude-settings requires no status check. `` — main-branch-protection, no step
 - record, 2026-11-03: A cloud merge confirm acts only in a repo its own record names, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step
@@ -206,9 +207,9 @@ Built from records commit d67a77ddac7fc6f6cec8798c925344ef530b1b4b
 - record, 2026-12-12: "A pull request the queue already merged (2026-12-12)." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
-- record, 2026-11-15: A merge needs a clean merge with the base tip, and a green run or a lane-lint PASS, ruling text: `Owner pick A for R42 part 2 (per-lane merge).` — merge-needs-current-base, no step
 - record, 2026-11-14: The merge tool prints a timed line at the start and end of each phase, ruling text: `` Coordinator, 2026-11-14 06:51 CST, folded from step `merge-tool-phase-timing`: one merge run shows where its time goes. `` — merge-phase-timing, no step
 - record, 2026-11-06: Merging practices that held up in more than one repo, ruling text: `` Owner, page item 150, pick a, 2026-11-06 12:58 CST ("Build the small proof"): decision `test-practices` stays the testing chapter. `` — merge-practices, no step
+- record, 2026-12-16: "Flat or folder: not ruled." — merge-split-by-family, no step
 - record, no date: A PR may merge onto a red main; UNKNOWN still refuses, ruling text: `Owner ruling Q5 v (chat, 10:42 CST Nov 20, 2026):…` — no-merge-onto-red-main, no step
 - record, 2026-11-07: Every open PR has one next act, ruling text: `Owner, 2026-11-07 12:22 CST, in chat to the coordinator.` — pr-ledger, no step
 - record, 2026-11-01: A pull request carries its review record on the PR, ruling text: `Owner, 2026-11-01 04:26 CST, waiting-page item 113 a.` — pr-review-record, no step
@@ -266,4 +267,5 @@ Built from records commit d67a77ddac7fc6f6cec8798c925344ef530b1b4b
 - record, no date: "Why the body." — silent-undo-check-design, no step
 - record, no date: "Verdict." — silent-undo-check-design, no step
 - record, 2026-10-10: Standing merge grant, ruling text: `Owner rulings, 2026-10-10, 2026-10-29 16:47 CDT, 2026-10-29 20:33 CDT, 2026-10-30 15:06 CDT, 2026-11-01 17:37 CST, 2026-11-01 19:23 CST, 2026-11-02 14:02 CST, 2…` — standing-merge-grant, no step
+- unknown: record merge-needs-current-base has no ruling section
 <!-- concept-rulings:end -->

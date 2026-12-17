@@ -82,6 +82,7 @@ def setUpModule():
 
 PASSING = [("PASS", "record slugs"), ("PASS", "ste lint")]
 FAILING = [("PASS", "record slugs"), ("FAIL", "comment narration")]
+DISK_TEXT = "DISK home: 3.0 GB free of 100 GB, under the stop floor: sweep with python3 ~/.claude/janitor/sweep.py --root <repo> --attended --fast"  # the line bin/verdict prints for its disk stop (exit 28): a stop, not a tool missing
 UNKNOWN = [("PASS", "record slugs"), ("unknown", "shellcheck")]
 HANG_TEXT = "HANG hang-probe rc=124 no output or CPU for 600s, stopped (601.2s) log=verdict.log"  # the line bin/verdict prints for its hang stop; the numbers are a stub's
 # The drift line bin/ste-changed prints under the pin note's variable: PIN_NOTE_MARKER, then this text.
@@ -933,6 +934,13 @@ class LaneLint(LaneFixture):
         self.assertEqual(rc, 1, "--lint-unknown-ok lifted a hang in lane lint: " + out)
         self.assertEqual(pass_lines(out), [], "--lint-unknown-ok printed a PASS line beside a hang: " + out)
         self.assertIn("HANG hang-probe", out, "the refusal does not name the hang: " + out)
+
+    def test_a_disk_stop_in_lane_lint_is_not_lifted_by_an_unknown_reason(self):  # a disk stop is no tool missing: no unknown reason lifts it, as for a hang
+        self.use_ci_job([("unknown", "disk-probe")], 2, details={"disk-probe": DISK_TEXT})
+        rc, out = self.lint_run("--lane-lint", "7", "--lint-unknown-ok", "shellcheck is not on this box")
+        self.assertEqual(rc, 1, "--lint-unknown-ok lifted a disk stop in lane lint: " + out)
+        self.assertEqual(pass_lines(out), [], "--lint-unknown-ok printed a PASS line beside a disk stop: " + out)
+        self.assertIn("DISK home", out, "the refusal does not name the disk stop: " + out)
 
     def test_a_no_verdict_line_unknown_is_no_hang_so_an_unknown_reason_still_lifts_it(self):  # ci-job reads a step that exits 1 with no verdict line as unknown, with no HANG text
         self.use_ci_job([("unknown", "hang-exit1")], 2, details={"hang-exit1": "(verdict printed no verdict line)"})
@@ -3679,6 +3687,28 @@ class TouchedTests(LaneFixture):
             self.assertIn("HANG", text, "the refusal after the reason does not name the hang: " + text)
             self.assertEqual(pass_lines(text), [], "a hung touched test printed a PASS line under a reason: " + text)
 
+    def test_a_disk_stop_in_a_touched_test_reads_unknown_and_no_reason_lifts_it(self):  # a disk stop reads as a hang does: unknown, never a FAIL
+        self.push_commit("lane-t", {"lint/test_slow.py": logged_test(self.touched_log, "lint/test_slow.py")})
+        self.use_ci_job(PASSING, 0)
+        real_sh = merge.sh
+
+        def disk_stop_the_touched_test(args, *rest, **kwargs):  # the verdict's disk stop: exit 28 and its one DISK line
+            if any(isinstance(a, str) and a.endswith("lint/test_slow.py") for a in args):
+                return 28, DISK_TEXT
+            return real_sh(args, *rest, **kwargs)
+
+        with unittest.mock.patch.object(merge, "sh", disk_stop_the_touched_test):
+            rc, text = self.flagged("--lane-lint", "lane-t", "--touched-tests")
+            self.assertEqual(rc, 1, "a disk-stopped touched test did not refuse (rc %r): %s" % (rc, text))
+            self.assertNotIn("FAIL lint/test_slow.py", text, "a disk-stopped touched test is named as a FAIL: " + text)
+            self.assertIn("are unknown, not a pass", text, "a disk-stopped touched test does not read as unknown: " + text)
+            self.assertIn("DISK home", text, "the unknown does not name the disk stop: " + text)
+            self.assertEqual(pass_lines(text), [], "a disk-stopped touched test printed a PASS line: " + text)
+            rc, text = self.flagged("--lane-lint", "lane-t", "--touched-tests", "--lint-unknown-ok", "the test box is slow")
+            self.assertEqual(rc, 1, "a disk-stopped touched test was lifted by a reason (rc %r): %s" % (rc, text))
+            self.assertNotIn("--lint-unknown-ok, reason: the test box is slow", text, "a reason was logged beside a disk stop: " + text)
+            self.assertEqual(pass_lines(text), [], "a disk-stopped touched test printed a PASS line under a reason: " + text)
+
     def test_a_long_touched_test_that_keeps_printing_is_never_cut_by_merge(self):
         """merge gives a touched test no time limit of its own. A run that goes on and prints is not cut: the tool's verdict stops only
         a silent run (decision hang-stop), so a limit from merge would cut a long test that is working."""
@@ -4585,6 +4615,7 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
             super().setUp()
         self.use_fake_records()
         self.init_stub()
+        self.on("feat", {merge.RECORDS_PAGE: tm.page()})  # a current page: a draft with no debt rebuilds nothing, pushes nothing, and marks ready; a case that stales the page pushes on purpose
 
     def declare(self, names, stamp_kinds=False):
         """Put the base's stamp on main with merge.readyChecks `names` (None: no key). Stamp kinds stay off, so no claim,
@@ -4665,7 +4696,7 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(self.refs(), refs_before, "the ready run pushed a ref although the diff that judges the config could not be read: " + out)
         assert_unknown_config_line(self, out, head)
 
-    def test_declared_steps_that_pass_run_ci_job_once_on_the_tree_pushed_and_mark_ready(self):
+    def test_declared_steps_that_pass_run_ci_job_once_on_the_tree_pushed_and_do_not_mark_ready(self):
         names = ["check invariants", "records page"]  # two steps, one run
         self.declare(names)
         self.stale_feat()
@@ -4683,12 +4714,11 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(argv[argv.index("--base") + 1], "origin/main", out)
         self.assertEqual(runs[0]["head"], self.head(), "the ready check ran on a tree other than the one pushed")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.host.readies, [7], out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready: " + out)
         self.assertEqual(self.show("feat", merge.RECORDS_PAGE), tm.page("gap-one").strip())
 
     def test_a_declared_step_that_passes_on_a_current_page_runs_ci_job_on_the_pr_head(self):
-        self.declare(["check invariants"])
-        self.on("feat", {merge.RECORDS_PAGE: tm.page()})  # the page is current: nothing to rebuild or push
+        self.declare(["check invariants"])  # the setUp page is current: nothing to rebuild or push
         self.use_ci_job([("PASS", "check invariants")], 0)
         before = self.head()
         rc, out = self.draft_confirm()
@@ -4755,9 +4785,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(self.refs(), refs_before, out)
         self.assertEqual(self.host.readies, [], out)
 
-    def test_a_repo_that_declares_no_ready_checks_marks_ready_and_runs_no_ci_job(self):  # the control
+    def test_a_repo_that_declares_no_ready_checks_marks_ready_and_runs_no_ci_job(self):  # the control: the setUp page is current, so the draft is marked ready with no push
         self.declare(None)
-        self.stale_feat()
         self.use_ci_job([("PASS", "check invariants")], 0)
         rc, out = self.draft_confirm()
         self.assertEqual(self.lint_calls(), [], "ci-job ran with no ready checks declared")
@@ -8230,16 +8259,18 @@ class LaneLintDiskFloor(LaneFixture):
         with unittest.mock.patch.object(merge, "git", git):
             yield adds
 
-    def refusal_run(self, cloud, free_gib, total_gib=DISK_GIB):
-        """`merge 7 --lane-lint` with `free_gib` free on a `total_gib` drive, the lint stubbed to PASS. -> (rc, output, worktree adds)."""
-        self.assertLess(free_gib, full_floor_gib(total_gib), "the case reads %s GiB, not under the full floor; it proves nothing" % free_gib)
+    def refusal_run(self, cloud, free_gib, total_gib=DISK_GIB, floor=None):
+        """`merge 7 --lane-lint` with `free_gib` free on a `total_gib` drive, the lint stubbed to PASS. `floor` is the full floor the
+        case reads against, GiB; None reads the guard's live constants. -> (rc, output, worktree adds)."""
+        floor = full_floor_gib(total_gib) if floor is None else floor
+        self.assertLess(free_gib, floor, "the case reads %s GiB, not under the full floor of %s GiB; it proves nothing" % (free_gib, floor))
         self.use_ci_job(PASSING, 0)
         with self.disk_reading(free_gib=free_gib, total_gib=total_gib), self.worktree_adds() as adds:
             rc, text = self.run_lane("--lane-lint", "7", cloud=cloud)
         return rc, text, adds
 
-    def assert_refused_before_any_tree(self, rc, text, adds, free_gib, total_gib=DISK_GIB):
-        floor = full_floor_gib(total_gib)
+    def assert_refused_before_any_tree(self, rc, text, adds, free_gib, total_gib=DISK_GIB, floor=None):
+        floor = full_floor_gib(total_gib) if floor is None else floor
         self.assertEqual(rc, 1, "the lane lint went ahead with %s GiB free of %d GiB, under the full floor of %s GiB: %s"
                          % (free_gib, total_gib, floor, text))
         self.assertRegex(text, r"(?i)\bdisk\b", "the disk refusal does not name the disk: " + text)
@@ -8260,10 +8291,10 @@ class LaneLintDiskFloor(LaneFixture):
         self.assertIsNotNone(match, "the disk refusal names no full sweep, `sweep.py --root <repo> --confirm`: " + text)
         self.assertEqual(match.group(1), self.co, "the sweep the refusal names is for %s, not this checkout" % match.group(1))
 
-    def test_a_small_drive_refuses_under_its_five_percent_share(self):
-        """On a 40 GiB drive the floor is the 5% share, 2 GiB, which is the smaller term: 1.2 GiB free is full."""
-        rc, text, adds = self.refusal_run(cloud=True, free_gib=1.2, total_gib=40)
-        self.assert_refused_before_any_tree(rc, text, adds, 1.2, total_gib=40)
+    def test_a_small_drive_refuses_under_its_fifteen_percent_share(self):
+        """On a 30 GiB drive the floor is the 15% share, 4.5 GiB, which is the smaller term (the 5 GiB cap is larger): 4.0 GiB free is full."""
+        rc, text, adds = self.refusal_run(cloud=True, free_gib=4.0, total_gib=30, floor=4.5)
+        self.assert_refused_before_any_tree(rc, text, adds, 4.0, total_gib=30, floor=4.5)
 
     def test_fifty_gib_free_goes_ahead_in_a_cloud_and_a_local_session(self):  # the control
         self.use_ci_job(PASSING, 0)
@@ -8274,12 +8305,12 @@ class LaneLintDiskFloor(LaneFixture):
                 self.assertEqual(rc, 0, "50 GiB free on a %d GiB drive was refused: %s" % (DISK_GIB, out))
                 self.assertEqual(len(pass_lines(out)), 1, out)
 
-    def test_three_gib_free_on_a_small_drive_goes_ahead_because_the_share_is_the_smaller_term(self):  # the control of the share case
-        self.assertGreater(3.0, full_floor_gib(40), "the control reads under the full floor; it proves nothing")
+    def test_four_point_eight_gib_free_on_a_thirty_gib_drive_goes_ahead_because_the_share_is_the_smaller_term(self):  # the control of the share case
+        self.assertGreater(4.8, 4.5, "the control reads under the 15% share of 30 GiB, 4.5 GiB; it proves nothing")
         self.use_ci_job(PASSING, 0)
-        with self.disk_reading(free_gib=3.0, total_gib=40):
+        with self.disk_reading(free_gib=4.8, total_gib=30):
             rc, out = self.lint_run("--lane-lint", "7", cloud=True)
-        self.assertEqual(rc, 0, "3 GiB free on a 40 GiB drive was refused, though its floor is %s GiB: %s" % (full_floor_gib(40), out))
+        self.assertEqual(rc, 0, "4.8 GiB free on a 30 GiB drive was refused, though its floor is 4.5 GiB: %s" % out)
         self.assertEqual(len(pass_lines(out)), 1, out)
 
     def unknown_disk_run(self, cloud):

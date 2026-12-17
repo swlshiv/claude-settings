@@ -40,6 +40,10 @@ REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import git_reads  # noqa: E402
 try:
+    import limits  # the one home of the fixed limits (hooks/limits.py)
+except Exception:  # a hook never dies for a missing helper; with no rows, the budget is unreadable and no sweep runs
+    limits = None
+try:
     import proc_env  # the one home of the exec-environment tag read (hooks/proc_env.py)
 except ImportError:  # a hook never dies for a missing helper; with no read, the reap stops nothing
     proc_env = None
@@ -48,13 +52,8 @@ try:
 except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
     _nowindow = subprocess
 
-# Both overridable by environment, so a test fixture can point at a fake sweep or a short fuse
-# without editing this file.
+# Overridable by environment, so a test fixture can point at a fake sweep without editing this file.
 SWEEP_PATH = os.environ.get("JANITOR_SWEEP_PATH") or os.path.join(HERE, "sweep.py")
-try:
-    SWEEP_TIMEOUT_SECONDS = float(os.environ.get("JANITOR_SWEEP_TIMEOUT") or 25)
-except (TypeError, ValueError):
-    SWEEP_TIMEOUT_SECONDS = 25.0
 
 # NO environment seam for elapsed time, on purpose. A hook that deletes branches unattended must
 # never let an inherited shell variable change its own timing: `elapsed_seconds` reaches `handle`
@@ -62,72 +61,60 @@ except (TypeError, ValueError):
 # calling the function in-process. There is no name here for an environment to carry.
 
 
-# `hooks/git_reads.py._git`'s own per-call subprocess timeout, and settings.json's own SessionEnd
-# entry timeout for THIS hook, end to end. Plain constants, not a read of either real file:
-# THEY MUST STAY IN SYNC BY HAND with `git_reads._git`'s `timeout=` and with settings.json's
-# `hooks.SessionEnd[].hooks[].timeout` for `session_end_sweep.py`.
-# WHAT PINS EACH NUMBER:
-#   GUARD_GIT_CALL_TIMEOUT_SECONDS is pinned live. HookBudgetFitsUnderItsHostCeiling reads
-#   `git_reads._git`'s own source and goes red when the two drift apart.
-#   SESSION_END_CEILING_SECONDS is pinned while settings.json carries the SessionEnd entry
-#   (timeout 55): HookBudgetFitsUnderItsHostCeiling reads that timeout. The hook is armed. If the
-#   entry is ever absent, those arms skip and this number rests on the hand-sync comment alone.
-#   See docs/decisions/session-end-sweep-is-disarmed-until-liveness-is-proven.md.
+# `hooks/git_reads.py._git`'s own per-call subprocess timeout. A plain constant, not a read of the
+# real file: IT MUST STAY IN SYNC BY HAND with `git_reads._git`'s `timeout=`. HookBudgetFitsUnderItsHostCeiling
+# reads `git_reads._git`'s own source and goes red when the two drift apart.
 GUARD_GIT_CALL_TIMEOUT_SECONDS = 10.0
-SESSION_END_CEILING_SECONDS = 55.0
 
 
-# THE BUDGET ARITHMETIC (checked against the real settings.json by
-# test_session_end_sweep.py's HookBudgetFitsUnderItsHostCeiling arm):
-#
-#   git_reads.primary_checkout makes exactly two git_reads._git calls (--show-toplevel, then
-#   --git-common-dir), each bounded by git_reads._git's own subprocess timeout. Worst case, both
-#   hang out their full timeout before git_reads._git gives up and returns None:
-RESOLVE_ROOT_GIT_CALLS = 2
-RESOLVE_ROOT_WORST_CASE_SECONDS = GUARD_GIT_CALL_TIMEOUT_SECONDS * RESOLVE_ROOT_GIT_CALLS
-#
-#   Then, worst case, the sweep subprocess itself runs the full SWEEP_TIMEOUT_SECONDS before
-#   this hook's own timeout cuts it off:
-HOOK_WORST_CASE_SECONDS = RESOLVE_ROOT_WORST_CASE_SECONDS + SWEEP_TIMEOUT_SECONDS
-#
-#   With the defaults above (10 * 2 + 25), that is 45 seconds. settings.json's SessionEnd entry
-# for this hook must set a timeout STRICTLY GREATER than HOOK_WORST_CASE_SECONDS, with margin for
-# process-start and interpreter-import overhead neither number above counts; it sets 55, a
-# 10-second margin over the 45-second worst case. The scratchpad reap (up to REAP_PS_TIMEOUT_SECONDS
-# + REAP_CWD_TIMEOUT_SECONDS = 15 s) runs first and is NOT in that 45: its time counts as elapsed,
-# so remaining_sweep_timeout_seconds shortens the sweep to fit. The true worst case is
-# 15 + 20 + (55 - 3 - 35 = 17) = 52 s, which is
-# SESSION_END_CEILING_SECONDS - EXIT_MARGIN_SECONDS. Changing SWEEP_TIMEOUT_SECONDS (or a future
-# change to git_reads._git's own timeout) without also widening that settings.json entry is exactly
-# the drift HookBudgetFitsUnderItsHostCeiling exists to catch.
-
-# THE LOWER EDGE. The settings.json SessionEnd timeout must leave at least this much over
-# HOOK_WORST_CASE_SECONDS, for process-start and import overhead. A test reads the constant.
-SESSION_END_TIMEOUT_MIN_HEADROOM_SECONDS = 5.0
+# THE TIME THIS HOOK HAS. The app kills a SessionEnd hook at its own timeout, and no hook may raise that past
+# the row `session-end-hook-timeout-most` of hooks/limits.json (the docs' 60 s). settings.json's SessionEnd
+# entry carries that same number, and HookBudgetFitsUnderItsHostCeiling pins the two to the row. This module
+# types no time of its own (decision `hang-stop`): its ceiling, the exit margin it keeps under the ceiling
+# (row `session-end-exit-margin`, the shell and interpreter start and the exit that `elapsed_seconds` does not
+# see) and the least sweep worth starting (row `session-end-min-useful-sweep`) are all read from the rows.
+# The sweep gets the whole time that is left under the ceiling less the margin. A row that cannot be read
+# leaves None, and a None leaves no sweep: the hook still exits 0 (module docstring above).
+CEILING_ROW = "session-end-hook-timeout-most"
+EXIT_MARGIN_ROW = "session-end-exit-margin"
 
 
-# SPENDING WHAT REMAINS, NOT WHAT WAS GUESSED. HOOK_WORST_CASE_SECONDS above is a STATIC bound,
-# checked once against settings.json by HookBudgetFitsUnderItsHostCeiling; it says nothing about
-# how long git_reads.primary_checkout actually took on THIS run. Most runs resolve the repository
-# root in milliseconds, not GUARD_GIT_CALL_TIMEOUT_SECONDS * RESOLVE_ROOT_GIT_CALLS -- handing
-# the sweep a fixed SWEEP_TIMEOUT_SECONDS regardless spends a number that was guessed at design
-# time, not the time this run actually has left. SESSION_END_CEILING_SECONDS (above) is the real
-# ceiling this run is held to; EXIT_MARGIN_SECONDS is reserved, after the sweep subprocess
-# returns, for this hook's own interpreter teardown; MIN_USEFUL_SWEEP_SECONDS is the floor below
-# which a sweep is more likely to be killed mid-write than to finish, so the hook skips it
-# instead of starting one the harness will cut off partway (module docstring above: "a sweep the
-# harness kills part way is worse than a sweep that never started").
-EXIT_MARGIN_SECONDS = 3.0
-MIN_USEFUL_SWEEP_SECONDS = 2.0
+def _row_seconds(row_id):
+    """The value of limits row ROW_ID as a float, or None when it cannot be read (no `limits` module, a
+    missing id, a malformed row or file)."""
+    try:
+        return float(limits.limit(row_id))
+    except Exception:
+        return None
+
+
+def _row_budget():
+    """The ceiling less the exit margin (`limits.hook_budget`), or None when either row cannot be read."""
+    try:
+        return limits.hook_budget(EXIT_MARGIN_ROW, CEILING_ROW)
+    except Exception:
+        return None
+
+
+SESSION_END_CEILING_SECONDS = _row_seconds(CEILING_ROW)
+SESSION_END_BUDGET_SECONDS = _row_budget()
+MIN_USEFUL_SWEEP_SECONDS = _row_seconds(getattr(limits, "MIN_USEFUL_SWEEP_ROW", None))  # the id has one home, hooks/limits.py; no `limits` leaves no row and None
+
+
+def seconds_left(elapsed_seconds):
+    """Seconds of the hook's budget (the ceiling less the exit margin) left after `elapsed_seconds`, or None
+    when the budget cannot be read. A negative answer is an overspent budget, and is not None."""
+    if SESSION_END_BUDGET_SECONDS is None:
+        return None
+    return SESSION_END_BUDGET_SECONDS - elapsed_seconds
 
 
 def remaining_sweep_timeout_seconds(elapsed_seconds):
     """How much of the sweep's own subprocess.run timeout to give it, given `elapsed_seconds`
-    already spent since this hook started. Never more than SWEEP_TIMEOUT_SECONDS -- that cap is
-    what HOOK_WORST_CASE_SECONDS and the ceiling arms above assume, so this function must never
-    hand the sweep more than the static worst-case arithmetic already accounts for. Returns None
-    when what is left, after EXIT_MARGIN_SECONDS, does not clear MIN_USEFUL_SWEEP_SECONDS: the
-    caller must not run the sweep at all in that case.
+    already spent since this hook started: everything the budget has left, with no cap of its own.
+    Returns None when what is left does not clear MIN_USEFUL_SWEEP_SECONDS, or when either row cannot
+    be read: the caller must not run the sweep at all in that case. A sweep the harness kills part way
+    is worse than a sweep that never started.
 
     AN ELAPSED READING THIS FUNCTION CANNOT TRUST IS ALSO "TOO LITTLE TIME LEFT" (PR #84 review).
     Negative, non-finite (`nan`/`inf`), or otherwise non-numeric `elapsed_seconds` is refused the
@@ -140,30 +127,29 @@ def remaining_sweep_timeout_seconds(elapsed_seconds):
         or isinstance(elapsed_seconds, bool)
         or not math.isfinite(elapsed_seconds)
         or elapsed_seconds < 0
+        or MIN_USEFUL_SWEEP_SECONDS is None
     ):
         return None
-    remaining = SESSION_END_CEILING_SECONDS - elapsed_seconds - EXIT_MARGIN_SECONDS
-    sweep_timeout = min(SWEEP_TIMEOUT_SECONDS, remaining)
-    if sweep_timeout < MIN_USEFUL_SWEEP_SECONDS:
+    remaining = seconds_left(elapsed_seconds)
+    if remaining is None or remaining < MIN_USEFUL_SWEEP_SECONDS:
         return None
-    return sweep_timeout
+    return remaining
 
 
 # THE SCRATCHPAD REAP (decision agent-end-reap-stops-what-a-finished-agent-left). A server a lane
 # agent left behind sits in the session's scratchpad, parent init, holding the session's tag in its
 # exec environment. It is stopped here, at session end, and not at agent end: the session and its
 # agents share one scratchpad and no agent marker existed, so an agent-end reap would stop a live server
-# of the session or of a sibling lane. Its own two reads (one `ps`, one cwd table) are bounded so
-# the sweep below still gets the time that remains; any failed read keeps.
-REAP_PS_TIMEOUT_SECONDS = 5
-REAP_CWD_TIMEOUT_SECONDS = 10
+# of the session or of a sibling lane. Its own two reads (one `ps`, one cwd table) end at the time the
+# hook has left, so the sweep below still gets what remains; any failed read keeps.
 
 
-def _orphan_pids():
-    """Pids whose parent is init, from ONE `ps`, or [] when it could not answer."""
+def _orphan_pids(timeout=None):
+    """Pids whose parent is init, from ONE `ps` that ends at TIMEOUT seconds (None: no bound of its own),
+    or [] when it could not answer."""
     try:
         answer = _nowindow.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True,
-                               timeout=REAP_PS_TIMEOUT_SECONDS)
+                               timeout=timeout)
     except Exception:
         return []
     pids = []
@@ -174,10 +160,10 @@ def _orphan_pids():
     return pids if answer.returncode == 0 else []
 
 
-def reap_scratchpad(hook) -> None:
+def reap_scratchpad(hook, left=None) -> None:
     """Stop each PPID-1 process that holds the payload's session tag and has its cwd inside the
-    payload's `scratchpad_dir`. No `scratchpad_dir`, no `session_id`, or any failed read: stop
-    nothing. Never raises."""
+    payload's `scratchpad_dir`. LEFT is the seconds the hook has left (None: no bound on its reads).
+    No `scratchpad_dir`, no `session_id`, or any failed read: stop nothing. Never raises."""
     session, scratch = hook.get("session_id"), hook.get("scratchpad_dir")
     if proc_env is None or not isinstance(session, str) or not session \
             or not isinstance(scratch, str) or not scratch or sys.platform.startswith("win"):
@@ -187,11 +173,11 @@ def reap_scratchpad(hook) -> None:
         root = os.path.realpath(scratch)
         if os.path.dirname(root) == root:
             return
-        tagged = [pid for pid in _orphan_pids() if proc_env.holds_session_tag(pid, session) is True]   # None (unreadable) keeps the process
+        tagged = [pid for pid in _orphan_pids(left) if proc_env.holds_session_tag(pid, session) is True]   # None (unreadable) keeps the process
         if not tagged:
             return
         if sys.platform == "darwin":
-            table = sweep._read_all_cwds_macos(timeout=REAP_CWD_TIMEOUT_SECONDS)
+            table = sweep._read_all_cwds_macos(timeout=left)
             cwds = {} if table is None else sweep._first_cwd_by_pid(table)
         else:
             cwds = {pid: sweep.process_cwd(pid) for pid in tagged}
@@ -222,7 +208,7 @@ def handle(hook, start=None, elapsed_seconds=None) -> None:
         return
     if hook.get("hook_event_name") != "SessionEnd":
         return
-    reap_scratchpad(hook)  # before the repo checks: it needs no repository
+    reap_scratchpad(hook, seconds_left(time.monotonic() - start))  # before the repo checks: it needs no repository
     cwd = hook.get("cwd")
     if not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd):
         return

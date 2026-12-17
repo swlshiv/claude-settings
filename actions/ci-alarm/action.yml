@@ -21,6 +21,10 @@ description: >
   The caller's `pull_request` trigger must include the `ready_for_review` type, or the remedy starts no run.
   The caller sets a `concurrency` group, so that two overlapping runs do not both post. Banchi's workflow uses
   `concurrency: {group: dropped-start-alarm, cancel-in-progress: false}`.
+
+  Opt-in `reader: '<who>'` adds the line `Reader: <who>.` at the top of the issue body or comment, so the issue names who is to
+  read it. Empty by default, which leaves every other caller's body unchanged. Cost: no extra read, no file; the one string
+  passes through env to `alarm.sh`.
 inputs:
   branch:
     description: Branch to watch.
@@ -30,6 +34,10 @@ inputs:
     description: "'true' also flags ready pull requests whose all-jobs-passed run never started."
     required: false
     default: 'false'
+  reader:
+    description: "Names who reads the issue. When set, the issue body opens with a line `Reader: <reader>.`. Empty leaves the body unchanged."
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -39,6 +47,7 @@ runs:
         GH_TOKEN: ${{ github.token }}
         BRANCH: ${{ inputs.branch }}
         SELF: ${{ github.workflow }}
+        READER: ${{ inputs.reader }}
       run: bash "${{ github.action_path }}/alarm.sh"
     - name: Flag pull requests whose check run never started
       if: inputs.dropped-start == 'true'
