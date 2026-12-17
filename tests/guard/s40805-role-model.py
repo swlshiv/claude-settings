@@ -124,12 +124,17 @@ def role_input(role, model, prompt):
     return spawn
 
 
+def role_case(config, spawn, tool="Agent", env=None):
+    """The case decide() judges for one spawn. decide() leaves the guard's stdout on it as case["stdout"]."""
+    return {"raw": None, "tool": tool, "tool_input": spawn, "cwd": None, "session": None,
+            "env_path": None, "config": config, "env": env, "transcript": None, "agent_id": None,
+            "agent_type": None, "event": None, "stop_active": False, "no_root": False,
+            "max_seconds": None, "temp": None, "process_cwd": None}
+
+
 def role_spawn(config, spawn, tool="Agent", env=None):
     """Judge one spawn under `config`, as decide() judges a case, and return (decision, reason)."""
-    return decide({"raw": None, "tool": tool, "tool_input": spawn, "cwd": None, "session": None,
-                   "env_path": None, "config": config, "env": env, "transcript": None, "agent_id": None,
-                   "agent_type": None, "event": None, "stop_active": False, "no_root": False,
-                   "max_seconds": None, "temp": None, "process_cwd": None})
+    return decide(role_case(config, spawn, tool, env))
 
 
 def role_model_refuse(name, role, model, prompt, tool="Agent", config=ROLE_REAL_CFG, carries=(ROLE_REMEDY,),
@@ -223,10 +228,6 @@ role_model_allow("role-model: explore in lowercase on opus with Audit: on line o
            "Audit: check X")
 role_model_allow("role-model: Explore padded with spaces on opus with Audit: on line one is allowed", " Explore ", "opus",
            "Audit: check X")
-role_model_allow("role-model: reviewer on sonnet with a Round 2 of 3 line is allowed", "reviewer", "sonnet",
-           "Round 2 of 3. Re-check the diff.")
-role_model_allow("role-model: reviewer on sonnet with a Round 3 of 3 line is allowed", "reviewer", "sonnet",
-           "Round 3 of 3. Re-check the diff.")
 # A granted fourth pass runs on its round row's model, sonnet (decision agent-model-cap). Without that row the pass is refused
 # on sonnet. The control's line matches no marker, so the reviewer row refuses it with or without the row.
 role_model_allow("role-model: reviewer on sonnet with a granted Round 4 of 3 line is allowed",
@@ -245,7 +246,8 @@ role_model_allow("role-model: test-author on haiku is allowed (its own row)", "t
            "Write the failing cases.")
 role_model_allow("role-model: test-author on the full haiku id is allowed", "test-author", "claude-haiku-5-5",
            "Write the failing cases.")
-role_model_allow("role-model: Plan on sonnet is allowed (below its row)", "Plan", "sonnet", "Plan the change.")
+role_model_refuse("role-model: Plan on sonnet is denied (below its opus row)", "Plan", "sonnet", "Plan the change.",
+                  carries=())
 role_model_allow("role-model: general-purpose on sonnet is allowed", "general-purpose", "sonnet", "Find the file.")
 role_model_allow("role-model: claude on sonnet is allowed", "claude", "sonnet", "Find the file.")
 role_model_allow("role-model: claude-code-guide on haiku is allowed", "claude-code-guide", "haiku",
@@ -530,39 +532,12 @@ def workflow_opus_override_check():
         return False, why
     return True, "refused with no override, allowed under the typed override, refused again once spent"
 
-# ---- D: no model, and no `model:` pin in the role's agent file. The guard's default env decides it.
-role_model_refuse("role-model: builder with no model is denied when the default is unset",
-          "builder", None, "Fix the failing case.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,),
-          env=UNSET_DEFAULT)
-# general-purpose and claude pin sonnet on the live config, so these three run on the unpinned config, where no agent file
-# pins them and the default alone decides.
-role_model_refuse("role-model: general-purpose with no model is denied when the default is unset",
-          "general-purpose", None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,),
-          env=UNSET_DEFAULT)
-role_model_refuse("role-model: claude with no model is denied when the default is unset",
-          "claude", None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
+# ---- D: no model. A call that names no model gets its row's model (section L, the fill), so the default env decides only a
+# spawn with no row: a spawn with no role has none, and is refused whatever the default is.
 role_model_refuse("role-model: a spawn with no role and no model is denied when the default is unset",
           None, None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
-role_model_refuse("role-model: a Task builder with no model is denied when the default is unset",
-          "builder", None, "Fix the failing case.", tool="Task", config=ROLE_UNPINNED_CFG,
-          carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
-role_model_refuse("role-model: builder with no model is denied when the default is empty",
-          "builder", None, "Fix the failing case.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,),
-          env=EMPTY_DEFAULT)
-role_model_allow("role-model: builder with no model is allowed when the default is sonnet",
-           "builder", None, "Fix the failing case.", config=ROLE_UNPINNED_CFG, env=SONNET_DEFAULT)
-role_model_allow("role-model: reviewer with no model is allowed when the default is unset (its file pins haiku)",
-           "reviewer", None, "Check the diff for typos.", env=UNSET_DEFAULT)
 role_model_allow("role-model: test-author with no model is allowed when the default is unset (its file pins haiku)",
            "test-author", None, "Write the failing cases.", env=UNSET_DEFAULT)
-role_model_allow("role-model: Explore with no model is allowed when the default is unset (its file pins haiku)",
-           "Explore", None, "Audit the glossary for meaning drift.", env=UNSET_DEFAULT)
-# The live config pins sonnet in general-purpose.md and claude.md, so a no-model spawn of either is allowed with the default
-# unset: the pin serves the model, not the default.
-role_model_allow("role-model: general-purpose with no model is allowed when the default is unset (its file pins sonnet)",
-           "general-purpose", None, "Find the file.", env=UNSET_DEFAULT)
-role_model_allow("role-model: claude with no model is allowed when the default is unset (its file pins sonnet)",
-           "claude", None, "Find the file.", env=UNSET_DEFAULT)
 
 # ---- E: a decision file that cannot be read fails open. The spawn passes, and the rule never denies.
 role_model_allow("role-model: a missing decision file fails open for test-author on sonnet",
@@ -1441,6 +1416,240 @@ role_model_allow("role-model: no decision record, a reviewer round 1 on sonnet p
 add("role-model: no decision record still refuses a round 2 reviewer on haiku at the step-up", "deny", STEP_UP,
     tool="Agent", config=ROLE_MISSING_CFG, carries=("Reviewer round 2 runs on Sonnet.",),
     **role_input("reviewer", "haiku", "Round 2 of 3. Re-check the diff."))
+
+
+# ---- L: the spawn hook fills a call's model and effort from its row (owner item 1180, ruling own-spawn-guard-fills-effort;
+# decision agent-model-cap, "the fill"). A call that names no model gets its row's model, and a call that names no effort gets
+# its row's effort, as one updatedInput the guard prints with no permissionDecision. An allowed call, or one an override lifts,
+# is filled. A refused or asked call gets no rewrite. Each expected value is read from this checkout's decision record, through
+# the guard's own readers, never typed here. A reader or row the checkout lacks fails its check with its name, never a crash.
+FILL_KEPT = "kept"  # the key is absent, or still holds the call's own value: the call named it, so the fill leaves it alone
+RECORD = os.path.join(REPO, "docs", "decisions", "agent-model-cap.md")
+AUDIT_ROW = "Explore that audits or judges meaning, not a plain search"  # the Explore row the `Audit:` marker selects
+
+
+class ReaderMissing(Exception):
+    """A name or a row a check reads is not in this checkout. The check fails with this message."""
+
+
+def guard_name(name):
+    """A name the guard under test defines, read from its helper modules once the guard has loaded (guard.py re-exports
+    only a few of them)."""
+    _load_guard_module()
+    for module in ("guard_agent_spawn", "guard_core"):
+        found = sys.modules.get(module)
+        if found is not None and hasattr(found, name):
+            return getattr(found, name)
+    raise ReaderMissing("the guard has no %s, so the value the check reads is missing" % name)
+
+
+def record_cells(first, exact=False):
+    """The cells of the first row of the decision record whose first cell names `first`: one of its comma-separated names
+    with a parenthetical left out, or with `exact`, the whole first cell. Backticks are dropped from every cell."""
+    try:
+        with open(RECORD, encoding="utf-8") as handle:
+            text = handle.read()
+    except (OSError, ValueError):
+        raise ReaderMissing("the agent-model record cannot be read")
+    for line in text.splitlines():
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = [cell.strip().replace("`", "") for cell in line.strip().strip("|").split("|")]
+        names = [cells[0]] if exact else [part.strip() for part in re.sub(r"\([^)]*\)", "", cells[0]).split(",")]
+        if first in names and len(cells) > 2:
+            return cells
+    raise ReaderMissing("the agent-model record has no row for %s" % first)
+
+
+def effort_of(cell):
+    """The level a row's Effort cell names: its first word when the guard's EFFORT_LEVELS holds it, else None."""
+    word = re.match(r"\W*([A-Za-z]+)", cell)
+    level = word.group(1).lower() if word else ""
+    return level if level in guard_name("EFFORT_LEVELS") else None
+
+
+def row_of(role):
+    """(model, effort) of the role's own row: the model from the guard's role reader, the effort from the row's Effort cell."""
+    model = (guard_name("role_model_table")(REPO) or {}).get(role)
+    if model is None:
+        raise ReaderMissing("the agent-model record has no model for %s" % role)
+    return model, effort_of(record_cells(role)[2])
+
+
+def round_of(role, rnd):
+    """(model, effort) of the record's round row for `role` at round `rnd`, a number or `fix verifier`."""
+    for name, number, word, text in guard_name("role_round_rows")(REPO) or ():
+        if name == role and number == str(rnd):
+            cells = [cell.strip().replace("`", "") for cell in text.strip().strip("|").split("|")]
+            return word, effort_of(cells[3] if len(cells) > 3 else "")
+    raise ReaderMissing("the agent-model record has no round row for %s at %s" % (role, rnd))
+
+
+def audit_of():
+    """(model, effort) of the Explore row the `Audit:` marker selects: its first ranked word, and its effort."""
+    cells = record_cells(AUDIT_ROW, exact=True)
+    word = re.match(r"\W*([A-Za-z]+)", cells[1])
+    if not word:
+        raise ReaderMissing("the audit row of the agent-model record names no model")
+    return word.group(1).lower(), effort_of(cells[2])
+
+
+def updated_input(stdout):
+    """The updatedInput of the one line the guard printed, or None when it printed none."""
+    try:
+        parsed = json.loads((stdout or "").strip())
+    except ValueError:
+        return None
+    block = parsed.get("hookSpecificOutput") if isinstance(parsed, dict) else None
+    updated = block.get("updatedInput") if isinstance(block, dict) else None
+    return updated if isinstance(updated, dict) else None
+
+
+def fill_problem(updated, spawn, model, effort):
+    """'' when the printed input fills the model and the effort as expected, else the one cause, named. A None is a key the
+    row does not fill: it must be absent from the input."""
+    for key, want, own in (("model", model, spawn.get("model")), ("effort", effort, spawn.get("effort"))):
+        if want == FILL_KEPT:
+            if key in updated and updated[key] != own:
+                return "the %s was rewritten from %r to %r, and the call named it" % (key, own, updated[key])
+        elif want is None:
+            if key in updated:
+                return "the %s was filled as %r, where its row gives none" % (key, updated[key])
+        elif updated.get(key) != want:
+            return "the %s is %r, want %r from its row" % (key, updated.get(key), want)
+    return ""
+
+
+def fill_check(spawn, expect, config=ROLE_REAL_CFG, env=None, tool="Agent"):
+    """A check: the call is allowed, the guard prints one updatedInput, and that input fills the (model, effort) `expect()`
+    returns. Each expected value is read when the check runs, so a missing reader fails the check by name."""
+    def check():
+        case = role_case(config, spawn, tool, env)
+        got, reason = decide(case)
+        if got != "allow":
+            return False, "the call was %s (%s), want an allow that fills its row" % (got, reason[:90])
+        updated = updated_input(case.get("stdout", ""))
+        if updated is None:
+            return False, "the allowed call printed no updatedInput, so nothing was filled from its row"
+        try:
+            model, effort = expect()
+        except ReaderMissing as exc:
+            return False, str(exc)
+        problem = fill_problem(updated, spawn, model, effort)
+        if problem:
+            return False, problem
+        return True, "allowed and filled from its row: model %s, effort %s" % (updated.get("model"), updated.get("effort"))
+    return check
+
+
+def refused_check(spawn, config=ROLE_REAL_CFG, env=None):
+    """A check: the call is refused under the role rule, and the guard prints no updatedInput for it."""
+    def check():
+        case = role_case(config, spawn, "Agent", env)
+        got, reason = decide(case)
+        if got != "deny" or ROLE_MODEL_RULE not in reason:
+            return False, "the call was %s (%s), want a refusal under %s" % (got, reason[:90], ROLE_MODEL_RULE)
+        if updated_input(case.get("stdout", "")) is not None:
+            return False, "the refused call printed an updatedInput: a rewrite went out with a refusal"
+        return True, "refused under %s, and no updatedInput" % ROLE_MODEL_RULE
+    return check
+
+
+def override_fill_check():
+    """A test-author on sonnet, lifted once by a typed override, runs on the lift line with its row's effort filled in."""
+    config, session = role_config("ov-fill", REPO), "role-ov-fill"
+    note = ov_type(config, session, "override")
+    case = ov_case("Agent", dict(ROLE_OV_TEST_AUTHOR), NOGIT, config, session, 60)
+    got, reason = decide(case)
+    problem = ov_want(got, reason, "allow", ROLE_MODEL_RULE)
+    if problem:
+        return False, "the override did not lift the call: %s%s" % (problem, ("; " + note) if note else "")
+    updated = updated_input(case.get("stdout", ""))
+    if updated is None:
+        return False, "the lifted call printed no updatedInput, so its row's effort was not filled"
+    try:
+        _model, effort = row_of("test-author")
+    except ReaderMissing as exc:
+        return False, str(exc)
+    problem = fill_problem(updated, ROLE_OV_TEST_AUTHOR, FILL_KEPT, effort)
+    return (not problem), (problem or "the lifted call is filled from its row: effort %s" % effort)
+
+
+def unread_no_fill_check():
+    """A decision record that cannot be read fills nothing and refuses nothing: a no-model builder is allowed, unrewritten."""
+    case = role_case(ROLE_UNREADABLE_CFG, role_input("builder", None, "Fix the failing case."), "Agent", UNSET_DEFAULT)
+    got, reason = decide(case)
+    if got != "allow":
+        return False, "the call was %s (%s), want an allow with no fill" % (got, reason[:90])
+    if updated_input(case.get("stdout", "")) is not None:
+        return False, "an unreadable record filled the call"
+    return True, "allowed with no fill, since the record cannot be read"
+
+
+# The fill checks. Each names the row it reads; a default env with no row (UNSET_DEFAULT, EMPTY_DEFAULT, SONNET_DEFAULT) is set
+# on each no-model case, so the default variable never decides the result.
+FILL_CHECKS = (
+    ("role-model: fill: a builder with no model is filled from its row, the default unset",
+     fill_check(role_input("builder", None, "Fix the failing case."), lambda: row_of("builder"),
+                config=ROLE_UNPINNED_CFG, env=UNSET_DEFAULT)),
+    ("role-model: fill: a builder with no model is filled from its row, the default empty",
+     fill_check(role_input("builder", None, "Fix the failing case."), lambda: row_of("builder"),
+                config=ROLE_UNPINNED_CFG, env=EMPTY_DEFAULT)),
+    ("role-model: fill: a builder with no model is filled from its row, the default sonnet",
+     fill_check(role_input("builder", None, "Fix the failing case."), lambda: row_of("builder"),
+                config=ROLE_UNPINNED_CFG, env=SONNET_DEFAULT)),
+    ("role-model: fill: a Task builder with no model is filled from its row, the default unset",
+     fill_check(role_input("builder", None, "Fix the failing case."), lambda: row_of("builder"),
+                tool="Task", config=ROLE_UNPINNED_CFG, env=UNSET_DEFAULT)),
+    ("role-model: fill: general-purpose with no model is filled its row's model, the default unset",
+     fill_check(role_input("general-purpose", None, "Find the file."), lambda: row_of("general-purpose"),
+                config=ROLE_UNPINNED_CFG, env=UNSET_DEFAULT)),
+    ("role-model: fill: claude with no model is filled its row's model, the default unset",
+     fill_check(role_input("claude", None, "Find the file."), lambda: row_of("claude"),
+                config=ROLE_UNPINNED_CFG, env=UNSET_DEFAULT)),
+    ("role-model: fill: reviewer with no model is filled from its role row, the default unset",
+     fill_check(role_input("reviewer", None, "Check the diff for typos."), lambda: row_of("reviewer"), env=UNSET_DEFAULT)),
+    ("role-model: fill: Explore with no model is filled from its role row, the default unset",
+     fill_check(role_input("Explore", None, "Audit the glossary for meaning drift."), lambda: row_of("Explore"),
+                env=UNSET_DEFAULT)),
+    ("role-model: fill: reviewer with no model on Round 2 of 3 is filled from the round 2 row",
+     fill_check(role_input("reviewer", None, "Round 2 of 3. Re-check the diff."), lambda: round_of("reviewer", 2),
+                env=UNSET_DEFAULT)),
+    ("role-model: fill: reviewer with no model on Round 3 of 3 is filled from the round 3 row",
+     fill_check(role_input("reviewer", None, "Round 3 of 3. Re-check the diff."), lambda: round_of("reviewer", 3),
+                env=UNSET_DEFAULT)),
+    ("role-model: fill: reviewer with no model on a fix check is filled from the fix verifier row",
+     fill_check(role_input("reviewer", None, FIX_MARKER + ". Re-check the fix."), lambda: round_of("reviewer", "fix verifier"),
+                env=UNSET_DEFAULT)),
+    ("role-model: fill: Explore with no model and an Audit: first line is filled from the audit row",
+     fill_check(role_input("Explore", None, "Audit: the glossary for meaning drift."), audit_of, env=UNSET_DEFAULT)),
+    ("role-model: fill: Plan with no model is filled from its opus row",
+     fill_check(role_input("Plan", None, "Plan the change."), lambda: row_of("Plan"), env=UNSET_DEFAULT)),
+    ("role-model: fill: designer with no model is filled from its opus row",
+     fill_check(role_input("designer", None, "Design the screen."), lambda: row_of("designer"), env=UNSET_DEFAULT)),
+    ("role-model: fill: refuter with no model is filled from its opus row",
+     fill_check(role_input(REFUTER, None, "Refute the change."), lambda: row_of(REFUTER), env=UNSET_DEFAULT)),
+    # A reviewer that names sonnet keeps it, and takes the effort of its marked row.
+    ("role-model: fill: reviewer on sonnet with a Round 2 of 3 line keeps sonnet and is filled the round 2 effort",
+     fill_check(role_input("reviewer", "sonnet", "Round 2 of 3. Re-check the diff."),
+                lambda: (FILL_KEPT, round_of("reviewer", 2)[1]))),
+    ("role-model: fill: reviewer on sonnet with a Round 3 of 3 line keeps sonnet and is filled the round 3 effort",
+     fill_check(role_input("reviewer", "sonnet", "Round 3 of 3. Re-check the diff."),
+                lambda: (FILL_KEPT, round_of("reviewer", 3)[1]))),
+    ("role-model: fill: test-author on sonnet, lifted by an override, is filled from its row",
+     override_fill_check),
+    ("role-model: fill: a refused test-author on sonnet gets no updatedInput",
+     refused_check(role_input("test-author", "sonnet", "Write the failing cases."))),
+    ("role-model: fill: a decision record that cannot be read fills nothing and refuses nothing",
+     unread_no_fill_check),
+)
+for _label, _check in FILL_CHECKS:
+    LOG_CHECKS_EXTRA.append((_label, _check))
+
+# The control: a call that names its own model and effort is allowed with nothing printed, so the fill never rewrites it.
+add("role-model: fill: a builder that names its own sonnet and high effort is allowed with no rewrite", "allow", silent=True,
+    tool="Agent", config=ROLE_REAL_CFG, prompt="Fix the failing case.", subagent_type="builder", model="sonnet",
+    effort="high")
 
 
 # ---- K: the live record's first-round row (decision agent-model-cap: haiku at xhigh). These cases read this checkout's record,
