@@ -142,7 +142,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 70dcefc38e9ed853c224ee72620874982e1cea5e
+Built from store commit 5bc4ed2e7ecf9fbb6f034251cd45c5f3fcd27c71
 
 Built from records commit d166060443a67299ac3ed07aa1ef567ab922a755
 
