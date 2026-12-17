@@ -6,7 +6,8 @@ refuse() in hooks/guard_core.py calls take() before it prints a deny or an ask, 
 judge() in hooks/guard.py registers finds an act no override lifts (decision owner-override).
 
 An override is the file <config dir>/state/override/<session_id>.json, {"kind": "once"|"timed",
-"until": ISO-8601 UTC}. It covers only the session that typed it. state/ is frozen against Claude's
+"until": ISO-8601 UTC}. It covers the session that typed it, and the session that receives a relay whose quote equals one
+whole record the owner typed in the sender's chat (grant_relayed). state/ is frozen against Claude's
 writes, so a session cannot grant itself an override. It is valid only while now < until.
   once   `override`, or `override <reason>`: the next refused act, or 10 minutes. An agent's call
          never spends it. The reason, on one line, goes to guard.log.
@@ -1143,7 +1144,7 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
 # A relay (decision owner-override, ruling own-relayed-override-checked-quote, owner 21:35 CST Dec 16, 2026, and his 08:58 CST Dec 17
 # pick "Whole-record quote") is a peer message that opens with a peer frame and holds one RELAY_LINE. Its words count only when
 # they equal ONE WHOLE record the owner typed in the sender's chat. Everything else fails closed: an unknown read, a cloud
-# receiver, two chat files for one id, a record the quote only cuts, a record already used once. There is no clock or age limit.
+# session that receives, two chat files for one id, a record the quote only cuts, a record already used once. There is no clock or age limit.
 RELAY_RULE = "owner-override"  # the rule column of the relay's guard.log lines
 RELAY_UNREAD, RELAY_UNMATCHED, RELAY_SPENT = "relay-unread", "relay-unmatched", "relay-spent"
 RELAY_SCHEDULED = "relay-scheduled"  # the prompt is text a session scheduled or the harness wrote (session_wrote)
@@ -1166,25 +1167,32 @@ def _desktop_roots():
 
 
 def desktop_chats(local_id):
-    """The chat ids of the desktop session `local_id` (the uuid after `local_` in its frame), current chat first and then its
-    priorCliSessionIds (a compaction or resume starts a new chat file), or None when unknown: an id that is no plain name, no
-    record or more than one, an unreadable or odd record. Measured on macOS: the app keeps
-    `<root>/Claude*/claude-code-sessions/<a>/<b>/local_<uuid>.json` with cliSessionId and priorCliSessionIds."""
+    """(chat ids, None) of the desktop session `local_id` (the uuid after `local_` in its frame), current chat first and then its
+    priorCliSessionIds (a compaction or resume starts a new chat file), or (None, why) when unknown: an id that is no plain
+    name, no record or more than one, an unreadable or odd record. A record with no priorCliSessionIds key has no prior chats
+    (the app writes the key only after a compaction or resume); a key of the wrong type is unknown. Measured on macOS: the app
+    keeps `<root>/Claude*/claude-code-sessions/<a>/<b>/local_<uuid>.json` with cliSessionId and priorCliSessionIds."""
     if not isinstance(local_id, str) or not RELAY_ID.fullmatch(local_id):
-        return None
+        return None, "the sender's id is not a desktop session id"
     found = {os.path.realpath(hit) for root in _desktop_roots() for hit in glob.glob(
         os.path.join(glob.escape(root), "Claude*", "claude-code-sessions", "*", "*", "local_%s.json" % local_id))}
-    if len(found) != 1:
-        return None
+    if not found:
+        return None, "the sender's desktop record is not found"
+    if len(found) > 1:
+        return None, "the sender has more than one desktop record"
     try:
         with open(found.pop(), encoding="utf-8") as handle:
             data = json.load(handle)
     except (OSError, ValueError):
-        return None
-    current, prior = (data.get("cliSessionId"), data.get("priorCliSessionIds")) if isinstance(data, dict) else (None, None)
-    if not isinstance(current, str) or not isinstance(prior, list) or not all(isinstance(one, str) for one in prior):
-        return None
-    return [current] + [one for one in prior if one != current]
+        return None, "the sender's desktop record cannot be read"
+    if not isinstance(data, dict):
+        return None, "the sender's desktop record is not an object"
+    current, prior = data.get("cliSessionId"), data.get("priorCliSessionIds", [])
+    if not isinstance(current, str):
+        return None, "the sender's desktop record names no current chat"
+    if not isinstance(prior, list) or not all(isinstance(one, str) for one in prior):
+        return None, "the sender's desktop record lists its prior chats in a form that is not read"
+    return [current] + [one for one in prior if one != current], None
 
 
 def transcript_for(chat_id):
@@ -1226,7 +1234,7 @@ def _whole_records(chat_id, wanted):
 
 
 def _relay_refused(session_id, decision, why):
-    """One guard.log line for a relay that granted nothing, and one line to the receiver."""
+    """One guard.log line for a relay that granted nothing, and one line to the session that receives."""
     _log(session_id, decision, why, RELAY_RULE)
     print("override: a relayed grant counts nothing (%s)." % why)
     return None
@@ -1239,13 +1247,13 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcri
     socket peer, whose `from-session` is text the relayer chose) names no desktop record, so it is RELAY_UNREAD: no live
     desktop frame is measured to carry anything but `local_<uuid>`. The words count when they equal one whole record the
     owner typed in the sender's chat or one of its prior chats (desktop_chats, transcript_for, _whole_records). Then they go
-    to grant, grant_model_ask and grant_override_ask as the owner's typed turn (source RELAY_SOURCE), with the receiver's own
+    to grant, grant_model_ask and grant_override_ask as the owner's typed turn (source RELAY_SOURCE), with the receiving session's own
     session id and no transcript: that is the whole route. No in service or brake line goes this way, and a refusal no
     override lifts stays: a relay writes only an override or a held model. Returns what the first of the three returns.
-    Fails closed, each a guard.log line under RELAY_RULE and one line to the receiver. RELAY_UNREAD: UNKNOWN (cloud receiver,
+    Fails closed, each a guard.log line under RELAY_RULE and one line to the session that receives. RELAY_UNREAD: UNKNOWN (cloud session that receives,
     sender or chat not found uniquely, unreadable chat, a key store that cannot be written, a grant whose write failed).
     RELAY_UNMATCHED: no whole record equals the quote. RELAY_SPENT: every matching record was used once before.
-    RELAY_SCHEDULED: session_wrote reads the whole relayed prompt against the receiver's `transcript` and each chat of the
+    RELAY_SCHEDULED: session_wrote reads the whole relayed prompt against the receiving session's `transcript` and each chat of the
     sender, so a prompt a session scheduled (CronCreate, ScheduleWakeup) or the harness wrote grants nothing, whatever it
     quotes. RELAY_MISPLACED: a Grant line that shares its line. RELAY_DECLINED: the grants granted nothing. The use is
     spent before the grant, as a file in state/relay/, and stays spent on a judge no or a judge error, so the same record
@@ -1265,14 +1273,17 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcri
         return None  # a peer message with no quote
     if len(lines) > 1:
         return _relay_refused(session_id, RELAY_UNMATCHED, "the message holds more than one Grant line")
+    if FIRED_TASK.search(prompt):  # a fired scheduled task's block holds text the harness wrote, as _owner_ask reads it
+        return _relay_refused(session_id, RELAY_SCHEDULED, "the prompt holds a fired scheduled task's block")
     if os.environ.get(LANE_ENV) or _cloud():
         return _relay_refused(session_id, RELAY_UNREAD, "a cloud session cannot read the sender's chat")
     start = text.find("<cross-session-message")  # the frame opens_with_frame found, past any app block ahead of it
     sender = transcript_mod.CROSS_SESSION_FROM.match(text, start) if start >= 0 else None
     local = sender.group(1) if sender else ""
-    chats = desktop_chats(local[len(DESKTOP_PREFIX):]) if local.startswith(DESKTOP_PREFIX) else None
+    chats, why = (desktop_chats(local[len(DESKTOP_PREFIX):]) if local.startswith(DESKTOP_PREFIX)
+                  else (None, "the frame's sender is not a desktop session"))
     if chats is None:
-        return _relay_refused(session_id, RELAY_UNREAD, "the sender's desktop record is not found")
+        return _relay_refused(session_id, RELAY_UNREAD, why)
     wanted = " ".join(lines[0].group("words").split())
     chat_records = [(chat_id, _whole_records(chat_id, wanted)) for chat_id in chats]
     if any(records is None for _, records in chat_records):
