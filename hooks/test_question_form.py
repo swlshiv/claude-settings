@@ -5235,6 +5235,34 @@ def case_home_step_no_roadmap_takes_the_record_forms():
         page("no roadmap: the record %s passes" % label, "set", entry_of(home_item(home)), None, cwd=repo)
 
 
+def add_raw_step(repo, name, text):
+    """Commits `text` as the step file `<name>.json` on the record branch `roadmap` of a repo that tcj.make_repo built with
+    steps, and points origin/roadmap at that commit. A step file that no step-note writer would make is the only use."""
+    tcj.git(repo, "checkout", "-q", "roadmap")
+    with open(os.path.join(repo, "roadmap", "data", "steps", name + ".json"), "w", encoding="utf-8") as f:
+        f.write(text)
+    tcj.git(repo, "add", "roadmap")
+    tcj.git(repo, "commit", "-q", "-m", "a raw step file")
+    tcj.git(repo, "update-ref", "refs/remotes/origin/roadmap", "refs/heads/roadmap")
+    tcj.git(repo, "checkout", "-q", "-")
+
+
+def case_home_step_unreadable_when_a_step_file_is_no_json_object():
+    """_read_steps answers "unreadable" and names the file when a step file on the record branch is valid JSON that is
+    no object, so the folder's steps are not read. The fixture is the home steps plus that one file."""
+    repo = tcj.make_repo("home-step-not-object", steps=HOME_STEPS)
+    add_raw_step(repo, "list", "[1, 2]\n")
+    read = getattr(question_form, "_read_steps", None)
+    check("scope: question_form holds _read_steps", callable(read), "question_form has no _read_steps")
+    if not callable(read):
+        return
+    _steps, state = read(repo)
+    check("a step file that is no JSON object: the state starts unreadable", state.startswith("unreadable"),
+          "state %r for a step file holding a JSON list" % (state,))
+    check("a step file that is no JSON object: the state names the file", "list.json" in state,
+          "state %r names no file" % (state,))
+
+
 def case_home_step_reason_names_the_remedy():
     """The refusal's remedy says to file the step first, or to name the record where the repo has no roadmap. It names no step file
     path: roadmap/data/steps is a guarded write (rule git-remedy-never-names-target). guard.py prints the table's text."""
@@ -6332,7 +6360,7 @@ def main():
 
                  case_home_step_refused_when_the_home_names_no_step, case_home_step_passes_when_the_home_names_a_step,
                  case_home_step_judges_only_items_added_after_the_cutoff, case_home_step_no_roadmap_takes_the_record_forms,
-                 case_home_step_reason_names_the_remedy,
+                 case_home_step_reason_names_the_remedy, case_home_step_unreadable_when_a_step_file_is_no_json_object,
                  case_git_read_makes_one_git_call_with_a_timeout, case_git_read_ends_the_whole_tree_on_timeout,
                  case_fetch_remote_makes_one_fetch_with_a_timeout, case_fetch_remote_ends_the_whole_tree_on_timeout,
                  case_git_read_on_the_fallback_passes_no_tree_key,
