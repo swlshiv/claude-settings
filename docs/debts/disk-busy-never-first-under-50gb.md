@@ -6,6 +6,6 @@
 
 **Decision.** `machine-load-brake` (the machine load brake). It states both floors. It does not state their order under 50 GB.
 
-**Retire.** Decision `machine-load-brake` states the order on a drive under 50 GB, with the owner's word on whether the Busy floor should move. Then a case in `lint/test_verdict.py` (class `DiskStopTest`, from PR 4827) holds the order on a 40 GB drive: free space that falls to 4.5 GB, between the Busy floor (4.0 GB) and the Full floor (5.0 GB), stops the child.
+**Retire.** Decision `machine-load-brake` states the order on a drive under 50 GB, with the owner's grant on whether the Busy floor should move. Then a case in `lint/test_verdict.py` (class `DiskStopTest`, from PR 4827) holds the order on a 40 GB drive: free space that falls to 4.5 GB, between the Busy floor (4.0 GB) and the Full floor (5.0 GB), stops the child.
 
 Seen: 2026-12-16 x2
