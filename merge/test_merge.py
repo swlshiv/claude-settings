@@ -4200,14 +4200,16 @@ class ClaimSurvivesUnknown(Env):
         self.assertFalse(getattr(self.host, "merged", False), "the PUT was made")
 
     def test_a_holds_base_read_that_fails_after_the_claim_push_stops_unknown_and_keeps_the_claim(self):
+        import git_reads  # hooks/git_reads.py: the ancestry read holds_base makes goes through its _nowindow, the one seam every reader of it shares
         claimed = []
         self.host.on_claim = lambda: claimed.append(self.head())
-        real_ancestor = merge.ancestor
-        def ancestor_unknown(cwd, tip, base):
-            if claimed and base == claimed[0]:  # holds_base asks whether the claim holds the base tip: git cannot tell
-                return None
-            return real_ancestor(cwd, tip, base)
-        with unittest.mock.patch.object(merge, "ancestor", ancestor_unknown):
+        real_nowindow = git_reads._nowindow
+        class ClaimReadFails(object):
+            def run(self, args, **kwargs):
+                if claimed and "merge-base" in args and args[-1] == claimed[0]:  # holds_base asks whether the claim holds the base tip: git cannot tell
+                    return subprocess.CompletedProcess(args, 128, "", "fatal: simulated")
+                return real_nowindow.run(args, **kwargs)
+        with unittest.mock.patch.object(git_reads, "_nowindow", ClaimReadFails()):
             rc, out = self.run_merge("7", "--confirm")
         assert_unknown_stop_keeps_the_claim(self, rc, out, claimed[0] if claimed else None)
         self.assertIn("cannot read whether", out, "the stop does not name the unreadable base read")
@@ -5194,11 +5196,15 @@ try:
         finish(one({"status": "diverged"}, jq), 0, include)
 
     elif method == "GET" and rel == "actions/runs":
-        if "head_sha" in params:  # a head's runs, the REST twin of `gh run list --commit`: the next runs_seq entry, in REST shape
+        if "head_sha" in params:  # a head's runs: the next runs_seq entry, in REST shape
             if S.get("runs_fail"):
                 raise Refused(S["runs_fail"])
+            rf = S.get("runs_fail_first")  # [text, ...]: the first len() reads fail, one text each, then it answers
+            if rf:
+                S["runs_fail_first"] = rf[1:]; S["runs_failed"] = S.get("runs_failed", 0) + 1; save()
+                raise Refused(rf[0])
             runs = [{"id": rid, "name": n, "status": st, "conclusion": c or None, "head_sha": params["head_sha"], "head_branch": "feat",
-                     "workflow_id": wf, "event": "pull_request", "html_url": "https://github.com/o/r/actions/runs/%d" % rid}
+                     "workflow_id": wf, "event": "pull_request", "created_at": S.get("runs_created", "2026-10-01T23:00:00Z"), "html_url": "https://github.com/o/r/actions/runs/%d" % rid}
                     for n, st, c, rid, wf in next_runs(params["head_sha"])]
             finish(one({"total_count": len(runs), "workflow_runs": runs}, jq), 0, include)
         runs = S.get("base_runs", [])
@@ -5529,6 +5535,9 @@ class CloseKeywordReason(Env):
             with self.subTest(case=label):
                 self.assertIsNone(merge.CLOSE_FORM.search(text), "a closing word with a long run and no issue ref after it was refused")
         self.assertIsNotNone(merge.CLOSE_FORM.search("fixes" + self.LONG_RUN + "#2390"), "a closing word with a long run before an issue ref was allowed")
+
+HEAD_RUNS_READ = "GET actions/runs head_sha="  # calls.log's line for one head's runs read (Host.runs, a REST GET with head_sha); `gh run list` before
+
 
 class GhHalf(Env):
     """Host against a `gh` shim on PATH. The shim merges into the local bare origin through the `other` clone."""
@@ -6061,15 +6070,15 @@ class GhHalf(Env):
         self.assertTrue(self.reverted())
         self.assertFalse(self.lock_ref())
 
-    def test_a_run_list_http_500_with_green_checks_is_a_network_error_not_not_green(self):
-        # every check is green, gh run list answers HTTP 500
+    def test_a_runs_read_http_500_with_green_checks_is_a_network_error_not_not_green(self):
+        # every check is green, the head's runs read answers HTTP 500
         self.set(runs_fail="HTTP 500: Internal Server Error (https://api.github.com/repos/o/r/actions/runs?head_sha=abc)")
         before = self.head()
         rc, out = self.go()
         # the unknown read's refusal prints GREEN_CITE, which says "not green", so only the red head's own phrase tells them apart
         self.assertNotIn("the head's own checks are not green", out)
         self.assertEqual(rc, 1, out)
-        self.assertEqual(self.calls().count("run list"), 4, out)  # one try and three retries
+        self.assertEqual(self.calls().count(HEAD_RUNS_READ), 4, out)  # one try and three retries
         self.assertIn("network", out.lower())
         self.assertNotIn(MERGE_CALL, self.calls())
         self.assertEqual(self.head(), before)  # nothing claimed or pushed
@@ -6091,8 +6100,8 @@ class GhHalf(Env):
         self.assertIn("network", out.lower())  # the last try fails: the ordinary network stop, not a lock stop
         self.assertNotRegex(out, r"(?i)needs the merge lock extended|cannot extend")
 
-    def run_list_fails_wrapped(self, msg, rate=False):
-        """Every check is green and `gh run list` fails with the wrapped line `msg`: a network error, retried 3 times, then a stop. Nothing is claimed.
+    def runs_read_fails_wrapped(self, msg, rate=False):
+        """Every check is green and the head's runs read fails with the wrapped line `msg`: a network error, retried 3 times, then a stop. Nothing is claimed.
         `rate`: msg is a rate limit, and the run waits the whole ladder (see rate_waits_the_whole_ladder)."""
         self.set(runs_fail=msg)
         before = self.head()
@@ -6100,7 +6109,7 @@ class GhHalf(Env):
         # the unknown read's refusal prints GREEN_CITE, which says "not green", so only the red head's own phrase tells them apart
         self.assertNotIn("the head's own checks are not green", out)
         self.assertEqual(rc, 1, out)
-        self.assertEqual(self.calls().count("run list"), 4, out)  # one try and three retries
+        self.assertEqual(self.calls().count(HEAD_RUNS_READ), 4, out)  # one try and three retries
         if rate:
             self.rate_waits_the_whole_ladder(out)
         else:
@@ -6109,22 +6118,22 @@ class GhHalf(Env):
         self.assertEqual(self.head(), before)  # nothing claimed or pushed
         self.assertFalse(self.lock_ref())
 
-    def test_a_wrapped_run_list_http_502_is_a_network_error_retried_then_stopped(self):
-        self.run_list_fails_wrapped("failed to get runs: HTTP 502: 502 Bad Gateway (https://api.github.com/repos/o/r/actions/runs?head_sha=abc)")
+    def test_a_wrapped_runs_read_http_502_is_a_network_error_retried_then_stopped(self):
+        self.runs_read_fails_wrapped("failed to get runs: HTTP 502: 502 Bad Gateway (https://api.github.com/repos/o/r/actions/runs?head_sha=abc)")
         self.assertEqual(self.paused, [merge.NET_PAUSE] * 3)  # a plain network error waits the normal pause
 
-    def test_a_wrapped_run_list_http_429_is_a_network_error_retried_then_stopped(self):
-        self.run_list_fails_wrapped("failed to get runs: HTTP 429: Too Many Requests (https://api.github.com/repos/o/r/actions/runs?head_sha=abc)", rate=True)  # a 429 is a rate limit: the whole ladder, then the network stop
+    def test_a_wrapped_runs_read_http_429_is_a_network_error_retried_then_stopped(self):
+        self.runs_read_fails_wrapped("failed to get runs: HTTP 429: Too Many Requests (https://api.github.com/repos/o/r/actions/runs?head_sha=abc)", rate=True)  # a 429 is a rate limit: the whole ladder, then the network stop
 
     # ---- a rate-limit 403 or a 429 is a network fault, never "not green" (RATE_LADDER)
 
-    def test_a_run_list_rate_limit_403_is_a_network_error_retried_then_stopped(self):
-        self.run_list_fails_wrapped(RATE_403, rate=True)  # 4 calls over the whole ladder, never "not green". Its request timestamp is no reset time.
+    def test_a_runs_read_rate_limit_403_is_a_network_error_retried_then_stopped(self):
+        self.runs_read_fails_wrapped(RATE_403, rate=True)  # 4 calls over the whole ladder, never "not green". Its request timestamp is no reset time.
 
-    def test_a_run_list_secondary_rate_limit_403_is_a_network_error_retried_then_stopped(self):
-        self.run_list_fails_wrapped(RATE_SECONDARY_403, rate=True)
+    def test_a_runs_read_secondary_rate_limit_403_is_a_network_error_retried_then_stopped(self):
+        self.runs_read_fails_wrapped(RATE_SECONDARY_403, rate=True)
 
-    def test_a_run_list_rate_limit_403_that_clears_on_the_retry_lets_the_merge_go_on(self):
+    def test_a_runs_read_rate_limit_403_that_clears_on_the_retry_lets_the_merge_go_on(self):
         self.set(runs_fail_first=[RATE_403])
         rc, out = self.go()
         self.assertEqual(rc, 0, out)
@@ -6208,12 +6217,12 @@ class GhHalf(Env):
         self.assertEqual(self.claims("main"), 1)  # the claim landed with the merge
         self.assertFalse(self.lock_ref())  # released
 
-    def test_a_plain_403_on_run_list_is_a_refusal_not_retried_and_not_a_network_stop(self):  # (d): green before the lane, a guard
+    def test_a_plain_403_on_the_runs_read_is_a_refusal_not_retried_and_not_a_network_stop(self):  # (d): green before the lane, a guard
         self.set(runs_fail=PLAIN_403)
         before = self.head()
         rc, out = self.go()
         self.assertEqual(rc, 1, out)
-        self.assertEqual(self.calls().count("run list"), 1, out)  # a refusal is not retried
+        self.assertEqual(self.calls().count(HEAD_RUNS_READ), 1, out)  # a refusal is not retried
         self.assertEqual(self.paused, [])  # no retry pause
         self.assertIn("HTTP 403", out)  # the refusal's own text
         self.assertNotIn("network", out.lower())
@@ -7572,7 +7581,12 @@ class NoneRequiredChecks(ScopedRepo, Env):
         cwd = os.getcwd()
         os.chdir(self.co)
         try:
-            with unittest.mock.patch.object(merge, "Host", lambda **kw: host), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            class StandInHost(type):  # main's `isinstance(h, Host)` gate needs a type: the stand-in builds `host` and answers as its own instance
+                def __call__(cls, **kw):
+                    return host
+                def __instancecheck__(cls, obj):
+                    return obj is host
+            with unittest.mock.patch.object(merge, "Host", StandInHost("Host", (), {})), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 rc = merge.main(list(args), lock=self.lock)
         finally:
             os.chdir(cwd)
@@ -7583,7 +7597,7 @@ class NoneRequiredChecks(ScopedRepo, Env):
         # stamp, with no flag. Main still pins protection, and that protection requires a check the head does not run.
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="protection"))))
         self.on("feat", {".github/stamp.json": json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none")))})
-        self.set(contexts=["checks"], checks_seq=[[]])
+        self.set(contexts=["checks"], checks_seq=[[]], issue_comments=[lint_comment(501, self.head("feat"))])  # under none the join needs a lane-lint comment that names the head (step pushdown-runs-child-lane-lint)
         self.assertEqual(self.gh_host(required="protection").required_names(), ["checks"], "scope: main's protection does not require checks")
         rc, out = self.run_main_with_gh_host("7", "--confirm")
         self.assertEqual(rc, 0, out)
@@ -7708,7 +7722,7 @@ class NoneRequiredChecks(ScopedRepo, Env):
         # Under none the tool reads no protection, so the refusal must name the cause itself: the branch protection, and the setting
         # that names no check.
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none"))))
-        self.set(contexts=["gate"], pr_raw={"mergeable_state": "blocked"})  # the protection requires gate; the head reports only checks
+        self.set(contexts=["gate"], pr_raw={"mergeable_state": "blocked"}, issue_comments=[lint_comment(501, self.head("feat"))])  # the protection requires gate; the head reports only checks; none owes a lane-lint PASS (step pushdown-runs-child-lane-lint)
         host = self.none_host()
         self.assertEqual(host.pr(7)["merge_state"], "BLOCKED", "scope: the pull request does not read BLOCKED")
         rc, out = self.run_merge("7", "--confirm", host=host)
@@ -9654,7 +9668,7 @@ class ConfigFile(Env):
                 self.refused_at_preview(self.config_text({"lintSuites": value}), "merge.lintSuites")
 
     def test_a_valid_lintSuites_list_is_accepted_at_preview(self):
-        for names in ([], ["Listed scanner suite"], ["checks:Record stamp engine fixture suite", "Scanner trap lint"]):  # empty, bare, qualified
+        for names in ([], ["Listed scanner suite"], ["checks:Record stamp engine fixture suite", "Scanner trap suite"]):  # empty, bare, qualified
             with self.subTest(names=names):
                 self.setUp()
                 put_base_config(self, self.config_text({"lintSuites": names}))
@@ -9955,6 +9969,77 @@ class ReadyChecksRun(unittest.TestCase):
                 calls = self.ci_job_calls(checks, head=stamp(["check invariants"]), workflows=workflows)
                 self.assertEqual(run_steps(calls), want, "a dropped name whose step still stands was not run (%s): %s" % (where, calls))
 
+    def assert_left_out_once(self, name):
+        """The run printed one `left out ready check NAME` line, and it names NAME (ready_list_at_head)."""
+        left = [line for line in self.printed.splitlines() if "left out ready check" in line]
+        self.assertEqual(len(left), 1, "the left-out lines are not one for the one retired name %s: %r" % (name, left))
+        self.assertTrue(left[0].startswith("merge: left out ready check %s: " % name), "the left-out line does not name %s: %r" % (name, left[0]))
+
+    def test_a_qualified_name_whose_step_moved_to_another_job_is_retired(self):
+        """A `<job>:<step>` name is retired when only another job of the head holds its step: the job it names does not run it, and the
+        left-out line names it (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "checks:debt retire"], head=stamp(["check invariants", "docs:debt retire"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants"),
+                                             "docs.yml": ready_workflow("docs", "debt retire")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants")],
+                         "a name whose step moved to job docs ran in job checks: %s" % (calls,))
+        self.assert_left_out_once("checks:debt retire")
+
+    def test_a_qualified_name_whose_own_job_lost_its_step_is_retired_while_another_job_keeps_the_name(self):
+        """Two jobs hold a step of one name, and the head drops it from the job the name names: that name is retired, and the other job's
+        entry still runs (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "checks:records page", "docs:records page"],
+                                  head=stamp(["check invariants", "docs:records page"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants"),
+                                             "docs.yml": ready_workflow("docs", "records page")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("docs", "records page")],
+                         "a name whose own job lost its step ran there, or the other job's entry did not run: %s" % (calls,))
+        self.assert_left_out_once("checks:records page")
+
+    def test_a_bare_name_whose_step_moved_out_of_checks_is_retired(self):
+        """A bare name is a step of job checks: it is retired when checks no longer holds the step, though another job of the head does
+        (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "debt retire"], head=stamp(["check invariants"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants"),
+                                             "docs.yml": ready_workflow("docs", "debt retire")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants")],
+                         "a bare name whose step moved to job docs ran in job checks: %s" % (calls,))
+        self.assert_left_out_once("debt retire")
+
+    def test_a_bare_name_whose_checks_lost_its_step_is_retired_while_another_job_keeps_the_name(self):
+        """Checks and job docs hold a step of one name, and the head drops it from checks: the bare name is retired, and the docs entry
+        still runs (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "records page", "docs:records page"],
+                                  head=stamp(["check invariants", "docs:records page"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants"),
+                                             "docs.yml": ready_workflow("docs", "records page")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("docs", "records page")],
+                         "a bare name whose checks lost its step ran in job checks, or the docs entry did not run: %s" % (calls,))
+        self.assert_left_out_once("records page")
+
+    def test_a_qualified_name_whose_job_the_head_lacks_falls_back_to_the_bare_search(self):
+        """A `<job>:<step>` name whose job no workflow of the head holds is decided by the bare-name search: a workflow that holds the
+        step keeps the name, so it runs (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "docs:debt retire"], head=stamp(["check invariants"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants", "debt retire")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("docs", "debt retire")],
+                         "a name whose job the head lacks was retired though a workflow of the head holds its step: %s" % (calls,))
+
+    def test_a_step_moved_to_another_job_of_the_same_workflow_file_is_retired(self):
+        """Two jobs in one workflow file: the job a qualified name names no longer holds its step, though the other job of the file holds
+        the same text in a `run: |` block. The name is retired and its left-out line names it, and every other name runs: a job's block ends
+        at the next job key, not at the end of the file (ready_list_at_head, job_block)."""
+        two_jobs = ("name: checks\non: pull_request\njobs:\n"
+                    "  checks-rest:\n    runs-on: ubuntu-latest\n    steps:\n      - name: records page\n        run: \"true\"\n"
+                    "  checks-2:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Map check\n        run: |\n          echo \"Map check\"\n"
+                    "      - name: Rule audit\n        run: \"true\"\n")
+        calls = self.ci_job_calls(["check invariants", "checks-rest:Map check", "checks-2:Rule audit"],
+                                  head=stamp(["check invariants", "checks-2:Map check", "checks-2:Rule audit"]),
+                                  workflows={"checks.yml": two_jobs})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("checks-2", "Rule audit")],
+                         "a name whose job no longer holds its step ran in the other job of its file: %s" % (calls,))
+        self.assert_left_out_once("checks-rest:Map check")
+
     def test_the_ready_checks_run_ci_job_with_pinned(self):
         calls = self.ci_job_calls(["check invariants"])
         self.assertEqual(len(calls), 1, calls)  # precondition: one ci-job run for the one ready check
@@ -10009,13 +10094,25 @@ class ReadyChecksRun(unittest.TestCase):
                 calls = self.ci_job_calls(checks, head=head, workflows=workflows)
                 self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("checks", "records page")],
                                  "a name was dropped (%s): %s" % (where, calls))
+        with self.subTest(where="a qualified name, with the checks workflow unreadable"):
+            calls = self.ci_job_calls(["check invariants", "docs:debt retire"], head=stamp(["check invariants"]),
+                                      workflows={"checks.yml": ready_workflow("checks", "check invariants").encode() + b"\xff\xfe\n"})
+            self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("docs", "debt retire")],
+                             "a qualified name was dropped on an unreadable workflow: %s" % (calls,))
 
     def test_a_list_where_every_name_is_retired_drops_none(self):
-        """A head that retires every name of main's list drops none, so the run keeps them all and is never empty (ready_list_at_head)."""
+        """A head that retires every name of main's list drops none, so the run keeps them all and is never empty, a qualified name
+        counted the same as a bare one (ready_list_at_head)."""
         calls = self.ci_job_calls(["records page", "debt retire"], head=stamp(["check invariants"]),
                                   workflows={"checks.yml": ready_workflow("checks", "check invariants")})
         self.assertEqual(run_steps(calls), [("checks", "records page"), ("checks", "debt retire")],
                          "a list that retires every name ran fewer names than it holds: %s" % (calls,))
+        with self.subTest(names="qualified"):
+            calls = self.ci_job_calls(["checks:records page", "docs:debt retire"], head=stamp(["check invariants"]),
+                                      workflows={"checks.yml": ready_workflow("checks", "check invariants"),
+                                                 "docs.yml": ready_workflow("docs", "other step")})
+            self.assertEqual(run_steps(calls), [("checks", "records page"), ("docs", "debt retire")],
+                             "a list whose qualified names are all retired ran fewer names than it holds: %s" % (calls,))
 
     def test_the_debt_part_ignores_covered_rows_and_runs_no_ci_job(self):
         """run_ready_checks with part "debt" runs the debt-close lint alone: a covered fail row does not refuse it, no ci-job step runs,
@@ -12913,11 +13010,22 @@ class QueueEntriesRead(unittest.TestCase):
         self.assertEqual(got, [(5, "a" * 40), (8, "c" * 40)], "the UNMERGEABLE entry was not left out of the entries ahead")
 
 
+QUEUE_HEAD_SECTION = "tests/guard/s43882-queue-head.py"  # QueueClash: the head's section file, number 43882
+QUEUE_ENTRY_SECTION = "tests/guard/s43882-queue-entry.py"  # QueueClash: an entry ahead's section file that takes 43882 under another name
+QUEUE_HIGH_SECTION = "tests/guard/s43890-queue-high.py"  # QueueClash: an entry ahead's higher section, which the free number must clear
+QUEUE_RENUMBERED_TO = "tests/guard/s43885-hook-timeout-row.py"  # QueueClash: SECTION_ON_MAIN renamed to 43885 by an entry ahead, keeping its slug
+QUEUE_RENUMBER_HEAD = "tests/guard/s43885-queue-head.py"  # QueueClash: the head's section file, number 43885, the number the renamed file takes
+QUEUE_EDIT_HEAD = "tests/guard/s43880-queue-edit-head.py"  # QueueClash: the head's section file, number 43880, the number SECTION_ON_MAIN holds on main
+QUEUE_NEXT_SECTION = "tests/guard/s43883-queue-next.py"  # QueueClash: a section file the head adds beside a file it shares with an entry ahead, number 43883
+SECTION_TOP_ON_MAIN = "tests/guard/s43895-main-top.py"  # QueueClash: a section file main holds above every entry ahead, so the free number must clear it
+SECTION_BODY = "".join('FAMILY_%d = "body line %d of a section file"\n' % (i, i) for i in range(12))  # QueueClash: git pairs a renamed file with its old path only when it has a body, so a renumbered section file reads as a rename
+
 class QueueClash(RecordsEnv):
     """queue_clash: before a queue run enqueues its head, it test-merges the head with the head of each entry the queue holds ahead. A conflict
     refuses the enqueue and names the entry and its files. A conflict only in generated pages says so. A head that merges clean with each entry
     ahead enqueues. A read that cannot finish refuses the enqueue and nothing enqueues: a queue that cannot be read, a head the clone cannot
-    fetch, or a merge-tree with no answer."""
+    fetch, or a merge-tree with no answer. A guard section number that an entry ahead adds, or renames a section file to, is held: a head that
+    adds it is refused, and the refusal names the next free number above every section of main, the head and the entries ahead."""
 
     def setUp(self):
         super().setUp()
@@ -12928,12 +13036,15 @@ class QueueClash(RecordsEnv):
         self.on("feat", {merge.RECORDS_PAGE: page()}, "the records page, current for the head's own debts")
 
     def queue_entry(self, name, files):
-        """A merge-queue entry ahead of the head: a branch off main with `files` ({path: text}), pushed to origin. -> its head sha."""
+        """A merge-queue entry ahead of the head: a branch off main with `files` ({path: text}, a None text removes the path), pushed to origin. -> its head sha."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
         sh(o, "git", "checkout", "-q", "-B", name, "origin/main")
         for rel, text in files.items():
-            put_lf(os.path.join(o, rel), text)
+            if text is None:
+                sh(o, "git", "rm", "-q", rel)
+            else:
+                put_lf(os.path.join(o, rel), text)
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "entry " + name)
         sh(o, "git", "push", "-q", "origin", name)
         return sh(o, "git", "rev-parse", "HEAD")
@@ -12942,6 +13053,18 @@ class QueueClash(RecordsEnv):
         """The scope the refusal rests on: git's merge-tree finds the head and the entry in conflict, on `path` alone."""
         sh(self.co, "git", "fetch", "-q", "origin")
         self.assertEqual(merge.conflicting_files(self.co, head, entry), ("conflict", [path]), "fixture: the head and the entry do not conflict on " + path)
+
+    def assert_clean(self, head, entry):
+        """The scope a section refusal rests on: git's merge-tree finds the head and the entry clean, so no file clash is the cause. Read in the second
+        clone, as the clean case reads it: the clone under test keeps no entry head."""
+        sh(self.other, "git", "fetch", "-q", "origin")
+        self.assertEqual(merge.conflicting_files(self.other, head, entry)[0], "clean", "fixture: the head and the entry do not merge clean, so merge-tree could be the cause")
+
+    def main_lands(self, files):
+        """main takes `files` after the head was cut, and the head takes that base, as a lane does before its run (merge-needs-current-base): a refusal
+        in the cases that use it is the section read's, not a moved base's."""
+        self.main_moves(files)
+        head_takes_base(self)
 
     def test_a_conflict_with_an_entry_ahead_refuses_and_enqueues_nothing(self):
         # The head and the entry ahead both add clash.txt with other text, so the queue would drop the head as UNMERGEABLE.
@@ -12957,10 +13080,11 @@ class QueueClash(RecordsEnv):
         self.assertIn("clash.txt", out, "the refusal does not name the conflicting file:\n" + out)
 
     def test_a_clean_entry_ahead_lets_the_head_enqueue(self):
-        # The head and the entry ahead add different files, so git's merge-tree finds no clash: the entry is clean for the head, and the head enqueues.
+        # The head and the entry ahead add different files, and each adds a guard section file under a different number (43881 and 43882), so
+        # git's merge-tree finds no clash and no section number is held twice: the entry is clean for the head, and the head enqueues.
         # The clone lacks the entry's head until the run fetches it: the run fetches the branch heads before the lock, then reads the entry.
-        self.on("feat", {"head-only.txt": "the head's side\n"})
-        entry = self.queue_entry("queued-c", {"entry-only.txt": "the entry's side\n"})
+        self.on("feat", {"head-only.txt": "the head's side\n", SECTION_HEAD_FREE: section_text(43881)})
+        entry = self.queue_entry("queued-c", {"entry-only.txt": "the entry's side\n", QUEUE_ENTRY_SECTION: section_text(43882)})
         self.host.queue_ahead = [(9, entry)]
         head = self.head()
         self.assertEqual(merge.missing_commits(self.co, entry), [entry], "fixture: the clone already holds the entry's head, so the run need not fetch it")
@@ -13027,6 +13151,147 @@ class QueueClash(RecordsEnv):
         self.assertNotEqual(rc, 0, "a merge-tree with no answer did not refuse the enqueue:\n" + out)
         self.assertEqual(self.host.enqueued, [], "the head was enqueued although merge-tree gave no answer:\n" + out)
         self.assertIn("merge-tree gave no answer", out, "the refusal does not carry the reason merge-tree gave no answer:\n" + out)
+
+    def test_an_entry_ahead_adding_the_heads_section_number_refuses_the_enqueue(self):
+        # The head and the entry ahead each add a guard section file with number 43882, under other names. Main holds no guard section file, and the two
+        # files merge clean, so neither section_clash on main nor merge-tree can be the cause: the refusal must come from the entry's section numbers.
+        entry = self.queue_entry("queued-s", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertFalse([p for p in self.tree_names("origin/main") if p.startswith("tests/guard/")], "fixture: main holds a guard section file, so section_clash on main could be the cause")
+        self.assert_clean(head, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head adding section 43882, the number an entry ahead adds, was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertIn("#9", out, "the refusal does not name the entry ahead #9:\n" + out)
+        self.assertIn(QUEUE_HEAD_SECTION, out, "the refusal does not name the head's section file:\n" + out)
+        self.assertIn(QUEUE_ENTRY_SECTION, out, "the refusal does not name the entry's section file:\n" + out)
+        self.assertIn(merge.SECTION_CLASH_CITE, out, "the refusal does not cite the section number decision:\n" + out)
+
+    def test_a_section_file_an_entry_ahead_renumbers_holds_its_new_number(self):
+        # main holds SECTION_ON_MAIN as 43880. The entry ahead renames it to 43885 and keeps its slug. Under the default diff git reads that as a rename
+        # (R), not an add (A), so a read of added files alone would hold no number, and the head that adds 43885 would enqueue behind two files on 43885.
+        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY})
+        entry = self.queue_entry("queued-r", {SECTION_ON_MAIN: None, QUEUE_RENUMBERED_TO: section_text(43885) + SECTION_BODY})
+        self.on("feat", {QUEUE_RENUMBER_HEAD: section_text(43885)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        lines = sh(self.co, "git", "diff", "--name-status", "origin/main...%s" % entry, "--", "tests/guard").splitlines()
+        self.assertEqual(len(lines), 1, "fixture: the entry does not rename one section file: %s" % lines)
+        self.assertTrue(lines[0].startswith("R"), "fixture: git does not pair the renamed section file under the default diff, so the trap is not set: %s" % lines)
+        self.assert_clean(head, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head adding section 43885, the number an entry ahead renames a section file to, was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertIn("#9", out, "the refusal does not name the entry ahead #9:\n" + out)
+        self.assertIn(QUEUE_RENUMBERED_TO, out, "the refusal does not name the entry's renumbered section file:\n" + out)
+        self.assertIn(QUEUE_RENUMBER_HEAD, out, "the refusal does not name the head's section file:\n" + out)
+        self.assertIn(merge.SECTION_CLASH_CITE, out, "the refusal does not cite the section number decision:\n" + out)
+
+    def test_the_refusal_names_the_next_free_number_above_every_section_held_or_added(self):
+        # main holds 43880 and 43895, the highest number of all. Entry #9 takes 43882, the number the head takes. Entry #10 adds 43890 as its own file.
+        # The free number is one above the highest of main, the head and both entries: 43896. Reading the entries alone names 43891, so the case
+        # fails if the free number leaves main's sections out.
+        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY, SECTION_TOP_ON_MAIN: section_text(43895)})
+        clash = self.queue_entry("queued-s", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        high = self.queue_entry("queued-h", {QUEUE_HIGH_SECTION: section_text(43890)})
+        self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
+        self.host.queue_ahead = [(9, clash), (10, high)]
+        head = self.head()
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
+        self.assertIn(SECTION_TOP_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43895, so the free number is not above main")
+        self.assert_clean(head, clash)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head adding section 43882, which entry #9 adds, was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertRegex(out, r"(?i)next free number is 43896\b", "the refusal does not name 43896, one above the highest section of main (43895), the head and both entries ahead:\n" + out)
+
+    def test_the_heads_own_entry_ahead_is_not_read_for_its_section_numbers(self):
+        # The queue holds an older entry of this pull request, number 7, that adds section 43882 under another name. queue_clash leaves out an entry
+        # with the head's own number, so the head enqueues. A control, green on the old code: a build that read the own entry would refuse the head.
+        own = self.queue_entry("queued-own", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
+        self.host.queue_ahead = [(7, own)]
+        head = self.head()
+        self.assert_clean(head, own)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertEqual(rc, 0, "a head whose own older entry holds its section number was refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [(7, head)], "the head did not enqueue behind its own older entry:\n" + out)
+
+    def test_a_head_that_already_holds_an_entry_aheads_section_file_enqueues(self):
+        # The head merged entry #9's branch: the head and #9 add the same section file, same path and same bytes, and the head adds one more section,
+        # 43883. Git merges the shared file clean. The two copies are one file, so no number is held twice, and the head enqueues.
+        # Read today as a clash of 43882 with itself, refused with 43884 as the free number.
+        entry = self.queue_entry("queued-held", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        self.on("feat", {QUEUE_ENTRY_SECTION: section_text(43882), QUEUE_NEXT_SECTION: section_text(43883)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertFalse([p for p in self.tree_names("origin/main") if p.startswith("tests/guard/")], "fixture: main holds a guard section file, so section_clash on main could be the cause")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(sh(self.co, "git", "rev-parse", "%s:%s" % (entry, QUEUE_ENTRY_SECTION)), sh(self.co, "git", "rev-parse", "%s:%s" % (head, QUEUE_ENTRY_SECTION)), "fixture: the head and the entry ahead do not hold the same bytes at the shared section file")
+        lines = sh(self.co, "git", "diff", "--name-status", "origin/main...%s" % head, "--", "tests/guard").splitlines()
+        self.assertEqual(lines, ["A\t%s" % QUEUE_ENTRY_SECTION, "A\t%s" % QUEUE_NEXT_SECTION], "fixture: the head does not add the shared file and its own section: %s" % lines)
+        self.assert_clean(head, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertEqual(rc, 0, "a head holding an entry ahead's section file, byte for byte, was refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [(7, head)], "the head did not enqueue behind an entry ahead that holds the same section file:\n" + out)
+
+    def test_an_entry_ahead_whose_section_diff_cannot_be_read_refuses_the_enqueue(self):
+        # The entry ahead adds section 43882 under another name, and the head adds 43882 too. The read of the entry's added section files exits 128,
+        # so a clash of 43882 cannot be ruled out: the enqueue is refused as UNKNOWN, and nothing enqueues. A build that reads the failure as an empty
+        # diff finds no clash and enqueues the head: that enqueue is the case's red.
+        entry = self.queue_entry("queued-u", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertFalse([p for p in self.tree_names("origin/main") if p.startswith("tests/guard/")], "fixture: main holds a guard section file, so section_clash on main could be the cause")
+        self.assert_clean(head, entry)
+        hits = fail_section_diff(self, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertTrue(hits, "fixture: the entry ahead's section read never ran, so no read failed: %s" % out)
+        self.assertNotEqual(rc, 0, "a head whose entry ahead's section read failed was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the head was enqueued although an entry ahead's section read failed:\n" + out)
+        self.assertRegex(out, "UNKNOWN", "the refusal does not report the failed read as UNKNOWN:\n" + out)
+
+    def test_an_entry_ahead_that_only_edits_a_section_file_holds_no_number(self):
+        # The entry ahead edits SECTION_ON_MAIN and adds no section file, so it holds no number: a head adding a different number enqueues.
+        # A control, green on the old code. It proves that an edit alone blocks nothing: the clean-entry case covers an entry that adds a file, and this
+        # one covers the shape where the entry only edits one. Its head adds 43882, which SECTION_ON_MAIN's 43880 does not hold.
+        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY})
+        entry = self.queue_entry("queued-m", {SECTION_ON_MAIN: section_text(43880) + SECTION_BODY + "FAMILY_EDIT = 1\n"})
+        self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        lines = sh(self.co, "git", "diff", "--name-status", "origin/main...%s" % entry, "--", "tests/guard").splitlines()
+        self.assertEqual(lines, ["M\t%s" % SECTION_ON_MAIN], "fixture: the entry does not only edit the section file: %s" % lines)
+        self.assert_clean(head, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertEqual(rc, 0, "a head adding section 43882 was refused behind an entry that only edits a section file:\n" + out)
+        self.assertEqual(self.host.enqueued, [(7, head)], "the head did not enqueue behind an entry that only edits a section file:\n" + out)
+
+    def test_a_head_adding_an_edited_section_files_number_is_refused_by_main_not_by_the_entry(self):
+        # main holds SECTION_ON_MAIN as 43880, and the entry ahead only edits that file. A head that adds 43880 under another name is refused by the
+        # main check at confirm, before the queue read: the refusal names main's file and no entry ahead. A control, green on the old code.
+        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY})
+        entry = self.queue_entry("queued-m", {SECTION_ON_MAIN: section_text(43880) + SECTION_BODY + "FAMILY_EDIT = 1\n"})
+        self.on("feat", {QUEUE_EDIT_HEAD: section_text(43880)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        lines = sh(self.co, "git", "diff", "--name-status", "origin/main...%s" % entry, "--", "tests/guard").splitlines()
+        self.assertEqual(lines, ["M\t%s" % SECTION_ON_MAIN], "fixture: the entry does not only edit the section file: %s" % lines)
+        self.assert_clean(head, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head adding section 43880, which main holds, was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertIn(SECTION_ON_MAIN, out, "the refusal does not name main's section file that holds 43880:\n" + out)
+        self.assertNotIn("#9", out, "the refusal names the entry ahead, though main's section check refuses the head before the queue read:\n" + out)
 
 
 class TwoStepConfirm(RecordsEnv):
@@ -13244,6 +13509,22 @@ def section_crlf(number):
     """section_text with CRLF line ends, as bytes: what a Windows editor saves, and what git keeps when core.autocrlf is false."""
     return section_text(number).replace("\n", "\r\n").encode("utf-8")
 
+def fail_section_diff(test, ref=None):
+    """Patch merge.git so the diff of added guard section files exits 128 for `ref` (for every ref when None): a read that cannot run. Only that call
+    fails; the merge's other reads run as git gives them. -> the calls it hit, read by the caller after the run."""
+    real = merge.git  # the claim-push wrapper of setUp, so its hook still runs
+    folder = os.path.dirname(SECTION_ON_MAIN)
+    hits = []
+    def git(cwd, *a, **k):
+        if a[:5] == ("diff", "--name-only", "--no-renames", "-z", "--diff-filter=A") and a[-1] == folder and (ref is None or a[-3].endswith("..." + ref)):
+            hits.append(a)
+            return 128, "fatal: simulated read failure"
+        return real(cwd, *a, **k)
+    patch = unittest.mock.patch.object(merge, "git", git)
+    patch.start()
+    test.addCleanup(patch.stop)
+    return hits
+
 class ClaimSectionNumber(RecordsEnv):
     """A guard test section file carries its number in its name and in its header. The claim numbers only pending records (the --claim pass of
     actions/stamp/stamp.mjs), and this repo's stamp config lists no kinds, so no claim touches a section file. The duplicate check reads the
@@ -13318,18 +13599,7 @@ class ClaimSectionNumber(RecordsEnv):
     def fail_section_read(self):
         """The section clash's read of the head's added section files exits 128: a read that cannot run. Only that call fails; the merge's
         other reads run as git gives them. -> the calls it hit, read by the caller after the run."""
-        real = merge.git  # the claim-push wrapper of setUp, so its hook still runs
-        folder = os.path.dirname(SECTION_ON_MAIN)
-        hits = []
-        def git(cwd, *a, **k):
-            if a[:5] == ("diff", "--name-only", "--no-renames", "-z", "--diff-filter=A") and a[-1] == folder:
-                hits.append(a)
-                return 128, "fatal: simulated read failure"
-            return real(cwd, *a, **k)
-        patch = unittest.mock.patch.object(merge, "git", git)
-        patch.start()
-        self.addCleanup(patch.stop)
-        return hits
+        return fail_section_diff(self)
 
     def test_a_head_adding_a_section_number_is_refused_when_its_section_read_fails(self):
         refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880)
@@ -15603,6 +15873,78 @@ class ReadyPageState(RecordsEnv):
         self.assertNotEqual(self.ready_state(), "stale", "a page the base no longer tracks reads as stale on a head that lacks the base tip")
 
 
+class HoldsBaseCause(unittest.TestCase):
+    """holds_base's UNKNOWN text names the cause git gave (hooks/git_reads.branch_ancestry): git's exit and stderr, a git that cannot
+    start, or a shallow clone only when the shallow probe says so. A full clone never gets the shallow-clone cause."""
+
+    def setUp(self):
+        self.t = os.path.realpath(tempfile.mkdtemp(prefix="holds-base-", dir=run_folder()))
+        self.addCleanup(shutil.rmtree, self.t, True)
+        self.source = os.path.join(self.t, "source")
+        os.makedirs(self.source)
+        sh(self.source, "git", "init", "-q", "-b", "main")
+        put(os.path.join(self.source, "a.txt"), "one\n")
+        sh(self.source, "git", "add", "-A")
+        sh(self.source, "git", "commit", "-q", "-m", "first")
+        self.first = sh(self.source, "git", "rev-parse", "HEAD")
+        put(os.path.join(self.source, "b.txt"), "two\n")
+        sh(self.source, "git", "add", "-A")
+        sh(self.source, "git", "commit", "-q", "-m", "second")
+        self.second = sh(self.source, "git", "rev-parse", "HEAD")
+        sh(self.source, "git", "checkout", "-q", "-b", "side", self.first)
+        put(os.path.join(self.source, "side.txt"), "side\n")
+        sh(self.source, "git", "add", "-A")
+        sh(self.source, "git", "commit", "-q", "-m", "side")
+        self.side = sh(self.source, "git", "rev-parse", "HEAD")
+        sh(self.source, "git", "checkout", "-q", "main")
+
+    def test_an_unknown_revision_in_a_full_clone_names_git_exit_and_stderr_not_a_shallow_clone(self):
+        missing = "f" * 40
+        self.assertEqual(sh(self.source, "git", "rev-parse", "--is-shallow-repository"), "false", "scope: the clone is shallow, so the cause is not a full clone's")
+        done = subprocess.run(["git", "-C", self.source, "merge-base", "--is-ancestor", "main", missing], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 128, "scope: git does not exit 128 on an unknown revision")
+        first_line = done.stderr.strip().splitlines()[0]
+        why, _ = merge.holds_base(self.source, "main", missing)
+        self.assertIsNotNone(why, "an unknown revision was read as holding the base")
+        self.assertIn("128", why, "the UNKNOWN text does not name git's exit 128: " + why)
+        self.assertIn(first_line, why, "the UNKNOWN text does not name git's stderr: " + why)
+        self.assertNotIn("shallow", why, "the UNKNOWN text blames a shallow clone for a full clone: " + why)
+
+    def test_a_git_that_cannot_start_names_could_not_start_not_a_shallow_clone(self):
+        import git_reads  # hooks/git_reads.py: the ancestry read holds_base makes goes through its _nowindow
+        class NoStart(object):
+            def run(self, args, **kwargs):
+                raise FileNotFoundError(2, "No such file or directory", "git")
+        with unittest.mock.patch.object(git_reads, "_nowindow", NoStart()):
+            why, _ = merge.holds_base(self.source, "main", self.side)
+        self.assertIsNotNone(why, "a git that cannot start was read as holding the base")
+        self.assertIn("could not start", why, "the UNKNOWN text does not name a git that cannot start: " + why)
+        self.assertNotIn("shallow", why, "the UNKNOWN text blames a shallow clone for a git that cannot start: " + why)
+
+    def test_a_shallow_clone_that_cuts_the_path_names_the_shallow_clone(self):  # control: green on the old code, the shallow probe answers
+        where = os.path.join(self.t, "shallow")
+        error = shallow_clone.make(self.source, where, self.first)
+        self.assertEqual(error, "", "the shallow fixture could not be built: " + error)
+        facts = shallow_clone.facts(where, self.first)
+        self.assertTrue(facts["shallow"] and facts["pin_present"] and facts["ancestor_rc"] == 1,
+                        "scope: the clone does not reach the unknown shape: %r" % (facts,))
+        why, _ = merge.holds_base(where, self.first, self.second)
+        self.assertIsNotNone(why, "a shallow clone that cut the path was read as holding the base")
+        self.assertIn("shallow clone", why, "the UNKNOWN text does not name the shallow clone: " + why)
+
+    def test_a_shallow_clone_read_that_exits_128_names_the_shallow_clone(self):
+        where = os.path.join(self.t, "shallow-128")
+        error = shallow_clone.make(self.source, where, self.second)  # the clone holds main's tip, cut before its parent
+        self.assertEqual(error, "", "the shallow fixture could not be built: " + error)
+        facts = shallow_clone.facts(where, self.first)
+        self.assertTrue(facts["shallow"] and not facts["pin_present"] and facts["ancestor_rc"] == 128,
+                        "scope: the clone does not reach an exit 128 past the cut: %r" % (facts,))
+        why, _ = merge.holds_base(where, "HEAD", self.first)
+        self.assertIsNotNone(why, "a read past the cut was read as holding the base")
+        self.assertIn("128", why, "the UNKNOWN text does not name git's exit 128: " + why)
+        self.assertIn("shallow clone", why, "the UNKNOWN text does not name the shallow clone for a read past the cut: " + why)
+
+
 class MergeImport(unittest.TestCase):
     """merge.py imports the records generator when it loads. With that import blocked, the tool prints one clear line and
     exits non-zero, with no traceback."""
@@ -16696,7 +17038,7 @@ class HostDefaultBranchRateRetry(unittest.TestCase):
 # That verdict is "re-cap or split", not a test failure. When merge.deadlineMinutes is below the floor, load_config
 # waits the floor and prints one fix line. The floor is the largest job timeout-minutes in the base's workflows,
 # plus 5, clamped at 360. A provisional 60-minute cap counts.
-# CapsHost fails the test on any gh call other than the REST reads the merge tool makes (the pull request, the check runs, the statuses) and run list.
+# CapsHost fails the test on any gh call other than the REST reads the merge tool makes (the pull request, the check runs, the statuses, the head's runs).
 from datetime import datetime, timedelta, timezone
 
 HEAD_SHA = "a" * 40
@@ -16750,6 +17092,14 @@ def run(conclusion):
     return {"name": "checks", "status": "completed", "conclusion": conclusion, "databaseId": 100}
 
 
+def rest_runs(runs, sha):
+    """-> the workflow_runs that `GET actions/runs?head_sha=<sha>` answers for `runs`, given in gh run-list shape (name, status, conclusion, databaseId,
+    workflowDatabaseId, createdAt, event). A field left out takes the default here. A run not concluded has a null conclusion, as REST gives it."""
+    return [{"id": r.get("databaseId", 100 + i), "name": r["name"], "status": r["status"], "conclusion": r.get("conclusion") or None,
+             "workflow_id": r.get("workflowDatabaseId", sum(map(ord, r["name"]))), "event": r.get("event", "pull_request"),
+             "created_at": r.get("createdAt", "2026-10-01T23:00:00Z"), "head_sha": sha, "head_branch": "feat"} for i, r in enumerate(runs)]
+
+
 def stamp_text(deadline):
     return json.dumps({"defaultBranch": "main", "merge": {"method": "merge", "deadlineMinutes": deadline}}) + "\n"
 
@@ -16773,14 +17123,12 @@ def push_base(env, files):
 
 class CapsHost(merge.Host):
     """A real Host whose only seam is `gh`. It serves fixture REST objects for the calls the merge tool makes: the pull request, the check runs of
-    its head (with started_at and completed_at) and the commit statuses (none), and run list. Any other gh call fails the test."""
+    its head (with started_at and completed_at), the commit statuses (none), and the head's workflow runs (actions/runs). Any other gh call fails the test."""
     def __init__(self, cwd, checks, runs):
         super().__init__(required=["checks"], base="main", minute=60, pause=lambda s: None, cwd=cwd)
         self.fixture = {"checks": checks, "runs": runs}
 
     def gh(self, args, cwd=None):
-        if args[:2] == ["run", "list"]:
-            return 0, json.dumps(self.fixture["runs"])
         if args[:1] != ["api"]:
             raise AssertionError(f"unexpected gh call: {args}")
         method, path, params, flags, jq = REST.parse(args[1:])
@@ -16795,6 +17143,8 @@ class CapsHost(merge.Host):
             return 0, REST.listing([], "statuses", params, flags, jq, 100, {"state": "pending", "total_count": 0})  # GitHub's combined state for no statuses
         if method == "GET" and rel == "pulls":  # the batch read: no other open pull request in these cases
             return 0, REST.listing([], None, params, flags, jq, 100)
+        if method == "GET" and rel == "actions/runs":  # the head's runs (Host.runs): the fixture's runs, in REST shape
+            return 0, REST.one({"total_count": len(self.fixture["runs"]), "workflow_runs": rest_runs(self.fixture["runs"], params["head_sha"])}, jq)
         raise AssertionError(f"unexpected gh call: {args}")
 
 
@@ -17212,11 +17562,12 @@ class MainRunsHost(FakeHost, merge.Host):
     `texts`: head sha -> the workflow file's text on that head (a head not in it reads as NO_IF_WORKFLOW). `text_fail`: every file read fails with this text.
     `pulls`: {number: REST row} of the pull requests the page holds (None: the own one only). `heads`: head sha -> the checks state head_state reads for it.
     `changed`: the (path, status, additions) triples of the own pull request's diff (pr_files reads them); None keeps FakeHost's README.md.
-    `named_checks`: the (name, state, head) rows check_state reads. `job_logs`: job id -> the text `actions/jobs/N/logs` returns; a job with none is a 404. `required`: the merge.requiredChecks the real Host holds, "protection" by default."""
+    `named_checks`: the (name, state, head) rows check_state reads. `job_logs`: job id -> the text `actions/jobs/N/logs` returns; a job with none is a 404. `required`: the merge.requiredChecks the real Host holds, "protection" by default.
+    `head_runs`: head sha -> the workflow runs a head's runs read (`actions/runs` with `head_sha`, Host.runs) answers; a head with none reads empty."""
     base_state = getattr(merge.Host, "base_state", None)
 
     def __init__(self, root, other, main_runs, jobs, runs_fail=None, jobs_fail=None, jobs_fail_of=None, texts=None, text_fail=None, pulls=None, heads=None, changed=None,
-                 named_checks=None, job_logs=None, required="protection", runs_fail_of=None):
+                 named_checks=None, job_logs=None, required="protection", runs_fail_of=None, head_runs=None):
         FakeHost.__init__(self, root, other)
         self.required = required  # base_state branches on it; "protection" is what the real Host gets for a protected main (merge.MERGE_DEFAULTS)
         self.ignore, self.cwd, self.warned = {}, root, set()
@@ -17228,6 +17579,7 @@ class MainRunsHost(FakeHost, merge.Host):
         if changed is not None:
             self.changed = list(changed)
         self.named_checks, self.job_logs = list(named_checks or []), dict(job_logs or {})
+        self.head_runs = dict(head_runs or {})
 
     def file_at_head(self, rel, extra, fields):
         """`contents/<path>` read at a head: the ref is a field or a query. Raw when the Accept header asks for raw, else the JSON reply with base64 content."""
@@ -17250,6 +17602,10 @@ class MainRunsHost(FakeHost, merge.Host):
         m = re.fullmatch(r"actions/jobs/(\d+)/logs", rel)
         if m:  # a job's log text; a job with no log scripted is a 404, which the reader takes as unknown
             return (0, self.job_logs[int(m.group(1))]) if int(m.group(1)) in self.job_logs else (1, "HTTP 404: Not Found")
+        if rel == "actions/runs" and "head_sha" in fields:  # a head's runs read (Host.runs), not main's push list
+            sha = fields["head_sha"]
+            head = self.head_runs.get(sha, [])
+            return 0, json.dumps({"total_count": len(head), "workflow_runs": rest_runs(head, sha)})
         assert (rel, method, fields.get("branch")) == ("actions/runs", "GET", "main"), (rel, fields)
         failed = self.runs_fail or self.runs_fail_of.get(fields.get("event"))  # runs_fail_of: one event's list fails alone
         if failed:
@@ -20144,8 +20500,8 @@ class PullsHost(merge.Host):
         self.files = list(files) if files is not None else [pr_file("README.md")]  # the changed files of every pull request, as `pulls/<n>/files` lists them
         self.files_error = files_error  # the (code, output) text of a failed files read
         self.changed_files = changed_files  # the changed_files count of `pulls/<n>`; None is the length of files
-        self.workflow_runs = workflow_runs or {}  # sha -> the workflow runs `gh run list --commit <sha>` answers
-        self.run_reads = []  # the --commit sha of each `gh run list` this host answers, in order: the run list reads of a head
+        self.workflow_runs = workflow_runs or {}  # sha -> the workflow runs `GET actions/runs?head_sha=<sha>` answers (gh run-list shape, see rest_runs)
+        self.run_reads = []  # the head sha of each `actions/runs` read this host answers, in order: the runs reads of a head
         self.compares, self.compare_error, self.base_compare_error = compares or {}, compare_error, base_compare_error  # the (code, output) of a failed read
         self.reads = []
         self.list_calls = []
@@ -20159,9 +20515,8 @@ class PullsHost(merge.Host):
         self.rules = []  # main's effective rules, as rules/branches/main answers them: [] when no ruleset applies
 
     def gh(self, args, cwd=None):
-        if args[:2] == ["run", "list"]:
-            self.run_reads.append(args[args.index("--commit") + 1])
-            return 0, json.dumps(self.workflow_runs.get(args[args.index("--commit") + 1], []))
+        if args[:1] == ["api"] and re.fullmatch(r"repos/[^/]+/[^/]+/actions/runs", args[1]):  # a head's runs (Host.runs): answered and kept in run_reads, not in gh_calls (the cost pins count the other reads)
+            return 0, self.answer("actions/runs", args[1:])
         if self.count_gh and args[0] == "api":
             rel = args[1].split("/", 3)[-1]  # repos/{owner}/{repo}/<rel>
             self.gh_calls.append(rel)
@@ -20219,6 +20574,10 @@ class PullsHost(merge.Host):
         --paginate every page in the --slurp shape. The protection answers its --jq value. A list read that asks for a page gets that page."""
         _method, _path, params, flags, _jq = REST.parse(argv)
         m = re.fullmatch(r"commits/([^/]+)/(check-runs|status)", rel)
+        if rel == "actions/runs":  # a head's runs (Host.runs): the runs its sha holds, one reply, and the read is kept per head in run_reads
+            self.run_reads.append(params["head_sha"])
+            runs = self.workflow_runs.get(params["head_sha"], [])
+            return json.dumps({"total_count": len(runs), "workflow_runs": rest_runs(runs, params["head_sha"])})
         if rel == "pulls":
             return REST.listing(self.pulls, None, params, flags, None, 100)
         if re.fullmatch(r"pulls/\d+/files", rel):
@@ -21168,8 +21527,8 @@ class ConfirmBatchHint(CloudSession):
     one read of the CI queue depth (Host.queued_runs), then one line. The queue depth gates only empty against not empty: an empty queue says the pull request goes alone and
     reads no ready list. A queue that is not empty reads the ready, reviewed pull requests (merge.reviewed_read) and names the set the build takes:
     combine_train.batch_rows, the lane lint rows (heads with no proof yet) but the front PR (the lowest number), which merges alone. #7 is named when it is a lane lint row. The count
-    of that set is judged by the verdict (combine_train.batch_verdict) on the measures of the integration history: a fold gives a batch runner the build command, and a lane is
-    handed to the batch runner. The hint is a hint: no verdict and no exit code changes. A role needs a cloud run and a role file, so those cases
+    of that set is judged by the verdict (combine_train.batch_verdict) on the measures of the integration history: a fold gives a batch runner the build command, and a lane gets
+    the verdict's reason and no session named to take them (decision session-tiers). The hint is a hint: no verdict and no exit code changes. A role needs a cloud run and a role file, so those cases
     use CloudSession.cloud and put_role; every case counts its reads."""
 
     def ready_pulls(self, others):
@@ -21388,7 +21747,7 @@ class ConfirmBatchHint(CloudSession):
         self.assertEqual(len(hint), 1, "a broken combine_train wants one failure line in the hint, got %d: %s" % (len(hint), text))
         self.assertIn("unknown", hint[0].lower(), "the hint does not say the read failed: " + hint[0])
 
-    def test_a_measured_lane_backlog_is_handed_to_the_batch_runner_with_the_verdict_reason(self):
+    def test_a_measured_lane_backlog_names_no_session_to_take_them_and_the_verdict_reason(self):
         self.put_role("lane", step="feat")
         self.host.repo = "swlshiv/claude-settings"  # ruling own-lanes-merge-claude-settings-prs: a lane merges its own pull request in this repo (LaneOwnMerge.setUp)
         rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=self.ready_pulls(4), cloud=True, history=folding_history())
@@ -21397,11 +21756,16 @@ class ConfirmBatchHint(CloudSession):
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "a lane with a measured backlog wants one hint line, got %d: %s" % (len(hint), text))
         line = hint[0]
-        self.assertIn("batch runner", line.lower(), "a lane with a measured backlog is not handed to the batch runner: " + line)
-        self.assertNotIn("--build", line, "a lane got the build command, which only the batch runner runs: " + line)
-        self.assertNotIn("combine_train", line, "a lane got the combine tool's path: " + line)
         reason = expected_reason(self, self.host, [7, 8, 9, 10])
         self.assertIn(reason, line, "the lane's hint does not carry the verdict's reason %r: %s" % (reason, line))
+        self.assertEqual(self.hint_names(line), {7, 8, 9, 10}, "the lane's hint does not name the ready pull requests that could fold: " + line)
+        self.assertNotIn("--build", line, "a lane got the build command, which only the batch runner runs: " + line)
+        self.assertNotIn("combine_train", line, "a lane got the combine tool's path: " + line)
+        self.assertNotRegex(line, r"(?i)hand (them|it|these)", "a lane's hint hands its pull requests to a target nobody fills: " + line)
+        self.assertIn("This hint shows the build command to a batch runner session only", line, "the lane's hint does not say it shows the build command to a batch runner session only: " + line)
+        self.assertIn("batch its own PRs by hand", line, "the lane's hint does not say a session may batch its own PRs by hand: " + line)
+        self.assertIn("does not build that yet", line, "the lane's hint does not say the tool does not build the by-hand batch yet: " + line)
+        self.assertIn("session-tiers", line, "the lane's hint does not cite decision session-tiers: " + line)
 
     def test_member_clashing_with_n_named(self):
         o = self.other  # a rival branch from main that writes docs/decisions/second.md, the file this pull request adds: the two heads clash
@@ -21629,7 +21993,7 @@ class QueueHintReads(Env):
         self.assertEqual(seen[0], [7], "the hint's set is %r, want [7]: the comment read dropped the record #7 posted today" % (seen[0],))
 
 class RouteCostLine(Env):
-    """The one stderr line a run ends with, `merge: gh calls N: <method> <route>: <count>, ...` (merge.route_cost_line), from a run that builds its own
+    """The one stderr line a run ends with, `merge: gh calls N (owner A, App B; owner by phase: ...): <method> <route>: <count>, ...` (merge.route_cost_line), from a run that builds its own
     real Host, so the Host's route counts reach it: the gh shim answers, and the line counts the calls by route, biggest first. Not a GhHalf subclass:
     the GhHalf tests must not run twice."""
     set, calls = GhHalf.set, GhHalf.calls
@@ -21652,13 +22016,106 @@ class RouteCostLine(Env):
         lines = [x for x in err.getvalue().splitlines() if x.startswith("merge: gh calls ")]
         self.assertEqual(len(lines), 1, "a run that made gh calls printed %d gh-call lines on stderr, want one: %s" % (len(lines), err.getvalue()))
         self.assertEqual(err.getvalue().splitlines()[-1], lines[0], "the gh-call line is not the run's last stderr line: %s" % err.getvalue())
-        m = re.fullmatch(r"merge: gh calls (\d+): ([A-Z]+ \S+: \d+(?:, [A-Z]+ \S+: \d+)*)", lines[0])
-        self.assertIsNotNone(m, "the gh-call line is not `merge: gh calls N: <method> <route>: <count>, ...`: " + lines[0])
-        total = int(m.group(1))
-        routes = [(method, route, int(count)) for method, route, count in re.findall(r"([A-Z]+) (\S+?): (\d+)", m.group(2))]
+        m = re.fullmatch(r"merge: gh calls (\d+) \(owner (\d+), App (\d+); owner by phase: ([^()]*)\): ([A-Z]+ \S+: \d+(?:, [A-Z]+ \S+: \d+)*)", lines[0])
+        self.assertIsNotNone(m, "the gh-call line is not `merge: gh calls N (owner A, App B; owner by phase: <name> k, ..., none j): <method> <route>: <count>, ...`: " + lines[0])
+        total, owner, app = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        self.assertEqual(owner + app, total, "the owner's and the App's calls do not add up to the total %d: %s" % (total, lines[0]))
+        self.assertEqual(app, 0, "a run with no App folder counted App calls: " + lines[0])
+        phases = [(name, int(k)) for name, k in (p.rsplit(" ", 1) for p in m.group(4).split(", "))]
+        self.assertEqual(phases[-1][0], "none", "the owner's calls by phase do not end with none: " + lines[0])
+        self.assertEqual(sum(k for _n, k in phases), owner, "the owner's calls by phase do not add up to the owner's %d: %s" % (owner, lines[0]))
+        named = [k for _n, k in phases[:-1]]
+        self.assertEqual(named, sorted(named, reverse=True), "the phases are not biggest first: " + lines[0])
+        started = set(re.findall(r"merge: phase (\S+): start", out.getvalue()))
+        self.assertTrue({n for n, _k in phases[:-1]} <= started, "a phase in the line never started in this run: %s (started: %s)" % (lines[0], sorted(started)))
+        routes = [(method, route, int(count)) for method, route, count in re.findall(r"([A-Z]+) (\S+?): (\d+)", m.group(5))]
         self.assertEqual(sum(c for _m, _r, c in routes), total, "the per-route counts do not add up to the total %d: %s" % (total, lines[0]))
         self.assertEqual([c for _m, _r, c in routes], sorted((c for _m, _r, c in routes), reverse=True), "the routes are not biggest first: " + lines[0])
         self.assertEqual(total, len(self.calls().splitlines()), "the line counts %d gh calls, the shim logged %d: %s" % (total, len(self.calls().splitlines()), lines[0]))
+
+class RouteCostSplit(unittest.TestCase):
+    """route_cost_line's split of a run's gh calls by who paid (the owner's login, or the App's token) and, for the owner's calls, by the phase each one was
+    made in (merge.timed_phase). Each case makes its calls through Host.gh on a hand-built Host, with merge.sh answering from a list, so the counts are the
+    ones a run keeps: an App call is `app=True`, and a refused App read is sent again as the owner by a second call, as Host.api does."""
+    replies = RateLimitWait.replies  # merge.sh answers each gh call with the next reply (the last one again)
+    FILES = ["api", "repos/o/r/pulls/7/files", "-X", "GET"]
+    PULLS = ["api", "repos/o/r/pulls", "-X", "GET"]
+    COMMENTS = ["api", "repos/o/r/issues/comments", "-X", "GET"]
+    OK = (0, "[]")
+    FORBIDDEN = (1, "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\n\r\n{\"message\":\"Resource not accessible by integration\"}")
+    NET = (1, "error connecting to api.github.com")  # a network error: gh's retry takes it, up to NET_RETRIES times
+    TOKEN = "ghs_test_split"
+
+    def setUp(self):
+        super().setUp()
+        self.host = merge.Host(repo="o/r", pause=lambda s: None)
+
+    @contextlib.contextmanager
+    def phase(self, name):
+        """merge.timed_phase, with its start and end lines kept out of the test's output."""
+        with contextlib.redirect_stdout(io.StringIO()), merge.timed_phase(name):
+            yield
+
+    def line(self):
+        return merge.route_cost_line([self.host])
+
+    def test_the_line_splits_the_calls_by_who_paid_and_by_the_phase_of_each_owner_call(self):
+        self.replies(self.OK)
+        for _ in range(3):
+            with self.phase("prove"):
+                self.host.gh(self.FILES)
+        for _ in range(2):
+            with self.phase("lock"):
+                self.host.gh(self.COMMENTS)
+        self.host.gh(self.PULLS)  # the owner's, outside any phase
+        with self.phase("prove"):
+            for _ in range(2):
+                self.host.gh(self.FILES, token=self.TOKEN, app=True)  # the App's, in the same phase: the owner's split leaves them out
+        self.assertEqual(self.line(), "merge: gh calls 8 (owner 6, App 2; owner by phase: prove 3, lock 2, none 1): GET pulls/{n}/files: 5, GET issues/comments: 2, GET pulls: 1")
+
+    def test_a_run_with_no_app_call_says_app_0(self):
+        self.replies(self.OK)
+        self.host.gh(self.PULLS)
+        self.host.gh(self.PULLS)
+        self.assertEqual(self.line(), "merge: gh calls 2 (owner 2, App 0; owner by phase: none 2): GET pulls: 2")
+
+    def test_an_app_read_refused_and_sent_again_counts_once_as_app_and_once_as_owner(self):
+        self.replies(self.FORBIDDEN, self.OK)
+        self.host.gh(self.FILES, token=self.TOKEN, app=True)  # the App's reply is 403: gh does not send it again itself
+        self.host.gh(self.FILES)  # sent again as the owner
+        self.assertEqual(self.line(), "merge: gh calls 2 (owner 1, App 1; owner by phase: none 1): GET pulls/{n}/files: 2")
+
+    def test_a_retried_call_counts_every_try_for_the_one_who_paid(self):
+        self.replies(self.NET, self.NET, self.OK, self.NET, self.NET, self.OK)
+        self.host.gh(self.PULLS)  # the owner's: two network errors, then a reply, so three calls
+        self.host.gh(self.PULLS, token=self.TOKEN, app=True)  # the App's: three calls
+        self.assertEqual(self.line(), "merge: gh calls 6 (owner 3, App 3; owner by phase: none 3): GET pulls: 6")
+
+    def test_the_phases_are_listed_biggest_first_and_none_last(self):
+        self.replies(self.OK)
+        with self.phase("lock"):
+            self.host.gh(self.FILES)
+        with self.phase("prove"):
+            for _ in range(4):
+                self.host.gh(self.FILES)
+        with self.phase("merge-call"):
+            for _ in range(2):
+                self.host.gh(self.FILES)
+        self.host.gh(self.FILES)  # outside any phase
+        self.assertEqual(self.line(), "merge: gh calls 8 (owner 8, App 0; owner by phase: prove 4, merge-call 2, lock 1, none 1): GET pulls/{n}/files: 8")
+
+    def test_a_call_after_a_phase_ends_or_raises_counts_under_none(self):
+        self.replies(self.OK)
+        with self.phase("prove"):
+            self.host.gh(self.PULLS)
+            self.host.gh(self.PULLS)
+        with self.assertRaises(RuntimeError):
+            with self.phase("lock"):
+                self.host.gh(self.PULLS)
+                raise RuntimeError("the phase stopped")
+        self.host.gh(self.PULLS)  # after the phase that stopped: no phase is active
+        self.host.gh(self.PULLS)
+        self.assertEqual(self.line(), "merge: gh calls 5 (owner 5, App 0; owner by phase: prove 2, lock 1, none 2): GET pulls: 5")
 
 class MergeRoleCheck(CloudSession):
     """A cloud session's `merge <pr> --confirm` runs only when the session's merge role is one the merge tool accepts: a lane's role record, or a batch runner's or a coordinator's hat lease (merge/merge.py MERGE_ROLES; decision session-tiers).
@@ -23024,9 +23481,9 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertEqual(rc, 1, out)
         self.assert_remedy_is_clean(out)
 
-    def test_a_repo_with_no_workflow_merges_with_no_proof_under_none(self):  # control: green on the old code
+    def test_a_repo_with_no_workflow_merges_on_a_lane_lint_pass_under_none(self):  # control: green on the old code
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none"))))  # a stamp that says none, and no workflow file
-        self.set(checks_seq=[[("checks", "pass", "")]])
+        self.set(checks_seq=[[("checks", "pass", "")]], issue_comments=[lint_comment(501, self.head("feat"))])  # under none the join needs a lane-lint comment that names the head (step pushdown-runs-child-lane-lint)
         self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", ".github/workflows"), "", "scope: main has a workflow folder")
         rc, out = self.local_go(required="none")
         self.assertEqual(rc, 0, out)
@@ -23042,16 +23499,17 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertIn("not ready to join", out, "the cloud confirm no longer refuses before the lock when no lane-lint PASS names the head: " + out)
         self.assertNotIn(MERGE_CALL, self.calls())
 
-    def test_none_with_a_workflow_file_merges_with_no_proof_and_reads_no_ci(self):
+    def test_none_with_a_workflow_file_merges_on_a_lane_lint_pass_and_reads_no_ci_run(self):
         """Red on the branch head: the confirm asks for a proof when a workflow file sits on the base, whatever the stamp says. Under "none" no CI
-        is read (decision private-repos-no-ci), so a red head with no lane-lint PASS merges on main."""
-        self.workflow_base(required="none")
-        self.set(checks_seq=[[("checks", "fail", "")]], runs_seq=[[("checks", "completed", "failure")]])  # a red head: a read would refuse it
+        is read (decision private-repos-no-ci), so a red head with a lane-lint PASS merges on main. The PASS is owed under none (step pushdown-runs-child-lane-lint)."""
+        head = self.workflow_base(required="none")
+        self.set(checks_seq=[[("checks", "fail", "")]], runs_seq=[[("checks", "completed", "failure")]], issue_comments=[lint_comment(501, head)])  # a red head: a read would refuse it
         rc, out = self.local_go(required="none")
         self.assertEqual(rc, 0, out)
         self.assertIn(MERGE_CALL, self.calls(), "under none with a workflow file the confirm refused a head with no proof")
-        reads = [line for line in self.calls().splitlines() if "check-runs" in line or "/status" in line or "actions/runs" in line]
-        self.assertEqual(reads, [], "under none the confirm read CI of the head or of main")
+        # lint_check (owner pick 1025 b) reads the head's own check-runs and status once, to see whether CI already proved the head. Any other CI read is out.
+        reads = [line for line in self.calls().splitlines() if ("check-runs" in line or "/status" in line or "actions/runs" in line) and f"commits/{head}/" not in line]
+        self.assertEqual(reads, [], "under none the confirm read CI beyond the head's own check rows: a run, or something of main")
 
     def test_a_red_main_and_a_pending_head_with_a_lane_lint_pass_merge_under_first_proof(self):
         """Ruling own-merge-on-lint-pass and Q5 v: a lint-passed head merges at once, onto a red main too. Under first-proof no run of main is read
@@ -30580,8 +31038,6 @@ roots = json.load(open(os.path.join(d, "roots.json")))
 if me not in roots:
     unexpected("a call from " + me)
 r = roots[me]
-if a[:2] == ["run", "list"]:
-    answer("[]")
 if a[:1] != ["api"]:
     unexpected(" ".join(a))
 try:
@@ -30610,6 +31066,8 @@ if method == "GET" and re.fullmatch(r"branches/[^/]+/protection/required_status_
     answer(one({"contexts": r["contexts"]}, jq))
 if method == "GET" and rel == "rules/branches/main":  # no ruleset applies unless the root names rules: GitHub's reply is []
     answer(listing(r.get("rules", []), None, params, flags, jq, 100))
+if method == "GET" and rel == "actions/runs":  # a head's runs: none, as the roots name no workflow runs
+    answer(one({"total_count": 0, "workflow_runs": []}, jq))
 cmp = re.fullmatch(r"compare/([^/]+)\.\.\.([^/]+)", rel)
 if method == "GET" and cmp:
     answer(one({"status": r["compares"].get(cmp.group(1) + "..." + cmp.group(2), "diverged")}, jq))
@@ -35936,7 +36394,7 @@ class AppTokenReads(Env):
         h = self.new_host()
         sha = sha_of(7)
         routes = ("pulls/7/files", "issues/comments", "issues/7/events", f"commits/{sha}", f"commits/{sha}/check-runs",
-                  f"commits/{sha}/status", f"commits/{sha}/pulls", "compare/main...feat")
+                  f"commits/{sha}/status", f"commits/{sha}/pulls", "compare/main...feat", "actions/runs")
         for rel in routes:
             with self.subTest(route=rel):
                 h.api(rel)
@@ -36235,6 +36693,138 @@ class AppTokenReads(Env):
             with self.assertRaises(urllib.error.URLError, msg="a POST that timed out did not raise: the mint returned as if it had a token"):
                 merge.mint_app_token(4242, 77, key)
 
+
+RUNS_CREATED = "2026-10-01T23:00:00Z"  # the createdAt of every run these cases read: the fake gh's default, which RunsViaApp.setUp also sets
+# copy-of: merge/merge.py: a test pins the row shape on its own, so a change of the shape in Host.runs shows red here (RunsViaApp)
+OLD_RUN_FIELDS = ("status", "conclusion", "name", "workflowDatabaseId", "databaseId", "createdAt", "event")  # what `gh run list --json` asked for: the row shape Host.runs keeps
+
+def rest_runs_page(rows):
+    """-> the JSON of one page of `GET repos/{repo}/actions/runs`. Each row is (name, status, conclusion, run id, workflow id). A run that has not
+    concluded gives a conclusion of None, as REST does."""
+    return json.dumps({"total_count": len(rows), "workflow_runs": [
+        {"id": rid, "workflow_id": wf, "name": n, "status": st, "conclusion": c, "event": "pull_request", "created_at": RUNS_CREATED,
+         "head_sha": sha_of(7), "head_branch": "feat"} for n, st, c, rid, wf in rows]})
+
+def old_run_rows(rows):
+    """-> the row dicts Host.runs must return for the same rows, as `gh run list` gave them: REST's names mapped to the old fields."""
+    # copy-of: merge/merge.py: a test pins the row shape on its own, so a change of the shape in Host.runs shows red here (RunsViaApp)
+    return [{"status": st, "conclusion": c, "name": n, "workflowDatabaseId": wf, "databaseId": rid, "createdAt": RUNS_CREATED, "event": "pull_request"}
+            for n, st, c, rid, wf in rows]
+
+class RunsViaApp(Env):
+    """Host.runs reads a head's workflow runs with `GET repos/{repo}/actions/runs` (head_sha, per_page 100) through Host.api, so the App's token carries
+    the read when the App folder lists the repo (decision gh-api-budget), and `gh run list` is not called. The rows keep the old shape, an ignored name is
+    dropped, and a head is read once. A refused App read is sent again as the owner, and a failed owner read is a Stop. The App's reply is a runs page
+    (AppFixture.pages); the owner's is the fake gh's runs, which answer the REST route as well as `gh run list`."""
+    set, calls, gh_host, gh_state = GhHalf.set, GhHalf.calls, GhHalf.gh_host, GhHalf.gh_state
+    gh_api_argv = GhApiBudget.gh_api_argv
+
+    def setUp(self):
+        super().setUp()
+        gh_case_setup(self)
+        self.set(runs_created=RUNS_CREATED)  # the createdAt of the fake gh's REST rows and of its run list
+
+    def app(self, repos=(APP_REPO,)):
+        app = AppFixture(self, repos)
+        app.write()
+        app.start()
+        return app
+
+    def new_host(self, ignore=None):
+        return self.gh_host(repo=APP_REPO, ignore=ignore)
+
+    def runs_reads(self, sent):
+        return [a for a in sent if route_rel(a) == "actions/runs"]
+
+    def test_the_runs_read_is_a_rest_read_sent_with_the_app_token_and_no_run_list(self):
+        app = self.app()
+        app.pages["actions/runs"] = [rest_runs_page([("build", "completed", "success", 101, 5)])]
+        sent = self.gh_api_argv(app=app)
+        sha = sha_of(7)
+        h = self.new_host()
+        h.api("pulls/7/files")  # scope: the App is on, so an allowlisted read carries its token
+        self.assertTrue(is_app_token(sent[-1].token), "scope: the App read of pulls/7/files was sent with " + repr(sent[-1].token))
+        h.runs(sha)
+        reads = self.runs_reads(sent)
+        self.assertEqual(len(reads), 1, f"the head's runs were read {len(reads)} times through the REST route, want once")
+        read = reads[0]
+        self.assertTrue(is_app_token(read.token), "the runs read was sent with " + repr(read.token) + ", not the App token")
+        self.assertIn(f"head_sha={sha}", read, "the runs read does not ask for the head: " + " ".join(read))
+        self.assertIn("per_page=100", read, "the runs read does not ask for a page of 100: " + " ".join(read))
+        self.assertIn("-X", read, "the runs read names no method: " + " ".join(read))
+        self.assertEqual(read[read.index("-X") + 1], "GET", "the runs read is not a GET: " + " ".join(read))
+        self.assertNotIn("run list", self.calls(), "the head's runs were read through gh run list: " + self.calls())
+
+    def test_the_rows_keep_the_old_shape_an_ignored_name_is_dropped_and_a_head_is_read_once(self):
+        app = self.app()
+        page = [("build", "completed", "success", 101, 5), ("lint", "completed", "failure", 102, 6), ("docs", "completed", "success", 103, 7)]
+        app.pages["actions/runs"] = [rest_runs_page(page)]
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host(ignore={"docs": "a docs-only run that no required check reads"})
+        sha = sha_of(7)
+        rows = h.runs(sha)
+        again = h.runs(sha)
+        reads = self.runs_reads(sent)
+        self.assertEqual(len(reads), 1, f"the head's runs were read {len(reads)} times, want once: the second call is the memo's")
+        self.assertTrue(is_app_token(reads[0].token), "the runs read was sent with " + repr(reads[0].token) + ", not the App token")
+        self.assertEqual(len(rows), 2, "the ignored run was not dropped, or a row went missing: " + repr(rows))
+        self.assertEqual(set(rows[0]), set(OLD_RUN_FIELDS), "the rows do not have the old fields: " + repr(sorted(rows[0])))
+        self.assertEqual(rows, old_run_rows(page[:2]), "the rows are not the old shape of the REST runs: " + repr(rows))
+        self.assertEqual(again, rows, "the second call returned other rows than the first")
+
+    def test_an_empty_page_and_a_page_of_a_hundred_come_back_whole(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        sha = sha_of(7)
+        full = [(f"job-{k}", "completed", "success", 1000 + k, 50) for k in range(100)]
+        for label, page in (("empty", []), ("a hundred", full)):
+            with self.subTest(page=label):
+                app.pages["actions/runs"] = [rest_runs_page(page)]
+                before = len(sent)
+                rows = self.new_host().runs(sha)
+                reads = self.runs_reads(sent[before:])
+                self.assertEqual(len(reads), 1, f"the {label} page was read {len(reads)} times through REST, want once")
+                self.assertTrue(is_app_token(reads[0].token), "the runs read was sent with " + repr(reads[0].token) + ", not the App token")
+                self.assertEqual(len(rows), len(page), f"the {label} page returned {len(rows)} rows, want {len(page)}")
+                self.assertEqual(rows, old_run_rows(page), f"the {label} page is not the old shape")
+
+    def test_an_app_401_403_or_429_on_the_runs_read_is_sent_again_as_the_owner(self):
+        app = self.app()
+        sha = sha_of(7)
+        self.set(sha_runs={sha: [("owner-build", "completed", "success", 201, 9)]})  # the owner's runs for this head, as the fake gh answers them
+        sent = self.gh_api_argv(app=app)
+        owner_rows = old_run_rows([("owner-build", "completed", "success", 201, 9)])
+        for code in (401, 403, 429):
+            with self.subTest(status=code):
+                app.status = {"actions/runs": code}
+                before, waits, buf = len(sent), len(self.paused), io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                        rows = self.new_host().runs(sha)
+                except Exception as e:  # the App's refusal must not stop the read: a failed case, with its cause
+                    self.fail(f"the App's {code} stopped the runs read instead of sending it to the owner: {type(e).__name__}: {' '.join(str(e).split())[:160]}")
+                reads = self.runs_reads(sent[before:])
+                self.assertEqual([is_app_token(a.token) for a in reads], [True, False],
+                                 f"an App {code} on the runs read was not sent again once, with no token: {[a.token for a in reads]}")
+                self.assertEqual(rows, owner_rows, f"the owner's re-sent read after an App {code} did not return the owner's runs: {rows!r}")
+                lines = printed_lines(buf)
+                self.assertEqual(len(lines), 1, f"an App {code} on the runs read printed {len(lines)} lines, want one: {lines}")
+                self.assertIn("actions/runs", lines[0], f"the line does not name the route: {lines[0]}")
+                if code == 429:
+                    self.assertEqual(self.paused[waits:], [], f"an App 429 waited before the owner's read went out: {self.paused[waits:]}")
+        app.status = {}
+
+    def test_a_failed_owner_read_of_the_runs_raises_stop_and_is_the_rest_read(self):
+        self.set(runs_fail=NOT_FOUND)  # the fake gh fails each runs read with this reply, the REST route and `gh run list` alike
+        sha = sha_of(7)
+        sent = self.gh_api_argv(app=None)
+        h = self.new_host()
+        with self.assertRaises(merge.Stop):
+            h.runs(sha)
+        reads = self.runs_reads(sent)
+        self.assertEqual(len(reads), 1, f"the failed runs read was not the REST read: {len(reads)} REST reads, and gh run list: {self.calls()!r}")
+        self.assertIn(f"head_sha={sha}", reads[0], "the failed REST read does not ask for the head: " + " ".join(reads[0]))
+        self.assertNotIn("run list", self.calls(), "the failed runs read went through gh run list: " + self.calls())
 
 class AuditPrs(Env):
     """`merge --audit-prs`: one line per open pull request from the bulk open-PR list and one repo-wide comment read, then the calls of each route
