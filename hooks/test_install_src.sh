@@ -1239,13 +1239,12 @@ retired_case3() {
   rm -rf "$h"
 }
 
-# A hand edit of a landed copy is not kept (decision copy-mode-overwrites-no-backup: an installer overwrites its own
-# old copy and keeps no backup). A cloud install lands each file as a link into its generation (decision
-# install-hooks-whole), so the edit goes into that generation. The next run, where main has retired the file, removes
+# retired4 covers the cloud link case only. A cloud install lands each file as a link into its generation (decision
+# install-hooks-whole), so a hand edit goes into that generation. The next run, where main has retired the file, removes
 # the link, the edit goes with it, and nothing under the config dir keeps a copy outside the generation. The run names
-# the file it removed.
+# the file it removed. A copy-mode install keeps the edit: retired18 covers that.
 retired_case4() {
-  name="retired4: a hand edit of a recorded hook that main retires is removed with no backup, and the next run names it"
+  name="retired4: in a cloud install, a hand edit of a recorded hook that main retires is removed with no backup, and the next run names it"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/retired4-checkout"
   retired_checkout "$co" retired4
   printf 'print("v1")\n' > "$co/hooks/edited_hook.py"
