@@ -69,6 +69,7 @@ id passes whatever its run's brief held, so a refuter that read another question
 Refuter-line check. A send to the consultant backs every question of the call, whatever its text: the same weakness. In a repo
 with no consultant lease, only a refuter counts. A pick relayed through the page writer is not judged here. A pick split into
 one-option questions, or listed in a one-option box, passes.
+The label fallback is session-wide: a refuter run on another question whose brief holds the same option words backs a pick. A cited id or the question text would tie it; unbuilt, a weak tie accepted.
 
 ## Mechanism
 

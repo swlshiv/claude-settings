@@ -4087,7 +4087,7 @@ def reply_option_texts(section) -> list:
     return [label for label in (_option_label(m.group(1)) for m in numbered if m) if label]
 
 
-_PHRASE_OPEN = re.compile(r"(?:^|[:,;(\"'/-]\s*|\b(?:or|and|vs|either)\s+)$")  # what may stand before a label that is set off
+_PHRASE_OPEN = re.compile(r"(?:^|[:,;(\"'/-]\s*|[?.]\s+|\b(?:or|and|vs|either)\s+)$")  # what may stand before a label that is set off
 _PHRASE_CLOSE = re.compile(r"^(?:$|\s*[,;.:)(\"'/?!-]|\s+(?:or|and|vs)\b)")  # what may stand after it
 
 
@@ -4104,7 +4104,7 @@ def _without_option_key(line) -> str:
 
 def folded_in(text, label) -> bool:
     """True when the folded `label` stands in the folded `text` as a phrase: whole words, set off before and after by the
-    text's start or end, a mark (`: , ; ( " ' / -` before, `, ; . : ) ( " ' / ? ! -` after, each line's end counting as one) or
+    text's start or end, a mark (`: , ; ( " ' / -`, or `?` or `.` and a space, before, `, ; . : ) ( " ' / ? ! -` after, each line's end counting as one) or
     `or`, `and`, `vs`; an option key (`a)`, `1.`) at a line start is no part of the line. The one comparison of an option against a brief: `Yes` is not found in `the yes path`, nor `No` in
     `no rollback`, nor `No` in `know`."""
     want = _fold(label)
