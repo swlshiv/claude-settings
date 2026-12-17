@@ -10,12 +10,14 @@ Nothing argued back against a Plan agent.
   refuter is a read-only agent on Opus.
 - Its brief holds the task brief the planner got and the plan the planner returned, word for word,
   and nothing else. It never holds the planner's reasoning or the orchestrator's view.
+- The brief is printed (Mechanism). Owner, 2026-12-11 20:57 CST, waiting-page item 1117, pick b (ruling
+  own-1117-b-print-refuter-brief-amend-plan-refuter): "Also print a refuter brief and amend the plan-refuter decision."
 - It tries to refute the plan's premises (`premise-format`) and to find a simpler route. It gives one
   verdict: `holds`, `revise` or `refuted`.
 - A clash, a `revise` or `refuted` verdict the orchestrator does not take, goes to the orchestrator first.
   When the clash stakes a rule, money or an act that cannot be undone, it goes to the owner as a question
   (rule `questions-go-to-owner`).
-- The verdict goes on the plan record's `Refuter:` line. Lane step-done-needs-check, pending, adds that line.
+- The verdict goes on the plan record's `Refuter:` line, which names the run: `Refuter: refuter <model>, <date>, <verdict> (run <agent id>)` (decision `plan-needs-refuter`). Lane step-done-needs-check, pending, adds that line.
   This record adds no second line.
 
 ## A pick gets a refuter
@@ -32,10 +34,15 @@ Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-
 ## Mechanism
 
 - Role file: `agents/refuter.md`.
-- Rule line: `roles-plan-gets-refuter` in `CLAUDE.md`. The role is also in the role list of
+- Printer: `skills/project-ops/scripts/brief_from_step.py --role refuter --task-file <task> --plan-file <plan>`.
+  It reads no step, so it takes no step slug (a slug given changes nothing), and it refuses the step flags, `--repo`,
+  `--ref` and `--topic` among them, with exit 2. It prints `## Task brief` and the task file word for word, `## Plan`
+  and the plan file word for word, then the report-cap line and the verdict instruction, and nothing else. A missing
+  or empty file exits 1 and prints nothing. No guard judges the printed brief.
+- Rule line: `roles-plan-gets-refuter` in the `shiv-stylisms` output style. The role is also in the role list of
   `roles-one-role-per-agent` and the Opus list of `roles-sonnet-is-the-ceiling`.
 - Model: the refuter row of decision `agent-model-cap`, the model-per-role table.
-- Guard: the Opus spawn guard (`hooks/guard.py`, the standing Opus roles) lets a refuter spawn on Opus.
+- Guard: the Opus spawn guard (`hooks/guard.py`, the standing Opus roles) lets a refuter spawn on its row's model.
   The role name has one home in code, `REFUTER_ROLE` in `hooks/guard_core.py`.
 - Check: pending in lane step-done-needs-check. It fails a plan record with no `Refuter:` line.
 
@@ -48,8 +55,8 @@ that argues back): the word is "refuter".
 
 - The check sees only plan records added in the plans home. Most Plan agent output never becomes a
   record. The rule line covers those, by instruction only.
-- Blindness is by instruction only: the agent file and the rule line. No hook reads the refuter's
-  brief. Unmeasured.
+- Blindness: the printer adds nothing beyond its two files, but it cannot check what they hold. The rest
+  is by instruction only: the agent file and the rule line. No hook reads the refuter's brief. Unmeasured.
 - The pending check accepts any role on the `Refuter:` line, so an orchestrator's own read would pass.
   Coordinator, 2026-11-06 12:56 CST, pick a: lane step-done-needs-check lands after this one and makes
   the check require the role in `REFUTER_ROLE`.
@@ -61,12 +68,14 @@ build against the brief and cannot catch it.
 
 ## Cost
 
-One Opus call per plan, at high effort (unmeasured). No file, timer, process or log.
+One refuter call per plan, on its row's model and effort (unmeasured). The printer starts at most one `python3` process
+per refuter, which reads its two files and writes none. No timer, long-lived process or log.
 
 ## Done check
 
 `hooks/test_guard.py` and `hooks/test_agent_brief.py` hold the refuter cases, red on the old code.
-A refuter on Opus is allowed. A reviewer on Opus is still refused. The agent brief treats the
+`skills/project-ops/tests/test_brief_from_step.py` holds the printer's refuter cases.
+A refuter runs its row. A reviewer above its row is still refused. The agent brief treats the
 refuter as read-only.
 
 The concept of prior work has one home: decision `check-before-add`.

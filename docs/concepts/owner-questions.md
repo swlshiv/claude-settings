@@ -16,6 +16,7 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 - record: page-check-at-export
 - record: page-never-preselects
 - record: page-stale-publish
+- record: page-writer-only
 - record: rework-leaves-page
 - record: task-names-its-check
 - record: act-in-place
@@ -75,9 +76,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit f41a37a997f63d793c13c8cbe8a418dbbd91adca
+Built from store commit 237bfcc756247d58c119427fb6094b075ab59dff
 
-Built from records commit d2135b2c9a2be5429d31010b185e850844f3a22a
+Built from records commit 20a1ba0113202d404809b3579b13b09453420004
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -93,7 +94,7 @@ Built from records commit d2135b2c9a2be5429d31010b185e850844f3a22a
 - owner, 2026-11-13T13:20:00-06:00: `"565 a"` — store own-565-a-poll-30s, step page-data-one-store
 - owner, 2026-11-13T13:20:00-06:00: `"566 a"` — store own-566-a-sort-stopped, step tier-items-sorted
 - owner, 2026-11-13T13:04:25-06:00: `"in general on this artifact can pick stand's not be preselected answers please"` — store page-no-preselected-pick, step page-no-preselected-pick
-- owner, 2026-11-12T21:37:00-06:00: `"sort the artifact by time so i can quickly answer thr newest ones"` — store page-newest-first, step page-sort-newest-first
+- owner, 2026-11-12T21:37:00-06:00: `"sort the artifact by time so i can quickly answer thr newest ones; I would also like for comment times to affect the page's order ranking not just the time of the question's creation, makes sense?"` — store page-newest-first, step page-sort-newest-first
 - owner, 2026-11-12T15:07:00-06:00: `"in general if sessions create options triage should hold those letters the same (or they shd be referenced by IDs each option rather than A B which can be arbitrarily swapped)"` — store r60, step option-keys-match-chat
 - owner, 2026-11-12T12:40:00-06:00: `"the artifact is never operated upon by two accounts at the same time ... so as long as the artifact/data gets exported in a timely enough matter (not real time) it's morerso okay ... if ... the setup with all the lanes + triage is causing some sorta internal lag, then we should still be open to the switchr otue"` — store ow-13-q-max-past-rates-a, step page-data-one-store
 - owner, 2026-11-12T12:35:00-06:00: `"it's weird that ure making half-baked calls; sure approved; A pick reads its ruling before it is sent; no ruling found: <search>"` — store ow-14-q-max-past-rates-a
@@ -120,10 +121,10 @@ Built from records commit d2135b2c9a2be5429d31010b185e850844f3a22a
 - waiting/answers/drain-3006-reply-form.json (2026-11-15T17:57:48Z = 11:57:48 CST Nov 15, choice a, optionId page-and-lines, no note). Owner; filed by triage., 2026-11-15T11:57:48-06:00, store text: Owner, page item 713 (drain-3006-reply-form), option a "Page item plus option lines", saved 11:57:48 CST Nov 15: when a reply to the owner holds options, chat keeps `Page item: <id>` plus the `a) <label>` lines, as main's guard option-labels-match-chat enforces; PR #3006 is rebuilt to match, not main changed to match it. This narrows R18's "chat holds one line, on the page, item N" for a reply that holds options only; a reply with no options keeps one line. Cost accepted: about one line per option (15 to 30 words each, unmeasured per reply). Covers the act a names, no variant. — store own-713-a-reply-page-item-plus-lines, step option-keys-match-chat
 - waiting/answers/answers-guard-allows-delete.json; outbox old line 969, 2026-11-12T15:46:25-06:00, store text: Owner page save, 15:46 CST Nov 12, item 635 (answers-guard-allows-delete), pick a: allow a delete. The guard refuses set, update and str_replace on the answers files; a delete passes. This is the widening option, which the owner picked over his earlier shared-tool ruling. PR 2971 still waits on item 636. — store answers-guard-delete-passes, step answers-session-write-guard
 - waiting/answers/pick-page-checks-narrow.json; outbox old line 953, 2026-11-12T15:26:23-06:00, store text: Owner page save, 15:26 CST Nov 12, item 616 (pick-page-checks-narrow), pick b: the owner overruled the narrow fix. The lane revives PR 1533's full fix, brings it up to date with main and sends it to review. Branch page-checks-reach-triage-narrow is dropped. — store page-checks-full-fix-revived, step page-checks-reach-triage
-- record, 2026-11-25: "A queued send counts only with a check-in or a reply" — questions-go-to-owner, no step
+- record, 2026-11-25: "A queued send counts only once it is cleared" — questions-go-to-owner, no step
 - record, 2026-11-10: "Queued sends: built, and what checks them" — questions-go-to-owner, no step
 - record, 2026-11-14: "Owner ruling `own-goal-dont-wait-on-me`" — questions-go-to-owner, no step
-- record, no date: "Limits that still wait for the owner." — questions-go-to-owner, no step
+- record, 2026-12-06: "Limits that still wait for the owner." — questions-go-to-owner, no step
 - record, 2026-10-27: "Take a pick that can be undone" — questions-go-to-owner, no step
 - record, 2026-10-27: "A picture in each option" — questions-go-to-owner, no step
 - record, 2026-10-27: "Read standing grants first" — questions-go-to-owner, no step
@@ -152,6 +153,7 @@ Built from records commit d2135b2c9a2be5429d31010b185e850844f3a22a
 - record, 2026-11-08: A waiting item's picture is checked at export and before a republish, ruling text: `` Owner ruling, item 298 (14:17 CST Nov 6 2026): build both the check at export and the `--check` mode. `` — page-check-at-export, no step
 - record, 2026-11-13: The waiting page never preselects an answer, ruling text: `Owner, 2026-11-13 13:04 CST, typed to triage: the waiting page never preselects an answer, and nothing is sent unless the owner presses.` — page-never-preselects, no step
 - record, 2026-11-15: A waiting page behind main is not published, ruling text: `` Every republish of a waiting page is main's `skills/waiting-page/page.html` with the live `designData` and roadmap blocks kept, never the live page's own code (… `` — page-stale-publish, no step
+- record, 2026-12-05: Only the page writer writes a waiting-page item, ruling text: `` Rule `page-writer-only` refuses an item write of this repo's waiting page unless the session holds `lease/triage` under its own id. `` — page-writer-only, no step
 - record, 2026-11-01: A waiting-page item that is being reworked leaves the page, ruling text: `An open item on the waiting page is one the owner can answer now.` — rework-leaves-page, no step
 - record, 2026-10-29: A waiting-page task names the check that shows only the owner can do it, ruling text: `A session never hands the owner an act that a session can do.` — task-names-its-check, no step
 - record, 2026-10-28: The owner acts where he reads; he never hunts for what he must act on, ruling text: `Owner, 2026-10-28 13:01 CDT (waiting-page gripe on item 47): when an item asks the owner to act, everything he needs sits on the item.` — act-in-place, no step

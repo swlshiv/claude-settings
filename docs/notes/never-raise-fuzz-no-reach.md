@@ -1,0 +1,1 @@
+- never-raise-fuzz-no-reach: PR 4814 (never-raise reach, unmerged): `hooks/limits.py`, `hooks/_nowindow.py` and `hooks/blind_brief.py` run under the never-raise fuzz but match no reached path. A change to one of them can skip the fuzz. Seen: 2026-12-14 x1
