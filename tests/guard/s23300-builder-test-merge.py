@@ -208,6 +208,16 @@ _mt_refuse("builder-refuse: a merge that drops a same-named test case from one f
 MT_BODY = _mt_case("mt-body", MT_LANE_SIDE, MT_MAIN_SIDE, [TEST_A],
                    resolve=[(TEST_A, MT_BASE + "def test_lane_new():\n    assert 99\n" + MT_MAIN)], stage=True)
 _mt_refuse("builder-refuse: a merge that rewrites a test case body is refused", MT_BODY, "body", (MT_CARRY["body"],))
+# Case 2b: both parents edit the same base case, and the resolution writes a third body. The case key survives in the
+# result, so no case is lost and the reason must not say one is.
+MT_SHARED_BASE = MT_BASE + "def test_shared():\n    assert 1\n"
+MT_SHARED_FILES = {**BASE_FILES, TEST_A: MT_SHARED_BASE}
+MT_SHARED = _mt_case("mt-both-edit-body", [(TEST_A, MT_BASE + "def test_shared():\n    assert 5\n")],
+                     [(TEST_A, MT_BASE + "def test_shared():\n    assert 6\n")], [TEST_A],
+                     resolve=[(TEST_A, MT_BASE + "def test_shared():\n    assert 56\n")], stage=True,
+                     files=MT_SHARED_FILES)
+_mt_refuse("builder-refuse: a merge that edits the same test case body on both sides is refused as a body, not lost",
+           MT_SHARED, "body", (MT_CARRY["body"],))
 
 # Case 3: a skip or expected-fail mark that neither parent had.
 MT_SKIP = _mt_case("mt-skip", MT_LANE_SIDE, MT_MAIN_SIDE, [TEST_A],

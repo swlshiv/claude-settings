@@ -5,6 +5,7 @@ guard.py is the only entry point, and it runs these checks in its fixed order.
 Other files reach these names through `guard`.
 """
 import importlib
+import json
 import os
 import re
 import shlex
@@ -17,6 +18,7 @@ from guard_core import (
     is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
 )
 from guard_env import _substitutions
+from guard_paths import WORKFLOW_PYTEST_VALUE_FLAGS
 from merge_options import MERGE_OPTIONS
 
 
@@ -715,13 +717,30 @@ CHECK_TIMEOUT_REASON = (
 CHEAP_LINTS_WORDS = ("cheap-lints", "cheap-lints.cmd")
 
 
+# A runner that runs the command after its own `--`: `red-run <commit> ... -- <cmd>` and `compile-queue run [flags] -- <cmd>` (it waits for the CPU, then
+# runs <cmd>). The run is the run of <cmd>, as it is through `verdict` (a COMMAND_WRAPPERS entry, which `resolve_command` already steps past).
+THROUGH_RUNNERS = ("red-run", "compile-queue")
+
+
+def _unwrap_runner(tokens, index: int):
+    """(tokens, index) of the command a THROUGH_RUNNERS word at `index` runs after its first `--`, read through `resolve_command` and `_skip_uv_run` like a
+    command at the start of a segment, and again for a runner inside a runner. (tokens, index) unchanged when the word is none of them or has no `--`;
+    an index past the last token when nothing follows the `--`, which each caller reads as no command."""
+    while index < len(tokens) and basename(tokens[index]).removesuffix(".exe") in THROUGH_RUNNERS and "--" in tokens[index:]:
+        tokens = tokens[tokens.index("--", index) + 1:]
+        index = resolve_command(tokens) if tokens else None
+        index = _skip_uv_run(tokens, index) if index is not None else len(tokens)
+    return tokens, index
+
+
 def _full_lint_stage(segment: str) -> str:
-    """The command word when one segment runs a full local check, else ''. `cheap-lints --diff <base>` and a `ci-job --step ... --scoped` run are the narrow forms and are no hit."""
+    """The command word when one segment runs a full local check, else ''. `cheap-lints --diff <base>` and a `ci-job --step ... --scoped` run are the fast forms and are no hit: `--diff` runs the ready rows minus merge.readyDiffSkip and never waits for the CPU, and `--scoped` skips each step whose scope flag reads false."""
     tokens = segment_tokens(segment)
     index = resolve_command(tokens) if tokens else None
     if index is None:
         return ""
     index = _skip_uv_run(tokens, index)
+    tokens, index = _unwrap_runner(tokens, index)
     if index >= len(tokens):
         return ""
     rest = tokens[index + 1:]
@@ -735,23 +754,58 @@ def _full_lint_stage(segment: str) -> str:
     return ""
 
 
-# A WHOLE-FILE RUN OF A HEAVY SUITE (rule agent-full-lint, decision lanes-run-no-full-ci-job). The suites the batch's CI shards run are named by HEAVY in
-# .github/scripts/touched-tests.py, read from there and never copied (rule building-allow-list-is-the-constant). A run is narrowed by what its
+# A WHOLE-FILE RUN OF A HEAVY OR LONG SUITE (rule agent-full-lint, decision lanes-run-no-full-ci-job). The suites the batch's CI shards run are named by
+# HEAVY in .github/scripts/touched-tests.py, read from there and never copied (rule building-allow-list-is-the-constant). A LONG suite is a file
+# the table beside the selector lists (SUITE_SECONDS_TAIL), and it is judged by its row there. The selector's header says what a draft run runs.
+# No number in code decides the set: the table's list does, since no outsider imposes a bound here (decision outsider-fixed-numbers). A run is narrowed by what its
 # own segment names: the suite behind GUARD_SUITE by an env word, or by an `export` or PowerShell `$env:` assignment in an earlier segment of
 # the same command; any other suite by a test name or `--list` after the file. A script named bare is the file in the folder its segment runs
 # in. A glob member (the section files under tests/guard) names files that cannot run alone, so it is judged by no one.
 HEAVY_SELECTOR_TAIL = (".github", "scripts", "touched-tests.py")
-GUARD_NARROWING = re.compile(r"(?:GUARD_FAMILY|MUTATE_ONLY)=.")   # GUARD_SHARD is a slice of the whole run, no narrowing
+SUITE_SECONDS_TAIL = (".github", "scripts", "suite-seconds.json")
+# A GUARD_FAMILY whose whole run is long, so naming it narrows nothing. fixtureless (the opt-in family): 517 to 557 s on a runner (checks-fixtureless,
+# three merge-queue runs), 1036 s on a Mac. Its time is its fixtures, so MUTATE_ONLY=<case text> beside it is the narrowing. Every other family
+# measured by its case rows ran under 100 s on a runner; those rows name 47 % of the cases, so the rest is unmeasured.
+LONG_GUARD_FAMILIES = ("fixtureless",)
+GUARD_NARROWING = re.compile(
+    r"(?:GUARD_FAMILY=(?!['\"]?(?:%s)(?![\w-]))|MUTATE_ONLY=)." % "|".join(map(re.escape, LONG_GUARD_FAMILIES)))   # GUARD_SHARD is a slice of the whole run, no narrowing
 SHELL_INTERPRETER = re.compile(r"(?:ba|da|z)?sh$")
 NO_EXEC_FLAG = re.compile(r"-[A-Za-z]*n[A-Za-z]*")
 FULL_LINT_WORDS = ("cheap-lints", "ci-job", "merge")
-_HEAVY_SUITES = []   # one entry once read: (HEAVY, GUARD_SUITE), or None when the list cannot be read
+_HEAVY_SUITES = []   # one entry once read: (HEAVY, GUARD_SUITE, LONG, the table's unread line), or None when the list cannot be read
+
+
+TABLE_UNREAD = ("The long-file table (.github/scripts/suite-seconds.json) could not be read in full, so a long file may be missing from this check.")
+
+
+LONG_FLAG_KEYS = ("flags", "value_flags", "eq_flags")   # the table's row fields that list words (`_suite_narrowed`)
+
+
+def _usable_row(row) -> bool:
+    """True for a table row this reader can judge: a mapping with a number `s`, a boolean `cases` when it has one, and a list of words in each of LONG_FLAG_KEYS it has."""
+    return (isinstance(row, dict) and isinstance(row.get("s"), (int, float)) and not isinstance(row.get("s"), bool)
+            and isinstance(row.get("cases", True), bool)
+            and all(isinstance(row.get(key, []), list) and all(isinstance(flag, str) for flag in row.get(key, [])) for key in LONG_FLAG_KEYS))
+
+
+def _long_suites(root: str):
+    """({path: its row, plus the table's `measured` date} for each file of the table under `root` (SUITE_SECONDS_TAIL),
+    TABLE_UNREAD or ''). A row that cannot be judged is skipped alone and the rest stand. A table that cannot be read gives {}: the HEAVY refusal still holds
+    and no long suite is refused. Either way the second item is the one line a refusal carries (`agent_full_lint_reason`)."""
+    try:
+        with open(os.path.join(root, *SUITE_SECONDS_TAIL), encoding="utf-8") as f:
+            table = json.load(f)
+        measured, listed = str(table.get("measured") or "an unknown date"), list(table["files"].items())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}, TABLE_UNREAD
+    rows = {path: dict(row, measured=measured) for path, row in listed if isinstance(path, str) and _usable_row(row)}
+    return rows, TABLE_UNREAD if len(rows) < len(listed) else ""
 
 
 def _heavy_suites():
-    """(HEAVY, GUARD_SUITE) read from touched-tests.py in the clone beside this file, else the clone the global rules file
-    points at. None when neither loads: an unread list refuses nothing, as check-timeout does for its bound. Loaded on first
-    use, so a call that runs no test pays nothing. The load leaves no bytecode file in the clone."""
+    """(HEAVY, GUARD_SUITE, LONG, the table's unread line) read from touched-tests.py and the table beside it, in the clone beside this file, else the clone
+    the global rules file points at. None when neither loads: an unread list refuses nothing, as check-timeout does for its bound. Loaded
+    on first use, so a call that runs no test pays nothing. The load leaves no bytecode file in the clone."""
     if _HEAVY_SUITES:
         return _HEAVY_SUITES[0]
     import guard_merge
@@ -767,7 +821,7 @@ def _heavy_suites():
             spec = importlib.util.spec_from_file_location("heavy_suites_selector", path)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            found = (dict(module.HEAVY), module.GUARD_SUITE)
+            found = (dict(module.HEAVY), module.GUARD_SUITE) + _long_suites(root)
             break
         except (Exception, SystemExit):   # a selector that exits at import is unloadable too
             continue
@@ -777,12 +831,98 @@ def _heavy_suites():
     return found
 
 
-def _suite_narrowed(tokens, at: int, guard: bool, exported: bool = False) -> bool:
+RUNNER_MODULES = {"unittest.py": "unittest", "pytest.py": "pytest"}   # what `_script_operand` reads `-m unittest` and `-m pytest` as
+# Each test runner's flags that take their value as the next word, so the value is no test file. `-s` takes none in either runner (pytest `-s` is no capture;
+# unittest's only follows `discover`, a form `_suite_runs` does not read), and unittest `-c` is --catch. pytest `-c FILE` takes a config file. A flag left
+# out only leaves its value read as one more operand, which names no listed file.
+UNITTEST_VALUE_FLAGS = ("-k", "-p", "-t", "--durations")
+TEST_RUNNER_VALUE_FLAGS = {"pytest": WORKFLOW_PYTEST_VALUE_FLAGS, "unittest": UNITTEST_VALUE_FLAGS}
+RUNNER_NO_CASE_FLAGS = ("--collect-only", "--co", "-h", "--help")   # a run of the runner that runs no case
+NODE_VALUE_FLAGS = ("-r", "--require", "--import", "--loader", "--experimental-loader", "--test-name-pattern", "--test-reporter", "--test-timeout",
+                    "--test-concurrency", "--test-shard")
+
+
+def _node_script(tokens, index: int) -> str:
+    """The file `node [flags] <file>` runs, else '' (`-e` and `-p` run code, no file)."""
+    at = index + 1
+    while at < len(tokens):
+        token = tokens[at]
+        if token in ("-e", "-p", "--eval", "--print"):
+            return ""
+        if not token.startswith("-"):
+            return token
+        at += 2 if token in NODE_VALUE_FLAGS else 1
+    return ""
+
+
+def _suite_runs(tokens, index: int, word: str, script: str):
+    """[(file path, the token that names it, by_word)] for the test files the command at `index` runs. by_word is None for a script run, whose words after
+    the file are read for a narrowing; for `python3 -m unittest <module or file>` and `pytest <file>` the form itself says it: True when it names a class, a test,
+    `-k` or no case, False for a whole file. A dotted unittest operand reads as each file a prefix of it names (`lint.test_x.Steps` is `lint/test_x.py`,
+    narrowed). `python3 -m unittest` with no operand discovers in the folder and is not read."""
+    runner = "pytest" if word == "pytest" else RUNNER_MODULES.get(script, "")
+    if not runner:
+        spelled = (script, script.removesuffix(".py").replace("/", "."))   # `-m a.b` runs a/b.py
+        at = next((at for at in range(index, len(tokens)) if tokens[at] in spelled), index)
+        return [(script.replace("\\", "/"), at, None)]
+    start = index if word == "pytest" else next((at for at in range(index + 1, len(tokens)) if tokens[at] == runner), None)
+    if start is None:
+        return []
+    narrowed, operands, at = False, [], start + 1
+    while at < len(tokens):
+        token = tokens[at]
+        width = redirect_width(tokens, at)
+        if width:
+            at += width
+        elif token.startswith("-"):
+            narrowed = narrowed or token.startswith("-k") or token in RUNNER_NO_CASE_FLAGS
+            at += 2 if token in TEST_RUNNER_VALUE_FLAGS[runner] else 1
+        else:
+            if token != "discover":
+                operands.append((token.replace("\\", "/"), at))
+            at += 1
+    runs = []
+    for text, where in operands:
+        if "::" in text:
+            runs.append((text.split("::")[0], where, True))
+        elif "/" in text or text.endswith(".py"):
+            runs.append((text, where, narrowed))
+        else:
+            parts = text.split(".")
+            runs.extend(("/".join(parts[:k]) + ".py", where, narrowed or k < len(parts)) for k in range(len(parts), 0, -1))
+    return runs
+
+
+def _value_flag_given(tokens, row) -> bool:
+    """True when the segment gives a value flag of the table `row` a value. A `value_flags` word narrows when a word follows it (`--name x`); an `eq_flags`
+    word narrows also as `--flag=x`. A flag with no value after it, or `--flag=` with none, narrows nothing: the file runs whole. A word listed in neither is
+    read as the exact word only (`flags`), so `--starts=1` is a whole run. Each file's own reader decides which form it takes (hooks/test_wrappers.py reads
+    `--name x` only; node reads `--test-name-pattern` in both)."""
+    two_word, with_equals = row.get("value_flags", ()), row.get("eq_flags", ())
+    for at, token in enumerate(tokens):
+        if token in two_word and at + 1 < len(tokens) and tokens[at + 1] and not redirect_width(tokens, at + 1):
+            return True
+        if any(token.startswith(flag + "=") and len(token) > len(flag) + 1 for flag in with_equals):
+            return True
+    return False
+
+
+def _suite_narrowed(tokens, at: int, guard: bool, exported: bool = False, row=None, by_word=None, path: str = "", node: bool = False) -> bool:
     """True when the segment names a narrowing for the suite whose script sits at `at`: for the guard suite an env word
     before the script, or `exported` (an earlier segment exported one), else a word after it that is no flag and no
-    redirect, or `--list`."""
+    redirect, or `--list`, or `--help` of a .py file. `row` is the suite's table row. Its `flags` are the words that
+    run less than the file whole, read in any place of the segment as the exact word, and its value flags (`_value_flag_given`) are read for a value. A row with
+    `cases` False takes no class or case name, so a word after the file narrows nothing, and nor does `--list`
+    or `--help`. `by_word`, when not None, is the answer a runner's own form gave (`_suite_runs`)."""
     if guard:
         return exported or any(GUARD_NARROWING.match(token) for token in tokens[:at])
+    flags = (row or {}).get("flags", ())
+    if any(token in flags for token in tokens) or _value_flag_given(tokens[:at] if node else tokens, row or {}):   # node reads its own flags before the file; after it they are the file's arguments, which it ignores
+        return True
+    if not (row or {}).get("cases", True):
+        return False
+    if by_word is not None:
+        return by_word
     cursor = at + 1
     while cursor < len(tokens):
         width = redirect_width(tokens, cursor)
@@ -790,6 +930,8 @@ def _suite_narrowed(tokens, at: int, guard: bool, exported: bool = False) -> boo
             cursor += width
             continue
         if tokens[cursor] == "--list" or not tokens[cursor].startswith("-"):
+            return True
+        if tokens[cursor] in ("-h", "--help") and path.endswith(".py"):
             return True
         cursor += 1
     return False
@@ -828,10 +970,42 @@ def _segment_folders(segments, cwd: str, ends):
     return folders
 
 
+def _expand_home_and_pwd(path: str, folder) -> str:
+    """`path` with a leading `~`, `$HOME`, `${HOME}`, `$PWD` or `${PWD}` read as the folder it names: the home folder of the guard's own process, or the folder the
+    segment runs in (`folder`; `$PWD` stays unread when it is unknown). Any other variable or substitution is left as written."""
+    home = os.path.expanduser("~")
+    for word in ("$HOME", "${HOME}"):
+        if path == word or path.startswith(word + "/"):
+            path = home + path[len(word):]
+    if path == "~" or path.startswith("~/"):
+        path = home + path[1:]
+    if folder:
+        for word in ("$PWD", "${PWD}"):
+            if path == word or path.startswith(word + "/"):
+                path = folder + path[len(word):]
+    return path
+
+
+def _elsewhere(path: str, folder, member: str) -> bool:
+    """True when the file `path` (read from `folder`) hangs from a folder that holds no suite table: another repo's file of the same name, which the rule
+    leaves alone. A path that cannot be made absolute reads as this repo's, so the run is judged."""
+    path = _expand_home_and_pwd(path, folder)
+    if path.startswith(("$", "~")) or "$(" in path or "`" in path:   # any other variable, a user's home folder or a substitution names a folder the guard cannot read: this repo's, so judged
+        return False
+    if not os.path.isabs(path):
+        if not folder:
+            return False
+        path = os.path.join(folder, path)
+    path = os.path.normpath(path).replace("\\", "/")
+    if not path.endswith(member):
+        return False
+    return not os.path.isfile(os.path.join(path[:-len(member)] or ".", *SUITE_SECONDS_TAIL))
+
+
 def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -> str:
-    """The HEAVY member (its path in HEAVY) when one segment runs that suite as a whole file, else ''. `folder_of` reads
+    """The HEAVY or LONG member (its path in HEAVY or in the table) when one segment runs that suite as a whole file, else ''. `folder_of` reads
     the folder the segment runs in, only when the script names a test: a bare name is judged as that folder's file.
-    `exported` is True when an earlier segment exported a narrowing."""
+    `exported` is True when an earlier segment exported a narrowing. A run through a THROUGH_RUNNERS word is the run of its `<cmd>` (`_unwrap_runner`)."""
     tokens = segment_tokens(segment)
     index = resolve_command(tokens) if tokens else None
     if index is None:
@@ -842,6 +1016,9 @@ def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -
     spots = backgrounding_amp_spots(segment, tokens, index)
     if spots:   # the words after a job's `&` (`& echo $!`) belong to another command, never to this run's narrowing
         tokens = spots[0][2]
+    tokens, index = _unwrap_runner(tokens, index)
+    if index >= len(tokens):
+        return ""
     word = basename(tokens[index]).removesuffix(".exe")
     script = _script_run(tokens, index)
     if not script and SHELL_INTERPRETER.match(word):
@@ -850,27 +1027,35 @@ def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -
         script = _script_operand(tokens, index)
     if not script and word.endswith(".sh"):
         script = tokens[index]
+    if not script and word in ("node", "nodejs"):
+        script = _node_script(tokens, index)
+    if not script and word == "pytest":
+        script = "pytest.py"
     path = script.replace("\\", "/")
-    if "test" not in path.lower():   # every HEAVY member is a test file; a call that runs no test never loads the list
+    if "test" not in path.lower():   # every HEAVY and LONG member is a test file; a call that runs no test never loads the list
         return ""
     loaded = _heavy_suites()
     if loaded is None:
         return ""
-    heavy, guard_suite = loaded
+    heavy, guard_suite, long = loaded[:3]
     folder = folder_of()
-    named = [path]
-    if folder and not os.path.isabs(path):
-        named.append(os.path.normpath(os.path.join(folder, path)).replace("\\", "/"))
-    for member in heavy:
-        if "*" in member or not any(name == member or name.endswith("/" + member) for name in named):
-            continue
-        at = tokens.index(script, index) if script in tokens[index:] else index
-        return "" if _suite_narrowed(tokens, at, member == guard_suite, exported) else member
+    members = [member for member in list(heavy) + list(long) if "*" not in member]
+    for file, at, by_word in _suite_runs(tokens, index, word, script):
+        named = [file]
+        if folder and not os.path.isabs(file):
+            named.append(os.path.normpath(os.path.join(folder, file)).replace("\\", "/"))
+        for member in members:
+            if not any(name == member or name.endswith("/" + member) for name in named):
+                continue
+            if member not in heavy and _elsewhere(file, folder, member):
+                continue
+            if not _suite_narrowed(tokens, at, member == guard_suite, exported, long.get(member), by_word, member, word in ("node", "nodejs")):
+                return member
     return ""
 
 
 def agent_full_lint_hit(stripped: str, cwd: str = "") -> str:
-    """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), or the HEAVY member it
+    """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), or the HEAVY or LONG member it
     runs whole (`_suite_stage`), else ''. `cwd` is the call's own folder. The caller judges an agent's call only."""
     ends = []
     segments = split_segments(stripped, ends)
@@ -901,25 +1086,62 @@ AGENT_FULL_LINT_REASON = (
 
 SUITE_LINT_REASON = (
     "a whole-file run of a heavy suite takes minutes while the lanes wait on it, and the batch's CI shard jobs run it in full "
-    "(decision lanes-run-no-full-ci-job). Remedy: %s Run it in the background through `verdict`."
+    "(decision lanes-run-no-full-ci-job). A draft pull request's run proves at most part of it: the merge queue's full run proves the rest. "
+    "Remedy: %s Then run the narrowed command in the background through `verdict`."
 )
 SUITE_NARROWINGS = (
     "set an env word in the same command that names one family or one case, as `GUARD_FAMILY=<family>` or `MUTATE_ONLY=<case text>`. "
     "`GUARD_SHARD` alone is a slice of the whole run, not a narrowing. An `export` of one of them in an earlier segment of the same command counts. "
-    "In PowerShell, assign it first, as `$env:GUARD_FAMILY='<family>'; <the run>`.",
+    "In PowerShell, assign it first, as `$env:GUARD_FAMILY='<family>'; <the run>`. "
+    "`GUARD_FAMILY=%s` alone is no narrowing: that family takes about 9 minutes on a CI runner, so add `MUTATE_ONLY=<case text>` to it." % ", ".join(LONG_GUARD_FAMILIES),
     "name one test class, or one test of it, after the file, as `<Class>` or `<Class>.<test>`.",
     "name one case after the file, or pass `--list` to run none.",
 )
+LONG_SUITE_REASON = (
+    "a whole-file run of %s takes about %d s on a CI runner (measured %s), more on a busy Mac while the lanes wait for CPU "
+    "(decision lanes-run-no-full-ci-job). Remedy: run the cases you add or change by name, with their red run on the old code: "
+    "`<Class>` or `<Class>.<test>` after the file for a unittest file, a case name or `--list` for a file with its own runner "
+    "(its header says which). %s Then run the named cases in the background through `verdict`."
+)
+# A row whose `cases` is false is a file that takes no case name: any run of it is the whole file.
+LONG_SUITE_WHOLE_REASON = (
+    "a run of %s is a whole-file run: the file takes no class or case name, so a word after it narrows nothing. The whole file takes about %d s on a CI runner "
+    "(measured %s), more on a busy Mac while the lanes wait for CPU (decision lanes-run-no-full-ci-job).%s Remedy: run nothing of it here. %s"
+)
+LONG_SUITE_FLAGS = " Only %s runs less than the whole file."
+LONG_SUITE_DRAFT = ("If your change edits the file, the draft pull request's run runs it whole, so push and let that run prove the rest. "
+                    "Do not take that run as proof of a file your change only reaches. "
+                    "A lane with no draft pull request open opens its own first.")
+LONG_SUITE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
+                    "only the merge queue's full run does, so the cases you run by name are your proof until then.")
+# The red run of a file that takes no case name and no narrowing flag is its draft run on the old product code, so a test-author pushes the test-only commit first. The trailer
+# forms are read by lint/check_red_run.py (`ci_pending_gaps`); the owner ruled long runs go to CI (decision lanes-run-no-full-ci-job, 17:38 CST Dec 12 2026).
+LONG_SUITE_WHOLE_DRAFT = (LONG_SUITE_DRAFT + " Its red run is that draft run on the old product code: a test-author pushes the test-only commit first, with "
+                          "`Red-run: ci-pending: <file>`, waits for that run to end (the next push cancels it), reads it, then pushes an empty commit with "
+                          "`Red-run: ci <run id> -> <N> failed on <the test commit's sha>`.")
+LONG_SUITE_WHOLE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
+                          "only the merge queue's full run does, so no run before the merge reds it. Report the need to the spawner.")
 
 
 def agent_full_lint_reason(matched: str) -> str:
-    """The refusal text for `matched`, a word from FULL_LINT_WORDS or a HEAVY member: the narrowing the suite takes."""
+    """The refusal text for `matched`, a word from FULL_LINT_WORDS, a HEAVY member or a LONG member: the narrowing the suite takes, and the table's
+    unread line when the table was read in part (`_long_suites`)."""
     if matched in FULL_LINT_WORDS:
         return AGENT_FULL_LINT_REASON
     loaded = _heavy_suites()
     if loaded is not None and matched == loaded[1]:
-        return SUITE_LINT_REASON % SUITE_NARROWINGS[0]
-    return SUITE_LINT_REASON % SUITE_NARROWINGS[2 if matched.endswith(".sh") else 1]
+        text = SUITE_LINT_REASON % SUITE_NARROWINGS[0]
+    elif loaded is not None and matched not in loaded[0] and matched in loaded[2]:
+        row = loaded[2][matched]
+        if row.get("cases", True):
+            text = LONG_SUITE_REASON % (matched, row["s"], row["measured"], LONG_SUITE_DRAFT if row.get("draft") else LONG_SUITE_QUEUE)
+        else:
+            flags = LONG_SUITE_FLAGS % " or ".join("`%s`" % flag for flag in row.get("flags", []) + row.get("value_flags", [])) if row.get("flags") or row.get("value_flags") else ""
+            text = LONG_SUITE_WHOLE_REASON % (matched, row["s"], row["measured"], flags,
+                                              (LONG_SUITE_WHOLE_DRAFT if not flags else LONG_SUITE_DRAFT) if row.get("draft") else LONG_SUITE_WHOLE_QUEUE)
+    else:
+        text = SUITE_LINT_REASON % SUITE_NARROWINGS[2 if matched.endswith(".sh") else 1]
+    return text + " " + loaded[3] if loaded is not None and loaded[3] else text
 
 
 # A PIPE OUT OF `verdict`. A pipeline's exit is its last stage's, so `verdict CMD | tail` returns
@@ -1428,8 +1650,8 @@ UNTIL_NOTE = re.compile(r"\buntil:[ \t]*(\S[^\r\n]*)", re.I)
 SCRIPT_RUNNERS = ("npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx")
 SCRIPT_MANAGERS = ("npm", "pnpm", "yarn", "bun")
 RUNNER_VERBS = ("run", "run-script", "exec", "dlx", "x")
-# A runner flag that takes its value as the next token, so the value is not the script name.
-RUNNER_VALUE_FLAGS = ("--prefix", "-w", "--workspace", "-C", "--dir", "--filter", "-F", "--cwd",
+# A package manager's flag that takes its value as the next token, so the value is not the script name.
+PACKAGE_VALUE_FLAGS = ("--prefix", "-w", "--workspace", "-C", "--dir", "--filter", "-F", "--cwd",
                       "-p", "--package")
 SERVER_SCRIPTS = ("dev", "serve", "start", "watch", "preview")
 SERVER_PROGRAMS = ("serve", "http-server", "live-server", "nodemon", "uvicorn", "http.server")
@@ -1514,7 +1736,7 @@ def _tokens_hit(tokens) -> str:
         # The flag skip below drops `--watch` and `--hot`, so both are read on `tail`, the whole args.
         while args and (args[0].startswith("-") or args[0] in RUNNER_VERBS):
             script = script and args[0] not in ("exec", "dlx", "x")  # a package binary, not a script
-            args = args[2:] if args[0] in RUNNER_VALUE_FLAGS else args[1:]
+            args = args[2:] if args[0] in PACKAGE_VALUE_FLAGS else args[1:]
         if not args:
             return ""
         name, rest = program_name(args[0]), args[1:]
@@ -1604,7 +1826,7 @@ FG_QUICK_FLAGS = {  # per program, the flags that run nothing: an info read or a
     "make": ("-n", "--dry-run", "--just-print", "--recon"),
     "gmake": ("-n", "--dry-run", "--just-print", "--recon"),
 }
-# RUNNER_VALUE_FLAGS is the one list of a package manager's flags that take a value. These managers read one of
+# PACKAGE_VALUE_FLAGS is the one list of a package manager's flags that take a value. These managers read one of
 # its flags as taking no value: pnpm `-w` is --workspace-root and npm `-p` is --parseable.
 FG_PACKAGE_BOOL_FLAGS = {"pnpm": ("-w",), "npm": ("-p",)}
 
@@ -1676,7 +1898,7 @@ def _fg_positional(args):
 
 
 def _fg_package_positional(word: str, args):
-    """The positional words of a package manager's args. A RUNNER_VALUE_FLAGS flag's value is skipped with it,
+    """The positional words of a package manager's args. A PACKAGE_VALUE_FLAGS flag's value is skipped with it,
     so `npm --prefix web test` reads `test`, unless FG_PACKAGE_BOOL_FLAGS names that flag for this manager."""
     found, at = [], 0
     while at < len(args):
@@ -1684,7 +1906,7 @@ def _fg_package_positional(word: str, args):
         at += 1
         if not arg.startswith("-"):
             found.append(arg)
-        elif arg in RUNNER_VALUE_FLAGS and arg not in FG_PACKAGE_BOOL_FLAGS.get(word, ()):
+        elif arg in PACKAGE_VALUE_FLAGS and arg not in FG_PACKAGE_BOOL_FLAGS.get(word, ()):
             at += 1
     return found
 
@@ -1730,21 +1952,70 @@ def _fg_package_hit(word: str, positional) -> str:
 # itself and the plan runs nothing). A `ci-job <job>` run of a job's suites is heavy (owner, 22:05 CST Dec 6 2026, "every heavy command").
 FG_CPU_RECOVERY_WORDS = frozenset(("git",))
 FG_CPU_CI_JOB_EXEMPT = ("--lint", "--plan")
+JANITOR_SWEEP_TAIL = "janitor/sweep.py"  # the sweep that frees a full disk (recovery_act)
+
+
+def _fg_script_path(tokens, at: int) -> str:
+    """The script the command at `tokens[at]` runs, with forward slashes, else ''. _script_run reads the python spellings; a shell or
+    other fg interpreter runs its first non-flag operand."""
+    script = _script_run(tokens, at) or (_script_operand(tokens, at) if program_name(tokens[at]) in FG_INTERPRETERS else "")
+    return script.replace("\\", "/")
+
+
+def _fg_cpu_word(tokens, at: int) -> str:
+    """The command word at `tokens[at]` as the CPU read judges it: an interpreter that runs the ci-job script
+    (`python3 bin/ci-job x`, `bash bin/ci-job x`) is a ci-job run."""
+    word = program_name(tokens[at])
+    if word not in CHECK_COMMANDS and _fg_script_path(tokens, at).endswith(CHECK_SCRIPT_TAIL):
+        return CHECK_COMMANDS[0]
+    return word
+
+
+def _fg_recovery_word(word: str, args) -> bool:
+    """True for git, and for `ci-job --lint` or `ci-job --plan` (the merge tool is read by guard_merge_runs)."""
+    return word in FG_CPU_RECOVERY_WORDS or (word == "ci-job" and any(a in FG_CPU_CI_JOB_EXEMPT for a in args))
+
+
+def recovery_act(argv, depth: int = 0) -> bool:
+    """True when a command a wrapper runs, given as its argument list, holds a recovery act the CPU brake exempts: the merge tool,
+    git, `ci-job --lint` or `--plan`, or the janitor sweep. The disk stop (hooks/_nowindow.py DiskWatch) never stops such a run: it
+    lands or frees what the full disk needs. One recovery segment of a `-c` script spares the whole run, since a stop ends the whole tree."""
+    return any(_recovery_segment(segment, depth) for segment in split_segments(shlex.join(argv)))
+
+
+def _recovery_segment(segment: str, depth: int) -> bool:
+    if guard_merge_runs(segment):
+        return True
+    tokens = segment_tokens(segment)
+    if not tokens:
+        return False
+    tokens = _fg_clean(tokens)
+    for start in command_indexes(tokens):
+        line, at = _unwrap_runner(tokens, _fg_skip_ionice(tokens, _skip_uv_run(tokens, start)))
+        if at >= len(line):
+            continue
+        if program_name(line[at]) == "verdict":
+            at += 1
+            if at >= len(line):
+                continue
+        if (_fg_recovery_word(_fg_cpu_word(line, at), line[at + 1:])
+                or _roster_word(line, at, interpreter_only=True, launcher_script=True)  # merge as `python3 bin/merge` or `merge.cmd`
+                or _fg_script_path(line, at).endswith(JANITOR_SWEEP_TAIL) or line[at].replace("\\", "/").endswith(JANITOR_SWEEP_TAIL)):
+            return True
+    index = resolve_command(tokens)
+    script = _inner_scripts(tokens, index) if depth < 3 and index is not None else ""
+    return any(_recovery_segment(part, depth + 1) for part in split_segments(script)) if script else False
 
 
 def _fg_word_hit(tokens, at: int, cpu: bool = False) -> str:
     """The matched text when the command at `tokens[at]` can run long, else ''. `cpu`: see FG_CPU_RECOVERY_WORDS."""
     word, args = program_name(tokens[at]), tokens[at + 1:]
-    if cpu and word not in CHECK_COMMANDS:
-        # An interpreter that runs the ci-job script (`python3 bin/ci-job x`, `bash bin/ci-job x`) is a ci-job run. _script_run
-        # reads the python spellings; a shell or other fg interpreter runs its first non-flag operand.
-        script = _script_run(tokens, at) or (_script_operand(tokens, at) if word in FG_INTERPRETERS else "")
-        if script.replace("\\", "/").endswith(CHECK_SCRIPT_TAIL):
-            word = CHECK_COMMANDS[0]
+    if cpu:
+        word = _fg_cpu_word(tokens, at)
     positional = _fg_positional(args)
     if _fg_info_read(word, args) or _fg_lookup(tokens, at):
         return ""
-    if cpu and (word in FG_CPU_RECOVERY_WORDS or (word == "ci-job" and any(a in FG_CPU_CI_JOB_EXEMPT for a in args))):
+    if cpu and _fg_recovery_word(word, args):
         return ""
     if not cpu and any(basename(token) in VERDICT_WORDS for token in tokens[:at]):
         return "verdict " + word

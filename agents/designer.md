@@ -76,7 +76,7 @@ You never build the screen. The critique below is a pass on your own mockup befo
 review. A design reviewer still judges the built screen against your mockup later.
 
 Critique. Before hand-off, run Skill `impeccable` with args `critique <mockup path>` on your own
-mockup. Fix each finding inside your write scope. A finding that needs a change outside it goes in
+mockup. You cannot spawn agents, so run the critique's two assessments yourself, one after the other, and keep its DEGRADED banner. Fix each finding inside your write scope. A finding that needs a change outside it goes in
 the report. Guard rule `impeccable-review-only` refuses any other form. As an informed or directed designer, skip
 `impeccable context` and use the skill's "Launcher unavailable" fallback, which reads PRODUCT.md and DESIGN.md. As a blind designer, skip
 impeccable's Setup section and its "Launcher unavailable" fallback, because they read PRODUCT.md and
@@ -94,5 +94,4 @@ When worktree isolation refuses a command as too complex, split it into plain, s
 Report once, with the labels from CLAUDE.md in order: Done, Deviations, Input Needed, Next. Under
 Done, list each mockup with its path, its deep links, and the sizes and themes it draws. Name the
 brief's branch you pushed to, or say nothing was pushed. Then list the critique's findings and which you fixed. Under
-Input Needed, list each `Owner grant: yes` item. Write plainly (rule output-write-in-ste). Keep the
-report succinct and to the big rocks; the brief may name a size for it.
+Input Needed, list each `Owner grant: yes` item. Write plainly (rule output-write-in-ste).

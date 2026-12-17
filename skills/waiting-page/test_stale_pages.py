@@ -3708,11 +3708,12 @@ class CloseBatch(FolderCase):
         write_text(os.path.join(self.folder, name), json.dumps({"id": CLOSE_ID, "data": data, "version": version}))
 
     def store(self, item="default", answer="default"):
-        """Writes the item at version 4 and the answer at version 2. None leaves that file out; "default" writes the default data."""
+        """Writes the item at version 4 and the answer at version 2. None leaves that file out; "default" writes the default data.
+        The default answer is a plain pick with no note: these cases test the close's writes, not the note, and a note needs a written reply to close."""
         if item is not None:
             self.write_doc("item.json", item_data() if item == "default" else item, 4)
         if answer is not None:
-            self.write_doc("answer.json", answer_data() if answer == "default" else answer, 2)
+            self.write_doc("answer.json", dropped(answer_data(), "note") if answer == "default" else answer, 2)
 
     def close(self, *extra, now=CLOSE_NOW, mode="--close-batch"):
         """Runs the mode on the item and answer files. `extra` adds flags, such as --reply. `mode` is --close-batch or --reply-batch."""
@@ -3756,11 +3757,12 @@ class CloseBatch(FolderCase):
                          "the receipt write is not a set of read and filed to the given time: %r" % receipt)
 
     def test_the_close_batch_closes_the_item_and_copies_the_answer_into_last_answer(self):
-        self.store()
-        item = self.write_for(self.good_payload(), "items")
+        self.store(answer=answer_data())  # a plain pick with a note: the note is copied, and a close with a note carries its reply
+        item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
         self.assertIsNotNone(item, "the close batch has no single items write")
         self.assertEqual((item.get("op"), item.get("doc_id")), ("update", CLOSE_ID), "the items write is not an update of the item: %r" % item)
-        self.assertEqual(item.get("data"), {"status": "closed", "closed": CLOSE_NOW, "lastAnswer": {"choice": "a", "note": "Red please", "at": CLOSE_AT}},
+        self.assertEqual(item.get("data"), {"status": "closed", "closed": CLOSE_NOW, "lastAnswer": {"choice": "a", "note": "Red please", "at": CLOSE_AT},
+                                            "reply": "Red, not grey.", "replied": CLOSE_NOW},
                          "the item update does not close it with the answer copied into lastAnswer: %r" % item)
         # A comment answer's commentOnly mark and its message list are copied into lastAnswer too, as SKILL.md (Route and close) says.
         self.store(answer=answer_data(choice="none", note="Which shade?", commentOnly=True, messages=[{"text": "Which shade?", "at": CLOSE_AT}]))
@@ -3867,14 +3869,6 @@ class CloseBatch(FolderCase):
                 self.assertEqual(item.get("data", {}).get(key), {"__delete__": True},
                                  "a close with no lastAnswer keeps the old %s on the item: %r" % (key, item))
 
-    # A task note with no done and no reply closes. Only a none answer that asks a question needs the written reply before the close.
-    def test_a_close_batch_does_not_refuse_a_task_note_with_no_done_and_no_reply(self):
-        self.store(item=item_data(kind="task"), answer=dropped(answer_data(note="Plugged it in."), "choice"))
-        item = self.write_for(self.good_payload(), "items")
-        self.assertIsNotNone(item, "the close batch has no single items write")
-        self.assertEqual(item.get("data", {}).get("lastAnswer"), {"note": "Plugged it in.", "at": CLOSE_AT},
-                         "the close batch refuses or misreads a task note with no done and no reply: %r" % item)
-
     def test_a_close_batch_refuses_when_the_answer_is_missing(self):
         self.store(answer=None)
         self.assert_refused(self.close(), CLOSE_ID)
@@ -3891,12 +3885,52 @@ class CloseBatch(FolderCase):
         self.store(item=None)
         self.assert_refused(self.close(), CLOSE_ID)
 
-    def test_a_close_of_a_question_none_answer_is_refused_without_a_reply(self):
-        self.store(answer=answer_data(choice="none", note="Which shade?"))
-        r = self.close()
-        self.assert_refused(r, CLOSE_ID)
-        self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
-                        "the refusal does not name the missing reply: " + r.stdout)
+    # A close needs a written reply when the saved answer carries a note from the owner: a none pick, a plain pick, a task marked done, or a task
+    # not marked done (owner, 13:09 CST Dec 13: a follow-up typed beside a pick must not close unanswered). A reply already on the item does not stand
+    # in for --reply: a wait that ends re-stamps `replied`, so an old reply can read as newer than the answer. The writer passes the text again.
+    # The legacy note and a park act stay exempt.
+    def test_a_close_of_an_answer_with_a_note_is_refused_without_a_reply(self):
+        shapes = (
+            ("a none pick with a note", item_data(), answer_data(choice="none", note="Which shade?")),
+            ("a plain pick with a note", item_data(), answer_data()),
+            ("a task marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in.", done=True), "choice")),
+            ("a task not marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in."), "choice")),
+        )
+        older = {"reply": "Blue is not ready.", "replied": CLOSE_EARLIER}  # a reply before the answer: it answers nothing new
+        newer = {"reply": "Red, not grey.", "replied": REPLY_AFTER}  # a reply after the answer: still no --reply
+        re_stamped = {"reply": "Blue is not ready.", "replied": REPLY_AFTER}  # an old reply whose `replied` a wait's end moved past the answer
+        for case, item, answer in shapes:
+            for held, extra in (("no reply", {}), ("an older reply", older), ("a newer reply", newer), ("a reply re-stamped by a wait", re_stamped)):
+                with self.subTest(case=case, held=held):
+                    self.store(item=dict(item, **extra), answer=answer)
+                    r = self.close()
+                    self.assert_refused(r, CLOSE_ID)
+                    self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
+                                    "the refusal of %s with %s does not name the missing reply: %s" % (case, held, r.stdout))
+        for case, item in (
+            ("a routed item", item_data(**ROUTED_LANE, **newer)),
+            ("a waiting item", item_data(waits=WAITS, **newer)),
+        ):
+            with self.subTest(case=case, held="a newer reply", done=True):  # --done is the act told done; the reply on the item is still not --reply
+                self.store(item=item, answer=answer_data())
+                r = self.close("--done")
+                self.assert_refused(r, CLOSE_ID)
+                self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
+                                "the --done refusal of %s does not name the missing reply: %s" % (case, r.stdout))
+        with self.subTest(case="a newer reply with --reply passed again"):  # the writer's text closes the item and is the reply written
+            self.store(item=dict(item_data(), **newer), answer=answer_data())
+            closed = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
+            self.assertIsNotNone(closed, "the close with a reply passed again has no single items write")
+            self.assertEqual(closed.get("data", {}).get("reply"), "Red, not grey.", "the close with a reply passed again does not write it: %r" % closed)
+        for case, answer in (  # the green controls: these close with no reply, as they did before
+            ("a legacy note on a plain pick", answer_data(note="accepted pick")),
+            ("a park act with a note", answer_data(note="Later.", act="park")),
+        ):
+            with self.subTest(case=case):
+                self.store(answer=answer)
+                closed = self.write_for(self.good_payload(), "items")
+                self.assertIsNotNone(closed, "the close of %s has no single items write" % case)
+                self.assertEqual(closed.get("data", {}).get("status"), "closed", "the close of %s does not close the item: %r" % (case, closed))
 
     def test_a_close_of_a_question_none_answer_with_an_empty_reply_is_refused(self):
         self.store(answer=answer_data(choice="none", note="Which shade?"))
@@ -3991,7 +4025,7 @@ class CloseBatch(FolderCase):
 
     def test_a_close_with_no_version_known_says_unpinned_on_stderr_and_pinned_false_in_the_payload(self):
         self.write_doc("item.json", item_data(), None)
-        self.write_doc("answer.json", answer_data(), None)
+        self.write_doc("answer.json", dropped(answer_data(), "note"), None)  # a plain pick with no note: these cases test the version pins
         r = self.close()
         self.assertEqual(r.returncode, 0, "the unpinned close exited %d, want 0: %s" % (r.returncode, r.stdout + r.stderr))
         self.assertTrue(r.stderr.startswith("unpinned:"), "the close with no version known does not start its stderr with unpinned: %r" % r.stderr)
@@ -4003,7 +4037,7 @@ class CloseBatch(FolderCase):
 
     def test_the_version_flags_pin_each_write_to_the_version_given(self):
         self.write_doc("item.json", item_data(), None)
-        self.write_doc("answer.json", answer_data(), None)
+        self.write_doc("answer.json", dropped(answer_data(), "note"), None)  # a plain pick with no note: these cases test the version pins
         self.write_doc("receipt.json", {"read": CLOSE_AT}, None)
         r = self.close("--receipt", os.path.join(self.folder, "receipt.json"),
                        "--item-version", "9", "--answer-version", "8", "--receipt-version", "6")
@@ -4090,7 +4124,7 @@ class CloseBatch(FolderCase):
                          "the reply batch does not hold one receipts, one items and one answers write: %r" % (collections,))
 
     def test_a_reply_batch_leaves_the_item_open_with_the_answer_in_lastanswer_and_the_reply_and_its_time(self):
-        self.store()
+        self.store(answer=answer_data())  # a plain pick with a note: its lastAnswer keeps the note
         item = self.write_for(self.reply_payload(), "items")
         self.assertIsNotNone(item, "the reply batch has no single items write")
         self.assertEqual((item.get("op"), item.get("doc_id")), ("update", CLOSE_ID), "the items write is not an update of the item: %r" % item)
@@ -4220,7 +4254,8 @@ class CloseBatch(FolderCase):
                     held = before["reply"] if isinstance(before.get("reply"), str) and before["reply"].strip() else None
                     found = None if held is None else (before.get("replied") is None or before["replied"] > answered)  # the strict test of reply_newer_than
                     self.assertEqual(found, newer, "run %d finds its thread's reply newer than the answer as %r, not as the scenario names: %r" % (step, found, before))
-                    self.store(item=before, answer=answer_data(choice="b", note="Pick %d" % step, at=answered))
+                    answer = answer_data(choice="b", note="Pick %d" % step, at=answered)
+                    self.store(item=before, answer=answer if with_reply else dropped(answer, "note"))  # a close with no reply takes a plain pick with no note
                     writes = self.good_payload(*(["--reply", "Reply %d." % step] if with_reply else []), mode=mode, now=clock(now))
                     after = apply_writes(before, writes)
                     replaced = {held} if held is not None and found and with_reply else set()

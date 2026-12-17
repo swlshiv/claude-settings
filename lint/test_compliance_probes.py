@@ -2203,7 +2203,7 @@ class LiveHooks(unittest.TestCase):
     NEW_COMMAND = "python3 hooks/changed.py"
     # The SessionStart entry a cloud install writes, shortened. Its command text is unique to this class.
     REFRESH = {"matcher": "startup|resume",
-               "hooks": [{"type": "command", "command": "i=$(cat); bash -s -- --cloud", "timeout": 60}]}
+               "hooks": [{"type": "command", "command": "i=$(cat); bash -s -- --cloud"}]}
 
     def source(self):
         """This checkout's settings.json as a new dict, so a case edits its own copy."""

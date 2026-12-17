@@ -93,6 +93,7 @@ MAP_FILE = os.path.join(ROOT, "lint", "rule_mechanisms.json")
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "checks.yml")
 
 ANCHOR_RE = re.compile(r"<!--\s*rule:([a-z0-9][a-z0-9-]*)\s*-->")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
 # Where a rule id sits in each call that writes a guard.log line (0-based argument index).
 GUARD_RULE_ARG = {"refuse": 2, "record": 2, "ask_command": 0}
 CI_STEP_RE = re.compile(r'^\s*-\s*name:\s*(.+?)\s*$', re.MULTILINE)
@@ -300,7 +301,7 @@ def _label_template(arg):
     return None
 
 
-def _registers_label(node, cites) -> bool:
+def _registers_label(node, cites, wrappers=()) -> bool:
     """True when `node` is a registrar call whose label is one of `cites`, literally or as a rendered template.
 
     A cite whose slot opens with a %-spec shows the template unrendered, not a rendered label, and
@@ -311,7 +312,7 @@ def _registers_label(node, cites) -> bool:
     if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.args):
         return False
     fn = node.func.id
-    if fn not in CASE_REGISTRARS and fn != LB_ADD:
+    if fn not in CASE_REGISTRARS and fn != LB_ADD and fn not in wrappers:
         return False
     cites = {c for c in cites if isinstance(c, str)}
     arg = node.args[0]
@@ -401,7 +402,8 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     matches = [(c, n) for c, n in _defs(tree)
                if n.name == func and (not cls_name or (c is not None and c.name == cls_name))]
     if exists_only:
-        registered = any(_registers_label(n, (name, raw)) for n in ast.walk(tree))
+        wrappers = _label_wrappers(tree)
+        registered = any(_registers_label(n, (name, raw), wrappers) for n in ast.walk(tree))
         if matches or registered or (not cls_name and func in _loop_tables(tree)):
             return None
         return f"`{path}` has no test, case function, or registered case named {name!r}."
@@ -419,12 +421,29 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
                    for n in _live_nodes(tree)):
             return f"`{name}` in `{path}` is never named by code that runs, so no run calls it."
         return None
+    wrappers = _label_wrappers(tree)
     for n in _live_nodes(tree):
         if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-                and n.func.id in CASE_REGISTRARS and n.args
+                and (n.func.id in CASE_REGISTRARS or n.func.id in wrappers) and n.args
                 and isinstance(n.args[0], ast.Constant) and n.args[0].value == name):
             return None
     return f"`{path}` has no test, case function, or live registered case named {name!r}."
+
+
+def _label_wrappers(tree):
+    """Names of module-level defs that pass their own first parameter to a registrar as its label: a section file's
+    `def tgt_send(name, ...): add(name, ...)`. A call to one with a literal label registers a case of that label.
+    A def that registers a fixed label, takes the label and registers nothing, or binds its first parameter anywhere (a normalizing wrapper reads as none: the safe side), is no wrapper."""
+    found = set()
+    for fn in tree.body:
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.args.args:
+            continue
+        first = fn.args.args[0].arg
+        rebound = any(isinstance(n, ast.Name) and n.id == first and isinstance(n.ctx, ast.Store) for n in ast.walk(fn))
+        if not rebound and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in CASE_REGISTRARS and n.args
+               and isinstance(n.args[0], ast.Name) and n.args[0].id == first for n in ast.walk(fn)):
+            found.add(fn.name)
+    return found
 
 
 def link_problem(test_id: str, ref: str, root: str = ROOT):
@@ -523,6 +542,42 @@ def guard_text(root: str) -> str:
 
 def claude_md_anchors(text: str) -> List[str]:
     return [m.group(1) for m in ANCHOR_RE.finditer(text)]
+
+
+class Unknown(Exception):
+    """A read that could not run."""
+
+
+POINTER_WORDS = 40  # the most words a resolved brief pointer carries; some anchors close a whole paragraph
+
+
+class AnchorMap(dict):
+    """The slugs anchor_sentences read. A lookup by `[]` of a slug that is not there raises Unknown, so a pointer to a
+    missing or renamed anchor never reads as empty prose. `in` and `.get` behave as on a dict."""
+
+    def __missing__(self, slug):
+        raise Unknown("no anchor %s in the text: the pointer is dead or the anchor was renamed" % slug)
+
+
+def anchor_sentences(text, budget=POINTER_WORDS):
+    """{slug: the prose since the previous anchor, or the paragraph start, spaces collapsed}, cut to `budget` words
+    (the first words, then an ellipsis on the last one). `budget=None` keeps the whole prose, for a reader that
+    compares sentences rather than resolving a pointer. An anchor inside a code span is a mention of the form, not
+    an anchor. `result[slug]` raises Unknown for a slug that is not an anchor in the text."""
+    found = AnchorMap()
+    for block in re.split(r"\n[ \t]*\n", text.replace("\r\n", "\n")):
+        spans = [m.span() for m in CODE_SPAN.finditer(block)]
+        start = 0
+        for match in ANCHOR_RE.finditer(block):
+            if any(a <= match.start() < b for a, b in spans):
+                continue
+            words = block[start:match.start()].split()
+            if budget is not None and len(words) > budget:
+                words = words[:budget]
+                words[-1] += "..."
+            found[match.group(1)] = " ".join(words)
+            start = match.end()
+    return found
 
 
 def rule_text(root: str = ROOT) -> str:
