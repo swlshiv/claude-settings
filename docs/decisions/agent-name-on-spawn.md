@@ -32,15 +32,15 @@ The send half, under rule `sendmessage-session-id` (the rule that judges a SendM
 ## What is dropped, and why
 
 - Denying an Agent or Task spawn that has no `name`. Not built. The PreToolUse payload may strip `name`, so the rule could refuse every lane spawn. The measure is missing (unmeasured). A guard that denies every spawn is spent the first day.
+- An ask on a bare-id send to a spawn with no name. The old rule asked; the port passes it. Such sends are the common case, so an ask would be noisy (unmeasured here).
 - A rule for `mail send`. Not built. `mail send` takes session addresses, never an agent id, so no agent rule applies there.
 - A spawn made by the Workflow tool. It is no Agent or Task call in the transcript, so a send to it is never judged.
 
 ## Cost
 
 - Per call: no process, no network, no file written. A built-in `SendMessage` with a non-empty `to` reads the session transcript for the lane check, and again for the spawns when that check passes. A session with no cloud session id reads nothing, because the lane check fails first.
-- Scan result: a one-off local scan found no bare-id send to a still-named spawn in any local main-session transcript. The scan is not kept in the repo and has no checked reader, so this record publishes no count.
+- Scan result: bare-id sends to a still-named spawn are rare; unmeasured. The scan is not kept in the repo and has no checked reader, so this record publishes no count.
 - Unmeasured for cloud lanes whose transcripts are not local. The lane proof reads the session's own id from the environment, and local transcripts do not hold it. No local transcript proved a cloud lane.
-- Reviewer's count, not reproduced: 0 raw-id sends to a current name holder, against 61 sends by name.
 - Method: a read-only scan, not kept in the repo. It calls the guard's `spawn_kinds`, `_own_record_is_lane` and `_AGENT_REF`.
 
 ## Limits
