@@ -771,8 +771,19 @@ def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, f
     os.replace(tmp, path)
 
 
+def _from_agent(payload):
+    """reread_check.from_agent, the one home of the test: `agent_id`, or an agent's transcript path. Falls back to
+    `agent_id` alone when that module cannot load."""
+    try:
+        from reread_check import from_agent
+        return from_agent(payload)
+    except Exception as e:
+        sys.stderr.write("swlshiv_precompaction: could not tell an agent from the main session: %s\n" % e)
+        return bool(payload.get("agent_id"))
+
+
 def run_precompact(payload):
-    if payload.get("agent_id"):
+    if _from_agent(payload):
         # An agent's payload carries its parent's session_id; a write here would overwrite the parent's digest.
         return 0
     session_id = payload.get("session_id", "")
@@ -781,8 +792,7 @@ def run_precompact(payload):
     repo_top = _repo_top_level(cwd)
     ensure_handoff_dir(session_id)
     try:
-        from reread_check import from_agent
-        if session_id and not from_agent(payload):   # an agent shares its parent's session_id
+        if session_id:
             drop_plan_reads(session_id)
     except Exception as e:
         sys.stderr.write("swlshiv_precompaction: could not drop the plan reads: %s\n" % e)
@@ -1622,6 +1632,8 @@ def size_note():
 
 
 def run_reorient(payload):
+    if _from_agent(payload):   # an agent shares its parent's session_id: the handoff and its orders are the parent's
+        return 0
     try:
         return _run_reorient(payload)
     finally:
