@@ -7582,7 +7582,8 @@ for (const [width, height] of ASK_AND_SEND_SIZES) {
     assert.ok(Object.values(parts).every((v) => v >= 0.9), `with an ask receipt showing, the send receipt's parts are not all in view at rest (${all}, 90% or more each)`);
   });
 }
-// The ask receipt's own Undo sits beside its words on a short phone (at 500 px high or less and 520 px wide or less), so it stays in view beside a send receipt.
+// At 520 px wide or less the ask receipt's Undo leads, in the first row above its words, not beside them (page.html, the `.askrcpt .sline` rule in its
+// 520 px query). A box that shows the Undo in full can cut the words under it; the first-line cases below read those words.
 test("ask receipt: with a send receipt beside it, the ask receipt's Undo shows in view at rest, at 360 by 480", async (t) => {
   const page = await askAndSendReceipts(t, 360, 480); if (!page) return;
   const undo = await page.evaluate(() => window.__shown("#askRcpt #askUndo"));
@@ -7628,6 +7629,44 @@ for (const [width, height] of SENDS_FIRST_SIZES) {
     await waitFrames(page);
     const undo = await page.evaluate(() => window.__shown("#sentIn > .sent-one:last-child .undo"));
     assert.ok(undo >= 0.99, `with three send receipts sent before the ask, at ${width} by ${height}, the newest send receipt's Undo is ${Math.round(undo * 100)}% in view at rest (99% or more needed)`);
+  });
+}
+
+// The ask receipt's first line, its headline words, with the newest send receipt's Undo: the ask is sent first, then one to three card Sends, and the
+// sheet is shut. The line is read by hit-test over the words span (the span beside the glyph, not the Undo), so Undo over the words, or a box that cuts
+// them, reads low. Each size and count is its own case, so a red names its size, its count and its share.
+const firstWordLineShown = (page) => page.evaluate(() => {
+  const span = document.querySelector("#askRcpt .sline > span:not(.g)"); if (!span) return 0;
+  const range = document.createRange();
+  range.selectNodeContents(span);
+  const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+  if (!rects.length) return 0;
+  const top = Math.min(...rects.map((r) => r.top));
+  let n = 0, all = 0;
+  for (const r of rects) {
+    if (r.top - top > 2) continue;
+    for (let y = r.top + 1; y < r.bottom - 1; y += 2) for (let k = 1; k <= 8; k++) {
+      all++;
+      const h = document.elementFromPoint(r.left + (r.width * k) / 9, y);
+      if (h && span.contains(h)) n++;
+    }
+  }
+  return all ? n / all : 0;
+});
+const FIRST_LINE_SIZES = [[360, 480], [375, 480], [360, 500], [390, 500], [360, 520], [568, 320], [667, 375], [390, 700], [375, 667], [360, 640]];
+for (const [width, height] of FIRST_LINE_SIZES) for (const sends of [1, 2, 3]) {
+  const count = sends === 1 ? "one send receipt" : sends + " send receipts";
+  test(`ask receipt: with an ask sent first and ${count}, the ask receipt's first line and the newest send receipt's Undo are whole at rest, at ${width} by ${height}`, async (t) => {
+    const page = await askAndSendReceipts(t, width, height, null, { sends, askFirst: true }); if (!page) return;
+    assert.equal(await page.locator("#sent .sent-one").count(), sends, `${count} were expected beside the ask receipt at ${width} by ${height}`);
+    assert.equal(await drawnCount(page.locator(ASK.box)), 0, "the Ask box is drawn after the Send, so the sheet is not shut");
+    await need(page.locator("#askRcpt:not([hidden])"), "no ask receipt is showing, so its first line is not tested beside send receipts");
+    await need(page.locator("#sentIn > .sent-one:last-child .undo"), "the newest send receipt has no Undo");
+    await waitFrames(page);
+    const line = await firstWordLineShown(page);
+    assert.ok(line >= 0.99, `with an ask sent first and ${count}, the ask receipt's first line is ${Math.round(line * 100)}% in view at ${width} by ${height} (99% or more needed)`);
+    const undo = await page.evaluate(() => window.__shown("#sentIn > .sent-one:last-child .undo"));
+    assert.ok(undo >= 0.99, `with an ask sent first and ${count}, the newest send receipt's Undo is ${Math.round(undo * 100)}% in view at ${width} by ${height} (99% or more needed)`);
   });
 }
 
