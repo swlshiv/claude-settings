@@ -1,0 +1,20 @@
+{
+  "id": "own-too-complex-b-only",
+  "at": "2026-12-16T23:35:00-06:00",
+  "title": "Of the too-complex-command study, only the one-home shape-line constant and the study note land (his answer: do B)",
+  "ruling": "Owner, 23:35 CST Dec 16, typed in lane too-complex-refusal's chat (relayed by that lane, message 23:35 CST), answering its question on which pieces still land: \"ya but we'd have the record/history so it'd be a quick fix / aproved do B\". Per the lane, B is: land only the one-home shape-line constant SPLIT_RULE and the study note; drop the fg-bash-while-bg foreground-retry exemption and the session-start print. The lane says this narrows ruling own-1128-a-b-c-d-too-complex-all-four-build (the compare step, the constant, the print, the remeasure) and ruling own-1125-b-foreground-retry-passes to option b, and that the dropped pieces stay recoverable from two branches it archives on origin as archive/too-complex-guard-exemption (not yet on origin when triage looked at 23:36 CST). The option letter and the list of dropped pieces are the lane's reading of his \"B\"; page items 1125 and 1128 were already closed on his Dec 11 picks, so no page write was needed. The lane builds B now in lane too-complex-split-rule.",
+  "quote": "ya but we'd have the record/history so it'd be a quick fix / aproved do B",
+  "source": "Message from lane too-complex-refusal to triage, 23:35 CST Dec 16 2026, quoting the owner (relayed; the quote as the lane sent it, the option reading is the lane's and was not checked by triage).",
+  "status": "open",
+  "supersedes": [
+    {
+      "kind": "ruling",
+      "ref": "own-1128-a-b-c-d-too-complex-all-four-build (his ticks a, b, c, d, 20:51 CST Dec 11): narrowed to the constant and the study note"
+    },
+    {
+      "kind": "ruling",
+      "ref": "own-1125-b-foreground-retry-passes (his pick b, 20:55 CST Dec 11): the foreground-retry exemption is dropped"
+    }
+  ],
+  "step": "too-complex-refusal-study"
+}
