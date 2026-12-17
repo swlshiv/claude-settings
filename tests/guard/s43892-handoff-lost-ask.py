@@ -1,4 +1,4 @@
-# section 43891
+# section 43892
 # The handoff-lost-ask rule (decision precompact-handoff). A write to a session handoff that removes a line makes one model
 # call, which gives each removed line a verdict: kept, done or lost. A lost line refuses the write. The refusal names the
 # line by its number, prints the override line from override.offer, and carries no model words. A model that fails or

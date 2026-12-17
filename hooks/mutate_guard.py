@@ -3733,7 +3733,7 @@ MUTATIONS = [
      '        pass',
      "guard", "handoff-plan-unread: after compaction, a Agent spawn that names an unread pointed plan is refused"),
     # ---- handoff-lost-ask (decision precompact-handoff): the refusal in guard_handoff.py. Its cases are
-    # tests/guard/s43891-handoff-lost-ask.py, run by test_guard.py under GUARD_FAMILY=handoff-lost-ask.
+    # tests/guard/s43892-handoff-lost-ask.py, run by test_guard.py under GUARD_FAMILY=handoff-lost-ask.
     ("handoff-lost-ask: a removed lost ask is never refused",
      '            if lost:',
      '            if False:',
