@@ -1803,6 +1803,8 @@ REPO = os.path.abspath(os.path.join(HERE, ".."))
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 STEP_TEXT = ("data/steps", "roadmap/rulings")  # a string literal that holds one of these reads a step or ruled-store folder
 REF_TEXT = ("origin/roadmap", "refs/remotes/origin/roadmap")  # a string literal equal to one of these names the record branch
+ENV_TEXT = ("ROADMAP_STEPS_FOLDER",)  # an env name whose value is the step folder; a literal equal to it reads that folder
+DATA_ROOT = "roadmap/data"  # the folder the step, topic and meta folders sit in; a join that ends here with an unnamed folder reads one
 FOLDER_NAMES = ("STEP_DIR", "STEP_REF", "STORE_REF", "STORE_DIR")  # the constants that hold those folders and refs
 HOME = "lint/ruled_store.py"  # the one home; the scan does not read it
 INCIDENTS = (  # the 2026-11-02 readers that the owner found out of line on 2026-12-16
@@ -1843,8 +1845,15 @@ KEPT = {
     ("skills/project-ops/scripts/brief_from_step.py", "unreadable_files"): "names the store's unreadable files; the callers item moves it",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
     ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",
+    ("skills/roadmap/build.py", "Ref.jsons"): "lists the json files of a roadmap data folder on a git ref, the steps among them; the callers item moves it",
+    ("skills/roadmap/build.py", "Tree.jsons"): "lists the json files of a roadmap data folder in the checkout, the steps among them; the callers item moves it",
+    ("skills/roadmap/build.py", "added_at"): "reads each step's first-commit time from the git log of roadmap/data/steps; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "<module>"): "RECORD_REF, the ref a page stamp is read from; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "parked_mode"): "lists and reads the folder ROADMAP_STEPS_FOLDER names, for the parked lines; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "read_record_stamp"): "reads the page stamp from RECORD_REF; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "read_steps"): "reads the step files of the folder its caller gives, the one ROADMAP_STEPS_FOLDER names; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "single_page"): "reads the folder ROADMAP_STEPS_FOLDER names, for the found-false lines; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "unread_mode"): "lists the folder ROADMAP_STEPS_FOLDER names, for the notify and undelivered lines; the callers item moves it",
 }
 
 
@@ -1860,9 +1869,63 @@ def reader_hits(src, name="<source>"):
     docstrings = {id(node.body[0].value) for node in ast.walk(tree)
                   if isinstance(node, (ast.Module,) + SCOPES) and node.body and _is_text(node.body[0])}
 
-    def reads_text(node):
-        return (isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings
-                and (node.value in REF_TEXT or any(part in node.value for part in STEP_TEXT)))
+    consts = {}  # a module-level name bound to a string the file spells out in full, so a use of the name reads that string
+
+    def reads_text(text):
+        bare = text.strip("/")  # a join's "/" pieces sit at the edge of a run whose other end is unknown
+        return bare in REF_TEXT or bare in ENV_TEXT or any(part in text for part in STEP_TEXT)
+
+    def is_join(func):
+        if isinstance(func, ast.Attribute):
+            return func.attr in ("join", "joinpath")
+        return isinstance(func, ast.Name) and func.id in ("Path", "PurePath")
+
+    def pieces(node):
+        """The pieces of a string-valued expression: a str where the text is known, None where it is not. A join or a `/`
+        puts a "/" between its parts, so a folder spelled across arguments reads as one run."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return [node.value]
+        if isinstance(node, ast.Name) and node.id in consts:
+            return [consts[node.id]]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return pieces(node.left) + pieces(node.right)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            return pieces(node.left) + ["/"] + pieces(node.right)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            return format_pieces(node)
+        if isinstance(node, ast.Call) and is_join(node.func):
+            out = []
+            for i, arg in enumerate(node.args):
+                out += (["/"] if i else []) + pieces(arg)
+            return out
+        return [None]
+
+    def format_pieces(node):
+        """`"%s/%s" % (a, b)`: the template's text between its %s marks, with each argument's pieces between them."""
+        template = pieces(node.left)
+        if len(template) != 1 or template[0] is None:
+            return [None]
+        parts = template[0].split("%s")
+        args = node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
+        if len(args) != len(parts) - 1:
+            return template
+        out = [parts[0]]
+        for arg, part in zip(args, parts[1:]):
+            out += pieces(arg) + [part]
+        return out
+
+    def hits_of(parts):
+        """The `what` of each read in one string expression. The known text between two unknown pieces is one run: a run that
+        names a folder is a read, and a run that ends at the data root with an unknown piece after it reads an unnamed folder."""
+        runs = [""]
+        for part in parts:
+            if part is None:
+                runs.append("")
+            else:
+                runs[-1] += part
+        out = ["text %r" % run[:40] for run in runs if reads_text(run)]
+        out += ["data root joined with an unnamed folder" for run in runs[:-1] if run.rstrip("/").endswith(DATA_ROOT)]
+        return out
 
     def names_folder(node, tainted):
         if isinstance(node, ast.Name):
@@ -1871,17 +1934,37 @@ def reader_hits(src, name="<source>"):
 
     tainted = set()  # a module-level name bound to a read holds it too, so a function that uses that name is a reader
     for stmt in tree.body:
-        if isinstance(stmt, ast.Assign) and any(reads_text(n) or names_folder(n, tainted) for n in ast.walk(stmt.value)):
-            tainted.update(t.id for t in stmt.targets if isinstance(t, ast.Name))
+        if isinstance(stmt, ast.Assign):
+            value, names = pieces(stmt.value), [t.id for t in stmt.targets if isinstance(t, ast.Name)]
+            if len(names) == 1 and None not in value:
+                consts[names[0]] = "".join(value)
+            # A tuple or a call (`re.compile(...)`) is not a piece-wise string, so each string it spells is judged as well.
+            spelled = [n.value for n in ast.walk(stmt.value) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+            if hits_of(value) or any(reads_text(text) for text in spelled) \
+                    or any(names_folder(n, tainted) for n in ast.walk(stmt.value)):
+                tainted.update(names)
     found = []
+
+    def builds(node):
+        """A string expression built from pieces: a join, a `/`, a `+` or a `%`, or a module name bound to a string."""
+        if isinstance(node, ast.Name):
+            return node.id in consts
+        if isinstance(node, ast.BinOp):
+            return isinstance(node.op, (ast.Add, ast.Div, ast.Mod))
+        return isinstance(node, ast.Call) and is_join(node.func)
 
     def visit(node, scope):
         if isinstance(node, SCOPES):
             scope = scope + [node.name]
         where = ".".join(scope) or "<module>"
-        if reads_text(node):
-            found.append((node.lineno, where, "text %r" % node.value[:40]))
-        elif names_folder(node, tainted):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if id(node) not in docstrings and reads_text(node.value):
+                found.append((node.lineno, where, "text %r" % node.value[:40]))
+        elif builds(node):
+            # A run can hold a read that no one constant holds, so each builder is judged on its pieces. A nested builder
+            # is judged again, on a part of the same text: the set below keeps one hit per read.
+            found.extend((node.lineno, where, what) for what in hits_of(pieces(node)))
+        if names_folder(node, tainted):
             found.append((node.lineno, where, "name %s" % (node.id if isinstance(node, ast.Name) else node.attr)))
         elif isinstance(node, ast.ImportFrom) and any(alias.name in FOLDER_NAMES for alias in node.names):
             found.append((node.lineno, where, "import"))
