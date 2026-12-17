@@ -1526,24 +1526,32 @@ LOGIN_FAILURE = (1, "", "Not logged in, please run /login")
 LIMIT_REPLY = (1, "", "Error: credit balance is too low to make this request")
 
 
-def _run_attempts(script):
+def _run_attempts(script, timeout=None, burns=()):
     """Return (verdict, error, attempts) for one invoke_model call. `attempts` holds one dict per child start: its
-    ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN (None when absent), and `creds`, whether a credentials file is in its
-    config dir."""
+    ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN (None when absent), `creds`, whether a credentials file is in its
+    config dir, and `timeout`, the timeout the start was given. `timeout` is the call's budget (None: invoke_model's
+    own). `burns` gives the seconds each start takes on a synthetic clock (cost_probe.FakeClock stands in for
+    decision_watch's `time`), so a later start's budget is read with no sleep."""
     attempts = []
     replies = list(script)
+    burns = list(burns)
+    clock = cost_probe.FakeClock()
 
     def fake_run(argv, **kwargs):
         env = kwargs.get("env") or {}
         cfg_dir = env.get("CLAUDE_CONFIG_DIR", "")
         attempts.append({"key": env.get(KEY_KEY), "token": env.get(TOKEN_KEY),
-                         "creds": os.path.isfile(os.path.join(cfg_dir, dw.CREDENTIALS_FILENAME))})
+                         "creds": os.path.isfile(os.path.join(cfg_dir, dw.CREDENTIALS_FILENAME)),
+                         "timeout": kwargs.get("timeout")})
+        clock.now += (burns.pop(0) if burns else 0)
         reply = replies.pop(0) if replies else LOGIN_FAILURE
         if isinstance(reply, BaseException):
             raise reply
         return _FakeCompletedProcess(*reply)
 
-    verdict, error = _capture_invoke(fake_run)
+    budget = {} if timeout is None else {"timeout": timeout}
+    with mock.patch.object(dw, "time", clock):
+        verdict, error = _capture_invoke(fake_run, **budget)
     return verdict, error, attempts
 
 
@@ -1577,6 +1585,18 @@ def case_hook_key_falls_through_on_a_limit_error():
               starts == keys, "%d child start(s)" % len(attempts))
         check("key_fall_through(%s): each child gets its key and no OAuth token" % label,
               all(a["token"] is None for a in attempts), "a child got an OAuth token")
+
+    # One budget for the whole call (_run_model): the first start burns 30 s of a 100 s timeout, and the second start gets the
+    # 70 s left. Catches: a later start gets the whole timeout again, so a call can run past its one budget.
+    with scratch_config("fall-budget", hook_key_env=FAKE_KEY + "," + FAKE_KEY2):
+        verdict, error, attempts = _run_attempts([LIMIT_REPLY, ANSWER], timeout=100, burns=[30])
+    check("key_fall_through(budget): the second key answers, in two starts, keys in order",
+          verdict == ALLOW and error is None and [a["key"] for a in attempts] == [FAKE_KEY, FAKE_KEY2],
+          "verdict=%s starts=%d" % (verdict, len(attempts)))
+    check("key_fall_through(budget): the first start gets the whole 100 s",
+          len(attempts) > 0 and attempts[0]["timeout"] == 100, "first start timeout: %r" % (attempts[:1],))
+    check("key_fall_through(budget): the second start gets the 70 s left, not 100 s",
+          len(attempts) == 2 and attempts[1]["timeout"] == 70, "second start timeout: %r" % (attempts[1:],))
 
 
 # A failure that is not a login, billing or limit error ends the call on its first child start: a timeout, an answer of
