@@ -3196,7 +3196,8 @@ class DiskStopTest(unittest.TestCase):
         from_stop = line_count(writes)
         out, _ = proc.communicate(timeout=DISK_CAP)
         self.assertEqual(proc.returncode, 28, "verdict exited %s, want 28 for a disk stop: %s" % (proc.returncode, out))
-        self.assertFalse(os.path.exists(marker), "the disk stop sent TERM to the tree: a TERM probe ran: " + open(marker).read())
+        self.assertFalse(os.path.exists(marker), "the disk stop sent TERM to the tree: a TERM probe ran: "
+                         + (open(marker).read() if os.path.exists(marker) else ""))
         self.assertTrue(wait_gone(child, DISK_CAP), "the disk stop did not end the child %d" % child)
         self.assertTrue(wait_gone(grand, DISK_CAP), "the disk stop did not end the child's child %d" % grand)
         written = line_count(writes) - from_stop
@@ -3215,7 +3216,8 @@ class DiskStopTest(unittest.TestCase):
         self.assertTrue(os.path.exists(pidfile), "scope: the child never started, so it was not stopped: " + r.stdout)
         child = int(open(pidfile, encoding="utf-8").read())
         self.assertEqual(r.returncode, 28, "verdict exited %s, want 28 for a disk stop: %s" % (r.returncode, r.stdout))
-        self.assertFalse(os.path.exists(marker), "the disk stop sent the child TERM: its TERM probe ran: " + open(marker).read())
+        self.assertFalse(os.path.exists(marker), "the disk stop sent the child TERM: its TERM probe ran: "
+                         + (open(marker).read() if os.path.exists(marker) else ""))
         self.assertTrue(wait_gone(child, DISK_CAP), "the disk stop did not end the child %d" % child)
 
     @unittest.skipIf(os.name == "nt", HANG_SKIP)
