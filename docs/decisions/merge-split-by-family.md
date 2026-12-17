@@ -2,10 +2,11 @@
 
 ## The ruling
 
-- owner, 2026-12-12 13:53 CST: asked why `merge/merge.py` is one file, and whether that makes sense.
-- owner, 2026-12-12 14:02 CST: asked why the quick check, `lane_lint`, sits in a larger file while the test files are split out, as the decision records are.
-- owner, 2026-12-16 19:41 CST: time to split `merge.py`.
-- **Not ruled:** the owner has not chosen flat modules or a folder. The flat layout below is the lane's reading. A refuter checked it, with verdict holds. The owner may overrule it.
+- **Split the merge tool by family. `merge.py` stays the entry point.** The owner raised the split in three messages:
+  - owner, 2026-12-12 13:53 CST: asked why `merge/merge.py` is one file, and whether that makes sense.
+  - owner, 2026-12-12 14:02 CST: asked why the quick check, `lane_lint`, sits in a larger file while the test files are split out, as the decision records are.
+  - owner, 2026-12-16 19:41 CST: time to split `merge.py`.
+- **Flat or folder: not ruled.** The owner has not chosen flat modules or a folder. The flat layout below is the lane's reading. A refuter checked it, with verdict holds. The owner may overrule it.
 
 ## What it means
 
