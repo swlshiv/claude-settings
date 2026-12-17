@@ -7,6 +7,10 @@ Run it from the repository root:
 
     python3 hooks/test_page_link_check.py
 
+CASE_ONLY=<text> runs only the cases whose name holds the text, so one case runs by name:
+
+    env CASE_ONLY=case_m04 python3 hooks/test_page_link_check.py
+
 The fixtures and the Stop runner are those of hooks/test_waiting_export.py, imported here, not copied. Each
 case runs hooks/feedback_guard.py as the Stop hook does, with the transcript it names. The copy commit comes
 after the 19:00 write, so the export check passes in every case and only the link check can block.
@@ -30,6 +34,7 @@ import case_runner_test  # noqa: E402  the one zero-case check for a hand runner
 LINK = "https://claude.ai/artifact/"  # the link form the reason names
 CODE_URL = "https://claude.ai/code/artifact/" + twe.PAGE_ID  # the same artifact, the other URL form
 WAIT2_URL = "https://claude.ai/artifact/" + twe.PAGE_ID + "2"  # an id that only starts with the page id
+UNLISTED_URL = "https://claude.ai/artifact/unlisted9"  # an artifact the page does not hold, so a write to it is no page write
 MISSING = os.path.join(twe.ROOT, "missing", "transcript.jsonl")  # a transcript path with no file
 FROZEN_NAMES = ("feedback_guard", "settings.json")  # the frozen hook and settings files (hooks/guard_frozen.py)
 
@@ -205,8 +210,16 @@ def case_g06_errored_write_passes():
 
 
 def case_g07_write_to_another_artifact_passes():
-    """P01 with one change: the write goes to the reference artifact."""
-    twe.expect_pass("G07", twe.run_stop("g07", page_repo("g07"), page_turn("Done.", url=twe.REF_URL)))
+    """P01 with one change: the turn writes to the reference artifact and to an artifact the page does not hold. Both
+    writes are filtered out, so no link is owed. A crash in the link check passes with a fail-open note, so the run
+    must print none."""
+    records = ([twe.owner(twe.at(18, 50))] + twe.page_write(twe.at(19), url=twe.REF_URL)
+               + twe.page_write(twe.at(19, 3), tid="w2", url=UNLISTED_URL, doc_id="fb-2")
+               + [twe.say(twe.at(19, 5), "Done.")])
+    p = twe.run_stop("g07", page_repo("g07"), records)
+    twe.expect_pass("G07", p)
+    note = twe.decision_of(p).get("systemMessage") or ""
+    twe.check("G07: no fail-open note, so the link check did not crash", "page link not checked" not in note, note)
 
 
 def case_g08_write_to_an_unexported_collection_passes():
@@ -354,6 +367,29 @@ def case_m02_control_refusal_names_the_session_link_when_it_is_written_to():
                       named=LINK_A)
 
 
+def case_m04_reply_naming_another_accounts_link_blocks():
+    """M01 with one change: the turn writes to acct-b's link, LINK_B, and the last reply names acct-a's link, LINK_A.
+    Another account's link does not answer the write, so the refusal names LINK_B."""
+    root = two_link_repo("m04")
+    twe.check("M04 scope: the session's link is LINK_A, and LINK_B is a link of the page",
+              layout.waiting_page(root, "acct-a") == LINK_A and layout.is_waiting_page_url(root, LINK_B),
+              layout.waiting_page(root, "acct-a"))
+    expect_link_block("M04", twe.run_stop("m04", root, page_turn("Link: " + LINK_A, url=LINK_B),
+                                          extra_env=two_link_env()), named=LINK_B)
+
+
+def case_m05_two_writes_name_the_newest_writes_link():
+    """Two writes in one turn: the first goes to acct-a's link, LINK_A, the second to acct-b's, LINK_B, and the last
+    reply names no link. The refusal names the newest write's link, LINK_B, and not the earlier one."""
+    root = two_link_repo("m05")
+    records = ([twe.owner(twe.at(18, 50))] + twe.page_write(twe.at(19), tid="w1", url=LINK_A)
+               + twe.page_write(twe.at(19, 3), tid="w2", url=LINK_B, doc_id="fb-2")
+               + [twe.say(twe.at(19, 5), "Done.")])
+    obj = expect_link_block("M05", twe.run_stop("m05", root, records, extra_env=two_link_env()), named=LINK_B)
+    reason = obj.get("reason") or ""
+    twe.check("M05: the reason names not the earlier write's link", LINK_A not in reason, reason)
+
+
 CASES = (
     case_p01_writes_page_reply_lacks_id_blocks,
     case_p02_update_of_the_page_blocks,
@@ -389,22 +425,31 @@ CASES = (
     case_b05_receipts_write_with_the_link_passes,
     case_m01_refusal_names_the_link_the_write_went_to,
     case_m02_control_refusal_names_the_session_link_when_it_is_written_to,
+    case_m04_reply_naming_another_accounts_link_blocks,
+    case_m05_two_writes_name_the_newest_writes_link,
 )
 
 
+def selected():
+    """The cases to run: all of them, or with CASE_ONLY set, those whose name holds its text."""
+    only = os.environ.get("CASE_ONLY", "")
+    return tuple(case for case in CASES if only in case.__name__)
+
+
 def main():
-    if case_runner_test.no_cases_exit(CASES, "test_page_link_check"):
+    cases = selected()
+    if case_runner_test.no_cases_exit(cases, "test_page_link_check"):
         return 1
     try:
-        for case in CASES:
+        for case in cases:
             twe.run_case(case)
     finally:
         shutil.rmtree(twe.ROOT, ignore_errors=True)
     if twe.RED_CASES:
-        print("test_page_link_check FAIL: %d of %d cases red" % (len(twe.RED_CASES), len(CASES)))
+        print("test_page_link_check FAIL: %d of %d cases red" % (len(twe.RED_CASES), len(cases)))
         print("red: " + ", ".join(twe.RED_CASES))
         return 1
-    print("test_page_link_check PASS: all %d cases green" % len(CASES))
+    print("test_page_link_check PASS: all %d cases green" % len(cases))
     return 0
 
 
