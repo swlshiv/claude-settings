@@ -2731,7 +2731,7 @@ await test('intercom confirm: the reply says the message is saved, not queued', 
   assert.doesNotMatch(r.text, /queued/i, 'the reply says queued')
 })
 
-await test('intercom confirm: a write that lands and throws, with a read-back that also throws, says Could not tell if it was saved. on one row', async () => {
+await test('intercom confirm: a write that lands and throws, with a read-back that also throws, says Could not tell if it was saved., the draft is gone, and to write it again only when it is not listed', async () => {
   const h = await icHost({ store: new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })]]) })
   await icCmd(h, 'wifi cuts off soon')
   const set = h.$.store.set
@@ -2740,8 +2740,8 @@ await test('intercom confirm: a write that lands and throws, with a read-back th
   h.$.store.get = async k => { if (k.startsWith('intercom:')) throw new Error('read failed'); return get(k) }
   const r = await icCmd(h, 'confirm')
   same(icMsgIds(h.store).length, 1, 'the message write landed before the throw')
-  assert.ok(r.text.split('\n').includes('Could not tell if it was saved.'), `the reply: ${JSON.stringify(r.text)}`)
-  assert.doesNotMatch(r.text, /nothing was saved|nothing saved|write it again|retype|type it again/i, `the reply says nothing was saved, though the message is there: ${JSON.stringify(r.text)}`)
+  same(r.text.split('\n').slice(0, 3), ['Could not tell if it was saved.', 'The draft is gone.', 'If it is not listed, write it again.'], `the first three rows: ${JSON.stringify(r.text)}`)
+  assert.doesNotMatch(r.text, /(?<!If it is not listed, )write it again|nothing was saved|nothing saved|retype|type it again/i, `the reply says nothing was saved, or tells the owner to write it again before the list is checked: ${JSON.stringify(r.text)}`)
 })
 
 await test('intercom confirm: with no other session open and a due time ahead, the reply says sessions open at the due time also get it', async () => {
@@ -3107,6 +3107,14 @@ await test('intercom refusals: with no usable session id, the reply is two rows,
   same(r.text.split('\n'), ['Nothing was saved.', 'This session has no usable id.'], 'the reply to a session with no usable id')
 })
 
+await test('intercom refusals: a time with no words says Add the words to send., and the /intercom <text> row is under it', async () => {
+  const h = await icHost()
+  const rows = (await icCmd(h, 'at 7am')).text.split('\n')
+  const at = rows.indexOf('Add the words to send.')
+  assert.ok(at >= 0, `no Add the words to send. row: ${JSON.stringify(rows)}`)
+  same(rows[at + 1], '/intercom <text>', 'the row under Add the words to send.')
+})
+
 await test('intercom list: a wind-down message has a Wind down. row under its From row', async () => {
   const store = new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })], ['intercom:m1', msgRow({ action: 'wind down', at: NOW - 60_000, due: NOW - 60_000 })]])
   const lines = (await icCmd(await icHost({ store }), '')).text.split('\n')
@@ -3124,6 +3132,12 @@ await test('intercom list: a long sender name keeps the From row and the Due row
   const from = lines.findIndex(l => l.startsWith('From '))
   assert.ok(from >= 0, `no From row: ${JSON.stringify(text)}`)
   assert.match(lines[from + 1], /^  Due \d\d:\d\d\.$/, `the row under the From row is not one Due row: ${JSON.stringify(lines.slice(from, from + 3))}`)
+})
+
+await test('intercom list: a message no session was listed for says No session was open then., on a row of its own', async () => {
+  const store = new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })], ['intercom:m1', msgRow({ recipients: [], at: NOW - 60_000, due: NOW - 60_000 })]])
+  const lines = (await icCmd(await icHost({ store }), '')).text.split('\n')
+  assert.ok(lines.some(l => l.trim() === 'No session was open then.'), `no No session was open then. row: ${JSON.stringify(lines)}`)
 })
 
 await test('intercom output: every row is 60 characters or fewer on each reply, a long text and the refusals included', async () => {
