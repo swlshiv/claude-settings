@@ -23,6 +23,7 @@ VC_NAMED = "The check " + VC_FILE + " will refuse it."  # a forecast that names 
 VC_CI = "CI will pass."  # a forecast that names no file: only a cite can back it
 VC_MISSING = os.path.join(VC_TDIR, "missing.jsonl")  # never written: the unreadable transcript
 VC_DOC = "docs/backing-notes.md"  # a Markdown file at head: not Python, so a test cite to it matches by whole word
+VC_ABSENT = "hooks/test_absent.py"  # never committed: a cite to it names no file at head
 VC_DOC_TEXT = "# Backing\n\nA claim is backed by a cite that names the Backing rule.\n"
 
 
@@ -254,10 +255,35 @@ def vc_opener_check():
     return True, "the guard's ten opener words are lint/_clause.py words"
 
 
+def vc_parity_check():
+    """A read cite backs a claim by the same file-at-head rule in the send guard and in RouteClaimReader.judge. Each
+    fixture names its file in the claim, so the guard's own naming condition holds and only the file-at-head rule differs."""
+    import guard_send_verdict
+    materialize(VC_REPO)
+    stale = guard_send_verdict._stale_cites()
+    files = run_vcs(VC_REPO, "ls-files").stdout.split()
+    rng = namedtuple("Rng", "head batch")("HEAD", {"HEAD:" + name: name for name in files})
+    reader = stale.RouteClaimReader()
+    fixtures = (
+        ("The check %s will refuse it. (test %s::case_refuses_it)" % (VC_FILE, VC_FILE), True),
+        ("The check %s will refuse it. (test %s::case_refuses_it)" % (VC_ABSENT, VC_ABSENT), False),
+        ("The check %s will refuse it. (read %s)" % (VC_FILE, VC_FILE), True),
+        ("The check %s will refuse it. (read %s)" % (VC_ABSENT, VC_ABSENT), False),
+    )
+    for sentence, want in fixtures:
+        guard_backs = guard_send_verdict.cite_backs(sentence, VC_REPO, stale)
+        judge_backs = reader.judge(rng, sentence, []) is None
+        if guard_backs != want or judge_backs != want:
+            return False, ("the send guard backs %s and RouteClaimReader.judge backs %s, want %s, for %r: the file-at-head "
+                           "rule drifted" % (guard_backs, judge_backs, want, sentence))
+    return True, "the send guard and RouteClaimReader.judge agree on a read or test cite's file at head"
+
+
 VC_LOG_CHECKS = (
     ("verdict-claim-send: an unreadable transcript allows the forecast and prints one stderr line", vc_unreadable_check),
     ("verdict-claim-send: a send with no forecast word reads no transcript and prints nothing", vc_no_read_check),
     ("verdict-claim-copy: the guard's ten opener words are lint/_clause.py words", vc_opener_check),
+    ("verdict-claim-copy: the guard and RouteClaimReader.judge agree on a cite's file at head", vc_parity_check),
 )
 # LOG_CHECKS_EXTRA joined LOG_CHECKS in section 40805, so these join LOG_CHECKS directly, with their family set here.
 for _label, _check in VC_LOG_CHECKS:
