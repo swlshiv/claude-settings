@@ -756,7 +756,7 @@ def _full_lint_stage(segment: str) -> str:
 
 # A WHOLE-FILE RUN OF A HEAVY OR LONG SUITE (rule agent-full-lint, decision lanes-run-no-full-ci-job). The suites the batch's CI shards run are named by
 # HEAVY in .github/scripts/touched-tests.py, read from there and never copied (rule building-allow-list-is-the-constant). A LONG suite is a file
-# the table beside the selector lists (SUITE_SECONDS_TAIL); the draft run proves it, so it is not in HEAVY, which the selector skips on a draft.
+# the table beside the selector lists (SUITE_SECONDS_TAIL), and it is judged by its row there. The selector's header says what a draft run runs.
 # No number in code decides the set: the table's list does, since no outsider imposes a bound here (decision outsider-fixed-numbers). A run is narrowed by what its
 # own segment names: the suite behind GUARD_SUITE by an env word, or by an `export` or PowerShell `$env:` assignment in an earlier segment of
 # the same command; any other suite by a test name or `--list` after the file. A script named bare is the file in the folder its segment runs
@@ -1093,8 +1093,7 @@ SUITE_NARROWINGS = (
     "set an env word in the same command that names one family or one case, as `GUARD_FAMILY=<family>` or `MUTATE_ONLY=<case text>`. "
     "`GUARD_SHARD` alone is a slice of the whole run, not a narrowing. An `export` of one of them in an earlier segment of the same command counts. "
     "In PowerShell, assign it first, as `$env:GUARD_FAMILY='<family>'; <the run>`. "
-    "`GUARD_FAMILY=%s` alone is no narrowing: that family takes about 9 minutes on a CI runner, and only the merge queue's full run runs it "
-    "(the draft run's guard shards skip it), so add `MUTATE_ONLY=<case text>` to it." % ", ".join(LONG_GUARD_FAMILIES),
+    "`GUARD_FAMILY=%s` alone is no narrowing: that family takes about 9 minutes on a CI runner, so add `MUTATE_ONLY=<case text>` to it." % ", ".join(LONG_GUARD_FAMILIES),
     "name one test class, or one test of it, after the file, as `<Class>` or `<Class>.<test>`.",
     "name one case after the file, or pass `--list` to run none.",
 )
@@ -1110,7 +1109,8 @@ LONG_SUITE_WHOLE_REASON = (
     "(measured %s), more on a busy Mac while the lanes wait for CPU (decision lanes-run-no-full-ci-job).%s Remedy: run nothing of it here. %s"
 )
 LONG_SUITE_FLAGS = " Only %s runs less than the whole file."
-LONG_SUITE_DRAFT = ("The draft pull request's run runs the whole file for a change that reaches it, so push and let that run prove the rest. "
+LONG_SUITE_DRAFT = ("If your change edits the file, the draft pull request's run runs it whole, so push and let that run prove the rest. "
+                    "Do not take that run as proof of a file your change only reaches. "
                     "A lane with no draft pull request open opens its own first.")
 LONG_SUITE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                     "only the merge queue's full run does, so the cases you run by name are your proof until then.")
