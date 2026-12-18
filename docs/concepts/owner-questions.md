@@ -72,7 +72,7 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 68309a2a3211e980b4da0e9fd03a3e571ad50103
+Built from store commit fcb59a7b902f636b30674fd47a072921375f642c
 
 Built from records commit 21d54d8ee5d155e97d5af792529850538cdada97
 
@@ -90,7 +90,7 @@ Built from records commit 21d54d8ee5d155e97d5af792529850538cdada97
 - owner, 2026-11-13T13:20:00-06:00: `"565 a"` — store own-565-a-poll-30s, step page-data-one-store
 - owner, 2026-11-13T13:20:00-06:00: `"566 a"` — store own-566-a-sort-stopped, step tier-items-sorted
 - owner, 2026-11-13T13:04:25-06:00: `"in general on this artifact can pick stand's not be preselected answers please"` — store page-no-preselected-pick, step page-no-preselected-pick
-- owner, 2026-11-12T21:37:00-06:00: `"sort the artifact by time so i can quickly answer thr newest ones"` — store page-newest-first, step page-sort-newest-first
+- owner, 2026-11-12T21:37:00-06:00: `"sort the artifact by time so i can quickly answer thr newest ones; I would also like for comment times to affect the page's order ranking not just the time of the question's creation, makes sense?"` — store page-newest-first, step page-sort-newest-first
 - owner, 2026-11-12T15:07:00-06:00: `"in general if sessions create options triage should hold those letters the same (or they shd be referenced by IDs each option rather than A B which can be arbitrarily swapped)"` — store r60, step option-keys-match-chat
 - owner, 2026-11-12T12:40:00-06:00: `"the artifact is never operated upon by two accounts at the same time ... so as long as the artifact/data gets exported in a timely enough matter (not real time) it's morerso okay ... if ... the setup with all the lanes + triage is causing some sorta internal lag, then we should still be open to the switchr otue"` — store ow-13-q-max-past-rates-a, step page-data-one-store
 - owner, 2026-11-12T12:35:00-06:00: `"it's weird that ure making half-baked calls; sure approved; A pick reads its ruling before it is sent; no ruling found: <search>"` — store ow-14-q-max-past-rates-a
