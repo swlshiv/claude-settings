@@ -366,11 +366,19 @@ class GhAppRoutes(GhCase):
                 self.assertEqual(seen, [want], "the judged read saw MSYS2_ARG_CONV_EXCL %r, want %r" % (seen, want))
 
     def test_a_token_with_the_session_login_set_is_judged_as_if_no_token_were_set(self):
-        """CLAUDE_GH_SESSION_LOGIN set means the session hook set the token, so the shim judges the call. A read of a listed repo
-        goes with the App token, and the token the environment holds is not sent."""
-        for label, extra in (("GH_TOKEN", {"GH_TOKEN": "owner_token_abc"}), ("GITHUB_TOKEN", {"GITHUB_TOKEN": "owner_token_def"})):
-            with self.subTest(label):
-                self.assertSent(READ, want=True, CLAUDE_GH_SESSION_LOGIN="1", **extra)
+        """CLAUDE_GH_SESSION_LOGIN set means the session hook set the token, so the shim judges the call. An App read takes the
+        App token. An owner call keeps the token the hook set: the real gh gets GH_TOKEN and GITHUB_TOKEN as the environment
+        holds them, and a refused App read runs again with them the same way."""
+        for name, value in (("GH_TOKEN", "owner_token_abc"), ("GITHUB_TOKEN", "owner_token_def")):
+            with self.subTest("%s, an App read" % name):
+                self.assertSent(READ, want=True, CLAUDE_GH_SESSION_LOGIN="1", **{name: value})
+            for arm, args, call_extra in (
+                ("a write on a listed repo", ["pr", "comment", "12", "--body", "x"], {}),
+                ("an unlisted repo", ["api", "-X", "GET", "repos/%s/pulls" % OTHER], {}),
+                ("a refused App read", READ, {"FAKE_GH_APP_FAIL": "403"}),
+            ):
+                with self.subTest("%s, %s" % (name, arm)):
+                    self.assertSent(args, want=value, CLAUDE_GH_SESSION_LOGIN="1", **{name: value}, **call_extra)
 
 
 class GhAppPicks(GhCase):
@@ -642,7 +650,8 @@ class GhRunAsOwner(unittest.TestCase):
 
 class GhAppsDir(unittest.TestCase):
     """apps_dir reads HOME before expanduser, as bin/gh does. On Windows expanduser reads USERPROFILE, so a shell whose HOME
-    names another folder would look for the Apps in the wrong place. Runs on every host: it only computes a path."""
+    names another folder would look for the Apps in the wrong place. Runs on every host: it only computes a path. Its red
+    needs Windows, where expanduser reads USERPROFILE; on Linux the old code is green too."""
 
     def test_apps_dir_reads_home_before_userprofile(self):
         home = os.path.join(run_root(), "home")
