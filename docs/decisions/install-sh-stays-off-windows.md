@@ -10,7 +10,7 @@ owner, 2026-12-18 10:53 CST: "this", on option b: "Delete now. Gain: dead code g
 
 ## Why
 
-- The old reason is being fixed. install.sh landed the POSIX rm shim on Windows. It will skip `bin/rm` on Windows (step 2b), as the old install.ps1 did (rm-path-wrapper, the rm shim decision). On Windows, the destructive-delete guard holds the line.
+- The old reason is fixed. install.sh landed the POSIX rm shim on Windows. It now skips `bin/rm` on Windows (step 2b), as the old install.ps1 did (rm-path-wrapper, the rm shim decision). On Windows, the destructive-delete guard holds the line.
 - One installer keeps one set of steps right. Both files hold 24 of the same steps, and 11 of those differ (see Measured).
 
 ## Windows update path
@@ -29,7 +29,7 @@ Changes at Migration step 2:
 Changes at Migration step 4:
 
 - `merge/install_from_main.sh` moves the pin, then runs `install.sh` on every platform.
-- install.ps1 stops making links and the pin, because its thin start never reaches the old body. On Windows, install.sh makes links when it can, else lands copies, and creates a missing pin (merge-reinstalls-from-main, the reinstall decision).
+- install.ps1 stops making links and the pin, because it is a thin start. On Windows, install.sh makes links when it can, else lands copies, and creates a missing pin (merge-reinstalls-from-main, the reinstall decision).
 - No installer writes the post-merge hook (session pick, step 4c). The thin start removes a marked one (`Remove-ThinPostMergeHook` in install.ps1; decision `post-merge-hook-is-a-fallback`, the hook decision, rewritten in step 4c).
 - install.sh keeps the copy fallback the old install.ps1 had. On a Windows uname, a local run tries one test link in a scratch folder under the Claude folder (`probe_links` in install.sh). If it fails, the whole run lands copies: each file is copied under a temp name, then renamed over its name. A rerun replaces a changed copy. A skill folder is copied under a temp name on the first run, and refreshed in place on a rerun (`land_refresh`): its files are copied over it, then any path the source lacks is removed. The guard files land as the old install.ps1 landed them (decision `install-hooks-whole`): before any hooks file, `stage_guard_set` (the home the cloud stage uses) writes the stamped guard set into `hooks/guard.d/<id>`; `guard.py` lands first, stamped, and switches to that set; the other hooks files follow. A failed stage lands no guard file and fails the run. The set of the run before stays one more run, and older sets go. The manifest records a copy as a file (a skill folder as a folder hash), and the copy marker rule is the one install.sh already has. If the test link works, every path is linked, and one refused link still fails the run. Mac, Linux and cloud runs never probe.
 
@@ -94,11 +94,11 @@ Each step is one PR, in this order.
    f. A local link is made under a temp name (`land_link`), then renamed over its name. A failed link leaves the file there as it was. The first-run backup of a person's file is a copy taken before the rename. A real folder at the name is the one case with a gap: a rename cannot replace a folder.
 3. Move the Windows PATH into install.sh (pick 1 under Session picks). On MINGW, install.sh writes the user PATH as that pick says, and skips its rc-file PATH line on Windows. In this step, move the PATH cases in the PowerShell install suite to the bash suite, hooks/test_install_src.sh. Step 5 deletes that suite, so the move comes first.
 4. Start Windows from install.ps1 and merge/install_from_main.sh.
-   a. install.ps1 becomes a thin start. It does no PATH work, it finds Git Bash as pick 2 under Session picks says, and it removes a post-merge hook already written (pick 3 under Session picks). Its old body stays in the file until step 5, but the thin start never reaches it.
+   a. install.ps1 becomes a thin start. It does no PATH work, it finds Git Bash as pick 2 under Session picks says, and it removes a post-merge hook already written (pick 3 under Session picks).
    b. merge/install_from_main.sh runs install.sh on every platform. It stops dispatching to install.ps1.
    c. install.ps1 stops writing the post-merge hook, and removes one it wrote (pick 3 under Session picks). The owner's 2026-12-15 11:12 CST ruling says only that there is no post-merge hook. This step rewrites post-merge-hook-is-a-fallback in the same PR.
    d. Retire the PowerShell cases that run the whole install.ps1 on Windows (pick 4 under Session picks). The CI step `Install no-gap test, Windows PowerShell 5.1` goes with the PowerShell no-gap suite, whose no-gap case lives on as `putfile_nogap1` in `hooks/test_install_src.sh`. The bash twins run on windows-latest in the `checks-windows` job, through `hooks/test_install_src.sh`: `caseF1`, `caseG1`, `putfile_nogap1`, `winpath_table`, `winpath_twice1`, `winpath_override1`, `winpath_rc1`, `mvretry1`, `mvretry2`, `mvretry3`, `copyfallback1`, `copystall1` and `linkstall1`. The test suite exports `MSYS=winsymlinks:nativestrict` as install.sh does, so its link cases run on a Windows PC that can make links.
-5. Delete install.ps1's old body and the PowerShell install suite, whose cases only load single functions from that body. `install-set.test.ps1` and `install-bin-eol.test.ps1` stay: since step 4d they test `testing/SharedRead.ps1` and a CR scan of tracked scripts, and call nothing in install.ps1. The thin start is the one install file in PowerShell; `install-thin-start.test.ps1` still runs.
+5. Built (PR 5045). Deleted install.ps1's old body and the PowerShell install suite, whose cases only load single functions from that body. `install-set.test.ps1` and `install-bin-eol.test.ps1` stay: since step 4d they test `testing/SharedRead.ps1` and a CR scan of tracked scripts, and call nothing in install.ps1. The thin start is the one install file in PowerShell; `install-thin-start.test.ps1` still runs.
 
 Plan: docs/decisions/install-sh-stays-off-windows.md#migration (all)
 Kind: build
