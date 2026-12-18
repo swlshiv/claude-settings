@@ -179,11 +179,25 @@ pointer_dir() {
   printf '%s' "$d"
 }
 
-# True when DIR is a linked git worktree: --git-dir and --git-common-dir differ only there. Both
-# print relative to DIR, so a string compare is enough. A folder with no .git is not one.
+# abs_git_path DIR OPT: the git path OPT (--git-dir or --git-common-dir) names for DIR, as one resolved absolute path.
+# Git prints it relative to DIR, and from a subfolder of a clone the two paths come out in different forms (absolute
+# against ../.git), so each is resolved here the same way. It avoids `--path-format=absolute`, which needs git 2.31.
+# Fails when git fails.
+abs_git_path() {
+  agp=$(git -C "$1" rev-parse "$2" 2>/dev/null) || return 1
+  [ -n "$agp" ] || return 1
+  ( cd "$1" 2>/dev/null && cd "$agp" 2>/dev/null && pwd -P )
+}
+
+# is_linked_worktree DIR: returns 0 when DIR is a linked git worktree (--git-dir and --git-common-dir differ only
+# there), 1 when it is not, and 2 when DIR holds a .git that git cannot read. A caller that must refuse a linked
+# worktree treats 2 as a refusal, so a failing git never lets the install pass for an unlinked folder. A folder with
+# no .git (a plain copy of the files) is not a worktree, so git failing there returns 1.
 is_linked_worktree() {
-  gd=$(git -C "$1" rev-parse --git-dir 2>/dev/null) || return 1
-  gc=$(git -C "$1" rev-parse --git-common-dir 2>/dev/null) || return 1
+  if ! gd=$(abs_git_path "$1" --git-dir) || ! gc=$(abs_git_path "$1" --git-common-dir); then
+    [ -e "$1/.git" ] && return 2
+    return 1
+  fi
   [ "$gd" != "$gc" ]
 }
 
@@ -332,7 +346,12 @@ under_lock_token() {
 # Under the lock token the helper has just moved the pin, and origin's stable may have moved again since
 # (a fetch between the two): that run takes the pin as the helper made it and skips the commit comparison only.
 # A pin on a branch is refused under the token too: the helper never leaves one.
-if [ -n "$SRC" ] && is_linked_worktree "$SRC"; then
+wt_rc=1
+[ -n "$SRC" ] && { is_linked_worktree "$SRC"; wt_rc=$?; }
+if [ "$wt_rc" = 2 ]; then
+  refuse "git cannot read the git dir of $SRC, so it cannot be told from a linked git worktree; fix that and run the installer again."
+fi
+if [ "$wt_rc" = 0 ]; then
   m=$(clone_of "$SRC")
   if [ -z "$m" ] || [ "$(canon "$SRC")" != "$(canon "$m-live")" ]; then
     refuse "$SRC is a linked git worktree; run the installer from the main clone${m:+ $m}."
