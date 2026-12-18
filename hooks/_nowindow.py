@@ -164,12 +164,10 @@ _REAL_RUN = subprocess.run
 
 
 def run(*args, tree=False, **kwargs):
-    """subprocess.run through the wrappers. `tree=True`, with a timeout, ends the child's whole process tree when the timeout fires:
-    subprocess.run kills the child alone, and a grandchild that holds the output pipes then keeps the call waiting past its timeout.
-    On Windows the tree is walked by taskkill /T while the child lives (its children point at a dead parent afterwards). On POSIX the child
-    starts its own session, and the whole session group is killed, which reaches a grandchild whose parent already ended.
-    With no timeout, and while `subprocess.run` is patched, `tree` changes nothing: a faked run sees every call."""
-    if tree and kwargs.get("timeout") is not None and subprocess.run is _REAL_RUN:
+    """subprocess.run through the wrappers. `tree=True`, on Windows and with a timeout, ends the child's whole process tree when the timeout
+    fires: subprocess.run kills the child alone, and its own children then point at a dead parent that taskkill /T can no longer walk from.
+    Elsewhere, with no timeout, and while `subprocess.run` is patched, `tree` changes nothing: a faked run sees every call."""
+    if tree and os.name == "nt" and kwargs.get("timeout") is not None and subprocess.run is _REAL_RUN:
         return _run_tree(*args, **kwargs)
     return subprocess.run(*args, **_flags(kwargs))
 
@@ -188,24 +186,10 @@ def _reap(proc, exc=None):
         exc.stdout, exc.stderr = out, err
 
 
-def _end_tree(proc):
-    """Ends proc and every process it started. Windows: taskkill while proc lives, because its children still point at it. POSIX: SIGKILL to
-    proc's own group (see _run_tree), which holds even when proc has ended. proc itself is then killed, so a failed tree kill still ends the leader."""
-    if os.name == "nt":
-        if proc.poll() is None:
-            taskkill_tree(proc.pid)
-    else:
-        with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
-    proc.kill()
-
-
 def _run_tree(*args, input=None, capture_output=False, check=False, timeout=None, **kwargs):
     """subprocess.run with a Popen of its own, so the tree can be ended while the child is alive. Same arguments, result and errors as subprocess.run."""
     kwargs = _flags(dict(kwargs, input=input))
     del kwargs["input"]
-    if os.name != "nt":
-        kwargs.setdefault("start_new_session", True)  # the child leads a group of its own, so killpg reaches every process it started
     if input is not None:
         if kwargs.get("stdin") is not None:
             raise ValueError("stdin and input arguments may not both be used.")
@@ -218,11 +202,13 @@ def _run_tree(*args, input=None, capture_output=False, check=False, timeout=None
     try:
         out, err = proc.communicate(input, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
-        _end_tree(proc)
+        if proc.poll() is None:
+            taskkill_tree(proc.pid)  # while the child lives: its children still point at it
+        proc.kill()
         _reap(proc, exc)
         raise
     except BaseException:
-        _end_tree(proc)
+        proc.kill()
         _reap(proc)
         raise
     if check and proc.returncode:
