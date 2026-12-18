@@ -51,6 +51,7 @@ import ruled_store  # noqa: E402,F401  the one reader of the ruling store (lint/
 sys.path.append(os.path.join(os.path.dirname(HERE), "hooks"))  # append: no hook module shadows one this suite imports
 import guard as hook_guard  # noqa: E402  is_test_rel, the one home of what a test path is (hooks/guard.py)
 import guard_merge as merge_guard  # noqa: E402  _ready_stood_shas, the merge guard's reader of a ready line (hooks/guard_merge.py)
+from shared_names import GH_FALLBACK_LOGIN  # noqa: E402  the owner's fallback gh login (hooks/shared_names.py): a lane-lint PASS it posts counts
 CITE_HOMES = audit.cite_homes()  # read live from the repo when this run starts
 
 def printed(out, marker):
@@ -4886,11 +4887,12 @@ def label_call(a):  # a case sets S label_calls: each call's argv, and its calle
     seeded = list((S.get("auth_tokens") or {}).values())
     tok = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     label = "none" if not tok else "owner" if tok in seeded else "other"
+    login = next((k for k, v in (S.get("auth_tokens") or {}).items() if tok and v == tok), None)  # the seeded login whose token the call carries, else None
     body_has = None
     if "--input" in a:
         try: body_has = any(t in open(a[a.index("--input") + 1], encoding="utf-8").read() for t in seeded)
         except OSError: body_has = None
-    open(os.path.join(d, "labels.log"), "a").write(json.dumps({"argv": a, "label": label, "input_has_token": body_has}) + "\n")
+    open(os.path.join(d, "labels.log"), "a").write(json.dumps({"argv": a, "label": label, "login": login, "input_has_token": body_has}) + "\n")
 def git(*c):  # subprocess is imported here, not at the top: most calls never start git, and the import is a measurable part of a start (a Windows .cmd shim pays it per call)
     import subprocess
     return subprocess.run(["git", *c], capture_output=True, text=True, cwd=S["other"]).stdout.strip()  # the "other" clone shares origin with the test's checkout, and gh runs wherever the caller does
@@ -5180,6 +5182,8 @@ try:
             answer_list(cur["check_runs"], "check_runs", {"total_count": len(cur["check_runs"])})
         answer_list(cur["statuses"], "statuses", {"state": combined_state(cur["statuses"]), "sha": sha, "total_count": len(cur["statuses"])})
 
+    elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and os.environ.get("GH_TOKEN") and os.environ["GH_TOKEN"] in [(S.get("auth_tokens") or {}).get(l) for l in S.get("post_not_found_logins", [])]:  # a case's login whose token GitHub answers 404 Not Found to on a comment post: no comment kept
+        raise Refused(api_error(404, "Not Found"))
     elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and S.get("post_rejects_token") and os.environ.get("GH_TOKEN"):  # a case's rejected token: a post that carries GH_TOKEN gets GitHub's 401 and keeps no comment; a post with none goes through
         raise Refused(api_error(401, "Bad credentials"))
     elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and refused(S.get("post_fail"), rel.split("/")[1]):  # a case's failed post: the text gh prints, and no comment kept
@@ -7457,6 +7461,9 @@ class GhHalf(Env):
 
     def test_a_lint_pass_by_another_member_does_not_count_as_proof(self):
         self.assert_lint_by_does_not_count(OTHER_MEMBER)
+
+    def test_a_lint_pass_by_the_fallback_login_as_a_member_counts_as_proof(self):
+        self.assert_lint_by_counts(FALLBACK_MEMBER)
 
 # Run ids on one head: a concurrency-cancelled run, the newer run of the same workflow, and a run of another workflow.
 OLD_RUN, NEW_RUN, CI_RUN = 41368432206, 41368432483, 41368432300
@@ -12301,6 +12308,69 @@ class GitLockReadExhaustion(unittest.TestCase):
         self.assertNotIsInstance(exc, merge.NetStop)
         self.assertEqual(len(calls), 1, calls)
         self.assertEqual(pauses, [])
+
+class UnattendedGitEnv(unittest.TestCase):
+    """merge.py's git calls (sh() and git()) start git with GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never, so a
+    credential prompt cannot wait with no window. Probe 15:19 CST Dec 17 on Windows: with GIT_TERMINAL_PROMPT=0 alone a
+    Git Credential Manager prompt waited until a 25 s kill; with GCM_INTERACTIVE=never it failed in 1 s."""
+    WANT = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+
+    def child_env(self, call):
+        """The env the one child process `call` starts got, with _nowindow.run replaced by a recorder. A call that passes no
+        env gets os.environ, so the two variables are removed from it for the run: the runner's own copies cannot pass."""
+        seen = []
+
+        def record(argv, **kw):
+            env = kw.get("env")
+            seen.append(dict(os.environ) if env is None else dict(env))
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+        with unittest.mock.patch.dict(os.environ), unittest.mock.patch.object(merge._nowindow, "run", record):
+            for name in self.WANT:
+                os.environ.pop(name, None)
+            call()
+        self.assertEqual(len(seen), 1, "the call started %d children, not one" % len(seen))
+        return seen[0]
+
+    def assert_both(self, env):
+        wrong = {name: env.get(name) for name, value in self.WANT.items() if env.get(name) != value}
+        self.assertEqual(wrong, {}, "the git child ran without its unattended-git variables (name: value it got): %r" % wrong)
+
+    def test_the_git_helper_gives_its_git_child_both_variables(self):
+        self.assert_both(self.child_env(lambda: merge.git(".", "ls-remote", "origin")))
+
+    def test_sh_with_no_env_gives_a_git_child_both_variables(self):
+        self.assert_both(self.child_env(lambda: merge.sh(["git", "ls-remote", "origin"])))
+
+    def test_sh_with_a_caller_env_gives_a_git_child_both_variables(self):
+        env = {"PATH": os.environ.get("PATH", "")}
+        self.assert_both(self.child_env(lambda: merge.sh(["git", "fetch", "origin"], env=env)))
+
+    def test_sh_raw_and_live_stderr_give_a_git_child_both_variables(self):
+        for label, kw in (("raw", {"raw": True}), ("live_stderr", {"live_stderr": True})):
+            with self.subTest(branch=label):
+                self.assert_both(self.child_env(lambda: merge.sh(["git", "fetch", "origin"], **kw)))
+
+    def test_control_the_recorder_sees_both_variables_a_caller_passes(self):
+        # Control, green on the old code: a caller's env that holds both reaches the child, so the recorder is not what
+        # fails the cases above.
+        env = dict(self.WANT, PATH=os.environ.get("PATH", ""))
+        self.assert_both(self.child_env(lambda: merge.sh(["git", "fetch", "origin"], env=env)))
+
+    def test_a_caller_value_for_either_variable_is_overridden_and_the_other_keys_stay(self):
+        # The forced values replace a caller's, as the hook's bounded_git and janitor/sweep.py do: a stray
+        # GCM_INTERACTIVE=always or GIT_TERMINAL_PROMPT=1 must not reach the git child, and the caller's other keys must.
+        env = {"PATH": os.environ.get("PATH", ""), "GIT_TERMINAL_PROMPT": "1", "GCM_INTERACTIVE": "always", "CALLER_KEEPS": "kept"}
+        seen = self.child_env(lambda: merge.sh(["git", "fetch", "origin"], env=env))
+        self.assert_both(seen)
+        self.assertEqual(seen.get("CALLER_KEEPS"), "kept", "the caller's own key did not reach the git child: %r" % seen.get("CALLER_KEEPS"))
+
+    def test_a_git_named_by_path_or_exe_gets_both_variables(self):
+        # The program forms stamp_git passes: a git found by its full path, or named git.exe. The gate reads the basename,
+        # so a path does not stop the variables; a gate of `args[0] == "git"` would, and this case turns red.
+        for label, program in (("path", os.path.join("some", "dir", "git")), ("exe", "git.exe")):
+            with self.subTest(form=label):
+                self.assert_both(self.child_env(lambda p=program: merge.sh([p, "ls-remote", "origin"])))
 
 @windows_slice
 class ResolveProgram(unittest.TestCase):
@@ -24352,6 +24422,7 @@ NOT_OWNER = {"login": "mallory", "association": "NONE"}
 SHIVINATE_MEMBER = {"login": "shivinate7", "association": "MEMBER"}  # the repo owner's login in an org repo: its comments read MEMBER
 SHIVINATE_OWNER = {"login": "shivinate7", "association": "OWNER"}  # the same login in a personal repo
 OTHER_MEMBER = {"login": "someone", "association": "MEMBER"}  # another member of the org
+FALLBACK_MEMBER = {"login": GH_FALLBACK_LOGIN, "association": "MEMBER"}  # the owner's fallback login (hooks/shared_names.py): its comments read MEMBER in an org repo too
 
 def lint_body(head, verdict="PASS", n=7):
     """The one literal of a lane-lint comment: the marker, the pull request, the head the lint read, and its verdict."""

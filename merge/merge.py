@@ -341,7 +341,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import gh_app  # noqa: E402  the one home of the GitHub App code (hooks/gh_app.py); the gh shim reads it too
@@ -529,10 +529,21 @@ def shared_deadline(seconds):
     finally:
         _READ_DEADLINE = prior
 
+UNATTENDED_GIT = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+
+def unattended_git_env(env):
+    """`env` (None: this process's) with the two variables that stop a git credential prompt from waiting with no window, set always, so they
+    replace a caller's value (as hooks/mail.py and janitor/sweep.py do); the caller's other keys stay. GIT_TERMINAL_PROMPT=0 covers git's own prompt,
+    GCM_INTERACTIVE=never Git Credential Manager's: with the first alone, a prompt waited until a 25 s kill on Windows with GCM 2.9.0 (probe 15:19 CST
+    Dec 17); with both it failed in 1 s."""
+    return {**(os.environ if env is None else env), **UNATTENDED_GIT}
+
 def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False):
     """-> (code, output): stdout and stderr joined. `stdout_only`: a call that exits 0 gives stdout alone, so a caller that parses the output never reads a
     stderr hint (gh 2.105 prints one with exit 0 in an agent session). A failed call keeps both streams, so a refusal shows the tool's own text.
     `tree`: on Windows a timeout ends the child's whole process tree (_nowindow.run)."""
+    if os.path.splitext(os.path.basename(args[0]))[0].lower() == "git":
+        env = unattended_git_env(env)
     args = [resolve_program(args[0], env), *args[1:]]
     kw = {"tree": True} if tree else {}
     limits = [t for t in (SH_TIMEOUT, timeout) if t is not None]
@@ -619,6 +630,7 @@ NET_ERROR = re.compile(r"(?:^|: )(?:(?:Post|Get|Put|Patch|Delete|Head) \x22https
 # `{"message": "Server Error"}gh: Server Error (HTTP 502)` and `<html>...</html>gh: HTTP 502`. That line ends the output.
 GH_API_TAIL = re.compile(r"gh: (?:[^\n]*\()?HTTP (?:5\d\d|429)\)?\s*\Z|" + _RATE_API_TAIL, re.I)
 
+NOT_FOUND = re.compile(r"\(HTTP 404\)|^HTTP/\d(?:\.\d)? 404\b", re.M)  # gh's error line, or a `-i` status line, for a repo the token cannot see
 AUTH_REJECTED = re.compile(r"\(HTTP 401\)|^HTTP/\d(?:\.\d)? 401\b", re.M)  # gh's error line, or the status line of a `-i` reply, for a rejected token
 
 def is_net(c, out):
@@ -1372,9 +1384,10 @@ class RecordBody(str):
     cid = None
 
 def is_lane_lint_author(c):
-    """True when the comment `c` is the repo owner's: its association is OWNER, or MEMBER with the owner's login (in an org repo the owner's own comments read MEMBER). Another member's does not count."""
+    """True when the comment `c` is the repo owner's: its association is OWNER, or MEMBER with one of the owner's two logins (in an org repo the
+    owner's own comments read MEMBER; the fallback login serves an org the default login cannot reach). Another member's does not count."""
     assoc = c.get("author_association")
-    return assoc == LANE_LINT_AUTHOR or (assoc == LANE_LINT_MEMBER and (c.get("user") or {}).get("login") == GH_DEFAULT_LOGIN)
+    return assoc == LANE_LINT_AUTHOR or (assoc == LANE_LINT_MEMBER and (c.get("user") or {}).get("login") in (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN))
 
 def sort_comment(c, records, lints, number=None):
     """Sort the issue comment `c` into `records` ({PR number: [(body, created_at, updated_at)]}) or `lints` ({PR number: [bodies]}): a review record
@@ -1897,22 +1910,32 @@ class Host:
         return out.strip() if c == 0 and out.strip() and len(out.split()) == 1 else None
 
     def say_will_not_count(self, n, why):
-        """Say a post under the active login is no lane-lint PASS, unless that login is `post_as`: then it counts, and nothing is said."""
-        if self.active_login() != self.post_as:
+        """Say a post under the active login is no lane-lint PASS, unless that login is `post_as` or one of the owner's two logins: then it counts,
+        and nothing is said."""
+        if self.active_login() not in (self.post_as, GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN):
             say(f"merge: {why}, so the comment on #{n} posts under the active login. "
                 f"A lane-lint PASS posted that way will not count; only {self.post_as}'s comment does.")
 
     def post_comment(self, n, body):
         """Post `body` as a comment on pull request n (REST POST issues/n/comments, through gh). A failed post is a Stop.
         With `post_as` set, the post carries that login's token in its own environment alone. A token that cannot be read, or that GitHub rejects (HTTP 401),
-        posts once under the active login and says so: only the owner's login counts as a lane-lint PASS (LANE_LINT_MEMBER). Nothing new refuses."""
+        posts once under the active login and says so: only the owner's two logins count as a lane-lint PASS (LANE_LINT_MEMBER). A 404 under the default
+        login, which cannot see an org it is not in, posts once more as the fallback login. Nothing new refuses."""
         token = None
         if self.post_as:
             token = self.login_token(self.post_as)
             if token is None:
                 self.say_will_not_count(n, f"no token for {self.post_as} could be read (`gh auth token --user {self.post_as}`)")
         c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body}, token=token)
-        if c and token and AUTH_REJECTED.search(out):
+        if c and token and self.post_as == GH_DEFAULT_LOGIN and NOT_FOUND.search(out):
+            # The default login cannot see this repo (an org it is not in), so the owner's fallback login posts instead; its comment counts.
+            fallback = self.login_token(GH_FALLBACK_LOGIN)
+            if fallback is None:
+                say(f"merge: {GH_DEFAULT_LOGIN} got 404 on #{n}, and no token for {GH_FALLBACK_LOGIN} could be read, so no second post is made.")
+            else:
+                say(f"merge: {GH_DEFAULT_LOGIN} got 404 on #{n}, so the comment posts once more as {GH_FALLBACK_LOGIN}.")
+                c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body}, token=fallback)
+        elif c and token and AUTH_REJECTED.search(out):
             self.say_will_not_count(n, f"GitHub rejected the token of {self.post_as} for the post on #{n}")
             c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body})
         if c:
@@ -7712,7 +7735,7 @@ REVIEW_MARKER = "<!-- review-record -->"
 # The lane-lint comment (decision lanes-run-no-full-ci-job): `merge --lane-lint <pr>` posts it on a PASS, and `--reviewed` and the join read it. The one home of its form.
 LANE_LINT_MARKER = "<!-- lane-lint -->"
 LANE_LINT_AUTHOR = "OWNER"  # the check trusts the comment's author, not its text
-LANE_LINT_MEMBER = "MEMBER"  # the association the owner's login reads in an org repo; only GH_DEFAULT_LOGIN counts
+LANE_LINT_MEMBER = "MEMBER"  # the association the owner's login reads in an org repo; only GH_DEFAULT_LOGIN or GH_FALLBACK_LOGIN counts
 
 def lint_body(n, head, result="PASS"):
     """-> the lane-lint comment text: the marker, the pull request, the head the lint read, and its result, one per line."""
