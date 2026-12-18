@@ -6698,7 +6698,7 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         lines = [l for l in out.splitlines() if "will not count" in l]
         self.assertEqual(lines, [], "the active login is the owner's, so the PASS counts, and a line still says it will not:\n" + out)
 
-    def test_when_the_token_read_fails_on_the_owners_fallback_login_no_line_says_it_will_not_count(self):  # red on dc0ec3ddd2: the fallback login's MEMBER comment counts, so the line is false there
+    def test_when_the_token_read_fails_on_the_owners_fallback_login_no_line_says_it_will_not_count(self):  # the fallback login's MEMBER comment counts, so a "will not count" line is false for it; its green control is the case above
         tm.install_gh_shim(self)
         tm.GhHalf.set(self, login=GH_FALLBACK_LOGIN, checks_seq=[[("touched", "pass", "")]], label_calls=True)  # the active login is the owner's fallback; no owner token is seeded
         self.use_ci_job(PASSING, 0)
