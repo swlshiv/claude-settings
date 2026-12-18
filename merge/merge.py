@@ -529,10 +529,21 @@ def shared_deadline(seconds):
     finally:
         _READ_DEADLINE = prior
 
+UNATTENDED_GIT = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+
+def unattended_git_env(env):
+    """`env` (None: this process's) with the two variables that stop a git credential prompt from waiting with no window, set always, so they
+    replace a caller's value (as hooks/mail.py and janitor/sweep.py do); the caller's other keys stay. GIT_TERMINAL_PROMPT=0 covers git's own prompt,
+    GCM_INTERACTIVE=never Git Credential Manager's: with the first alone, a prompt waited until a 25 s kill on Windows with GCM 2.9.0 (probe 15:19 CST
+    Dec 17); with both it failed in 1 s."""
+    return {**(os.environ if env is None else env), **UNATTENDED_GIT}
+
 def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False):
     """-> (code, output): stdout and stderr joined. `stdout_only`: a call that exits 0 gives stdout alone, so a caller that parses the output never reads a
     stderr hint (gh 2.105 prints one with exit 0 in an agent session). A failed call keeps both streams, so a refusal shows the tool's own text.
     `tree`: on Windows a timeout ends the child's whole process tree (_nowindow.run)."""
+    if os.path.splitext(os.path.basename(args[0]))[0].lower() == "git":
+        env = unattended_git_env(env)
     args = [resolve_program(args[0], env), *args[1:]]
     kw = {"tree": True} if tree else {}
     limits = [t for t in (SH_TIMEOUT, timeout) if t is not None]
