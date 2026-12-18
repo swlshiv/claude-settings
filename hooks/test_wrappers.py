@@ -35,7 +35,7 @@ Contract, from decision guard-hooks-fail-closed:
   guard_core goes to guard.log. Every name other
   files reach through `guard` still resolves.
 - The install stamp (decision install-hooks-whole): guard.py and each guard_*.py in hooks/ hold exactly one
-  line equal to the placeholder that install.sh and install.ps1 stamp. A line that drifted would install
+  line equal to the placeholder that install.sh stamps. A line that drifted would install
   unstamped, and the guard would then deny every call.
 - The SessionStart clone refresh runs merge/install_from_main.sh. That helper runs install.sh in the pin on every
   platform, Windows included (decision install-sh-stays-off-windows). The refresh cases stub uname to each platform's value.
