@@ -341,7 +341,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import gh_app  # noqa: E402  the one home of the GitHub App code (hooks/gh_app.py); the gh shim reads it too
@@ -630,6 +630,7 @@ NET_ERROR = re.compile(r"(?:^|: )(?:(?:Post|Get|Put|Patch|Delete|Head) \x22https
 # `{"message": "Server Error"}gh: Server Error (HTTP 502)` and `<html>...</html>gh: HTTP 502`. That line ends the output.
 GH_API_TAIL = re.compile(r"gh: (?:[^\n]*\()?HTTP (?:5\d\d|429)\)?\s*\Z|" + _RATE_API_TAIL, re.I)
 
+NOT_FOUND = re.compile(r"\(HTTP 404\)|^HTTP/\d(?:\.\d)? 404\b", re.M)  # gh's error line, or a `-i` status line, for a repo the token cannot see
 AUTH_REJECTED = re.compile(r"\(HTTP 401\)|^HTTP/\d(?:\.\d)? 401\b", re.M)  # gh's error line, or the status line of a `-i` reply, for a rejected token
 
 def is_net(c, out):
@@ -1383,9 +1384,10 @@ class RecordBody(str):
     cid = None
 
 def is_lane_lint_author(c):
-    """True when the comment `c` is the repo owner's: its association is OWNER, or MEMBER with the owner's login (in an org repo the owner's own comments read MEMBER). Another member's does not count."""
+    """True when the comment `c` is the repo owner's: its association is OWNER, or MEMBER with one of the owner's two logins (in an org repo the
+    owner's own comments read MEMBER; the fallback login serves an org the default login cannot reach). Another member's does not count."""
     assoc = c.get("author_association")
-    return assoc == LANE_LINT_AUTHOR or (assoc == LANE_LINT_MEMBER and (c.get("user") or {}).get("login") == GH_DEFAULT_LOGIN)
+    return assoc == LANE_LINT_AUTHOR or (assoc == LANE_LINT_MEMBER and (c.get("user") or {}).get("login") in (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN))
 
 def sort_comment(c, records, lints, number=None):
     """Sort the issue comment `c` into `records` ({PR number: [(body, created_at, updated_at)]}) or `lints` ({PR number: [bodies]}): a review record
@@ -1923,7 +1925,13 @@ class Host:
             if token is None:
                 self.say_will_not_count(n, f"no token for {self.post_as} could be read (`gh auth token --user {self.post_as}`)")
         c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body}, token=token)
-        if c and token and AUTH_REJECTED.search(out):
+        if c and token and self.post_as == GH_DEFAULT_LOGIN and NOT_FOUND.search(out):
+            # The default login cannot see this repo (an org it is not in), so the owner's fallback login posts instead; its comment counts.
+            fallback = self.login_token(GH_FALLBACK_LOGIN)
+            if fallback is not None:
+                say(f"merge: {GH_DEFAULT_LOGIN} cannot reach #{n}, so the comment posts as {GH_FALLBACK_LOGIN}.")
+                c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body}, token=fallback)
+        elif c and token and AUTH_REJECTED.search(out):
             self.say_will_not_count(n, f"GitHub rejected the token of {self.post_as} for the post on #{n}")
             c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body})
         if c:
@@ -7723,7 +7731,7 @@ REVIEW_MARKER = "<!-- review-record -->"
 # The lane-lint comment (decision lanes-run-no-full-ci-job): `merge --lane-lint <pr>` posts it on a PASS, and `--reviewed` and the join read it. The one home of its form.
 LANE_LINT_MARKER = "<!-- lane-lint -->"
 LANE_LINT_AUTHOR = "OWNER"  # the check trusts the comment's author, not its text
-LANE_LINT_MEMBER = "MEMBER"  # the association the owner's login reads in an org repo; only GH_DEFAULT_LOGIN counts
+LANE_LINT_MEMBER = "MEMBER"  # the association the owner's login reads in an org repo; only GH_DEFAULT_LOGIN or GH_FALLBACK_LOGIN counts
 
 def lint_body(n, head, result="PASS"):
     """-> the lane-lint comment text: the marker, the pull request, the head the lint read, and its result, one per line."""
