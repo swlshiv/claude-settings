@@ -365,6 +365,13 @@ class GhAppRoutes(GhCase):
                 seen = self.msys_seen()
                 self.assertEqual(seen, [want], "the judged read saw MSYS2_ARG_CONV_EXCL %r, want %r" % (seen, want))
 
+    def test_a_token_with_the_session_login_set_is_judged_as_if_no_token_were_set(self):
+        """CLAUDE_GH_SESSION_LOGIN set means the session hook set the token, so the shim judges the call. A read of a listed repo
+        goes with the App token, and the token the environment holds is not sent."""
+        for label, extra in (("GH_TOKEN", {"GH_TOKEN": "owner_token_abc"}), ("GITHUB_TOKEN", {"GITHUB_TOKEN": "owner_token_def"})):
+            with self.subTest(label):
+                self.assertSent(READ, want=True, CLAUDE_GH_SESSION_LOGIN="1", **extra)
+
 
 class GhAppPicks(GhCase):
     """Which App reads a repo when several App folders exist: the App whose repos list it, else the App listing "*", else
