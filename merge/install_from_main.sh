@@ -276,13 +276,13 @@ pin_commit() {
 sync_main() {
   git remote get-url origin >/dev/null 2>&1 || return 0
   tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 30"
-  if ! GIT_TERMINAL_PROMPT=0 $tmo git fetch -q origin "+refs/heads/main:refs/remotes/origin/main" >/dev/null 2>&1; then
+  if ! GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never $tmo git fetch -q origin "+refs/heads/main:refs/remotes/origin/main" >/dev/null 2>&1; then
     echo "install_from_main.sh: WARN: could not fetch origin main; installing local main as it is" >&2
     return 0
   fi
   # A $REF that cannot be fetched counts as missing, even when an earlier fetch left origin/$REF behind: that copy would
   # pin a branch origin no longer has. The pin then follows local main, and the run says so once.
-  if [ "$REF" != main ] && ! GIT_TERMINAL_PROMPT=0 $tmo git fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF" >/dev/null 2>&1; then
+  if [ "$REF" != main ] && ! GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never $tmo git fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF" >/dev/null 2>&1; then
     ref_gone=1
   fi
   have=$(git rev-parse --verify -q refs/heads/main) || fail "$no_main"

@@ -529,10 +529,21 @@ def shared_deadline(seconds):
     finally:
         _READ_DEADLINE = prior
 
+UNATTENDED_GIT = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+
+def unattended_git_env(env):
+    """`env` (None: this process's) with the two variables that stop a git credential prompt from waiting with no window, set always, so they
+    replace a caller's value (as hooks/mail.py and janitor/sweep.py do); the caller's other keys stay. GIT_TERMINAL_PROMPT=0 covers git's own prompt,
+    GCM_INTERACTIVE=never Git Credential Manager's: with the first alone, a prompt waited until a 25 s kill on Windows with GCM 2.9.0 (probe 15:19 CST
+    Dec 17); with both it failed in 1 s."""
+    return {**(os.environ if env is None else env), **UNATTENDED_GIT}
+
 def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False):
     """-> (code, output): stdout and stderr joined. `stdout_only`: a call that exits 0 gives stdout alone, so a caller that parses the output never reads a
     stderr hint (gh 2.105 prints one with exit 0 in an agent session). A failed call keeps both streams, so a refusal shows the tool's own text.
     `tree`: on Windows a timeout ends the child's whole process tree (_nowindow.run)."""
+    if os.path.splitext(os.path.basename(args[0]))[0].lower() == "git":
+        env = unattended_git_env(env)
     args = [resolve_program(args[0], env), *args[1:]]
     kw = {"tree": True} if tree else {}
     limits = [t for t in (SH_TIMEOUT, timeout) if t is not None]
@@ -7124,8 +7135,8 @@ def queue_section_clash(wt, base_ref, n, sha, entries):
     A queue run builds the head onto those entries, and git merges two section files under one number clean, so only a read of the numbers sees the clash. Added files only, read as
     section_names_changed reads them: a renumbering rename is an add of the new name. The head adds no section file: nothing more is read. A read that cannot run (a diff or blob read, an entry head
     the clone lacks, a missing runner) raises UnknownStop, never clear. The free number in the text is one above the highest header among main's section files at `base_ref`, the head's added files and
-    every entry's added files. An entry file whose path the head also adds is skipped: the same path is the same file, which the head holds because it merged that entry's branch. Cost: one `git diff` for the head and one per entry,
-    one batch blob read for the head's added files and one per entry that adds a section file, and (only when a clash is found) one ls-tree and one batch blob read of main's folder; no fetch."""
+    every entry's added files. An entry file is skipped only against the head file of the same path: that is the same file, which the head holds because it merged that entry's branch. A different head file with the entry file's number clashes.
+    Cost: one `git diff` for the head. Only when the head adds a section file: one `git diff` per entry, one batch blob read for the head's added files and one per entry that adds a section file. Only when a clash is found: one ls-tree and one batch blob read of main's folder. No fetch."""
     import _guard_sections, rule_audit
 
     def unknown(why, remedy="Run again."):
@@ -7144,8 +7155,8 @@ def queue_section_clash(wt, base_ref, n, sha, entries):
         for m, head in entries:
             files = section_names_changed(wt, base_ref, head, folder, "A")
             ahead.append((m, head, _guard_sections.from_texts(git_blobs(wt, head, sorted(files))) if files else []))
-        clashes = [(name, num, m, head, other) for name, num, _ in added if num is not None  # a path the head also adds is the one file (the head took the entry's branch): no clash, and a same-path conflict of bytes is merge-tree's
-                   for m, head, files in ahead for other, o, _ in files if o == num and other not in mine]
+        clashes = [(name, num, m, head, other) for name, num, _ in added if num is not None  # the same path is the one file (the head took the entry's branch): no clash, and a same-path conflict of bytes is merge-tree's; a different head file with the entry file's number clashes
+                   for m, head, files in ahead for other, o, _ in files if o == num and other != name]
         if not clashes:
             return ""
         held = main_sections(wt, base_ref, folder)
@@ -7161,7 +7172,7 @@ def queue_clash(host, wt, n, sha, base_ref):
     an entry ahead adds (queue_section_clash, read against `base_ref`), else "". The text names each entry
     and its files; a conflict only in generated pages (is_generated_page) is said to be so, because those pages are rebuilt, not merged by hand. A read that could not run (the queue, a head the
     checkout lacks (the caller fetched the branch heads before the lock), a merge-tree that gave no answer, a section read) refuses (READ_CITE, a failed read refuses): it raises Stop, and nothing is enqueued. A clash found by another entry's read is reported first, with the unreadable entries named.
-    Cost: one GraphQL read and one merge-tree per entry; for the section read, one `git diff` for the head and one per entry, one blob read for the head's added section files (only when it adds any) and one per entry that adds a section file, and, only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
+    Cost: one GraphQL read and one merge-tree per entry; for the section read, one `git diff` for the head; only when the head adds a section file, one `git diff` per entry, one blob read for the head's added section files and one per entry that adds a section file; only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
     try:
         entries = [(m, head) for m, head in getattr(host, "queue_entries", lambda: [])() if m != n]
     except Stop as e:  # an unreadable queue refuses: a clash with an entry ahead cannot be ruled out (READ_CITE)
