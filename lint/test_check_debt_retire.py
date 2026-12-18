@@ -1278,7 +1278,7 @@ class HangStop(Case):
 
 class NoWallBound(unittest.TestCase):
     """The run path has no wall clock: no TIMEOUT constant, and no timeout parameter on the functions that run a Retire suite.
-    The hang stop ends a run (owner ruling, 10:53 CST Dec 18)."""
+    A Retire suite is stopped by the hang value alone, so a suite that is still making output is never cut short."""
 
     def test_w1_the_module_holds_no_wall_timeout_constant(self):
         self.assertFalse(hasattr(D, "TIMEOUT"), "lint/check_debt_retire.py still holds a wall TIMEOUT (%r), which bounds each Retire suite" % getattr(D, "TIMEOUT", None))
