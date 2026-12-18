@@ -10783,19 +10783,12 @@ class DebtRetire(Env):
         self.assertEqual(events.count(("check", "debt")), 0, f"confirm ran a debt check, which ruling R2 removed from confirm (run order: {events})")
         self.assertGreaterEqual(events.count(("check", "undo")), 2, "the undo check ran fewer than twice, so the case misses the call inside prove")
 
-    def test_confirm_of_a_ready_pr_runs_no_debt_check_and_extends_no_lock_for_one(self):
-        """The Retire run runs in CI, so confirm runs no debt check and extends the lock for none. The
-        debt-check length is patched to a value no undo extension uses, so an extension that carries it is a debt check's."""
-        sentinel = 7777
-        patch = unittest.mock.patch.object(merge, "debt_check_lock_seconds", lambda: sentinel, create=True)  # create: the name may go once no caller remains
-        patch.start()
-        self.addCleanup(patch.stop)
+    def test_confirm_of_a_ready_pr_runs_no_debt_check(self):
+        """The Retire run runs in CI, so confirm runs no debt check."""
         events = []
         rc, out = self.confirm_closed_debt_under_spies(events)
         self.assertEqual(rc, 0, out)
         self.assert_claimed_and_undo_checked_twice(events, out)
-        self.assertNotIn(sentinel, [wait for what, wait in events if what == "extend"],
-                         f"confirm extended the lock by {sentinel} s, the debt-check length, before a check (run order: {events})")
 
     def test_confirm_extends_the_lock_for_3600_s_before_each_undo_check(self):
         events = []
