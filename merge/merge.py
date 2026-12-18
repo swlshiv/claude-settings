@@ -532,10 +532,11 @@ def shared_deadline(seconds):
 UNATTENDED_GIT = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
 
 def unattended_git_env(env):
-    """`env` (None: this process's) with the two variables that stop a git credential prompt from waiting with no window, each added only when
-    absent so a caller's value stands. GIT_TERMINAL_PROMPT=0 covers git's own prompt, GCM_INTERACTIVE=never Git Credential Manager's: with the first
-    alone, a prompt waited until a 25 s kill on Windows with GCM 2.9.0 (probe 15:19 CST Dec 17); with both it failed in 1 s."""
-    return {**UNATTENDED_GIT, **(os.environ if env is None else env)}
+    """`env` (None: this process's) with the two variables that stop a git credential prompt from waiting with no window, set always, so they
+    replace a caller's value (as hooks/mail.py and janitor/sweep.py do); the caller's other keys stay. GIT_TERMINAL_PROMPT=0 covers git's own prompt,
+    GCM_INTERACTIVE=never Git Credential Manager's: with the first alone, a prompt waited until a 25 s kill on Windows with GCM 2.9.0 (probe 15:19 CST
+    Dec 17); with both it failed in 1 s."""
+    return {**(os.environ if env is None else env), **UNATTENDED_GIT}
 
 def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False):
     """-> (code, output): stdout and stderr joined. `stdout_only`: a call that exits 0 gives stdout alone, so a caller that parses the output never reads a
