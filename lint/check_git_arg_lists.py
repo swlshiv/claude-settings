@@ -10,8 +10,9 @@ cure is `rev_input` in hooks/git_reads.py plus `--stdin`. A call that is bounded
 
 Reads each non-test .py file under hooks, lint, merge, janitor and bin with the language's own parser. A call is a git revision
 read when it names `log` or `rev-list` and either its first list argument starts with the string "git" or it calls a function named
-git or ending in `_git`. A starred argument is exempt when it is the enclosing function's own `*args` (a forwarder). Exits 0 and prints
-nothing when clean; exits 1 and prints each site as `check_git_arg_lists: FAIL: path:line: ...`. A file it cannot parse is red.
+git or ending in `_git`. A starred argument is exempt when it is the enclosing function's own `*args` (a forwarder), a fixed flag set or an
+ALL-CAPS constant. It reads the direct forms only: a list built in a name and passed on, a caller of a helper not named git or
+`*_git`, and the folders actions/ and .github/scripts/ are not read. Exits 0 and prints nothing when clean; exits 1 and prints each site as `check_git_arg_lists: FAIL: path:line: ...`. A file it cannot parse is red.
 """
 import ast
 import os
@@ -47,6 +48,11 @@ def _concat_parts(node):
     return [node]
 
 
+def _fixed(node):
+    """True for a spread that cannot grow with the repo: a fixed flag set, or an ALL-CAPS module constant."""
+    return _constant_list(node) or (isinstance(node, ast.Name) and node.id.isupper())
+
+
 def _own_varargs(stack):
     for scope in reversed(stack):
         if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -73,7 +79,7 @@ def _unbounded_parts(call, stack):
         if after_dashes:
             continue
         if isinstance(arg, ast.Starred):
-            if not (isinstance(arg.value, ast.Name) and arg.value.id == forwarder) and not _constant_list(arg.value):
+            if not (isinstance(arg.value, ast.Name) and arg.value.id == forwarder) and not _fixed(arg.value):
                 found.append("*" + ast.unparse(arg.value))
         elif isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Add) and _starts_with_git(_leftmost(arg)):
             for part in _concat_parts(arg)[1:]:
@@ -81,7 +87,7 @@ def _unbounded_parts(call, stack):
                     found.append("+ " + ast.unparse(part))
         elif _starts_with_git(arg):
             found += ["*" + ast.unparse(e.value) for e in arg.elts if isinstance(e, ast.Starred)
-                      and not (isinstance(e.value, ast.Name) and e.value.id == forwarder) and not _constant_list(e.value)]
+                      and not (isinstance(e.value, ast.Name) and e.value.id == forwarder) and not _fixed(e.value)]
     return found
 
 
