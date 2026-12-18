@@ -189,14 +189,28 @@ abs_git_path() {
   ( cd "$1" 2>/dev/null && cd "$agp" 2>/dev/null && pwd -P )
 }
 
+# under_git_repo DIR: returns 0 when DIR or a folder above it holds a .git (file or folder), the places git looks.
+under_git_repo() {
+  ugr=$(cd "$1" 2>/dev/null && pwd -P) || return 1
+  while :; do
+    [ -e "$ugr/.git" ] && return 0
+    [ "$ugr" = / ] && return 1
+    ugr=$(dirname "$ugr")
+  done
+}
+
 # is_linked_worktree DIR: returns 0 when DIR is a linked git worktree (--git-dir and --git-common-dir differ only
-# there), 1 when it is not, and 2 when DIR holds a .git that git cannot read. A caller that must refuse a linked
-# worktree treats 2 as a refusal, so a failing git never lets the install pass for an unlinked folder. A folder with
-# no .git (a plain copy of the files) is not a worktree, so git failing there returns 1.
+# there), 1 when it is not, and 2 when git fails on DIR although a repo sits at or above it. A caller that must
+# refuse a linked worktree treats 2 as a refusal, so a failing git never lets the install pass for an unlinked folder.
+# A folder with no .git is checked through the repo git finds above it, so a plain subfolder of a linked worktree
+# is linked too. Only a folder with no repo at or above it (a plain copy of the files) returns 1 when git fails.
+# On 2, wt_git_err holds the first line git printed, for the refusal to show.
 is_linked_worktree() {
+  wt_git_err=""
   if ! gd=$(abs_git_path "$1" --git-dir) || ! gc=$(abs_git_path "$1" --git-common-dir); then
-    [ -e "$1/.git" ] && return 2
-    return 1
+    under_git_repo "$1" || return 1
+    wt_git_err=$(git -C "$1" rev-parse --git-dir --git-common-dir 2>&1 >/dev/null | sed -n 1p)
+    return 2
   fi
   [ "$gd" != "$gc" ]
 }
@@ -213,7 +227,10 @@ clone_of() { git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^wor
 # The pin name has four copies; change all together: this file, hooks/session_start.sh (sh cannot source
 # this file), hooks/guard_frozen.py (LIVE_PIN_SUFFIX) and merge/install_from_main.sh (builds the name).
 live_pin_clone() {
-  is_linked_worktree "$1" || return 1
+  # Returns is_linked_worktree's own code when it is not 0, so a 2 (unreadable) stays distinct from a 1 (not linked).
+  # A caller reads any non-zero as "not the pin"; the install gate below refuses a 2 on the source.
+  is_linked_worktree "$1"; lp_rc=$?
+  [ "$lp_rc" = 0 ] || return "$lp_rc"
   lp_clone=$(clone_of "$1")
   [ -n "$lp_clone" ] || return 1
   lp_dir=$(canon "$1")
@@ -349,7 +366,7 @@ under_lock_token() {
 wt_rc=1
 [ -n "$SRC" ] && { is_linked_worktree "$SRC"; wt_rc=$?; }
 if [ "$wt_rc" = 2 ]; then
-  refuse "git cannot read the git dir of $SRC, so it cannot be told from a linked git worktree; fix that and run the installer again."
+  refuse "git cannot read the repo at or above $SRC, so it cannot be told from a linked git worktree${wt_git_err:+ (git said: $wt_git_err)}; fix that and run the installer again."
 fi
 if [ "$wt_rc" = 0 ]; then
   m=$(clone_of "$SRC")
@@ -450,7 +467,7 @@ take_install_lock
 # checkout <clone>-live, a worktree on a detached HEAD at origin's stable commit (local main when the clone
 # holds no origin/stable), never at the clone, whose branch changes. Made here when missing; only merge/install_from_main.sh moves it. Cloud
 # mode and a clone with no main branch stay unpinned.
-if [ "$CLOUD" != 1 ] && [ -n "$SRC" ] && [ -e "$SRC/.git" ] && ! is_linked_worktree "$SRC"; then
+if [ "$CLOUD" != 1 ] && [ -n "$SRC" ] && [ -e "$SRC/.git" ] && { is_linked_worktree "$SRC"; [ "$?" = 1 ]; }; then
   if main_commit=$(pin_commit "$SRC") && [ -n "$main_commit" ]; then
     # The one WARN for the fallback: pin_commit runs inside $(...) several times, so it cannot say this itself.
     if [ "$(pin_what "$SRC")" = "local main" ] && [ "$REF" != main ]; then
