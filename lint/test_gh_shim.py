@@ -452,15 +452,22 @@ class GhOwnerCalls(GhCase):
 class GhPassThrough(GhCase):
     """The calls the shim hands on at once, with no App judgement: CLAUDECODE unset, a token already set, no app.json."""
 
-    def test_with_CLAUDECODE_unset_no_python_starts_and_the_owner_runs_the_call(self):
-        recdir = self.path("py")
-        self.recorder(os.path.join(recdir, "bin"), "python3")  # a stub that logs each start; first on PATH
-        path = os.pathsep.join([self.shimbin, self.fakebin, os.path.join(recdir, "bin"), self.toolsbin])
-        self.clear_log()
-        r = self.gh(*READ, claude=False, PATH=path)
-        self.assertEqual(self.calls(recdir), [], "python started with CLAUDECODE unset: %r" % self.calls(recdir))
-        got = self.sent()
-        self.assertEqual(got, [("UNSET", " ".join(READ))], "the owner's run was %r (exit %d: %s)" % (got, r.returncode, r.stderr))
+    def test_a_pass_through_starts_no_python_and_the_owner_runs_the_call(self):
+        # CLAUDE_GH_OWNER exits at once even with the session login set: the owner's call, with no judge.
+        cases = (
+            ("CLAUDECODE unset", {"claude": False}),
+            ("CLAUDE_GH_OWNER set, session login set", {"CLAUDE_GH_OWNER": "1", "CLAUDE_GH_SESSION_LOGIN": "1"}),
+        )
+        for n, (label, extra) in enumerate(cases):
+            with self.subTest(label):
+                recdir = self.path("py%d" % n)
+                self.recorder(os.path.join(recdir, "bin"), "python3")  # a stub that logs each start; first on PATH
+                path = os.pathsep.join([self.shimbin, self.fakebin, os.path.join(recdir, "bin"), self.toolsbin])
+                self.clear_log()
+                r = self.gh(*READ, PATH=path, **extra)
+                self.assertEqual(self.calls(recdir), [], "python started (%s): %r" % (label, self.calls(recdir)))
+                got = self.sent()
+                self.assertEqual(got, [("UNSET", " ".join(READ))], "the owner's run (%s) was %r (exit %d: %s)" % (label, got, r.returncode, r.stderr))
 
     def test_a_token_already_set_passes_the_call_untouched(self):
         cases = (("GH_TOKEN", {"GH_TOKEN": "owner_token_abc"}, "owner_token_abc"),
