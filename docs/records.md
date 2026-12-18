@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 45b3514c33631ab21ab68fa278735068329a6fff
+Built from commit 3ec11eec82a319969e2a06bca60ed90a0ad35009
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -733,7 +733,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `red-run-revert-keeps-pending` | A plain `git revert` of a `Red-run: ci-pending` commit leaves the original pending: `lint/check_red_run.py --base` still fails it until a later `ci` line with N 1 or more names it. | [`docs/debts/red-run-revert-keeps-pending.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/red-run-revert-keeps-pending.md) |
 | `red-run-trailer-flag-skipped` | `git commit -m m --trailer "Red-run: none: x" && git push` is refused, though the commit's message gets a valid Red-run trailer from `--trailer`. | [`docs/debts/red-run-trailer-flag-skipped.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/red-run-trailer-flag-skipped.md) |
 | `refresh-lock-untested` | The SessionStart refresh holds a lock directory in the config dir. | [`docs/debts/refresh-lock-untested.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/refresh-lock-untested.md) |
-| `refresh-no-main-fallback` | When origin has no `stable` branch, an existing cloud clone or mirror keeps its old files with a WARN, and the own-checkout fetch leaves the checkout as it is. | [`docs/debts/refresh-no-main-fallback.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/refresh-no-main-fallback.md) |
 | `refusal-route-around-guard` | A test-author gets a refusal on an Edit of a path, then writes the same file with Bash and Python. | [`docs/debts/refusal-route-around-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/refusal-route-around-guard.md) |
 | `refusal-settle-reads` | When the refusals file holds a row with a `tool_use_id`, each Stop reads the whole transcript and every `<session>/subagents/*.jsonl` file, to tell an agent's refused call from the orchestrator's. | [`docs/debts/refusal-settle-reads.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/refusal-settle-reads.md) |
 | `refused-spawn-read-as-launched` | On 2026-12-12 at 16:13 CST the waiting-page lane sent two agent spawns together. | [`docs/debts/refused-spawn-read-as-launched.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/refused-spawn-read-as-launched.md) |
