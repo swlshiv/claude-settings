@@ -471,7 +471,6 @@
 - under-provisioning-unguarded: nothing catches a too-weak model before the rework cycle, except the step-up and the floor. Decision: agent-model-cap Fix: none — rare and harmless. Until: 2026-11-19
 - done-line-tier-unchecked: no check reads which tier a lane ran, so a Done line need not name a tier above Sonnet. report_guard.py cannot see the model. Decision: agent-model-cap Fix: none — rare and harmless. Until: 2026-11-20
 - detached-launch-heredoc-blind: an & job inside bash <<EOF is not seen, because the rule drops each heredoc body first. Decision: detached-launch-refused Fix: none — rare and harmless. Until: 2026-11-21
-- agent-end-resume-fails-after-removal: a resume of a finished agent fails once its worktree is gone after the idle limit. the last agent's tree waits for the session-end sweep. Decision: when-a-worktree-may-be-removed Fix: none — rare and harmless. Until: 2026-11-22
 - merge-net-retry-linux-unmeasured: bin/merge proof on the Mac clone is not measured. Linux is unmeasured. Decision: none Fix: none — needs the Mac. Until: 2026-11-23
 - stop-guardrail-tool-block-unknown: runtime blocking of tools in the isolated judge call is UNKNOWN, not PASS, because a raw subprocess in the sandbox cannot authenticate. Decision: stop-guardrail-became-a-command-hook Fix: none — needs the Mac. Until: 2026-11-24
 - stamp-banchi-adoption-step: Banchi must retire its branch-side claim in make merge before running stamp --check, or the check refuses its own numbers. Decision: one-shared-record-stamp Fix: none — owner decides. Until: 2026-11-25
