@@ -1,0 +1,1 @@
+- install-sh-retries-every-error: mv_retry (install.sh) retries any mv error. A real failure costs about 2.4 s. Decision: none. Fix: none — rare and harmless. Until: 2026-11-22.
