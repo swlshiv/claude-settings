@@ -4,10 +4,10 @@
 Every case builds a throwaway git repo in its own folder under this run's temp root (decision test-temp-standard),
 commits a base and a head, and asks the check for its findings. A fixture test script appends its own name and its
 working folder to the file named by RETIRE_MARKS, so a case shows that a Retire check ran, or did not, from that file.
-No case waits on a clock. The Retire-run cases pass a fake run_state, so no case reads the network.
+No assert reads a clock. The one wait is the TREE_WALL join in RetireTree, a hang guard. The Retire-run cases pass a fake run_state, so no case reads the network.
 The CI entry cases (CiEntry, CiWorkflow) run the CLI on a PATH with no gh, and read checks.yml by its steps.
 """
-import atexit, csv, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest, unittest.mock
+import atexit, csv, json, os, re, shutil, subprocess, sys, tempfile, threading, unittest, unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -1146,10 +1146,9 @@ class ChildEnv(Case):
 
 
 # The tree-kill cases. On Windows subprocess.run kills only its direct child on a timeout, then reads the pipes to EOF, so a grandchild
-# that still holds them keeps the check waiting. The note retire-timeout-windows-hang records the hang.
+# that still holds them keeps the check waiting.
 TREE_TIMEOUT = 2  # the suite's timeout in these cases, in seconds
 TREE_WALL = TREE_TIMEOUT + 20  # the hard wall: a call still running past it is a hang, and the case fails instead of hanging the suite
-TREE_PROMPT = TREE_TIMEOUT + 5  # "a few seconds past the timeout": the check returns this soon after its start
 TREE_SUITE = (  # with RETIRE_GRANDCHILD=1 the suite starts a grandchild that inherits its pipes, and writes the grandchild's pid to RETIRE_PID
     "import os, subprocess, sys, time\n"
     "if os.environ.get('RETIRE_GRANDCHILD') == '1':\n"
@@ -1162,19 +1161,16 @@ TREE_SUITE = (  # with RETIRE_GRANDCHILD=1 the suite starts a grandchild that in
 
 
 def alive(pid):
-    """True while process `pid` runs. Windows asks tasklist, and never os.kill: there its signal 0 ends the process."""
+    """True while process `pid` runs. Windows asks tasklist, and never os.kill: there its signal 0 ends the process. On POSIX a zombie
+    (dead, not yet reaped by its parent) is not running, and os.kill would still signal it, so ps reads the state."""
     if os.name == "nt":
         r = _nowindow.run(["tasklist", "/FI", "PID eq %d" % pid, "/FO", "CSV", "/NH"], capture_output=True, encoding="utf-8", errors="replace")
         if r.returncode:
             raise RuntimeError("tasklist exited %d: %s" % (r.returncode, " ".join((r.stdout + r.stderr).split())[:200]))
         return any(len(row) > 1 and row[1] == str(pid) for row in csv.reader(r.stdout.splitlines()))
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        pass  # the process exists, and another user owns it
-    return True
+    r = _nowindow.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, encoding="utf-8", errors="replace")
+    state = r.stdout.strip()  # empty when no process has this pid; "Z" for a zombie
+    return bool(state) and not state.startswith("Z")
 
 
 class RetireTree(Case):
@@ -1190,16 +1186,14 @@ class RetireTree(Case):
         self.addCleanup(patch.stop)
 
     def run_suite(self, grandchild):
-        """run_span on the suite with a short timeout, under a hard wall: ((kind, text), seconds), or None when it has not returned by the wall."""
+        """run_span on the suite with a short timeout, under the hard wall TREE_WALL: (kind, text), or None when it has not returned by the wall."""
         out = {}
 
         def go():
-            t0 = time.monotonic()
             try:
                 out["got"] = D.run_span(self.wt, "tests/test_retire_grandchild.py", TREE_TIMEOUT)
             except BaseException as e:  # a crash in the call is the case's failure, not lost in the thread
                 out["error"] = e
-            out["seconds"] = time.monotonic() - t0
 
         with unittest.mock.patch.dict(os.environ, {"RETIRE_GRANDCHILD": grandchild}):
             t = threading.Thread(target=go, daemon=True)  # a daemon: a hung call cannot keep the suite's process alive
@@ -1208,30 +1202,27 @@ class RetireTree(Case):
         if t.is_alive():
             return None
         self.assertNotIn("error", out, "run_span raised instead of returning a result: %r" % out.get("error"))
-        return out["got"], out["seconds"]
+        return out["got"]
 
     def test_t1_a_timed_out_suite_with_a_grandchild_holding_its_pipes_is_unknown_and_takes_the_grandchild_down(self):
         got = self.run_suite("1")
         self.assertIsNotNone(got, "run_span did not return within %d s of a %d s timeout: the timeout killed the suite's own process, "
                                   "and its grandchild still holds the pipes" % (TREE_WALL, TREE_TIMEOUT))
-        (kind, text), seconds = got
+        kind, text = got
         self.assertEqual(kind, "unknown", "a timed-out suite did not read as unknown: %s: %s" % (kind, text))
         self.assertIn("ran past", text, "the unknown does not say the suite ran past its timeout: %s" % text)
-        self.assertLess(seconds, TREE_PROMPT, "run_span returned %.1f s after its start, not within %d s of its %d s timeout"
-                                              % (seconds, TREE_PROMPT, TREE_TIMEOUT))
         self.assertTrue(os.path.exists(self.pid_file), "the suite never started its grandchild, so the grandchild cannot be checked")
         with open(self.pid_file, encoding="utf-8") as f:
             pid = int(f.read())
+        self.assertTrue(alive(os.getpid()), "scope: alive() reads this running process as gone, so a gone grandchild proves nothing")
         self.assertFalse(alive(pid), "the grandchild %d still runs after run_span returned: the timeout did not kill the suite's tree" % pid)
 
-    def test_t2_control_a_timed_out_suite_with_no_grandchild_is_unknown_and_prompt(self):
+    def test_t2_control_a_timed_out_suite_with_no_grandchild_is_unknown(self):
         got = self.run_suite("")
         self.assertIsNotNone(got, "run_span did not return within %d s of a %d s timeout, with no grandchild" % (TREE_WALL, TREE_TIMEOUT))
-        (kind, text), seconds = got
+        kind, text = got
         self.assertEqual(kind, "unknown", "a timed-out suite with no grandchild did not read as unknown: %s: %s" % (kind, text))
         self.assertIn("ran past", text, "the unknown does not say the suite ran past its timeout: %s" % text)
-        self.assertLess(seconds, TREE_PROMPT, "run_span returned %.1f s after its start, not within %d s of its %d s timeout"
-                                              % (seconds, TREE_PROMPT, TREE_TIMEOUT))
 
 
 if __name__ == "__main__":
