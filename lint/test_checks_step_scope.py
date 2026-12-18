@@ -574,7 +574,6 @@ MAIN_STEPS = [
     'Python 3.9 floor fixture suite',
     'No-window spawn check',
     'PowerShell syntax check, install.ps1',
-    'Pointer encoding test, install.test.ps1',
     'Install thin start suite',
     'STE lint',
     'STE lint action fixture suite',
@@ -1944,11 +1943,8 @@ READY_LIST_SKIPS = {
     ("checks-debt-retire", "Debt retire check"): "needs the guard shards' results from the CI run (DEBT_RETIRE_SHARD_PROVEN) and the "
                                                  "pull request's base and head from its event",
     ("checks-rest", "PowerShell syntax check, install.ps1"): "needs pwsh, which this Mac does not have",
-    ("checks-rest", "Pointer encoding test, install.test.ps1"): "a PowerShell test that needs pwsh, which this Mac does not have",
     ("checks-windows", "Report the Windows environment"): "prints the Windows runner's own environment (its ps and python); no Mac lane "
                                                           "reproduces it",
-    ("pointer-windows", "Pointer encoding test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
-                                                                          "Windows PowerShell 5.1",
     ("pointer-windows", "Install set test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
                                                                     "Windows PowerShell 5.1",
     ("pointer-windows", "Memory monitor test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
