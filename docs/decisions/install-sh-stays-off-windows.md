@@ -6,7 +6,7 @@ owner, 2026-12-15 11:12 CST: install.sh is the one installer on every platform: 
 
 owner, 2026-12-15 12:10 CST: the speed-up lands first. install.sh swaps its per-file program starts for shell built-ins before any other step in Migration.
 
-owner, 2026-12-18 10:53 CST: delete install.ps1's old body now, though open draft PR 4847 (branch build/page-next) adds about 152 lines to it. That lane drops its edits to dead code.
+owner, 2026-12-18 10:53 CST: "this", on option b: "Delete now. Gain: dead code gone today. Lose: PR 4847 needs a conflict fix, and its edits to that body are dropped."
 
 ## Why
 
@@ -92,13 +92,13 @@ Each step is one PR, in this order.
    d. install.sh writes `COPY_MARKER` only when `INSTALL_FAILED` is 0: the `: > "$COPY_MARKER"` line near the end of install.sh.
    e. `retired10` (suite function `retired_case10` in `hooks/test_install_src.sh`) passes on Windows with the `nativestrict` export, the `MSYS` block near the top of install.sh.
    f. A local link is made under a temp name (`land_link`), then renamed over its name. A failed link leaves the file there as it was. The first-run backup of a person's file is a copy taken before the rename. A real folder at the name is the one case with a gap: a rename cannot replace a folder.
-3. Move the Windows PATH into install.sh (pick 1 under Session picks). On MINGW, install.sh writes the user PATH as that pick says, and skips its rc-file PATH line on Windows. In this step, move the PATH cases in install.test.ps1 to the bash suite, hooks/test_install_src.sh. Step 5 deletes install.test.ps1, so the move comes first.
+3. Move the Windows PATH into install.sh (pick 1 under Session picks). On MINGW, install.sh writes the user PATH as that pick says, and skips its rc-file PATH line on Windows. In this step, move the PATH cases in the PowerShell install suite to the bash suite, hooks/test_install_src.sh. Step 5 deletes that suite, so the move comes first.
 4. Start Windows from install.ps1 and merge/install_from_main.sh.
    a. install.ps1 becomes a thin start. It does no PATH work, it finds Git Bash as pick 2 under Session picks says, and it removes a post-merge hook already written (pick 3 under Session picks). Its old body stays in the file until step 5, but the thin start never reaches it.
    b. merge/install_from_main.sh runs install.sh on every platform. It stops dispatching to install.ps1.
    c. install.ps1 stops writing the post-merge hook, and removes one it wrote (pick 3 under Session picks). The owner's 2026-12-15 11:12 CST ruling says only that there is no post-merge hook. This step rewrites post-merge-hook-is-a-fallback in the same PR.
    d. Retire the PowerShell cases that run the whole install.ps1 on Windows (pick 4 under Session picks). The CI step `Install no-gap test, Windows PowerShell 5.1` goes with the PowerShell no-gap suite, whose no-gap case lives on as `putfile_nogap1` in `hooks/test_install_src.sh`. The bash twins run on windows-latest in the `checks-windows` job, through `hooks/test_install_src.sh`: `caseF1`, `caseG1`, `putfile_nogap1`, `winpath_table`, `winpath_twice1`, `winpath_override1`, `winpath_rc1`, `mvretry1`, `mvretry2`, `mvretry3`, `copyfallback1`, `copystall1` and `linkstall1`. The test suite exports `MSYS=winsymlinks:nativestrict` as install.sh does, so its link cases run on a Windows PC that can make links.
-5. Delete install.ps1's old body and `install.test.ps1`, whose cases only load single functions from that body. `install-set.test.ps1` and `install-bin-eol.test.ps1` stay: since step 4d they test `testing/SharedRead.ps1` and a CR scan of tracked scripts, and call nothing in install.ps1. The thin start is the one install file in PowerShell; `install-thin-start.test.ps1` still runs.
+5. Delete install.ps1's old body and the PowerShell install suite, whose cases only load single functions from that body. `install-set.test.ps1` and `install-bin-eol.test.ps1` stay: since step 4d they test `testing/SharedRead.ps1` and a CR scan of tracked scripts, and call nothing in install.ps1. The thin start is the one install file in PowerShell; `install-thin-start.test.ps1` still runs.
 
 Plan: docs/decisions/install-sh-stays-off-windows.md#migration (all)
 Kind: build
