@@ -9,7 +9,7 @@ Modes:
 - CwdChanged: The same write, run again when the working folder changes. It rewrites the marked line in place and
   leaves every other line of the file alone.
 
-Claude Code runs this file at session start and after each cd:
+Claude Code runs this file at session start (settings.json wires SessionStart only; the login does not depend on the folder):
 
   stdin  : one JSON object, ignored (empty or broken input is fine)
   stdout : nothing
