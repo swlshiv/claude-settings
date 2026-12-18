@@ -28,6 +28,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -144,6 +145,24 @@ def installed_checkout(wt):
     return os.path.dirname(common) if os.path.basename(common) == ".git" else None
 
 
+def run_suite(cmd, cwd, timeout, env):
+    """subprocess.run's result for one suite, with its whole process tree ended when the timeout fires or the call is interrupted: a grandchild
+    that holds the output pipes cannot hold the check past its timeout. Windows: `_nowindow.run(tree=True)` walks the tree with taskkill.
+    POSIX: the suite leads a session of its own, and SIGKILL to its group reaches every process it started, even when the suite itself ended."""
+    kw = dict(cwd=cwd, env=env, encoding="utf-8", errors="replace")
+    if os.name == "nt":
+        return _nowindow.run(cmd, capture_output=True, timeout=timeout, tree=True, **kw)
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, **kw) as proc:
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.kill()  # the leader too, when the group kill failed; Popen's exit then waits for it and closes the pipes
+            raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
 def run_span(wt, span, timeout):
     """(kind, text) for one test: red on a non-zero exit, unknown when it could not run (exit 77 too), else None.
     A named span (`<file>::<Name>`) runs as `python3 <file> <Name>`: unittest.main() picks the case from argv."""
@@ -157,8 +176,7 @@ def run_span(wt, span, timeout):
     env = {k: v for k, v in os.environ.items() if k not in CHILD_SECRETS}  # the PR head's test code never reads the CLI's token
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     try:
-        r = _nowindow.run([exe, *argv[1:], path] + ([name] if name else []), cwd=wt, capture_output=True, encoding="utf-8", errors="replace",
-                                  timeout=timeout, env=env, tree=True)
+        r = run_suite([exe, *argv[1:], path] + ([name] if name else []), cwd=wt, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         hint = "" if name or not path.endswith(".py") else "; name cases as `%s::<Class.test>` so the Retire runs only what it needs" % path
         return "unknown", "%s ran past %d s%s" % (span, timeout, hint)
