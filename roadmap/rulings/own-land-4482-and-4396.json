@@ -1,0 +1,11 @@
+{
+  "id": "own-land-4482-and-4396",
+  "at": "2026-12-17T19:28:00-06:00",
+  "title": "Land PR 4482 and PR 4396: they are the Coordinator's to land",
+  "ruling": "Owner, 19:28 CST Dec 17, typed (relayed by the Coordinator, message 19:3x CST Dec 17): \"I think they are yours -- go ahead and land them, seems 4482 is anyways read so just enqueue it and then 4396 has only 1 failing\". The Coordinator reads it as: PR 4482 and PR 4396 are its to land, it enqueues PR 4482 when its run is green, and PR 4396 needs a lane for a main-in. The words say nothing of a merge flag or a head; the merge goes through the merge tool under every merge check.",
+  "quote": "I think they are yours -- go ahead and land them, seems 4482 is anyways read so just enqueue it and then 4396 has only 1 failing",
+  "source": "Message from the Coordinator to triage, 19:3x CST Dec 17 2026, quoting the owner (relayed; the Coordinator's REST read of PR states was not repeated by triage beyond the two PR reads in the step note).",
+  "status": "open",
+  "supersedes_none": "process-only: assigns two open PRs to the Coordinator to land; the Coordinator's inbox lines fb-1928-1 and fb-1928-2 point at step land-pr-4482-and-4396-owner-asked",
+  "step": "land-pr-4482-and-4396-owner-asked"
+}
