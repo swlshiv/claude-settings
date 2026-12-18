@@ -27,6 +27,8 @@ page's: another role's `items` collection, and --rebuild or --merge with --colle
 WAITING_DIR is the `waiting-data` folder of the record branch (`layout.py path <root> waiting-data`). With --page,
 the page's bytes land in `page/page.html`, and its designData block in `page/designData.json`. A file is written
 only when its bytes differ.
+The commit step also writes `view.json` beside the copy (view.py: the open items, rulings and unread lines the phone page
+reads), in the same commit. It is derived: `changed N` does not count it, and a copy that did not change makes no diff.
 
 An export into a git checkout, --all too, first runs the "Record branch check" below, so a checkout that fails it is
 `unknown` and nothing is written or committed. One difference: a copy folder with no commit yet, a repo's first export,
@@ -175,6 +177,7 @@ SIGHTINGS = "sightings"  # sightings/<item id>.json: {"open": [account labels wh
 KEEP_UNFETCHED = COLLECTIONS
 COLLECTION_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # copy of lint/layout.py COLLECTION, for the same reason
 PAGE_FOLDER, DESIGN_FILE, PAGE_FILE, FILES_FOLDER = "page", "designData.json", "page.html", "files"
+VIEW_FILE = "view.json"  # the waiting copy's view (view.py): derived from the copy, written in the commit step, no doc
 MARKER = ".complete"  # the session touches it in a collection folder after the last list page
 BATCH_SIZE = 50
 BATCH_BYTES = 900000  # one ArtifactData batch call stays under about 1 MB
@@ -890,7 +893,7 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
         # a mistyped or empty label would otherwise skip every entry and still exit 0, which reads as a clean copy
         raise Stop("unknown - --account %r matches no link of any registry entry, so nothing was exported" % account, UNKNOWN)
     worst, held_any, unchecked = 0, False, False
-    exported, fetches = [], set()
+    exported, viewed, fetches = [], [], set()
     for entry in entries:
         name = entry["id"]
         if entry["export"] is False:  # held in the registry, never exported: no folder needed, nothing written
@@ -921,6 +924,8 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
             if commit:
                 verdict = leftover_verdict(verdict, out)
             exported.append(out)  # a `same` one too: commit_copies skips a clean copy
+            if entry["role"] == layout.WAITING_ROLE:
+                viewed.append(out)
         except Stop as stop:
             verdict, unknown, held, code = str(stop), None, [], stop.code
         except Exception as err:  # one artifact's crash must not hide the verdict of the others
@@ -932,7 +937,7 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
             print("%s: %s" % (name, line))
         held_any = held_any or bool(held)
         worst = max(worst, code)
-    if commit and not commit_copies(exported, unchecked) and not unchecked:  # unchecked already exits 2
+    if commit and not commit_copies(exported, unchecked, viewed) and not unchecked:  # unchecked already exits 2
         worst = max(worst, CRASH)
     return worst or (HELD if held_any else 0)  # a held item is 4 only when nothing worse (1, 2 or 3) happened
 
@@ -966,13 +971,13 @@ def batch_bytes(count, entries_total):
 
 def read_copy(waiting, collections, page_rules=True):
     """The `set` entries of each doc in the copy `waiting`, in sorted folder then doc_id order. `page/` is no doc. With
-    `page_rules` (the waiting page's copy, no --collections), `sightings/` is no doc either, and a closed item that is no
+    `page_rules` (the waiting page's copy, no --collections), `sightings/` and `view.json` are no docs either, and a closed item that is no
     arbiter ruling is left out with its answer and receipt."""
     entries = []
     if os.path.isdir(waiting):
         for name in sorted(os.listdir(waiting)):
             folder = os.path.join(waiting, name)
-            if name == PAGE_FOLDER or (name == SIGHTINGS and page_rules):
+            if name == PAGE_FOLDER or (name in (SIGHTINGS, VIEW_FILE) and page_rules):
                 continue
             if name not in collections or not os.path.isdir(folder):
                 raise Stop("unknown - %s/%s is neither a collection folder nor %s/" % (waiting, name, PAGE_FOLDER), UNKNOWN)
@@ -1130,10 +1135,11 @@ def check_record_branch(copy, first=False, fetches=None):
 
 def uncommitted(top, where):
     """The `git status` lines of the files under `where` that no commit holds. A failed read is unknown."""
-    code, found = git_out(top, "status", "--porcelain", "--untracked-files=all", "--no-renames", "--", where)
-    if code != 0:
+    # git_out strips its text, which would eat the leading space of a first line such as ` M path`: read the raw text
+    run = git_run(top, "status", "--porcelain", "--untracked-files=all", "--no-renames", "--", where)
+    if run.returncode != 0:
         raise Stop("unknown - git could not read the status of %s. Commit the copy by hand" % where, UNKNOWN)
-    return found.splitlines()
+    return run.stdout.splitlines()
 
 
 def changed_verdict(changed, deleted):
@@ -1145,27 +1151,51 @@ def leftover_verdict(verdict, folder):
     (hooks/feedback_guard.py), and what this run commits is not pushed."""
     if verdict != "same" or not in_checkout(folder):
         return verdict
-    found = uncommitted(*place_in_checkout(folder))
+    top, where = place_in_checkout(folder)
+    derived = "%s/%s" % (where, VIEW_FILE)  # the view is derived from the copy, so it adds no count
+    found = [line for line in uncommitted(top, where) if line[3:] != derived]
     if not found:
         return verdict
     return changed_verdict(len(found), sum("D" in line.split()[0] for line in found))
 
 
-def commit_copies(folders, unchecked=False):
+def view_change(folder):
+    """(path, bytes) of the view the copy `folder` should hold, or None when the file already holds those bytes."""
+    import view  # not at the top: view.py imports this file, and a run of this file as a script is a second copy of it
+    try:
+        data = view.build_view(folder)
+    except view.ViewError as err:
+        raise Stop("unknown - the view cannot be built (%s)" % err, UNKNOWN)
+    path = os.path.join(folder, VIEW_FILE)
+    try:
+        with open(path, "rb") as handle:
+            if handle.read() == data:
+                return None
+    except OSError:
+        pass
+    return path, data
+
+
+def commit_copies(folders, unchecked=False, viewed=()):
     """One commit of what is uncommitted under the copy `folders` of one checkout, and of no other path. It never
     pushes: the push stays the session's own act, which the roadmap-one-writer guard reads. A folder in no checkout is
-    skipped, and clean folders are True with no commit and no line. False, after a `not committed` line with the reason,
+    skipped, and clean folders are True with no commit and no line, except a viewed folder whose `view.json` is missing or
+    stale, which a run with node commits. False, after a `not committed` line with the reason,
     when nothing may be committed (`unchecked`, a folder that is the checkout root, HEAD neither on the record branch nor
-    detached at its tip) or git refused: the copy is written either way."""
+    detached at its tip) or git refused: the copy is written either way. A folder in `viewed` (a waiting page copy) also
+    gets its `view.json` (view.py) written, in the same commit; a view that is already what the file holds makes no diff.
+    An `unchecked` run (no node) builds no view, so a clean copy stays True with no line."""
     folders = [folder for folder in folders if in_checkout(folder)]
     if not folders:
         return True
     try:
         placed = [place_in_checkout(folder) for folder in folders]
-        top, wheres = placed[0][0], []
+        top, wheres, views = placed[0][0], [], {}
         # this read comes before each refusal, so a clean copy is never refused; a clean folder also stays out of the add
-        for _top, where in placed:
-            if uncommitted(top, where):
+        for folder, (_top, where) in zip(folders, placed):
+            if folder in viewed and not unchecked and os.path.isdir(folder):  # an unchecked run commits nothing, and node is what it lacks
+                views[where] = view_change(folder)
+            if uncommitted(top, where) or views.get(where):
                 wheres.append(where)
         if not wheres:
             return True
@@ -1181,6 +1211,9 @@ def commit_copies(folders, unchecked=False):
         if head != "refs/heads/" + branch and not (code == 1 and holds_commit(top, "refs/remotes/origin/" + branch)):
             raise Stop("HEAD is neither on the record branch %s nor detached at its tip. Export in a worktree of that "
                        "branch" % branch, UNKNOWN)
+        for path, data in filter(None, views.values()):  # each refusal above came first: a refused run writes no view
+            with open(path, "wb") as handle:
+                handle.write(data)
         run = git_run(top, "add", "-A", "--", *wheres)
         if run.returncode == 0:
             # --no-renames: a moved doc is a delete too, and the DELETE message lists every path that leaves
@@ -1373,7 +1406,7 @@ def main(argv):
             verdict, unknown, held = export(args.fetched, args.out, args.page, args.allow_empty, account=args.account)
             if not args.no_commit:
                 verdict = leftover_verdict(verdict, args.out)
-                committed = commit_copies([args.out], node_missing(unknown))
+                committed = commit_copies([args.out], node_missing(unknown), [args.out])
         elif merge_mode:
             if os.path.isdir(args.merge):
                 check_record_branch(args.merge)
