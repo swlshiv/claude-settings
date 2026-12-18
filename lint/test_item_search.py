@@ -932,7 +932,7 @@ class PriorWorkTests(unittest.TestCase):
     def test_prior_work_names_no_tip_on_a_git_command_line_so_a_clone_with_many_refs_still_reads(self):
         # Catches: tips named as git arguments (the first read, the `--not` read of the old tips, the count), so a clone with
         # thousands of refs passes the 32,767-character Windows command line and git never starts: `unknown: commit messages` on
-        # every run (q_max, 7,541 refs, 2026-12-18). The check is the argument length the stand-in logs, so it is red on every OS.
+        # every run (q_max, 7,541 refs). The check is the argument length the stand-in logs, so it is red on every OS.
         self.assert_tool()
         limit = 32767
         self.bulk_tips(900, "a")  # 900 tips of 41 characters each pass the limit when named as arguments
@@ -948,7 +948,7 @@ class PriorWorkTests(unittest.TestCase):
 
     def test_prior_work_names_a_timeout_and_a_failed_start_apart(self):
         # Catches: one text for a git read that ran past its timeout and a git that never started, which hid a 32,767-character
-        # command line (q_max, 2026-12-18) behind a line that read as a slow clone.
+        # command line (q_max) behind a line that read as a slow clone.
         self.assert_tool()
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
         import git_reads
