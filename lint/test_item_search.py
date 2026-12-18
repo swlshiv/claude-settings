@@ -932,9 +932,8 @@ class PriorWorkTests(unittest.TestCase):
     def test_prior_work_names_no_tip_on_a_git_command_line_so_a_clone_with_many_refs_still_reads(self):
         # Catches: tips named as git arguments (the first read, the `--not` read of the old tips, the count), so a clone with
         # thousands of refs passes the 32,767-character Windows command line and git never starts: `unknown: commit messages` on
-        # every run (q_max, 7,541 refs). The check is the argument length the stand-in logs, so it is red on every OS.
+        # every run (q_max, 7,541 refs). The case below reads the argument length with a faked git start, because the stand-in's log stays empty on Windows.
         self.assert_tool()
-        limit = 32767
         self.bulk_tips(900, "a")  # 900 tips of 41 characters each pass the limit when named as arguments
         _, first, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
         self.assertTrue(any("commit-marker-a899" in line for line in first), "the first read lost a commit of a bulk ref: %s" % first[:3])
@@ -943,8 +942,39 @@ class PriorWorkTests(unittest.TestCase):
         self.fresh_log()
         _, second, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
         self.assertTrue(any("commit-marker-b0" in line for line in second), "the incremental read lost the new commit: %s" % second[:3])
-        for argv in logged(self.log, "git"):
-            self.assertLess(len(" ".join(argv)), limit, "git %s was started with %d characters of arguments" % (git_verb(argv), len(" ".join(argv))))
+
+    def test_prior_work_reads_commits_with_the_tips_on_input_not_as_arguments(self):
+        # Catches: a tip named as a git argument in the first read, the `--not` read of the old tips, or the count, so a clone with
+        # thousands of refs passes the 32,767-character Windows command line. The case fakes the git start, so it reads the
+        # arguments and input of each call on any OS, where the stand-in's log stays empty on Windows.
+        self.assert_tool()
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+        import git_reads
+        import search_claims
+        old = {"refs/heads/old": "%040x" % 1}
+        tips = {"refs/heads/old": "%040x" % 1}
+        for number in range(2, 902):
+            tips["refs/heads/n%d" % number] = "%040x" % number
+        calls = []
+
+        def fake(where, *args, stdin=None, **kwargs):
+            calls.append((args, stdin))
+            if args[0] == "rev-list":
+                return subprocess.CompletedProcess(["git"], 0, stdout="2\n", stderr="")
+            return subprocess.CompletedProcess(["git"], 0, stdout="\x1eabc1234\x1fnew commit\n", stderr="")
+
+        real = git_reads._git
+        self.addCleanup(setattr, git_reads, "_git", real)
+        git_reads._git = fake
+        index = {"tips": old, "commits": [["def5678", "old commit"]]}
+        rows, why = search_claims._indexed_commits(self.repo, index, tips)
+        self.assertIsNone(why, "the incremental read failed: %s" % why)
+        self.assertEqual([call[0][0] for call in calls], ["log", "rev-list"], "the incremental read made calls %s" % [c[0][0] for c in calls])
+        for args, stdin in calls:
+            self.assertLess(len(" ".join(args)), 32767, "git %s was started with %d characters of arguments" % (args[0], len(" ".join(args))))
+            self.assertIn("--stdin", args)
+            self.assertTrue(all(tip in stdin for tip in tips.values()), "git %s was not given every tip on its input" % args[0])
+        self.assertIn("^%040x" % 1, calls[0][1], "the old tip is not excluded on the log's input")
 
     def test_prior_work_names_a_timeout_and_a_failed_start_apart(self):
         # Catches: one text for a git read that ran past its timeout and a git that never started, which hid a 32,767-character

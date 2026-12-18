@@ -1293,7 +1293,7 @@ def _child(args, cwd, stdin=None):
             error = why[0] if why else None
             if isinstance(error, subprocess.TimeoutExpired):
                 return "git did not finish in %d seconds" % PRIOR_TIMEOUT
-            return "git could not start (%s)" % (type(error).__name__ if error else "unknown cause")
+            return "git could not start (%s)" % (("%s: %s" % (type(error).__name__, " ".join(str(error).split())[:80])) if error else "unknown cause")
     else:
         resolve = getattr(git_reads._nowindow, "resolve_program", None)  # absent only when the no-window helper failed to land
         program = resolve(args[0]) if resolve else args[0]
