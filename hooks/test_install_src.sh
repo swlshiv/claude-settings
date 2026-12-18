@@ -1974,7 +1974,7 @@ retired_case17() {
   rm -rf "$h"
 }
 
-# retired18 (ported from install.test.ps1 retiredps1-c): in copy mode, a recorded hook the owner hand-edited is kept when
+# retired18: in copy mode, a recorded hook the owner hand-edited is kept when
 # main retires it, and the next run logs that it is the owner's file. The stub ln copies each file, as a PC without
 # symlink rights does. The cloud link case is retired4.
 retired_case18() {
@@ -5624,7 +5624,7 @@ guardset3() {
 # at load, guard_stream.py imports merge_options.py. The modules come from the imports of guard.py and of each
 # guard_*.py outside a try block, at module level or in a def body (a def body runs on each call), read
 # with the Python parser, so a new import needs no edit here. The try-block imports are guardset5's.
-# The check reads the manifest's entries only, never its comments. install.sh, install.ps1 and ci-scope.sh read the
+# The check reads the manifest's entries only, never its comments. install.sh and ci-scope.sh read the
 # manifest and hold no list of their own (lint/check_guardset_lists.py checks that).
 guard_set_modules() {  # $1 "try" prints each flat module a guard file imports in a try block; "closure" prints each flat module the guard reaches through any import, at any depth, transitively; else outside one. One per line
   python3 -I - "$REPO_ROOT" "${1:-outside}" <<'PY'
@@ -5976,8 +5976,8 @@ win_msys_keep1() { win_sh_case win_msys_keep1 MINGW64_NT-10.0-26200 foo "foo win
 win_msys_once1() { win_sh_case win_msys_once1 MINGW64_NT-10.0-26200 winsymlinks:nativestrict; }
 
 # ---- win_bin1: under a Windows uname a local install lands no bin/rm, and lands every other bin file ---------------
-# Migration step 2b of decision install-sh-stays-off-windows: install.sh skips bin/rm on Windows, as install.ps1 does
-# today (the rm shim). The fixture is the repo's whole bin/ folder, so "every other bin file" is the real list. The decoy
+# Migration step 2b of decision install-sh-stays-off-windows: install.sh skips bin/rm on Windows (the rm shim).
+# The fixture is the repo's whole bin/ folder, so "every other bin file" is the real list. The decoy
 # rm-old has an rm name, so a skip that matches a prefix goes red.
 
 # win_bin_run ROOT UNAME: a checkout at ROOT with the repo's bin/ folder, and a local install under a stub uname UNAME into
@@ -6039,7 +6039,7 @@ win_bin1() {
 # ---- winpath_*: a local install under a Windows uname puts <CLAUDE_DIR>/bin on the user PATH through reg.exe, and
 # writes no rc-file PATH line. Migration step 3 of decision install-sh-stays-off-windows, pick 1. The check is the
 # stub's own record: the reg.exe argv (tab-separated, one line per call) and the value it holds. The rows are
-# install.test.ps1's PATH cases (Join-BinPath, Set-UserBinPath), run as installs.
+# the old PowerShell PATH cases, run as installs.
 
 # win_fixture NAME: a local checkout with the repo's bin/ folder, a fresh HOME, and a Windows stub dir (uname MINGW64).
 # Sets wr_co, wr_h, wr_cfg, wr_bin, wr_key, wr_envkey (empty: no override), wr_bin_form (the bin dir as cygpath -w
@@ -9400,8 +9400,8 @@ mvretry3() {
 }
 
 # ---- copyfallback1: under a Windows uname with every symlink refused, a local run lands copies -----------------------
-# install.ps1 falls back to a copy when a link cannot be made (CLAUDE_SETTINGS_FORCE_COPY, New-Link). install.sh must do the
-# same under a Windows uname, or a refused link fails the run. The claim is Windows only: a refused link on Linux still fails the run.
+# install.sh falls back to a copy when a link cannot be made, under a Windows uname (probe_links). A refused link must not
+# fail the run there. The claim is Windows only: a refused link on Linux still fails the run.
 # copy_of REL SRC_DIR CFG: CFG/REL is a regular file, not a link, with the bytes of SRC_DIR/REL.
 copy_of() { [ -f "$3/$1" ] && [ ! -L "$3/$1" ] && cmp -s "$2/$1" "$3/$1"; }
 copyfallback1() {
@@ -9678,7 +9678,7 @@ winlink_set3() {
   rm -rf "$h" "$h_ok" "$stubs" "$ok_stubs"
 }
 
-# winlink_force1: CLAUDE_SETTINGS_FORCE_COPY=1 forces copy mode even when links work, as install.ps1 honours it. The control is
+# winlink_force1: CLAUDE_SETTINGS_FORCE_COPY=1 forces copy mode even when links work, as install.sh honours it. The control is
 # the same checkout and stubs with no variable, which links the agents folder on a PC whose symlinks work.
 # winlink_force_prep HOOKS: the agents folder beside HOOKS gets one file, committed with the checkout.
 winlink_force_prep() { mkdir -p "$(dirname "$1")/agents"; printf 'agent v1\n' > "$(dirname "$1")/agents/sample.md"; }
