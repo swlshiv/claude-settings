@@ -146,14 +146,15 @@ def installed_checkout(wt):
 
 
 def run_suite(cmd, cwd, timeout, env):
-    """subprocess.run's result for one suite, with its whole process tree ended when the timeout fires or the call is interrupted: a grandchild
-    that holds the output pipes cannot hold the check past its timeout. Windows: `_nowindow.run(tree=True)` walks the tree with taskkill.
-    POSIX: the suite leads a session of its own, and SIGKILL to its group reaches every process it started, even when the suite itself ended."""
+    """subprocess.run's result for one suite, with its whole process tree ended when the timeout fires: a grandchild that holds the output
+    pipes cannot hold the check past its timeout. Windows: `_nowindow.run(tree=True)` walks the tree with taskkill; on an interrupt it kills only
+    the direct child. POSIX: the suite leads a session of its own, and SIGKILL to its group reaches every process it started, even when the suite
+    itself ended; that kill also runs on a Python exception such as Ctrl-C, but a TERM or HUP to the checker ends it with no kill, and the suite runs on."""
     kw = dict(cwd=cwd, env=env, encoding="utf-8", errors="replace")
     if os.name == "nt":
         return _nowindow.run(cmd, capture_output=True, timeout=timeout, tree=True, **kw)
-    # nowindow: this branch runs only off Windows, where no console window exists; _nowindow.run cannot hand back the group to kill
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, **kw) as proc:
+    # _nowindow.run cannot hand back the process group to kill, so the POSIX branch starts its own Popen
+    with _nowindow.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, **kw) as proc:
         try:
             out, err = proc.communicate(timeout=timeout)
         except BaseException:
