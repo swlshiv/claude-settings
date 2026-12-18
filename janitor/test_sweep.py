@@ -4772,7 +4772,7 @@ class PurgeTests(unittest.TestCase):
         self.assertEqual(still_there.returncode, 0)
 
     def test_a_tombstone_a_quarter_old_is_kept(self):
-        # Catches: the retired 90-day life (a builder default no owner ruled): the owner set a year, 14:47 CST Dec 18, 2026.
+        # Catches: a tombstone purged at a quarter of a year: the life is a year (TOMBSTONE_TTL_DAYS), so 91 days old stays.
         run_vcs(self.repo, "update-ref", "refs/janitor/reaped/quarter", "HEAD")
         now = int(time.time() * 1000)
         self.write_log([{"repo": self.repo, "branch": "quarter",
@@ -4783,7 +4783,7 @@ class PurgeTests(unittest.TestCase):
 
     def test_an_unreadable_log_entry_is_kept_not_purged(self):
         now = int(time.time() * 1000)
-        self.write_log([{"repo": self.repo, "time_ms": now - 200 * 86400000}])  # no branch field
+        self.write_log([{"repo": self.repo, "time_ms": now - EXPIRED_DAYS * 86400000}])  # no branch field
         decisions = sweep.purge_tombstones(self.log_path, confirm=True, now_ms=now)
         self.assertTrue(len(decisions) > 0)
         self.assertEqual(decisions[0]["action"], "keep")
@@ -4961,8 +4961,8 @@ class PurgeRefOwnershipTests(unittest.TestCase):
                 handle.write(json.dumps(row) + "\n")
 
     def test_an_expired_entry_keeps_the_ref_while_an_unexpired_entry_names_its_commit(self):
-        """One branch reaped twice at one tip: two log rows name one commit. The 91-day row
-        expires, but the 5-day row still needs the ref, so the purge must keep it."""
+        """One branch reaped twice at one tip: two log rows name one commit. The expired row
+        is past the tombstone's life, but the 5-day row still needs the ref, so the purge must keep it."""
         repo = self.fresh_repo("same-commit")
         log = self.log_path("same-commit")
         now = int(time.time() * 1000)
