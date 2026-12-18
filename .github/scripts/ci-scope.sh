@@ -3,8 +3,9 @@
 #   per job: checks_guard (set when code and guard are both set, or directly by a path the checks-guard job installs from: actions/playwright-setup, .github/shoot), checks_windows checks_windows_merge checks_windows_rest checks_windows_sweep (the janitor sweep suites, set with checks_windows_rest) checks_macos shell_macos pointer_windows, and shoot (below)
 #   per suite: code (any non-docs file changed), mods (a path under mods/, or a .md path under skills/plain-english-map/: the mod tests and the
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
-#   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
+#   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`; checks-install-checkout and -2 and -3 also read install_pr, below). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
 #   pr_full (the fast-PR form): false on a draft pull request (env DRAFT=true: its run keeps the lint family, so the ready checks run on GitHub), on a pull request whose base has a merge_queue rule, true on any other event and on a failed rules read. In the base-rule case the queue's run runs the heavy jobs, with the flags of its own diff. checks.yml reads it in each heavy job's if and in the rollup's scope-skips.
+#   install_pr: true only on a ready pull request whose base has a merge_queue rule and whose diff touches install.sh, merge/install_from_main.sh, hooks/test_install_src.sh or hooks/test_cloud_setup.sh (or whose diff is unreadable); checks.yml reads it in the if of the three checks-install-checkout jobs.
 #   draft_unqueued: true only on a draft pull request whose base is not known to have a merge_queue rule; checks.yml reads it in the if of all-jobs-passed, queue-deferred and ci-done.
 #   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   per lint step (the four pull-request steps of the `checks` job; each runs only when a file its lint reads changed):
@@ -419,6 +420,17 @@ if [ "${EVENT:-}" = pull_request ]; then
 fi
 echo "pr_full=$pr_full" >> "$GITHUB_OUTPUT"
 echo "draft_unqueued=$draft_unqueued" >> "$GITHUB_OUTPUT"
+# install_pr: true only on a ready pull_request whose base has a merge_queue rule and whose diff touches a file the install.sh checkout-detection suite reads
+# (install.sh, merge/install_from_main.sh, hooks/test_install_src.sh, hooks/test_cloud_setup.sh), so a failure in that suite shows on the pull request's own run, before
+# the queue's run. checks.yml reads it in the if of checks-install-checkout and -2 and -3, beside pr_full. False on a draft, on a base with no queue (pr_full is true there),
+# and on any other event. An unreadable or empty diff writes true: a heavy job is never skipped on a diff this script could not read.
+install_pr=false
+if [ "$queued" = true ] && [ "${DRAFT:-}" != true ]; then
+  if [ -z "$files" ] || grep -Eq '^(install\.sh|merge/install_from_main\.sh|hooks/test_install_src\.sh|hooks/test_cloud_setup\.sh)$' <<< "$files"; then
+    install_pr=true
+  fi
+fi
+echo "install_pr=$install_pr" >> "$GITHUB_OUTPUT"
 # queued_ready: true only on the run of marking a draft ready while the base has a merge queue.
 # draft_proven: true only on such a run when the newest earlier run of this very head passed scope and all-jobs-passed (green-head.sh, BEFORE_RUN). checks.yml then starts no lint
 # job, and all-jobs-passed passes the skips. A red, running, missing or unreadable earlier run writes false, so the lint jobs run and decide. Cost: two REST reads on each such run.
