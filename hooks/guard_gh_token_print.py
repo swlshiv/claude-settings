@@ -57,16 +57,41 @@ PS_PRINTERS = {"write-output", "write-host", "echo", "write", "out-file", "out-h
 CONSUMERS = {"gh", "gh.exe", "docker", "podman", "git", "clip", "clip.exe", "pbcopy"}
 TRACE_SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 
-# The text before `gh auth token`, read right to left. WRAP drops the words that run a command (`env -u NAME`, `sudo`);
+# The text before `gh auth token`, read right to left. _strip_wrap drops the words that run a command (`env -u NAME`, `sudo`);
 # COMMAND_AT says the next word is a command; the ASSIGNMENT forms say the token is the value of `NAME=$(`, `NAME="$(`, a
 # backtick, or PowerShell `$env:NAME = (` / `$(`.
-# The three option forms never match the same text (a flag is not exactly `-u`, an assignment holds `=`), so a string of
-# repeated `env -u env ` has one parse and the match cannot backtrack exponentially.
-WRAP = re.compile(r"(?:(?<![\w-])(?:env|sudo|exec|command|time|nohup|builtin)"
-                  r"(?:\s+(?:-u\s+\w+|-(?!u(?:\s|$))[A-Za-z]\w*|[A-Za-z_]\w*=\S*))*\s+)+$")
+WRAP_WORD = re.compile(r"(?<![\w-])(?:env|sudo|exec|command|time|nohup|builtin)$")
+WRAP_WORD_BARE = re.compile(r"(?:env|sudo|exec|command|time|nohup|builtin)$")
+WRAP_FLAG = re.compile(r"-(?!u$)[A-Za-z]\w*$")
+WRAP_ASSIGN = re.compile(r"[A-Za-z_]\w*=\S*$")
 COMMAND_AT = re.compile(r"(?:^|[;&|(){`\n!]|\$\(|(?<![\w-])(?:then|do|else|elif))\s*$")
 ASSIGN_BASH = re.compile(r"(?<![\w$])[A-Za-z_]\w*=\"?(?:\$\(|`)\s*$")
 ASSIGN_PS = re.compile(r"\$(?:env:)?\{?\w+\}?\s*=\s*\$?\(\s*$", re.I)
+
+
+def _strip_wrap(text):
+    """`text` without its trailing run of command-running words and their options (`env -u NAME A=1`, `sudo -n`), or
+    `text` itself when it ends with no such run. The run starts at a wrapper word (the first word may follow other
+    characters, as in `$(env`), then holds wrapper words, flags, assignments and `-u NAME` pairs. One right-to-left
+    pass over the words, with no regex that repeats a group, so a long run of `env -u env ` cannot make it backtrack."""
+    if not text[-1:].isspace():
+        return text
+    words = [(found.start(), found.group()) for found in re.finditer(r"\S+", text)]
+    count = len(words)
+    # good[i]: words i.. are all words, flags, assignments and `-u NAME` pairs, so a run may continue through them.
+    good = [False] * (count + 1)
+    good[count] = True
+    for index in range(count - 1, -1, -1):
+        word = words[index][1]
+        if word == "-u":
+            good[index] = index + 1 < count and bool(re.fullmatch(r"\w+", words[index + 1][1])) and good[index + 2]
+        elif WRAP_FLAG.match(word) or WRAP_ASSIGN.match(word) or WRAP_WORD_BARE.match(word):
+            good[index] = good[index + 1]
+    for index in range(count):
+        found = WRAP_WORD.search(words[index][1])
+        if found and good[index + 1]:
+            return text[:words[index][0] + found.start()]
+    return text
 
 
 def _quote_states(text):
@@ -80,7 +105,7 @@ def _auth_token_hit(segment):
     argument of another command."""
     states = None
     for found in AUTH_TOKEN.finditer(segment):
-        before = WRAP.sub("", segment[:found.start()])
+        before = _strip_wrap(segment[:found.start()])
         if not COMMAND_AT.search(before):
             continue
         states = states or _quote_states(segment)
