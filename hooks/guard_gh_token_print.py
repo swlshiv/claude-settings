@@ -23,11 +23,12 @@ KNOWN LIMITS (pass): a token copied to another variable and printed (`X=$GH_TOKE
 prints it (`python -c`, `node -e`, `[Console]::WriteLine`), `cat /proc/self/environ`, `curl -v` with the token in a header, a
 file the token was written into and then read, and a Bash call whose own GH_TOKEN is another value.
 """
+# INSTALL_ID = "uninstalled"
 import re
 
 import guard_core
-from guard_core import (basename, command_indexes, gh_auth_shows_token, is_powershell, prints_environment, segment_tokens,
-                        split_segments, walk_quotes)
+from guard_core import (_split_heredocs, basename, command_indexes, gh_auth_shows_token, is_powershell, prints_environment,
+                        segment_tokens, split_segments, strip_heredoc_bodies, walk_quotes)
 from guard_env import substitution_commands
 
 GH_TOKEN_REASON = (
@@ -53,8 +54,11 @@ BASH_PRINTERS = {"echo", "printf", "print", "cat", "tee", "head", "tail", "less"
 PS_PRINTERS = {"write-output", "write-host", "echo", "write", "out-file", "out-host", "out-string", "out-default", "set-content",
                "add-content", "tee-object", "write-error", "write-warning", "write-verbose", "write-debug",
                "write-information", "format-list", "format-table", "fl", "ft"}
-# A pipe that ends in one of these takes the token as input and prints none of it.
-CONSUMERS = {"gh", "gh.exe", "docker", "podman", "git", "clip", "clip.exe", "pbcopy"}
+# A pipe that ends in one of these takes the token as input and prints none of it (`wc` and the hashers print a count or a digest).
+CONSUMERS = {"gh", "gh.exe", "docker", "podman", "git", "clip", "clip.exe", "pbcopy", "wc", "sha256sum", "md5sum", "shasum",
+             "cksum"}
+# A stage in the middle of a pipe that copies its input to a file or to the screen before the consumer reads it.
+PIPE_LEAKS = {"tee", "tee-object"}
 TRACE_SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 
 # The text before `gh auth token`, read right to left. _strip_wrap drops the words that run a command (`env -u NAME`, `sudo`);
@@ -140,11 +144,21 @@ def _first_command(words):
     return basename(words[index[0]]).lower() if index else ""
 
 
-def _print_hit(words, powershell, piped_to):
+def _expands_token(segment):
+    """True when `segment` holds the variable outside single quotes, the only place bash leaves `$GH_TOKEN` as text."""
+    states = None
+    for found in TOKEN_VALUE.finditer(segment):
+        states = states or _quote_states(segment)
+        if states.get(found.start(), "") not in ("'", "$'"):
+            return True
+    return False
+
+
+def _print_hit(words, powershell, piped_to, segment):
     """The reason when one segment shows the token's value, else "". `piped_to` is the command word that ends the pipe this
-    segment feeds, or "" when its output is not piped."""
+    segment feeds, or "" when its output is not piped or a stage of the pipe copies it out (`tee`)."""
     holders = [i for i, word in enumerate(words) if TOKEN_VALUE.search(word)]
-    if not holders:
+    if not holders or not _expands_token(segment):
         return ""
     if "<<<" in words and any(i > words.index("<<<") for i in holders):
         return "feeds the token to a command through a here-string"
@@ -204,7 +218,9 @@ def _text_hit(text, uses_token, check_auth):
                 j += 1
             if j < len(readings):
                 piped_to = _first_command(_words(readings[j][0], readings[j][1]))
-        hit = _print_hit(words, powershell, piped_to)
+            if any(_first_command(_words(readings[k][0], readings[k][1])) in PIPE_LEAKS for k in range(i + 1, min(j, len(readings)))):
+                piped_to = ""
+        hit = _print_hit(words, powershell, piped_to, segment)
         if hit:
             return hit
         printed = prints_environment(words, PRINTENV_NAMES)
@@ -223,9 +239,18 @@ def shell_hit(call):
     if not raw or not QUICK.search(raw):
         return
     uses_token = bool(TOKEN_WORD.search(raw) or AUTH_TOKEN.search(raw))
-    stripped = getattr(call, "stripped", None) or raw
+    if "<<" in raw:
+        # An unquoted delimiter makes bash expand the body before the command reads it, so the token lands in the text.
+        for quote, body, _header in _split_heredocs(raw)[1]:
+            if not quote and TOKEN_VALUE.search(body):
+                guard_core.refuse(call.tool, "deny", "gh-token-print",
+                                  GH_TOKEN_REASON % "expands the token into the body of a heredoc with an unquoted delimiter",
+                                  " ".join(raw.split())[:80])
+    # A heredoc body is text a command holds, so it is read as shell only when a shell runs it; a substitution in an unquoted
+    # body stays in view as a line.
+    stripped = strip_heredoc_bodies(raw, shells_only=True, per_body=True)
     # The substitutions are read for prints; `gh auth token` inside one is the assignment's value, judged on the whole text.
-    texts = [(raw, True)] + [(inner, False) for inner in substitution_commands(raw, stripped, arithmetic=False)]
+    texts = [(stripped, True)] + [(inner, False) for inner in substitution_commands(raw, stripped, arithmetic=False)]
     for text, check_auth in texts:
         hit = _text_hit(text, uses_token, check_auth)
         if hit:

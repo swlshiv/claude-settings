@@ -3009,24 +3009,70 @@ def command_indexes(tokens):
 # check of hooks/question_form.py (`_prints_environment`, `_gh_auth_hit`), which both call these two.
 
 
+# A redirect word: `2>&1`, `>f`, `&>f`, `<f`, or the bare operator (`>`, `2>>`) whose target is the next word.
+_REDIRECT_WORD = re.compile(r"^(?:\d*|&)(?:>>?|<)(?:&\d+|-|[^\s<>&]*)$")
+_REDIRECT_OPERATOR = re.compile(r"^(?:\d*|&)(?:>>?|<)$")
+
+
+def _env_lists(tokens, printenv_names) -> bool:
+    """True when `tokens` hold an `env` that lists the environment: `env` with no command to run, whatever its path
+    (`/usr/bin/env`), flags (`env -0`), wrappers (`command env`), grouping (`(env)`) or redirects (`env 2>&1`). `env -S 'cmd'`
+    runs a command. With `printenv_names`, `env -u NAME` for one of those names drops the variable, so it lists none of it."""
+    for start in _command_starts(tokens):
+        words = list(tokens[start:])
+        if not words:
+            continue
+        words[0] = GLUED_OPEN.sub("", words[0])
+        words[-1] = words[-1].rstrip(")")
+        kept, skip = [], False
+        for word in words:
+            if skip:
+                skip = False
+            elif _REDIRECT_WORD.match(word):
+                skip = bool(_REDIRECT_OPERATOR.match(word))
+            elif word:
+                kept.append(word)
+        index, chain = _walk_wrappers(tuple(kept))
+        if index is not None or not chain or chain[-1][0] != "env":
+            continue
+        flags = chain[-1][1]
+        if any(flag in ("-S", "--split-string") for flag, _value in flags):
+            continue
+        if printenv_names is not None and any(flag in ("-u", "--unset") and value.upper() in printenv_names
+                                              for flag, value in flags):
+            continue
+        return True
+    return False
+
+
 def prints_environment(tokens, printenv_names=None) -> str:
     """The command in one segment's tokens that dumps the environment or traces commands, or "". Beside a GH_TOKEN set each
-    one can print the token: `set -x`, a bare `set`, `printenv`, a bare `env` or `export`, `export -p`, `declare -x`, and
-    PowerShell's `Get-ChildItem Env:`. `printenv_names` narrows `printenv` and the `Env:` forms to a call that names one of
-    those variables or none (`printenv HOME` passes); with the default None every `printenv` and every `Env:` argument counts."""
-    if [t for t in tokens if t not in ("(", ")")] == ["env"]:   # command_indexes names no command for a bare env
+    one can print the token: `set -x`, a bare `set`, `printenv`, an `env` with no command (`_env_lists`), a bare `export`,
+    `export -p`, a bare `declare -x` or `declare -p`, and PowerShell's `Get-ChildItem Env:`. `printenv_names` narrows
+    `printenv`, `declare -p NAME` and the `Env:` forms to a call that names one of those variables or none (`printenv HOME`
+    passes); with the default None every `printenv`, `declare -p NAME` and `Env:` argument counts. `declare -x NAME=value`
+    and `declare -x NAME` print nothing."""
+    if _env_lists(tokens, printenv_names):
         return "env"
     for i in command_indexes(tokens):
         word, args = basename(tokens[i]), [a for a in tokens[i + 1:] if a != ")"]
         if word == "printenv":
-            if printenv_names is None or not args or any(a.upper() in printenv_names for a in args):
+            names = [a for a in args if not a.startswith("-")]
+            if printenv_names is None or not names or any(a.upper() in printenv_names for a in names):
                 return word
             continue
         if word == "set" and (not args or any(a == "xtrace" or (a.startswith("-") and "x" in a) for a in args)):
             return "set -x" if args else "set"
         if word == "export" and not args:
             return "export"
-        if word in ("export", "declare", "typeset") and any(a in ("-p", "-x") for a in args):
+        if word in ("declare", "typeset") and any(a in ("-p", "-x") for a in args):
+            names = [a for a in args if not a.startswith("-")]
+            if not names:
+                return word + " " + args[0]
+            if "-p" in args and (printenv_names is None or any(a.split("=")[0].upper() in printenv_names for a in names)):
+                return word + " -p"
+            continue
+        if word == "export" and any(a in ("-p", "-x") for a in args):
             return word + " " + args[0]
         if word in ("gci", "dir", "ls", "get-childitem", "get-item", "gi"):
             for arg in args:
