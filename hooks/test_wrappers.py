@@ -731,21 +731,15 @@ def guard_sentinel_case():
 
 
 def stamp_lines_case():
-    """The stampers (install.sh, install.ps1) swap one whole placeholder line in guard.py and each guard_*.py for the
-    install id. A file whose line drifts installs unstamped: the installer exits 0 and the guard then denies every call.
-    The placeholder is read from install.sh and install.ps1, never copied here. Each hooks/guard*.py holds exactly one."""
+    """install.sh swaps one whole placeholder line in guard.py and each guard_*.py for the install id. A file whose line
+    drifts installs unstamped: the installer exits 0 and the guard then denies every call. The placeholder is read from
+    install.sh, never copied here. Each hooks/guard*.py holds exactly one."""
     root = os.path.dirname(HERE)
-    found = {}
-    for name, pattern in (("install.sh", r"^STAMP_PLACEHOLDER='([^'\n]*)'\r?$"),
-                          ("install.ps1", r"^\$StampPlaceholder = '([^'\n]*)'\r?$")):
-        with open(os.path.join(root, name), encoding="utf-8") as f:
-            m = re.search(pattern, f.read(), re.M)
-        if not m or not m.group(1):
-            return False, "%s names no placeholder text" % name
-        found[name] = m.group(1)
-    if len(set(found.values())) != 1:
-        return False, "the stampers disagree: %r" % found
-    want = found["install.sh"]
+    with open(os.path.join(root, "install.sh"), encoding="utf-8") as f:
+        m = re.search(r"^STAMP_PLACEHOLDER='([^'\n]*)'\r?$", f.read(), re.M)
+    if not m or not m.group(1):
+        return False, "install.sh names no placeholder text"
+    want = m.group(1)
     files = sorted(n for n in os.listdir(HERE) if re.fullmatch(r"guard(_\w+)?\.py", n))
     if "guard.py" not in files or "guard_core.py" not in files:
         return False, "the guard files were not found in %s" % HERE

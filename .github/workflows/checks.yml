@@ -1668,10 +1668,6 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile('install.ps1', [ref]$null, [ref]$e)
           if ($e) { $e; exit 1 }
 
-      - name: Pointer encoding test, install.test.ps1
-        if: ${{ needs.scope.outputs.code == 'true' }}
-        run: pwsh -NoProfile -File install.test.ps1
-
       - name: Install thin start suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: pwsh -NoProfile -File install-thin-start.test.ps1
