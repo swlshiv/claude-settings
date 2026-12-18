@@ -8,8 +8,9 @@ check reads that debt's Retire paragraph from the base and runs what it names, o
 
   runnable  a backticked span that is a test file the head tracks (test_*.py, *_test.py, *.test.mjs, test_*.mjs,
             test_*.sh) runs as one argv, with no shell, from the head folder, under the hang stop. Non-zero is red, except exit 77.
-            A missing interpreter, a failed start, a hang stop (no output byte and no CPU under the suite for the hang value), or exit 77
-            (the test says it could not run here) is unknown. Each run goes through bin/verdict, which holds the hang stop; no wall clock ends a suite.
+            A missing interpreter, a start the OS refuses (OSError), a hang stop (no output byte and no CPU under the suite for the hang value),
+            or exit 77 (the test says it could not run here) is unknown. A start that bin/verdict itself cannot make exits 127, which is red.
+            Each run goes through bin/verdict, which holds the hang stop; no wall clock ends a suite.
             `<file>::<Name>` (a .py file only; Name = `Class` or `Class.test_method`) runs one case as `python3 <file> <Name>`:
             the run's output must hold unittest's `Ran N tests` line with N >= 1, else red ("ran no case"); a missing case is
             red; a run that only skipped is unknown. A file with no unittest.main( call is red at once ("cannot run one case").
@@ -188,6 +189,7 @@ def run_span(wt, span, hang=_nowindow.HANG_SECONDS_DEFAULT):
         return "red", "%s cannot run one case: the file has no unittest.main( call to read the name from argv" % span
     env = {k: v for k, v in os.environ.items() if k not in CHILD_SECRETS}  # the PR head's test code never reads the CLI's token
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONUNBUFFERED"] = "1"  # a Python suite's print() reaches the pipe at once, so the hang stop does not read a buffered suite as silent
     env["VERDICT_HANG_SECONDS"] = str(hang)
     fd, log = tempfile.mkstemp(prefix="debt-retire-", suffix=".log")  # verdict keeps the suite's whole output here, which is read after the run
     os.close(fd)
