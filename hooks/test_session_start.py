@@ -2540,6 +2540,63 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         _, starts = self.run_traced()
         self.assert_one_origin_main_fetch(starts)
 
+    # The two variables that stop a git credential prompt from waiting with no window. The session start's ls-remote and fetch
+    # must both carry them, as the merge tool's git calls do.
+    UNATTENDED_VARS = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    UNATTENDED_LOG = "unattended-env.log"
+
+    def unattended_env_run(self, caller=None):
+        """One session start with a git stub first on PATH. For each ls-remote and fetch the stub logs "<command>
+        <GIT_TERMINAL_PROMPT> <GCM_INTERACTIVE>", "unset" for a variable that is absent. `caller` sets those variables in
+        the test's own environment for the run; None removes them, so only the hook can set them. Returns the stub's
+        folder and the log's lines."""
+        name = "unattended-env-shim"
+        log = os.path.join(self.root, name, self.UNATTENDED_LOG).replace("\\", "/")
+        body = ('case "$1" in ls-remote|fetch) printf "%s %s %s\\n" "$1" "${GIT_TERMINAL_PROMPT-unset}" '
+                '"${GCM_INTERACTIVE-unset}" >> "' + log + '" ;; esac')
+        folder = self.make_git_stub(name, body)
+        with mock.patch.dict(os.environ):
+            for var in self.UNATTENDED_VARS:
+                os.environ.pop(var, None)
+            os.environ.update(caller or {})
+            self.run_checked(path_dir=folder)
+        return folder, log_lines(log)
+
+    def assert_unattended_env(self, lines, command):
+        """Every `command` start the run logged carries both variables at their values."""
+        starts = [line for line in lines if line.split()[0] == command]
+        self.assertTrue(starts, "the run logged no git %s start: %r" % (command, lines))
+        wrong = [line for line in starts if line != "%s 0 never" % command]
+        self.assertEqual(wrong, [], "git %s ran without GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never: %r"
+                         % (command, wrong))
+
+    def test_session_start_ls_remote_carries_both_unattended_git_variables(self):
+        folder, lines = self.unattended_env_run()
+        self.assert_stub_reached(folder, "ls-remote")
+        self.assert_unattended_env(lines, "ls-remote")
+
+    def test_session_start_fetch_carries_both_unattended_git_variables(self):
+        folder, lines = self.unattended_env_run()
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_unattended_env(lines, "fetch")
+
+    def test_control_the_env_stub_logs_the_variables_the_caller_sets(self):
+        # Control, green on the old code: with the caller's variables set, the hook passes them on, so the stub's log shows
+        # the stub reads them. A red above then means the hook did not set them.
+        folder, lines = self.unattended_env_run(caller=self.UNATTENDED_VARS)
+        self.assert_stub_reached(folder, "ls-remote")
+        self.assert_unattended_env(lines, "ls-remote")
+        self.assert_unattended_env(lines, "fetch")
+
+    def test_a_caller_value_does_not_reach_the_hook_git_at_ls_remote_or_fetch(self):
+        # bounded_git's env prefix overrides a caller's values for its git child: a caller that sets GCM_INTERACTIVE=always
+        # (and GIT_TERMINAL_PROMPT=1) still gives ls-remote and fetch the forced values.
+        folder, lines = self.unattended_env_run(caller={"GIT_TERMINAL_PROMPT": "1", "GCM_INTERACTIVE": "always"})
+        self.assert_stub_reached(folder, "ls-remote")
+        self.assert_stub_reached(folder, "fetch")
+        self.assert_unattended_env(lines, "ls-remote")
+        self.assert_unattended_env(lines, "fetch")
+
     def test_a_session_worktree_and_its_pin_share_one_store_and_one_fetch(self):
         # The session is a linked worktree of the pinned clone: both name one store, so the start refreshes it once.
         lane = self.add_lane_worktree()
