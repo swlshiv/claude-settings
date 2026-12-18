@@ -870,7 +870,7 @@ def undo_check(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_h
         raise Dropped("the branch silently undoes earlier work:\n  " + "\n  ".join(problems) + f"\nRemedy: {undo.remedy_text()}\n{UNDO_CITE}")
 
 def load_debt_retire():
-    """The debt-close lint module (lint/check_debt_retire.py), the one home of its TIMEOUT. Imported late: a missing module stops only a debt check."""
+    """The debt-close lint module (lint/check_debt_retire.py). Imported late: a missing module stops only a debt check."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint"))
     import check_debt_retire
     return check_debt_retire
@@ -6857,10 +6857,6 @@ def take_merge_lock(lock, base, patient=False, span=ENQUEUE_SPAN):
                 said = True
             tries -= 1
             getattr(lock, "pause", time.sleep)(poll_seconds)
-
-def debt_check_lock_seconds():
-    """The lock covers one Retire suite's bound before each debt_check: lint/check_debt_retire.py TIMEOUT, read at call time, never a copy."""
-    return load_debt_retire().TIMEOUT
 
 def extend_lock(lock, wait):
     """Before a long check under the lock: lengthen it to cover `wait` s. A lock with no extend_for (a backend that never extends) is left alone."""
