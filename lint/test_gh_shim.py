@@ -46,6 +46,7 @@ FAKE_GH = r'''tok=${GH_TOKEN-}
 [ -n "$tok" ] || tok=${GITHUB_TOKEN-}
 [ -n "$tok" ] || tok=UNSET
 printf 'token %s argv %s\n' "$tok" "$*" >> "$FAKE_GH_LOG"
+printf 'msys %s\n' "${MSYS2_ARG_CONV_EXCL-UNSET}" >> "$FAKE_GH_LOG"
 case $tok in ghs_test_*)
   case ${FAKE_GH_APP_FAIL-} in
     401) echo 'gh: Bad credentials (HTTP 401)' >&2; exit 1 ;;
@@ -62,6 +63,7 @@ esac
 echo '[]'
 '''
 CALL_LINE = re.compile(r"^token (\S+) argv (.*)$")
+MSYS_LINE = re.compile(r"^msys (.*)$")  # the MSYS2_ARG_CONV_EXCL each fake gh run saw, one line per run, after its token line
 
 _RUN = []  # this run's folder, made at the first case
 _KEY = []  # the throwaway App key's path, made at the first case that signs
@@ -190,9 +192,20 @@ class GhCase(ShimHarness, unittest.TestCase):
         order fails. Returns its folder."""
         return self.write_app(name="aaa-shared", repos=("*",), app_id=SHARED_APP_ID, installation_id=SHARED_INSTALLATION_ID)
 
-    def env(self, claude=True, **extra):
-        """The child's whole environment. claude=False leaves CLAUDECODE unset. A keyword whose value is None is removed."""
-        env = {"PATH": os.pathsep.join([self.shimbin, self.fakebin, self.toolsbin]), "HOME": self.home,
+    def gitbash_uname(self):
+        """A folder holding a uname that prints Git Bash's MINGW64 kernel, made at the first call."""
+        d = self.path("gitbash")
+        if not os.path.isdir(d):
+            self.exe(d, "uname", "echo MINGW64_NT-10.0")
+        return d
+
+    def env(self, claude=True, mingw=False, **extra):
+        """The child's whole environment. claude=False leaves CLAUDECODE unset. mingw=True puts the MINGW64 uname first on PATH,
+        so `uname -s` reads as it does in Git Bash. A keyword whose value is None is removed."""
+        dirs = [self.shimbin, self.fakebin, self.toolsbin]
+        if mingw:
+            dirs.insert(0, self.gitbash_uname())
+        env = {"PATH": os.pathsep.join(dirs), "HOME": self.home,
                APPS_ENV: self.apps, "FAKE_GH_LOG": self.log, APP_API_ENV: self.mint.url,
                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         if claude:
@@ -215,14 +228,21 @@ class GhCase(ShimHarness, unittest.TestCase):
         if os.path.exists(self.log):
             os.remove(self.log)
 
-    def sent(self):
-        """(GH_TOKEN the child saw, argv) of each gh run this case made, oldest first. The token is UNSET when the child had none."""
+    def log_lines(self):
+        """Every line the fake gh wrote this case, oldest first."""
         try:
             with open(self.log, encoding="utf-8") as f:
-                lines = f.read().splitlines()
+                return f.read().splitlines()
         except FileNotFoundError:
             return []
-        return [m.groups() for m in map(CALL_LINE.match, lines) if m]
+
+    def sent(self):
+        """(GH_TOKEN the child saw, argv) of each gh run this case made, oldest first. The token is UNSET when the child had none."""
+        return [m.groups() for m in map(CALL_LINE.match, self.log_lines()) if m]
+
+    def msys_seen(self):
+        """The MSYS2_ARG_CONV_EXCL each gh run this case made saw, oldest first. UNSET when the child had none."""
+        return [m.group(1) for m in map(MSYS_LINE.match, self.log_lines()) if m]
 
     def assertSent(self, args, want, **kw):
         """Run `gh ARGS`, and check its last run. want is True for an App token, False for the owner's login (UNSET), or an
@@ -258,6 +278,8 @@ class GhAppRoutes(GhCase):
         for label, args in cases:
             with self.subTest(label):
                 self.assertSent(args, want=True)
+        with self.subTest("api -X GET under Git Bash: uname says MINGW64"):
+            self.assertSent(READ, want=True, mingw=True)
 
     def test_the_mint_posts_a_jwt_signed_with_the_app_key_for_the_installation_in_app_json(self):
         self.clear_log()
@@ -281,18 +303,19 @@ class GhAppRoutes(GhCase):
 
     def test_a_refused_app_read_runs_again_as_the_owner_and_the_owners_answer_stands(self):
         # A 401 also drops the cached token; GhAppTokenCache checks that. Here only the rerun and its exit code count.
-        for refusal in REFUSALS:
-            with self.subTest(refusal=refusal):
-                self.clear_log()
-                r = self.gh(*READ, FAKE_GH_APP_FAIL=refusal)
-                got = self.sent()
-                self.assertEqual(len(got), 2, "a refused App read (%s) ran gh %d times, want the App call then the owner's rerun: %r"
-                                 % (refusal, len(got), got))
-                self.assertTrue(got[0][0].startswith(APP_TOKEN), "the refused read (%s) was first sent with %r, want the App token"
-                                % (refusal, got[0][0]))
-                self.assertEqual(got[1][0], "UNSET", "the rerun after a refused App read (%s) was sent with %r, want the owner's login"
-                                 % (refusal, got[1][0]))
-                self.assertEqual(r.returncode, 0, "the owner's rerun after %s exited %d: %s" % (refusal, r.returncode, r.stderr))
+        for mingw in (False, True):  # True: the same read under Git Bash's uname; False is its control
+            for refusal in REFUSALS:
+                with self.subTest(refusal=refusal, mingw=mingw):
+                    self.clear_log()
+                    r = self.gh(*READ, mingw=mingw, FAKE_GH_APP_FAIL=refusal)
+                    got = self.sent()
+                    self.assertEqual(len(got), 2, "a refused App read (%s) ran gh %d times, want the App call then the owner's rerun: %r"
+                                     % (refusal, len(got), got))
+                    self.assertTrue(got[0][0].startswith(APP_TOKEN), "the refused read (%s) was first sent with %r, want the App token"
+                                    % (refusal, got[0][0]))
+                    self.assertEqual(got[1][0], "UNSET", "the rerun after a refused App read (%s) was sent with %r, want the owner's login"
+                                     % (refusal, got[1][0]))
+                    self.assertEqual(r.returncode, 0, "the owner's rerun after %s exited %d: %s" % (refusal, r.returncode, r.stderr))
 
     def test_the_repo_comes_from_R_then_GH_REPO_then_the_route_then_the_origin(self):
         elsewhere = self.path("elsewhere")
@@ -325,6 +348,29 @@ class GhAppRoutes(GhCase):
                 printed = r.stdout if stream == "out" else r.stderr
                 self.assertIn("echoed", printed, "the fake gh's echo did not reach the shim's %s: %r" % (stream, printed))
                 self.assertNotIn(token, r.stdout + r.stderr, "the shim printed the App token on %s: %r" % (stream, r.stdout + r.stderr))
+
+    def test_bin_gh_sets_MSYS2_ARG_CONV_EXCL_to_repos_before_python_starts(self):
+        """Git Bash rewrites an argument such as /repos/o/r before it starts a native program, and the route would miss it. The shim
+        appends /repos/ to the value the person set, before it starts python. The fake gh is a child of python, so the value it
+        logs is the one python started with."""
+        cases = (
+            ("unset", None, "/repos/"),
+            ("set to another list", "/opt/keep", "/opt/keep;/repos/"),
+        )
+        for label, before, want in cases:
+            with self.subTest(label):
+                self.clear_log()
+                r = self.gh(*READ, MSYS2_ARG_CONV_EXCL=before)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                seen = self.msys_seen()
+                self.assertEqual(seen, [want], "the judged read saw MSYS2_ARG_CONV_EXCL %r, want %r" % (seen, want))
+
+    def test_a_token_with_the_session_login_set_is_judged_as_if_no_token_were_set(self):
+        """CLAUDE_GH_SESSION_LOGIN set means the session hook set the token, so the shim judges the call. A read of a listed repo
+        goes with the App token, and the token the environment holds is not sent."""
+        for label, extra in (("GH_TOKEN", {"GH_TOKEN": "owner_token_abc"}), ("GITHUB_TOKEN", {"GITHUB_TOKEN": "owner_token_def"})):
+            with self.subTest(label):
+                self.assertSent(READ, want=True, CLAUDE_GH_SESSION_LOGIN="1", **extra)
 
 
 class GhAppPicks(GhCase):
@@ -406,15 +452,22 @@ class GhOwnerCalls(GhCase):
 class GhPassThrough(GhCase):
     """The calls the shim hands on at once, with no App judgement: CLAUDECODE unset, a token already set, no app.json."""
 
-    def test_with_CLAUDECODE_unset_no_python_starts_and_the_owner_runs_the_call(self):
-        recdir = self.path("py")
-        self.recorder(os.path.join(recdir, "bin"), "python3")  # a stub that logs each start; first on PATH
-        path = os.pathsep.join([self.shimbin, self.fakebin, os.path.join(recdir, "bin"), self.toolsbin])
-        self.clear_log()
-        r = self.gh(*READ, claude=False, PATH=path)
-        self.assertEqual(self.calls(recdir), [], "python started with CLAUDECODE unset: %r" % self.calls(recdir))
-        got = self.sent()
-        self.assertEqual(got, [("UNSET", " ".join(READ))], "the owner's run was %r (exit %d: %s)" % (got, r.returncode, r.stderr))
+    def test_a_pass_through_starts_no_python_and_the_owner_runs_the_call(self):
+        # CLAUDE_GH_OWNER exits at once even with the session login set: the owner's call, with no judge.
+        cases = (
+            ("CLAUDECODE unset", {"claude": False}),
+            ("CLAUDE_GH_OWNER set, session login set", {"CLAUDE_GH_OWNER": "1", "CLAUDE_GH_SESSION_LOGIN": "1"}),
+        )
+        for n, (label, extra) in enumerate(cases):
+            with self.subTest(label):
+                recdir = self.path("py%d" % n)
+                self.recorder(os.path.join(recdir, "bin"), "python3")  # a stub that logs each start; first on PATH
+                path = os.pathsep.join([self.shimbin, self.fakebin, os.path.join(recdir, "bin"), self.toolsbin])
+                self.clear_log()
+                r = self.gh(*READ, PATH=path, **extra)
+                self.assertEqual(self.calls(recdir), [], "python started (%s): %r" % (label, self.calls(recdir)))
+                got = self.sent()
+                self.assertEqual(got, [("UNSET", " ".join(READ))], "the owner's run (%s) was %r (exit %d: %s)" % (label, got, r.returncode, r.stderr))
 
     def test_a_token_already_set_passes_the_call_untouched(self):
         cases = (("GH_TOKEN", {"GH_TOKEN": "owner_token_abc"}, "owner_token_abc"),
