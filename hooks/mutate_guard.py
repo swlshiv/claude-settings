@@ -4318,6 +4318,7 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_kill.py": ["kill", "git-env"],
     "hooks/guard_env.py": ["env", "git-env"],
     "hooks/guard_frozen.py": ["frozen"],
+    "hooks/guard_gh_token_print.py": ["gh-token-print"],
     "hooks/guard_pointer.py": ["pointer"],
     "hooks/guard_rm_var.py": ["rm-var"],
     "hooks/guard_shared_tree.py": ["shared-tree"],
