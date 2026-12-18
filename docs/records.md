@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 23160f692d74fc0f4f0b18e38b29754962badd35
+Built from commit 077bfec57743c88153d829eb64cff3d696354e83
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -527,7 +527,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `clause-adverb-exp-backtrack` | On PR #2058 (branch cannot-claim-follow-up-4; main does not have this code yet), `ADVERB_PATTERN` in `lint/_clause.py` lists adverbs ending in -ly (really, simply, actually, currently, directly, unfortunately), and `[a-z]{3,}ly` in the same alternation matches them too. | [`docs/debts/clause-adverb-exp-backtrack.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/clause-adverb-exp-backtrack.md) |
 | `close-replaced-test-pins-nothing` | The hand-closed case in `ReplacedAtHandIn` closes the dropped lane's pull request #3302 by hand, with no pointer, but never seeds the issue-comment list. | [`docs/debts/close-replaced-test-pins-nothing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/close-replaced-test-pins-nothing.md) |
 | `cloud-enqueue-no-clash-read` | A cloud enqueue does not run the clash read. | [`docs/debts/cloud-enqueue-no-clash-read.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cloud-enqueue-no-clash-read.md) |
-| `cloud-hook-bakes-stable-url` | The cloud SessionStart refresh hook fetches `${RAW}/install.sh`, the URL built when the install ran. | [`docs/debts/cloud-hook-bakes-stable-url.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cloud-hook-bakes-stable-url.md) |
 | `code-check-cold-install-fails` | A pinned tool that cannot start, such as a pipx or npx install with no route to the index, reads unknown. | [`docs/debts/code-check-cold-install-fails.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/code-check-cold-install-fails.md) |
 | `code-check-pin-drift` | `bin/ste-changed` warns when CI pins the ste-lint or zizmor action at a commit whose files differ from the session's copy. | [`docs/debts/code-check-pin-drift.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/code-check-pin-drift.md) |
 | `comment-check-unknown-passes` | When the comment check exits 2, for example because `--base` names a ref that does not exist, `code_check.py` prints "comment check: unknown" and adds no failure. | [`docs/debts/comment-check-unknown-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/comment-check-unknown-passes.md) |
