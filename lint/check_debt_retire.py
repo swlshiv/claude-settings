@@ -152,6 +152,7 @@ def run_suite(cmd, cwd, timeout, env):
     kw = dict(cwd=cwd, env=env, encoding="utf-8", errors="replace")
     if os.name == "nt":
         return _nowindow.run(cmd, capture_output=True, timeout=timeout, tree=True, **kw)
+    # nowindow: this branch runs only off Windows, where no console window exists; _nowindow.run cannot hand back the group to kill
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, **kw) as proc:
         try:
             out, err = proc.communicate(timeout=timeout)
