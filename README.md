@@ -36,7 +36,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `.gitattributes`, `.gitignore` | The line-ending rules, and the files that git leaves out. |
 | `.ste-lint-exclude` | The pathspecs that the STE lint leaves out, such as pinned third-party prose. |
 | `renovate.json` | The Renovate config that updates pinned versions. |
-| `install.sh`, `install.ps1` | The installers. The `install*.test.ps1` files test them. |
+| `install.sh`, `install.ps1` | The installer, and its Windows start: `install.ps1` runs `install.sh` under Git Bash. |
 
 ## Quick start
 
