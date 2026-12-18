@@ -20,6 +20,9 @@ Output names pinned (the `scope` job re-exports them as job outputs):
              (FastPrFlag pins the draft and queue rules, QueueProvenFlag that QUEUE_PROVEN changes no flag; the stub gh answers the rules read)
   draft_unqueued  true only on a draft pull_request whose base is not known to have a merge_queue rule, a failed read included
              (the rules read runs on every pull_request run, a draft's too; the draft cases of FastPrFlag read it)
+  install_pr true on a ready pull_request whose diff touches install.sh, merge/install_from_main.sh, hooks/test_install_src.sh or
+             hooks/test_cloud_setup.sh, or whose diff is empty or unreadable; false on a draft and on every other run
+             (InstallPrFlag pins it, with a queue rule set and without)
 
 Run with:  python3 lint/test_ci_scope.py -v
 """
@@ -3482,6 +3485,62 @@ class ReadyRunOnTheQueue(unittest.TestCase):
         expr = self.jobs["ci-done"]["if"]
         self.assertTrue(split.eval_with(expr, "pull_request", flags, default="false", draft=False, action="ready_for_review"),
                         f"ci-done skips the ready run on a queued base: if {expr}, flags {flags}")
+
+
+INSTALL_PR = "install_pr"
+# The four paths that set install_pr on a ready pull_request: the install.sh checkout-detection suite reads each of them (ci-scope.sh's install_pr line).
+INSTALL_PATHS = ("install.sh", "merge/install_from_main.sh", "hooks/test_install_src.sh", "hooks/test_cloud_setup.sh")
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class InstallPrFlag(unittest.TestCase):
+    """install_pr (ci-scope.sh): true on a ready pull_request whose diff touches one of INSTALL_PATHS, or whose diff is empty or unreadable.
+    False on a draft pull_request, on a ready one that touches none of them, and on every other event. It reads no queue rule, so the same
+    paths give the same value on a base with a merge queue (checks.yml's checks-install-checkout, -2 and -3 read it beside pr_full)."""
+
+    # Named failure: a ready run that touches the suite's files leaves the three install-checkout jobs to the queue, so the suite first runs
+    # on the merge group. Both rule sets: a base with a queue is the case the flag exists for.
+    def test_a_ready_pull_request_touching_an_install_path_sets_install_pr_true(self):
+        for label, rules in (("a base with a merge queue", QUEUE_RULES), ("a base with no queue", PLAIN_RULES)):
+            for path in INSTALL_PATHS:
+                with self.subTest(rules=label, path=path):
+                    got = run([path], rules=rules)
+                    self.assertEqual(got.get(INSTALL_PR), "true",
+                                     f"a ready pull request that touches {path} on {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: a ready run whose diff is unreadable or empty leaves the suite off, although this script could not read what the pull
+    # request changed. A heavy job is never skipped on a diff the script could not read.
+    def test_an_unreadable_or_empty_diff_on_a_ready_pull_request_sets_install_pr_true(self):
+        for label, kw in (("an unreadable diff", dict(paths=["README.md"], base="")), ("an empty diff", dict(paths=[]))):
+            with self.subTest(diff=label):
+                got = run(**kw)
+                self.assertEqual(got.get(INSTALL_PR), "true", f"a ready pull request with {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: a draft run sets the flag on, so a draft that touches the suite's files runs the suite before its review.
+    def test_install_pr_is_false_on_a_draft_pull_request(self):
+        for label, rules in (("a base with a merge queue", QUEUE_RULES), ("a base with no queue", PLAIN_RULES)):
+            for path in INSTALL_PATHS:
+                with self.subTest(rules=label, path=path):
+                    got = run([path], draft=True, rules=rules)
+                    self.assertEqual(got.get(INSTALL_PR), "false",
+                                     f"a draft that touches {path} on {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: a ready run that touches none of the paths sets the flag on, so the suite runs on every ready pull request. The near
+    # misses pin the anchors: a path that only contains one of the four names is not one of them.
+    def test_install_pr_is_false_on_a_ready_pull_request_that_touches_no_install_path(self):
+        for path in ("README.md", "docs/install.sh", "install.sh.bak", "old/hooks/test_cloud_setup.sh"):
+            with self.subTest(path=path):
+                got = run([path])
+                self.assertEqual(got.get(INSTALL_PR), "false",
+                                 f"a ready pull request that touches only {path}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: a push or a merge group writes the flag on, so install_pr reads as a ready pull request's flag on every run, though the
+    # script writes it for a ready pull request only.
+    def test_install_pr_is_false_on_a_push_and_on_a_merge_group(self):
+        for event, kw in (("push", dict(proven=True)), ("merge_group", {})):
+            with self.subTest(event=event):
+                got = run(["install.sh"], event=event, **kw)
+                self.assertEqual(got.get(INSTALL_PR), "false", f"a {event} that touches install.sh: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
 
 
 if __name__ == "__main__":
