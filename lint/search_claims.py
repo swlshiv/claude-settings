@@ -1410,9 +1410,12 @@ def _save_index(repo, index):
             pass
 
 
-def _tips_input(heads, excluded=()):
-    """The input of a `--stdin` git read: each tip of `heads` on a line, then each tip of `excluded` as `^tip`."""
-    return "".join(["%s\n" % tip for tip in heads] + ["^%s\n" % tip for tip in excluded])
+def _rev_input(heads, excluded=()):
+    """The `--stdin` input of one revision read, from the one home in hooks/git_reads.py."""
+    if HOOKS_DIR not in sys.path:
+        sys.path.insert(0, HOOKS_DIR)
+    import git_reads
+    return git_reads.rev_input(heads, excluded)
 
 
 def _read_commits(repo, heads, excluded):
@@ -1420,7 +1423,7 @@ def _read_commits(repo, heads, excluded):
     not run. The tips are named, not `--all`, so the index and its count stand on the same set. The tips go to git on its
     input, never as arguments: a clone with thousands of refs passes the 32,767-character Windows command line (decision
     shared-savings-every-surface)."""
-    done = _child(["git", "log", "--format=%x1e%h%x1f%B", "--stdin"], repo, stdin=_tips_input(heads, excluded))
+    done = _child(["git", "log", "--format=%x1e%h%x1f%B", "--stdin"], repo, stdin=_rev_input(heads, excluded))
     if isinstance(done, str):
         return done
     rows = []
@@ -1442,7 +1445,7 @@ def _indexed_commits(repo, index, tips):
         return rows, None
     if isinstance(rows, list) and old:
         added = _read_commits(repo, heads, sorted(set(old.values())))
-        count = _child(["git", "rev-list", "--count", "--stdin"], repo, stdin=_tips_input(heads))
+        count = _child(["git", "rev-list", "--count", "--stdin"], repo, stdin=_rev_input(heads))
         if isinstance(added, list) and not isinstance(count, str) and count.stdout.strip() == str(len(rows) + len(added)):
             rows = rows + added
             index["commits"], index["tips"] = rows, dict(tips)
