@@ -158,7 +158,7 @@ def run_span(wt, span, timeout):
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     try:
         r = _nowindow.run([exe, *argv[1:], path] + ([name] if name else []), cwd=wt, capture_output=True, encoding="utf-8", errors="replace",
-                                  timeout=timeout, env=env)
+                                  timeout=timeout, env=env, tree=True)
     except subprocess.TimeoutExpired:
         hint = "" if name or not path.endswith(".py") else "; name cases as `%s::<Class.test>` so the Retire runs only what it needs" % path
         return "unknown", "%s ran past %d s%s" % (span, timeout, hint)
