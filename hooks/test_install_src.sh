@@ -4160,7 +4160,8 @@ caseG7() {
 # install.sh in the worktree, and a config dir seeded with a pointer to the main clone. WT, when
 # given, is the worktree's path (a case with a space in it); the default is $work/NAME-wt. Sets rw_h
 # (the fake HOME), rw_co, rw_wt, rw_cfg, rw_ptr (the seeded pointer) and rw_snap (the config dir
-# listing). Returns 1 when git cannot make the worktree.
+# listing), rw_main (the main clone's path as git prints it, the form install.sh names it in). Returns 1 when git cannot
+# make the worktree.
 refuse_fixture() {
   rw_co="$work/$1-main"; rw_wt="${2:-$work/$1-wt}"; rw_cfg="$work/$1-cfg"
   rw_h=$(new_home)
@@ -4170,6 +4171,7 @@ refuse_fixture() {
   for sub in $(landed_dirs); do mkdir -p "$rw_wt/$sub"; done
   seed_pointer "$rw_cfg" "$rw_co"
   rw_ptr=$(cat "$rw_cfg/CLAUDE.md"); rw_snap=$(find "$rw_cfg" | sort)
+  rw_main=$(git -C "$rw_co" rev-parse --show-toplevel 2>/dev/null)
 }
 
 # refuse_wording: the text that install.sh's linked-worktree refusal prints after the path ("is a linked git worktree;
@@ -4189,16 +4191,20 @@ refuse_untouched() {
   printf '%s' "$ru_why"
 }
 
-# refuse_check NAME RC OUT: the run must exit non-zero, print the refusal wording (refuse_wording), and write nothing
-# but its install-log line (refuse_untouched). The install log holds exactly one line, and that line carries the
-# wording too (decision install-hooks-whole: a refusal is logged, so a reader can see why the install did not run).
-# Every reason found goes into the FAIL line, so a red run shows what the installer wrote.
+# refuse_check NAME RC OUT: the run must exit non-zero, print the refusal wording (refuse_wording) on a line that also
+# names the main clone's path (rw_main), and write nothing but its install-log line (refuse_untouched). The wording is
+# read from the source, so a reword alone passes; the path pins the remedy's meaning, so a remedy that drops the clone
+# goes red. The install log holds exactly one line, and that line carries the wording too (decision install-hooks-whole:
+# a refusal is logged, so a reader can see why the install did not run). Every reason found goes into the FAIL line,
+# so a red run shows what the installer wrote.
 refuse_check() {
   why=""
   rw_want=$(refuse_wording)
   [ -n "$rw_want" ] || why="$why install.sh has no linked-worktree refusal line to read its wording from;"
   [ "$2" -ne 0 ] || why="$why exit 0, want non-zero;"
   [ -z "$rw_want" ] || printf '%s\n' "$3" | grep -qF "$rw_want" || why="$why no output line has the refusal wording [$rw_want];"
+  [ -n "$rw_main" ] || why="$why the fixture gives no main clone path;"
+  [ -z "$rw_want" ] || [ -z "$rw_main" ] || printf '%s\n' "$3" | grep -F "$rw_want" | grep -qF "$rw_main" || why="$why the refusal line does not name the main clone [$rw_main];"
   why="$why$(refuse_untouched)"
   rw_log="$rw_cfg/claude-settings-install.log"
   rw_lines=$(wc -l < "$rw_log" 2>/dev/null | tr -d ' ')
