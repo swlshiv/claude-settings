@@ -1232,5 +1232,62 @@ class RetireTree(Case):
         self.assertIn(_nowindow.HANG_WORDS, text, "the unknown does not say the hang stop ended the silent suite: %s" % text)
 
 
+# A suite that prints every PRINT_TICK s keeps running past the hang value: the hang stop, not a wall clock, ends a Retire run.
+PRINT_TICKS = 12  # lines the printing suite prints
+PRINT_TICK = 0.5  # seconds between them
+PRINT_HANG = 3  # the hang value of the printing cases, in seconds: the printing suite is never silent this long
+PRINTING = ("import sys, time\n"
+            "for i in range(%d):\n"
+            "    print('tick %%d' %% i, flush=True)\n"  # flush: a block-buffered pipe would look silent to the hang stop
+            "    time.sleep(%s)\n"
+            "print('FAIL the suite ended on its own', flush=True)\n"
+            "sys.exit(1)\n") % (PRINT_TICKS, PRINT_TICK)
+QUICK = ("import sys\n"
+         "print('FAIL the suite ended before the hang value', flush=True)\n"
+         "sys.exit(1)\n")
+
+
+class HangStop(Case):
+    """A Retire suite that keeps printing is not stopped by a wall clock: the hang value stops a suite only when it is silent and idle."""
+
+    def setUp(self):
+        super().setUp()
+        self.wt = os.path.join(self.folder, "wt")
+        put(os.path.join(self.wt, "tests", "test_retire_printing.py"), PRINTING)
+        put(os.path.join(self.wt, "tests", "test_retire_quick.py"), QUICK)
+
+    def test_h1_a_suite_that_prints_past_the_hang_value_keeps_its_own_verdict(self):
+        self.assertGreater(PRINT_TICKS * PRINT_TICK, PRINT_HANG, "scope: the printing suite ends before the hang value, so it never runs past it")
+        returned, got, error = bounded_span(self.wt, "tests/test_retire_printing.py", PRINT_HANG, {}, TREE_WALL)
+        self.assertTrue(returned, "run_span did not return within %d s: the hard guard ended the call, not the suite" % TREE_WALL)
+        self.assertIsNone(error, "run_span raised instead of returning a result: %r" % error)
+        self.assertIsNotNone(got, "run_span returned no verdict for a suite that exits 1")
+        kind, text = got
+        self.assertEqual(kind, "red", "a suite that printed every %s s past a %d s hang value did not keep its own verdict: %s: %s" % (PRINT_TICK, PRINT_HANG, kind, text))
+        self.assertIn("FAIL the suite ended on its own", text, "the red does not come from the suite's own end: %s" % text)
+
+    def test_h0_control_a_suite_that_ends_before_the_hang_value_keeps_its_verdict(self):
+        returned, got, error = bounded_span(self.wt, "tests/test_retire_quick.py", PRINT_HANG, {}, TREE_WALL)
+        self.assertTrue(returned, "run_span did not return within %d s: the hard guard ended the call, not the suite" % TREE_WALL)
+        self.assertIsNone(error, "run_span raised instead of returning a result: %r" % error)
+        self.assertIsNotNone(got, "run_span returned no verdict for a suite that exits 1")
+        kind, text = got
+        self.assertEqual(kind, "red", "a suite that ended before the hang value did not keep its verdict: %s: %s" % (kind, text))
+        self.assertIn("FAIL the suite ended before the hang value", text, "the red does not come from the suite's own end: %s" % text)
+
+
+class NoWallBound(unittest.TestCase):
+    """The run path has no wall clock: no TIMEOUT constant, and no timeout parameter on the functions that run a Retire suite.
+    The hang stop ends a run (owner ruling, 10:53 CST Dec 18)."""
+
+    def test_w1_the_module_holds_no_wall_timeout_constant(self):
+        self.assertFalse(hasattr(D, "TIMEOUT"), "lint/check_debt_retire.py still holds a wall TIMEOUT (%r), which bounds each Retire suite" % getattr(D, "TIMEOUT", None))
+
+    def test_w2_no_run_path_function_takes_a_timeout_parameter(self):
+        for fn in (D.check, D.retired, D.judge_close, D.run_span, D.run_suite):
+            with self.subTest(fn=fn.__name__):
+                self.assertNotIn("timeout", inspect.signature(fn).parameters, "%s still takes a wall timeout argument" % fn.__name__)
+
+
 if __name__ == "__main__":
     unittest.main()
