@@ -133,7 +133,6 @@
 - inbox-unreadable-drops-ids: an unreadable inbox drops open ids from the post-compaction note; the Stop guard still names the file (compact hook) Fix: none — rare and harmless. Until: 2026-11-19
 - index-row-drop-no-finding: a records row can drop silently when a record is renamed to non-.md, or when one Drops-lines trailer excuses the page window-wide (hook_catalog.py, check_silent_undo.py) Fix: none — rare and harmless. Until: 2026-11-20
 - install-hook-path-from-checkout: the post-merge hook runs the installer from the pulling checkout; a linked worktree on main now refuses loudly (install.ps1) Fix: none — rare and harmless. Until: 2026-11-22
-- install-ps1-counts-store-alias: install.ps1 passes when the only python is the Windows Store alias, which then refuses every guarded call (install.ps1) Fix: none — rare and harmless. Until: 2026-11-25
 - install-sh-no-python-warning: a Mac without python3 gets no install.sh warning; every guarded call is refused with the no-python remedy (install.sh) Fix: none — rare and harmless. Until: 2026-11-20
 - install-sh-renames-no-retry: five mv calls outside put_file run once, so a Windows reader holding the file fails them (install.sh) Fix: none — rare and harmless. Until: 2026-11-21
 - install-sh-retries-every-error: mv_retry retries any mv error where install.ps1 retries only codes 5 and 32; a real failure costs about 2.4 s (install.sh) Fix: none — rare and harmless. Until: 2026-11-22
