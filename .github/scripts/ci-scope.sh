@@ -64,7 +64,7 @@ else
 fi
 if [ -n "$files" ]; then
   W=checks_windows M=checks_windows_merge R=checks_windows_rest Z=checks_windows_sweep X=checks_macos S=shell_macos P=pointer_windows
-  # The guard set's files come from hooks/guard-set.txt, one name per line (the one list: install.sh and install.ps1 read it too). An
+  # The guard set's files come from hooks/guard-set.txt, one name per line (the one list: install.sh reads it too). An
   # unreadable or empty list turns everything on, as landed-dirs.txt does below.
   gset=$(tr -d '\r' < hooks/guard-set.txt 2>/dev/null | sed 's/#.*//; s/[[:space:]]//g' | grep -v '^$')
   [ -n "$gset" ] || on="$on $ALL "

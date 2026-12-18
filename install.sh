@@ -350,15 +350,14 @@ fi
 
 # The stamp this run puts in the guard files: stage_file (cloud) replaces the whole placeholder
 # line in guard.py and guard_*.py with it, so hooks/guard.py can tell a half-installed set from a whole one.
-# STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an
-# optional CR before the line end is kept.
+# An optional CR before the line end is kept.
 STAMP_PLACEHOLDER='# INSTALL_ID = "uninstalled"'
 # The launcher settings.json runs in place of guard.py. It is no guard module (no guard_ name), yet it carries the
-# stamp, so its landing logs the id. install.ps1 holds the same name ($LauncherName).
+# stamp, so its landing logs the id.
 LAUNCHER_NAME='launch_guard.py'
 CR_CHAR="$(printf '\r')"   # one CR: the stage_file stamp line keeps one before its end, list_line_clean removes them
 INSTALL_FAILED=0
-# mv_retry SRC DEST: mv -f, retried 25 times at 0.1 s (the budget of Move-OverFile in install.ps1), because
+# mv_retry SRC DEST: mv -f, retried 25 times at 0.1 s because
 # Windows refuses a rename over a file a running reader holds open. The last try's stderr is printed.
 mv_retry() {
   n=1
@@ -889,7 +888,7 @@ fi
 # After landing, a recorded entry that main no longer ships is removed, only when it still matches its
 # record; a mismatch is the person's own, kept and logged. A folder whose landing failed, or a run that
 # failed, removes nothing. With no manifest yet (the first run of this version), only the names in
-# retired-files.txt are acted on. install.ps1 keeps the same format and rules.
+# retired-files.txt are acted on.
 # "Shipped": git lists the path under $SRC (tracked, or untracked and not ignored). A $SRC that is not a
 # git checkout (a tarball) ships what exists. A git read that fails counts as shipped: never remove on doubt.
 # Cost per install: one `git ls-files` process per landed folder, its list kept for every later question
@@ -1099,8 +1098,8 @@ land_tmp_open() {
 land_tmp_close() { rm -rf "$CLAUDE_DIR/.land.cs-new"; }
 
 # probe_links: once per run, on a Windows uname only, tries one link in a scratch folder under $CLAUDE_DIR. A refused link
-# sets LINKS_OK=0, and the whole run lands copies (land_link), as install.ps1 does with no symlink right (Test-LinksWork,
-# New-Link). CLAUDE_SETTINGS_FORCE_COPY=1 (exactly 1, as New-Link reads it) does the same, with no probe.
+# sets LINKS_OK=0, and the whole run lands copies (land_link), when no symlink right exists.
+# CLAUDE_SETTINGS_FORCE_COPY=1 (exactly 1) does the same, with no probe.
 # The probe reads the exit of `ln -s`, which is expected to fail under nativestrict when no link can be made
 # (unmeasured, see decision install-sh-stays-off-windows). A run that passes the probe links every path, and one refused
 # link stays a failure. Never one probe per file. The probe link and its target are absolute paths in the probe folder,
@@ -1113,7 +1112,7 @@ probe_links() {
   [ "$IS_WINDOWS" = 1 ] || return 0
   if [ "${CLAUDE_SETTINGS_FORCE_COPY:-}" = 1 ]; then
     LINKS_OK=0
-    log "CLAUDE_SETTINGS_FORCE_COPY=1, so this run lands copies, as install.ps1 does"
+    log "CLAUDE_SETTINGS_FORCE_COPY=1, so this run lands copies"
     return 0
   fi
   pl_dir="$CLAUDE_DIR/.cs-linkprobe.$$"
@@ -1121,14 +1120,14 @@ probe_links() {
   if mkdir -p "$pl_dir" && : > "$pl_dir/t" && ln -s "$pl_dir/t" "$pl_dir/l" 2>/dev/null; then :
   else
     LINKS_OK=0
-    log "no symlink right here (Developer Mode or an administrator is needed), so this run lands copies, as install.ps1 does"
+    log "no symlink right here (Developer Mode or an administrator is needed), so this run lands copies"
   fi
   rm -rf "$pl_dir"
 }
 
 # land_refresh SRC DEST: DEST is a real folder from an earlier copy run. SRC's files are copied over it, then each path
-# under DEST that SRC lacks is removed (deepest first), so the name is never renamed away. install.ps1 Install-Dir does
-# the same. A failed copy returns 1 and leaves DEST partly refreshed; the next run finishes it.
+# under DEST that SRC lacks is removed (deepest first), so the name is never renamed away.
+# A failed copy returns 1 and leaves DEST partly refreshed; the next run finishes it.
 land_refresh() {
   cp -R "$1/." "$2/" || { log "could not refresh $2; it may be partly refreshed, and the next run finishes it"; return 1; }
   ( cd "$2" && find . -mindepth 1 -depth ) | while IFS= read -r lr_p; do
@@ -1172,7 +1171,7 @@ land_link() {
 }
 
 # land_guard_set_open: a copy run stages the guard set before it lands any hooks/ file, so a guard run sees the old set or the
-# new one, never a mix (decision install-hooks-whole; install.ps1 Install-GuardSet). stage_guard_set, the home the cloud
+# new one, never a mix (decision install-hooks-whole). stage_guard_set, the home the cloud
 # stage uses, writes every stamped guard file and each file hooks/guard-set.txt names into hooks/guard.d/<id>/. Then
 # guard.py lands first: a stamped guard.py loads the set of its own id, so that one landing switches. GUARD_SET=1 says the
 # stage is made. A failed stage removes the folder, lands no guard file (GUARD_STAGE_FAILED), and fails the run.
@@ -1192,7 +1191,7 @@ land_guard_set_open() {
   fi
 }
 
-# land_guard_set_close: removes every hooks/guard.d/<id> but this run's and the previous one's (install.ps1 Remove-StaleSets).
+# land_guard_set_close: removes every hooks/guard.d/<id> but this run's and the previous one's.
 land_guard_set_close() {
   [ "$GUARD_SET" = 1 ] || return 0
   for gs_d in "$DEST_DIR/guard.d"/*; do
@@ -1376,8 +1375,7 @@ gen_abort() {
 # stage_file SRC DEST: DEST is in the stage, which no reader sees yet, so it is written in place. In guard.py and
 # guard_*.py and the launcher only, the whole placeholder line gets this run's id, so hooks/guard.py can tell a half-installed
 # set from a whole one. No other line is touched.
-# STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an
-# optional CR before the line end is kept.
+# An optional CR before the line end is kept.
 stage_file() {
   case "$1" in
     */guard.py|*/guard_*.py|*/"$LAUNCHER_NAME")
@@ -1709,7 +1707,7 @@ cloud_settings() {
 }
 
 # The set of directories landed above comes from landed-dirs.txt at the repo root, the single
-# source install.ps1 reads too (see the comment there). hooks/guard.py's CONFIG_FROZEN_DIRS is a
+# source. hooks/guard.py's CONFIG_FROZEN_DIRS is a
 # deliberately separate literal; see the comment beside it in hooks/guard.py for why.
 # lint/check_landed_dirs.py checks the two stay in agreement.
 if [ "$CLOUD" = 1 ] && ! mkdir -p "$GEN_STAGE"; then
@@ -1874,7 +1872,7 @@ PATH_BLOCK=$(printf '%s\n%s' "$PATH_MARK" 'export PATH="$HOME/.claude/bin:$PATH"
 # a Windows run adds ~/.claude/bin there (decision install-sh-stays-off-windows, pick 1). reg.exe runs with
 # MSYS2_ARG_CONV_EXCL='*': without it Git Bash rewrites /v as a path. The value keeps its kind and its other entries
 # byte for byte. Entries are compared raw, with no %VAR% expansion, so an entry spelled through a variable may leave the
-# folder added twice. CLAUDE_SETTINGS_USER_ENV_KEY (HKCU:\... form, as install.ps1 reads it) moves the key, for tests.
+# folder added twice. CLAUDE_SETTINGS_USER_ENV_KEY (HKCU:\... form) moves the key, for tests.
 # The bin dir is added only when the value was read: a read that failed for any reason but "no such value" writes
 # nothing, so a person's PATH is never replaced by one entry. A --cloud run never calls it: a cloud copy writes no user PATH.
 win_user_path() {
@@ -1909,7 +1907,7 @@ EOF
   case "$wu_cur" in *\?*) wu_odd="?" ;; esac
   [ -z "$wu_odd" ] || { log "Path under $wu_key has characters reg.exe may have changed on reading; left as it is, so $wu_bin is not on your user PATH"; return 0; }
   # Compared folded to lower case, with / read as \ and trailing backslashes dropped: Windows paths do not differ by
-  # case or slash, and install.ps1's Join-BinPath folds case and drops a trailing \ the same way.
+  # case or slash.
   wu_want=$(printf '%s' "$wu_bin" | tr 'A-Z/' 'a-z\\')
   while :; do case "$wu_want" in *\\) wu_want=${wu_want%\\} ;; *) break ;; esac; done
   wu_rest=$(printf '%s' "$wu_cur" | tr 'A-Z/' 'a-z\\')

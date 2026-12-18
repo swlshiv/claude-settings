@@ -5,7 +5,7 @@
 # Exec the real gh at once, with no python, when CLAUDECODE is unset, GH_TOKEN, GITHUB_TOKEN or CLAUDE_GH_OWNER is
 # set, the subcommand is not `api`, `run` or `pr diff`, or no App folder holds an app.json. Else hooks/gh_app.py
 # decides: a REST read of a repo that an App lists runs with that App's installation token, any other call
-# runs as it came (decision gh-api-budget). install.ps1 does not land this file.
+# runs as it came (decision gh-api-budget).
 
 # Sets REAL to the first gh on PATH that is not a copy of this shim. No fork, no grep. Empty when none.
 find_real() {
