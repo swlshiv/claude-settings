@@ -1,1 +1,0 @@
-- install-sh-mv-retries: the 25 x 0.1 s retry budget in install.sh (`mv_retry`) has no test. Decision: none. Fix: none — rare and harmless. Until: 2026-11-26.
