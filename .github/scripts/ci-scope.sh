@@ -5,7 +5,7 @@
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
 #   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`; checks-install-checkout and -2 and -3 also read install_pr, below). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
 #   pr_full (the fast-PR form): false on a draft pull request (env DRAFT=true: its run keeps the lint family, so the ready checks run on GitHub), on a pull request whose base has a merge_queue rule, true on any other event and on a failed rules read. In the base-rule case the queue's run runs the heavy jobs, with the flags of its own diff. checks.yml reads it in each heavy job's if and in the rollup's scope-skips.
-#   install_pr: true only on a ready pull request whose diff touches one of the install suite's named inputs: install.sh, merge/install_from_main.sh, hooks/test_install_src.sh, hooks/session_start.sh, landed-dirs.txt, hooks/guard-set.txt or lint/check_landed_dirs.py (or whose diff is unreadable). The hooks/ tree the suite copies into its fixtures is not covered: a hooks/ change outside that list leaves the jobs to the queue's run. checks.yml reads it in the if of the three checks-install-checkout jobs.
+#   install_pr: true only on a ready pull request whose `code` flag is on (or whose diff is unreadable or empty); false on a draft, a push and a merge group. The suite tars every tracked file, so no path list is complete. checks.yml reads it in the if of the three checks-install-checkout jobs.
 #   draft_unqueued: true only on a draft pull request whose base is not known to have a merge_queue rule; checks.yml reads it in the if of all-jobs-passed, queue-deferred and ci-done.
 #   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   per lint step (the four pull-request steps of the `checks` job; each runs only when a file its lint reads changed):
@@ -420,14 +420,16 @@ if [ "${EVENT:-}" = pull_request ]; then
 fi
 echo "pr_full=$pr_full" >> "$GITHUB_OUTPUT"
 echo "draft_unqueued=$draft_unqueued" >> "$GITHUB_OUTPUT"
-# install_pr: true only on a ready pull_request whose diff touches one of the install.sh checkout-detection suite's named inputs
-# (install.sh, merge/install_from_main.sh, hooks/test_install_src.sh, hooks/session_start.sh, landed-dirs.txt, hooks/guard-set.txt, lint/check_landed_dirs.py), so a failure in that suite shows on the pull request's own run, before
-# the queue's run. checks.yml reads it in the if of checks-install-checkout and -2 and -3, beside pr_full. It reads no queue rule: on a base with no queue pr_full is true
+# install_pr: true only on a ready pull_request whose `code` flag is in the on set (or whose diff is unreadable or empty), so a failure in the install.sh checkout-detection suite shows on the pull request's own run, before
+# the queue's run. No path list: the suite tars every tracked file (hooks/test_install_src.sh), so no list of its inputs is complete, and a code change is the cheap stand-in for "may change what it reads".
+# checks.yml reads it in the if of checks-install-checkout and -2 and -3, beside pr_full. It reads no queue rule: on a base with no queue pr_full is true
 # and the jobs run anyway. False on a draft and on any other event. An unreadable or empty diff writes true: a heavy job is never skipped on a diff this script could not read.
 install_pr=false
 if [ "${EVENT:-}" = pull_request ] && [ "${DRAFT:-}" != true ]; then
-  if [ -z "$files" ] || grep -Eq '^(install\.sh|merge/install_from_main\.sh|hooks/test_install_src\.sh|hooks/session_start\.sh|landed-dirs\.txt|hooks/guard-set\.txt|lint/check_landed_dirs\.py)$' <<< "$files"; then
+  if [ -z "$files" ]; then
     install_pr=true
+  else
+    case "$on" in *" code "*) install_pr=true ;; esac
   fi
 fi
 echo "install_pr=$install_pr" >> "$GITHUB_OUTPUT"
