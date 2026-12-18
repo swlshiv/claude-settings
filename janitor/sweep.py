@@ -96,7 +96,7 @@ except ImportError:  # guard.py imports this file for its sim-boot refusal; a mi
 OPTOUT_FILENAME = os.path.join(".claude", "janitor.json")
 DEFAULT_PROTECTED_PREFIXES = ("backup/",)
 TOMBSTONE_REF_PREFIX = "refs/janitor/reaped/"
-TOMBSTONE_TTL_DAYS = 365  # owner, 14:47 CST Dec 18, 2026, decision the-janitor-is-one-machine-wide-sweep: a year to restore a reaped branch
+TOMBSTONE_TTL_DAYS = 365  # time-pinned-ok: the owner's ruled restore window for a reaped branch (decision the-janitor-is-one-machine-wide-sweep); no outside system sets it
 TOMBSTONE_TTL_MS = TOMBSTONE_TTL_DAYS * 24 * 60 * 60 * 1000
 
 
