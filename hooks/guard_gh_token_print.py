@@ -60,7 +60,10 @@ TRACE_SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 # The text before `gh auth token`, read right to left. WRAP drops the words that run a command (`env -u NAME`, `sudo`);
 # COMMAND_AT says the next word is a command; the ASSIGNMENT forms say the token is the value of `NAME=$(`, `NAME="$(`, a
 # backtick, or PowerShell `$env:NAME = (` / `$(`.
-WRAP = re.compile(r"(?:(?<![\w-])(?:env|sudo|exec|command|time|nohup|builtin)(?:\s+(?:-u\s+\w+|-\w+|[A-Za-z_]\w*=\S*))*\s+)+$")
+# The three option forms never match the same text (a flag is not exactly `-u`, an assignment holds `=`), so a string of
+# repeated `env -u env ` has one parse and the match cannot backtrack exponentially.
+WRAP = re.compile(r"(?:(?<![\w-])(?:env|sudo|exec|command|time|nohup|builtin)"
+                  r"(?:\s+(?:-u\s+\w+|-(?!u(?:\s|$))[A-Za-z]\w*|[A-Za-z_]\w*=\S*))*\s+)+$")
 COMMAND_AT = re.compile(r"(?:^|[;&|(){`\n!]|\$\(|(?<![\w-])(?:then|do|else|elif))\s*$")
 ASSIGN_BASH = re.compile(r"(?<![\w$])[A-Za-z_]\w*=\"?(?:\$\(|`)\s*$")
 ASSIGN_PS = re.compile(r"\$(?:env:)?\{?\w+\}?\s*=\s*\$?\(\s*$", re.I)
