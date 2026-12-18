@@ -190,9 +190,20 @@ class GhCase(ShimHarness, unittest.TestCase):
         order fails. Returns its folder."""
         return self.write_app(name="aaa-shared", repos=("*",), app_id=SHARED_APP_ID, installation_id=SHARED_INSTALLATION_ID)
 
-    def env(self, claude=True, **extra):
-        """The child's whole environment. claude=False leaves CLAUDECODE unset. A keyword whose value is None is removed."""
-        env = {"PATH": os.pathsep.join([self.shimbin, self.fakebin, self.toolsbin]), "HOME": self.home,
+    def gitbash_uname(self):
+        """A folder holding a uname that prints Git Bash's MINGW64 kernel, made at the first call."""
+        d = self.path("gitbash")
+        if not os.path.isdir(d):
+            self.exe(d, "uname", "echo MINGW64_NT-10.0")
+        return d
+
+    def env(self, claude=True, mingw=False, **extra):
+        """The child's whole environment. claude=False leaves CLAUDECODE unset. mingw=True puts the MINGW64 uname first on PATH,
+        so `uname -s` reads as it does in Git Bash. A keyword whose value is None is removed."""
+        dirs = [self.shimbin, self.fakebin, self.toolsbin]
+        if mingw:
+            dirs.insert(0, self.gitbash_uname())
+        env = {"PATH": os.pathsep.join(dirs), "HOME": self.home,
                APPS_ENV: self.apps, "FAKE_GH_LOG": self.log, APP_API_ENV: self.mint.url,
                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         if claude:
@@ -258,6 +269,8 @@ class GhAppRoutes(GhCase):
         for label, args in cases:
             with self.subTest(label):
                 self.assertSent(args, want=True)
+        with self.subTest("api -X GET under Git Bash: uname says MINGW64"):
+            self.assertSent(READ, want=True, mingw=True)
 
     def test_the_mint_posts_a_jwt_signed_with_the_app_key_for_the_installation_in_app_json(self):
         self.clear_log()
@@ -281,18 +294,19 @@ class GhAppRoutes(GhCase):
 
     def test_a_refused_app_read_runs_again_as_the_owner_and_the_owners_answer_stands(self):
         # A 401 also drops the cached token; GhAppTokenCache checks that. Here only the rerun and its exit code count.
-        for refusal in REFUSALS:
-            with self.subTest(refusal=refusal):
-                self.clear_log()
-                r = self.gh(*READ, FAKE_GH_APP_FAIL=refusal)
-                got = self.sent()
-                self.assertEqual(len(got), 2, "a refused App read (%s) ran gh %d times, want the App call then the owner's rerun: %r"
-                                 % (refusal, len(got), got))
-                self.assertTrue(got[0][0].startswith(APP_TOKEN), "the refused read (%s) was first sent with %r, want the App token"
-                                % (refusal, got[0][0]))
-                self.assertEqual(got[1][0], "UNSET", "the rerun after a refused App read (%s) was sent with %r, want the owner's login"
-                                 % (refusal, got[1][0]))
-                self.assertEqual(r.returncode, 0, "the owner's rerun after %s exited %d: %s" % (refusal, r.returncode, r.stderr))
+        for mingw in (False, True):  # True: the same read under Git Bash's uname; False is its control
+            for refusal in REFUSALS:
+                with self.subTest(refusal=refusal, mingw=mingw):
+                    self.clear_log()
+                    r = self.gh(*READ, mingw=mingw, FAKE_GH_APP_FAIL=refusal)
+                    got = self.sent()
+                    self.assertEqual(len(got), 2, "a refused App read (%s) ran gh %d times, want the App call then the owner's rerun: %r"
+                                     % (refusal, len(got), got))
+                    self.assertTrue(got[0][0].startswith(APP_TOKEN), "the refused read (%s) was first sent with %r, want the App token"
+                                    % (refusal, got[0][0]))
+                    self.assertEqual(got[1][0], "UNSET", "the rerun after a refused App read (%s) was sent with %r, want the owner's login"
+                                     % (refusal, got[1][0]))
+                    self.assertEqual(r.returncode, 0, "the owner's rerun after %s exited %d: %s" % (refusal, r.returncode, r.stderr))
 
     def test_the_repo_comes_from_R_then_GH_REPO_then_the_route_then_the_origin(self):
         elsewhere = self.path("elsewhere")
