@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 85014e74f5b357adef974e5346cd7aa908452f9a
+Built from commit 417b3668bd0db5a7af671e2e1575f22322c5cc2c
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -674,7 +674,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `nowindow-bin-no-fallback` | bin/verdict, bin/ste-changed, bin/ci-job and merge/launch.py import hooks/_nowindow.py with no fallback, so a copy-mode install that lands bin/ before hooks/ makes them fail. | [`docs/debts/nowindow-bin-no-fallback.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-bin-no-fallback.md) |
 | `nowindow-ctrl-c-orphans` | With CREATE_NO_WINDOW the child gets its own hidden console, so Ctrl-C may not reach grandchildren. | [`docs/debts/nowindow-ctrl-c-orphans.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-ctrl-c-orphans.md) |
 | `nowindow-fallback-silent` | A hook that falls back to plain subprocess says nothing, so the popups return unseen. | [`docs/debts/nowindow-fallback-silent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-fallback-silent.md) |
-| `nowindow-git-prompt-hangs` | A git credential prompt on the terminal, from merge/merge.py sh(), has no console to show in, so it would wait with no end. | [`docs/debts/nowindow-git-prompt-hangs.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-git-prompt-hangs.md) |
 | `nowindow-scan-misses-os-system` | lint/check_no_window_spawn.py reads subprocess and Node child_process calls only. | [`docs/debts/nowindow-scan-misses-os-system.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-scan-misses-os-system.md) |
 | `old-merge-tool-refuses-stamp` | A merge tool older than this change refuses main's `stamp.json`, which has the unknown fields `keepBranches` and `lintSuites`. | [`docs/debts/old-merge-tool-refuses-stamp.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/old-merge-tool-refuses-stamp.md) |
 | `one-line-guard-vs-pace-report` | The one-line relay guard (rule `output-tracking-turn-one-line`) refused the after-merge report four times on Dec 15. | [`docs/debts/one-line-guard-vs-pace-report.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/one-line-guard-vs-pace-report.md) |
