@@ -1,0 +1,163 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Mockup Picks</title>
+<meta name="claude:search" content="Six short either-or questions about how pictures of a design should work inside the waiting page's questions: tapping a picture, comparing two, the sample label, wide pictures on a phone, picture colours and a long list of pictures. Pick one option per question, then copy the answers. Also called a quick poll or decision sheet.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600&display=swap">
+<style>
+/* Layout: one column of six either-or rows; each row puts its two options side by side and stacks them on a phone. */
+:root {
+  --bg: #f6f6f3; --surface: #ffffff; --fg: #1d2127; --muted: #5d6671; --line: #d9dcd6;
+  --accent: #2a5db0; --accent-soft: #e5edf9; --good: #1f7a4d; --good-soft: #e3f3ea;
+  --font-head: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #15181c; --surface: #1e2227; --fg: #e9ecef; --muted: #a2abb5; --line: #343a42;
+  --accent: #7aa6ee; --accent-soft: #223249; --good: #6cc99a; --good-soft: #1e3a2c; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #15181c; --surface: #1e2227; --fg: #e9ecef; --muted: #a2abb5; --line: #343a42;
+  --accent: #7aa6ee; --accent-soft: #223249; --good: #6cc99a; --good-soft: #1e3a2c; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5;
+  padding-block: 24px 120px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 980px; margin: 0 auto; }
+h1 { font-family: var(--font-head); font-size: 1.6rem; line-height: 1.2; margin: 0 0 6px; text-wrap: balance; }
+.lede { color: var(--muted); margin: 0 0 24px; max-width: 62ch; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin: 0 0 16px; }
+.q h2 { font-family: var(--font-head); font-size: 1.1rem; margin: 0 0 4px; text-wrap: balance; }
+.q .what { color: var(--muted); margin: 0 0 14px; max-width: 70ch; }
+.opts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 640px) { .opts { grid-template-columns: 1fr; } }
+.opt { display: block; position: relative; border: 2px solid var(--line); border-radius: 8px; padding: 12px 14px 12px 42px; cursor: pointer; min-width: 0; background: var(--bg); }
+.opt:hover { border-color: var(--accent); }
+.opt input { position: absolute; left: 14px; top: 15px; width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+.opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.opt:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+.opt .t { font-weight: 600; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.opt .k { font-family: var(--font-head); color: var(--accent); }
+.rec { font-size: 0.75rem; font-weight: 600; color: var(--good); background: var(--good-soft); border-radius: 999px; padding: 1px 8px; }
+.opt p { margin: 6px 0 0; }
+.opt .gl { color: var(--muted); font-size: 0.9rem; }
+.opt .gl b { color: var(--fg); font-weight: 600; }
+.vis { margin-top: 12px; border: 1px dashed var(--line); border-radius: 6px; padding: 10px; background: var(--surface); }
+.vis .cap { color: var(--muted); font-size: 0.8rem; margin-top: 8px; }
+.pic { height: 84px; border-radius: 4px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; text-align: center; font-size: 0.8rem; font-weight: 600; }
+.pa { background: var(--accent-soft); } .pb { background: var(--good-soft); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .two > div { min-width: 0; }
+.chip { display: inline-block; margin-top: 6px; font-size: 0.75rem; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; color: var(--muted); }
+.wipe { position: relative; display: grid; grid-template-columns: 1fr 1fr; }
+.wipe .pic { height: 120px; } .wipe .pa { border-radius: 4px 0 0 4px; } .wipe .pb { border-radius: 0 4px 4px 0; border-left: 0; }
+.wipe .line { position: absolute; left: 50%; top: -4px; bottom: -4px; width: 3px; background: var(--fg); transform: translateX(-50%); }
+.wipe .line b { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--fg); color: var(--surface); border-radius: 999px; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; font-size: 0.8rem; }
+.lst b { display: block; font-size: 0.8rem; margin-top: 8px; } .lst b:first-child { margin-top: 0; }
+.lst .row { display: flex; gap: 6px; margin-top: 4px; } .lst .row i { flex: 1; height: 38px; background: var(--accent-soft); border: 1px solid var(--line); border-radius: 3px; }
+.lst .more { color: var(--muted); font-size: 0.8rem; margin-top: 8px; }
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.grid i { height: 46px; background: var(--accent-soft); border: 1px solid var(--line); border-radius: 3px; font-style: normal; font-size: 0.7rem; color: var(--muted); display: flex; align-items: flex-end; padding: 2px 4px; box-sizing: border-box; }
+.mine { font-size: 0.75rem; font-weight: 600; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 999px; padding: 1px 8px; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line);
+  padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.bar > div { max-width: 980px; margin: 0 auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.count { font-weight: 600; margin-right: auto; }
+button { font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 14px; cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+button.go { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.out { display: none; max-width: 980px; margin: 0 auto 16px; }
+.out.show { display: block; }
+.out textarea { width: 100%; box-sizing: border-box; font: inherit; min-height: 7em; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--fg); }
+.note { color: var(--muted); font-size: 0.9rem; }
+@media (prefers-reduced-motion: no-preference) { .opt { transition: border-color .12s, background-color .12s; } }
+</style>
+
+<main>
+  <h1>Mockup picks</h1>
+  <p class="lede">Your answers so far are marked "Your pick" and already chosen. Rows 2 and 6 now have a quick sketch under each option: choose there, then copy your answers and paste them into the chat. A starred option is the one I recommend.</p>
+  <div id="rows"></div>
+  <div class="out" id="out"><p class="note" id="outnote">Your answers, ready to paste:</p><textarea id="outta" readonly aria-label="Your answers"></textarea></div>
+</main>
+
+<div class="bar" role="region" aria-label="Your answers">
+  <div>
+    <span class="count" id="count" aria-live="polite">0 of 6 chosen</span>
+    <button type="button" id="all">Use all starred</button>
+    <button type="button" class="go" id="copy">Copy answers</button>
+  </div>
+</div>
+
+<script>
+const Q = [
+  { t: "Tap a picture in a question", what: "A picture of an option sits small in the card. What should a tap do?",
+    o: [
+      { k: "a", t: "Open a full-screen view of the part", rec: 1, pick: 1, d: "The view fills the screen with the part of the design the option is about, with Close and next-option arrows.", g: "Room to read the part at full size.", l: "You leave the question while you look." },
+      { k: "b", t: "Flip the picture in place", d: "A tap swaps the part for the whole screen and back, inside the card.", g: "You never leave the question.", l: "Stays small, hard to read on a phone." } ] },
+  { t: "Comparing two options on a wide screen", what: "On a laptop, how do you compare option A's picture with option B's?",
+    o: [
+      { k: "a", t: "Side by side, plus a flip", rec: 1, d: "Two pictures next to each other. A flip button swaps each between the part and the whole.", g: "Both visible at once; simple and works by touch.", l: "Each picture is a bit smaller.",
+        vis: '<div class="vis" aria-label="Sketch: two pictures side by side, each with a Flip button"><div class="two"><div><div class="pic pa"><span>Option A<br>the part</span></div><span class="chip">Flip: whole screen</span></div><div><div class="pic pb"><span>Option B<br>the part</span></div><span class="chip">Flip: whole screen</span></div></div><div class="cap">Sketch, not the final look.</div></div>' },
+      { k: "b", t: "One picture with a wipe line", d: "Drag a line across a single picture to reveal the other option beneath.", g: "Exact pixel-for-pixel comparison.", l: "Needs dragging; one option hidden at a time; fiddly on touch.",
+        vis: '<div class="vis" aria-label="Sketch: one picture split by a draggable line, option A on the left and option B on the right"><div class="wipe"><div class="pic pa"><span>Option A</span></div><div class="pic pb"><span>Option B</span></div><i class="line"><b>↔</b></i></div><div class="cap">Drag the line left or right. Sketch, not the final look.</div></div>' } ] },
+  { t: "Marking a design as a sample", what: "Mockups hold made-up data. Where does the “Sample” label go?",
+    o: [
+      { k: "a", t: "One line above the options", rec: 1, d: "A single line: “Sample pictures: figures are made up.”", g: "Said once, clear, no clutter on the pictures.", l: "Easy to miss if you jump straight to a picture." },
+      { k: "b", t: "A badge on the question card", pick: 1, d: "A small “Sample” (or “Mockup”) badge sits on the question card itself, not on a picture. Your words: “just a badge that says sample/mockup on that question card.”", g: "Seen the moment you open the question; covers every picture under it.", l: "One more small thing on the card." } ] },
+  { t: "A wide picture on a phone", what: "Some designs are drawn for a laptop. A phone screen is far narrower.",
+    o: [
+      { k: "a", t: "Keep reading size, slide sideways", rec: 1, pick: 1, d: "The picture stays at the size you could read it; you slide it left and right.", g: "Text stays readable.", l: "You see only part at a time." },
+      { k: "b", t: "Shrink it to fit", d: "The whole picture is scaled down to the screen width.", g: "You see the whole picture.", l: "Text becomes too small to read." } ] },
+  { t: "Picture colours", what: "A mockup is drawn in light or dark. The page may be in the other one.",
+    o: [
+      { k: "a", t: "Show it as drawn", rec: 1, pick: 1, d: "A picture keeps the colours its designer chose, whatever the page theme is.", g: "You judge the real design.", l: "A light picture can glare on a dark page." },
+      { k: "b", t: "Follow the page theme", d: "The picture switches to light or dark with the page.", g: "Matches the page you are in.", l: "You judge a version nobody drew; it can break the design." } ] },
+  { t: "A long run of questions with pictures", what: "A dozen questions each carry pictures. How should they be laid out?",
+    o: [
+      { k: "a", t: "Keep the list", rec: 1, d: "Questions stay in the same list as today, one after another, each with its pictures.", g: "Nothing new to learn.", l: "More scrolling past pictures.",
+        vis: '<div class="vis" aria-label="Sketch: a list of questions, each followed by a row of its pictures"><div class="lst"><b>Question 1</b><div class="row"><i></i><i></i><i></i></div><b>Question 2</b><div class="row"><i></i><i></i></div><b>Question 3</b><div class="row"><i></i><i></i><i></i><i></i></div><div class="more">… and so on, down the page</div></div><div class="cap">Sketch, not the final look.</div></div>' },
+      { k: "b", t: "A contact sheet first", d: "A grid of small pictures from every question, then tap through to the question.", g: "A quick overview.", l: "A new screen to build and learn.",
+        vis: '<div class="vis" aria-label="Sketch: a grid of small numbered pictures, each opening its question"><div class="grid"><i>1</i><i>1</i><i>1</i><i>2</i><i>2</i><i>3</i><i>3</i><i>3</i><i>3</i><i>4</i><i>4</i><i>5</i></div><div class="cap">Tap a small picture to open its question. Sketch, not the final look.</div></div>' } ] }
+];
+const rows = document.getElementById("rows");
+const store = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+const KEY = "mockup-picks-v1";
+let saved = {}; try { saved = JSON.parse(store && store.getItem(KEY) || "{}"); } catch (e) { saved = {}; }
+Q.forEach((q, i) => {
+  const s = document.createElement("fieldset"); s.className = "q"; s.style.border = "1px solid var(--line)";
+  const lg = document.createElement("legend"); lg.style.cssText = "position:absolute;left:-9999px"; lg.textContent = q.t; s.append(lg);
+  const h = document.createElement("h2"); h.textContent = (i + 1) + ". " + q.t; s.append(h);
+  const w = document.createElement("p"); w.className = "what"; w.textContent = q.what; s.append(w);
+  const g = document.createElement("div"); g.className = "opts";
+  q.o.forEach((o) => {
+    const l = document.createElement("label"); l.className = "opt";
+    const r = document.createElement("input"); r.type = "radio"; r.name = "q" + (i + 1); r.value = o.k; r.id = "q" + (i + 1) + o.k;
+    if ((saved["q" + (i + 1)] || (Q[i].o.some((x) => x.pick) ? Q[i].o.find((x) => x.pick).k : null)) === o.k) r.checked = true;
+    const t = document.createElement("div"); t.className = "t";
+    const k = document.createElement("span"); k.className = "k"; k.textContent = o.k.toUpperCase();
+    t.append(k, o.t); if (o.pick) { const mp = document.createElement("span"); mp.className = "mine"; mp.textContent = "Your pick"; t.append(mp); }
+    if (o.rec) { const rc = document.createElement("span"); rc.className = "rec"; rc.textContent = "★ Recommended"; t.append(rc); }
+    const d = document.createElement("p"); d.textContent = o.d;
+    const gl = document.createElement("p"); gl.className = "gl"; gl.innerHTML = "<b>Gain:</b> " + o.g + " <b>Lose:</b> " + o.l;
+    l.append(r, t, d, gl); if (o.vis) { const vw = document.createElement("div"); vw.innerHTML = o.vis; l.append(vw.firstChild); } g.append(l);
+  });
+  s.append(g); rows.append(s);
+});
+const picks = () => Q.map((q, i) => { const c = document.querySelector('input[name="q' + (i + 1) + '"]:checked'); return c ? c.value : null; });
+function refresh() {
+  const p = picks(); const n = p.filter(Boolean).length;
+  document.getElementById("count").textContent = n + " of 6 chosen";
+  try { store && store.setItem(KEY, JSON.stringify(Object.fromEntries(p.map((v, i) => ["q" + (i + 1), v]).filter((e) => e[1])))); } catch (e) {}
+}
+rows.addEventListener("change", refresh);
+document.getElementById("all").addEventListener("click", () => {
+  Q.forEach((q, i) => { const o = q.o.find((x) => x.rec); document.getElementById("q" + (i + 1) + o.k).checked = true; }); refresh();
+});
+document.getElementById("copy").addEventListener("click", () => {
+  const p = picks();
+  const text = "Mockup picks: " + Q.map((q, i) => (i + 1) + " " + (p[i] || "(skipped: my starred pick)")).join(", ");
+  const ta = document.getElementById("outta"); ta.value = text; document.getElementById("out").classList.add("show");
+  const done = () => { document.getElementById("outnote").textContent = "Copied. Paste this into the chat:"; };
+  const fail = () => { ta.focus(); ta.select(); document.getElementById("outnote").textContent = "Select and copy this, then paste it into the chat:"; };
+  try { navigator.clipboard.writeText(text).then(done, fail); } catch (e) { fail(); }
+  ta.scrollIntoView({ block: "center" });
+});
+refresh();
+</script>
+
+</body></html>

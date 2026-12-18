@@ -1,0 +1,46 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Pictures in questions, mockups</title>
+<meta name="claude:search" content="Two playable design mockups for showing a picture inside each answer option of a waiting question: the informed design (crop to the decided part, full-screen view, side-by-side compare) and a blind designer's two concepts (Focus strip, Blink stage). All data is made up. Switch between them with the tabs; each mockup has its own controls for state, width and theme.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{--bg:#f3f4f6;--fg:#161b22;--muted:#565f6b;--line:#d9dee5;--on:#161b22;--on-fg:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11151b;--fg:#e8ecf1;--muted:#a3adba;--line:#2c3440;--on:#e8ecf1;--on-fg:#11151b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11151b;--fg:#e8ecf1;--muted:#a3adba;--line:#2c3440;--on:#e8ecf1;--on-fg:#11151b;color-scheme:dark}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding-bottom:10px}
+h1{margin:0;font-size:18px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--fg);font:inherit;cursor:pointer}
+.tabs button[aria-pressed="true"]{background:var(--on);color:var(--on-fg);border-color:var(--on)}
+.sp{flex:1}
+a{color:var(--muted)}
+p{margin:0 0 8px;color:var(--muted);font-size:14px;max-width:80ch}
+iframe{flex:1;min-height:0;width:100%;border:1px solid var(--line);border-radius:8px;background:#fff}
+iframe[hidden]{display:none}
+</style>
+<header>
+  <h1>Pictures in questions</h1>
+  <div class="tabs" role="group" aria-label="Mockup">
+    <button type="button" id="b1" aria-pressed="true">Informed design</button>
+    <button type="button" id="b2" aria-pressed="false">Blind designer, two concepts</button>
+  </div>
+  <span class="sp"></span>
+  <a id="open" href="informed.html" target="_blank" rel="noopener">Open on its own</a>
+</header>
+<p id="note">The informed design: the card shows the decided part of each option's picture; a tap opens a full-screen view; wide screens add side-by-side compare. Press any picture to try it. All data is made up.</p>
+<iframe id="f1" src="informed.html" title="Informed design"></iframe>
+<iframe id="f2" src="blind.html" title="Blind designer concepts" hidden></iframe>
+<script>
+const notes={1:"The informed design: the card shows the decided part of each option's picture; a tap opens a full-screen view; wide screens add side-by-side compare. Press any picture to try it. All data is made up.",2:"Two concepts from a designer who saw no current screen: Focus strip (a list, options as swipeable parts) and Blink stage (one question per screen, slide along the names to flip). Controls at the top pick the state, theme and device. All data is made up."};
+function show(n){
+  document.getElementById("f1").hidden=n!==1;document.getElementById("f2").hidden=n!==2;
+  document.getElementById("b1").setAttribute("aria-pressed",String(n===1));document.getElementById("b2").setAttribute("aria-pressed",String(n===2));
+  document.getElementById("note").textContent=notes[n];
+  document.getElementById("open").href=n===1?"informed.html":"blind.html";
+}
+document.getElementById("b1").onclick=()=>show(1);
+document.getElementById("b2").onclick=()=>show(2);
+</script>
+
+</body></html>

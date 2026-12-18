@@ -1,0 +1,1 @@
+- page-sidebar-scrolls: on a wide screen the waiting page's left sidebar did not scroll apart from the main page (owner, 20:35 CST Dec 11 2026); fixed on the combined page branch, so delete this note when that lands. Seen: 2026-12-11 x1

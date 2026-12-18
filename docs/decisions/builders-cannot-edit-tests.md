@@ -85,7 +85,7 @@ A test-support helper lives in the top-level `testing/` folder, such as `testing
 
 - A builder is refused in `testing/`: `TEST_DIRS` in `hooks/guard.py` holds `"testing"`. Run on `testing/cost_probe.py`, the guard's builder test-path check and `author_path_ok` both return True.
 - `testing/` is not a landed folder (`landed-dirs.txt` does not list it), so `check_landed_dirs` never reads it (`lint/test_check_landed_dirs.py`, the unlanded-subfolder case). Tests already import from it: `lint/test_check_landed_dirs.py` puts `testing/` on `sys.path` and imports `tracked_tree`.
-- A subfolder of a landed folder, such as `hooks/test_support/`, fails `check_landed_dirs`.
+- A subfolder of a landed folder, such as `hooks/test_support/`, lands with its folder on every platform (`land_dir` and `stage_dir` in `install.sh`, `Get-LandFiles` in `install.ps1`), so a helper there would be installed under `~/.claude`.
 - A helper named `test_<name>.py` needs a run step in `checks.yml` (`CiCoverage` and `TEST_FILE` in `lint/test_windows_split.py`) and runs as a script (`TEST_PATTERNS` in `.github/scripts/touched-tests.py`).
 - A helper a builder may write would let builder code decide what tests import. That works against "a green run must mean the code is right".
 - `testing/` is not installed: it is not a landed folder, so `~/.claude` has no `testing/` and product code cannot import from it.

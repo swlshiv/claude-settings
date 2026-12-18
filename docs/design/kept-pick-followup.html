@@ -1,0 +1,832 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kept pick follow-up</title>
+<style>
+/* Tokens: copied by value from skills/waiting-page/page.html :root (build/page-next a9b3c2a478). */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: #b3261e; --due: #8a5300; --due-soft: #fbefd9; --calm: #56606e;
+  --good: #1d7445; --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: #f3f4f6; --hdr: #4b5a6b; --on-hdr: #ffffff;
+  --acc: #4b5a6b; --on-acc: #ffffff; --acc-soft: #eceff3;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+  --mock: #7a4fd6; --mock-soft: #f1ebfd;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --mock: #b79cff; --mock-soft: #241c38; } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --mock: #b79cff; --mock-soft: #241c38; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: var(--acc); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+p { margin: 0; }
+
+/* ---------- Mockup chrome (not for the builder) ---------- */
+.sample { background: var(--mock); color: var(--ground); padding: 8px 16px; font-weight: 700; font-size: 14px; }
+.sample span { font-weight: 400; }
+.chrome { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 14px; }
+.chrome fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.chrome legend { float: left; font-weight: 700; margin-inline-end: 8px; padding: 0; }
+.chrome label { display: inline-flex; gap: 6px; align-items: center; min-height: 32px; }
+.chrome select { min-height: 32px; }
+.states { display: grid; gap: 40px; padding: 24px 0 64px; }
+.state > .cap { max-width: 1160px; margin: 0 auto 12px; padding-inline: 16px; font: 700 15px/1.4 var(--body); color: var(--mock); }
+.state > .cap small { display: block; font-weight: 400; color: var(--muted); font-size: 14px; }
+.optcap { font: 700 14px/1.4 var(--body); color: var(--mock); padding: 0 16px; max-width: 1160px; margin: 20px auto 8px; }
+.lab { display: inline-block; justify-self: start; border: 1.5px dashed var(--mock); color: var(--mock); background: var(--mock-soft); border-radius: 6px; padding: 0 8px; font-size: 12.5px; font-weight: 600; line-height: 20px; }
+.lab.today { border-color: var(--faint); color: var(--muted); background: var(--chip); }
+.labels-off .lab { display: none; }
+
+/* ---------- Page frame (from page.html) ---------- */
+.pg { background: var(--ground); border-block: 1px solid var(--line); }
+.in { max-width: 1160px; margin: 0 auto; padding-inline: 16px; }
+.hdr { background: var(--hdr); color: var(--on-hdr); }
+.hdr .in { min-height: 44px; display: flex; align-items: center; font-weight: 700; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding-top: 10px; margin-bottom: 16px; }
+.tabs span { padding: 8px 14px; border-radius: 8px 8px 0 0; color: var(--muted); font-weight: 600; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.tabs span.on { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.tabs .cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
+.stack { display: grid; gap: 20px; padding-bottom: 20px; }
+.main { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 961px) { .main { grid-template-columns: 240px minmax(0, 1fr); align-items: start; } }
+.col { display: grid; gap: 28px; min-width: 0; max-width: 800px; }
+
+.g { display: inline-block; flex: none; width: 12px; height: 12px; }
+.g.calm { border: 2px solid var(--calm); border-radius: 50%; }
+.g.done { background: var(--good); border-radius: 50%; position: relative; }
+.g.done::after { content: ""; position: absolute; left: 4px; top: 1.5px; width: 3px; height: 6px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.g.wait { border-radius: 50%; border: 2px solid var(--calm); background: linear-gradient(90deg, var(--calm) 50%, transparent 50%); }
+.g.kept { width: 16px; height: 16px; }
+.g.kept::after { left: 5.5px; top: 2.5px; width: 4px; height: 7px; }
+
+/* Rail */
+.rail { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; font-size: 14px; }
+.rail .sent { font-weight: 700; color: var(--acc); }
+.rail .bar1 { height: 4px; border-radius: 2px; background: var(--chip); overflow: hidden; }
+.rail .bar1 i { display: block; height: 100%; background: var(--good); }
+.rail .tn { display: flex; align-items: center; gap: 8px; font-weight: 700; padding-top: 12px; border-top: 1px solid var(--line); }
+.rail .tn .ct { margin-inline-start: auto; font: 600 13px var(--mono); color: var(--muted); }
+.rail .chips { display: grid; gap: 6px; }
+.nchip { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; white-space: nowrap; overflow: hidden; }
+.nchip b { font: 600 13px var(--mono); }
+.nchip span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.nchip.sent { background: var(--good-soft); border-color: transparent; color: var(--good); font-weight: 400; }
+.nchip .g.wait { width: 10px; height: 10px; border-width: 1.5px; margin-inline-start: auto; }
+@media (max-width: 960px) {
+  .rail .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .nchip span { display: none; }
+  .rail .tn { padding-top: 8px; }
+}
+
+/* Tiers */
+.tier { display: grid; gap: 12px; }
+.tier > header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.tier > header h2 { font: 700 19px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
+.tier > header .ct { font: 600 13px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+.tier > header p { font-size: 14px; color: var(--muted); }
+
+/* Cards */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 2.4vw, 24px); display: grid; gap: 14px; align-content: start; min-width: 0; }
+.card.stub { gap: 6px; padding-block: 14px; }
+.card.stub .title { font-size: 17px; }
+.card.stub .more { font-size: 14px; color: var(--muted); }
+.top { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 14px; color: var(--muted); }
+.num { font: 600 15px var(--mono); color: var(--acc); }
+.title { font: 700 clamp(19px, 2vw, 22px)/1.3 var(--body); max-width: 40ch; }
+.turn { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 0 8px 0 6px; font-weight: 700; font-size: 12.5px; line-height: 20px; white-space: nowrap; }
+.turn.you { background: var(--acc-soft); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--acc); }
+.turn.tri { background: var(--chip); color: var(--muted); }
+.turn .g.wait { width: 10px; height: 10px; border-width: 1.5px; }
+.turn.bare { padding: 0; background: none; box-shadow: none; }
+.newmark { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 12px; border: 1.5px solid var(--good); color: var(--good); font-weight: 600; font-size: 13px; white-space: nowrap; }
+.newmark.dot { padding: 0; width: 34px; height: 22px; justify-content: center; }
+.newmark.dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.hometag { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); font-size: 13px; font-weight: 600; line-height: 20px; white-space: nowrap; }
+details.fold > summary { cursor: pointer; font-weight: 700; color: var(--acc); font-size: 15px; min-height: 32px; display: flex; align-items: center; }
+
+.btn { min-height: 44px; padding: 8px 16px; border-radius: var(--r); border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.btn.alt { background: transparent; color: var(--acc); }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--muted); font-weight: 500; padding-inline: 10px; }
+.btn[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: default; }
+
+/* NEW: the kept pick. One band at the head of the card: the pick reads as made, never as a choice to make again. */
+.kept { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 10px 8px 10px 14px; border-radius: var(--r); background: var(--good-soft); }
+.kept > .g { grid-row: 1; align-self: center; }
+.kept .what { font-weight: 700; color: var(--good); overflow-wrap: anywhere; }
+.kept .what .key { font-family: var(--mono); }
+.kept .acted { grid-column: 2; font-size: 14px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.kept .btn.quiet { grid-column: 3; grid-row: 1 / span 2; }
+@media (max-width: 520px) { .kept { grid-template-columns: auto minmax(0, 1fr); } .kept .btn.quiet { grid-column: 2; grid-row: auto; justify-self: start; min-height: 44px; padding-inline: 0; } }
+
+/* Thread (page.html .thread.rows and .msgrow) */
+.thread { display: grid; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-width: 0; }
+.msgrow { display: grid; gap: 2px; padding: 8px 12px; min-width: 0; }
+.msgrow + .msgrow { border-top: 1px solid var(--line); }
+.msgwho { line-height: 22px; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; font-size: 13px; color: var(--muted); }
+.msgwho b { color: var(--ink); font-size: 14px; }
+.msgrow.triage .msgwho b { color: var(--acc); }
+.msgtext { max-width: 72ch; overflow-wrap: anywhere; }
+.msgtext .lead { font-weight: 700; }
+.msgrow.await { display: flex; gap: 8px; align-items: center; color: var(--due); font-weight: 600; font-size: 13.5px; }
+.msgrow.box textarea { width: 100%; min-height: 44px; resize: vertical; padding: 10px 0; border: 0; background: transparent; }
+.msgrow.box textarea::placeholder { color: var(--muted); }
+
+/* NEW: the end row of a kept-pick card: Reply, then the act that closes the item. */
+.endrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
+.endrow .why { margin-inline-end: auto; font-size: 14px; color: var(--muted); max-width: 46ch; }
+@media (max-width: 520px) { .endrow .why { flex-basis: 100%; } .endrow { justify-content: flex-start; } }
+
+/* Options on Change (page.html .opts.rows) */
+.opts { display: grid; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 12px; }
+.opt + .opt { border-top: 1px solid var(--line); }
+.opt .k { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line); border-radius: 6px; font: 600 12px var(--mono); }
+.opt b { font-weight: 700; }
+.opt .how { grid-column: 2; font-size: 14px; color: var(--muted); }
+.opt.sel { background: var(--acc-soft); box-shadow: inset 4px 0 0 var(--acc); }
+
+/* Waiting on triage line (page.html .wl, .wlh, .wlb) */
+.card.wl { padding: 0; gap: 0; }
+.wlh { display: grid; grid-template-columns: 14px auto minmax(0, max-content) minmax(0, 1fr) auto auto 1em; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 16px; background: none; border: 0; text-align: start; cursor: pointer; }
+.wlh .wt { font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wlh .wlast { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; color: var(--muted); }
+.wlh .wlast b { color: var(--ink); font-weight: 600; }
+.wlh .wlast .kp { color: var(--good); font-weight: 700; }
+/* Open, the band below says the pick; the line does not say it twice. */
+.wlh[aria-expanded="true"] .wlast .kp { display: none; }
+.wlh .wmeta { display: contents; }
+.wlh .wage { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.wlh .chev { color: var(--muted); }
+.wlh .chev::before { content: "\25B8"; }
+.wlh[aria-expanded="true"] .chev::before { content: "\25BE"; }
+.wlb { display: grid; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); min-width: 0; }
+@media (max-width: 640px) {
+  .wlh { grid-template-columns: 14px auto minmax(0, 1fr) 1em; grid-template-areas: "g n t c" ". . k k" ". . m m"; row-gap: 2px; padding: 8px 12px; }
+  .wlh > .g { grid-area: g; } .wlh .num { grid-area: n; } .wlh .chev { grid-area: c; }
+  .wlh .wt { grid-area: t; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .wlh .wlast { grid-area: k; white-space: normal; }
+  .wlh .wlast .you { display: none; }
+  .wlh .wmeta { grid-area: m; display: flex; align-items: center; gap: 10px; }
+  .wlb { padding: 10px 12px; }
+}
+
+/* Replies strip (page.html .rstrip, .rs-*) */
+.rstrip { background: var(--surface); border: 1.5px solid color-mix(in srgb, var(--good) 70%, var(--line)); border-radius: 12px; display: grid; min-width: 0; }
+.rs-h { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 12px 16px 2px 14px; }
+.rs-h h2 { font: 700 17px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
+.rs-h .ct { font: 600 13px var(--mono); background: var(--good-soft); color: var(--good); border-radius: 999px; padding: 0 8px; }
+.rs-h p { font-size: 14px; color: var(--muted); }
+.rs-list { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; }
+.rs-btn { width: 100%; min-height: 56px; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto 14px; align-items: center; gap: 2px 12px; padding: 8px 16px 8px 12px; background: none; border: 0; text-align: left; cursor: pointer; color: var(--ink); }
+.rs-what, .rs-t, .rs-lead { display: block; min-width: 0; }
+.rs-t, .rs-lead { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-t { font-weight: 700; }
+.rs-no { font: 600 14px var(--mono); color: var(--acc); margin-inline-end: 8px; }
+.rs-lead { font-size: 15px; }
+.rs-lead .by, .rs-when, .rs-chev { color: var(--muted); }
+.rs-when { font-size: 14px; white-space: nowrap; }
+.rs-chev::before { content: "\25B8"; font-size: 13px; }
+[aria-expanded="true"] > .rs-chev::before { content: "\25BE"; }
+.rs-row.read .newmark { color: var(--faint); }
+.rs-row.read .newmark::before { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+.rs-body { display: grid; gap: 12px; padding: 4px 16px 16px 58px; max-width: calc(70ch + 74px); }
+.rs-you, .rs-reply { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.rs-you { padding: 8px 12px; border-radius: 8px; background: var(--acc-soft); }
+.rs-who { font-size: 13.5px; color: var(--muted); }
+.rs-acts .lab { margin-inline-end: auto; }
+a.btn { text-decoration: none; }
+.rs-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+@media (max-width: 520px) {
+  .rs-btn { grid-template-columns: 34px minmax(0, 1fr) 14px; align-items: start; padding-block: 10px; }
+  .rs-t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .rs-when { grid-column: 2; grid-row: 2; }
+  .rs-chev { grid-column: 3; grid-row: 1; }
+  .rs-body { padding-left: 16px; }
+}
+
+/* Send bar (page.html .bar, .sent-one, .stamp), drawn in the flow at the frame's foot. */
+.sbar { background: var(--surface); border-top: 1px solid var(--line); }
+.sbar .in { padding-block: 12px; display: grid; gap: 12px; }
+.sent-one { display: flex; flex-wrap: wrap-reverse; align-items: center; gap: 12px 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.sent-head { flex: 999 1 320px; min-width: 0; display: flex; gap: 16px; align-items: flex-start; }
+.stamp { flex: none; transform: rotate(-4deg); border: 2px solid var(--good); color: var(--good); border-radius: 8px; padding: 4px 8px; font: 700 18px/20px var(--body); letter-spacing: .06em; text-transform: uppercase; text-align: center; }
+.stamp small { display: block; font: 500 12px/16px var(--mono); letter-spacing: 0; text-transform: none; }
+.sent-row { display: flex; flex: 1 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.brow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.brow .st { flex: 1 1 0; font-size: 14.5px; color: var(--muted); min-width: 0; }
+.brow .st b { color: var(--ink); }
+.btn.send { min-height: 48px; padding-inline: 18px; }
+</style>
+</head>
+<body>
+<div class="sample">Sample <span>No figure, number, title or name on this page is real. The item and session names are placeholders.</span></div>
+<form class="chrome" id="chrome" aria-label="Mockup controls">
+  <label>State
+    <select id="pickState">
+      <option value="all">All states</option>
+      <option value="input">0. Before Send</option>
+      <option value="sent">1. After Send</option>
+      <option value="count">1, the rail count</option>
+      <option value="reply">2. Reply is back</option>
+      <option value="change">2, after Change</option>
+      <option value="task-sent">3. Task, after Send</option>
+      <option value="task-reply">3. Task, reply is back</option>
+      <option value="closed">4. After That answers it</option>
+    </select></label>
+  <label>Theme
+    <select id="pickTheme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  <fieldset><legend>What makes it a question</legend>
+    <label><input type="checkbox" data-hide="ask-any" checked> Any text counts</label>
+    <label><input type="checkbox" data-hide="ask-press" checked> An Ask press beside the box</label>
+  </fieldset>
+  <fieldset><legend>Rail count</legend>
+    <label><input type="checkbox" data-hide="count-sent" checked> Counts as sent</label>
+    <label><input type="checkbox" data-hide="count-open" checked> Out of the count until closed</label>
+  </fieldset>
+  <fieldset><legend>Where the reply lands</legend>
+    <label><input type="checkbox" data-hide="tier" checked> Back in its tier</label>
+    <label><input type="checkbox" data-hide="area" checked> A Follow-ups area</label>
+    <label><input type="checkbox" data-hide="strip" checked> The replies strip only</label>
+  </fieldset>
+  <label><input type="checkbox" id="pickLabels" checked> Today and New labels</label>
+</form>
+
+<main class="states" id="states">
+
+<!-- ================= 0. Before Send: what makes it a question ================= -->
+<section class="state" data-state="input" id="st-input">
+  <h2 class="cap">0. Before Send: how the page knows the text is a question
+    <small>Two options for notes item 1. Untick one above to hide it.</small></h2>
+  <div data-opt="ask-any">
+    <p class="optcap">Option: Any text counts</p>
+    <div class="pg"><div class="in" style="padding-block:16px">
+      <article class="card">
+        <div class="top"><span class="num">No. 1202</span><span class="turn you">Your turn</span><span>waited 1 day</span></div>
+        <h3 class="title">Show the repo colour on each card?</h3>
+        <div class="opts" role="radiogroup" aria-label="Your pick">
+          <div class="opt" role="radio" aria-checked="false" tabindex="-1"><span class="k">A</span><b>Only on the header</b><p class="how">The slim bar keeps the colour.</p></div>
+          <div class="opt sel" role="radio" aria-checked="true" tabindex="0"><span class="k">B</span><b>On each card's edge</b><p class="how">Each card takes a 4 px edge in the repo colour.</p></div>
+        </div>
+        <div class="thread" id="f-ask-any"><div class="msgrow box"><textarea aria-label="Comment">Does this also change the phone layout?</textarea></div></div>
+        <span class="lab">New: no new control; any text beside a pick goes to triage, and it stays open until you press That answers it</span>
+        <div class="endrow"><button class="btn alt" type="button">None of these</button><button class="btn alt" type="button">Park</button><button class="btn" type="button">Send</button></div>
+      </article>
+    </div></div>
+  </div>
+  <div data-opt="ask-press">
+    <p class="optcap">Option: An Ask press beside the box</p>
+    <div class="pg"><div class="in" style="padding-block:16px">
+      <article class="card">
+        <div class="top"><span class="num">No. 1202</span><span class="turn you">Your turn</span><span>waited 1 day</span></div>
+        <h3 class="title">Show the repo colour on each card?</h3>
+        <div class="opts" role="radiogroup" aria-label="Your pick">
+          <div class="opt" role="radio" aria-checked="false" tabindex="-1"><span class="k">A</span><b>Only on the header</b><p class="how">The slim bar keeps the colour.</p></div>
+          <div class="opt sel" role="radio" aria-checked="true" tabindex="0"><span class="k">B</span><b>On each card's edge</b><p class="how">Each card takes a 4 px edge in the repo colour.</p></div>
+        </div>
+        <div class="thread"><div class="msgrow box"><textarea aria-label="Comment">Does this also change the phone layout?</textarea></div></div>
+        <div class="endrow" style="justify-content:flex-start">
+          <button class="btn alt" type="button" aria-pressed="true" id="f-ask-press" style="background:var(--acc-soft)">&#10003; This is a question</button>
+          <span class="why">On: your pick goes to work and the text waits for a reply. Off: the text is a note.</span>
+        </div>
+        <span class="lab">New: one press beside the box marks the text as a question</span>
+        <div class="endrow"><button class="btn alt" type="button">None of these</button><button class="btn alt" type="button">Park</button><button class="btn" type="button">Send</button></div>
+      </article>
+    </div></div>
+  </div>
+</section>
+
+<!-- ================= 1. After Send ================= -->
+<section class="state" data-state="sent" id="st-sent">
+  <h2 class="cap">1. After Send: the pick stands, the question waits
+    <small>Card No. 1202 had pick B and the question in its comment box. Send kept the pick and moved the card to Waiting on triage.</small></h2>
+  <div class="pg">
+    <div class="hdr"><div class="in">claude-settings</div></div>
+    <div class="in">
+      <div class="tabs"><span class="on">Questions <span class="cnt">2</span></span><span>Status</span></div>
+      <div class="main">
+        <aside class="rail" aria-label="Overview">
+          <p class="sent">1 of 3 sent</p>
+          <div class="bar1"><i style="width:33%"></i></div>
+          <span class="lab">New: a kept pick counts as sent</span>
+          <p class="tn"><span class="g calm"></span>Whenever <span class="ct">2</span></p>
+          <div class="chips"><span class="nchip"><b>1201</b><span>Where should the ask b…</span></span><span class="nchip"><b>1204</b><span>Sign in to the second ac…</span></span></div>
+          <p class="tn"><span class="g wait"></span>Waiting on triage <span class="ct">1</span></p>
+          <div class="chips"><span class="nchip"><b>1202</b><span>Show the repo colour…</span><i class="g wait" aria-label="Triage's turn"></i></span></div>
+        </aside>
+        <div class="col">
+          <section class="tier" aria-labelledby="h-s1-calm">
+            <header><h2 id="h-s1-calm"><span class="g calm"></span>Whenever <span class="ct">2</span></h2></header>
+            <article class="card stub"><div class="top"><span class="num">No. 1201</span><span class="turn you">Your turn</span></div><h3 class="title">Where should the ask button sit?</h3><p class="more">Options and comment box as today.</p></article>
+            <article class="card stub"><div class="top"><span class="num">No. 1204</span><span class="turn you bare" aria-label="Your turn">&#9998;</span></div><h3 class="title">Sign in to the second account</h3><p class="more">Steps and comment box as today.</p></article>
+          </section>
+
+          <section class="tier" aria-labelledby="h-s1-wait">
+            <header><h2 id="h-s1-wait"><span class="g wait"></span>Waiting on triage <span class="ct">1</span></h2>
+              <p>Questions wait here for triage. A reply brings each one back.</p></header>
+            <span class="lab today">Today: 1202 sinks to Sent, and its question folds under Show note</span>
+            <article class="card wl" id="f-sent">
+              <button class="wlh" type="button" aria-expanded="true">
+                <span class="g calm" aria-hidden="true"></span>
+                <span class="num">1202</span>
+                <span class="wt">Show the repo colour on each card?</span>
+                <span class="wlast"><span class="kp">B stands.</span> <span class="you"><b>You:</b> Does this also change the phone layout?</span></span>
+                <span class="wmeta"><span class="wage">sent just now</span><span class="turn tri"><span class="g wait"></span>Triage's turn</span></span>
+                <span class="chev" aria-hidden="true"></span>
+              </button>
+              <div class="wlb">
+                <span class="lab">New: the pick shows as made, above the question</span>
+                <div class="kept">
+                  <span class="g done kept" aria-hidden="true"></span>
+                  <p class="what">Your pick stands: <span class="key">B</span>, On each card's edge.</p>
+                  <p class="acted">Goes to waiting-page lane to act on now.</p>
+                  <button class="btn quiet" type="button">Change</button>
+                </div>
+                <div class="thread">
+                  <div class="msgrow"><p class="msgwho"><b>You</b> Dec 13, 12:00</p><p class="msgtext">Does this also change the phone layout?</p></div>
+                  <p class="msgrow await"><span class="g wait"></span>Waiting for waiting-page lane</p>
+                  <div class="msgrow box"><textarea aria-label="Add to your question" placeholder="Add to your question"></textarea></div>
+                </div>
+              </div>
+            </article>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div class="sbar"><div class="in">
+      <div class="sent-one">
+        <div class="sent-head"><span class="stamp">Sent<small>12:00</small></span>
+          <p><b>No. 1202 keeps pick B.</b> waiting-page lane acts on it now. Your question waits for its reply.</p></div>
+        <div class="sent-row"><button class="btn alt" type="button">Undo send (9)</button><button class="btn quiet" type="button">Close</button></div>
+      </div>
+      <span class="lab">New: the receipt says the pick stands and the question waits</span>
+      <div class="brow"><p class="st"><b>2</b> stay open. Pick an answer or write a comment to send.</p><button class="btn send" type="button" aria-disabled="true">Send</button></div>
+    </div></div>
+  </div>
+</section>
+
+<!-- ================= 1, the rail count ================= -->
+<section class="state" data-state="count" id="st-count">
+  <h2 class="cap">1, the rail count: does a kept pick count as sent?
+    <small>Two options for notes item 4, on the state 1 page. Untick one above to hide it.</small></h2>
+  <div class="pg"><div class="in" style="padding-block:16px">
+    <div class="main" style="grid-template-columns:repeat(auto-fit,minmax(240px,320px))">
+      <div data-opt="count-sent" style="display:grid;gap:8px">
+        <p class="optcap" style="margin:0;padding:0">Option: Counts as sent</p>
+        <aside class="rail" aria-label="Overview, counts as sent" id="f-count-sent">
+          <p class="sent">1 of 3 sent</p>
+          <div class="bar1"><i style="width:33%"></i></div>
+          <p class="tn"><span class="g calm"></span>Whenever <span class="ct">2</span></p>
+          <div class="chips"><span class="nchip"><b>1201</b><span>Where should the ask b…</span></span><span class="nchip"><b>1204</b><span>Sign in to the second ac…</span></span></div>
+          <p class="tn"><span class="g wait"></span>Waiting on triage <span class="ct">1</span></p>
+          <div class="chips"><span class="nchip"><b>1202</b><span>Show the repo colour…</span><i class="g wait" aria-label="Triage's turn"></i></span></div>
+        </aside>
+      </div>
+      <div data-opt="count-open" style="display:grid;gap:8px">
+        <p class="optcap" style="margin:0;padding:0">Option: Out of the count until closed</p>
+        <aside class="rail" aria-label="Overview, out of the count" id="f-count-open">
+          <p class="sent">0 of 3 sent</p>
+          <div class="bar1"><i style="width:0"></i></div>
+          <p class="tn"><span class="g calm"></span>Whenever <span class="ct">2</span></p>
+          <div class="chips"><span class="nchip"><b>1201</b><span>Where should the ask b…</span></span><span class="nchip"><b>1204</b><span>Sign in to the second ac…</span></span></div>
+          <p class="tn"><span class="g wait"></span>Waiting on triage <span class="ct">1</span></p>
+          <div class="chips"><span class="nchip"><b>1202</b><span>Show the repo colour…</span><i class="g wait" aria-label="Triage's turn"></i></span></div>
+        </aside>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ================= 2. Reply is back ================= -->
+<section class="state" data-state="reply" id="st-reply">
+  <h2 class="cap">2. The reply is back: the pick stays made, only the question is open
+    <small>Three places the item can come back to. Each one keeps the strip row. Untick an option above to hide it.</small></h2>
+
+  <!-- Option: Back in its tier -->
+  <div data-opt="tier">
+    <p class="optcap">Option: Back in its tier</p>
+    <div class="pg">
+      <div class="hdr"><div class="in">claude-settings</div></div>
+      <div class="in">
+        <div class="tabs"><span class="on">Questions <span class="cnt">3</span></span><span>Status</span></div>
+        <div class="stack">
+          <section class="rstrip" aria-labelledby="h-s2t-rs">
+            <div class="rs-h"><h2 id="h-s2t-rs">New replies <span class="ct">1</span></h2><p>From waiting-page lane. Open one to read it. It leaves once you close it.</p></div>
+            <ul class="rs-list">
+              <li class="rs-row read"><button class="rs-btn" type="button" aria-expanded="true"><span class="newmark dot" role="img" aria-label="Read"></span>
+                <span class="rs-what"><span class="rs-t"><span class="rs-no">No. 1202</span>Show the repo colour on each card?</span><span class="rs-lead">No. The phone keeps the header colour only.</span></span>
+                <span class="rs-when">1 min ago</span><span class="rs-chev" aria-hidden="true"></span></button>
+                <div class="rs-body">
+                  <p class="rs-you">You picked: On each card's edge</p>
+                  <p class="rs-reply"><span class="rs-who">waiting-page lane, Dec 13, 13:00</span>No. The phone keeps the header colour only. The edge shows at 700 px and wider.</p>
+                  <div class="rs-acts"><span class="lab">New: Go to its card</span><a class="btn alt" href="#s=reply&amp;focus=f-place-tier">Go to its card</a><button class="btn quiet" type="button">Mark unread</button><button class="btn quiet" type="button">Close</button></div>
+                </div></li>
+            </ul>
+          </section>
+          <div class="main">
+            <aside class="rail" aria-label="Overview">
+              <p class="sent">1 of 3 sent</p>
+              <div class="bar1"><i style="width:33%"></i></div>
+              <p class="tn"><span class="g calm"></span>Whenever <span class="ct">3</span></p>
+              <div class="chips"><span class="nchip sent"><b>1202</b><span>Show the repo colour…</span></span><span class="nchip"><b>1201</b><span>Where should the ask b…</span></span><span class="nchip"><b>1204</b><span>Sign in to the second ac…</span></span></div>
+            </aside>
+            <div class="col">
+              <section class="tier" aria-labelledby="h-s2t-calm">
+                <header><h2 id="h-s2t-calm"><span class="g calm"></span>Whenever <span class="ct">3</span></h2></header>
+                <span class="lab today">Today: 1202 stays in Sent; the reply sits under Hide note and reply. A None-of-these card comes back with its options to pick again.</span>
+                <article class="card" id="f-place-tier">
+                  <div class="top"><span class="num">No. 1202</span><span class="turn you">Your turn</span><span class="newmark">New reply</span><span>waited 1 day</span></div>
+                  <h3 class="title">Show the repo colour on each card?</h3>
+                  <span class="lab">New: the kept pick, with no option list</span>
+                  <div class="kept">
+                    <span class="g done kept" aria-hidden="true"></span>
+                    <p class="what">Your pick stands: <span class="key">B</span>, On each card's edge.</p>
+                    <p class="acted">waiting-page lane acted on it. Filed in <span class="hometag">page-repo-colour</span></p>
+                    <button class="btn quiet" type="button">Change</button>
+                  </div>
+                  <details class="fold"><summary>Details</summary><p>Which way should the page show the repo colour?</p></details>
+                  <div class="thread">
+                    <div class="msgrow"><p class="msgwho"><b>You</b> Dec 13, 12:00</p><p class="msgtext">Does this also change the phone layout?</p></div>
+                    <div class="msgrow triage"><p class="msgwho"><b>waiting-page lane</b> Dec 13, 13:00</p><p class="msgtext"><span class="lead">No. The phone keeps the header colour only.</span> The edge shows at 700 px and wider.</p></div>
+                  </div>
+                  <div class="endrow">
+                    <p class="why">Only your question is open.</p>
+                    <button class="btn alt" type="button">Reply</button>
+                    <button class="btn" type="button">That answers it</button>
+                  </div>
+                  <span class="lab">New: Reply asks again; That answers it closes the item</span>
+                </article>
+                <article class="card stub"><div class="top"><span class="num">No. 1201</span><span class="turn you bare" aria-label="Your turn">&#9998;</span></div><h3 class="title">Where should the ask button sit?</h3><p class="more">Options and comment box as today.</p></article>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option: A Follow-ups area -->
+  <div data-opt="area">
+    <p class="optcap">Option: A Follow-ups area</p>
+    <div class="pg">
+      <div class="hdr"><div class="in">claude-settings</div></div>
+      <div class="in">
+        <div class="tabs"><span class="on">Questions <span class="cnt">3</span></span><span>Status</span></div>
+        <div class="stack">
+          <section class="rstrip" aria-labelledby="h-s2a-rs">
+            <div class="rs-h"><h2 id="h-s2a-rs">New replies <span class="ct">1</span></h2><p>From waiting-page lane. Open one to read it. It leaves once you close it.</p></div>
+            <ul class="rs-list">
+              <li class="rs-row"><button class="rs-btn" type="button" aria-expanded="false"><span class="newmark dot" role="img" aria-label="New reply"></span>
+                <span class="rs-what"><span class="rs-t"><span class="rs-no">No. 1202</span>Show the repo colour on each card?</span><span class="rs-lead">No. The phone keeps the header colour only.</span></span>
+                <span class="rs-when">1 min ago</span><span class="rs-chev" aria-hidden="true"></span></button></li>
+            </ul>
+          </section>
+          <div class="main">
+            <aside class="rail" aria-label="Overview">
+              <p class="sent">1 of 3 sent</p>
+              <div class="bar1"><i style="width:33%"></i></div>
+              <p class="tn"><span class="g done"></span>Follow-ups <span class="ct">1</span></p>
+              <div class="chips"><span class="nchip sent"><b>1202</b><span>Show the repo colour…</span></span></div>
+              <p class="tn"><span class="g calm"></span>Whenever <span class="ct">2</span></p>
+              <div class="chips"><span class="nchip"><b>1201</b><span>Where should the ask b…</span></span><span class="nchip"><b>1204</b><span>Sign in to the second ac…</span></span></div>
+            </aside>
+            <div class="col">
+              <section class="tier" aria-labelledby="h-s2a-fu" id="f-place-area">
+                <header><h2 id="h-s2a-fu"><span class="g done"></span>Follow-ups <span class="ct">1</span></h2>
+                  <p>Replies to questions you asked beside a pick. The picks already stand.</p></header>
+                <span class="lab">New: an area above the tiers, only for kept picks with a reply</span>
+                <article class="card">
+                  <div class="top"><span class="num">No. 1202</span><span class="newmark">New reply</span><span>waited 1 day</span></div>
+                  <h3 class="title">Show the repo colour on each card?</h3>
+                  <div class="kept">
+                    <span class="g done kept" aria-hidden="true"></span>
+                    <p class="what">Your pick stands: <span class="key">B</span>, On each card's edge.</p>
+                    <p class="acted">waiting-page lane acted on it. Filed in <span class="hometag">page-repo-colour</span></p>
+                    <button class="btn quiet" type="button">Change</button>
+                  </div>
+                  <div class="thread">
+                    <div class="msgrow"><p class="msgwho"><b>You</b> Dec 13, 12:00</p><p class="msgtext">Does this also change the phone layout?</p></div>
+                    <div class="msgrow triage"><p class="msgwho"><b>waiting-page lane</b> Dec 13, 13:00</p><p class="msgtext"><span class="lead">No. The phone keeps the header colour only.</span> The edge shows at 700 px and wider.</p></div>
+                  </div>
+                  <div class="endrow">
+                    <p class="why">Only your question is open.</p>
+                    <button class="btn alt" type="button">Reply</button>
+                    <button class="btn" type="button">That answers it</button>
+                  </div>
+                </article>
+              </section>
+              <section class="tier" aria-labelledby="h-s2a-calm">
+                <header><h2 id="h-s2a-calm"><span class="g calm"></span>Whenever <span class="ct">2</span></h2></header>
+                <article class="card stub"><div class="top"><span class="num">No. 1201</span><span class="turn you">Your turn</span></div><h3 class="title">Where should the ask button sit?</h3><p class="more">Options and comment box as today.</p></article>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option: The replies strip only -->
+  <div data-opt="strip">
+    <p class="optcap">Option: The replies strip only</p>
+    <div class="pg">
+      <div class="hdr"><div class="in">claude-settings</div></div>
+      <div class="in">
+        <div class="tabs"><span class="on">Questions <span class="cnt">3</span></span><span>Status</span></div>
+        <div class="stack">
+          <section class="rstrip" aria-labelledby="h-s2s-rs" id="f-place-strip">
+            <div class="rs-h"><h2 id="h-s2s-rs">New replies <span class="ct">1</span></h2><p>From waiting-page lane. Open one to read it.</p></div>
+            <ul class="rs-list">
+              <li class="rs-row read"><button class="rs-btn" type="button" aria-expanded="true"><span class="newmark dot" role="img" aria-label="Read"></span>
+                <span class="rs-what"><span class="rs-t"><span class="rs-no">No. 1202</span>Show the repo colour on each card?</span><span class="rs-lead">No. The phone keeps the header colour only.</span></span>
+                <span class="rs-when">1 min ago</span><span class="rs-chev" aria-hidden="true"></span></button>
+                <div class="rs-body">
+                  <span class="lab">New: the row holds the whole follow-up and stays until That answers it</span>
+                  <div class="kept">
+                    <span class="g done kept" aria-hidden="true"></span>
+                    <p class="what">Your pick stands: <span class="key">B</span>, On each card's edge.</p>
+                    <p class="acted">Filed in <span class="hometag">page-repo-colour</span></p>
+                    <button class="btn quiet" type="button">Change</button>
+                  </div>
+                  <div class="thread">
+                    <div class="msgrow"><p class="msgwho"><b>You</b> Dec 13, 12:00</p><p class="msgtext">Does this also change the phone layout?</p></div>
+                    <div class="msgrow triage"><p class="msgwho"><b>waiting-page lane</b> Dec 13, 13:00</p><p class="msgtext"><span class="lead">No. The phone keeps the header colour only.</span> The edge shows at 700 px and wider.</p></div>
+                  </div>
+                  <div class="rs-acts"><button class="btn quiet" type="button">Mark unread</button><button class="btn alt" type="button">Reply</button><button class="btn" type="button">That answers it</button></div>
+                </div></li>
+            </ul>
+          </section>
+          <div class="main">
+            <aside class="rail" aria-label="Overview">
+              <p class="sent">1 of 3 sent</p>
+              <div class="bar1"><i style="width:33%"></i></div>
+              <p class="tn"><span class="g calm"></span>Whenever <span class="ct">2</span></p>
+              <div class="chips"><span class="nchip"><b>1201</b><span>Where should the ask b…</span></span><span class="nchip"><b>1204</b><span>Sign in to the second ac…</span></span></div>
+            </aside>
+            <div class="col">
+              <section class="tier" aria-labelledby="h-s2s-calm">
+                <header><h2 id="h-s2s-calm"><span class="g calm"></span>Whenever <span class="ct">2</span></h2></header>
+                <span class="lab">New: no card for 1202 in the tiers</span>
+                <article class="card stub"><div class="top"><span class="num">No. 1201</span><span class="turn you">Your turn</span></div><h3 class="title">Where should the ask button sit?</h3><p class="more">Options and comment box as today.</p></article>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 2, after Change ================= -->
+<section class="state" data-state="change" id="st-change">
+  <h2 class="cap">2, after Change: the quiet way to change the pick
+    <small>Drawn on the Back in its tier card. The thread stays. Nothing changes until Send.</small></h2>
+  <div class="pg">
+    <div class="hdr"><div class="in">claude-settings</div></div>
+    <div class="in">
+      <div class="tabs"><span class="on">Questions <span class="cnt">3</span></span><span>Status</span></div>
+      <div class="main">
+        <aside class="rail" aria-label="Overview">
+          <p class="sent">1 of 3 sent</p>
+          <div class="bar1"><i style="width:33%"></i></div>
+          <p class="tn"><span class="g calm"></span>Whenever <span class="ct">3</span></p>
+          <div class="chips"><span class="nchip sent"><b>1202</b><span>Show the repo colour…</span></span><span class="nchip"><b>1201</b><span>Where should the ask b…</span></span><span class="nchip"><b>1204</b><span>Sign in to the second ac…</span></span></div>
+        </aside>
+        <div class="col">
+          <section class="tier" aria-labelledby="h-s2c-calm">
+            <header><h2 id="h-s2c-calm"><span class="g calm"></span>Whenever <span class="ct">3</span></h2></header>
+            <article class="card" id="f-change">
+              <div class="top"><span class="num">No. 1202</span><span class="turn you">Your turn</span><span>waited 1 day</span></div>
+              <h3 class="title">Show the repo colour on each card?</h3>
+              <span class="lab">New: Change opens the options with today's pick marked</span>
+              <div class="opts" role="radiogroup" aria-label="Change your pick">
+                <div class="opt" role="radio" aria-checked="false" tabindex="0"><span class="k">A</span><b>Only on the header</b><p class="how">The slim bar keeps the colour.</p></div>
+                <div class="opt sel" role="radio" aria-checked="true" tabindex="-1"><span class="k">B</span><b>On each card's edge</b><p class="how">Each card takes a 4 px edge in the repo colour. Your pick now.</p></div>
+              </div>
+              <div class="thread">
+                <div class="msgrow"><p class="msgwho"><b>You</b> Dec 13, 12:00</p><p class="msgtext">Does this also change the phone layout?</p></div>
+                <div class="msgrow triage"><p class="msgwho"><b>waiting-page lane</b> Dec 13, 13:00</p><p class="msgtext"><span class="lead">No. The phone keeps the header colour only.</span> The edge shows at 700 px and wider.</p></div>
+              </div>
+              <div class="endrow">
+                <p class="why">Pick A and send to change it. waiting-page lane undoes B and acts on A.</p>
+                <button class="btn alt" type="button">Keep my pick</button>
+                <button class="btn" type="button" aria-disabled="true" title="Pick a different option to send a change">Send</button>
+              </div>
+            </article>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 3. Task, after Send ================= -->
+<section class="state" data-state="task-sent" id="st-task-sent">
+  <h2 class="cap">3. A task marked done, with a question: after Send
+    <small>Card No. 1204 had Mark done pressed and a question typed in its comment box.</small></h2>
+  <div class="pg">
+    <div class="hdr"><div class="in">claude-settings</div></div>
+    <div class="in">
+      <div class="tabs"><span class="on">Questions <span class="cnt">1</span></span><span>Status</span></div>
+      <div class="main">
+        <aside class="rail" aria-label="Overview">
+          <p class="sent">2 of 3 sent</p>
+          <div class="bar1"><i style="width:66%"></i></div>
+          <p class="tn"><span class="g calm"></span>Whenever <span class="ct">1</span></p>
+          <div class="chips"><span class="nchip"><b>1201</b><span>Where should the ask b…</span></span></div>
+          <p class="tn"><span class="g wait"></span>Waiting on triage <span class="ct">1</span></p>
+          <div class="chips"><span class="nchip"><b>1204</b><span>Sign in to the second ac…</span><i class="g wait" aria-label="Triage's turn"></i></span></div>
+        </aside>
+        <div class="col">
+          <section class="tier" aria-labelledby="h-s3-wait">
+            <header><h2 id="h-s3-wait"><span class="g wait"></span>Waiting on triage <span class="ct">1</span></h2>
+              <p>Questions wait here for triage. A reply brings each one back.</p></header>
+            <span class="lab today">Today: Mark done with a note sinks to Sent, and the note folds</span>
+            <article class="card wl" id="f-task-sent">
+              <button class="wlh" type="button" aria-expanded="true">
+                <span class="g calm" aria-hidden="true"></span>
+                <span class="num">1204</span>
+                <span class="wt">Sign in to the second account</span>
+                <span class="wlast"><span class="kp">Done stands.</span> <span class="you"><b>You:</b> Do I need to sign in on the phone too?</span></span>
+                <span class="wmeta"><span class="wage">sent just now</span><span class="turn tri"><span class="g wait"></span>Triage's turn</span></span>
+                <span class="chev" aria-hidden="true"></span>
+              </button>
+              <div class="wlb">
+                <div class="kept">
+                  <span class="g done kept" aria-hidden="true"></span>
+                  <p class="what">You marked it done.</p>
+                  <p class="acted">Goes to waiting-page lane to act on now.</p>
+                  <button class="btn quiet" type="button">Change</button>
+                </div>
+                <div class="thread">
+                  <div class="msgrow"><p class="msgwho"><b>You</b> Dec 13, 12:05</p><p class="msgtext">Do I need to sign in on the phone too?</p></div>
+                  <p class="msgrow await"><span class="g wait"></span>Waiting for waiting-page lane</p>
+                  <div class="msgrow box"><textarea aria-label="Add to your question" placeholder="Add to your question"></textarea></div>
+                </div>
+              </div>
+            </article>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 3. Task, reply is back ================= -->
+<section class="state" data-state="task-reply" id="st-task-reply">
+  <h2 class="cap">3. A task marked done, with a question: the reply is back
+    <small>Drawn on Back in its tier. The other two places draw it the same way as state 2.</small></h2>
+  <div class="pg">
+    <div class="hdr"><div class="in">claude-settings</div></div>
+    <div class="in">
+      <div class="tabs"><span class="on">Questions <span class="cnt">2</span></span><span>Status</span></div>
+      <div class="stack">
+        <section class="rstrip" aria-labelledby="h-s3r-rs">
+          <div class="rs-h"><h2 id="h-s3r-rs">New replies <span class="ct">1</span></h2><p>From waiting-page lane. Open one to read it. It leaves once you close it.</p></div>
+          <ul class="rs-list">
+            <li class="rs-row"><button class="rs-btn" type="button" aria-expanded="false"><span class="newmark dot" role="img" aria-label="New reply"></span>
+              <span class="rs-what"><span class="rs-t"><span class="rs-no">No. 1204</span>Sign in to the second account</span><span class="rs-lead">No. The Mac is enough.</span></span>
+              <span class="rs-when">1 min ago</span><span class="rs-chev" aria-hidden="true"></span></button></li>
+          </ul>
+        </section>
+        <div class="main">
+          <aside class="rail" aria-label="Overview">
+            <p class="sent">2 of 3 sent</p>
+            <div class="bar1"><i style="width:66%"></i></div>
+            <p class="tn"><span class="g calm"></span>Whenever <span class="ct">2</span></p>
+            <div class="chips"><span class="nchip sent"><b>1204</b><span>Sign in to the second ac…</span></span><span class="nchip"><b>1201</b><span>Where should the ask b…</span></span></div>
+          </aside>
+          <div class="col">
+            <section class="tier" aria-labelledby="h-s3r-calm">
+              <header><h2 id="h-s3r-calm"><span class="g calm"></span>Whenever <span class="ct">2</span></h2></header>
+              <article class="card" id="f-task-reply">
+                <div class="top"><span class="num">No. 1204</span><span class="turn you">Your turn</span><span class="newmark">New reply</span><span>waited 1 day</span></div>
+                <h3 class="title">Sign in to the second account</h3>
+                <span class="lab">New: no Mark done button; the done is kept</span>
+                <div class="kept">
+                  <span class="g done kept" aria-hidden="true"></span>
+                  <p class="what">You marked it done.</p>
+                  <p class="acted">waiting-page lane checked the sign-in. Filed in <span class="hometag">second-account</span></p>
+                  <button class="btn quiet" type="button">Change</button>
+                </div>
+                <details class="fold"><summary>Details</summary><p>The page needs the second account.</p></details>
+                <div class="thread">
+                  <div class="msgrow"><p class="msgwho"><b>You</b> Dec 13, 12:05</p><p class="msgtext">Do I need to sign in on the phone too?</p></div>
+                  <div class="msgrow triage"><p class="msgwho"><b>waiting-page lane</b> Dec 13, 13:10</p><p class="msgtext"><span class="lead">No. The Mac is enough.</span> The phone reads the same account.</p></div>
+                </div>
+                <div class="endrow">
+                  <p class="why">Only your question is open.</p>
+                  <button class="btn alt" type="button">Reply</button>
+                  <button class="btn" type="button">That answers it</button>
+                </div>
+              </article>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 4. After That answers it ================= -->
+<section class="state" data-state="closed" id="st-closed">
+  <h2 class="cap">4. After That answers it: the item leaves the page
+    <small>Closed items leave whether read or not. The strip row and the rail chip go with the card.</small></h2>
+  <div class="pg">
+    <div class="hdr"><div class="in">claude-settings</div></div>
+    <div class="in">
+      <div class="tabs"><span class="on">Questions <span class="cnt">2</span></span><span>Status</span></div>
+      <div class="main">
+        <aside class="rail" aria-label="Overview">
+          <p class="sent">0 of 2 sent</p>
+          <div class="bar1"><i style="width:0"></i></div>
+          <p class="tn"><span class="g calm"></span>Whenever <span class="ct">2</span></p>
+          <div class="chips"><span class="nchip"><b>1201</b><span>Where should the ask b…</span></span><span class="nchip"><b>1204</b><span>Sign in to the second ac…</span></span></div>
+        </aside>
+        <div class="col">
+          <section class="tier" aria-labelledby="h-s4-calm">
+            <header><h2 id="h-s4-calm"><span class="g calm"></span>Whenever <span class="ct">2</span></h2></header>
+            <article class="card stub"><div class="top"><span class="num">No. 1201</span><span class="turn you">Your turn</span></div><h3 class="title">Where should the ask button sit?</h3><p class="more">Options and comment box as today.</p></article>
+            <article class="card stub"><div class="top"><span class="num">No. 1204</span><span class="turn you bare" aria-label="Your turn">&#9998;</span></div><h3 class="title">Sign in to the second account</h3><p class="more">Steps and comment box as today.</p></article>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div class="sbar"><div class="in">
+      <div class="sent-one" id="f-closed">
+        <div class="sent-head"><span class="stamp">Closed<small>13:12</small></span>
+          <p><b>No. 1202 is closed.</b> Your pick B stands. It leaves the page.</p></div>
+        <div class="sent-row"><button class="btn alt" type="button">Undo (9)</button><button class="btn quiet" type="button">Close</button></div>
+      </div>
+      <span class="lab">New: the closing answer shows in the bar, with Undo for today's window</span>
+      <div class="brow"><p class="st"><b>2</b> stay open. Pick an answer or write a comment to send.</p><button class="btn send" type="button" aria-disabled="true">Send</button></div>
+    </div></div>
+  </div>
+</section>
+
+</main>
+<script>
+(function () {
+  var root = document.documentElement;
+  function parse() {
+    var o = {}; location.hash.replace(/^#/, "").split("&").forEach(function (kv) { if (!kv) return; var p = kv.split("="); o[decodeURIComponent(p[0])] = decodeURIComponent(p[1] || ""); });
+    return o;
+  }
+  function write(o) {
+    var s = Object.keys(o).filter(function (k) { return o[k] !== "" && o[k] != null; }).map(function (k) { return k + "=" + o[k]; }).join("&");
+    history.replaceState(null, "", s ? "#" + s : location.pathname);
+  }
+  function apply() {
+    var o = parse(), s = o.s || "all", t = o.t || "auto", hide = (o.hide || "").split(/[,+]/).filter(Boolean);
+    document.querySelectorAll(".state").forEach(function (el) { el.hidden = s !== "all" && el.dataset.state !== s; });
+    if (t === "auto") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", t);
+    document.querySelectorAll("[data-opt]").forEach(function (el) { el.hidden = hide.indexOf(el.dataset.opt) >= 0; });
+    document.querySelectorAll("[data-hide]").forEach(function (cb) { cb.checked = hide.indexOf(cb.dataset.hide) < 0; });
+    document.body.classList.toggle("labels-off", o.labels === "off");
+    document.getElementById("chrome").hidden = o.chrome === "off";
+    document.getElementById("pickState").value = s;
+    document.getElementById("pickTheme").value = t;
+    document.getElementById("pickLabels").checked = o.labels !== "off";
+    if (o.focus) { var f = document.getElementById(o.focus); if (f) f.scrollIntoView({ block: "center" }); }
+  }
+  function set(k, v) { var o = parse(); o[k] = v; write(o); apply(); }
+  document.getElementById("pickState").addEventListener("change", function (e) { set("s", e.target.value === "all" ? "" : e.target.value); });
+  document.getElementById("pickTheme").addEventListener("change", function (e) { set("t", e.target.value === "auto" ? "" : e.target.value); });
+  document.getElementById("pickLabels").addEventListener("change", function (e) { set("labels", e.target.checked ? "" : "off"); });
+  document.querySelectorAll("[data-hide]").forEach(function (cb) {
+    cb.addEventListener("change", function () {
+      var hide = []; document.querySelectorAll("[data-hide]").forEach(function (c) { if (!c.checked) hide.push(c.dataset.hide); });
+      set("hide", hide.join("+"));
+    });
+  });
+  document.querySelectorAll(".wlh, .rs-btn").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var open = b.getAttribute("aria-expanded") === "true", body = b.nextElementSibling;
+      b.setAttribute("aria-expanded", String(!open)); if (body) body.hidden = open;
+    });
+  });
+  window.addEventListener("hashchange", apply);
+  apply();
+})();
+</script>
+</body>
+</html>

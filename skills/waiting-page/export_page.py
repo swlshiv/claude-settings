@@ -90,8 +90,8 @@ Rebuild, the recovery path. It reads only the repo copy, never the live page:
 
 Writes OUT_DIR/batch-NNN.json, each a JSON list of at most 50 `{op: "set", collection, doc_id, data}` entries and
 under 900,000 bytes, one entry per doc in WAITING_DIR except `page/` and `sightings/`, and prints `batches K docs N`.
-A closed item that is no arbiter ruling, its answer and its receipt get no entry, in --merge too: no session restores a
-deleted item to a page. With --collections, `sightings/` is a folder like any other and no closed item is special. The session
+A closed item the owner marked read (`dismissed`, with no later `replied`) that is no arbiter ruling, its answer and its
+receipt get no entry, in --merge too. A closed item that is not marked read is kept with both. With --collections, `sightings/` is a folder like any other and no closed item is special. The session
 sends each list as an `ArtifactData batch`. Unknown, exit 2: a missing or empty WAITING_DIR, a folder in it that is
 neither one of the six collections (or the `--collections` names) nor `page/`, or one doc over the byte cap.
 For an artifact other than the waiting page, `--collections NAME [NAME ...]` names its collections (the registry
@@ -667,6 +667,13 @@ def is_closed(data):
     return isinstance(data, dict) and data.get("status") == "closed"
 
 
+def read_by_owner(data):
+    """True when the owner marked the item's line read and triage has not replied since, as page.html `isRead` reads it."""
+    from stale_pages import parse_utc  # the one home of reading a store time; lazy, as stale_pages imports this module
+    read, replied = parse_utc(data.get("dismissed")), parse_utc(data.get("replied"))
+    return read is not None and not (replied is not None and replied > read)
+
+
 def tied_to(gone, answers):
     """(answer ids, receipt ids) that go with the item ids in `gone`. An answer goes when its doc id or its `item` field
     is a gone item; a receipt goes when its doc id is a gone item or a gone answer. A park doc names no item and stays."""
@@ -966,8 +973,8 @@ def batch_bytes(count, entries_total):
 
 def read_copy(waiting, collections, page_rules=True):
     """The `set` entries of each doc in the copy `waiting`, in sorted folder then doc_id order. `page/` is no doc. With
-    `page_rules` (the waiting page's copy, no --collections), `sightings/` is no doc either, and a closed item that is no
-    arbiter ruling is left out with its answer and receipt."""
+    `page_rules` (the waiting page's copy, no --collections), `sightings/` is no doc either, and a closed item the owner
+    read that is no arbiter ruling is left out with its answer and receipt."""
     entries = []
     if os.path.isdir(waiting):
         for name in sorted(os.listdir(waiting)):
@@ -978,9 +985,9 @@ def read_copy(waiting, collections, page_rules=True):
                 raise Stop("unknown - %s/%s is neither a collection folder nor %s/" % (waiting, name, PAGE_FOLDER), UNKNOWN)
             for doc_id, data in docs_in(folder, name).items():
                 entries.append({"op": "set", "collection": name, "doc_id": doc_id, "data": data})
-    if page_rules and ITEMS in collections:  # no session restores a deleted item to a page; a ruling is never deleted
+    if page_rules and ITEMS in collections:  # a closed item the owner read stays off the page; a ruling is never read away
         gone = {e["doc_id"] for e in entries if e["collection"] == ITEMS and is_closed(e["data"])
-                and e["data"].get("arbiter") is not True}
+                and e["data"].get("arbiter") is not True and read_by_owner(e["data"])}
         answers = {e["doc_id"]: e["data"] for e in entries if e["collection"] == ANSWERS}
         drop = gone_labels(collections, gone, answers)
         entries = [e for e in entries if "%s/%s.json" % (e["collection"], e["doc_id"]) not in drop]
