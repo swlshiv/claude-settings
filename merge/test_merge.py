@@ -51,6 +51,7 @@ import ruled_store  # noqa: E402,F401  the one reader of the ruling store (lint/
 sys.path.append(os.path.join(os.path.dirname(HERE), "hooks"))  # append: no hook module shadows one this suite imports
 import guard as hook_guard  # noqa: E402  is_test_rel, the one home of what a test path is (hooks/guard.py)
 import guard_merge as merge_guard  # noqa: E402  _ready_stood_shas, the merge guard's reader of a ready line (hooks/guard_merge.py)
+from shared_names import GH_FALLBACK_LOGIN  # noqa: E402  the owner's fallback gh login (hooks/shared_names.py): a lane-lint PASS it posts counts
 CITE_HOMES = audit.cite_homes()  # read live from the repo when this run starts
 
 def printed(out, marker):
@@ -4886,11 +4887,12 @@ def label_call(a):  # a case sets S label_calls: each call's argv, and its calle
     seeded = list((S.get("auth_tokens") or {}).values())
     tok = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     label = "none" if not tok else "owner" if tok in seeded else "other"
+    login = next((k for k, v in (S.get("auth_tokens") or {}).items() if tok and v == tok), None)  # the seeded login whose token the call carries, else None
     body_has = None
     if "--input" in a:
         try: body_has = any(t in open(a[a.index("--input") + 1], encoding="utf-8").read() for t in seeded)
         except OSError: body_has = None
-    open(os.path.join(d, "labels.log"), "a").write(json.dumps({"argv": a, "label": label, "input_has_token": body_has}) + "\n")
+    open(os.path.join(d, "labels.log"), "a").write(json.dumps({"argv": a, "label": label, "login": login, "input_has_token": body_has}) + "\n")
 def git(*c):  # subprocess is imported here, not at the top: most calls never start git, and the import is a measurable part of a start (a Windows .cmd shim pays it per call)
     import subprocess
     return subprocess.run(["git", *c], capture_output=True, text=True, cwd=S["other"]).stdout.strip()  # the "other" clone shares origin with the test's checkout, and gh runs wherever the caller does
@@ -5180,6 +5182,8 @@ try:
             answer_list(cur["check_runs"], "check_runs", {"total_count": len(cur["check_runs"])})
         answer_list(cur["statuses"], "statuses", {"state": combined_state(cur["statuses"]), "sha": sha, "total_count": len(cur["statuses"])})
 
+    elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and os.environ.get("GH_TOKEN") and os.environ["GH_TOKEN"] in [(S.get("auth_tokens") or {}).get(l) for l in S.get("post_not_found_logins", [])]:  # a case's login whose token GitHub answers 404 Not Found to on a comment post: no comment kept
+        raise Refused(api_error(404, "Not Found"))
     elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and S.get("post_rejects_token") and os.environ.get("GH_TOKEN"):  # a case's rejected token: a post that carries GH_TOKEN gets GitHub's 401 and keeps no comment; a post with none goes through
         raise Refused(api_error(401, "Bad credentials"))
     elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and refused(S.get("post_fail"), rel.split("/")[1]):  # a case's failed post: the text gh prints, and no comment kept
@@ -7457,6 +7461,9 @@ class GhHalf(Env):
 
     def test_a_lint_pass_by_another_member_does_not_count_as_proof(self):
         self.assert_lint_by_does_not_count(OTHER_MEMBER)
+
+    def test_a_lint_pass_by_the_fallback_login_as_a_member_counts_as_proof(self):
+        self.assert_lint_by_counts(FALLBACK_MEMBER)
 
 # Run ids on one head: a concurrency-cancelled run, the newer run of the same workflow, and a run of another workflow.
 OLD_RUN, NEW_RUN, CI_RUN = 41368432206, 41368432483, 41368432300
@@ -24415,6 +24422,7 @@ NOT_OWNER = {"login": "mallory", "association": "NONE"}
 SHIVINATE_MEMBER = {"login": "shivinate7", "association": "MEMBER"}  # the repo owner's login in an org repo: its comments read MEMBER
 SHIVINATE_OWNER = {"login": "shivinate7", "association": "OWNER"}  # the same login in a personal repo
 OTHER_MEMBER = {"login": "someone", "association": "MEMBER"}  # another member of the org
+FALLBACK_MEMBER = {"login": GH_FALLBACK_LOGIN, "association": "MEMBER"}  # the owner's fallback login (hooks/shared_names.py): its comments read MEMBER in an org repo too
 
 def lint_body(head, verdict="PASS", n=7):
     """The one literal of a lane-lint comment: the marker, the pull request, the head the lint read, and its verdict."""
