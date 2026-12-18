@@ -1910,8 +1910,9 @@ class Host:
         return out.strip() if c == 0 and out.strip() and len(out.split()) == 1 else None
 
     def say_will_not_count(self, n, why):
-        """Say a post under the active login is no lane-lint PASS, unless that login is `post_as`: then it counts, and nothing is said."""
-        if self.active_login() != self.post_as:
+        """Say a post under the active login is no lane-lint PASS, unless that login is `post_as` or one of the owner's two logins: then it counts,
+        and nothing is said."""
+        if self.active_login() not in (self.post_as, GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN):
             say(f"merge: {why}, so the comment on #{n} posts under the active login. "
                 f"A lane-lint PASS posted that way will not count; only {self.post_as}'s comment does.")
 

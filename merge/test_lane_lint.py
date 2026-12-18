@@ -6698,6 +6698,16 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         lines = [l for l in out.splitlines() if "will not count" in l]
         self.assertEqual(lines, [], "the active login is the owner's, so the PASS counts, and a line still says it will not:\n" + out)
 
+    def test_when_the_token_read_fails_on_the_owners_fallback_login_no_line_says_it_will_not_count(self):  # red on dc0ec3ddd2: the fallback login's MEMBER comment counts, so the line is false there
+        tm.install_gh_shim(self)
+        tm.GhHalf.set(self, login=GH_FALLBACK_LOGIN, checks_seq=[[("touched", "pass", "")]], label_calls=True)  # the active login is the owner's fallback; no owner token is seeded
+        self.use_ci_job(PASSING, 0)
+        rc, out = self.lane("--lane-lint", "7", host=merge.Host())
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.post_labels(), ["none"], "precondition: the PASS post did not go under the active login with no token:\n" + out)
+        lines = [l for l in out.splitlines() if "will not count" in l]
+        self.assertEqual(lines, [], "the active login is the owner's fallback, so the PASS counts, and a line still says it will not:\n" + out)
+
     def test_the_owner_token_reaches_no_stream_argv_file_or_comment_body(self):  # the scope (the owner-token post) is checked first; the leak checks below it are a guard, green on the old code, which posts with no token
         tm.install_gh_shim(self)
         self.seed_owner_token(checks_seq=[[("touched", "pass", "")]])
