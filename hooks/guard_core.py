@@ -3010,8 +3010,8 @@ def command_indexes(tokens):
 
 
 # A redirect word: `2>&1`, `>f`, `&>f`, `<f`, or the bare operator (`>`, `2>>`) whose target is the next word.
-_REDIRECT_WORD = re.compile(r"^(?:\d*|&)(?:>>?|<)(?:&\d+|-|[^\s<>&]*)$")
-_REDIRECT_OPERATOR = re.compile(r"^(?:\d*|&)(?:>>?|<)$")
+_ENV_REDIRECT_WORD = re.compile(r"^(?:\d*|&)(?:>>?|<)(?:&\d+|-|[^\s<>&]*)$")
+_ENV_REDIRECT_BARE = re.compile(r"^(?:\d*|&)(?:>>?|<)$")
 
 
 def _env_lists(tokens, printenv_names) -> bool:
@@ -3028,8 +3028,8 @@ def _env_lists(tokens, printenv_names) -> bool:
         for word in words:
             if skip:
                 skip = False
-            elif _REDIRECT_WORD.match(word):
-                skip = bool(_REDIRECT_OPERATOR.match(word))
+            elif _ENV_REDIRECT_WORD.match(word):
+                skip = bool(_ENV_REDIRECT_BARE.match(word))
             elif word:
                 kept.append(word)
         index, chain = _walk_wrappers(tuple(kept))
