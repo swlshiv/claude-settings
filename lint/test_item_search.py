@@ -918,6 +918,57 @@ class PriorWorkTests(unittest.TestCase):
         self.assertEqual(self.git_verbs(), ["for-each-ref", "log", "rev-list"],
                          "a change of one ref cost git reads %s" % self.git_verbs())
 
+    def bulk_tips(self, count, tag):
+        """`count` commits, each on its own branch under refs/heads/bulk-<tag>/, built by one fast-import so the fixture is one git start."""
+        lines = []
+        for number in range(count):
+            message = "%sbulk %s-%d, commit-marker-%s%d" % ("Prune " if number == count - 1 else "", tag, number, tag, number)  # only the last holds the search word, so the hits stay under the display cut
+            lines += ["commit refs/heads/bulk-%s/%d" % (tag, number), "committer fixture <fixture@example.invalid> %d +0000" % (1000 + number),
+                      "data %d" % len(message.encode()), message, ""]
+        done = subprocess.run(["git", "-C", self.repo, "fast-import", "--quiet"], input=("\n".join(lines) + "\n").encode(),
+                              capture_output=True, env=ENV)  # bytes: text mode would write CRLF on Windows and fast-import reads it into the ref name
+        self.assertEqual(done.returncode, 0, "the fixture import failed: %s" % done.stderr[-300:].decode())
+
+    def test_prior_work_names_no_tip_on_a_git_command_line_so_a_clone_with_many_refs_still_reads(self):
+        # Catches: tips named as git arguments (the first read, the `--not` read of the old tips, the count), so a clone with
+        # thousands of refs passes the 32,767-character Windows command line and git never starts: `unknown: commit messages` on
+        # every run (q_max, 7,541 refs, 2026-12-18). The check is the argument length the stand-in logs, so it is red on every OS.
+        self.assert_tool()
+        limit = 32767
+        self.bulk_tips(900, "a")  # 900 tips of 41 characters each pass the limit when named as arguments
+        _, first, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(any("commit-marker-a899" in line for line in first), "the first read lost a commit of a bulk ref: %s" % first[:3])
+        self.assertFalse(any(line.startswith("unknown:") and "commit messages" in line for line in first), "commit messages read unknown: %s" % first[:3])
+        self.bulk_tips(1, "b")
+        self.fresh_log()
+        _, second, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(any("commit-marker-b0" in line for line in second), "the incremental read lost the new commit: %s" % second[:3])
+        for argv in logged(self.log, "git"):
+            self.assertLess(len(" ".join(argv)), limit, "git %s was started with %d characters of arguments" % (git_verb(argv), len(" ".join(argv))))
+
+    def test_prior_work_names_a_timeout_and_a_failed_start_apart(self):
+        # Catches: one text for a git read that ran past its timeout and a git that never started, which hid a 32,767-character
+        # command line (q_max, 2026-12-18) behind a line that read as a slow clone.
+        self.assert_tool()
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+        import git_reads
+        import search_claims
+        real = git_reads._git
+
+        def failing(error):
+            def fake(where, *args, why=None, **kwargs):
+                why.append(error)
+                return None
+            return fake
+        self.addCleanup(setattr, git_reads, "_git", real)
+        git_reads._git = failing(subprocess.TimeoutExpired("git", 60))
+        slow = search_claims._child(["git", "log"], self.repo)
+        git_reads._git = failing(FileNotFoundError(206, "The filename or extension is too long"))
+        broken = search_claims._child(["git", "log"], self.repo)
+        self.assertIn("did not finish", slow)
+        self.assertIn("could not start", broken)
+        self.assertNotEqual(slow, broken)
+
     def test_prior_work_rebuilds_the_index_when_a_ref_is_deleted(self):
         # Catches: an index that keeps the commits of a deleted branch, so a prior-work run reports work that is gone.
         self.assert_tool()

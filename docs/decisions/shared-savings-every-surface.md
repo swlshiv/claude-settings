@@ -59,5 +59,7 @@ Cost: at most one read of the session transcript per question of a box, from its
 
 This record adds Markdown only. Each slice states its own cost in the table and proves it by a test. Nothing here starts a long-lived process, writes a log, or runs on every tool call.
 
+Ruling 1b (owner, 12:5x CST Dec 18, 2026, typed in the claude-settings side session on the q_max finding, option a: "all tips on --stdin, with a test that checks the argument length through a stub git. Approved"): the prior-work search gives git its ref tips on git's input (`git log --stdin`, `git rev-list --count --stdin`, old tips as `^tip` lines), never as command-line arguments, because a clone with thousands of refs passes the 32,767-character Windows command line (q_max 7,541 refs, 2026-12-18). The test counts the argument length a git stand-in logs, so it is red on every OS. `hooks/guard_push_delete.py` line 1717 has the same shape and stays out of this fix.
+
 Kind: process
 Home: rule:building-one-home-per-capability
