@@ -1462,6 +1462,10 @@ jobs:
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_git_reads.py
 
+      - name: Push-delete many-heads suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 hooks/test_push_delete_many_heads.py
+
       - name: Kill guard unknown suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_guard_kill.py
