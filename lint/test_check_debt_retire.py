@@ -1145,8 +1145,8 @@ class ChildEnv(Case):
         self.assertEqual(seen, "test_seen.py", "the PR head's check test read a token from the CLI environment: %s" % seen)
 
 
-# The tree-kill cases: the Windows hang of 2026-12-17 (PR 5038; note retire-timeout-windows-hang). On Windows subprocess.run kills only
-# its direct child on a timeout, then reads the pipes to EOF, so a grandchild that still holds them keeps the check waiting.
+# The tree-kill cases. On Windows subprocess.run kills only its direct child on a timeout, then reads the pipes to EOF, so a grandchild
+# that still holds them keeps the check waiting. The note retire-timeout-windows-hang records the hang.
 TREE_TIMEOUT = 2  # the suite's timeout in these cases, in seconds
 TREE_WALL = TREE_TIMEOUT + 20  # the hard wall: a call still running past it is a hang, and the case fails instead of hanging the suite
 TREE_PROMPT = TREE_TIMEOUT + 5  # "a few seconds past the timeout": the check returns this soon after its start
