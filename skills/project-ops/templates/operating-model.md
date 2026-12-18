@@ -7,7 +7,7 @@ Paste this into the project instructions. Replace each `<placeholder>`. The rost
 
 A spawner is a session that starts its own agents. Each session role is a set of jobs, worn as a hat.
 
-- **Coordinator.** One per repo. It is the one session that starts other sessions. It starts
+- **Coordinator.** One per repo. It starts other sessions. Any session that loads the start-lane mod may also start one (decision `start-lane-mod`). It starts
   triage and the batch runner together, as a trio, before any lane. It holds lane state
   and writes each lane brief. It starts each lane in roadmap order, with `~/.claude/bin/lane-start`, which prints
   the start's fields (the helper holds the model, effort, title and tags). Its whole brief is the first prompt, and it opens with the Grant line. It talks with the owner. Before a fix lane for a red CI case, it runs

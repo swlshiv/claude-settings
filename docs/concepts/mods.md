@@ -8,6 +8,7 @@ Mods covers the mods and plugins that change Claude's interface or behaviour. A 
 - record: session-board-mod-limits
 - record: desktop-statusline-mod-limits
 - record: plain-diff-mod-limits
+- record: start-lane-mod
 - record: mods-deferred-table
 - record: mods-install-via-marketplace
 - record: mods-no-cli-key-headless

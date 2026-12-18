@@ -15,7 +15,7 @@ parent_session_id alone makes no lane: triage and the batch runner carry one (de
 the readings and the decision, and tells the session what to do. A session with the tag does no work and tells its parent
 (send_message @parent) what it started in. A session without the tag (the owner's own, the coordinator, triage, the batch
 runner) goes on. A Haiku start is not flagged: the spawn guard already checked the owner's model name
-(guard.owner_names_model). In a local session it reads the load once (guard.read_load) and asks guard.load_full for the
+(owner_names_model in hooks/guard_lane_start.py, re-exported by guard.py). In a local session it reads the load once (guard.read_load) and asks guard.load_full for the
 readings over the full point. A cloud session is never load-flagged.
 
 A started session also records its own model there (the hook input's optional `model`) and its caller, in one state file
@@ -27,7 +27,7 @@ UserPromptSubmit (rule roles-sonnet-is-the-ceiling; decision agent-model-cap). T
 matched to the caller's start_session call whose trimmed `prompt` is contained in it (read from the caller's transcript;
 the host wraps the seed message, so equality never matches). When the recorded
 model is above Sonnet (Opus, Fable) the hook prints {"decision": "block", "reason": ...} unless that call named that
-model's family, or the owner's last typed turn before that call names it (guard.owner_names_family, the one reader of an
+model's family, or the owner's last typed turn before that call names it (owner_names_family in hooks/guard_lane_start.py, re-exported by guard.py; the one reader of an
 owner-typed model word). A named Sonnet does not lift an Opus run. A blocked session stays blocked: its state file is kept
 with a `blocked` mark, and each later prompt is blocked until the owner's override under the started session's id lifts
 it. A first prompt that no call matches, a caller with no transcript and a model of no known family pass and log an
@@ -63,7 +63,7 @@ LANE_AND_OWNER = (
 STATE_FOLDER = "start-check"  # under <config dir>/state: one file per started session, named for its id
 STATE_MAX_AGE = 2 * 24 * 3600  # time-pinned-ok: our own prune age for a file whose session never prompted, no outside system sets it
 LINE_ONE_MAX = 65536  # time-pinned-ok: our own read bound on a transcript's line 1, no outside system sets it
-START_TOOL_SUFFIX = "start_session"  # the tool a caller starts a session with (mcp__ccd_session__start_session)
+START_TOOL = "mcp__ccd_session__start_session"  # the tool a caller starts a session with
 START_CALLS_READ = 20  # the most start_session calls read back in a caller's transcript
 BLOCK_REASON = (
     "This session runs on %s, above Sonnet. Its caller's start_session call did not name that model, and the owner's "
@@ -193,13 +193,16 @@ def find_start_call(caller_transcript, started_id, prompt):
     transcript, at most START_CALLS_READ calls. Of calls with the same prompt, one whose result names the started id wins;
     with none such (the result is not written yet) the latest is taken."""
     import override
-    only = re.compile(re.escape(started_id.encode("utf-8")) + b"|" + START_TOOL_SUFFIX.encode("ascii"))
+    from shared_names import START_LANE_TOOL
+    # A start through the start-lane mod is a start call too: its tool_use holds the same `prompt` and `model`.
+    names = (START_TOOL, START_LANE_TOOL)
+    only = re.compile(re.escape(started_id.encode("utf-8")) + b"|" + b"|".join(re.escape(x.encode("ascii")) for x in names))
     results, first, seen = set(), None, 0
     for record in override._records_backward(caller_transcript, only=only):
         for item in content_items(record):
             if item.get("type") == "tool_result" and started_id in json.dumps(item):
                 results.add(item.get("tool_use_id"))
-            elif item.get("type") == "tool_use" and str(item.get("name", "")).endswith(START_TOOL_SUFFIX):
+            elif item.get("type") == "tool_use" and item.get("name") in names:
                 seen += 1
                 call = item.get("input") if isinstance(item.get("input"), dict) else {}
                 said = call.get("prompt")
