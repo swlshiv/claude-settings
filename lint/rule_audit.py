@@ -93,6 +93,7 @@ MAP_FILE = os.path.join(ROOT, "lint", "rule_mechanisms.json")
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "checks.yml")
 
 ANCHOR_RE = re.compile(r"<!--\s*rule:([a-z0-9][a-z0-9-]*)\s*-->")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
 # Where a rule id sits in each call that writes a guard.log line (0-based argument index).
 GUARD_RULE_ARG = {"refuse": 2, "record": 2, "ask_command": 0}
 CI_STEP_RE = re.compile(r'^\s*-\s*name:\s*(.+?)\s*$', re.MULTILINE)
@@ -104,7 +105,7 @@ CI_STEP_RE = re.compile(r'^\s*-\s*name:\s*(.+?)\s*$', re.MULTILINE)
 # JUDGMENT_EXPECTED moves the same way for a rule only judgment can apply.
 RULE_FLOOR = 98
 UNMECHANIZED_EXPECTED = 60
-JUDGMENT_EXPECTED = 30
+JUDGMENT_EXPECTED = 29
 REASON_MIN_WORDS = 8
 
 KINDS = {"guard", "check", "ci", "unmechanized", "judgment"}
@@ -126,6 +127,38 @@ def _defs(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and id(node) not in in_class:
             out.append((None, node))
     return out
+
+
+def _loop_tables(tree):
+    """Names of module-level tuple, list or dict literals that a top-level `for` loop registers cases from.
+
+    The loop iterates the name, or `NAME.items()`, `.values()` or `.keys()`. Its body calls a
+    registrar, or a module def that does. A name rebound to anything but a literal is left out.
+    """
+    literal, other = set(), set()
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            into = literal if isinstance(node.value, (ast.Tuple, ast.List, ast.Dict)) else other
+            into.update(t.id for t in targets if isinstance(t, ast.Name))
+    registrars = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                  and _calls_to(n, CASE_REGISTRARS)}
+    reached = set()
+    for node in tree.body:
+        if not isinstance(node, ast.For):
+            continue
+        it = node.iter
+        if (isinstance(it, ast.Call) and not it.args and isinstance(it.func, ast.Attribute)
+                and it.func.attr in ("items", "values", "keys")):
+            it = it.func.value
+        if isinstance(it, ast.Name) and any(_calls_to(stmt, CASE_REGISTRARS | registrars) for stmt in node.body):
+            reached.add(it.id)
+    return (literal - other) & reached
+
+
+def _calls_to(node, names) -> bool:
+    return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in names
+               for n in ast.walk(node))
 
 
 def _skipped(node) -> bool:
@@ -238,6 +271,71 @@ def _with_sections(tree, full):
     return ast.Module(body=body, type_ignores=[])
 
 
+# lb_add (tests/guard/s39497-load-brake.py) prepends this to the label it registers; no other helper does.
+LB_ADD_PREFIX = "load-brake: "
+LB_ADD = "lb_add"
+# One grammar for a %-spec: the template reader and the check on a cite both use it, so a form one reads
+# as a spec the other reads too. The conversion set is Python's own, so `% b` in `91.7% busy` is no spec.
+_FORMAT_SPEC = re.compile(r"%(?:\([^)]*\))?[-#0+ ]*(?:\*|\d+)?(?:\.(?:\*|\d+))?[hlL]?([diouxXeEfFgGcrsa%])")
+
+
+def _label_template(arg):
+    """(leading literal, anchored regex) for the text a registrar's label argument renders to, or None.
+
+    A `%` BinOp whose left operand is a literal string, or an f-string: literal text is escaped,
+    `%%` is `%`, each %-spec or f-string hole is `.*`. Any other argument is no template.
+    """
+    if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Mod) and isinstance(arg.left, ast.Constant) \
+            and isinstance(arg.left.value, str):
+        out, pos, text = [], 0, arg.left.value
+        for m in _FORMAT_SPEC.finditer(text):
+            out.append(re.escape(text[pos:m.start()]))
+            out.append("%" if m.group(1) == "%" else "(.*)")
+            pos = m.end()
+        out.append(re.escape(text[pos:]))
+        return text, re.compile("".join(out), re.S)
+    if isinstance(arg, ast.JoinedStr):
+        head = arg.values[0].value if arg.values and isinstance(arg.values[0], ast.Constant) else ""
+        parts = [re.escape(v.value) if isinstance(v, ast.Constant) else "(.*)" for v in arg.values]
+        return head, re.compile("".join(parts), re.S)
+    return None
+
+
+def _registers_label(node, cites, wrappers=()) -> bool:
+    """True when `node` is a registrar call whose label is one of `cites`, literally or as a rendered template.
+
+    A cite whose slot opens with a %-spec shows the template unrendered, not a rendered label, and
+    matches no template. Rendered text that holds a percent sign, as `94% ignored` does, still matches.
+    `lb_add` renders `load-brake: ` before its label, so a cite may omit that prefix, except for a label
+    that already starts with it: that label renders the prefix twice and only the doubled cite names it.
+    """
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.args):
+        return False
+    fn = node.func.id
+    if fn not in CASE_REGISTRARS and fn != LB_ADD and fn not in wrappers:
+        return False
+    cites = {c for c in cites if isinstance(c, str)}
+    arg = node.args[0]
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        head, rx, is_template = arg.value, re.compile(re.escape(arg.value), re.S), False
+    else:
+        template = _label_template(arg)
+        if template is None:
+            return False
+        (head, rx), is_template = template, True
+    pats = [rx]
+    if fn == LB_ADD:
+        pats = [re.compile(re.escape(LB_ADD_PREFIX) + rx.pattern, re.S)]
+        if not head.startswith(LB_ADD_PREFIX):
+            pats.append(rx)
+    for p in pats:
+        for c in cites:
+            m = p.fullmatch(c)
+            if m and not (is_template and any(_FORMAT_SPEC.match(g) for g in m.groups())):
+                return True
+    return False
+
+
 def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     """Return why `test_id` names no test that provably runs, or None when it does.
 
@@ -247,9 +345,14 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     names, and a registration inside a function that live code never calls.
 
     `exists_only` asks a weaker question: does the name exist in the file. Any def or literal
-    `add`/`sh`/`check` registration of it passes, and no "runs" proof is made. It also takes the
-    pytest forms `path::Class::test_m` and `path::test_f[param]`. An id whose file is not .py
-    passes when the file exists and holds the literal case name, and starts no node.
+    `add`/`sh`/`check` registration of it passes, and so does a module-level tuple, list or dict
+    literal that a top-level loop registers cases from (the table a test-author extends). No "runs"
+    proof is made. It also takes the pytest forms `path::Class::test_m` and `path::test_f[param]`.
+    An id whose file is not .py passes when the file exists and holds the literal case name, and
+    starts no node.
+
+    A case registered by a formatted label (`%` or f-string) resolves by its rendered text. A slot of
+    a formatted label matches any text, so a typo inside a slot is not caught.
     """
     path, sep, name = test_id.partition("::")
     if not sep or not name:
@@ -299,10 +402,9 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     matches = [(c, n) for c, n in _defs(tree)
                if n.name == func and (not cls_name or (c is not None and c.name == cls_name))]
     if exists_only:
-        registered = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in CASE_REGISTRARS
-                         and n.args and isinstance(n.args[0], ast.Constant) and n.args[0].value in (name, raw)
-                         for n in ast.walk(tree))
-        if matches or registered:
+        wrappers = _label_wrappers(tree)
+        registered = any(_registers_label(n, (name, raw), wrappers) for n in ast.walk(tree))
+        if matches or registered or (not cls_name and func in _loop_tables(tree)):
             return None
         return f"`{path}` has no test, case function, or registered case named {name!r}."
     if len(matches) > 1:
@@ -319,12 +421,29 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
                    for n in _live_nodes(tree)):
             return f"`{name}` in `{path}` is never named by code that runs, so no run calls it."
         return None
+    wrappers = _label_wrappers(tree)
     for n in _live_nodes(tree):
         if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-                and n.func.id in CASE_REGISTRARS and n.args
+                and (n.func.id in CASE_REGISTRARS or n.func.id in wrappers) and n.args
                 and isinstance(n.args[0], ast.Constant) and n.args[0].value == name):
             return None
     return f"`{path}` has no test, case function, or live registered case named {name!r}."
+
+
+def _label_wrappers(tree):
+    """Names of module-level defs that pass their own first parameter to a registrar as its label: a section file's
+    `def tgt_send(name, ...): add(name, ...)`. A call to one with a literal label registers a case of that label.
+    A def that registers a fixed label, takes the label and registers nothing, or binds its first parameter anywhere (a normalizing wrapper reads as none: the safe side), is no wrapper."""
+    found = set()
+    for fn in tree.body:
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.args.args:
+            continue
+        first = fn.args.args[0].arg
+        rebound = any(isinstance(n, ast.Name) and n.id == first and isinstance(n.ctx, ast.Store) for n in ast.walk(fn))
+        if not rebound and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in CASE_REGISTRARS and n.args
+               and isinstance(n.args[0], ast.Name) and n.args[0].id == first for n in ast.walk(fn)):
+            found.add(fn.name)
+    return found
 
 
 def link_problem(test_id: str, ref: str, root: str = ROOT):
@@ -423,6 +542,42 @@ def guard_text(root: str) -> str:
 
 def claude_md_anchors(text: str) -> List[str]:
     return [m.group(1) for m in ANCHOR_RE.finditer(text)]
+
+
+class Unknown(Exception):
+    """A read that could not run."""
+
+
+POINTER_WORDS = 40  # the most words a resolved brief pointer carries; some anchors close a whole paragraph
+
+
+class AnchorMap(dict):
+    """The slugs anchor_sentences read. A lookup by `[]` of a slug that is not there raises Unknown, so a pointer to a
+    missing or renamed anchor never reads as empty prose. `in` and `.get` behave as on a dict."""
+
+    def __missing__(self, slug):
+        raise Unknown("no anchor %s in the text: the pointer is dead or the anchor was renamed" % slug)
+
+
+def anchor_sentences(text, budget=POINTER_WORDS):
+    """{slug: the prose since the previous anchor, or the paragraph start, spaces collapsed}, cut to `budget` words
+    (the first words, then an ellipsis on the last one). `budget=None` keeps the whole prose, for a reader that
+    compares sentences rather than resolving a pointer. An anchor inside a code span is a mention of the form, not
+    an anchor. `result[slug]` raises Unknown for a slug that is not an anchor in the text."""
+    found = AnchorMap()
+    for block in re.split(r"\n[ \t]*\n", text.replace("\r\n", "\n")):
+        spans = [m.span() for m in CODE_SPAN.finditer(block)]
+        start = 0
+        for match in ANCHOR_RE.finditer(block):
+            if any(a <= match.start() < b for a, b in spans):
+                continue
+            words = block[start:match.start()].split()
+            if budget is not None and len(words) > budget:
+                words = words[:budget]
+                words[-1] += "..."
+            found[match.group(1)] = " ".join(words)
+            start = match.end()
+    return found
 
 
 def rule_text(root: str = ROOT) -> str:

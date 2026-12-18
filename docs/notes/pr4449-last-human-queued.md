@@ -1,0 +1,1 @@
+- pr4449-last-human-queued: PR 4449 (mid-task loosening): `_transcript.is_last_human` misses an owner queued_command attachment. Use `_transcript.owner_text` instead (lint/_transcript.py:116; the call is hooks/sendmessage_state.py:138). Seen: 2026-12-10 x1

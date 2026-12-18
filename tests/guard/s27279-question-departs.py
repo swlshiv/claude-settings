@@ -13,7 +13,7 @@ QD_WHY = "Why yours: a session on your computer was asked first and none could r
 
 
 def qd_item(**over):
-    item = {"id": QD_DOC, "n": 928, "kind": "decision", "status": "open", "title": "Which CI job runs the stamp check?",
+    item = {"id": QD_DOC, "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "title": "Which CI job runs the stamp check?",
             "context": oj_ctx(), "options": OJ_OPTIONS, "pick": "a",
             "why": "The lint job already holds the other format checks."}
     item.update(over)
@@ -24,7 +24,7 @@ def qd(name, expected, item, action="set", **extra):
     kw = dict(action=action, collection="items", doc_id=QD_DOC, data=with_shown(item))
     kw.update(extra)
     add("question departs: " + name, expected, "question-departs" if expected == "deny" else None,
-        tool="ArtifactData", cwd=PQ_REPO, **{"url": PQ_URL, **kw})
+        tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, **{"url": PQ_URL, **kw})
 
 
 qd("a decision with the form and no Departs from line is denied", "deny", qd_item(context=oj_ctx(departs=None)))
@@ -59,7 +59,7 @@ qd("a closed decision with the chat answer and no Departs from line is allowed",
 qd("a closed decision with the form and no Departs from line is allowed", "allow",
    qd_item(status="closed", context=oj_ctx(departs=None)))
 qd("a task with a Why yours line and no Departs from line is allowed", "allow",
-   {"id": QD_DOC, "n": 928, "kind": "task", "status": "open", "title": "Merge the batch", "steps": ["Open Terminal"],
+   {"id": QD_DOC, "n": 928, "kind": "task", "status": "open", "added": FIXTURE_ADDED, "title": "Merge the batch", "steps": ["Open Terminal"],
     "context": QD_WHY})
 qd("a note with the form and no Departs from line is allowed", "allow",
    qd_item(kind="note", context=oj_ctx(departs=None)))
@@ -90,7 +90,7 @@ wp_write("question departs: a widening pick with no line is refused as uniform-p
 
 def qd_replace(name, expected, old, new, field="context"):
     add("question departs: " + name, expected, "question-departs" if expected == "deny" else None,
-        tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="str_replace", collection="items", doc_id=QD_DOC,
+        tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="str_replace", collection="items", doc_id=QD_DOC,
         field=field, old_str=old, new_str=new)
 
 
@@ -105,10 +105,10 @@ qd_replace("a str_replace whose old_str holds no Departs from line is allowed", 
 qd_replace("a str_replace on the title is not judged", "allow", QD_LINE, "", field="title")
 
 add("question departs: a batch with a decision that has no line is denied", "deny", "question-departs",
-    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
+    tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "items", "doc_id": QD_DOC, "data": qd_item(context=oj_ctx(departs=None))}])
 add("question departs: a batch of decisions that each carry a line is allowed", "allow", tool="ArtifactData",
-    cwd=PQ_REPO, url=PQ_URL, action="batch",
+    cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "items", "doc_id": QD_DOC, "data": qd_item()},
             {"op": "set", "collection": "items", "doc_id": "departs-second", "data": qd_item(id="departs-second")}])
 

@@ -1,6 +1,6 @@
 ---
 name: project-ops
-description: Use when the owner asks to give a repo session roles (coordinator, triage, batch runner), compaction of standing sessions, a roadmap record and briefs, or says "project-ops" or "adopt the way of working". Makes the record branch and gives the role, roster, brief and handoff templates. Not for ordinary code edits.
+description: Use when the owner types a role to a session ("you are coordinator", triage, batch runner, consultant), or asks to give a repo session roles (coordinator, triage, batch runner), compaction of standing sessions, a roadmap record and briefs, or says "project-ops" or "adopt the way of working". Makes the record branch and gives the role, roster, brief and handoff templates. Not for ordinary code edits.
 ---
 
 This skill packages the way the claude-settings project on claude.ai works, so another repo can
@@ -34,8 +34,9 @@ Without a project, each session holds one or more roles, and the owner acts as t
 - **The outbox.** `roadmap/outbox/`, one file per session, for non-urgent notes to triage. Its
   README gives the format. `templates/operating-model.md` says when to message instead.
 - **Briefs and role handoffs.** `templates/brief*.md` and `templates/role-handoff.md`. `scripts/brief_from_step.py <step> [--role R]`
-  (shim `bin/brief`) fills `templates/brief.md` from a step file and the rulings that name it. `--role` prints a
-  builder, test-author, reviewer or fix-verifier brief judged by the guard's brief checks; it passes them only when `--transcript F` is given, since a `none found` Prior work line is unread without it. `--files` runs `mutate_guard.py --tests-for` once per path.
+  (shim `bin/brief`) fills `templates/brief.md` from a step file and the rulings that name it. `--role` prints an
+  agent role's brief (the script's `ROLES` lists them) judged by the guard's brief checks; it passes them only when `--transcript F` is given, since a `none found` Prior work line is unread without it. `--files` runs `mutate_guard.py --tests-for` once per path.
+  `--role refuter --task-file F --plan-file F` takes no step, and the printer does not judge its brief (decision `plan-refuter`).
 
 A role handoff note and a session handoff are two cases of one meaning: notes one holder writes so the next
 reader can continue (GLOSSARY.md, "handoff"). A session handoff is the notes file of one session
@@ -53,8 +54,8 @@ that triage or the batch runner writes for its successor.
    `roadmap/data/topics`, `roadmap/data/meta`, `briefs` and `handoffs`. It prints each path it
    writes. It refuses, and writes nothing, when one of those files exists.
 4. **Fill the tiers.** Copy `templates/operating-model.md` into the project's instructions on
-   claude.ai. Fill each `<placeholder>`. The roster (`templates/roster.md`) lives on the record branch,
-   written by triage (ruling R22).
+   claude.ai. Fill each `<placeholder>`. The roster (`templates/roster.md`) is derived from the hat
+   leases; no row is written (decision `lease`, owner pick 15:41 CST Dec 11, 2026).
 5. **Triage pushes the record branch.** The guard lets only the triage session push it (rule
    `roadmap-one-writer`, the record branch's one writer). The coordinator starts triage before any other
    session (decision `session-tiers`). Send triage the repo and the branch name. Triage does steps 2 and 3

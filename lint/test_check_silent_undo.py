@@ -2600,7 +2600,8 @@ class DropsLinesHint(unittest.TestCase):
         self.assertNotIn(self.r.sh("rev-parse", "HEAD")[:7], text)  # the culprit, not the head
 
     def test_a_misplaced_line_in_any_paragraph_is_refused_with_a_hint(self):
-        """Rows: the line in its own paragraph above Co-Authored-By, and a line inside a body paragraph."""
+        """Rows: the line in its own paragraph above Co-Authored-By, and a line inside a body paragraph. Each row holds the
+        hint's wording through both APIs: check()'s refusal names the commit, and misplaced_message() names the message."""
         for msg in (self.ABOVE, self.IN_BODY):
             with self.subTest(msg=msg):
                 self.r = base_repo()
@@ -2608,6 +2609,8 @@ class DropsLinesHint(unittest.TestCase):
                 sha = self.revert_with(msg)
                 got, text = self.said()
                 self.assertRefusedWithHint(sha, got, text)
+                hint = C.misplaced_message(self.r.dir, msg)
+                self.assertTrue(hint and all(self.HINT in h for h in hint), hint)
 
     def test_a_trailer_that_parses_is_excused_with_no_hint(self):
         self.land_pr()
@@ -2987,16 +2990,37 @@ class DropsLinesHint(unittest.TestCase):
 
     def test_the_hint_costs_a_constant_number_of_git_spawns_at_fifty_candidates(self):
         """50 commits each hold a misplaced line. Reading them must not cost a git process per commit: at most 2 in all.
-        A count of spawns, not a time. `misplaced` is the hint's read."""
+        A count of spawns, not a time. `misplaced` is the hint's read. A clean commit at the tip, whose line git reads, is in
+        the same range: the output is exactly the 50 candidates, and the clean commit is not named."""
         r = self.r
         r.sh("checkout", "-q", "-b", "many")
         for i in range(50):
             r.sh("commit", "-q", "--allow-empty", "-m", "Bring Card back %d\n\n%s\n\n%s" % (i, self.WHY, self.CO))
+        r.sh("commit", "-q", "--allow-empty", "-m", self.RIGHT)
+        clean = r.sh("rev-parse", "HEAD")[:9]
         fault = SpawnCount()
         with fault.armed():
             out = C.misplaced(r.dir, "origin/main..HEAD")
         self.assertIn(self.HINT, "\n".join(out), out)  # the read ran, and found the candidates
+        self.assertEqual(len(out), 50, "the hint names %d commits for 50 candidates and one clean commit: %r" % (len(out), out))
+        self.assertFalse(any(clean in h for h in out), "the clean commit is named: %r" % out)
         self.assertLessEqual(fault.n, 2, "git spawns for 50 candidate commits: %d" % fault.n)
+
+    def test_misplaced_message_hints_a_line_sharing_the_last_paragraph_with_prose(self):
+        """Prose in the last paragraph stops git from reading the line, so the line is misplaced too."""
+        hint = C.misplaced_message(self.r.dir, "Bring Card back\n\nWhy the card returns.\n%s" % self.WHY)
+        self.assertTrue(hint and all(self.HINT in h for h in hint), hint)
+
+    def test_misplaced_message_is_empty_for_a_clean_message(self):
+        self.assertEqual(C.misplaced_message(self.r.dir, self.RIGHT), [])
+
+    def test_misplaced_message_starts_no_process_without_a_key_line(self):
+        """A message with no line that starts with the key is not sent to git: zero spawns, and no hint."""
+        fault = SpawnCount()
+        with fault.armed():
+            out = C.misplaced_message(self.r.dir, "Bring Card back\n\nWhy the card returns.\n%s" % self.CO)
+        self.assertEqual(out, [])
+        self.assertEqual(fault.n, 0, "git spawns for a message with no key line: %d" % fault.n)
 
 
 class RecordsPage(unittest.TestCase):
@@ -3381,8 +3405,38 @@ class ConceptBlock(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn(self.path, out, out)
 
+    def test_a_deleted_records_quote_held_in_a_concept_page_hand_line_with_an_empty_block_is_no_finding(self):
+        """The concept page is a place a lost quote may survive in: its hand text counts and its generated block does not.
+        The branch deletes a record whose owner quote the page holds in a hand line, with the block empty: no finding for the record."""
+        r = base_repo()
+        quote = "Keep the pilot small, and gate the merge on a green run."
+        record_path = "docs/decisions/pilot-small.md"
+        hand_line = '- owner, 2026-11-20 14:46 CST: "%s"' % quote
+        old = record("Pilot small", "rule:speak-plainly", hand_line)
+        page = ("# Concept: merging\n\nPurpose: keep the merge pilot small.\n\n" + hand_line + "\n\n## Members\n\n"
+                + self.gen.CONCEPT_BEGIN + "\n" + self.gen.CONCEPT_END + "\n")
+        r.put(record_path, old)
+        r.put(self.path, page)
+        r.commit("the record and the concept page on main")
+        r.put("fork.txt", "fork point\n")  # the fork commit: the reversal read takes it, so it never reads the commit that added the record
+        r.commit("fork point after the record and the concept page")
+        r.push()
+        r.sh("checkout", "-q", "-b", "oops")
+        r.sh("rm", "-q", record_path)
+        r.commit("drop the record")
+        self.assertEqual(r.sh("diff", "--name-status", "origin/main", "HEAD", "--", record_path), "D\t" + record_path,
+                         "scope: the range must delete the record")
+        self.assertTrue([u for u in units(old) if quote in u and owner_dated(u)],
+                        "scope: the record's old text must hold the quote as one dated unit")
+        block = page.partition(self.gen.CONCEPT_BEGIN)[2].partition(self.gen.CONCEPT_END)[0]
+        self.assertEqual(block.strip(), "", "scope: the page's generated block must be empty")
+        got = r.verdict()
+        self.assertEqual([p for p in got if p.startswith(record_path + ":")], [],
+                         "the quote survives in the page's hand text, so the deleted record loses nothing: verdict %r, notes %r"
+                         % (got, r.notes))
 
-NO_EXCUSE = "check() takes no run_state: a Retire-run cite cannot excuse a debt close (decision debt-close-runs-retire)"
+
+NO_EXCUSE ="check() takes no run_state: a Retire-run cite cannot excuse a debt close (decision debt-close-runs-retire)"
 
 
 class RetireCite(unittest.TestCase):

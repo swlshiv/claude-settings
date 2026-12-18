@@ -19,7 +19,7 @@ def pl_opt(label, how, key="a", **more):
 
 
 def pl_item(**over):
-    item = {"id": WP_DOC, "n": 928, "kind": "decision", "status": "open", "title": "Merge home#374 yourself or wait?",
+    item = {"id": WP_DOC, "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "title": "Merge home#374 yourself or wait?",
             "recommended": "b", "why": "Leaving it open costs nothing yet.",
             "context": "The home pull request is ready for review.", "options": [PL_BAD_OPT, PL_KEEP_OPT]}
     item.update(over)
@@ -28,7 +28,7 @@ def pl_item(**over):
 
 def pl_task(steps, links=None, **over):
     # The Why yours line keeps each case on the press-link rule; task-names-check reads it (TN_WHY).
-    task = {"id": WP_DOC, "n": 928, "kind": "task", "status": "open", "title": "Merge home#374", "steps": steps,
+    task = {"id": WP_DOC, "n": 928, "kind": "task", "status": "open", "added": FIXTURE_ADDED, "title": "Merge home#374", "steps": steps,
             "links": links, "context": TN_WHY}
     task.update(over)
     return {k: v for k, v in task.items() if v is not None}
@@ -41,7 +41,7 @@ def wp_write(name, expected, rule, item, action="set", doc_id=WP_DOC, **extra):
     if item is not None:
         kw["data"] = with_shown(item)
     kw.update(extra)
-    add(name, expected, rule if expected == "deny" else None, tool="ArtifactData", cwd=PQ_REPO,
+    add(name, expected, rule if expected == "deny" else None, tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER,
         **{"url": PQ_URL, **kw})
 
 
@@ -110,10 +110,10 @@ pl("an update that carries a press step with a wrong link is denied", "deny",
    {"steps": ["Press Merge on home#374"], "links": PL_WRONG}, action="update")
 pl("an items set to another artifact is allowed", "allow", pl_item(), url="https://claude.ai/artifact/other")
 add("press link: a batch with the press item among the sets is denied", "deny", "press-link",
-    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
+    tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "answers", "doc_id": "a", "data": {"note": "x"}},
             {"op": "set", "collection": "items", "doc_id": WP_DOC, "data": pl_item()}])
-add("press link: a batch of linked sets is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO,
+add("press link: a batch of linked sets is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER,
     url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "items", "doc_id": WP_DOC,
              "data": pl_item(options=[dict(PL_BAD_OPT, links=PL_LINK), PL_KEEP_OPT])}])

@@ -13,7 +13,7 @@ LOG_CHECKS = (
      merge_import_exits_case),
     ("cite-by-id: a -F file that cannot be read is denied with the folders unread too",
      cite_unread_folders_case),
-    ("merge-checks: a gh that never answers still denies, well inside the hook's 60s budget",
+    ("merge-checks: a gh that never answers still denies, well inside the command-hook-timeout row",
      merge_hang_timeout_case),
     ("powershell: a backslash path survives tokenizing, a Bash one does not", powershell_backslash_case),
     ("wsl: a PowerShell script tag keeps its backslashes in segment_tokens", wsl_script_tag_keeps_backslash_case),
@@ -98,7 +98,7 @@ LOG_CHECKS = (
     ("roadmap-one-writer: a push starts one rev-parse, symbolic-ref for a refspec, "
      "HEAD and bare, push.default for bare only, one config read of the remote for a literal main destination, "
      "no read for HEAD:<branch>, a --all or glob push reads the remote's URL and its tracking refs, "
-     "one rev-list for each pushed ref not to main or master, "
+     "one log for each pushed ref not to main or master, "
      "and reads the transcript only at the record branch",
      record_push_cost_case),
     ("conflict-markers: the cost probe judges a clean commit as no hit, under a stand-in git (the control)",

@@ -1985,20 +1985,28 @@ def svc_never_check():
     return True, "a kill of pid 1 gets the no-override line, and a write of the in service folder is refused"
 
 
-# Names the grant refuses: each one grants nothing and prints one line. A name in SERVICE_NEVER (load-brake, the
-# pre-compact hooks, local_time.py, ...), an unknown name, a hook settings.json does not wire, and a hook that blocks
-# without refuse() (stall_watch.py, ...). The run first types a grant that does lift, so the case is red on a
-# grant that never lifts anything.
-SVC_REFUSED_NAMES = (
-    "load-brake", "handoff-unread", "local_time.py", "precompact_handoff.py", "reread_check.py",
-    "rm_prompt_answer.py", "guard-crash", "stall_watch.py", "feedback_guard.py", "no_such_hook.py", "no-such-rule",
-    # The handoff and pre-compact audit family, by rule id (the rule audit's emitted ids for it): never in service.
-    "compaction-audit", "handoff-checked-stamp", "handoff-item-desc", "handoff-shell-write", "handoff-sections",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
-    "handoff-too-big",
+# Names the grant refuses: each one grants nothing and prints one line. The veto names are a copy of the members of
+# override.SERVICE_NEVER, typed here so that a member dropped from the constant turns this case red (reading the constant
+# cannot see a drop). The check at the end of the case keeps the copy equal to the constant, so a name added to the
+# constant goes red until it is listed here. Then the names outside the veto: an unknown name, a hook settings.json does
+# not wire, and a hook that blocks without refuse() (stall_watch.py, ...). The run first types a grant that does lift, so
+# the case is red on a grant that never lifts anything.
+# copy-of: hooks/override.py: the case pins each member, so a dropped one goes red, which reading the constant cannot do
+SVC_VETO_NAMES = (
+    "load-brake", "guard-crash", "swlshiv_precompaction.py", "precompact_handoff.py", "reread_check.py", "local_time.py",
+    "rm_prompt_answer.py", "compaction-audit", "handoff-checked-stamp", "handoff-item-desc", "handoff-ruling-home",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
+    "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread", "handoff-plan-unread",
+    "agent-handoff-brief",
+    "handoff-lost-ask",
 )
+SVC_REFUSED_EXTRA = ("stall_watch.py", "feedback_guard.py", "no_such_hook.py", "no-such-rule")
+SVC_REFUSED_NAMES = SVC_VETO_NAMES + SVC_REFUSED_EXTRA
 
 
 def svc_vetoed_names_check():
+    home = ov_home("SERVICE_NEVER")
+    if home is None:
+        return False, "override.SERVICE_NEVER is missing"
     for index, name in enumerate(SVC_REFUSED_NAMES):
         config, session = ov_config("svc-veto-%d" % index), "svc-veto-%d-a" % index
         note, out = ov_svc_type(config, session, "in service " + name)
@@ -2013,6 +2021,11 @@ def svc_vetoed_names_check():
                              "deny", SVC_RULE)])
         if not ok:
             return False, why
+    only_test = sorted(set(SVC_VETO_NAMES) - set(home))
+    only_home = sorted(set(home) - set(SVC_VETO_NAMES))
+    if only_test or only_home:
+        return False, ("SVC_VETO_NAMES and override.SERVICE_NEVER differ: only in the test %s, only in the constant %s"
+                       % (only_test, only_home))
     config, session = ov_config("svc-veto-twin"), "svc-veto-twin-a"
     note, _ = ov_svc_type(config, session, "in service " + SVC_RULE)
     if note:

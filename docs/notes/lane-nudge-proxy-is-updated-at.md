@@ -1,0 +1,1 @@
+- lane-nudge-proxy-is-updated-at: refuter 2026-12-10 on plan coordinator-role: the nudge reads a lane's session `updated_at`, so a lane that works but never reports is never flagged, though ruling R56 says no report or message; the limit is unmeasured; also unmeasured whether list_sessions returns `updated_at`. Seen: 2026-12-10 x1

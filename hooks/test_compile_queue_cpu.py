@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cases for the CPU each compile-queue run logs (CPU queue plan, Step 1): `--work LABEL` sets `work=`, and the log line gains
-`cpu_s=` and `wall_s=` after `exit=`. The CPU counts the run's whole process tree, a grandchild too. A nested run logs it as well.
+`cpu_s=` and `wall_s=` after `exit=`, and `prog=` (the program the run was) last. The CPU counts the run's whole process tree, a grandchild
+too. A nested run logs it as well.
 A CI or GITHUB_ACTIONS run takes no slot and loads no sim-lease. Without --work the label is `compile`, and `kind=` keeps its
 grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run where Git for Windows puts sh on PATH.
 
@@ -9,8 +10,12 @@ grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run 
 Each run is bin/compile-queue in a child process, with CLAUDE_CONFIG_DIR at a folder under this run's folder, so the log and the
 state never reach the real ~/.claude. The granted path runs on a Mac, and on Windows when COMPILE_SLOTS is set: its one case runs on both.
 """
+import collections
 import contextlib
+import datetime
+import glob
 import importlib.util
+import json
 import os
 import re
 import shlex
@@ -18,18 +23,24 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+import cpu_wait  # noqa: E402  the one stand-in for the CPU wait, and its Recorder (testing/cpu_wait.py)
+import disk_floor  # noqa: E402  the one stand-in for the drive reads, and LAUNCHER for a child process (testing/disk_floor.py)
+import proc_fixture  # noqa: E402  the one home of the signal-test helpers: the TERM probe's tree, wait_gone (testing/proc_fixture.py)
 
 ROOT = os.path.dirname(HERE)
 QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
 QUEUE_MODULE = os.path.join(HERE, "compile_queue.py")
 RUN_FOLDER = _test_temp.run_folder()
 HANG_S = 120  # a hang guard well above one run; each run here burns about 0.5 s of CPU
+GONE_CAP = 30  # a tree that a disk stop ends is gone at once; 30 s sits well above one poll of wait_gone
 BUSY_SRC = "import time\nwhile time.process_time() < 0.5: pass\n"  # a busy loop: this process reaches 0.5 s of CPU
 CPU_FLOOR_S = 0.2  # a run's cpu_s must be above this: a child's own start is far below it, the busy loop is 0.5 s
 GRANT_KINDS = ("taken", "takeover", "unread", "nested", "skip", "timeout", "refused", "stopped", "error")
@@ -73,6 +84,10 @@ def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)
 
 
+PROG_PYTHON = r"^python[\d.]*[tw]?$"  # `python -c CODE`: the interpreter's file name alone, never its path or its -c text
+PROG_SCRIPT = r"^python[\d.]*[tw]?:prog_probe\.py$"  # the same interpreter on a script: program, then the script's file name
+
+
 class CompileCpuCase(unittest.TestCase):
     """A config folder per case, under the run folder, and helpers that run the queue and read its last log line."""
 
@@ -84,15 +99,26 @@ class CompileCpuCase(unittest.TestCase):
         return subprocess.run([sys.executable, QUEUE_CMD, "run", *args, "--", *cmd], env=clean_env(self.config, **extra),
                               stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
 
-    def last_run(self, label):
-        """The fields of the last compile-queue log line, as a dict. The case fails when the run wrote no line."""
+    def last_line(self, label):
+        """The last compile-queue log line, as text. The case fails when the run wrote no line."""
         try:
             with open(os.path.join(self.config, "state", "compile-queue.log"), encoding="utf-8") as handle:
                 lines = handle.read().splitlines()
         except FileNotFoundError:
             lines = []
         self.assertTrue(lines, "%s: the run wrote no compile-queue log line" % label)
-        return dict(re.findall(r"(\w+)=(\S+)", lines[-1]))
+        return lines[-1]
+
+    def last_run(self, label):
+        """The fields of the last compile-queue log line, as a dict. The case fails when the run wrote no line."""
+        return dict(re.findall(r"(\w+)=(\S+)", self.last_line(label)))
+
+    def assert_prog_logged(self, line, pattern, what):
+        """The line ends with `prog=`, and the name after it matches PATTERN: the program `what` ran, named from its command."""
+        fields = line.split()
+        last = fields[-1] if fields else ""
+        self.assertTrue(last.startswith("prog="), "the last field of the log line is not prog=: %s" % line)
+        self.assertRegex(last[len("prog="):], pattern, "%s: %s is not the program name the spec gives" % (what, last))
 
     def assert_exit(self, proc, want=0):
         self.assertEqual(proc.returncode, want, "exit %s, want %s: %s" % (proc.returncode, want, proc.stderr.strip()))
@@ -124,6 +150,9 @@ class CpuLogTest(CompileCpuCase):
         fields = self.last_run("--work lint")
         self.assertEqual(fields.get("work"), "lint", "work=%s: --work lint did not name the run" % fields.get("work"))
         self.assert_cpu_logged(fields, "the busy loop of the direct child")
+        line = self.last_line("--work lint")
+        self.assertIn("work=lint cpu_s=", line, "work= is not directly followed by cpu_s=: %s" % line)
+        self.assert_prog_logged(line, PROG_PYTHON, "the busy loop of the direct child")
 
     def test_cpu_logged_without_the_work_flag(self):
         proc = self.run_queue([], busy_cmd())
@@ -147,6 +176,13 @@ class CpuLogTest(CompileCpuCase):
         self.assertEqual(fields.get("work"), "compile", "work=%s: a run with no --work is logged as compile" % fields.get("work"))
         self.assertIn(fields.get("kind"), GRANT_KINDS,
                       "kind=%s is not a grant result: kind= names the grant, not the work type" % fields.get("kind"))
+        self.assert_prog_logged(self.last_line("no --work"), PROG_PYTHON, "python -c pass")
+        script = os.path.join(self.config, "prog_probe.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("pass\n")
+        proc = self.run_queue([], [sys.executable, script])
+        self.assert_exit(proc)
+        self.assert_prog_logged(self.last_line("a script run"), PROG_SCRIPT, "python on prog_probe.py")
 
     def test_control_exit_code_passes_through(self):
         """The run returns CMD's exit code. A control: it proves the harness reaches the queue and its result."""
@@ -223,10 +259,12 @@ STOP_IN_POPEN = ('import signal; real = q.subprocess.Popen; '
                  'q.acquire = lambda *a, **k: q.Grant("compile-abcd1234-1", "taken"); '
                  'import argparse; sys.exit(q.queued(argparse.Namespace(repo_dir=None, remote=None, work="lint"), sys.argv[1:], 5))')
 UNREAD_CPU = "q.CpuMeter.close = lambda self, _c=q.CpuMeter.close: dict(_c(self), cpu=None, src=''); "  # the meter reads no CPU
-SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
+# Lines 1 and 4 carry prog=make:test (the new shape, under two work labels); lines 2 and 3 are the old shape, with no prog. `waits`
+# counts the old lines in the work lines only, so the prog line for make:test holds just lines 1 and 4.
+SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00 prog=make:test\n"
               "t=2026-01-01T00:00:01Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
               "t=2026-01-01T00:00:02Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=- wall_s=0.00\n"
-              "t=2026-01-01T00:00:03Z slot=- waited=0 kind=skip exit=0 work=compile cpu_s=2.00 wall_s=1.00\n")
+              "t=2026-01-01T00:00:03Z slot=- waited=0 kind=skip exit=0 work=compile cpu_s=2.00 wall_s=1.00 prog=make:test\n")
 # A floor run's CPU is a lower bound that `waits` keeps out of the totals: its 3.00 s would move lint's CPU and max cores if it counted.
 FLOOR_LOG = SAMPLE_LOG + ("t=2026-01-01T00:00:04Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=3.00 wall_s=1.00 cpu_src=floor\n")
 
@@ -340,6 +378,11 @@ class WaitsAndWorkTest(CompileCpuCase):
         lines = self.waits_lines(SAMPLE_LOG)
         self.assertIn("work compile: runs 1, CPU 2.0 s, median cores 2.00, max cores 2.00", lines, "no per-work line for compile: %s" % lines)
         self.assertIn("work lint: runs 3, CPU 1.0 s, median cores 0.50, max cores 0.50", lines, "no per-work line for lint: %s" % lines)
+        prog = [line for line in lines if line.startswith("prog ")]
+        self.assertEqual(prog, ["prog make:test: runs 2, CPU 2.5 s, median cores 1.25, max cores 2.00"],
+                         "want one prog line, for make:test over its two new lines, and none for the old lines: %s" % lines)
+        work_at = max(i for i, line in enumerate(lines) if line.startswith("work "))
+        self.assertGreater(lines.index(prog[0]), work_at, "the prog line is not after the work lines: %s" % lines)
 
     def test_a_floor_run_is_left_out_of_the_cpu_and_cores_and_counted_apart(self):
         lines = self.waits_lines(FLOOR_LOG)
@@ -360,6 +403,109 @@ class WaitsAndWorkTest(CompileCpuCase):
         self.assertEqual(proc.returncode, 2, "exit %s for a bad --work label, want 2" % proc.returncode)
         self.assertIn("--work takes letters", proc.stderr, "the refusal does not name the label rule: %s" % proc.stderr.strip())
         self.assertFalse(os.path.exists(os.path.join(self.config, "state", "compile-queue.log")), "a refused --work label wrote a log line")
+
+
+# prog_name(argv) over the spec's examples. `cmd` is an argv list, as queued receives it, so each row is one. A tuple lists the answers
+# the spec allows; None pins only the 120-byte cut. The names are literal, so no path of this machine enters the table.
+PROG_ROWS = [
+    (["bash", "-c", "cd hooks && make test && pytest -q"], "make:test,pytest"),
+    (["sh", "script.sh"], "sh:script.sh"),
+    (["python3", "-m", "pytest", "-q"], "python3:pytest"),
+    (["python3", "-W", "ignore", "x.py"], "python3:x.py"),
+    (["python3", "-c", "print(1)"], "python3"),
+    (["sh", "-o", "pipefail", "s.sh"], "sh:s.sh"),
+    (["env", "X=1", "make", "test"], "make:test"),
+    (["make", "-C", "web", "-j", "8", "test", "V=1"], "make:test"),
+    (["xcodebuild", "-scheme", "A", "test"], "xcodebuild:test"),
+    (["swift", "build"], "swift:build"),
+    (["npm", "run", "test"], "npm:test"),
+    (["npm", "--otp", "abc123", "publish"], ("npm:publish", "npm")),
+    (["npm", "--prefix", "web", "test"], ("npm:test", "npm")),
+    (["/Users/x/bin/sim-test", "--udid", "U"], "sim-test"),
+    (["curl", "-H", "Auth: k", "u"], "curl"),
+    (["timeout", "300", "make"], "make"),
+    (["bash", "-c", 'echo "# x /* y // z" && make test'], "make:test"),
+    (["bash", "-c", "echo Don't && make test"], "bash"),
+    (["bash", "-c", "make test\npytest -q"], "make:test,pytest"),
+    (["cd", "x"], "-"),
+    ([], "-"),
+    (["p" * 300, "test"], None),
+    (["bash", "-c", " && ".join(["make test"] * 20)], "make:test,make:test,make:test,+17"),
+]
+
+
+def name_of(module, argv):
+    """prog_name(argv) as text, or the exception it raised: a raise shows as a failed assert, never as an error."""
+    try:
+        return str(module.prog_name(argv))
+    except Exception as error:  # the spec says prog_name never raises, so a raise is the failure the assert names
+        return "raised %s: %s" % (type(error).__name__, error)
+
+
+class ProgNameTableTest(unittest.TestCase):
+    """prog_name over the spec's examples, in process: no shell runs, so the table holds on Windows too."""
+
+    def test_prog_name_gives_each_spec_example(self):
+        module = load_queue_module()
+        self.assertTrue(hasattr(module, "prog_name"), "compile_queue has no prog_name: the table cannot run")
+        for argv, want in PROG_ROWS:
+            with self.subTest(argv=argv):
+                got = name_of(module, argv)
+                self.assertLessEqual(len(got.encode("utf-8")), 120,
+                                     "prog_name(%r) is %d bytes: the field is cut at 120" % (argv, len(got.encode("utf-8"))))
+                if want is not None:
+                    allowed = (want,) if isinstance(want, str) else want
+                    self.assertIn(got, allowed, "prog_name(%r) gave %r, want %s" % (argv, got, " or ".join(allowed)))
+
+
+# A child that patches subprocess.Popen to refuse, loads the queue, and reports what prog_name did. The fault check patches
+# guard_core.split_segments, which prog_name reads the command through: a fault must give `-`, not a raise.
+PROG_CHILD = r'''
+import importlib.util, json, os, subprocess, sys
+queue, config = sys.argv[1], sys.argv[2]
+popens = []
+def popen_refused(*args, **kwargs):
+    popens.append(args)
+    raise OSError("subprocess.Popen is patched in this child: prog_name must start no process")
+subprocess.Popen = popen_refused
+spec = importlib.util.spec_from_file_location("compile_queue_prog_child", queue)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+def listing():
+    return sorted(os.path.join(d, f) for d, _, names in os.walk(config) for f in names)
+out = {"has_prog_name": hasattr(module, "prog_name")}
+if out["has_prog_name"]:
+    before = listing()
+    out["name"] = str(module.prog_name(["make", "test"]))
+    out["files_before"], out["files_after"] = before, listing()
+out["popen_calls"] = len(popens)
+out["loaded"] = sorted(name for name in ("guard_stream", "guard_simulator") if name in sys.modules)
+import guard_core
+def split_broken(*args, **kwargs):
+    raise RuntimeError("split_segments is patched to fail in this child")
+guard_core.split_segments = split_broken
+try:
+    out["fault"] = str(module.prog_name(["make", "test"])) if out["has_prog_name"] else None
+except Exception as error:
+    out["fault"] = "raised %s: %s" % (type(error).__name__, error)
+print(json.dumps(out))
+'''
+
+
+class ProgNameCostTest(CompileCpuCase):
+    """prog_name starts no process, writes no file, loads neither guard_stream nor guard_simulator, and gives `-` on a fault."""
+
+    def test_starts_no_process_writes_no_file_and_loads_no_guard_module(self):
+        proc = subprocess.run([sys.executable, "-c", PROG_CHILD, QUEUE_MODULE, self.config], env=clean_env(self.config),
+                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+        self.assert_exit(proc)
+        got = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertTrue(got["has_prog_name"], "compile_queue has no prog_name: the cost pin cannot run")
+        self.assertEqual(got["name"], "make:test", "prog_name(make test) gave %r with Popen patched: a process start or a fault" % got["name"])
+        self.assertEqual(got["popen_calls"], 0, "prog_name started %d process(es) with Popen patched to refuse" % got["popen_calls"])
+        self.assertEqual(got["loaded"], [], "prog_name loaded %s: it must load neither guard module" % got["loaded"])
+        self.assertEqual(got["files_after"], got["files_before"], "prog_name wrote files: %s" % got["files_after"])
+        self.assertEqual(got["fault"], "-", "with guard_core.split_segments failing, prog_name gave %r: a fault must give -" % got["fault"])
 
 
 class CpuWaitTest(CompileCpuCase):
@@ -412,6 +558,505 @@ class CpuWaitTest(CompileCpuCase):
         self.assertFalse(ran, "the command ran at a darwin load per CPU of 9.0 with a readable store: the queue did not wait")
         self.assertEqual(proc.returncode, 1, "exit %s with a readable store at 9.0 per CPU, want 1: the bounded wait ends in a "
                          "timeout" % proc.returncode)
+
+
+# The wait's stand-ins for one session and one clock. SYNTH is LOCAL_TIME_NOW: the owner's grant's `at`, the lift's `now` and the
+# guard.log row stamps all read it, so no case reads the real date.
+SESSION = "lift-test-session-1"  # CLAUDE_CODE_SESSION_ID, the session id the wait and the owner's grant share
+SYNTH = "2026-12-07T18:00:00+00:00"  # LOCAL_TIME_NOW
+SYNTH_AT = datetime.datetime.fromisoformat(SYNTH)
+# The payload `source` values that are not the owner's: their words grant nothing on the first-word route (owner-override: a
+# scheduled or agent text grants nothing). The owner's typed words carry OWNER_SOURCE, the value the plain asks read as the owner.
+NON_OWNER_SOURCES = ("agent", "loop_wakeup", "schedule_wakeup", "poll_event", "sdk")
+OWNER_SOURCE = "user"
+Run = collections.namedtuple("Run", "returned said sleeps reads end")  # one wait: returned at all, the lines said, the sleeps, the reads
+
+
+class Parked(BaseException):
+    """The fake sleep's stop after its cap of polls. The wait is still waiting, so a case reads that as a wait that did not return."""
+
+
+class FrozenDatetime(datetime.datetime):
+    """guard.log's clock for a case: now() is SYNTH, so a row the wait writes and an owner's grant at SYNTH agree."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return SYNTH_AT if tz is None else SYNTH_AT.astimezone(tz)
+
+
+class CpuWaitHarness(unittest.TestCase):
+    """The wait that the lane lint, the ready checks and the compile queue share: hooks/guard_load_brake.py wait_for_cpu, judged per
+    caller by the one table (decision machine-load-brake). Fakes stand in for the load reading, the sleep and the clock. The fake
+    clock moves only when the fake sleep is called, so no case waits on this host's load or on real time. Each case has its own
+    config folder and session, and no case reads the real ~/.claude."""
+
+    def setUp(self):
+        import guard_core
+        import override
+        self.config = tempfile.mkdtemp(prefix="config-", dir=RUN_FOLDER)
+        env = clean_env(self.config, CLAUDE_CODE_SESSION_ID=SESSION, LOCAL_TIME_NOW=SYNTH)
+        env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        patches = [mock.patch.dict(os.environ, env, clear=True),
+                   mock.patch.object(guard_core, "datetime", FrozenDatetime),
+                   mock.patch.object(guard_core, "_log_session", None, create=True),
+                   mock.patch.object(guard_core, "_override_who", ("", None)),
+                   mock.patch.object(override, "_claimed_here", set())]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def wait_run(self, load_at, platform="darwin", caller="lint", after=None, cap=None, pid=None, ppid=None):
+        """Runs wait_for_cpu as `caller` with no lift argument, so the wait's own lift is what a case tests. `load_at(s)` is the
+        5-minute load per CPU at fake second s. `after(n)` runs inside the fake sleep after its n-th poll, so a case can type a
+        grant while the wait waits. `cap` parks the wait: the fake sleep raises Parked after that many polls. `pid` and `ppid`
+        stand in for this process's ids, so a case can play a spender, its child and an unrelated process. -> Run."""
+        import guard_load_brake
+        clock, said, sleeps, reads = [0.0], [], [], []
+
+        def read():
+            reads.append(clock[0])
+            return load_at(clock[0])
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+            if after is not None:
+                after(len(sleeps))
+            if cap is not None and len(sleeps) >= cap:
+                raise Parked(len(sleeps))
+
+        patches = [mock.patch.object(time, "monotonic", lambda: clock[0]), mock.patch.object(time, "time", lambda: clock[0])]
+        if pid is not None:
+            patches += [mock.patch.object(os, "getpid", lambda: pid), mock.patch.object(os, "getppid", lambda: ppid)]
+        returned = True
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            try:
+                guard_load_brake.wait_for_cpu(caller, say=said.append, sleep=sleep, read=read, platform=platform)
+            except Parked:
+                returned = False
+        return Run(returned, said, sleeps, reads, clock[0])
+
+    def wait(self, load_at, platform="darwin", caller="lint"):
+        """Runs wait_for_cpu as `caller`, with the 5-minute load per CPU that `load_at(s)` reads at fake second s. -> (the lines
+        said, the seconds slept, the fake second the wait returned at)."""
+        run = self.wait_run(load_at, platform=platform, caller=caller)
+        return run.said, run.sleeps, run.end
+
+
+class SharedCpuWaitTest(CpuWaitHarness):
+    """The wait's own cases (decision machine-load-brake): the return at once, the one wait, the say cadence and a platform with
+    no row. The harness above holds the stand-ins."""
+
+    def test_returns_at_once_when_the_cpu_is_under_the_limit(self):
+        said, slept, _ = self.wait(lambda s: 0.5)
+        self.assertEqual(slept, [], "the wait slept at 0.5 per CPU, under the darwin row's 4.0: it must return at once")
+        self.assertEqual(said, [], "the wait said a line at 0.5 per CPU, under the limit: %s" % said)
+
+    def test_waits_while_over_and_returns_once_the_load_falls(self):
+        said, slept, end = self.wait(lambda s: 4.1 if s < 60 else 3.9)
+        self.assertTrue(slept, "the wait did not sleep at 4.1 per CPU, over the darwin row's 4.0, so the return below proves nothing")
+        self.assertGreaterEqual(end, 60, "the wait returned at fake second %s, before the load fell at 60 s" % end)
+        self.assertLessEqual(end, 120, "the wait returned at fake second %s, two polls or more after the load fell at 60 s" % end)
+        self.assertEqual(len(said), 1, "the wait said %d lines when it began to wait, want one: %s" % (len(said), said))
+
+    def test_says_one_line_when_it_starts_and_one_per_five_minutes(self):
+        said, slept, _ = self.wait(lambda s: 4.1 if s < 90 else 3.9)
+        self.assertTrue(slept, "scope: the wait did not sleep at 4.1 per CPU over 90 s")
+        self.assertEqual(len(said), 1, "the wait said %d lines over 90 s of waiting, want the start line only: %s" % (len(said), said))
+        said, slept, _ = self.wait(lambda s: 4.1 if s < 320 else 3.9)
+        self.assertTrue(slept, "scope: the wait did not sleep at 4.1 per CPU over 320 s")
+        self.assertEqual(len(said), 2, "the wait said %d lines over 320 s of waiting, want the start line and the 5-minute line: %s"
+                         % (len(said), said))
+
+    def test_a_platform_with_no_row_never_waits(self):
+        said, slept, _ = self.wait(lambda s: 9.0, platform="linux")
+        self.assertEqual(slept, [], "the wait slept on linux at 9.0 per CPU: linux has no CPU row, so it judges no CPU")
+        self.assertEqual(said, [], "the wait said a line on linux at 9.0 per CPU: %s" % said)
+
+    def test_control_the_same_load_on_darwin_waits(self):
+        said, slept, _ = self.wait(lambda s: 9.0 if s < 60 else 3.9, platform="darwin")
+        self.assertTrue(slept, "the control did not wait on darwin at 9.0 per CPU, so the linux case above proves nothing")
+
+
+class OverrideLiftTest(CpuWaitHarness):
+    """The owner's `override load-brake` lifts a wait for the CPU (decision machine-load-brake, the override lift). The grant is
+    scoped to load-brake and bound to the wait's own `wait` row in guard.log, which names the rule. The lift spends only a grant
+    scoped to load-brake; a process whose parent spent the grant lifts too; a plain once or timed grant lifts nothing. Each case types
+    its grants through override.grant, the real path, at SYNTH, and scopes its asserts before the wait's own."""
+
+    def grant_path(self):
+        import override
+        return override._path(SESSION)
+
+    def grant_file(self):
+        """The session's override file as it is on disk, or None when no grant is written."""
+        try:
+            with open(self.grant_path(), encoding="utf-8") as handle:
+                return json.load(handle)
+        except FileNotFoundError:
+            return None
+
+    def markers(self):
+        """The claim markers of the session's grants on disk."""
+        return glob.glob(self.grant_path() + ".*.claim")
+
+    def clear_grant(self):
+        """Removes the session's grant and its claim markers, so the next part of a case types a fresh grant."""
+        for path in [self.grant_path()] + self.markers():
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+
+    def typing_at(self, poll, prompt, sink, source=None):
+        """An `after` callback: after the fake sleep's `poll`-th poll the owner types `prompt` through override.grant at SYNTH (or
+        `source` says where the words came from). Appends {"result", "file"} to `sink`: the grant's return and the file on disk after
+        it. defer=False: a length form takes the grant's own result, as override.grant_override_ask does after its judge says yes."""
+        import override
+
+        def after(n):
+            if n == poll:
+                result = override.grant(SESSION, prompt, SYNTH_AT, defer=False, source=source)
+                sink.append({"result": result, "file": self.grant_file()})
+        return after
+
+    def assert_scoped_once(self, granted, what):
+        """Scope first: the grant typed for `what` is on disk as a once grant scoped to load-brake. A grant that did not bind to
+        the wait's row reads as that cause, before any wait result is read."""
+        self.assertTrue(granted, "scope: the grant step for %s did not run" % what)
+        grant = granted[0]["file"]
+        self.assertIsNotNone(grant, "scope: %s wrote no grant on disk (its return %r): nothing binds it to a load-brake wait row"
+                             % (what, granted[0]["result"]))
+        self.assertEqual((grant.get("kind"), grant.get("rule")), ("once-rule", "load-brake"),
+                         "scope: %s wrote %r, not a once grant scoped to load-brake" % (what, grant))
+
+    def wait_rows(self):
+        """The guard.log rows the waits wrote: decision `wait`, each as its tab-separated fields (time, tool, decision, rule,
+        matched, session)."""
+        try:
+            with open(os.path.join(self.config, "guard.log"), encoding="utf-8") as handle:
+                lines = handle.read().splitlines()
+        except FileNotFoundError:
+            return []
+        return [fields for fields in (line.split("\t") for line in lines) if len(fields) >= 6 and fields[2] == "wait"]
+
+    def test_the_owners_load_brake_grant_lifts_a_wait_while_the_cpu_stays_over(self):
+        granted = []
+        run = self.wait_run(lambda s: 4.1, cap=40, after=self.typing_at(3, "override load-brake", granted))
+        self.assert_scoped_once(granted, "override load-brake")
+        self.assertTrue(run.returned, "the wait did not return after the owner's scoped once grant: it parked through %d polls, "
+                        "the CPU still over" % len(run.sleeps))
+        self.assertLessEqual(len(run.sleeps), 4, "the wait returned after %d polls, want within one poll of the grant at poll 3"
+                             % len(run.sleeps))
+
+    def test_with_no_grant_the_wait_parks_reads_the_override_once_per_poll_and_writes_one_row_per_said_line(self):
+        import override
+        reads = []
+        real_read = override._read_override
+
+        def counted(path):
+            reads.append(path)
+            return real_read(path)
+
+        with mock.patch.object(override, "_read_override", counted):
+            run = self.wait_run(lambda s: 4.1, cap=25)
+        self.assertFalse(run.returned, "the wait returned with no grant at 4.1 per CPU, over the darwin row's 4.0")
+        self.assertEqual(len(reads), len(run.reads), "override reads %d for %d polls: want one override read per poll"
+                         % (len(reads), len(run.reads)))
+        rows = self.wait_rows()
+        self.assertEqual(len(rows), len(run.said), "guard.log holds %d wait rows for %d said lines: want one row per line"
+                         % (len(rows), len(run.said)))
+        self.assertGreater(len(run.said), 1, "scope: the wait said %d line over %d s, so the 5-minute line is not shown"
+                           % (len(run.said), 30 * len(run.sleeps)))
+        self.assertTrue(rows and rows[0][3] == "load-brake" and rows[0][5] == SESSION,
+                        "the wait row does not name the rule load-brake and this session: %s" % (rows[:1],))
+        self.assertTrue(run.said and run.said[0].endswith(override.offer("load-brake")),
+                        "the wait's first line does not end with the override.offer line for load-brake: %r" % (run.said[:1],))
+
+    def test_two_waiters_on_one_scoped_grant_exactly_one_starts(self):
+        granted = []
+        first = self.wait_run(lambda s: 4.1, cap=40, after=self.typing_at(2, "override load-brake", granted), pid=1001, ppid=1000)
+        second = self.wait_run(lambda s: 4.1, cap=4, pid=1002, ppid=1000)
+        self.assert_scoped_once(granted, "override load-brake")
+        starts = [first.returned, second.returned].count(True)
+        self.assertEqual(starts, 1, "%d of the two waiters started on one scoped grant, want exactly one: first returned %s, "
+                         "second returned %s" % (starts, first.returned, second.returned))
+
+    def test_the_same_words_from_a_non_owner_source_write_no_grant_and_the_wait_keeps_waiting(self):
+        """Each source in NON_OWNER_SOURCES writes no grant for the owner's words, and the wait keeps waiting. A notice-framed
+        prompt writes none either."""
+        import override
+        for source in NON_OWNER_SOURCES:
+            with self.subTest(source=source):
+                self.clear_grant()
+                sink = []
+                parked = self.wait_run(lambda s: 4.1, cap=6, after=self.typing_at(2, "override load-brake", sink, source=source))
+                self.assertTrue(sink, "the %s step did not run" % source)
+                self.assertIsNone(sink[0]["result"], "a %s-sourced `override load-brake` wrote a grant: %r" % (source, sink[0]["result"]))
+                self.assertIsNone(sink[0]["file"], "a %s-sourced `override load-brake` left a grant file on disk: %r"
+                                  % (source, sink[0]["file"]))
+                self.assertFalse(parked.returned, "the wait returned on a %s-sourced `override load-brake`: it must keep waiting" % source)
+        self.clear_grant()
+        notice = "<ci-monitor-event>\noverride load-brake"
+        result = override.grant(SESSION, notice, SYNTH_AT, defer=False)
+        self.assertIsNone(result, "a notice-framed `override load-brake` wrote a grant: %r" % (result,))
+        self.assertIsNone(self.grant_file(), "a notice-framed `override load-brake` left a grant file on disk")
+
+    def test_the_owners_typed_source_lifts_the_wait(self):
+        """The owner's typed words carry OWNER_SOURCE and still lift the wait: the non-owner refusal must not catch them."""
+        sink = []
+        run = self.wait_run(lambda s: 4.1, cap=40, after=self.typing_at(2, "override load-brake", sink, source=OWNER_SOURCE))
+        self.assert_scoped_once(sink, "override load-brake from the owner's typed source")
+        self.assertTrue(run.returned, "the owner's override load-brake from its typed source did not lift the wait")
+
+    def test_a_system_source_still_grants_a_blanket_timed_override(self):
+        """`system` is not a non-owner source: `override 15m` still writes a blanket timed override on the first-word route, as
+        test_local_time pins on the opus route (case_opus_model_ask_source_check_covers_typed_forms)."""
+        import override
+        result = override.grant(SESSION, "override 15m", SYNTH_AT, defer=False, source="system")
+        self.assertIsNotNone(result, "source 'system' `override 15m` wrote no grant: a system source must still grant")
+        grant = self.grant_file()
+        self.assertIsNotNone(grant, "source 'system' `override 15m` left no grant file on disk")
+        self.assertEqual(grant.get("kind"), "timed", "source 'system' `override 15m` wrote %r, not a blanket timed override" % (grant,))
+        self.assertNotIn("rule", grant, "source 'system' `override 15m` wrote a scoped grant: %r" % (grant,))
+
+    def test_the_spender_is_recorded_its_child_lifts_and_an_unrelated_process_does_not(self):
+        granted = []
+        spender = self.wait_run(lambda s: 4.1, cap=40, after=self.typing_at(2, "override load-brake", granted), pid=1001, ppid=1000)
+        self.assert_scoped_once(granted, "override load-brake")
+        self.assertTrue(spender.returned, "the spender did not lift on the owner's scoped grant")
+        claims = self.markers()
+        self.assertEqual(len(claims), 1, "want one claim marker for the spent grant, got %d" % len(claims))
+        with open(claims[0], encoding="utf-8") as handle:
+            spent_by = handle.read()
+        self.assertIn("1001", spent_by, "the claim marker %r does not record the spender's pid 1001" % spent_by)
+        child = self.wait_run(lambda s: 4.1, cap=4, pid=1002, ppid=1001)
+        self.assertTrue(child.returned, "a child of the spender (parent pid 1001) did not lift on the spent grant")
+        unrelated = self.wait_run(lambda s: 4.1, cap=4, pid=1003, ppid=1000)
+        self.assertFalse(unrelated.returned, "an unrelated process (parent pid 1000) lifted on a grant another process spent")
+
+    def test_an_empty_marker_from_an_older_grant_still_claims_that_grant(self):
+        import override
+        self.wait_run(lambda s: 4.1, cap=2)  # a wait writes its `wait` row before the owner types: the grant binds to that row
+        result = override.grant(SESSION, "override load-brake", SYNTH_AT, defer=False)
+        self.assert_scoped_once([{"result": result, "file": self.grant_file()}], "override load-brake, the older grant")
+        with open(self.grant_path(), "rb") as handle:
+            raw = handle.read()
+        override._claim(self.grant_path(), raw)  # the claim this grant had when it was spent
+        for marker in self.markers():  # the older marker: a claim with no pid in it
+            with open(marker, "w", encoding="utf-8"):
+                pass
+        run = self.wait_run(lambda s: 4.1, cap=4, pid=1001, ppid=1000)
+        self.assertFalse(run.returned, "a new waiter lifted on a grant whose older marker is empty: an empty marker still claims it")
+        self.clear_grant()
+        granted = []
+        control = self.wait_run(lambda s: 4.1, cap=40, after=self.typing_at(2, "override load-brake", granted))
+        self.assert_scoped_once(granted, "control: a fresh override load-brake with no marker")
+        self.assertTrue(control.returned, "control: a fresh scoped grant with no marker did not lift the wait")
+
+    def test_a_plain_override_while_a_lint_waits_does_not_bind_to_load_brake(self):
+        plain = []
+        parked = self.wait_run(lambda s: 4.1, cap=4, after=self.typing_at(2, "override", plain))
+        self.assertTrue(plain and plain[0]["file"], "scope: the plain override wrote no grant on disk, so the binding read proves nothing")
+        self.assertNotIn("rule", plain[0]["file"], "a plain override while a lint waits bound to a rule: %r" % (plain[0]["file"],))
+        self.assertFalse(parked.returned, "the wait lifted on a plain override: a blanket once grant does not lift a load-brake wait")
+        self.clear_grant()
+        named = []
+        self.wait_run(lambda s: 4.1, cap=4, after=self.typing_at(2, "override load-brake", named))
+        self.assert_scoped_once(named, "control: override load-brake while the same wait waits")
+
+    def test_a_plain_once_or_timed_grant_lifts_nothing_and_a_scoped_one_lifts(self):
+        for prompt in ("override", "override 30m"):
+            self.clear_grant()
+            typed = []
+            parked = self.wait_run(lambda s: 4.1, cap=4, after=self.typing_at(2, prompt, typed))
+            self.assertTrue(typed and typed[0]["file"], "scope: %r wrote no grant on disk, so the lift check proves nothing" % prompt)
+            self.assertFalse(parked.returned, "the wait lifted on the plain grant %r: only a grant scoped to load-brake lifts it" % prompt)
+        self.clear_grant()
+        once = []
+        run = self.wait_run(lambda s: 4.1, cap=40, after=self.typing_at(2, "override load-brake", once))
+        self.assert_scoped_once(once, "control: override load-brake")
+        self.assertTrue(run.returned, "control: the scoped once grant did not lift the wait")
+        self.clear_grant()
+        timed = []
+        first = self.wait_run(lambda s: 4.1, cap=40, after=self.typing_at(2, "override load-brake 30m", timed), pid=1001, ppid=1000)
+        second = self.wait_run(lambda s: 4.1, cap=4, pid=1002, ppid=1000)
+        grant = timed[0]["file"] if timed else None
+        self.assertEqual((grant or {}).get("kind"), "timed-rule", "scope: override load-brake 30m wrote %r, not a timed grant scoped "
+                         "to load-brake" % (grant,))
+        self.assertTrue(first.returned and second.returned, "control: a scoped timed grant did not lift every wait in its window: "
+                        "first %s, second %s" % (first.returned, second.returned))
+
+
+class DiskRefusalTest(unittest.TestCase):
+    """The queue's disk refusal (compile_queue.disk_refusal) reads the brake's disk floor on the home drive and the temp drive
+    (owner, 22:58 CST Dec 6 2026). A full temp drive refuses a take as a full home drive does; an unread drive counts as normal.
+    The drive reads are stood in through guard_load_brake._read_disk, so no case reads this host's disks."""
+
+    def refusal(self, home, temp):
+        """disk_refusal() with the drives stood in: `home` and `temp` are (free GB, total GB), or "raise" for an unread drive."""
+        import guard_load_brake
+        queue = load_queue_module()
+        temp_dir = tempfile.gettempdir()
+
+        def fake(path=None):
+            drive = temp if path == temp_dir else home
+            if drive == "raise":
+                raise OSError("an unread drive (stand-in)")
+            return drive
+        with mock.patch.object(guard_load_brake, "_read_disk", fake):
+            return queue.disk_refusal()
+
+    def test_a_full_temp_drive_refuses_when_the_home_drive_is_clear(self):  # red on the old code: the queue read the home drive only
+        text = self.refusal((500.0, 926.0), (2.0, 100.0))
+        self.assertTrue(text, "a full temp drive (2.0 GB of 100 GB) did not refuse the take while the home drive is clear")
+        self.assertIn("2.0 GB free of 100 GB", text, "the refusal does not name the full temp drive: %r" % text)
+
+    def test_control_a_full_home_drive_refuses(self):  # the control: the home drive is the old read, and it still refuses
+        text = self.refusal((3.0, 926.0), (500.0, 926.0))
+        self.assertIn("3.0 GB free of 926 GB", text, "a full home drive did not refuse the take: %r" % text)
+
+    def test_control_an_unread_temp_drive_counts_as_normal(self):  # the control: an unread drive refuses nothing
+        text = self.refusal((500.0, 926.0), "raise")
+        self.assertEqual(text, "", "an unread temp drive refused the take: %r" % text)
+
+    def test_control_clear_drives_refuse_nothing(self):  # the control: both drives clear, no refusal
+        text = self.refusal((500.0, 926.0), (500.0, 100.0))
+        self.assertEqual(text, "", "clear drives refused the take: %r" % text)
+
+    def test_a_drive_under_33_gb_refuses_at_its_15_percent_floor(self):
+        # The floor is min(15% of the drive, 5 GB): on a 30 GB drive the 15% line is the lesser, 4.5 GB.
+        text = self.refusal((500.0, 926.0), (4.0, 30.0))
+        self.assertIn("4.0 GB free of 30 GB", text, "a 30 GB drive at 4.0 GB free, under its 4.5 GB floor, did not refuse the take: %r" % text)
+
+    def test_control_a_drive_above_its_15_percent_floor_refuses_nothing(self):  # the control: 4.8 GB is above the 4.5 GB floor, and a flat 5 GB floor would refuse it
+        text = self.refusal((500.0, 926.0), (4.8, 30.0))
+        self.assertEqual(text, "", "a 30 GB drive at 4.8 GB free, above its 4.5 GB floor, refused the take: %r" % text)
+
+
+class DiskStopRunTest(CompileCpuCase):
+    """The queue run stops its child when a drive falls under the stop floor while the child runs: min(15% of the drive, 5 GB), the
+    same floor as the new-call refusal. The take reads a clear drive first, since a full drive refuses
+    the take, and then the drive falls. The drives are stood in (testing/disk_floor.py), so no case reads this host's disks."""
+
+    def run_stood_in(self, cmd, home=(), temp=(), extra=None):
+        """bin/compile-queue `run -- CMD` through the drive stand-in, in a child process. The CI variables and the nested marker are out
+        of its environment; `extra` is added after. -> the process."""
+        env = clean_env(self.config, **disk_floor.stand_in_env(home, temp, None))
+        for key in ("CI", "GITHUB_ACTIONS", disk_floor.NEST_ENV): env.pop(key, None)
+        env.update(extra or {})
+        return subprocess.run([sys.executable, "-c", disk_floor.LAUNCHER, QUEUE_CMD, "run", "--", *cmd], env=env,
+                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+
+    def test_a_fall_under_the_stop_floor_stops_the_child_with_exit_28(self):  # red on the old code: the run waits its child out and exits 0
+        cmd = [sys.executable, "-c", "import time\ntime.sleep(25)\nprint('END-MARK')"]
+        proc = self.run_stood_in(cmd, home=[(500.0, 926.0), (4.0, 100.0)])
+        disks = [line for line in proc.stdout.splitlines() if line.startswith("DISK ")]
+        self.assertEqual(proc.returncode, 28, "exit %s, want 28 for a disk stop under the floor: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertEqual(len(disks), 1, "want one DISK line on stdout, got %d: %s" % (len(disks), proc.stdout))
+        self.assertIn("4.0 GB free of 100 GB", disks[0], "the DISK line does not name the free and total GB: " + disks[0])
+        self.assertNotIn("END-MARK", proc.stdout, "the child ran to its end, so the run did not stop it")
+
+    @unittest.skipIf(os.name == "nt", proc_fixture.POSIX_SIGNAL_SKIP)
+    def test_a_stop_sends_the_tree_no_term_and_ends_it_at_once(self):  # red on the old code: the stop sends TERM, then KILL after the grace
+        """The disk stop sends no TERM to the child or to its grandchild: each has a TERM probe, and the marker stays absent. Both are
+        gone when the run exits 28. The first clear read is the take; the second is clear too, so the fall is read on the third."""
+        marker = os.path.join(self.config, "termed.txt")
+        pidfile = os.path.join(self.config, "pids.txt")
+        proc = self.run_stood_in([sys.executable, "-c", proc_fixture.tree_src(marker, pidfile)],
+                                 home=[(500.0, 926.0), (500.0, 926.0), (4.0, 100.0)])
+        self.assertTrue(os.path.exists(pidfile), "scope: the child never wrote its pids, so the stop did not reach a running tree: "
+                        + proc.stderr.strip())
+        child, grand = (int(pid) for pid in open(pidfile, encoding="utf-8").read().split())
+        self.assertEqual(proc.returncode, 28, "exit %s, want 28 for a disk stop: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertFalse(os.path.exists(marker), "the disk stop sent TERM to the tree: a TERM probe ran: "
+                         + (open(marker).read() if os.path.exists(marker) else ""))
+        self.assertTrue(proc_fixture.wait_gone(child, GONE_CAP), "the disk stop did not end the child %d" % child)
+        self.assertTrue(proc_fixture.wait_gone(grand, GONE_CAP), "the disk stop did not end the child's child %d" % grand)
+
+    def test_control_a_drive_that_stays_clear_runs_its_child_to_the_end(self):  # the control: no fall, so no stop
+        proc = self.run_stood_in([sys.executable, "-c", "import time\ntime.sleep(3)\nprint('END-MARK')"], home=[(500.0, 926.0)])
+        self.assertEqual(proc.returncode, 0, "exit %s for a clear drive: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("END-MARK", proc.stdout, "the child was stopped on a clear drive")
+
+    def test_control_a_ci_run_is_never_stopped(self):  # the control: CI turns the watch off, so the falling drive stops nothing
+        proc = self.run_stood_in([sys.executable, "-c", "import time\ntime.sleep(3)\nprint('END-MARK')"],
+                                 home=[(500.0, 926.0), (4.0, 100.0)], extra={"CI": "true"})
+        self.assertEqual(proc.returncode, 0, "exit %s for a CI run under a falling drive: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("END-MARK", proc.stdout, "the child of a CI run was stopped")
+
+
+class CompileQueueWaitHomeTest(unittest.TestCase):
+    """The compile queue's CPU wait goes through the brake's one wait as the caller compile-queue (hooks/guard_load_brake.py
+    wait_for_cpu): the queue keeps no wait loop of its own, so a change to the limit or the wait lands in one place."""
+
+    def test_the_queue_waits_through_the_brakes_wait_as_compile_queue(self):
+        queue = load_queue_module()
+        recorder = cpu_wait.Recorder()
+        env = {"COMPILE_QUEUE_LOAD_PER_CPU": QUIET_LOAD, "COMPILE_QUEUE_PLATFORM": QUIET_PLATFORM}
+        with mock.patch.dict(os.environ, env), cpu_wait.patched(recorder):
+            queue.wait_for_cpu(1.0)
+        self.assertEqual(recorder.callers, ["compile-queue"],
+                         "the queue's CPU wait did not go through the brake's wait as compile-queue: %s" % (recorder.callers,))
+
+
+# The brake mode (decision machine-load-brake, the modes): the mode file is <config dir>/state/brake-mode.json. The opens of it are
+# counted by an audit hook (every open() and pathlib read raises the "open" event), only while MODE_WATCH is set, so a case counts the
+# reads its own wait makes and no other.
+MODE_OPENS = []
+MODE_WATCH = [False]
+
+
+def count_mode_opens(event, args):
+    if event == "open" and MODE_WATCH[0] and args and isinstance(args[0], (str, bytes, os.PathLike)):
+        path = os.fsdecode(args[0])
+        if path.endswith(os.path.join("state", "brake-mode.json")):
+            MODE_OPENS.append(path)
+
+
+sys.addaudithook(count_mode_opens)
+
+
+class ModeWaitTest(CpuWaitHarness):
+    """The brake mode and the wait (decision machine-load-brake): a switch to turbo ends a wait at its next poll, and each poll
+    reads the mode file once, beside the override read. The fake clock and the cap bound each case, so a wait that never
+    ends fails its assert and does not hang."""
+
+    def mode_path(self):
+        return os.path.join(self.config, "state", "brake-mode.json")
+
+    def write_mode(self, mode, until=None):
+        os.makedirs(os.path.dirname(self.mode_path()), exist_ok=True)
+        with open(self.mode_path(), "w", encoding="utf-8") as handle:
+            json.dump({"mode": mode, "until": until}, handle)
+
+    def test_switching_to_turbo_mid_wait_ends_the_wait_at_its_next_poll(self):
+        def after(n):
+            if n == 1:
+                self.write_mode("turbo")
+        run = self.wait_run(lambda s: 4.5, after=after, cap=25)
+        self.assertTrue(run.returned, "the wait parked past 25 polls at 4.5 per CPU after a switch to turbo: turbo Busy is 5.0, "
+                        "so the wait should end at the next poll")
+        self.assertEqual(len(run.sleeps), 1, "the wait slept %d time(s) before it returned, want 1: the switch is read at the next poll"
+                         % len(run.sleeps))
+
+    def test_control_the_same_wait_with_no_switch_parks_at_4_5_per_cpu(self):
+        run = self.wait_run(lambda s: 4.5, cap=5)
+        self.assertFalse(run.returned, "the wait returned at 4.5 per CPU with no mode file: normal Busy is 4.0, so it must park")
+
+    def test_each_poll_reads_the_mode_file_once(self):
+        self.write_mode("light")
+        del MODE_OPENS[:]
+        MODE_WATCH[0] = True
+        try:
+            run = self.wait_run(lambda s: 4.1, cap=25)
+        finally:
+            MODE_WATCH[0] = False
+        self.assertGreater(len(run.reads), 1, "scope: the wait polled %d time(s), so one read per poll is not counted" % len(run.reads))
+        self.assertEqual(len(MODE_OPENS), len(run.reads),
+                         "the wait opened the mode file %d time(s) for %d polls: want one open per poll" % (len(MODE_OPENS), len(run.reads)))
 
 
 if __name__ == "__main__":

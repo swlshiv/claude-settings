@@ -30,7 +30,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `testing/` | A shared test helper, `skip-locally-fail-in-ci.mjs`. |
 | `tools/` | `mem-monitor.ps1`, a manual Windows memory monitor. No installer lands it, and no hook runs it. |
 | `docs/decisions/`, `docs/debts/`, `docs/plans/` | The records: one file per ruling, known gap or deferred item, and plan. See `docs/debts/README.md`. |
-| `docs/` | The generated pages: `records.md` indexes the records, `catalog.md` lists hooks, mods and skills. |
+| `docs/` | `records.md` indexes the records and `catalog.md` lists hooks, mods and skills. CI writes both to the `pages` branch, so main holds neither: `git show origin/pages:docs/records.md`. The pages in `docs/concepts/` keep the rulings list on that branch too: `git show origin/pages:docs/concepts/<name>.md`. Compare the page's line 3 (`Built from commit <sha>`) with `git rev-parse origin/main`; where they differ, prefer a local build: `python3 lint/hook_catalog.py --out <scratch>`; `--concepts --out <scratch>` writes the concept pages. <!-- ste-disable-line STALE001 --> |
 | `.github/` | `checks.yml`, the CI that checks this repo, and this repo's stamp config. |
 | `.claude/` | Instructions that load only in sessions on this repo. |
 | `.gitattributes`, `.gitignore` | The line-ending rules, and the files that git leaves out. |
@@ -49,8 +49,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 Needs Windows Developer Mode (Settings > System > For developers), or an admin shell, for real
-symlinks. Without it, the script copies the files and installs a git `post-merge` hook that
-re-copies them after every pull on `main`.
+symlinks. Without it, the script copies the files. No installer writes a git `post-merge` hook;
+the session-start refresh re-runs `install.sh` to update the copies.
 
 ### macOS, Linux
 
@@ -91,16 +91,23 @@ rm -f "$f"
 exit 0
 ```
 
-Also set these as environment variables in the same cloud environment menu. They are
+Also paste these as environment variables in the same cloud environment menu. They are
 the `env` keys of `settings.json` (read `settings.json` `env`; decision `agent-model-cap`),
 but a session can start without them. Measured in another session: the SessionStart refresh
 rewrites `settings.json` after Claude Code reads it.
 
-* `CLAUDE_CODE_SUBAGENT_MODEL=sonnet`
-* `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet`
-* `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`
-* `PLAYWRIGHT_SKIP_BROWSER_GC=1` (decision `playwright-install-once`)
-* `MAILBOX_REPO=https://github.com/swlshiv/session-mailbox.git` (decision `session-messages`)
+```text
+CLAUDE_CODE_SUBAGENT_MODEL=sonnet
+CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet
+CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1
+PLAYWRIGHT_SKIP_BROWSER_GC=1
+MAILBOX_REPO=https://github.com/swlshiv/session-mailbox.git
+CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85
+```
+
+The last three belong to decisions `playwright-install-once`, `session-messages` and
+`idle-resume-compacts`. Cloud sessions set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` themselves;
+the value set here generally wins (the owner, 14:34 CST Dec 13, 2026).
 
 The cloud image already has Playwright's Chromium in `/opt/pw-browsers`. Sessions set
 `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`. A setup
@@ -116,7 +123,11 @@ install.sh also writes a `SessionStart` hook that re-runs it, so each new or res
 re-fetches the files, from `stable` as well. To install `main` instead, the recovery when `stable`
 is stuck, set `CLAUDE_SETTINGS_REF=main` as an environment variable. The setup script, `install.sh`
 and the `SessionStart` hook read it, and it stays silent where a missing `stable` would print a `WARN`.
-Any other branch name works the same way.
+Any other branch name works the same way. The hook reads the variable each time it runs, so setting it
+needs no new install. When `stable` has been deleted, `install.sh` reads origin once with `git ls-remote`
+and installs `main` with one `WARN`. When that read fails, nothing falls back: the install keeps the
+copy it has and warns that origin could not be reached. When the hook cannot fetch its `install.sh`,
+it prints one `WARN` and runs nothing.
 
 A repo's own `.claude/settings.json` hooks, deny rules, and `SessionStart` hooks do not run in a
 project's cloud thread. The docs say repo hooks run "outside a project thread" in
@@ -154,9 +165,9 @@ Once merged:
   fast-forwards local `main` and the live pin to `origin/main` when it can. It works in a
   detached child, so the session that starts it can load before the move ends. A session that
   starts after the child ends sees the move.
-* Local (copy mode, Windows without Developer Mode): the `post-merge` git hook copies the
-  changed files after your next `git pull` on `main`, and re-runs `install.ps1` itself if
-  `install.ps1` changed.
+* Local (copy mode, Windows without Developer Mode): the session-start refresh re-runs
+  `install.sh` once per new head of the pin, and that run copies the changed files. No git hook
+  is involved. A `post-merge` hook that an older `install.ps1` wrote is removed on its next run.
 * Cloud: the next new session runs the setup script, and each new or resumed session runs the `SessionStart` refresh hook; both pick up the change.
 
 ## The `merge` command
@@ -172,12 +183,13 @@ Run it from inside the repo, or name the repo's checkout with `-C PATH` (`--repo
 merge <pr>              preview: what it would claim and merge. Presses nothing.
 merge <pr> --confirm [--session NAME]   lock, claim, rebuild the records page, push, merge, move the local main, clean up.
                         A confirm that pushes a claim commit stops there: run it again to merge. NAME shows in the lock to a waiting run.
-merge <pr> --ready      mark a lane's draft ready after its review, and again after any return to draft: on the default branch, a merge of origin/main into a head that lacks its tip (when clean), the records step, and the repo's ready checks, then at most one push (none when the head holds the tip and its page is current) and the mark. Merges no PR, takes no lock.
+merge <pr> --ready      mark a lane's draft ready after its review, and again after any return to draft: on the default branch, the records step and the repo's ready checks (a head that lacks main's tip but merges cleanly is kept, and no merge of main is made), then at most one push (none when its page is current) and the mark. Merges no PR, takes no lock.
 merge --unlock [BRANCH] remove the merge lock on BRANCH (default: the default branch). Never checks the holder. A cloud run reads the lock first and skips one already released.
 merge -C PATH <pr> ...  act in the checkout at PATH, not the one the process stands in. Works with every form above and with --lane-lint. The last -C wins.
-merge <pr> --review-record --head SHA --kind K --guard yes|no [--round N:ROLE:MODEL:VERDICT ...] [--net-value V]
+~/.claude/bin/merge <pr> --review-record --head SHA [--kind docs-only] [--round N:ROLE:MODEL:VERDICT ...] [--net-value V] [--post]
                         print the review record for the head SHA that was reviewed. Exit 1 when the PR's live head is another sha.
-                        Posts nothing: the lane posts it as a PR comment.
+                        --post posts it as a PR comment by REST, unless the PR's newest review log already matches it.
+                        Without --post it posts nothing.
 merge --reviewed        one line per open PR: its review state (bad when the newest record does not parse; no record when it has none), its next act with owner and age, and live CI. A next act of none, or a batch or batch run over its limit, is red.
                         Then the PRs with no record. Then two number lines: the longest wait from a done record, and the count of open PRs with no next act.
 merge --reviewed --root DIR [--root DIR ...]
@@ -282,11 +294,12 @@ Exit 1 has two causes. Read the output to tell them apart. A line that starts
 
 ## Troubleshooting
 
-* **The STE lint or guard hooks do nothing.** They need Python 3.9+ as `python3` or `python` on
-  PATH. Hook commands run under `sh` on Windows, so put Python on Git Bash's own PATH there.
-  Python 3 ships with the Command Line Tools on macOS. When it is missing, run
-  `xcode-select --install`. When Python is missing, the hook command exits silently, so a
-  machine without it just runs without the guards.
+* **The guard refuses calls, or the advisory hooks do nothing.** The hooks need Python 3.9+ as
+  `python3` or `python` on PATH. Hook commands run under `sh` on Windows, so put Python on Git
+  Bash's own PATH there. Python 3 ships with the Command Line Tools on macOS. When it is missing,
+  run `xcode-select --install`. With Python or the guard script missing, the guard refuses each
+  guarded call and names the remedy. With Python missing, the advisory hooks (lint, judges, notes)
+  do nothing, and the call judge prints one line and lets the call through.
 * **A symlink did not take on Windows.** Enable Developer Mode. Re-run `install.ps1` once, to
   replace the copies with real symlinks.
 * **An existing `~/.claude/CLAUDE.md` or `settings.json` had content you wanted to keep.** Both
@@ -390,7 +403,7 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   a session. The session that starts it can load before the child ends; a session that starts
   after the child ends sees the move. The child finds the clone from the `@` pointer in `~/.claude/CLAUDE.md` (the pointer names
   the live pin, a worktree of the clone). One child runs at a time: it holds a lock directory in
-  `~/.claude`, and a start that finds the lock exits quietly. A lock a killed child left is cleared
+  `~/.claude`, and a start that finds a fresh lock makes no fetch, writes one line to the install log that names the lock, and exits. A lock a killed child left is cleared
   once it is stale. The child fetches `origin` and moves local `main` to `origin/main`,
   fast-forward only. A tree that holds `main` is merged in place; when a tracked change blocks that
   merge, the tree is left alone and the log says so. The hook never stashes, resets or forces in your trees. When the
@@ -399,13 +412,17 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   runs `merge/install_from_main.sh`, which switches only the pin
   and never one with tracked changes. A failed fetch,
   move, skip or pin install writes one line to the install log, with its own reason.
-  Cost, per session start or resume: one detached child, at most one network fetch and one
-  `git ls-remote` that asks whether `origin` still has `stable`. A local
+  Cost, per session start or resume: one detached child, at most one `git ls-remote` and one network fetch. On success
+  that is one `ls-remote`, which asks which of `main`, `stable` and `roadmap` `origin` has, then one fetch of only those, so
+  it downloads no other branch. With `CLAUDE_SETTINGS_REF=main` the hook runs one plain `git fetch -q origin` of every
+  branch and no `ls-remote`. When the `ls-remote` fails the hook makes no fetch and logs one fetch-failed line that names
+  its error. When the `ls-remote` succeeds and the fetch then fails, the hook has made one `ls-remote` and one
+  failed fetch. A local
   `git fetch .` runs only when `main` moves by ref because no tree holds it. The helper and the
   installer start only when the pin is not at `origin/stable` (local `main` with no `stable`). Files written: the lock directory, made and removed each time.
-  The install-log lines are written only on a failure or a missing `stable`, plus the start and end lines of the
+  The install-log lines are written only on a failure, a missing `stable` or a start skipped because another refresh holds the pull lock (one append through `w`, which runs `date`, `printf` and `tr` with their command substitutions, on the held-lock path only, which overlapping starts reach; this is the cost of the line the owner approved through the existing `w`), plus the start and end lines of the
   helper and of the installer when they run. The install log's reader is the owner; no hook reads it. Case 34 of
-  `merge/test_install_from_main.sh` proves the no-move cost: no log line, no installer, one fetch.
+  `merge/test_install_from_main.sh` proves the no-move cost: no log line, no installer, one `ls-remote`, one fetch that names each of `main`, `stable` and `roadmap` that `origin` has. Case 76 proves the `main` pin runs one plain fetch and no `ls-remote`.
 * **Why agents cannot nest.** `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` removes the `Agent`
   tool from every agent, so only the main conversation fans out. A nested child's completion
   notice can misroute. This stalls the agent that launched it

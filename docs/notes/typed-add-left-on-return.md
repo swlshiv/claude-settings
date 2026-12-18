@@ -1,0 +1,1 @@
+- typed-add-left-on-return: text typed under a waiting question stays stored and out of sight when a reply moves the question back to its tier (decision `answered-returns-waiting`). Seen: 2026-12-10 x1

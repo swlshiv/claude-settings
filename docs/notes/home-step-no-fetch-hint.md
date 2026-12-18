@@ -1,0 +1,1 @@
+- home-step-no-fetch-hint: the item-home-step refusal (hooks/question_form.py HOME_REASON) does not say to fetch the roadmap ref; the check reads the local roadmap or origin/roadmap and never fetches, so a step filed elsewhere reads as missing. Seen: 2026-12-07 x1

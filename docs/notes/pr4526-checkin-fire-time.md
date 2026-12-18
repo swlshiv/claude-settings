@@ -1,0 +1,1 @@
+- pr4526-checkin-fire-time: PR 4526 (queued-send count): only check-ins with a readable fire time count (lint/_transcript.py:458-462). Seen: 2026-12-10 x1

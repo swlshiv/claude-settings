@@ -12,6 +12,7 @@ Reads prose only and runs none of the skill's code. Each case pins one claim:
   6. The park tell names only the page URL, the item id and the act withdrawn, never the answer's note or text.
   7. The decision's option bullet (the one with the option shape `{key, label, how`) says a settings-change option's
      label names settings.json and the entry.
+  8. "Route and close" answers a task comment (a task answer with no `done`) in `reply`, not in `context`, so the thread shows it.
 """
 import os
 import re
@@ -231,6 +232,24 @@ class OptionLabelGuidance(unittest.TestCase):
         self.assertTrue(self.bullet, "SKILL.md has no decision option bullet with the option shape `{key, label, how`")
         self.assertRegex(self.bullet, SETTINGS_LABEL,
                          "the option guidance does not say a settings-change option's label names settings.json and the entry")
+
+
+TASK_SCOPE = re.compile(r"A task answer with no `done`")  # the sentence that routes a task comment; the next sentences name where it is answered
+ANSWER_IN = re.compile(r"answer it in the item's `(\w+)`")  # the instruction: the field a comment is answered in
+
+
+class TaskCommentRoute(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.skill = read(SKILL)
+
+    def test_8_a_task_comment_is_answered_in_reply_not_context(self):
+        rules = route_rules(self.skill)
+        scope = [i for i, s in enumerate(rules) if TASK_SCOPE.search(s)]
+        self.assertEqual(len(scope), 1, "Route and close has %d sentences on a task answer with no done, want one" % len(scope))
+        told = [m.group(1) for m in (ANSWER_IN.search(s) for s in rules[scope[0]:scope[0] + 3]) if m]
+        self.assertEqual(told, ["reply"], "Route and close answers a task comment in %s, not in `reply`, so the thread does not show it"
+                         % (", ".join("`%s`" % field for field in told) or "no field"))
 
 
 if __name__ == "__main__":

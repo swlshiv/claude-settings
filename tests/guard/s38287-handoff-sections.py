@@ -797,7 +797,7 @@ hbw_allow("handoff-sections: a cp of a scratch file that drops the tail into a f
           "passes, silently",
           "cp %s %s" % (HBW_NOSEC, os.path.join(HBW_DIR, "handoffs-archive", HS_SID + ".md")))
 sh("handoff-sections: the audit brief run of the session handoff, python3 on the installed script, passes, silently",
-   "python3 %s --audit-brief --handoff %s" % (os.path.join(HERE, "precompact_handoff.py"), HS_HANDOFF), "allow",
+   "python3 %s --audit-brief --handoff %s" % (os.path.join(HERE, "swlshiv_precompaction.py"), HS_HANDOFF), "allow",
    cwd=NOGIT, session=HS_SID, config=HS_CFG, silent=True)
 
 

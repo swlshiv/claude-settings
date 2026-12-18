@@ -91,7 +91,10 @@ def run(files, locked=()):
     tree = tempfile.mkdtemp(prefix="skill_rows_")
     try:
         tracked_tree.copy_tracked(tree, "lint")  # the layout and the check's imports
-        script = os.path.join(tree, "lint", "check_skill_model_rows.py")
+        # lint/_transcript.py loads hooks/shared_names.py by path; without it an import warns on stderr.
+        os.makedirs(os.path.join(tree, "hooks"))
+        shutil.copy(os.path.join(HERE, "..", "hooks", "shared_names.py"), os.path.join(tree, "hooks"))
+        script =os.path.join(tree, "lint", "check_skill_model_rows.py")
         shutil.copy(CHECK, script)
         for rel, text in files.items():
             path = os.path.join(tree, *rel.split("/"))

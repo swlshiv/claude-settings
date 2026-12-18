@@ -16,7 +16,7 @@ CMD_BOTH_SHELLS = {"powershell": "git push origin --delete old-a", "mac": "git p
 def ci_task(steps, **over):
     # The Why yours line keeps each case on the command rule; task-names-check reads it (TN_WHY).
     task = {"id": CI_DOC, "n": 928, "kind": "task", "status": "open", "title": "Delete the stale branches",
-            "steps": steps, "context": TN_WHY}
+            "steps": steps, "context": TN_WHY, "added": FIXTURE_ADDED}  # before the placement cutoff: only command-in-item judges it
     task.update(over)
     return {k: v for k, v in task.items() if v is not None}
 
@@ -38,7 +38,7 @@ ci("a file opened and its command run in one step is denied", "deny",
 ci("a terminal step with the command on the item is allowed", "allow",
    ci_task(CI_TERMINAL, command=CMD_BOTH_SHELLS))
 ci("a decision that opens a file and runs its command is not judged", "allow",
-   {"id": CI_DOC, "n": 928, "kind": "decision", "status": "open", "title": "Delete the stale branches?",
+   {"id": CI_DOC, "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "title": "Delete the stale branches?",
     "recommended": "b", "why": "Keeping them costs nothing yet.",
     "context": OJ_FORM + "\n" + QD_LINE + "\n" + OJ_WAIT + "\nThe plan file lists them.",
     "options": [{"key": "a", "label": "Delete them",

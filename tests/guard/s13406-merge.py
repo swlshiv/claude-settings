@@ -43,6 +43,48 @@ sh("draft-pr: -d is allowed", "gh pr create -d -t x", "allow", cwd=NOGIT)
 sh("draft-pr: marking a pull request ready is allowed", "gh pr ready 12", "allow", cwd=NOGIT)
 sh("draft-pr: viewing a pull request is allowed", "gh pr view 12", "allow", cwd=NOGIT)
 sh("draft-pr: listing pull requests is allowed", "gh pr list", "allow", cwd=NOGIT)
+# `pr-body-empty-edit-guard`. A `gh pr create` or `gh pr edit` that would leave the pull request body empty, or the whole body a
+# placeholder (`PLACEHOLDER`), is refused. A body that holds the word in prose is no placeholder: the controls below.
+PR_BODY_RULE = "pr-body-empty-edit-guard"
+for _name, _command in (
+    ("create with an empty body", "gh pr create --draft --title x --body ''"),
+    ("create with a placeholder body", "gh pr create --draft --title x --body PLACEHOLDER"),
+    ("edit to an empty body", "gh pr edit 12 --body ''"),
+    ("edit to a whitespace body", "gh pr edit 12 --body '   '"),
+    ("edit with the equals form of an empty body", "gh pr edit 12 --body="),
+    ("edit to a placeholder body with -b", "gh pr edit 12 -b PLACEHOLDER"),
+):
+    sh("pr-body-empty: %s is refused" % _name, _command, "deny", PR_BODY_RULE, cwd=NOGIT)
+sh("pr-body-empty: an edit with no body flag is allowed", "gh pr edit 12 --title x", "allow", cwd=NOGIT)
+sh("pr-body-empty: a body that holds the placeholder word in prose is allowed",
+   "gh pr edit 12 --body 'replace the PLACEHOLDER text in the summary'", "allow", cwd=NOGIT)
+# A body read from a file (--body-file) is judged on its text: a blank file is refused, a filled one is allowed.
+sh("pr-body-empty: create with a blank body file is refused",
+   "gh pr create --draft --title x --body-file " + slash(PR_BODY_BLANK), "deny", PR_BODY_RULE, cwd=NOGIT)
+sh("pr-body-empty: edit to a blank body file is refused",
+   "gh pr edit 12 --body-file " + slash(PR_BODY_BLANK), "deny", PR_BODY_RULE, cwd=NOGIT)
+sh("pr-body-empty: create with a filled body file is allowed",
+   "gh pr create --draft --title x --body-file " + slash(MSG_NOGIT), "allow", cwd=NOGIT)
+# The MCP create and update tools carry the body as a field, and the same rule judges that field (decision blank-pr-body-refused).
+# Each create passes draft true, so the draft-pr rule does not answer first.
+add("pr-body-empty: MCP create with an empty body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__create_pull_request", cwd=NOGIT, title="x", head="h", base="main", repo="x", owner="y",
+    draft=True, body="")
+add("pr-body-empty: MCP create with a placeholder body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__create_pull_request", cwd=NOGIT, title="x", head="h", base="main", repo="x", owner="y",
+    draft=True, body="PLACEHOLDER")
+add("pr-body-empty: MCP edit to an empty body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y", body="")
+add("pr-body-empty: MCP edit to a placeholder body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y", body="PLACEHOLDER")
+add("pr-body-empty: MCP create with a filled body is allowed", "allow",
+    tool="mcp__github__create_pull_request", cwd=NOGIT, title="x", head="h", base="main", repo="x", owner="y",
+    draft=True, body="Summary: the whole body.")
+add("pr-body-empty: MCP edit to a prose body that holds the placeholder word is allowed", "allow",
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y",
+    body="replace the PLACEHOLDER text in the summary")
+add("pr-body-empty: MCP edit with no body field is allowed", "allow",
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y", title="x")
 # Each is refused, or allowed, as the owner ruled.
 for _command in (
     "bash -lc 'gh pr create --title x'", "dash -c 'gh pr create --title x'",
@@ -397,9 +439,9 @@ sh("merge-checks: a flag value is no pull request", "gh pr merge -b note 12 -R y
 add("merge-checks: the host merge tool reads the pull request and repo it names", "allow",
     silent=True, tool="mcp__github__merge_pull_request", cwd=NOGIT, pullNumber=12, repo="x",
     owner="y", env_path=NEED_ON, config=MERGECFG)
-# A guard still judging at the hook's 60 s budget is past the point where the hook is cut off, so the case
-# stops it there, not after every slow call (4 calls x 20 s, its mutant took 98 s). The correct guard ends near
-# MERGE_READ_TIMEOUT (25 s). Off Windows only: a `.cmd` fake cannot be killed on time there.
+# A case whose guard is still judging at HOOK_BUDGET_S (this case's wall-time cap, in s00442-misc.py) fails there,
+# not after every slow call (4 calls x 20 s, its mutant took 98 s). The app's limit is the command-hook-timeout row, not this cap.
+# The correct guard ends near MERGE_READ_TIMEOUT (25 s). Off Windows only: a `.cmd` fake cannot be killed on time there.
 add("merge-checks: a gh slower than the guard waits is unknown, and denies", "deny", "merge-checks",
     carries="could not run", cwd=NOGIT, env_path=GHSLOW + os.pathsep + PY_PATH, config=MERGECFG,
     max_seconds=HOOK_BUDGET_S if os.name != "nt" else None, command="gh pr merge 12 --squash")
@@ -452,7 +494,7 @@ sh("merge-checks: --auto is guarded like any merge", "gh pr merge 12 --auto --sq
 sh("merge-checks: help merges nothing", "gh pr merge --help", "allow", silent=True,
    cwd=NOGIT, env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
 sh("merge-checks: the merge tool is judged by its own wait, not here",
-   "python3 merge/merge.py 12 --confirm", "allow", silent=True, cwd=NOGIT,
+   "python3 merge/launch.py 12 --confirm", "allow", silent=True, cwd=NOGIT,
    env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
 sh("merge-checks: reading a pending pull request is untouched", "gh pr view 12 --json state",
    "allow", silent=True, cwd=NOGIT, env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
@@ -657,6 +699,57 @@ sh("bare-merge: a heredoc body that names a merge is data",
    "cat > notes.txt <<'EOF'\ngh pr merge 12 --squash\nEOF", "allow", silent=True, cwd=STAMPREPO)
 sh("bare-merge: a comment that names a merge is text", "echo done # gh pr merge 3", "allow",
    silent=True, cwd=STAMPREPO)
+
+
+# =========================================================================== 5c-2. a bare merge/merge.py script call
+#
+# Rule merge-bare-call. `python3 merge/merge.py` runs the checkout's own copy of the merge tool, so a lane worktree cut
+# from an old base runs old code: the held-model lane ran a 14:28 copy 13 times and printed a removed 5400 s cap. The guard
+# refuses that bare script call in each spelling. The shims (`merge`, `~/.claude/bin/merge`, `bin/merge`), `merge --dev`
+# (this checkout's own copy, on purpose) and the launcher `merge/launch.py` (fresh code from stable) pass, and so do the
+# files beside the script. The remedy names the shim form and `merge --dev`, never the bare path (rule git-remedy-never-names-target).
+BARE_RULE = "merge-bare-call"
+BARE_REMEDY = ("merge <pr>", "merge --dev")
+BARE_LACKS = ("merge/merge.py", "merge.py")
+BARE_ENV = {"env_path": GHMAIN + os.pathsep + PY_PATH, "config": MERGECFG}
+
+for _command in (
+    "python3 merge/merge.py 4485 --ready",
+    "python3 ./merge/merge.py --lane-lint 4485",
+    "python3 /abs/path/merge/merge.py 4485 --confirm",
+    "cd x && python3 merge/merge.py 4485 --ready",
+    "uv run merge/merge.py 4485",
+    # The script run without python, from a relative, absolute or cd-ed path
+    "./merge/merge.py 4485 --ready",
+    "merge/merge.py 4485 --ready",
+    "/abs/path/merge/merge.py 4485 --ready",
+    "cd merge && python3 merge.py 4485 --ready",
+    # An interpreter flag before the script: the flag's value is no script
+    "python3 -X dev merge/merge.py 4485 --ready",
+    "python3 -W ignore merge/merge.py 4485 --ready",
+    # A wrapper in front of python: env, a variable assignment, nohup, timeout, command, bash -c
+    "env FOO=1 python3 merge/merge.py 4485",
+    "FOO=1 python3 merge/merge.py 4485",
+    "nohup python3 merge/merge.py 4485",
+    "timeout 600 python3 merge/merge.py 4485",
+    "command python3 merge/merge.py 4485",
+    'bash -c "python3 merge/merge.py 4485 --ready"',
+):
+    sh("merge-bare-call: %s is refused" % _command, _command, "deny", BARE_RULE, cwd=NOGIT,
+       carries=BARE_REMEDY, lacks=BARE_LACKS, **BARE_ENV)
+
+for _command in (
+    "merge 4485 --ready",
+    "~/.claude/bin/merge 4485 --confirm",
+    "bin/merge 4485 --ready",
+    "merge --dev 4485 --ready",
+    "python3 merge/launch.py 4485 --ready",
+    "python3 merge/test_merge.py",
+    "python3 merge/test_launch.py",
+    "grep -n x merge/merge.py",
+    "cat merge/merge.py",
+):
+    sh("merge-bare-call: %s is allowed" % _command, _command, "allow", cwd=NOGIT, **BARE_ENV)
 
 
 # =========================================================================== 5e. the merge role record
@@ -1277,7 +1370,9 @@ role_allow("a quoted lane --role lane --step form is text", "echo '" + LANE_ROLE
 for _lane_prefix in ("", "cd somewhere && "):
     for _lane_form in (MERGE_SHIM, "bin/merge", "python3 merge/merge.py", "python3 merge/launch.py"):
         _lane_cmd = _lane_prefix + _lane_form + " --role lane --step " + ARCHIVE_SLUG
-        role_allow(_lane_cmd + " allows its own step", _lane_cmd, role_path("lane-step"))
+        # The bare script is no lane allow: merge-bare-call refuses it (section 5c-2), so only the shims and the launcher allow.
+        if _lane_form != "python3 merge/merge.py":
+            role_allow(_lane_cmd + " allows its own step", _lane_cmd, role_path("lane-step"))
         role_refuse(_lane_cmd + " is refused on a record with no cs-step tag", _lane_cmd, role_path("lane"))
         # The lane role is proven only by a record that also names claude-settings. A lane of another repo, or with no repo tag, is refused.
         _own_cmd = _lane_prefix + _lane_form + " --role lane --step own"
@@ -1374,6 +1469,10 @@ record_refuse("a bare push inside bash -c is judged by the checkout the call run
               'bash -c "' + VCS + ' push"', LANE_TRANSCRIPT, cwd=RECROADMAP)
 record_refuse("a push inside bash -c after a cd is judged by the folder it moved to",
               "cd " + slash(RECROADMAP) + ' && bash -c "' + VCS + ' push"', LANE_TRANSCRIPT)
+# The cd is in the outer shell's script and the push in the inner shell's: the nested reader reads one level only, so
+# the inner push is judged by the reader that carries the folder down from the outer script.
+record_refuse("a push two shells down, after a cd in the outer script, is judged by the folder it moved to",
+              "bash -c 'cd " + slash(RECROADMAP) + " && bash -c \"" + VCS + " push\"'", LANE_TRANSCRIPT)
 record_allow("a push to lane/foo inside bash -c is allowed", 'bash -c "' + VCS + ' push origin lane/foo"',
              LANE_TRANSCRIPT)
 record_refuse("a triage tag is no proof: a push to roadmap inside bash -c is refused without a lease (ruling 992a)",
@@ -1524,9 +1623,11 @@ def record_push_cost_case():
     update, one more `git for-each-ref` of the local branches (the all-agent test). A glob refspec reads the URL and
     the same two for-each-ref reads, and no branch. A local-path origin stops after the URL read. No push spawns
     `ls-remote` or `push`. A stray push (rule push-stray-branch) is allowed and adds no read of its own. The octopus-push
-    rule (decision octopus-push-refused) adds one `git rev-list` for each pushed ref whose destination is not
-    main or master, with or without a remote-tracking ref. On a hit under a configured remote's name, it adds one
-    `git fetch` of that remote and one more `git rev-list` (section 17974 pins the counts). The conflict-markers
+    rule (decision octopus-push-refused) adds one `git log` for each pushed ref whose destination is not
+    main or master, with or without a remote-tracking ref. That one read also carries the Drops-lines trailers of each
+    commit, so the drops-lines-trailer rule adds no process to a push with no Drops-lines line. On a hit under a
+    configured remote's name, it adds one `git fetch` of that remote and one more `git log` (section 17974 pins the
+    counts). The conflict-markers
     push check (decision commit-refuses-conflict-markers) runs one `git diff --check` for each base it reads, in
     order: the remote-tracking ref, then the upstream, then the default base (a three-dot range, so git
     finds the merge base itself). A push with a tracking ref reads one base. A push with no tracking ref
@@ -1536,7 +1637,8 @@ def record_push_cost_case():
     runs only when a marker finding needs its line read. The layout and extras files
     are read once each. A spawn log cannot show a file read, so that cost is unmeasured here. The red-run
     check (rule red-run, decision red-run-trailer-on-test-commits) adds one `git log` per push that reaches a
-    readable base, and no diff read of its own, so each row above that reaches a base counts one `log`.
+    readable base, and no diff read of its own, so each row above that reaches a base counts one `log` for it, and
+    one more for the octopus-push range read.
     The transcript is read only when the push reaches the record branch: a push to another branch passes
     with an unreadable transcript, and a push to the record branch with one is refused. A stand-in git
     on PATH logs each spawn."""
@@ -1547,22 +1649,22 @@ def record_push_cost_case():
         return False, "no git on PATH"
     problems = _push_cost_problems((
         ("a refspec push to lane/foo", "push origin lane/foo",
-         {"rev-parse": 1, "symbolic-ref": 1, "diff": 1, "rev-list": 1, "log": 1}),
+         {"rev-parse": 1, "symbolic-ref": 1, "diff": 1, "log": 2}),
         ("a HEAD push", "push origin HEAD",
-         {"rev-parse": 1, "symbolic-ref": 2, "diff": 1, "rev-list": 1, "log": 1}),
-        ("a bare push", "push", {"rev-parse": 1, "symbolic-ref": 2, "config": 2, "diff": 1, "rev-list": 1, "log": 1}),
+         {"rev-parse": 1, "symbolic-ref": 2, "diff": 1, "log": 2}),
+        ("a bare push", "push", {"rev-parse": 1, "symbolic-ref": 2, "config": 2, "diff": 1, "log": 2}),
         ("a literal destination, origin main", "push origin main", {"rev-parse": 1, "config": 1, "diff": 1, "log": 1}),
         ("a literal destination, HEAD:main", "push origin HEAD:main",
          {"rev-parse": 1, "config": 1, "diff": 1, "log": 1}),
         ("a literal destination, HEAD:lane/foo", "push origin HEAD:lane/foo",
-         {"rev-parse": 1, "diff": 1, "rev-list": 1, "log": 1}),
+         {"rev-parse": 1, "diff": 1, "log": 2}),
         ("a push with no remote-tracking ref and no upstream", "push origin HEAD:lane/bar",
-         {"rev-parse": 2, "symbolic-ref": 1, "diff": 3, "rev-list": 1, "log": 1}),
+         {"rev-parse": 2, "symbolic-ref": 1, "diff": 3, "log": 2}),
         # A stray push: HEAD on a branch tracking another name. It is allowed, so push_ask_hit reads no upstream. The
         # conflict check finds no tracking ref for the destination and reads the upstream: two diff reads. The red-run
         # base is that upstream, so one rev-parse reads its full name to see whether it sits on another remote.
         ("a stray push, HEAD on a branch tracking another name", "push origin HEAD",
-         {"rev-parse": 2, "symbolic-ref": 2, "diff": 2, "rev-list": 1, "log": 1}, PUSHSTRAY),
+         {"rev-parse": 2, "symbolic-ref": 2, "diff": 2, "log": 2}, PUSHSTRAY),
         # rule push-all-main. push_ask_hit alone reads, for a --all push to a network remote, the remote's config, the
         # current branch (the agent test), one for-each-ref of the tracking refs, and one for-each-ref of the local
         # branches when the tracking refs show no update. A glob reads the config and the same two for-each-ref reads.
@@ -1573,14 +1675,15 @@ def record_push_cost_case():
         ("a --all push to a network remote", "push --all origin",
          {"rev-parse": 1, "symbolic-ref": 2, "config": 2, "for-each-ref": 2}),
         ("a glob push to a network remote", "push origin refs/heads/*:refs/heads/*",
-         {"rev-parse": 2, "symbolic-ref": 1, "config": 1, "for-each-ref": 2, "diff": 3, "rev-list": 1, "log": 1}),
+         {"rev-parse": 2, "symbolic-ref": 1, "config": 1, "for-each-ref": 2, "diff": 3, "log": 2}),
         ("a --all push to a local-path origin", "push --all origin",
          {"rev-parse": 1, "symbolic-ref": 1, "config": 2}, PUSHLOCALAHEAD),
         # rule red-run (decision red-run-trailer-on-test-commits): a push that sends a docs commit and no test path adds
-        # one `git log` for the rule's check, and no diff read of its own: the one diff is the conflict-markers base.
+        # one `git log` for the rule's check, and no diff read of its own: the one diff is the conflict-markers base. The
+        # octopus-push range read adds the second `log`.
         # RR_DOCS is built in section 43400, which loads after this one.
         ("a push of a docs-only commit, no test path", "push origin topic",
-         {"diff": 1, "rev-list": 1, "rev-parse": 1, "symbolic-ref": 1, "log": 1}, RR_DOCS),
+         {"diff": 1, "rev-parse": 1, "symbolic-ref": 1, "log": 2}, RR_DOCS),
     ), log, path)
     unreadable = role_path("unreadable")
     for tail in ("push origin lane/foo", "push origin HEAD", "push"):
@@ -1592,9 +1695,10 @@ def record_push_cost_case():
         problems.append("a push to roadmap with an unreadable transcript: %s, want deny" % got)
     if problems:
         return False, "; ".join(problems)
-    return True, "one rev-parse per push, one git log for red-run, " \
+    return True, "one rev-parse per push, one git log for red-run and one for each pushed ref's octopus-push range " \
+                 "not to main or master, " \
                  "symbolic-ref for HEAD and bare, " \
-                 "push.default for bare only, one rev-list per pushed ref not to main or master; " \
+                 "push.default for bare only; " \
                  "the transcript is read only at the record branch"
 
 

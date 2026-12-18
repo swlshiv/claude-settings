@@ -1,0 +1,1 @@
+- brake-marker-clears-on-null: PR 4455 (usage brake ladder), review finding F6, older than that PR. `windDown` in `mods/session-board/hooks/register.mjs` clears the `brake:<id>` marker on a null reading too, not only on a reading under 92%, so a null reading inside a crossing lets the wind-down prompt send again. Code read only. Seen: 2026-12-06 x1

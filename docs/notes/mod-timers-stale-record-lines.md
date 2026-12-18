@@ -1,1 +1,0 @@
-- mod-timers-stale-record-lines: docs/debts/mod-timers-no-cost-record.md line 9 cites lines 47 to 50 of docs/decisions/usage-brake.md. The rewrite moved them, so the cite is stale. The PR 4332 (usage brake record) fix brief left this file alone. From PR 4332 round 1, nit F5. Seen: 2026-12-05 x1

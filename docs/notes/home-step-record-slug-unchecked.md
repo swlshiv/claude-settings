@@ -1,0 +1,1 @@
+- home-step-record-slug-unchecked: _HOME_RECORD (hooks/question_form.py) takes any one word after `decision`, `debt` or `todo` and never checks that the record exists, so `decision pending`, `todo asap` or `debt tbd` passes the home check in a repo with no roadmap. Found by the round 2 reviewer (F11). Seen: 2026-12-06 x1

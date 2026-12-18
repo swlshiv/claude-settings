@@ -1,0 +1,1 @@
+- stub-path-docstring-no-cmd-twin: the docstring of `Job.stub_path` in `lint/test_ci_job.py` says each tool is "a shell script that runs its body" and leaves out the `.cmd` twin that `write_standin` adds on Windows (PR 4462). Seen: 2026-12-06 x1

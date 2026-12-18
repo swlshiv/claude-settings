@@ -1,0 +1,1 @@
+- home-step-no-added-gap: a set with no added key passes item-home-step; the writer's skill names added on every set and no rule requires it (known gap, pinned in hooks/test_question_form.py). Seen: 2026-12-06 x1

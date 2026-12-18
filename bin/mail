@@ -2,7 +2,8 @@
 # mail send --to <addr> --kind request|inform|reply [--re <id>] --body-file <file|->
 # mail read [--addr <addr>] [<id>]   list the open messages, or show one (open or taken) with its body
 # mail take [--addr <addr>] <id>     move one open message to done/; act on it only after this exits 0
-# mail wait [--interval <s>] [--max-seconds <s>]   block until new mail for the session's address, then print one line per new message
+# mail wait [--interval <s>] [--max-seconds <s>] [--also <addr>]...   block until new mail for the session's address, then print one line per new message
+# --also adds one address to the wait, after the session's own; the wait lock stays on the first own address.
 # --addr names the folder the message sits in, as the turn-start line prints it. Without it, the session's own address.
 # The git mailbox (decision session-messages). The plumbing and the addresses live in hooks/mail.py.
 # send, read, take and wait read the remote at mail.TRANSFER_BOUND (ls-remote and fetch), since no prompt waits on them. The turn-start check keeps the short bounds.
@@ -35,8 +36,7 @@ def send(env, args, addrs):
     mid = secrets.token_hex(6)
     for attempt in range(1, TRIES + 1):
         tip = mail.sync(env, mail.TRANSFER_BOUND)
-        text = "Msg %s from %s to %s kind %s re %s try %d\nReply-to: %s\n\n%s" % (
-            mid, addrs[0], args.to, args.kind, args.re or "-", attempt, addrs[0], body.rstrip("\n") + "\n")
+        text = mail.build_message(mid, addrs[0], args.to, args.kind, args.re, attempt, body)
         commit = mail.commit_tree(env, tip, {"mail/%s/%s.md" % (args.to, mid): text}, [], "mail %s" % mid)
         if mail.push(env, commit):
             print("sent %s to %s" % (mid, args.to))
@@ -111,6 +111,7 @@ def main(argv):
     one = sub.add_parser("wait")
     one.add_argument("--interval", type=int, default=mail.WAIT_INTERVAL)
     one.add_argument("--max-seconds", type=int, default=mail.WAIT_MAX_SECONDS)
+    one.add_argument("--also", action="append", default=[])
     args = parser.parse_args(argv)
     env = dict(os.environ)
     if args.command == "wait":
@@ -119,7 +120,11 @@ def main(argv):
             if value < 1 or (top and value > top):
                 print("mail wait: not started: %s %s" % (name, "below 1" if value < 1 else "above %d" % top))
                 return 2
+        if not all(mail.safe(value) for value in args.also):
+            print("mail wait: not started: bad --also address")
+            return 2
         addrs = mail.own_addrs(env.get("CLAUDE_CODE_SESSION_ID"), os.getcwd(), env) if env.get("MAILBOX_REPO") else []
+        addrs = addrs + [value for value in args.also if addrs and value not in addrs]
         return mail.wait(env, addrs, clock=time.time, sleep=time.sleep, interval=args.interval, max_seconds=args.max_seconds)
     if not env.get("MAILBOX_REPO"):
         print("MAILBOX_REPO is not set", file=sys.stderr)

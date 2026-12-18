@@ -11,12 +11,29 @@ def _stamp_line(install_id):
     return 'INSTALL_ID = "%s"\n' % install_id
 
 
+PUT_TRIES = 5      # os.replace tries before the last PermissionError is raised
+PUT_RETRY_S = 0.5  # the wait between two tries: five tries wait at most two seconds
+
+
+def _replace_whole(temp, path):
+    """os.replace, retried on PermissionError: on Windows a rename over a file another process has open is
+    refused for a moment (WinError 5). The last error is raised when every try is refused."""
+    for attempt in range(1, PUT_TRIES + 1):
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError:
+            if attempt == PUT_TRIES:
+                raise
+            time.sleep(PUT_RETRY_S)  # time-pinned-ok: the Windows holder of the file ends at no event the test can wait on
+
+
 def _put_whole(path, text):
     """Writes a file the way the installer does: a temp name, then one rename over the old name."""
     temp = path + ".put-tmp"
     with open(temp, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
-    os.replace(temp, path)
+    _replace_whole(temp, path)
 
 
 def _reload_copy_stamped(name, first_line_for):
@@ -187,7 +204,7 @@ for _label, _check in RELOAD_CHECKS:
 # A flat module (no INSTALL_ID line) is an older copy, or missing, when the guard first loads it. Its whole file
 # lands LATE_LAND_S after the guard starts, and the guard waits and reloads. A module that loaded stays in
 # sys.modules until the retry pops it, so each case needs its module popped: reread_check and proc_env cache
-# an older copy, and precompact_handoff caches an older copy that reread_check reuses on the retry.
+# an older copy, and swlshiv_precompaction caches an older copy that reread_check reuses on the retry.
 LATE_LAND_S = 1.5
 
 
@@ -221,17 +238,17 @@ def late_land_case(module, older_text):
 
 
 def late_land_stale_ph_case():
-    """A stale precompact_handoff loads first and stays in sys.modules until the retry pops it. guard_core
+    """A stale swlshiv_precompaction loads first and stays in sys.modules until the retry pops it. guard_core
     carries a stale stamp, so the first load fails the install-id check, after reread_check has imported
-    precompact_handoff. Both fresh files land LATE_LAND_S after the guard starts, precompact_handoff first.
+    swlshiv_precompaction. Both fresh files land LATE_LAND_S after the guard starts, swlshiv_precompaction first.
     The reload must read the fresh one: a session with the re-read flag set is refused handoff-unread. The
     stale copy names its flag file elsewhere, so reused, it finds no flag and the call is allowed."""
     def check():
         name = "late-stale-ph"
-        fresh = _source_text("precompact_handoff.py")
+        fresh = _source_text("swlshiv_precompaction.py")
         stale = fresh.replace('"%s.reread"', '"%s.reread-old"', 1)
         if stale == fresh:
-            raise RuntimeError("precompact_handoff.py has no flag path literal to age")
+            raise RuntimeError("swlshiv_precompaction.py has no flag path literal to age")
         # Control first: an intact copy with the flag set refuses, so the miss below is the stale copy's.
         control = name + "-control"
         control_folder, _good = _reload_copy(control, INSTALL_ID)
@@ -243,20 +260,20 @@ def late_land_stale_ph_case():
             return False, ("control: an intact copy with the flag set is %r, want deny naming the handoff: %r"
                            % (control_decision, control_reason[:90]))
         folder, good = _reload_copy(name, INSTALL_ID)
-        _put_whole(os.path.join(folder, "precompact_handoff.py"), stale)
+        _put_whole(os.path.join(folder, "swlshiv_precompaction.py"), stale)
         _damage_stamp(folder, good)   # glossary-ok: the INSTALL_ID stamp of guard_core, not a Verified line. Its stamp is stale: the first load fails the install-id check
-        fix = _fix_with(folder, {"precompact_handoff.py": fresh, RELOAD_CORE: good[RELOAD_CORE]},
-                        ["precompact_handoff.py", RELOAD_CORE])   # ph first, so a reload that sees matching ids sees fresh ph
+        fix = _fix_with(folder, {"swlshiv_precompaction.py": fresh, RELOAD_CORE: good[RELOAD_CORE]},
+                        ["swlshiv_precompaction.py", RELOAD_CORE])   # ph first, so a reload that sees matching ids sees fresh ph
         hu_files(_reload_cfg(name), flag=True, handoff=True)
         run, fixed = _reload_run(folder, name, fix, session=HU_SID, delay=LATE_LAND_S)
         decision, reason = _decision(run)
         if not fixed:
-            return False, ("the guard finished with %r before precompact_handoff landed, so it never waited to reload: %r"
+            return False, ("the guard finished with %r before swlshiv_precompaction landed, so it never waited to reload: %r"
                            % (decision, reason[:90]))
         if decision != "deny" or "(handoff unread)" not in reason:
-            return False, ("after the reload the flagged call is %r, want deny: the stale precompact_handoff was reused"
+            return False, ("after the reload the flagged call is %r, want deny: the stale swlshiv_precompaction was reused"
                            % decision)
-        return True, ("precompact_handoff landed late, the guard reloaded the fresh one, and the flagged call "
+        return True, ("swlshiv_precompaction landed late, the guard reloaded the fresh one, and the flagged call "
                       "is refused handoff-unread")
     return check
 
@@ -264,11 +281,11 @@ def late_land_stale_ph_case():
 LATE_LAND_CHECKS = (
     ("late-land: reread_check.py, an older copy with no ph name, lands late: the call is allowed",
      late_land_case("reread_check.py", '"""An older copy: no ph name yet."""\n')),
-    ("late-land: precompact_handoff.py missing until it lands late: reread_check reloads ph, the call is allowed",
-     late_land_case("precompact_handoff.py", None)),
+    ("late-land: swlshiv_precompaction.py missing until it lands late: reread_check reloads ph, the call is allowed",
+     late_land_case("swlshiv_precompaction.py", None)),
     ("late-land: proc_env.py, an older copy with no holds_session_tag name, lands late: the call is allowed",
      late_land_case("proc_env.py", '"""An older copy: no holds_session_tag name yet."""\n')),
-    ("late-land: a stale precompact_handoff loads first, the reload picks up the fresh one: a flagged call is refused",
+    ("late-land: a stale swlshiv_precompaction loads first, the reload picks up the fresh one: a flagged call is refused",
      late_land_stale_ph_case()),
 )
 for _label, pr2015__check in LATE_LAND_CHECKS:
@@ -331,3 +348,96 @@ RELOAD_STAMP_CHECKS = (
 )
 for _label, _check in RELOAD_STAMP_CHECKS:
     LOG_CHECKS_EXTRA.append((_label, _check))
+
+
+def _put_whole_stubbed(refuse, text):
+    """Writes `text` over an old file with _put_whole. refuse(n) is called for each rename this thread makes to
+    the file, n counting from 1: it returns the error to raise, or None to let the rename land. The stubs act on
+    this thread only; any other rename or sleep runs for real. Returns (raised, renames, waits, after): raised is
+    the PermissionError _put_whole gave up with, or None; renames counts the tries; waits holds each sleep; after
+    is the file's text once the call ends."""
+    folder = os.path.join(ROOT, "put-whole-retry")
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    path = os.path.join(folder, RELOAD_CORE)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("old\n")
+    me = threading.get_ident()
+    real_replace, real_sleep = os.replace, time.sleep
+    renames, waits = [], []
+
+    def replace(src, dst):
+        if threading.get_ident() != me or dst != path:
+            return real_replace(src, dst)
+        renames.append(dst)
+        error = refuse(len(renames))
+        if error is not None:
+            raise error
+        return real_replace(src, dst)
+
+    def sleep(seconds):
+        if threading.get_ident() != me:
+            return real_sleep(seconds)
+        waits.append(seconds)
+
+    os.replace, time.sleep = replace, sleep
+    raised = None
+    try:
+        _put_whole(path, text)
+    except PermissionError as err:
+        raised = err
+    finally:
+        os.replace, time.sleep = real_replace, real_sleep
+    with open(path, encoding="utf-8") as handle:
+        after = handle.read()
+    return raised, renames, waits, after
+
+
+def put_whole_retry_case():
+    """_put_whole retries a refused rename: the first two renames are refused, the third lands the whole text,
+    and the two waits between the tries are short."""
+    def check():
+        raised, renames, waits, after = _put_whole_stubbed(
+            lambda n: PermissionError(13, "Access is denied") if n <= 2 else None, "new\n")
+        if len(renames) != 3:
+            return False, ("os.replace was tried %d time(s), want 3: two refusals, then the landing try; "
+                           "_put_whole raised %r" % (len(renames), raised))
+        if raised is not None:
+            return False, "_put_whole raised %r after the third try landed, want no error" % raised
+        if waits != [0.5, 0.5]:
+            return False, "the retries waited %r between tries, want two waits of 0.5 seconds" % (waits,)
+        if after != "new\n":
+            return False, "after the third try the file holds %r, want the new text" % after
+        return True, "two refused renames, then the third try landed the whole text, with two 0.5 second waits"
+    return check
+
+
+def put_whole_last_error_case():
+    """_put_whole, with every rename refused, tries five times, raises the last PermissionError, and leaves the
+    old file in place."""
+    def check():
+        raised, renames, waits, after = _put_whole_stubbed(
+            lambda n: PermissionError("denied %d" % n), "new\n")
+        if len(renames) != 5:
+            return False, "os.replace was tried %d time(s), want 5 before the error is raised" % len(renames)
+        if len(waits) != 4:
+            return False, "recorded %d waits between the five tries, want 4 (tries minus one)" % len(waits)
+        if any(wait != 0.5 for wait in waits):
+            return False, "the waits between tries were %r, want four waits of 0.5 seconds" % (waits,)
+        if raised is None:
+            return False, "_put_whole returned with every rename refused, want the PermissionError raised"
+        if str(raised) != "denied 5":
+            return False, "_put_whole raised %r, want the last try's error 'denied 5'" % str(raised)
+        if after != "old\n":
+            return False, "the refused write changed the file to %r, want the old text kept" % after
+        return True, "every try refused: os.replace was tried 5 times, and the last PermissionError is raised"
+    return check
+
+
+for _label, _check in (
+        ("reload-stamp: _put_whole retries a refused os.replace: the first two are refused, the third lands the whole text",
+         put_whole_retry_case()),
+        ("reload-stamp: _put_whole, with every os.replace refused, tries five times and raises the last PermissionError",
+         put_whole_last_error_case())):
+    LOG_CHECKS_EXTRA.append((_label, _check))
+    FIXTURELESS_CHECKS.add(_check)  # builds only its own folder under ROOT and reads no lazy fixture

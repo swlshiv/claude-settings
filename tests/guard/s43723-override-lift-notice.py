@@ -23,7 +23,10 @@ def ovl_call(tool, tool_input, cwd, config, session, seconds):
 
     def spy(command, *args, **kwargs):
         result = real_run(command, *args, **kwargs)
-        if isinstance(command, (list, tuple)) and list(command) == launch:
+        # decide() runs every call under the load-brake probe with the neutral reading (s27664), so the guard run is the
+        # probe's command, not the launch command: both count as the one guard run.
+        probe = isinstance(command, (list, tuple)) and len(command) > 2 and list(command[1:3]) == ["-c", LB_PROBE]
+        if isinstance(command, (list, tuple)) and (list(command) == launch or probe):
             runs.append(result)
         return result
 

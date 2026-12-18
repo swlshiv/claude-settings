@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin fetch per checkout. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
+# Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin fetch per git store. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
 # In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
 # Outside a git tree or without git, prints only the tier line. Always exits 0, nothing on stderr.
 
@@ -31,6 +31,12 @@ printf() {
   return "$ss_rc"
 }
 input=$(cat 2>/dev/null)
+# An agent's compact SessionStart carries its agent_id and its parent's session_id. The orders and the records below
+# are the parent's, so an agent gets none: the exit needs a non-empty agent_id and source compact, and an agent's startup still
+# prints. Case tests on the text: no process.
+case $input in *'"agent_id":"'[!\"]* | *'"agent_id": "'[!\"]*)
+  case $input in *'"source":"compact"'* | *'"source": "compact"'*) exit 0 ;; esac ;;
+esac
 cwd=$(printf '%s' "$input" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
 [ -n "$cwd" ] || cwd=$(pwd)
 session_id=$(printf '%s' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
@@ -45,7 +51,7 @@ source=$(printf '%s' "$input" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\(
 # with a token. Cost: at most two env reads, no network, no new process, no timer, no file written.
 tier_line() {
   if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || [ -n "${CLAUDE_CODE_REMOTE_SESSION_ID:-}" ]; then
-    printf '%s\n' 'session tier: read your own record with get_session (no session_id). A parent_session_id means you are a child of that session, and your cs-build:<tier> tag is your tier. No parent: pick coordinator for a standing build, else lane. Before you act as coordinator, read every page of list_sessions for a session tagged both cs-build:coordinator and cs-repo:<owner>/<name> for this repo whose session_status is not archived; if one is found, coordinate with it, else proceed. Hat lease: a standing session (batch runner, triage, coordinator or consultant) takes the lease of its hat with `~/.claude/bin/lease take <hat>` at session start and again after each resume, because a lease proves its holder and a tag only names a session for finding it. A landed merge onto the default branch prints its own lane list: the idle-lane report, or one line that says the pass is owed and a `check this lane` line for each lane behind the merged steps, which is never a lane to archive. A session tagged cs-build:batch-runner, and no other, reads that output after each merge and runs `~/.claude/bin/merge --idle-lanes --live FILE` only when the output says the pass is owed, with the live file built by the steps in roadmap/livework/README.md on the record branch, then runs get_session on each listed lane alone and archives that lane, but skips any lane that shows a HOLD marker or needs judgment (unpushed work, records on another head, a lane waiting on the owner) and names each skipped lane in its report. A coordinator the owner started tags itself cs-build:coordinator with set_session_tags on its own id at start. The coordinator never merges. A session the owner started, with no parent_session_id, is a coordinator for a standing build, else a lane. A lane the owner started merges its own PR, in the claude-settings repo only, under the repo merge grant, by the lane role in the next sentence and no other way. A lane session (tag cs-build:lane) first runs get_session with no argument, in a turn of its own, then runs `~/.claude/bin/merge --role lane --step <its cs-step slug>`, at session start and after each resume, and may merge only its own ready PR in the claude-settings repo, with `merge <pr> --confirm --head <sha>`; it marks its own draft PR ready once, after its review passes, with `merge --role lane --step <slug> <pr> --ready`. A lane session (tag cs-build:lane, with a parent_session_id) hands its reviewed branch, head and PR to the batch runner (list_sessions, tag cs-build:batch-runner, same repo).'
+    printf '%s\n' 'session tier: read your own record with get_session (no session_id). A parent_session_id means you are a child of that session, and your cs-build:<tier> tag is your tier. No parent: pick coordinator for a standing build, else lane. Before you act as coordinator, read every page of list_sessions for a session tagged both cs-build:coordinator and cs-repo:<owner>/<name> for this repo whose session_status is not archived; if one is found, coordinate with it, else proceed. Hat lease: a standing session (batch runner, triage, coordinator or consultant) takes the lease of its hat with `~/.claude/bin/lease take <hat>` at session start and again after each resume, because a lease proves its holder and a tag only names a session for finding it. A landed merge onto the default branch prints its own lane list: the idle-lane report, or one line that says the pass is owed and a `check this lane` line for each lane behind the merged steps, which is never a lane to archive. A session tagged cs-build:batch-runner, and no other, reads that output after each merge and runs `~/.claude/bin/merge --idle-lanes --live FILE` only when the output says the pass is owed, with the live file built by the steps in roadmap/livework/README.md on the record branch, then runs get_session on each listed lane in one message and archives those lanes in the next message, but skips any lane that shows a HOLD marker or needs judgment (unpushed work, records on another head, a lane waiting on the owner) and names each skipped lane in its report. A coordinator the owner started tags itself cs-build:coordinator with set_session_tags on its own id at start. The coordinator merges its own PR under the standing merge grant (decision standing-merge-grant, ruling own-tiny-fixes-b). A session the owner started, with no parent_session_id, is a coordinator for a standing build, else a lane. A lane the owner started merges its own PR, in the claude-settings repo only, under the repo merge grant, by the lane role in the next sentence and no other way. A lane session (tag cs-build:lane) first runs get_session with no argument, in a turn of its own, then runs `~/.claude/bin/merge --role lane --step <its cs-step slug>`, at session start and after each resume, and may merge only its own ready PR in the claude-settings repo, with `merge <pr> --confirm --head <sha>`; it marks its own draft PR ready once, after its review passes, with `merge --role lane --step <slug> <pr> --ready`. A lane session (tag cs-build:lane, with a parent_session_id) hands its reviewed branch, head and PR to the batch runner (list_sessions, tag cs-build:batch-runner, same repo).'
   fi
 }
 
@@ -102,18 +108,22 @@ bounded_git() {
   bounded_run "$git_dir_arg" "$git_out_arg" /dev/null git "$@"
 }
 
-# bounded_fetch <dir>: one quiet, bounded `git fetch` in <dir> that names refs and never prunes or fetches all of
+# bounded_fetch <dir> [<store>]: one quiet, bounded `git fetch` in <dir> that names refs and never prunes or fetches all of
 # origin, so its cost does not grow with the remote's branch count (a prune fetch of a 429-branch remote did not finish
 # in 20 s; one ref takes well under a second). Returns 0 when the refresh ran, else not. The one home for every
-# freshness check below. The first call per checkout runs it; a later call for the same checkout (resolved with pwd -P)
-# returns that status again, so a session start refreshes each checkout once, however many checks ask. The caller must
+# freshness check below. The first call per git store runs it; a later call for the same store returns that status again,
+# so a session start refreshes each store once, however many checks ask and however many worktrees share it. <store> is
+# the absolute git common dir that the start's own rev-parse calls read (top_store, ptr_store); a call with no store, or an
+# empty one, keys the memo by the folder (resolved with pwd -P), so a failed read never matches another checkout. The caller must
 # not run it in $( ), or the memo and fetch_target are lost with the subshell.
 # The refs come from the remote, not from local refs: one `git ls-remote --symref origin HEAD refs/heads/main refs/heads/stable`
-# names the remote HEAD's target and says whether main and stable exist. Git fails a whole fetch on a refspec the remote lacks, and a
+# and the hat lease refs (refs/heads/lease/<hat> for each hat in fetch_hats) names the remote HEAD's target and says
+# whether main, stable and each hat lease exist. Git fails a whole fetch on a refspec the remote lacks, and a
 # local origin/HEAD goes stale when the remote's default is renamed, so a refspec read locally can fail every start.
 # The one fetch then names main when the remote lists it, the target when that is another branch, and stable when the
-# remote lists it. A remote that
-# lists neither is not fetched, since a fetch with no refspec reads the configured wildcard. Only after a good
+# remote lists it, and each hat lease the remote lists into refs/remotes/origin/lease/<hat>; an ls-remote that succeeded and
+# does not list a hat deletes that hat's tracking ref (a lease ref deleted by hand drops its roster row). A remote that
+# lists none of these is not fetched, since a fetch with no refspec reads the configured wildcard. Only after a good
 # ls-remote and a good (or skipped) fetch, a remote with no main has its stale origin/main deleted, a remote-tracking
 # ref only. An ls-remote or fetch that fails or is killed counts as not run, deletes nothing and is never retried.
 # Bound: each git call has its own CLAUDE_SETTINGS_FETCH_TIMEOUT watchdog, and a failed ls-remote returns before any
@@ -121,13 +131,20 @@ bounded_git() {
 # fetch_target is the remote HEAD's target from this call's ls-remote, and fetch_remote_read is 1 when that read ran;
 # a memo hit leaves both as the last run set them.
 fetch_memo=""
+# The one typed copy of HATS in hooks/lease.py (the shell cannot import it). The test
+# test_the_hook_lists_the_lease_ref_of_every_hat_in_lease_HATS keeps it equal. A lease/* glob is not used: compile cells
+# hold flat leases (lease/compile-...) that a glob would fetch.
+fetch_hats="coordinator triage consultant batch-runner"
 fetch_reported=""
 fetch_target=""
 fetch_remote_read=""
 bounded_fetch() {
   bf_dir="$1"
-  bf_key=$(cd "$bf_dir" 2>/dev/null && pwd -P)
-  bf_key="${bf_key:-$bf_dir}"
+  bf_key="$2"
+  if [ -z "$bf_key" ]; then
+    bf_key=$(cd "$bf_dir" 2>/dev/null && pwd -P)
+    bf_key="${bf_key:-$bf_dir}"
+  fi
   bf_hit=""
   while read -r bf_r bf_k; do
     [ "$bf_k" = "$bf_key" ] && bf_hit="$bf_r"
@@ -138,14 +155,20 @@ EOF
   fetch_target=""
   fetch_remote_read=""
   bf_rc=1
-  bf_ls=$(mktemp 2>/dev/null)
-  if [ -n "$bf_ls" ] && bounded_git "$bf_dir" "$bf_ls" ls-remote --symref origin HEAD refs/heads/main refs/heads/stable; then
+  bf_ls="${ss_tmp:+$ss_tmp/ls}"
+  bf_hat_refs=""
+  for bf_h in $fetch_hats; do
+    bf_hat_refs="$bf_hat_refs refs/heads/lease/$bf_h"
+  done
+  # $bf_hat_refs is unquoted on purpose: it must split into one ref argument per hat.
+  if [ -n "$bf_ls" ] && bounded_git "$bf_dir" "$bf_ls" ls-remote --symref origin HEAD refs/heads/main refs/heads/stable $bf_hat_refs; then
     fetch_remote_read=1
     # Lines read: "ref: refs/heads/<t> HEAD" for the target, "<sha> refs/heads/main" when main exists and
     # "<sha> refs/heads/stable" when stable exists. The pattern HEAD also matches refs that end in /HEAD, so only the
     # exact HEAD field counts.
     bf_has_main=""
     bf_has_stable=""
+    bf_leases=""
     while read -r bf_f1 bf_f2 bf_f3; do
       if [ "$bf_f1" = "ref:" ] && [ "$bf_f3" = HEAD ]; then
         case "$bf_f2" in
@@ -155,6 +178,11 @@ EOF
         bf_has_main=1
       elif [ "$bf_f1" != "ref:" ] && [ "$bf_f2" = refs/heads/stable ] && [ -z "$bf_f3" ]; then
         bf_has_stable=1
+      elif [ "$bf_f1" != "ref:" ] && [ -z "$bf_f3" ]; then
+        case "$bf_f2" in
+          refs/heads/lease/?*/*) ;;
+          refs/heads/lease/?*) bf_leases="$bf_leases ${bf_f2#refs/heads/lease/}" ;;
+        esac
       fi
     done <"$bf_ls"
     set --
@@ -167,6 +195,11 @@ EOF
     if [ -n "$bf_has_stable" ] && [ "$fetch_target" != stable ]; then
       set -- "$@" "+refs/heads/stable:refs/remotes/origin/stable"
     fi
+    # The hat leases (decision lease) ride in the same fetch, only the ones ls-remote listed, so a hat with no lease never
+    # fails it. Each lands in refs/remotes/origin/lease/<hat>, where hooks/own_session.py reads the roster.
+    for bf_hat in $bf_leases; do
+      set -- "$@" "+refs/heads/lease/$bf_hat:refs/remotes/origin/lease/$bf_hat"
+    done
     bf_rc=0
     if [ "$#" -gt 0 ]; then
       bounded_git "$bf_dir" /dev/null fetch --quiet --no-tags origin "$@"
@@ -175,8 +208,22 @@ EOF
     if [ "$bf_rc" -eq 0 ] && [ -z "$bf_has_main" ]; then
       (cd "$bf_dir" 2>/dev/null && git update-ref -d refs/remotes/origin/main >/dev/null 2>&1)
     fi
+    # A hat lease ref the listing no longer holds was deleted on the remote (by hand): its tracking ref goes, so its row
+    # drops. The listing succeeded, so a hat missing from it is gone; a failed ls-remote never reaches here and keeps the refs.
+    bf_tracked=$(cd "$bf_dir" 2>/dev/null && git for-each-ref --format='%(refname)' refs/remotes/origin/lease/ 2>/dev/null)
+    for bf_ref in $bf_tracked; do
+      # Only a hat's ref goes (the names in fetch_hats, the same as the ls-remote above): another lease's tracking ref,
+      # such as a compile cell's, is not this block's to delete.
+      bf_name="${bf_ref#refs/remotes/origin/lease/}"
+      case " $fetch_hats " in
+        *" $bf_name "*)
+          case " $bf_leases " in
+            *" $bf_name "*) ;;
+            *) (cd "$bf_dir" 2>/dev/null && git update-ref -d "$bf_ref" >/dev/null 2>&1) ;;
+          esac ;;
+      esac
+    done
   fi
-  [ -n "$bf_ls" ] && rm -f "$bf_ls" 2>/dev/null
   fetch_memo="$fetch_memo
 $bf_rc $bf_key"
   return "$bf_rc"
@@ -201,8 +248,35 @@ ${fr_key:-$1}
   return 1
 }
 
-toplevel=$(cd "$cwd" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)
+# One rev-parse reads the toplevel and the git store, the common dir that a clone and its linked worktrees share. The memo of
+# bounded_fetch is keyed by that store. git prints the common dir relative to $cwd or absolute, so a cd (no git process) makes it
+# one absolute, symlink-free path: cd -P walks a relative common dir (../../.git) from the physical cwd, so a symlinked cwd cannot land it on another store. An empty read leaves top_store empty and bounded_fetch keys by folder.
+nl='
+'
+ss_rp=$(cd "$cwd" 2>/dev/null && git rev-parse --show-toplevel --git-common-dir 2>/dev/null)
+toplevel=${ss_rp%%"$nl"*}
+top_store=""
+case "$ss_rp" in
+  *"$nl"?*)
+    ss_common=${ss_rp#*"$nl"}
+    top_store=$(cd "$cwd" 2>/dev/null && cd -P "$ss_common" 2>/dev/null && pwd -P)
+    ;;
+esac
+ptr_store=""
 [ -n "$toplevel" ] || { tier_line; exit 0; }
+
+# One temp folder for the run, made only inside a git tree and removed on a normal end and on TERM (what the harness and the
+# watchdog send). Each step below names its file inside it; the first is bf_ls, in bounded_fetch, called after this point. A
+# subshell does not run these traps, so the watchdog and each $( ) leave the folder alone. An empty ss_tmp (mktemp failed)
+# leaves each step's file name empty, and each step skips its read then. The Stop-hook patch near the end makes its own file
+# beside the script it replaces, so it stays outside this folder.
+ss_tmp=$(mktemp -d 2>/dev/null)
+ss_clean() {
+  [ -n "$ss_tmp" ] && rm -rf "$ss_tmp" 2>/dev/null
+  return 0
+}
+trap ss_clean EXIT
+trap 'ss_clean; exit 0' TERM
 
 branch=$(cd "$cwd" 2>/dev/null && git rev-parse --abbrev-ref HEAD 2>/dev/null)
 [ "$branch" = "HEAD" ] && branch="detached"
@@ -219,13 +293,13 @@ tier_line
 # (healthy) prints nothing. Any other exit prints one line: the installer's stderr folded to one line, or, when it said
 # nothing, a line that names the exit. The run is bounded by CLAUDE_SETTINGS_FETCH_TIMEOUT and its children die with
 # it. The list part of the text is capped at 400 characters; the Remedy line is never cut. Cost: once per SessionStart event.
-# Process starts on the healthy path: grep (the marker test), mktemp, the installer's sh (its own git reads, counted in the
-# installer's cost line), the watchdog's sleep, and rm (the temp file). Only when the installer prints list text before the
-# Remedy line: one more start, cut. Only on a timeout: one more start, ps (the watchdog's process-tree read). One temp file
-# for the installer's stderr, removed at once; no network.
+# Process starts on the healthy path: grep (the marker test), the installer's sh (its own git reads, counted in the
+# installer's cost line) and the watchdog's sleep. Only when the installer prints list text before the Remedy line: one
+# more start, cut. Only on a timeout: one more start, ps (the watchdog's process-tree read). The installer's stderr goes to
+# a file in the run's temp folder; no network.
 main_ref_installer="$toplevel/githooks/main-ref/install.sh"
 if [ -f "$main_ref_installer" ] && grep -qF 'main-ref-check: 1' "$main_ref_installer" 2>/dev/null; then
-  mr_err=$(mktemp 2>/dev/null)
+  mr_err="${ss_tmp:+$ss_tmp/mr}"
   bounded_run "$toplevel" /dev/null "${mr_err:-/dev/null}" sh githooks/main-ref/install.sh --check
   mr_rc=$?
   if [ "$mr_rc" -ne 0 ]; then
@@ -255,27 +329,27 @@ if [ -f "$main_ref_installer" ] && grep -qF 'main-ref-check: 1' "$main_ref_insta
     fi
     printf '%s\n' "$mr_text"
   fi
-  [ -n "$mr_err" ] && rm -f "$mr_err"
 fi
 
 # roster_lines: the standing sessions of this repo with their ids, so a session never types an id by hand (decision
-# brief-ids-in-roster). The rows are the Standing sessions section of CLAUDE.md on the local origin/roadmap ref, read
-# by hooks/own_session.py; no row prints one line that says so. Status is the record's, not live: a hook cannot call
-# list_sessions (see tier_line). The roster rows are cut to a share of the stdout cap (hooks/own_session.py roster-lines).
-# Cost: once per SessionStart event, one python start and two read-only reads of the
-# checkout (the record, the origin url); no network, no file written, no process kept.
+# brief-ids-in-roster). The rows are the live hat leases on origin (decision lease), read by hooks/own_session.py from the
+# refs/remotes/origin/lease/<hat> refs that bounded_fetch fetched; no row prints one line that says so. Status is the
+# record's, not live: a hook cannot call list_sessions (see tier_line). The roster rows are cut to a share of the stdout
+# cap (hooks/own_session.py roster-lines).
+# Cost: once per SessionStart event, one python start and one local git read (for-each-ref of the hat refs) plus the origin url
+# read; no network of its own beyond the fetch that ran before it (the hat refs ride the existing ls-remote and fetch), no file written, no process kept.
+# The hat lease refs the roster reads arrive with bounded_fetch's one ls-remote and fetch, so that refresh runs here, before the
+# roster. Its memo makes the later calls (the grants step and the freshness checks) cost nothing more. Not in $( ): the memo
+# and fetch_target would be lost with the subshell.
+if (cd "$toplevel" 2>/dev/null && git remote 2>/dev/null | grep -qx origin); then
+  bounded_fetch "$toplevel" "$top_store"
+fi
 if command -v python3 >/dev/null 2>&1; then
   ro_script="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/own_session.py"
   if [ -f "$ro_script" ]; then
     ro_lines=$(printf '%s' "$ss_seen" | python3 "$ro_script" roster-lines "$toplevel" $((ss_parts + 1)) 2>/dev/null)
     [ -n "$ro_lines" ] && printf '%s\n' "$ro_lines"
     ss_parts=$((ss_parts - 1))
-    # The standing merge role (decision session-tiers): a cloud session whose id is a coordinator, triage or consultant row of
-    # that roster gets state/merge-role.json, so `merge <pr> --confirm` needs no hand step; the file is removed when the roster
-    # no longer names it. A local read of the same ref, never a fetch; one more python start, in a cloud session only.
-    if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ]; then
-      python3 "$ro_script" merge-role "$toplevel" >/dev/null 2>&1
-    fi
   fi
 fi
 
@@ -301,20 +375,23 @@ default_branch="${default_branch#origin/}"
 # so an uncommitted edit prints nothing. Local main is counted against origin/main with one rev-list and never
 # moved; the line prints only when they differ, and not when the default-branch check above already said behind.
 # Cost: once per SessionStart event (start, resume or compaction), never per prompt (the hook is wired to SessionStart only): one git ls-remote and
-# at most one git fetch of this checkout (shared with the later freshness checks, so at most one each per checkout),
-# whose own writes are refs, objects and FETCH_HEAD, plus one git update-ref when the remote has no main; one temp
-# file for the ls-remote answer, removed in the same call; one git remote read, one git cat-file --batch-check and one git rev-list, plus, only
-# when local main differs, one git config read and, when the pointer clone printed behind, two git rev-parse
-# reads, all local. The ls-remote and the fetch are each bounded by a watchdog (bounded_git): a short-lived subshell and
+# at most one git fetch of this checkout's git store (shared with the later freshness checks and with the pointer clone when
+# both name one store, so at most one each per store), whose own writes are refs, objects and FETCH_HEAD, plus one git update-ref
+# when the remote has no main; one temp file for the ls-remote answer, removed in the same call; one git remote read, one git
+# cat-file --batch-check and one git rev-list, plus, only when local main differs, one git config read, all local. The store
+# key adds no read: `--git-common-dir` rides in the toplevel rev-parse and the pointer branch rev-parse the start already
+# makes, and a cd (no git process) makes each one absolute. It drops the two rev-parse reads the local-main check made. It names
+# no `--path-format`, which needs git 2.31, so it runs on any git that has `--git-common-dir`. The ls-remote and the fetch
+# are each bounded by a watchdog (bounded_git): a short-lived subshell and
 # a sleep of at most CLAUDE_SETTINGS_FETCH_TIMEOUT seconds; the sleep is killed when git returns first. When the bound
 # hits, the kill reaches only the subshell that runs git, so on bash the git child may finish after the hook
-# exits. It is bounded by git's own run (an ls-remote, or a fetch of up to three refs) and is never a daemon. No other
+# exits. It is bounded by git's own run (an ls-remote, or a fetch of up to seven refs) and is never a daemon. No other
 # timer. The hook itself keeps no file; that late git writes only its own refs, objects and FETCH_HEAD.
 gm_unref=""
 gm_remote_read=""
 gm_default="$default_branch"
 if (cd "$toplevel" 2>/dev/null && git remote 2>/dev/null | grep -qx origin); then
-  bounded_fetch "$toplevel"
+  bounded_fetch "$toplevel" "$top_store"
   gm_fetch_rc=$?
   if [ -n "$fetch_remote_read" ]; then
     gm_remote_read=1
@@ -377,8 +454,8 @@ fi
 # because sh cannot source install.sh. The pin is <clone>-live, or <clone>-live-<12 hex>, as a linked worktree
 # of a claude-settings clone: the clone holds merge/install_from_main.sh, as in hooks/guard_frozen.py.
 # The line prints git's own path forms ($toplevel, the listing's first entry), as the checkout line does; pwd -P forms are for the comparisons only.
-# This one bounded worktree listing (wl_out) also feeds the agent worktree count below, which removes it.
-wl_out=$(mktemp 2>/dev/null)
+# This one bounded worktree listing (wl_out) also feeds the agent worktree count below.
+wl_out="${ss_tmp:+$ss_tmp/wl}"
 wl_ok=0
 if [ -n "$wl_out" ]; then
   bounded_git "$toplevel" "$wl_out" worktree list --porcelain && wl_ok=1
@@ -428,7 +505,7 @@ fi
 # slow git never stalls session start. `git config` exits 0 when the key is set, 1 when it is
 # absent, and above 1 when the read failed or was killed, which is reported as unknown, never as
 # clear. A submodule sets this key on purpose, so it is skipped.
-cw_out=$(mktemp 2>/dev/null)
+cw_out="${ss_tmp:+$ss_tmp/cw}"
 if [ -n "$cw_out" ]; then
   if bounded_git "$cwd" "$cw_out" rev-parse --show-superproject-working-tree; then
     if [ -z "$(cat "$cw_out" 2>/dev/null)" ]; then
@@ -444,7 +521,6 @@ if [ -n "$cw_out" ]; then
   else
     printf 'checkout %s: cannot read core.worktree from the git config; its state is unknown\n' "$cwd"
   fi
-  rm -f "$cw_out" 2>/dev/null
 fi
 
 # Divergence check: does ~/.claude/CLAUDE.md's pointer target match this checkout's CLAUDE.md?
@@ -492,7 +568,14 @@ fi
 # A checkout detached at local main's commit or at origin/main's tip counts as on main (the pointer lags local
 # main when a fetch moved origin/main first); detached anywhere else is off main.
 if [ -n "$d" ] && [ -e "$d/.git" ]; then
-  pointer_branch=$(cd "$d" 2>/dev/null && git rev-parse --abbrev-ref HEAD 2>/dev/null)
+  pointer_rp=$(cd "$d" 2>/dev/null && git rev-parse --abbrev-ref HEAD --git-common-dir 2>/dev/null)
+  pointer_branch=${pointer_rp%%"$nl"*}
+  case "$pointer_rp" in
+    *"$nl"?*)
+      ss_common=${pointer_rp#*"$nl"}
+      ptr_store=$(cd "$d" 2>/dev/null && cd -P "$ss_common" 2>/dev/null && pwd -P)
+      ;;
+  esac
   if [ "$pointer_branch" = "HEAD" ]; then
     pin_head=$(cd "$d" 2>/dev/null && git rev-parse HEAD 2>/dev/null)
     main_head=$(cd "$d" 2>/dev/null && git rev-parse --verify -q refs/heads/main 2>/dev/null)
@@ -551,7 +634,7 @@ sys.exit(0 if json.load(sys.stdin) == json.load(open(sys.argv[1])) else 1)' sett
   # session start, so a behind count on it is a false alarm. The check skips it.
   cloud_mirror=$(cd "$d" 2>/dev/null && git config --get claude-settings.cloudMirror 2>/dev/null)
   if [ "$pointer_branch" = "main" ] && [ "$cloud_mirror" != "true" ]; then
-    if bounded_fetch "$d"; then
+    if bounded_fetch "$d" "$ptr_store"; then
       # The pin follows origin/stable (decision merge-reinstalls-from-main); a clone with no origin/stable is
       # counted against origin/main as before. CLAUDE_SETTINGS_REF=main (the recovery) makes main the ref the pin
       # follows, so the count is against origin/main even when origin/stable exists.
@@ -600,10 +683,15 @@ ss_parts=$((ss_parts - 1))
 # the fetch never moves a local branch (it may write FETCH_HEAD and remote-tracking refs). An unknown default branch means no line.
 # When the refresh read the remote and its HEAD names another branch, the local default is stale and was not fetched,
 # so a count against it could read 0 behind on a stale ref: no line then.
+# The pin clone (`$d`) has its own pointer line above, so this block and the base-behind block below skip it.
+not_pin_clone=0
+if [ -z "$d" ] || [ "$(cd "$toplevel" 2>/dev/null && pwd -P)" != "$(cd "$d" 2>/dev/null && pwd -P)" ]; then
+  not_pin_clone=1
+fi
 if [ -n "$default_branch" ] && [ "$branch" = "$default_branch" ] \
    && { [ -z "$gm_remote_read" ] || [ "$gm_default" = "$default_branch" ]; } \
-   && { [ -z "$d" ] || [ "$(cd "$toplevel" 2>/dev/null && pwd -P)" != "$(cd "$d" 2>/dev/null && pwd -P)" ]; }; then
-  if bounded_fetch "$toplevel"; then
+   && [ "$not_pin_clone" = 1 ]; then
+  if bounded_fetch "$toplevel" "$top_store"; then
     behind=$(cd "$toplevel" 2>/dev/null && git rev-list --count "$default_branch..origin/$default_branch" 2>/dev/null)
     if [ -n "$behind" ] && [ "$behind" -gt 0 ] 2>/dev/null; then
       printf 'checkout %s: %s is %s commits behind origin/%s; pull before you read it\n' \
@@ -616,6 +704,21 @@ if [ -n "$default_branch" ] && [ "$branch" = "$default_branch" ] \
         "$toplevel" "$default_branch"
       fetch_mark_reported "$toplevel"
     fi
+  fi
+fi
+
+# A checkout on any other branch, or a detached one (a lane worktree, an agent worktree): say how far its base is behind
+# origin's default branch (gm_default, the remote HEAD's target the refresh read), so a read of code outside its own diff
+# goes to that ref and not to this older tree. One rev-list against the refs the refresh above left; no fetch of its own. A refresh that failed or never ran prints no count, since
+# a stale ref would read as fresh. The line is neutral: a lane is behind by design, and it never says pull. Advice only.
+if [ -n "$gm_default" ] && [ -n "$branch" ] && [ "$branch" != "$gm_default" ] && [ "${gm_fetch_rc:-1}" -eq 0 ] 2>/dev/null \
+   && [ -z "$gm_unref" ] && [ "$not_pin_clone" = 1 ]; then
+  base_behind=$(cd "$toplevel" 2>/dev/null && git rev-list --count "HEAD..origin/$gm_default" 2>/dev/null)
+  if [ -n "$base_behind" ] && [ "$base_behind" -gt 0 ] 2>/dev/null; then
+    base_noun=commits
+    [ "$base_behind" = 1 ] && base_noun=commit
+    printf 'checkout %s: %s is %s %s behind origin/%s; read code outside your own diff from origin/%s (git show origin/%s:<path>)\n' \
+      "$toplevel" "$branch" "$base_behind" "$base_noun" "$gm_default" "$gm_default" "$gm_default"
   fi
 fi
 
@@ -634,7 +737,6 @@ if [ -n "$wl_out" ]; then
   else
     printf 'checkout %s: cannot list the worktrees; the agent worktree count is unknown\n' "$toplevel"
   fi
-  rm -f "$wl_out" 2>/dev/null
 fi
 
 # Rule page-stale: a repo whose extras name a waiting page prints one line when the page was last published
@@ -685,9 +787,7 @@ fi
 lm_skip=""
 [ -n "$dflt_behind_printed" ] && lm_skip=1
 if [ -z "$lm_skip" ] && [ -n "$ptr_behind_printed" ]; then
-  lm_ptr_common=$(cd "$d" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
-  lm_top_common=$(cd "$toplevel" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
-  [ -n "$lm_ptr_common" ] && [ "$lm_ptr_common" = "$lm_top_common" ] && lm_skip=1
+  [ -n "$ptr_store" ] && [ "$ptr_store" = "$top_store" ] && lm_skip=1
 fi
 if [ -z "$lm_skip" ]; then
   lm_counts=$(cd "$toplevel" 2>/dev/null && git rev-list --left-right --count refs/heads/main...refs/remotes/origin/main 2>/dev/null)

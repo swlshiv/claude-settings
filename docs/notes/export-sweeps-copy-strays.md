@@ -1,0 +1,1 @@
+- export-sweeps-copy-strays: a changed or leftover export commit takes every change under the waiting copy folder, so a stray file or a hand rm is committed too (a rm as DELETE:); staging only the export's own paths closes it. PR 4565, F10. Decision: page-moves-off-claude-artifacts. Seen: 2026-12-09 x1

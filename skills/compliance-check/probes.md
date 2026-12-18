@@ -10,7 +10,6 @@ hosts have no `python3`. A probe that cannot run is `unknown`. Every probe reads
 | --- | --- | --- |
 | `ste_lint.py` | `$PY $P/lint/ste_lint.py --fail-on error --quiet <child *.md>` | STE errors in child prose |
 | `check_record_slugs.py` | `$PY $P/lint/compliance_probes.py slugs <child root>` | a record slug over 32 characters that the change adds |
-| `check_claude_md_size.py` | `$PY $P/lint/check_claude_md_size.py` | a CLAUDE.md over 200 lines (warns only) |
 | `check_agent_models.py` | `$PY $P/lint/check_agent_models.py .claude/agents/*.md` | a Haiku model in agent frontmatter |
 | `check_silent_undo.py` | `$PY $P/lint/check_silent_undo.py --repo . --history` | lost lines and reversals on main |
 
@@ -107,6 +106,18 @@ Comments do not count. Exit 0: in shape or n/a. Exit 1: a gap or a partial.
 | account ids | no `DEVELOPMENT_TEAM` in a project file, Makefile or workflow. An account key of `bin/ios-ship` in `tools/ios-ship.json` is an allowed override: `partial` |
 
 The lowest iOS, the tokens and the test style are read by hand in a repo visit.
+
+## Excel
+
+`$PY $P/lint/compliance_probes.py excel .` grades each item on its own line. A child with no tracked workbook
+or VBA file (`.xlsx .xlsm .xlsb .xlam .xltx .xltm .xls .xla .xlt .bas .frm .cls`) is `n/a`. Comments do not count. Exit 0:
+in shape or n/a. Exit 1: a gap. Exit 2: unknown, with no gap.
+
+| Item | Pass when |
+| --- | --- |
+| kind | `.claude/layout-extras.json` names `"kind": "excel"`. No file or another kind is a gap; a file that cannot be read is unknown |
+| hidden-starts | a workflow uses the shared `actions/hidden-starts`. An action not yet in the parent's `actions/` folder is unknown, never pass |
+| excel-checks | a workflow uses the shared `actions/excel-checks`. Graded as hidden-starts is |
 
 ## Words
 

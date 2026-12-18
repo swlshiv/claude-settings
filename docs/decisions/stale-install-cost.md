@@ -29,6 +29,7 @@ Rule `outcomes-mechanize-rules` (root CLAUDE.md) allows tracking reads on demand
 Cost, as the hook's module docstring states it:
 
 - Python process starts: one per prompt, in every session, cloud or local. The `settings.json` command starts python before the hook checks for a cloud session. The note `stale-hook-python-every-prompt` (python starts in local sessions) names this gap.
+- Wait per prompt: the hook runs on UserPromptSubmit, so a hung installer or pin refresh holds each typed prompt for up to the installer bound, the limits row `stale-install-run-seconds` (300 s; it was a literal 60 s), read in `hooks/stale_install.py` `install_timeout`. The hook's own limit is the row `command-hook-timeout`.
 - Network calls per prompt: 0. The installer or pin refresh a trigger starts fetches origin; the hook does not.
 - Git reads per cloud prompt: the install record, the config dir's `CLAUDE.md`, and git reads in a clone. At most 4 with no trigger (the ref, merge-base, and the shared clone's ref and count). At most 8 on a trigger prompt: those four, symbolic-ref, then two counts for a pin, or one diff and two `settings.json` reads for a reinstall. A pin with no origin ref adds one read of local main. A trigger adds one installer run. Counted from the code. Cases pin the no-trigger bound. Two cases pin the trigger count for a local pin with no record: a timed-out refresh makes 6 git reads and a timed-out lock wait makes 5 (the lock wait makes no count after the run). No case pins the trigger count of a cloud prompt.
 - Git reads per local prompt with a record: the same counts as a cloud prompt.
@@ -62,7 +63,7 @@ Unproven on Windows:
 - Git Bash found and started: `find_git_bash` (`hooks/git_bash.py`) returns Git Bash on Windows, never the System32 WSL launcher; off Windows, `bash` on PATH. With none on Windows, `run_script` prints one line, `reinstall not run (Git Bash not found)` or `pin refresh not run (Git Bash not found)`, and starts nothing. No case pins that line.
 - Forward-slash script path: `script_path` gives the pin script a forward-slash path on Windows.
 - `taskkill /T /F` ends the installer tree. The install lock then stays until its age limit clears it.
-- Hand-off to install.ps1: `merge/install_from_main.sh` runs install.ps1 under MINGW, MSYS and CYGWIN. A pin refresh on Windows ends there.
+- Hand-off to install.sh: `merge/install_from_main.sh` runs install.sh on every platform, including Windows under MINGW, MSYS and CYGWIN. A pin refresh on Windows ends there.
 - Follow-on, named and not built: a Windows-capable CI shard for `hooks/test_reinstall_stale.py`.
 
 Retry cost. A reinstall and a pin refresh run once per head, so a failed run is not retried on later prompts for that head:

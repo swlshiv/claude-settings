@@ -93,19 +93,24 @@ def parse_line(raw):
     return Row(line, when, parts[1], parts[2], parts[3], matched, session, agent, at)
 
 
-def window(lines, start, end, rule=None):
+def in_session(row, session):
+    """True when `session` is None or names the row's session. --session - names the lines whose session is unknown."""
+    return session is None or row.session == (UNKNOWN if session == SESSION_LOG_PLACEHOLDER else session)
+
+
+def window(lines, start, end, rule=None, session=None):
     """Return (rows whose `at` is in [start, end], unknown_count). `start` and `end` are aware.
 
     An old line has no zone, so it is never a row. It counts as unknown when its naked time, read as
     wall time against the bounds' UTC wall time, is within MAX_ZONE_HOURS of the window: some zone
-    could put it inside. `rule` keeps one rule id; a line of another rule counts nowhere.
+    could put it inside. `rule` keeps one rule id and `session` one session; a line of another counts nowhere.
     """
     rows, unknown = [], 0
     low = start.astimezone(timezone.utc).replace(tzinfo=None) - timedelta(hours=MAX_ZONE_HOURS)
     high = end.astimezone(timezone.utc).replace(tzinfo=None) + timedelta(hours=MAX_ZONE_HOURS)
     for raw in lines:
         row = parse_line(raw)
-        if row is None or (rule is not None and row.rule != rule):
+        if row is None or (rule is not None and row.rule != rule) or not in_session(row, session):
             continue
         if row.at is not None:
             if start <= row.at <= end:
@@ -116,8 +121,6 @@ def window(lines, start, end, rule=None):
 
 
 def summarize(lines, days, now, session=None):
-    if session == SESSION_LOG_PLACEHOLDER:
-        session = UNKNOWN  # --session - names the lines whose session is unknown
     end = now.date()
     window = [] if days is None else [(end - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
     out = {"by_rule": {}, "per_day": dict.fromkeys(window, 0), "other": [], "unreadable": 0,
@@ -137,7 +140,7 @@ def summarize(lines, days, now, session=None):
         decision, rule, label = row.decision, row.rule, row.session
         if decision == OUTCOME:
             continue  # a claim about a refusal is no refusal, and no verdict to show verbatim
-        if session is not None and label != session:
+        if not in_session(row, session):
             continue
         if decision == "fixed":
             decision = "noted"  # an old STE guard rewrite line: counted as a note, its STE codes are its rule
@@ -187,9 +190,9 @@ def render(s, by_session=False, ids=None):
     if by_session:
         flat = [(label, r, c) for label, rules in s["by_session"].items() for r, c in rules.items()]
         flat.sort(key=lambda t: (-t[2]["deny"], t[0], t[1]))
-        out += [""] + table(["session", "rule"], [((label, r), c) for label, r, c in flat[:BY_SESSION_ROWS]])
-        if len(flat) > BY_SESSION_ROWS:
-            out.append("... and %d more" % (len(flat) - BY_SESSION_ROWS))
+        import cut_list  # the one home of a cut list's total line (hooks/cut_list.py); loaded where used, so a reader copied without it still reads the log
+        *shown, total = cut_list.render(flat, BY_SESSION_ROWS)
+        out += [""] + table(["session", "rule"], [((label, r), c) for label, r, c in shown]) + [total]
     out += ["", "| day | denies |", "|---|---|"]
     out += ["| %s | %d |" % kv for kv in sorted(s["per_day"].items())]
     out += ["", "```"] + s["other"] + ["```", "", "unreadable: %d" % s["unreadable"]]
@@ -265,15 +268,15 @@ def main(argv):
         with open(args.log, encoding="utf-8", errors="replace") as handle:
             if args.outcomes:
                 if args.between:
-                    rows, _ = window(handle, args.between[0], args.between[1], args.rule)
+                    rows, _ = window(handle, args.between[0], args.between[1], args.rule, args.session)
                 else:  # the last --days days by the reader's clock; "all" keeps every line
                     since = None if args.days is None else datetime.now() - timedelta(days=args.days)
                     rows = [r for r in map(parse_line, handle) if r is not None
-                            and (since is None or r.when >= since) and args.rule in (None, r.rule)]
+                            and (since is None or r.when >= since) and args.rule in (None, r.rule) and in_session(r, args.session)]
                 print(render_outcomes(rows))
                 return 0
             if args.between:
-                rows, unknown = window(handle, args.between[0], args.between[1], args.rule)
+                rows, unknown = window(handle, args.between[0], args.between[1], args.rule, args.session)
                 print("\n".join(row.line for row in rows if row.decision != OUTCOME))  # the pace read lists verdicts, not claims
                 print("unknown (old lines with no zone that could fall inside): %d" % unknown)
                 return 0

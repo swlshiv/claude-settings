@@ -47,17 +47,24 @@ elif not PD_NODE:
 
 
 def pd_repo(name, stamp, origin=None):
-    """A real checkout for one case: the waiting page's layout extras and one commit. `stamp` is the path the
-    stamp file holds, or None for no stamp. The stamp resolves as the stamp does: <git common dir>/PD_STAMP.
-    `origin` is a remote URL to add, for a case whose machine home is named by the repo's origin."""
+    """A real checkout for one case: the waiting page's layout extras, one commit, and the page writer's lease (rule
+    page-writer-only: lease/triage on the origin, held by PQ_HOLDER). `stamp` is the path the stamp file holds, or None
+    for no stamp. The stamp resolves as the stamp does: <git common dir>/PD_STAMP. The lease's origin is a local bare of
+    this run, so no read leaves this machine. `origin` is a remote URL the checkout keeps, for a case whose machine home is
+    named by the repo's origin: git reads that URL through an insteadOf rewrite to the bare, so the lease read stays local."""
     where = os.path.join(ROOT, "pd", name)
+    bare = os.path.join(ROOT, "pd", "origin-" + name, "o", "r.git")
+    os.makedirs(bare, exist_ok=True)
+    wp_git(bare, "init", "-q", "--bare")
     wp_put(os.path.join(where, ".claude", "layout-extras.json"), json.dumps({"kinds": {}, "waiting-page": PQ_URL}))
     wp_put(os.path.join(where, "README.md"), "a checkout of the waiting-page fixture\n")
     wp_git(where, "init", "-q")
+    wp_git(where, "remote", "add", "origin", origin or bare)
     if origin:
-        wp_git(where, "remote", "add", "origin", origin)
+        wp_git(where, "config", "url.%s.insteadOf" % bare, origin)
     wp_git(where, "add", "-A")
     wp_git(where, *IDENT, "commit", "-q", "-m", "fixture: waiting page")
+    lt_lease().take(where, "origin", "triage", PQ_HOLDER)
     if stamp is not None:
         wp_put(os.path.join(where, ".git", PD_STAMP), stamp + "\n")
     return where
@@ -70,7 +77,7 @@ PD_FILE = "docs/design/item48/a.html"  # a design's file: inside the checkout's 
 
 def pd_item(designs=None, **over):
     """A decision that every other waiting-page rule passes. Option a carries the picture, option b has none."""
-    item = {"id": PD_DOC, "n": 928, "kind": "decision", "status": "open", "repo": PD_REPO,
+    item = {"id": PD_DOC, "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "repo": PD_REPO,
             "recommended": "a", "why": "The full card shows the stock the owner asked about.",
             "title": "Which fill should the volume card show?",
             "context": "The volume card shows the stock level.",
@@ -84,7 +91,7 @@ def pd_item(designs=None, **over):
 
 def pd_plain():
     """A decision with no picture. Its text says design, so a check that reads words would run the checker."""
-    return with_stake({"id": PD_DOC, "n": 928, "kind": "decision", "status": "open", "repo": PD_REPO,
+    return with_stake({"id": PD_DOC, "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "repo": PD_REPO,
                        "recommended": "a", "why": "A review first catches the design before the build.",
                        "title": "Which design review comes first?", "context": "The design review of the volume card is due.",
                        "options": [{"key": "a", "label": "Review first", "how": "A design review before the build."},
@@ -93,7 +100,7 @@ def pd_plain():
 
 
 def pd_body(repo, data, action="set"):
-    return {"tool_name": "ArtifactData", "cwd": repo,
+    return {"tool_name": "ArtifactData", "cwd": repo, "session_id": PQ_HOLDER,
             "tool_input": {"url": PQ_URL, "action": action, "collection": "items", "doc_id": PD_DOC,
                            "data": with_shown(data)}}
 
@@ -228,12 +235,20 @@ def pd_noted(rows):
     return [r for r in rows if len(r) == 6 and r[2] == "noted" and r[3] == "page-item-design"]
 
 
+def pd_page_rules():
+    """The module the page-item-design rules live in. _load_guard_module pops and re-imports guard_pages, so this is
+    read after a load, never cached at section top."""
+    return sys.modules["guard_pages"]
+
+
 def pd_judged(payload, name, seam=None, patches=None):
     """(seam calls, printed output, guard.log rows) for one call, judged in this process with its own config folder.
-    The seam is the real _run_check_designs unless `seam` replaces it. `patches` sets module constants, created when absent."""
+    The seam is the real _run_check_designs unless `seam` replaces it. `patches` replaces constants of the page rules,
+    which must exist there: a name missing from guard_pages fails the patch, it is not created on guard."""
     from unittest import mock
     module = _load_guard_module()
-    real = module._run_check_designs
+    pages = pd_page_rules()
+    real = pages._run_check_designs
     calls = []
 
     def spy(*args, **kwargs):
@@ -245,9 +260,9 @@ def pd_judged(payload, name, seam=None, patches=None):
     os.environ["CLAUDE_CONFIG_DIR"] = folder
     try:
         with contextlib.ExitStack() as stack:
-            stack.enter_context(mock.patch.object(module, "_run_check_designs", spy))
+            stack.enter_context(mock.patch.object(pages, "_run_check_designs", spy))
             for key, value in (patches or {}).items():
-                stack.enter_context(mock.patch.object(module, key, value, create=True))
+                stack.enter_context(mock.patch.object(pages, key, value))
             out = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             try:
                 module.judge(payload)
@@ -263,9 +278,9 @@ def pd_judged(payload, name, seam=None, patches=None):
 
 def pd_seam_case():
     """The guard calls _run_check_designs once for a write with designs, and never for a write without them."""
-    module = _load_guard_module()
-    if not hasattr(module, "_run_check_designs"):
-        return False, "the guard has no _run_check_designs seam"
+    _load_guard_module()
+    if not hasattr(pd_page_rules(), "_run_check_designs"):
+        return False, "guard_pages has no _run_check_designs seam"
     repo = pd_repo("seam", PD_PAGE)
     with_calls, with_out, _ = pd_judged(pd_body(repo, pd_item()), "seam-with")
     without_calls, without_out, _ = pd_judged(pd_body(repo, pd_plain()), "seam-without")
@@ -366,7 +381,7 @@ def pd_budget_case():
     repo = pd_repo("budget", PD_PAGE)
     writes = [{"op": "set", "collection": "items", "doc_id": "budget-%d" % i, "data": pd_item(id="budget-%d" % i)}
               for i in range(3)]
-    payload = {"tool_name": "ArtifactData", "cwd": repo,
+    payload = {"tool_name": "ArtifactData", "cwd": repo, "session_id": PQ_HOLDER,
                "tool_input": {"url": PQ_URL, "action": "batch", "writes": writes}}
     calls, out, rows = pd_judged(payload, "budget", seam=slow, patches={"PAGE_ITEM_DESIGN_BATCH_SECONDS": 1.0})
     noted = pd_noted(rows)
@@ -400,7 +415,7 @@ def pd_batch_miss_case():
         return 0, ""
     repo = pd_repo("batch-miss", PD_PAGE)
     writes = [{"op": "set", "collection": "items", "doc_id": doc, "data": pd_item(id=doc)} for doc in ids]
-    payload = {"tool_name": "ArtifactData", "cwd": repo,
+    payload = {"tool_name": "ArtifactData", "cwd": repo, "session_id": PQ_HOLDER,
                "tool_input": {"url": PQ_URL, "action": "batch", "writes": writes}}
     _calls, out, rows = pd_judged(payload, "batch-miss", seam=stand_in)
     decision, reason = read_decision(out)

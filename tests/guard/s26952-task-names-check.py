@@ -13,7 +13,7 @@ TN_COMMAND = CMD_BOTH_SHELLS  # the {powershell, mac} command of the 14:47 rulin
 
 
 def tn_task(**over):
-    task = {"id": "stale-branch-deletes", "n": 928, "kind": "task", "status": "open", "title": "Delete the stale branches",
+    task = {"id": "stale-branch-deletes", "n": 928, "kind": "task", "status": "open", "added": FIXTURE_ADDED, "title": "Delete the stale branches",
             "context": TN_CTX, "steps": TN_STEPS, "command": TN_COMMAND}
     task.update(over)
     return {k: v for k, v in task.items() if v is not None}
@@ -23,7 +23,7 @@ def tn(name, expected, data, action="set", **extra):
     kw = dict(action=action, collection="items", doc_id="stale-branch-deletes", data=data)
     kw.update(extra)
     add("task names its check: " + name, expected, "task-names-check" if expected == "deny" else None,
-        tool="ArtifactData", cwd=PQ_REPO, **{"url": PQ_URL, **kw})
+        tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, **{"url": PQ_URL, **kw})
 
 
 tn("a task with steps and no Why yours line is denied", "deny", tn_task())
@@ -37,17 +37,18 @@ tn("an update that carries kind task and context with no Why yours line is denie
 tn("an update that carries kind task, context and a Why yours line is allowed", "allow",
    {"kind": "task", "context": TN_CTX + "\n" + TN_WHY}, action="update")
 tn("an update of the status only is allowed", "allow", {"status": "closed"}, action="update")
-tn("an update of the rank only is allowed", "allow", {"rank": 3}, action="update")
+# Placed by rank plus a non-blank rankWhy (own-1036-a-placed-rank-plus-reason, 17:27 CST Dec 6).
+tn("an update of the rank and its reason is allowed", "allow", {"rank": 3, "rankWhy": "Blocks the release."}, action="update")
 # The form lines keep this case on the task rule; the question form reads them (OJ_FORM).
 tn("a decision is not judged", "allow",
    with_shown(tn_task(kind="decision", context=OJ_FORM + "\n" + QD_LINE + "\n" + OJ_WAIT + "\n" + TN_CTX,
                       options=[dict(o) for o in PQ_OPTIONS], recommended="a", why="A keeps the port as it is.")))
 tn("an items set to another artifact is allowed", "allow", tn_task(), url="https://claude.ai/artifact/other")
 add("task names its check: a batch with a task that has no Why yours line is denied", "deny", "task-names-check",
-    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
+    tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "items", "doc_id": "stale-branch-deletes", "data": tn_task()}])
 add("task names its check: the refusal says to ask a session on the owner's computer and add the line", "deny",
-    "task-names-check", carries=("Why yours", "computer"), tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL,
+    "task-names-check", carries=("Why yours", "computer"), tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL,
     action="set", collection="items", doc_id="stale-branch-deletes", data=tn_task())
 tn("a bare Why yours line with nothing after the colon is denied", "deny",
    tn_task(context=TN_CTX + "\nWhy yours:   "))
@@ -56,7 +57,7 @@ tn("a bare Why yours line with nothing after the colon is denied", "deny",
 def tn_replace(name, expected, field, old, new):
     """One str_replace on a field of the task. The rule judges the text that replaces old_str."""
     add("task names its check: " + name, expected, "task-names-check" if expected == "deny" else None,
-        tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="str_replace", collection="items",
+        tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="str_replace", collection="items",
         doc_id="stale-branch-deletes", field=field, old_str=old, new_str=new)
 
 
@@ -71,7 +72,7 @@ tn_replace("a str_replace whose old_str holds no Why yours line is allowed", "al
 # Rule task-why-cited (decision claims-carry-backing, part (v)). hooks/test_question_form.py judges the rule in-process;
 # this case runs the real guard, so a rule the guard does not dispatch would show here as an allow.
 add("task why cited: a Why yours line with a capability reason and no cite is denied by the guard", "deny",
-    "task-why-cited", tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="set", collection="items",
+    "task-why-cited", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="set", collection="items",
     doc_id="stale-branch-deletes",
     data=tn_task(context=TN_CTX + "\nWhy yours: the cloud proxy refused the branch deletes (403)."))
 

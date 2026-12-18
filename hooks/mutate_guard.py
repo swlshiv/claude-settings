@@ -52,6 +52,7 @@ catcher suite: `CAUGHT`, `MISS` or `UNKNOWN` per defect. With `--base`, each id 
 with a family row also prints its `hooks/test_guard.py::<family>` lines beside the suites that import it.
 """
 
+import ast
 import contextlib
 import fnmatch
 import functools
@@ -119,11 +120,16 @@ TARGETS = {
 # label's prose is a statement about which rule breaks, and the required name is the proof that some
 # case actually reads that break, not a different one nearby.
 MUTATIONS = [
-    # THE COPY'S INSTALL FOLDER. guard.py tells question_form its own folder, so a stamped copy in guard.d/<id>/ finds
-    # the install's lint/ and skills/. Without that, the copy reads no layout and allows a waiting-page write it refuses.
+    # THE COPY'S INSTALL FOLDER. guard_pages.py's _question_form_module tells question_form its own folder, so a stamped copy in
+    # guard.d/<id>/ finds the install's lint/ and skills/. Without that, the copy reads no layout and allows a waiting-page write it refuses.
     ("question-form: the copy is not told its install folder, so its waiting-page checks read no lint/",
      '    question_form.use_hooks_home(_HERE)',
      '    pass', "guard", "port question: a copy install with lint/ beside it denies a batch with today's item"),
+    # THE CRASH EXIT OF A COPY WHOSE QUESTION FORM WILL NOT IMPORT. _question_form_module prints the family copy of the crash refusal
+    # and then exits. Without that exit, the call returns a name the failed import never bound, and each page check allows on it.
+    ("question-form: a copy whose question_form will not import is let past its crash refusal, which is not printed",
+     '        _family_crash_refuse()\n        sys.exit(0)',
+     '        pass', "guard", "a copy whose question_form.py will not import refuses a port item as guard-crash"),
     # THE TWO ROOTS. `--work-tree` names whose FILES a call discards, and `--git-dir` names whose
     # HEAD it moves. Each mutant makes one of them unread, or makes one root answer the other's
     # question.
@@ -158,8 +164,8 @@ MUTATIONS = [
     ("pointer-edit: no write is ever judged",
      '    pointer = pointer_checkout()\n    if not pointer:\n        return ""\n    git_dir',
      '    return ""\n    pointer = pointer_checkout()\n    if not pointer:\n        return ""\n    git_dir', "guard", 'pointer-edit: Write of a tracked file in the pointer checkout is refused'),
-    # The gate is WRITE_TOOLS. Artifact and ArtifactData carry a file_path too, and both allow cases go red when it drops.
-    ("pointer-edit: the write-tool gate is dropped, so Artifact and ArtifactData are judged like writes",
+    # The guard is WRITE_TOOLS. Artifact and ArtifactData carry a file_path too, and both allow cases go red when it drops.
+    ("pointer-edit: the write-tool guard is dropped, so Artifact and ArtifactData are judged like writes",
      '    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd) if tool in WRITE_TOOLS else ""',
      '    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd)', "guard", 'with a pointer file as file_path is not a write and is allowed'),
     ("pointer-head: lose the exemption for a move to main",
@@ -228,8 +234,8 @@ MUTATIONS = [
      'BRANCH_DELETE_FLAGS = {"-D", "--delete"}', "guard",
      'branch: -d over the same only-copy branch still denies'),
     ("branch-delete: the ancestor test asks the question backwards",
-     '    answer = _git(where, "merge-base", "--is-ancestor", branch, base)',
-     '    answer = _git(where, "merge-base", "--is-ancestor", base, branch)', "guard",
+     '    answer = _git(where, "merge-base", "--is-ancestor", branch, base, **read)',
+     '    answer = _git(where, "merge-base", "--is-ancestor", base, branch, **read)', "guard",
      'branch: a commit found nowhere else is the only copy, and the rule denies'),
     ("branch-delete: a shallow clone's unknown ancestry stops the proof, so -D over the only copy is allowed",
      '        ancestor = False\n    if ancestor:\n        return "ancestor"',
@@ -749,10 +755,11 @@ MUTATIONS = [
      '    return next((hit for text, _in_message in texts if (hit := _verdict_pipe_in(text))), "")',
      '    return _verdict_pipe_in(stripped)',
      "guard", "verdict-pipe: a pipe in a double-quoted substitution, to tail"),
+    # The nested reader reads one level below a shell, so the depth-2 case is the killer.
     ("verdict-pipe: a shell script handed to bash -c or sh -c is no longer read",
      '        hit = tokens and next((h for inner in inner_commands(tokens)',
      '        hit = tokens and next((h for inner in ()',
-     "guard", "verdict-pipe: a pipe in bash -c, to tail"),
+     "guard", "verdict-pipe: a pipe in bash -c inside bash -c, to tail"),
     ("verdict-pipe: command -v names a lookup, but it is read as a run of verdict",
      '        if at is None and _is_lookup(tokens):\n            continue\n',
      '',
@@ -779,7 +786,7 @@ MUTATIONS = [
      '    return last.endswith(")") and last[:-1].endswith("&")',
      '    return False', "guard", "detached: a subshell background job is refused though echo $! follows it"),
     ("detached-launch: setsid no longer denies as a bare wrapper",
-     '    if basename(word) != "setsid":\n        return ""',
+     '    if index is None or basename(tokens[index]) != "setsid":\n        return ""',
      '    return ""', "guard", "detached: setsid with no -w starts its own session"),
     ("detached-launch: setsid -w no longer passes as a foreground wait",
      '        if arg == "--wait" or (not arg.startswith("--") and "w" in arg):\n            return ""',
@@ -803,10 +810,11 @@ MUTATIONS = [
      '    if j < len(tokens) and basename(tokens[j]) == "disown":\n        return "disown"',
      '    if False:\n        return "disown"', "guard",
      "detached: disown on its own line, even with a pid printed first"),
+    # The nested reader (guard_core nested_shell_texts) reads one level below a shell, so the depth-2 case is the killer.
     ("detached-launch: a background job inside sh -c no longer denies",
      '        script = inline_script(tokens)\n        if script and',
      '        script = ""\n        if script and', "guard",
-     "detached: a background job inside sh -c"),
+     "detached: sh -c two shells down, a background job, denies"),
     ("detached-launch: an ampersand in a python heredoc body denies again",
      '    cmd = _strip_heredoc_bodies_unconditionally(cmd)\n    jobs, captures = [], 0',
      '    jobs, captures = [], 0', "guard",
@@ -1283,6 +1291,11 @@ MUTATIONS = [
     ("floor: a non-string model is skipped, so a list naming haiku walks past",
      '    return FLOOR_WORD in str(model).lower()',
      '    return isinstance(model, str) and FLOOR_WORD in model.lower()', "guard", 'floor: Agent with a list model naming haiku is denied'),
+    # THE LOOP READ OF TWO LOOPS. script_loop_hits returns None when two loops bind one name, so each call is judged by no loop's
+    # role. Without that return, the designer's opus call is judged as a design reviewer too, and the Opus ceiling denies it.
+    ("role-model: two loops over one agentType are read as one role set, so the designer's opus call is denied",
+     '    if len(loops) > 1:',
+     '    if False:', "guard", "in two loops over one agentType"),
     ("role-model: the rank test is dropped, so a spawn above its role's row passes",
      '        if named > ROLE_MODEL_RANK.index(row):',
      '        if False:', "guard", 'role-model: test-author on sonnet is denied'),
@@ -1313,31 +1326,6 @@ MUTATIONS = [
      'any(role_model_rank(word) >= named\n',
      'any(True or role_model_rank(word) >= named\n', "guard",
      'role-model: fix check: reviewer on claude-mystery-9 with the marker on line one is denied under agent-role-model, the lift does not reach an unranked model'),
-    ("role-model: the guard marker lifts nothing, so a reviewer on sonnet with it is denied",
-     '    if review_guard_marked(prompt):\n        words.append(',
-     '    if False:\n        words.append(', "guard",
-     'role-model: reviewer on sonnet with the guard marker on line 1 is allowed'),
-    ("role-model: the guard marker is read anywhere in a line, so a mid-line marker walks past on sonnet",
-     r'elif not fenced and line.lstrip(" \t").startswith(REVIEW_GUARD_MARKER):',
-     'elif not fenced and REVIEW_GUARD_MARKER in line:', "guard",
-     'role-model: reviewer on sonnet with the guard marker mid-line, a space at the boundary offset, is denied'),
-    ("role-model: the guard marker's boundary counts a pipe, so the template line Guard or check: yes|no walks past on sonnet",
-     r'[0] in " \t\r.":', r'[0] in " \t\r.|":', "guard",
-     'role-model: reviewer on sonnet with the template line Guard or check: yes|no is denied'),
-    ("role-model: the guard marker's boundary drops a tab, so the marker then a tab and text walks past on sonnet",
-     r'[0] in " \t\r.":', r'[0] in " \r.":', "guard",
-     'role-model: reviewer on sonnet with Guard or check: yes then a tab and text is allowed'),
-    ("role-model: the guard marker's boundary drops a CR, so a CRLF brief's marker line walks past on sonnet",
-     r'[0] in " \t\r.":', r'[0] in " \t.":', "guard",
-     'role-model: reviewer on sonnet with a CRLF brief whose Guard or check: yes line ends CR is allowed'),
-    ("role-model: the guard marker drops its leading-blank allowance, so an indented marker walks past on sonnet",
-     r'elif not fenced and line.lstrip(" \t").startswith(REVIEW_GUARD_MARKER):',
-     'elif not fenced and line.startswith(REVIEW_GUARD_MARKER):', "guard",
-     'reviewer on sonnet on Round 1 with the guard marker after two spaces'),
-    ("role-model: the fence toggle never sets, so a marker line inside a fence counts again and walks past on sonnet",
-     '            fenced = not fenced\n        elif not fenced and line.lstrip(',
-     '            fenced = fenced\n        elif not fenced and line.lstrip(', "guard",
-     'whose only guard marker line sits inside a'),
     ("role-model: the step-up reads no round rows, so a record whose round 2 row names haiku still refuses a round 2 reviewer on haiku",
      '        rounds = role_round_table(pointer_checkout())\n    named = ',
      '        rounds = None\n    named = ', "guard",
@@ -1345,10 +1333,10 @@ MUTATIONS = [
     ("role-model: the lift in role_model_one reads no round rows, so a record whose round 3 row names haiku still lets a round 3 reviewer on sonnet run",
      '    rounds = role_round_table(pointer)\n', '    rounds = None\n', "guard",
      'role-model: round row: a record whose reviewer round 3 row names haiku denies a round 3 reviewer on sonnet'),
-    ("role-model: the free rounds ignore the round 1 other row, so round 1 drops out of the lifted rounds and the test-author note",
+    ("role-model: the free rounds ignore the one round 1 row, so round 1 drops out of the lifted rounds and the test-author note",
      '(word := role_round_model(rounds, role, n))',
      '(word := role_round_model(None if n == "1" else rounds, role, n))', "guard",
-     'role-model: round 1 free: reviewer on sonnet names round 1 among the free rounds'),
+     'role-model: round 1 free: reviewer on sonnet on Round 3 of 3, with a sonnet round 1 row, is denied with the test-author note'),
     ("role-model: the fix check row loses its line-start anchor, so a reviewer on sonnet with Round 1 of 3 first on line one walks past",
      r'("fixcheck", r"^[ \t]*" + re.escape(FIX_CHECK_MARKER)',
      r'("fixcheck", r"\b" + re.escape(FIX_CHECK_MARKER)', "guard",
@@ -1412,10 +1400,22 @@ MUTATIONS = [
      'if unseen & {"model", "agentType"}:',
      'if unseen & {"model", "agentType", "..."}:', "guard",
      'role-model: Workflow builder on opus with a spread before its literal keys is denied'),
-    ("ceiling: the Workflow scan judges a shorthand agentType as general-purpose, so a designer loop on opus is refused",
+    ("ceiling: the Workflow scan judges an unread shorthand or spread call as general-purpose, so an opus spawn is refused",
      'if "..." in unseen and "agentType" not in keys:',
      'if False:', "guard",
-     'role-model: Workflow designer and design-reviewer on opus, a shorthand agentType in a loop, are allowed'),
+     'role-model: Workflow opus agent() with a spread and no literal agentType is skipped, and allowed'),
+    ("ceiling: the Workflow scan never reads a loop of literal roles, so a design-reviewer loop on opus is allowed",
+     'if loop_roles and "model" not in unseen and keys.get("model"):',
+     'if False:', "guard",
+     'role-model: Workflow designer and design-reviewer on opus in a shorthand agentType loop is denied for the design reviewer'),
+    ("ceiling: the Workflow scan reads a loop's roles and never judges them, so an agentType: role loop of design-reviewer on opus is allowed",
+     "if roles:  # the role is a loop's literal",
+     "if roles and False:  # the role is a loop's literal", "guard",
+     'role-model: Workflow agentType: role loop over a literal design-reviewer on opus is denied'),
+    ("ceiling: a loop's role is judged as general-purpose, so a designer-only loop on opus is refused",
+     'yield {"subagent_type": role, "model": keys["model"], "prompt": prompt or "", BRIEF_UNREAD: prompt is None}',
+     'yield {"subagent_type": None, "model": keys["model"], "prompt": prompt or "", BRIEF_UNREAD: prompt is None}', "guard",
+     "role-model: Workflow designer-only loop on opus, a shorthand agentType, is allowed (the designer's row is opus)"),
     ("role row: a Workflow agent() call loses its agentType, so an Explore on sonnet runs as general-purpose",
      'yield {"subagent_type": keys.get("agentType"), "model": keys["model"], "prompt": prompt or "",',
      'yield {"subagent_type": None, "model": keys["model"], "prompt": prompt or "",', "guard",
@@ -1675,10 +1675,10 @@ MUTATIONS = [
     ("root-scope: _git drops -C, so it reads whichever tree the guard process happens to stand "
      "in, not the tree it was asked about",
      '        return _nowindow.run(\n'
-     '            ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=10, **extra\n'
+     '            ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra\n'
      '        )',
      '        return _nowindow.run(\n'
-     '            ["git", *args], capture_output=True, encoding="utf-8", errors="replace", timeout=10, **extra\n'
+     '            ["git", *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra\n'
      '        )',
      "guard", 'pointer: checkout of a branch in another checkout is allowed'),
 
@@ -2274,7 +2274,7 @@ MUTATIONS = [
      '            or (parts[:2] == [".claude", "tmp"] and len(parts) > 2))',
      "            or False)",
      "guard", "agent-tree-scratch: an agent's Write under .claude/tmp/ is refused"),
-    ("agent-tree-scratch: the text gate lets a .tmp path of a shell call skip the judge",
+    ("agent-tree-scratch: the text guard lets a .tmp path of a shell call skip the judge",
      'SCRATCH_MARKS = ("pr-body", "tmp")',
      'SCRATCH_MARKS = ("pr-body",)',
      "guard", "agent-tree-scratch: an agent's cat > redirect to .tmp/x in its worktree is refused"),
@@ -2566,7 +2566,7 @@ MUTATIONS = [
     ("test-author: the merge route covers a conflicted workflow, test config or manifest",
      '    return [path for path in conflicts if not (is_workflow_rel(path) or author_path_ok(path))]',
      '    return list(conflicts)', "guard",
-     "test-author: Edit of a workflow that changes a non-test step in a mixed merge is refused"),
+     "a Write that resolves a conflicted workflow to the lane side"),
     ("role-diff: a flag on a line that calls a runner is not read",
      'any(TEST_RUNNER_CONTEXT.search(near) for near', 'any(False for near', "guard", "builder-test: addopts --deselect added to pytest.ini is refused"),
     ("role-diff: --deselect no longer disables tests",
@@ -2793,7 +2793,7 @@ MUTATIONS = [
      'after = list(pipelines[at + 1:])',
      'after = list(pipelines)',
      "guard", 'a commit before a lint piped to tail is allowed'),
-    # The lint-then-commit gate reads the exit, so any later stage masks it, a redirect word before the
+    # The lint-then-commit guard reads the exit, so any later stage masks it, a redirect word before the
     # command and a substitution in the script path still count, and a `$(...)` is read as its own text.
     ('check-tail lint: only tail and head mask the lint exit',
      'if any_later or ((word.removesuffix(".exe") not in FILE_WRITER_STAGES) if any_filter',
@@ -2974,7 +2974,7 @@ MUTATIONS = [
     ("push-calls-substitution: _push_calls reads only the wrapped script, so a force push inside a bash -c substitution passes",
      '            for each in (stripped, *substitution_commands(text, stripped)):\n                for part in split_segments(each):\n                    yield from _push_calls(',
      '            for each in (stripped,):\n                for part in split_segments(each):\n                    yield from _push_calls(',
-     "guard", "ask-step-hidden: a force push in a bash -c substitution denies"),
+     "guard", "ask-step-hidden: a force push in a bash -c substitution two shells down denies"),
     ("ask-step-hidden: the trailing paren or backtick stays on the path word, so a subshell write hides its path",
      '                word = _typed(word.rstrip(")`") or word, word)   # keeps the PowerShell type of the word\n',
      '                word = _typed(word, word)   # keeps the PowerShell type of the word\n',
@@ -3117,12 +3117,12 @@ MUTATIONS = [
      "guard", 'hand-made worktree: the refusal text'),
     # THE ONE-ACT OVERRIDE (hooks/override.py). A spend that skips the claim lifts a second act.
     ("override: a one-act override is spent with no claim, so a late reader is let through",
-     '    if not _claim(path, raw):\n        return None\n',
+     '    if not _claim(path, raw):\n        return LIFTED if parent is not None and _spent_by_parent(path, raw, parent) else None\n',
      '',
      "override", 'override: a call that read a one-act override before it was spent is refused'),
     ("override: the claim marker names the session, not the override, so a new override is refused",
-     'marker = "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32])',
-     'marker = "%s.claim" % path',
+     'marker = "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32])\n    try:\n        fd = os.open(',
+     'marker = "%s.claim" % path\n    try:\n        fd = os.open(',
      "override", 'override: a call that read a one-act override before it was spent is refused'),
     # THE OPUS OVERRIDE (hooks/override.py). It lifts only the Opus spawn ask, of its own role, until it ends.
     ("opus override: the scope check is dropped, so the Opus override lifts any refusal",
@@ -3130,12 +3130,12 @@ MUTATIONS = [
      'if True else None',
      "override", 'opus override: every other refusal and ask stands under it'),
     ("opus override: the role check is dropped, so a role override lifts every role",
-     '    if at >= until or (role is not None and role != str(spawn_role).lower()):',
-     '    if at >= until:',
+     '    if role is not None and role != str(spawn_role).lower():',
+     '    if False:',
      "override", 'opus override: `opus builders 2h` lifts only builder spawns'),
     ("opus override: the end instant still lifts",
-     '    if at >= until or (role is not None',
-     '    if at > until or (role is not None',
+     '    if at >= hold["until"]:',
+     '    if at > hold["until"]:',
      "override", 'opus override: a held Opus lifts an Opus spawn through'),
     # THE OWNER'S MODEL HOLD (hooks/override.py). Each row names the case that kills it.
     ("owner-model-word: the hold reader drops `end`, so a hold that ends at the report outlives it",
@@ -3143,8 +3143,8 @@ MUTATIONS = [
      '"end": None,',
      "override", "owner-model-word: control, an Agent spawn on haiku is refused after a report ends the haiku hold"),
     ("owner-model-word: take() has no `until` check, so a held model lifts a spawn past its 2 h end",
-     '    if at >= until or (role is not None and role != str(spawn_role).lower()):',
-     '    if role is not None and role != str(spawn_role).lower():',
+     '    if at >= hold["until"]:',
+     '    if False:',
      "override", "opus override: a held Opus lifts an Opus spawn through, an agent's too, until it ends"),
     ("owner-model-word: take() lets a held sonnet lift the Opus ceiling, since the model check is dropped",
      'if hold["model"] != ("opus" if model is None else _family(model)):',
@@ -3226,9 +3226,69 @@ MUTATIONS = [
      'guard_core.set_override_context(payload.get("session_id"), None, hook="call_judge.py")',
      "calljudge", "agent: one blanket one-act override, an agent's call leaves the deny"),
     ("call judge: the question judge runs on Sonnet",
-     'QUESTION_MODEL = "claude-opus-5-5"  # at the model\'s default effort',
-     'QUESTION_MODEL = "claude-sonnet-5-5"  # at the model\'s default effort',
+     'row="question reviewer", log_as=log_as)',
+     'row="agent spawn judge", log_as=log_as)',
      "calljudge", 'question: one model call, claude-opus-5-5'),
+    # THE SPAWN FILTER (hooks/call_judge.py names_page and spawn_judged, and the two guards in main that call them).
+    # One mutant per clause: the three skips of names_page (claude-code-guide, resume, non-string), its 60-word floor
+    # and the Explore exemption from it, its page guard (the words and the export script's name), the Explore-only,
+    # haiku and no-model clauses of spawn_judged, and the two guards in main.
+    ("call judge spawn filter: the claude-code-guide skip is dropped, so its brief is read for the page",
+     ' or kind == "claude-code-guide":',
+     ':',
+     "calljudge", "skip: a claude-code-guide spawn with the order is not refused"),
+    ("call judge spawn filter: the resume skip is dropped, so a resumed brief is read for the page",
+     ' or args.get("resume")',
+     '',
+     "calljudge", "skip: a resume with the order is not refused"),
+    ("call judge spawn filter: the non-string guard is dropped, so a prompt that is not a string is read",
+     'if not isinstance(brief, str) or',
+     'if',
+     "calljudge", "non-string prompt: an audit Explore on haiku with an int prompt"),
+    ("call judge spawn filter: the 60-word floor is dropped, so a short non-Explore brief is read for the page",
+     'len(brief.split()) < BRIEF_WORDS_MIN:',
+     'len(brief.split()) < 0:',
+     "calljudge", "a non-Explore brief under 60 words is never read"),
+    ("call judge spawn filter: the Explore exemption from the floor is dropped, so a short Explore brief is skipped",
+     'if kind != "explore" and len(brief.split()) < BRIEF_WORDS_MIN:',
+     'if len(brief.split()) < BRIEF_WORDS_MIN:',
+     "calljudge", "control: an Explore brief under 60 words reaches the model"),
+    ("call judge spawn filter: the page guard is dropped, so a brief that names no page is read for the page",
+     'return bool(NAMES_PAGE.search(brief))',
+     'return True',
+     "calljudge", "a builder brief of 60 words that names no page"),
+    ("call judge spawn filter: the waiting-page words are dropped from the guard, so a brief that orders the item is not read",
+     'r"waiting[- ]?page|export_page"',
+     'r"export_page"',
+     "calljudge", "page order: a builder brief that orders a waiting-page item is denied under spawn-judge"),
+    ("call judge spawn filter: the export script's name is dropped from the guard, so a brief about it is not read",
+     'r"waiting[- ]?page|export_page"',
+     'r"waiting[- ]?page"',
+     "calljudge", "a builder brief that names export_page.py reaches the model"),
+    ("call judge spawn filter: the Explore-only clause of spawn_judged is dropped, so a builder with no model field is judged",
+     '    if str(args.get("subagent_type")).strip().lower() != "explore":\n        return False\n    model = str(args.get("model")',
+     '    if False:\n        return False\n    model = str(args.get("model")',
+     "calljudge", "a builder spawn with no model field makes 0 model calls"),
+    ("call judge spawn filter: an Explore on sonnet is judged, so it makes a model call",
+     '    return not model or "haiku" in model',
+     '    return True',
+     "calljudge", "spawn scope: an Explore spawn on sonnet makes 0 model calls"),
+    ("call judge spawn filter: an audit Explore on haiku is not judged",
+     '    return not model or "haiku" in model',
+     '    return not model',
+     "calljudge", "an audit Explore on haiku makes 1 model call"),
+    ("call judge spawn filter: an Explore with no model field is not judged",
+     '    return not model or "haiku" in model',
+     '    return "haiku" in model',
+     "calljudge", "an audit Explore on no model field"),
+    ("call judge spawn filter: the page guard in main is dropped, so an order brief is not sent to the model",
+     'page_named = tool == "Agent" and names_page(args)',
+     'page_named = False',
+     "calljudge", "page order: a builder brief that orders a waiting-page item is denied under spawn-judge"),
+    ("call judge spawn filter: the main judge guard is dropped, so every Agent spawn is judged",
+     'if tool == "Agent" and not (page_named or spawn_judged(args)):',
+     'if False:',
+     "calljudge", "spawn scope: a builder spawn makes 0 model calls"),
 
     # ---- lane-repo-tag. Each mutant breaks one clause of the lane repo tag check, or of git_reads.github_repo and
     # origin_slug, the reading of a checkout's GitHub repo that the rule shares with the roadmap build.
@@ -3322,11 +3382,11 @@ MUTATIONS = [
     # in is_lane_tagged.
     ("lane-floor: a lane create_session below the floor gets the no-model remedy again",
      'hits.append(("agent-model-floor", LANE_MODEL_FLOOR_REASON, floor_model))',
-     'hits.append(("agent-model-floor", MODEL_FLOOR_REASON, floor_model))',
+     'hits.append(("agent-model-floor", __import__("guard_rule9").MODEL_FLOOR_REASON, floor_model))',
      "guard", "floor lane: a lane create_session on haiku is denied with the lane remedy"),
     ("lane-floor: every floor refusal gets the lane remedy, so an Agent spawn names the lane inputs",
      '        refuse(tool, "deny", "agent-model-floor", MODEL_FLOOR_REASON, floor_model)',
-     '        refuse(tool, "deny", "agent-model-floor", LANE_MODEL_FLOOR_REASON, floor_model)',
+     '        refuse(tool, "deny", "agent-model-floor", guard_rule9.LANE_MODEL_FLOOR_REASON, floor_model)',
      "guard", "floor remedy: Agent on haiku keeps the no-model remedy"),
     ("lane-floor: is_lane_create_session is always False, so no lane check fires",
      '    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)',
@@ -3421,12 +3481,15 @@ MUTATIONS = [
      '            if read_verb("push", args):\n                continue',
      '            if False:\n                continue', "guard",
      "a lane's dry run of a push to roadmap with --dry-run is allowed"),
+    # The nested reader reads one level below a shell. The shape-variant case two levels down (nested-bash-c) is the killer.
     ("roadmap-one-writer: a push handed to a shell, eval or ssh is not read",
      '    inner = inner_commands(tokens) if tokens else []',
-     '    inner = []', "guard", "a push to roadmap inside bash -c is refused"),
+     '    inner = []', "guard", "shape: roadmap-one-writer, nested-bash-c"),
+    # The nested reader reads one level below a shell, so the depth-2 case with the cd inside the inner shell is the killer.
     ("roadmap-one-writer: a wrapped push runs in the call's folder, not its segment's cd",
      '        inner_cwd = push_target(segment, script, cwd)[0] or cwd',
-     '        inner_cwd = cwd', "guard", "a push inside bash -c after a cd is judged by the folder it moved to"),
+     '        inner_cwd = cwd', "guard",
+     "a push two shells down, after a cd in the outer script, is judged by the folder it moved to"),
     ("record-reason: the folder refusal reads the generic record reason",
      '    if matched.startswith(RECORD_FOLDER_MATCH):', '    if False:', "guard", "naming the folder"),
     ("roadmap-one-writer: a set_session_tags call on another session voids the own proof",
@@ -3506,7 +3569,7 @@ MUTATIONS = [
      '            lane = tags is not None and LANE_TAG in tags',
      '            lane = tags is not None', "guard",
      "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
-    ("roadmap-one-writer handoff: the lane-or-local gate reads any tag as a lane, so a coordinator's push may hand off a lane's slug",
+    ("roadmap-one-writer handoff: the lane-or-local guard reads any tag as a lane, so a coordinator's push may hand off a lane's slug",
      '            if ((lane or local) and len(destinations) == 1 and root',
      '            if ((tags is not None or local) and len(destinations) == 1 and root', "guard",
      "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
@@ -3632,10 +3695,10 @@ MUTATIONS = [
      '            _print_crash_refuse()\n        sys.exit(0)',
      '            pass\n        sys.exit(0)',
      "guard", "a guard copy without reread_check.py refuses as guard-crash"),
-    ("handoff-unread: a reread_check without its precompact_handoff sibling is let load again",
+    ("handoff-unread: a reread_check without its swlshiv_precompaction sibling is let load again",
      '        if reread_check.ph is None:',
      '        if False:',
-     "guard", "a guard copy without precompact_handoff.py refuses as guard-crash"),
+     "guard", "a guard copy without swlshiv_precompaction.py refuses as guard-crash"),
     ("install-hooks-whole: a failed import of proc_env falls back to a foreign-pid read again",
      'from proc_env import holds_session_tag  # the one home of the exec-environment read (hooks/proc_env.py)\n',
      'try:\n    from proc_env import holds_session_tag\nexcept ImportError:\n'
@@ -3651,22 +3714,13 @@ MUTATIONS = [
      '        sid = payload.get("session_id")\n'
      '        if not sid or not isinstance(sid, str) or not os.path.isfile(ph.reread_flag_path(sid)):',
      "guard", "handoff-unread: a payload that carries agent_id is allowed"),
-    # The checkpoint flag's consume (decision precompact-handoff, rule 3). take_checkpoint in reread_check.py, the one home that
-    # agent_rewrite and rewrite_read_owed both call, returns False without removing the flag, so the handoff write the checkpoint
-    # asked for owes the read again. The anchor is the take_checkpoint test line, the one line of that shape in the guard family.
-    # Its case is test_handoff_wave2.py's, so the row names target "audit".
-    ("handoff-unread: the checkpoint flag is not consumed, so the write it asked for owes the read",
-     "    if not os.path.isfile(ph.checkpoint_flag_path(sid)):",
-     "    if True:",
-     "audit", "the agent's write with the checkpoint flag sets no reread flag"),
-    # The checkpoint flag's time box (decision precompact-handoff, rule 3): take_checkpoint in reread_check.py honours
-    # the flag only while its age is at most AUDIT_HOLD_CAP_SECONDS. The anchor is the age test line, written verbatim
-    # by the builder. The mutant drops the test, so a flag past the cap still exempts the handoff write. Target
-    # "audit": its case is test_handoff_wave2.py's.
-    ("handoff-unread: a checkpoint flag past the hold cap still exempts the write it asked for",
-     "    if checkpoint_age(sid) > AUDIT_HOLD_CAP_SECONDS:",
-     "    if False:",
-     "audit", "the agent's write past the cap owes the read"),
+    # agent_rewrite's window guard (decision precompact-handoff, rule 3): an agent's handoff write outside the post-compaction
+    # window owes no read. The anchor is agent_rewrite's one in_window call; the mutant opens the guard, so the write sets the
+    # read flag outside the window. Target "audit": its case is test_handoff_wave2.py's.
+    ("handoff-unread: an agent's handoff write outside the post-compaction window sets the read flag",
+     "            if in_window(sid):",
+     "            if True:",
+     "audit", "the agent's write outside the window owes no read"),
     # agent-no-mcp-tools (hooks/guard.py 8c, tests/guard/s43811-agent-no-mcp-tools.py): with the agent-and-MCP test off, an
     # agent's call to an unlisted MCP tool passes, so the "refused" cases fail. The required name is one of them.
     ("agent-no-mcp-tools: the agent MCP call is not judged, so an unlisted MCP tool is allowed",
@@ -3677,6 +3731,18 @@ MUTATIONS = [
     ("agent-no-mcp-tools: with no readable allow list every MCP tool is covered, so an agent's listed call is allowed",
      '    return ()\n\n\ndef mcp_allow_covers', '    return ("mcp__*",)\n\n\ndef mcp_allow_covers',
      "guard", "agent-no-mcp-tools: mcp__Claude_Browser__navigate from a designer agent is refused when settings.json has no permissions key"),
+    # ---- handoff-plan-unread (decision precompact-handoff, item 20): the refusal in guard_handoff.py. Its cases are
+    # tests/guard/s43888-handoff-plan-unread.py, run by test_guard.py under GUARD_FAMILY=handoff-plan-unread.
+    ("handoff-plan-unread: the refusal is never printed",
+     '        refuse(tool, "deny", "handoff-plan-unread", HANDOFF_PLAN_UNREAD_REASON % commands, ", ".join(slugs))',
+     '        pass',
+     "guard", "handoff-plan-unread: after compaction, a Agent spawn that names an unread pointed plan is refused"),
+    # ---- handoff-lost-ask (decision precompact-handoff): the refusal in guard_handoff.py. Its cases are
+    # tests/guard/s43893-handoff-lost-ask.py, run by test_guard.py under GUARD_FAMILY=handoff-lost-ask.
+    ("handoff-lost-ask: a removed lost ask is never refused",
+     '            if lost:',
+     '            if False:',
+     "guard", "handoff-lost-ask: a Write that removes a lost ask is refused once"),
     # ---- compaction-audit (decision precompact-handoff, item 16): one mutant per arm the rule needs. Each is
     # judged by test_handoff_wave2.py part 4 (target "audit"), so its required name is one of that suite's checks.
     ("compaction-audit: the refusal is never printed",
@@ -3685,7 +3751,7 @@ MUTATIONS = [
      "audit", "after the read, a Bash call is refused by compaction-audit"),
     ("compaction-audit: the audit helper allows any command that names the helper, so a chained or copied call passes",
      '    return tool == "Bash" and isinstance(command, str) and reread_check.audit_helper_allows(command, handoff)',
-     '    return tool == "Bash" and isinstance(command, str) and "precompact_handoff.py" in command',
+     '    return tool == "Bash" and isinstance(command, str) and "swlshiv_precompaction.py" in command',
      "audit", "the helper command with a chained rm stays refused"),
     ("compaction-audit: the refusal drops the session's transcript path, so an Audit: brief cannot name it",
      "COMPACTION_AUDIT_REASON % pending + note",
@@ -3729,11 +3795,12 @@ MUTATIONS = [
      "guard", "after the disk cleanup call the audit stays owed"),
     # ---- compaction-audit hold (tests/guard/s43741-compaction-audit-hold.py). Its cases are LOG_CHECKS of test_guard.py,
     # so these rows name target "guard". Each anchor is in reread_check.py, one of the guard's anchor files.
-    # A background agent's terminal notice with no reply is not an end: the hold stays until the cap.
+    # A background agent's own terminal notice with no reply ends the hold. The hold has no release by time (decision
+    # precompact-handoff, item 21): without the notice or a report it stays held or pauses; an override lifts one call.
     ("compaction-audit: a background agent's terminal notice with no reply does not open the hold",
      'if seen["noticed"] or (seen["answered"] and not seen["agent"]):',
      "if False:",
-     "guard", "compaction-audit hold: a background agent's terminal notice with no reply opens the hold"),
+     "guard", "compaction-audit hold: a background agent's completed notice with no reply opens the hold"),
     # A sent audit is the hold's to judge: owing it here makes Stop block while the audit agent runs.
     ("compaction-audit: Stop blocks while a sent audit's agent runs, so the hold does not keep the session quiet",
      "if os.path.isfile(ph.reread_flag_path(sid)) or audit_flag_state(sid) == AUDIT_SENT:",
@@ -4175,6 +4242,48 @@ MUTATIONS = [
      'def lint_start_hit_of(tool: str, tool_input) -> str:',
      'def lint_start_hit_of(tool: str, tool_input) -> str:\n    return ""',
      "guard", 'bin/ci-job --lint, background, 3.1 GB free of 926 GB: full, refused'),
+    # The drops-lines-trailer push refusal (decision silent-undo-check-design), read by octopus_push_hit in hooks/guard_merge.py.
+    # Each row kills on the case that names its piece, so the case name is the proof of the cause.
+    ('drops-lines-trailer: the push range is read without excluding the remote\'s refs, so a misplaced commit the remote holds is refused',
+     '"--format=" + _RANGE_FORMAT, source, "--not", refs,',
+     '"--format=" + _RANGE_FORMAT, source,',
+     "guard", "drops-lines-trailer: a push of a topic that merges origin/main, whose misplaced commit origin/main already holds is allowed"),
+    ('drops-lines-trailer: a misplaced line whose path a parsed trailer names is still refused, so the same-path exemption is gone',
+     'refused = [path for path in unread if path is None or path not in named]',
+     'refused = list(unread)',
+     "guard", "drops-lines-trailer: a push of a misplaced line whose path a later commit's parsed trailer names is allowed"),
+    ('drops-lines-trailer: a commit made earlier in the same call is not read, so its misplaced line is never judged',
+     'messages = [m for m, _paths in virtual["pending"] if m]',
+     'messages = []',
+     "guard", "drops-lines-trailer: a commit whose line sits in a middle paragraph, then a push, in one call is refused"),
+    ('drops-lines-trailer: a dry run is judged, so a push that sends nothing is refused',
+     'if not read_verb("push", call[1]):',
+     'if True:',
+     "guard", "drops-lines-trailer: a dry run, --dry-run, of a push whose range holds a misplaced line is allowed"),
+    ('drops-lines-trailer: a clean trailer block counts as unread, so a message git reads is refused',
+     'unread = undo.unread_paths(body, parsed)',
+     'unread = undo.unread_paths(body, parsed) or [None]',
+     "guard", "drops-lines-trailer: a push of a commit whose last paragraph is one trailer block with the line and Co-Authored-By is allowed"),
+    ('drops-lines-trailer: a dry run clears the commits made earlier in the call, so a commit, a dry run and a push are allowed',
+     '                virtual = {"tip": None, "pending": [], "unreadable": False}   # this push sent them',
+     '            virtual = {"tip": None, "pending": [], "unreadable": False}   # this push sent them',
+     "guard", "drops-lines-trailer: a commit whose line sits in a middle paragraph, then a dry run and a push, in one call"),
+    ('drops-lines-trailer: a path-less line gets the empty-commit text, which no trailer lets it clear, so the reword fix is never named',
+     '"reword": DROPS_LINES_REWORD_FIX,',
+     '"reword": DROPS_LINES_EMPTY_COMMIT_FIX,',
+     "guard", "drops-lines-trailer: a push of a path-less Drops-lines line is refused, and the refusal says to reword the line"),
+    ('drops-lines-trailer: an unresolved tip sha is judged as a commit again, so a failed read of the amended tip refuses the push',
+     'if tip is not None and not tip_sha:',
+     'if False:',
+     "guard", "drops-lines-trailer: an amend that gives a misplaced tip a clean message, then a push whose tip read does not resolve"),
+    ("drops-lines-trailer: a same-call amend's new message is not judged, so a misplaced new message is allowed",
+     '        messages.append(tip)',
+     '        pass',
+     "guard", "drops-lines-trailer: a same-call amend whose new message has a misplaced line, then a push, is refused"),
+    ("drops-lines-trailer: a PowerShell here-string message is read as text, so its stray @ joins the last paragraph and a clean commit is refused",
+     '    if readable and any(_is_here_string(paragraph) for paragraph in _commit_paragraphs(args, bodies) or ()):',
+     '    if False:',
+     "guard", "drops-lines-trailer: a PowerShell here-string commit with a clean trailer block"),
 ]
 
 
@@ -4212,12 +4321,15 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_pointer.py": ["pointer"],
     "hooks/guard_rm_var.py": ["rm-var"],
     "hooks/guard_shared_tree.py": ["shared-tree"],
-    # hooks/guard_stream.py holds the agent-full-lint rule: its hit, its reason and the HEAVY suite list. guard.py keeps only the
-    # refuse call, so its row leaves the family out.
+    # hooks/guard_stream.py holds the agent-full-lint rule: its hit, its reason, the HEAVY suite list and the LONG suite table
+    # (suite-seconds.json, read by _long_suites). guard.py keeps only the refuse call, so its row leaves the family out.
     "hooks/guard_stream.py": ["stream", "agent-full-lint"],
     "hooks/guard_push_delete.py": ["push-delete"],
     "hooks/guard_branch_worktree.py": ["branch-worktree"],
-    "hooks/guard_merge.py": ["merge", "dispatch-pr-head"],
+    # hooks/guard_merge.py reads the commit message that the case-new-searched check reads (guard_search_claim.case_new_hit).
+    # The octopus-push reader (octopus_push_hit) holds the drops-lines-trailer push refusal too, so its families meet the
+    # guard_merge mutants.
+    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push", "refuter-line-unread"],
     "hooks/guard_mask_script.py": ["mask-script"],
     "hooks/guard_argv.py": ["argv"],
     "hooks/guard_review_log.py": ["review-log"],
@@ -4228,8 +4340,10 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_impeccable.py": ["impeccable"],
     # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
     "hooks/guard_simulator.py": ["simulator"],
-    # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet four family sections.
-    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc"],
+    # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet these family sections.
+    # copy-of: hooks/test_guard.py: keys of FAMILIES, not importable (its cases run on import); test_mutate_ci checks each key
+    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-ruling-home", "handoff-plan-unread",
+                               "handoff-lost-ask"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
@@ -4245,20 +4359,45 @@ GUARD_MODULE_FAMILIES = {
     # those three family sections.
     "hooks/guard_paths.py": ["paths", "diff", "builder-refuse"],
     # hooks/guard_rule9.py holds the rule 9 family moved out of guard.py: the model floor, the lane-start field rules and the
-    # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, which reads its MCP allow list.
-    "hooks/guard_rule9.py": ["rule9", "agent-no-mcp-tools"],
+    # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, which reads its MCP allow list. The role-model
+    # section's Workflow loop cases reach the script reader too (script_loop_hits), so its loop mutant meets role-model.
+    "hooks/guard_rule9.py": ["rule9", "agent-no-mcp-tools", "role-model"],
+    # hooks/guard_agent_spawn.py holds the agent-spawn rules moved out of guard.py: the role model check, the Opus ceiling,
+    # the round rows and the step-up. Its mutants meet the role-model section, and the rule9 sections (floor step-up,
+    # ceiling and owner-model-word), whose section files say FAMILY = "rule9".
+    "hooks/guard_agent_spawn.py": ["role-model", "rule9"],
+    # hooks/guard_brief.py holds the brief rules moved out of guard.py: the brief-claim probe scan, the prior-work search check
+    # and the destructive-git scan of a brief. Its mutants meet the rule9 section, whose section file says FAMILY = "rule9".
+    "hooks/guard_brief.py": ["rule9"],
+    # hooks/guard_throwaway.py holds the git-throwaway rules moved out of guard.py: the throwaway test and the agent-owned
+    # worktree read. Its one mutant, in_throwaway, meets the write section. The misc section runs agent_owned_worktree, which
+    # this module defines, through guard.py's call, and that call's mutant anchors in guard.py, so no mutant here meets misc.
+    "hooks/guard_throwaway.py": ["write", "misc"],
+    # hooks/guard_review_policy.py holds the review-policy and role-record readers moved out of guard.py: record_branch_of,
+    # role_list_drift and the role-effort and review-policy readers. Its one mutant, the record branch read in record_branch_of,
+    # meets the merge section, whose fork case names roadmap-fork. The role-model section's role-list cases meet role_list_drift.
+    "hooks/guard_review_policy.py": ["role-model", "merge"],
+    # hooks/guard_lane_start.py holds the lane-start combiner moved out of guard.py: lane_start_hits and refuse_lane_start. Six
+    # mutants anchor there (lane-floor, lane-effort-pin, two lane-repo-tag, lane-start-settings, lane-title-slug). The rule9
+    # family's sections hold each one's required case.
+    "hooks/guard_lane_start.py": ["rule9"],
     # hooks/guard_load_brake.py holds the load-brake family moved out of guard.py. Its mutants meet the load-brake section.
     "hooks/guard_load_brake.py": ["load-brake"],
     # hooks/guard_scratchpad_owner.py holds the scratchpad-owner family moved out of guard.py. Its mutants meet that family's sections.
     "hooks/guard_scratchpad_owner.py": ["scratchpad-owner"],
     # hooks/guard_agent_tree_scratch.py holds the agent-tree-scratch rule. Its mutants meet that family's section.
     "hooks/guard_agent_tree_scratch.py": ["agent-tree-scratch"],
-    # hooks/guard_search_claim.py holds the send-time Sheet check rule and the gripe check rule. Its mutants meet the
-    # search-claim-matches-search and check-before-add sections.
-    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add"],
+    # hooks/guard_search_claim.py holds the send-time Sheet check rule, the gripe check rule and the case-new-searched rule.
+    # Its mutants meet the search-claim-matches-search, check-before-add, case-new-searched and refuter-line-unread sections.
+    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add", "case-new-searched", "refuter-line-unread"],
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
+    # hooks/guard_pages.py holds the question-form loader the page rules call, the family copy of the crash refusal it prints,
+    # and the page-family rules moved from guard.py. Its two anchored mutants (the copy's install folder and its crash exit)
+    # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
+    # the cases of mockup_home_hit and page_design_hit. No mutant is anchored in those rules yet.
+    "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }
@@ -4269,13 +4408,8 @@ GUARD_MODULE_DROPPED_SUITES = {
     "hooks/guard.py": ["merge/test_merge.py", "hooks/test_wrappers.py", "lint/test_layout.py",
                        "lint/test_report_guard_stamped.py"],
 }
-# The twelve modules the write-family move adds empty (decision guard-split-by-family). A module with no rule has no
-# mutant to kill, so it takes no row until a later family move puts its first rule in it.
-EMPTY_MOVE_REASON = ("empty in the write-family move (decision guard-split-by-family): its family's rules move in a later "
-                     "move, and the module takes its row with its first rule")
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
-    "hooks/guard_pages.py": EMPTY_MOVE_REASON,
 }
 # The gold standard: the guard's own suite against the same mechanical mutants, so the comparison is
 # one engine to one engine. The hand-written MUTATIONS above kill 100% by construction (any survivor
@@ -4739,7 +4873,7 @@ _PATH_NAMES = frozenset(("Path", "PurePath", "PurePosixPath", "PureWindowsPath",
 _PATH_METHODS = frozenset(("Path", "PurePath", "joinpath", "abspath", "realpath", "normpath", "with_name"))
 _FILE_CALLS = frozenset(("open", "copy", "copy2", "copyfile", "copytree", "move", "run", "call", "check_call",
                          "check_output", "Popen", "read_text", "read_bytes"))
-_LOADERS = frozenset(("spec_from_file_location", "SourceFileLoader", "run_path"))
+_LOADERS = frozenset(("spec_from_file_location", "SourceFileLoader", "run_path", "load_family"))  # load_family: merge.py's loader of a family file, by its first argument (decision merge-split-by-family)
 
 
 class _Profile(tuple):
@@ -4784,8 +4918,8 @@ def _load_profile(source: str):
     """(stems, loads, reads) of one Python text, read from its `ast` tree (never its text, so a comment, a string or a
     docstring that names a file is not a load). `stems` are the modules it imports or loads by name: `import`, `from ...
     import`, `importlib.import_module` and `__import__` with a literal name. `loads` are the basenames of the string
-    constants in the path argument of a file loader (`spec_from_file_location`, `SourceFileLoader`, `runpy.run_path`, never
-    the module-name argument). `reads` are the basenames of the string constants of each path expression that copies, opens
+    constants in the path argument of a file loader (`spec_from_file_location`, `SourceFileLoader`, `runpy.run_path`,
+    `load_family` (its first argument), never the module-name argument). `reads` are the basenames of the string constants of each path expression that copies, opens
     or runs a file: an argument of `open`, `shutil.copy*`, `subprocess.run` and the like (`_FILE_CALLS`), and a `os.path.join`,
     `Path` or `/` expression (`_PATH_NAMES`, `_PATH_METHODS`). A text that does not parse has an empty profile.
 
@@ -5127,7 +5261,7 @@ def _load_profile(source: str):
                 if isinstance(first, ast.Constant) and isinstance(first.value, str):
                     stems.add(last(first.value))
             elif func in _LOADERS:
-                skip = 0 if func == "run_path" else 1  # the first argument of the other two is the module name
+                skip = 0 if func in ("run_path", "load_family") else 1  # the first argument of the other two is the module name
                 parts = list(node.args[skip:]) + [kw.value for kw in node.keywords if kw.arg not in ("name", "fullname")]
                 scope = scope_of(node)
                 for part in parts:
@@ -5243,6 +5377,48 @@ def _glob_hit(path: str, reader: str, record) -> bool:
     return head.count("/") == folder.count("/") and fnmatch.fnmatchcase(head, folder) and fnmatch.fnmatchcase(name, base)
 
 
+def _loads_family(loader: str, path: str, profile_of) -> bool:
+    """True when the module `loader` loads the family file `path` by path (decision merge-split-by-family): the family file is
+    `<loader>_<family>.py` beside the loader, and the loader's profile reads its basename (`load_family` in merge.py)."""
+    folder, name = os.path.split(path)
+    prefix = os.path.splitext(os.path.basename(loader))[0] + "_"
+    return os.path.splitext(name)[0].startswith(prefix) and os.path.dirname(loader) == folder and name in profile_of(loader)[1]
+
+
+def _by_stem(tracked) -> dict:
+    """A module stem -> the tracked .py files with that stem."""
+    by_stem = {}
+    for item in tracked:
+        if item.endswith(".py"):
+            by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
+    return by_stem
+
+
+def _family_loaders(path: str, by_stem: dict, profile_of) -> set:
+    """The tracked loaders of the family file `path` (see _loads_family)."""
+    return {loader for files in by_stem.values() for loader in files if _loads_family(loader, path, profile_of)}
+
+
+def family_loaders_in(path: str, tracked, root: str, cache: dict) -> set:
+    """The tracked loaders of the family file `path`, each profile read through `cache` (see _family_loaders)."""
+    return _family_loaders(path, _by_stem(tracked), lambda item: _profile_of(item, root, cache))
+
+
+def _family_suite(item: str, path: str, by_stem: dict, profile_of) -> bool:
+    """True when the suite `item` is the suite of the family file `path` (decision merge-split-by-family). The suite is
+    `test_<family>.py` beside the family file and imports its loader. A family file takes the loader's whole set as well
+    (reading_suites), so this suite is one more pick, not the only one."""
+    folder = os.path.dirname(path)
+    stem = os.path.splitext(os.path.basename(path))[0]
+    for loader_stem in profile_of(item)[0]:
+        for loader in by_stem.get(loader_stem, []):
+            prefix = os.path.splitext(os.path.basename(loader))[0] + "_"
+            if _loads_family(loader, path, profile_of) \
+                    and os.path.basename(item) == "test_%s.py" % stem[len(prefix):] and os.path.dirname(item) == folder:
+                return True
+    return False
+
+
 def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
     """The tracked `test_*.py` suites that test any of `paths`. Per path: each one beside it (`test_<stem>.py`,
     `test_<stem>_*.py`), whether or not it parses, and each one whose profile (`_load_profile`) reads it. A suite loads a
@@ -5260,10 +5436,7 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
     is the folder the tracked paths open from, and `cache` maps each tracked path to its profile, so each file is read and
     parsed once. A file that cannot be read has an empty profile."""
     import re
-    by_stem = {}  # a module stem -> the tracked .py files with that stem
-    for item in tracked:
-        if item.endswith(".py"):
-            by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
+    by_stem = _by_stem(tracked)
 
     def profile_of(item):
         return _profile_of(item, root, cache)
@@ -5322,6 +5495,11 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
             reached[suite] = seen
             reached_stems[suite] = followed
     names = set()
+    # A family file takes every suite its loader takes (merge.py loads merge_lane_lint.py, so a change to the family runs what a
+    # change to merge.py runs), and its own suite on top (_family_suite). The loader's picks are worked out by this same function.
+    loaders = set().union(*(_family_loaders(path, by_stem, profile_of) for path in paths))
+    if loaders:
+        names |= reading_suites(sorted(loaders), tracked, chain, root, cache)
     for path in paths:
         folder, name = os.path.split(path)
         stem, extension = os.path.splitext(name)
@@ -5331,7 +5509,8 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
                     or _profile_loads(profile_of(item), stem, extension) \
                     or reads_match(item, path) \
                     or path in reached.get(item, ()) \
-                    or (extension == ".py" and stem in reached_stems.get(item, ())):
+                    or (extension == ".py" and stem in reached_stems.get(item, ())) \
+                    or (extension == ".py" and _family_suite(item, path, by_stem, profile_of)):
                 names.add(item)
     return names
 
@@ -5468,12 +5647,15 @@ def tests_for_main(argv) -> int:
         if tracked is None:
             print("ERROR %s" % reason)
             return 2
-        names = suites_for_paths([path], tracked, union=False)
+        cache = {}
+        names = suites_for_paths([path], tracked, union=False, cache=cache)
         stem, extension = os.path.splitext(os.path.basename(path))
-        # The runner reads each guard section file, so it stands for a section file that loads the module. A path with a
-        # family row drops that name below, so its section scan is not run.
+        # A family file also stands for its loaders (their suites are in names through reading_suites), so a section file that
+        # loads a loader counts for it too. The runner reads each guard section file, so it stands for a section file that loads
+        # the module. A path with a family row drops that name below, so its section scan is not run.
+        stems = {stem} | {os.path.splitext(os.path.basename(loader))[0] for loader in family_loaders_in(path, tracked, os.curdir, cache)}
         if extension == ".py" and path not in GUARD_MODULE_FAMILIES \
-                and any(_loads_module(source, stem) for source in _guard_section_sources(tracked)):
+                and any(_loads_module(source, name) for source in _guard_section_sources(tracked) for name in stems):
             names.add("hooks/test_guard.py")
         if path in GUARD_MODULE_FAMILIES:
             # The whole `hooks/test_guard.py` loads every guard module and takes minutes per mutant, so only its families run.
@@ -5541,6 +5723,7 @@ def run_suite(suite: str, variable: str, copy_path: str, config_dir: str, only=N
     env["CLAUDE_CONFIG_DIR"] = config_dir
     env.pop("MUTATE_ONLY", None)
     env.pop("MUTATE_SHARD", None)  # the shard picks mutants for this run; a suite must not read it
+    env.pop("MUTATE_SINCE", None)  # the base for the rows this run adds; a suite must not read it
     if only:
         env["MUTATE_ONLY"] = only  # the suites run just the cases whose name holds this
     # stderr goes to a temp file, not a pipe: test_guard.py leaves a `sleep 300` that holds the suite's
@@ -5589,6 +5772,56 @@ def mutation_parts(entry):
     return label, old, new, target, required, only_on
 
 
+# MUTATE_SINCE=<full sha> runs only the rows that the commit lacks, or lists with another row. A row is the same only when
+# the whole row matches, target and only_on included. The commit is read with git show and its text is parsed, never run:
+# the MUTATIONS table and each hooks/mutants/*.py ROWS list are read with ast.literal_eval, so no code from the base runs.
+def _base_text(root, sha, rel):
+    """The text of `rel` at commit `sha`. Raise ValueError when git cannot show it."""
+    done = _nowindow.run(["git", "-C", root, "show", "%s:%s" % (sha, rel)], capture_output=True, encoding="utf-8",
+                         errors="replace", stdin=subprocess.DEVNULL)
+    if done.returncode != 0:
+        raise ValueError("%s cannot be read at %s: %s" % (rel, sha, done.stderr.strip()))
+    return done.stdout
+
+
+def _literal_assign(text, name, rel):
+    """The value of the module-level `name = <literal>` assignment in `text`. Raise ValueError when there is none,
+    the text does not parse, or the value is not a literal."""
+    try:
+        tree = ast.parse(text, filename=rel)
+    except SyntaxError as error:
+        raise ValueError("%s does not parse: %s" % (rel, error)) from error
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == name for target in node.targets):
+            try:
+                return ast.literal_eval(node.value)
+            except (ValueError, TypeError, SyntaxError) as error:
+                raise ValueError("%s: %s is not a literal (%s)" % (rel, name, error)) from error
+    raise ValueError("%s has no %s assignment" % (rel, name))
+
+
+def base_mutation_rows(sha):
+    """The rows that commit `sha` holds, as mutation_parts tuples: its MUTATIONS table, then the ROWS of each direct
+    hooks/mutants/*.py file. Raise ValueError when `sha` is not a full sha, a file cannot be read, a table is not a
+    literal, or a row is not a tuple of 3 to 6 fields. An unreadable base is an error, never no new rows."""
+    if len(sha) != 40 or any(ch not in "0123456789abcdef" for ch in sha):
+        raise ValueError("%r is not a full commit sha" % sha)
+    root = os.path.dirname(HERE)
+    rel = "hooks/mutate_guard.py"
+    rows = list(_literal_assign(_base_text(root, sha, rel), "MUTATIONS", rel))
+    listed = _nowindow.run(["git", "-C", root, "ls-tree", "-r", "--name-only", sha, "--", "hooks/mutants"],
+                           capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+    if listed.returncode != 0:
+        raise ValueError("hooks/mutants cannot be listed at %s: %s" % (sha, listed.stderr.strip()))
+    for name in listed.stdout.splitlines():
+        if name.endswith(".py") and posixpath.dirname(name) == "hooks/mutants":
+            rows.extend(_literal_assign(_base_text(root, sha, name), "ROWS", name))
+    for row in rows:
+        if not isinstance(row, tuple) or not 3 <= len(row) <= 6:
+            raise ValueError("a row of %s is not a tuple of 3 to 6 fields: %r" % (sha, row))
+    return {mutation_parts(row) for row in rows}
+
+
 # The folders a copied guard reads beside its hooks folder. lay_out and main copy each one from git's own list of its
 # files (`tracked_tree.copy_tracked`), and the saved-verdict key digests the same folders, so the key cannot drift from the copy.
 # testing/ holds tracked_tree.py, which lays out those copies and which this module imports, so an edit there changes the key too.
@@ -5599,11 +5832,22 @@ GUARD_READ_FOLDERS = ("lint", "janitor", "skills", "testing")
 # clear_rule.py fails that import, so the merge read ends early and never reaches its time limit. settings.json is the
 # guard's allow list for an agent's MCP call (guard.py mcp_allow_entries reads it beside the hooks folder, and
 # test_call_judge.py reads the checkout's copy). Without it a copy reads an empty allow list and covers no MCP tool.
+# hooks/shared_names.py is the claude-artifacts db prefix that lint/_transcript.py loads by path from
+# `<lint's parent>/hooks/`. guard_tree copies the hooks modules flat, so a copy has no hooks/ folder
+# without this entry, and the read fails.
 # lay_out_guard_reads copies them, and the saved-verdict key digests the same files.
 GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "merge.py"),
+                    os.path.join("merge", "merge_lane_lint.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
-                    os.path.join("settings.json"))
+                    os.path.join("hooks", "shared_names.py"),
+                    # The judge rows: a copied judge reads its model and effort from this record, beside the copy (no pointer).
+                    os.path.join("docs", "decisions", "agent-model-cap.md"),
+                    os.path.join("settings.json"),
+                    # The LONG table and the selector it is checked against: hooks/guard_stream.py reads both from the clone beside its
+                    # hooks folder, so a copy with neither reads the pointer clone's and its long suites come out wrong.
+                    os.path.join(".github", "scripts", "suite-seconds.json"),
+                    os.path.join(".github", "scripts", "touched-tests.py"))
 # The folder the suites read from the checkout and no copy holds: test_guard.py reads its section files from tests/guard.
 # lay_out copies no folder of it. The saved-verdict key digests it, so an edit to it misses the saved verdicts.
 KEY_ONLY_FOLDERS = ("tests/guard",)
@@ -5611,12 +5855,13 @@ KEY_ONLY_FOLDERS = ("tests/guard",)
 
 def lay_out_guard_reads(root: str) -> None:
     """Copy into `root` the files of GUARD_READ_FILES, from the checkout, that a copied guard family reads from beside its
-    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, and settings.json (the allow list
-    the guard reads for an agent's MCP call). The folders of GUARD_READ_FOLDERS come from the
-    callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator refusal imports
-    janitor/sweep.py and fails open without it.
+    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, hooks/shared_names.py,
+    docs/decisions/agent-model-cap.md (the judge rows), settings.json (the allow list the guard reads for an agent's
+    MCP call), and the LONG table and its selector (.github/scripts/suite-seconds.json, touched-tests.py). The folders of GUARD_READ_FOLDERS come
+    from the callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator
+    refusal imports janitor/sweep.py and fails open without it.
     A guard copy gets its own `root`. The override copies sit one folder below `work`, so `main` calls this
-    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, five files (about 761 KB), and
+    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, nine files (about 1125 KB), and
     `main` makes one more under `work`. The folders copy_tracked lays out add git's list (253 files, about 5.4 MB,
     at this commit) to each copy. They stay until the run ends, when `work` is removed. Without these, arms that
     read them fail on every mutant alike, and the clean-layout control (`run_controls`) reads red."""
@@ -5693,6 +5938,9 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         root = os.path.join(work, "%s_%s" % (stem, mutate_shared.safe_name(name)))
         tree = os.path.join(root, "hooks")
         mutate_shared.guard_tree(tree)
+        # stall_watch.py reads the check-in fire time through ../lint/_transcript.py, so the copy needs root/lint.
+        os.makedirs(os.path.join(root, "lint"), exist_ok=True)
+        shutil.copy(os.path.join(HERE, "..", "lint", "_transcript.py"), os.path.join(root, "lint"))
         tracked_tree.copy_tracked(root, "actions/ci-done-comment", root=os.path.dirname(HERE))
         copy_path = os.path.join(tree, "stall_watch.py")
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
@@ -5793,7 +6041,7 @@ def verdict_digest(sources):
     lay_out copies from, then KEY_ONLY_FOLDERS, which the suites read there and no copy holds. An edit to any of them misses
     the saved verdicts. Each file is keyed by its path relative to its root, never an absolute path, so two checkouts with
     the same files share verdicts. Cost: a named run reads about 20 MB (511 files under hooks, lint, janitor, skills and
-    testing, plus five files, settings.json among them), plus tests/guard (113 files, about 3.4 MB) at this commit, once,
+    testing, plus six files, settings.json among them), plus tests/guard (113 files, about 3.4 MB) at this commit, once,
     before its first mutant. None when no verdict folder is named: nothing is digested, saved or reused."""
     if not os.environ.get(mutate_shared.VERDICT_DIR_ENV):
         return None
@@ -5902,6 +6150,20 @@ def main() -> int:
         if not chosen:
             print("ERROR no mutation named: %s" % only)
             return 1
+
+    # MUTATE_SINCE=<full sha> keeps the rows the commit lacks, or lists with another row. With no such row it prints
+    # the count and runs none. An unreadable base is an error that runs no row. It filters after MUTATE_ONLY.
+    since = os.environ.get("MUTATE_SINCE")
+    if since:
+        try:
+            base = base_mutation_rows(since)
+        except ValueError as error:
+            print("ERROR MUTATE_SINCE: %s" % error)
+            return 1
+        chosen = [entry for entry in chosen if mutation_parts(entry) not in base]
+        if not chosen:
+            print("0 mutations added since %s" % since)
+            return 0
 
     # The pid in the name lets merge.py's sweep remove this folder after a run that died before its cleanup.
     # The signal handlers go on before the folder is made, so a TERM, HUP or INT ends the run through the `finally` below.

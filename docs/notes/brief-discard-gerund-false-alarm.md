@@ -1,0 +1,1 @@
+- brief-discard-gerund-false-alarm: "avoid running", "without running", "instead of", "rather than", "will not", bare "not", and a `$ ` line under "Never run:" before a discard span are denied (hooks/guard_brief.py `_brief_prohibits`). Decision: brief-destructive-git. Seen: 2026-12-08 x1

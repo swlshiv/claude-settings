@@ -478,6 +478,48 @@ def workflow_builder_refused(old_text: str, new_text: str) -> bool:
             or workflow_drops_tests(old_text, new_text))
 
 
+def without_conflict_hunks(text: str, keep_bodies: bool = False) -> str:
+    """`text` with each conflict hunk, from its `<<<<<<<` line to its `>>>>>>>` line, cut out; an unclosed hunk
+    runs to the end. The lines left are the ones git merged clean: both sides agree on them, or only one side changed them.
+    With `keep_bodies`, the marker lines go (`<<<<<<<`, `=======`, `>>>>>>>` at column 0, as git writes them) and the base
+    section of a diff3 hunk goes (its `|||||||` line down to the `=======` line: it is neither side). Each side's other
+    lines stay, so a step that a hunk boundary splits reads as one step."""
+    kept, inside, base = [], False, False
+    for line in lf_text(text).splitlines(keepends=True):
+        if not inside and line.startswith("<<<<<<<"):
+            inside = True
+        elif inside and line.startswith(">>>>>>>"):
+            inside = base = False
+        elif keep_bodies and inside and line.rstrip("\n") == "=======":
+            base = False
+        elif keep_bodies and inside and line.startswith("|||||||"):
+            base = True
+        elif keep_bodies and inside and base:
+            pass
+        elif keep_bodies or not inside:
+            kept.append(line)
+    return "".join(kept)
+
+
+def without_comment_lines(text: str) -> str:
+    """`text` without each line whose first non-blank character is `#`, at any indent, in a hunk or not. A comment
+    between a step's keys must not end the step read (`workflow_step_lines` stops at a line shallower than the keys)."""
+    return "".join(line for line in text.splitlines(keepends=True) if not line.lstrip().startswith("#"))
+
+
+def workflow_result_refused(before: str, after: str) -> bool:
+    """The merge route's verdict on a conflicted workflow `before` (git's markers still in it) resolved to `after`:
+    the builder's check on the change, and on the lines the resolution takes from a conflict hunk, so a disabling
+    line that one side already held and the resolution keeps is refused too. A line outside every hunk is one git
+    merged clean, so it counts as unchanged. Each text is read without its marker lines, diff3 base sections and
+    comment-only lines: a step whose run line sits in a hunk that is still open is read whole, so resolving hunk 1
+    to a disabler is refused before hunk 2 is.
+    Builders use `workflow_builder_refused` only."""
+    before_read, after = without_comment_lines(without_conflict_hunks(before, keep_bodies=True)), without_comment_lines(without_conflict_hunks(after, keep_bodies=True))
+    baseline = without_comment_lines(without_conflict_hunks(before))
+    return workflow_builder_refused(before_read, after) or workflow_builder_refused(baseline, after)
+
+
 def workflow_pairs(tool_input, full: str):
     """The (old, new) texts a write tool call makes of a workflow: an Edit's old and new string, each edit
     of a MultiEdit, a Write's file on disk (empty if none) and its content; None when the call has none."""
@@ -500,6 +542,42 @@ def workflow_pairs(tool_input, full: str):
     if not pairs or any(not isinstance(o, str) or not isinstance(n, str) for o, n in pairs):
         return None
     return pairs
+
+
+def lf_text(text: str) -> str:
+    """`text` with each CRLF as LF, so a Windows checkout and an Edit's LF strings meet on one line end."""
+    return text.replace("\r\n", "\n")
+
+
+def written_pair(tool_input, full: str):
+    """`(before, after)`: the whole text of the file at `full` and the whole text it holds once a Write, Edit or
+    MultiEdit makes its change, all with LF line ends; None when the call is none of these, the file is
+    unreadable, or an edit's old text is not in the file. `workflow_pairs` reads only the strings of an edit, so
+    a lone added line has no run line near it; this reads the file the edit lands in. An Edit's strings are LF,
+    and a Windows checkout holds CRLF, so both sides are read as LF."""
+    if not isinstance(tool_input, dict):
+        return None
+    try:
+        with open(full, encoding="utf-8", errors="replace", newline="") as handle:
+            before = lf_text(handle.read())
+    except Exception:
+        return None
+    if "content" in tool_input:
+        return (before, lf_text(tool_input["content"])) if isinstance(tool_input["content"], str) else None
+    edits = tool_input.get("edits")
+    if not isinstance(edits, list):
+        edits = [tool_input]
+    after = before
+    for edit in edits:
+        old = edit.get("old_string") if isinstance(edit, dict) else None
+        new = edit.get("new_string") if isinstance(edit, dict) else None
+        if not isinstance(old, str) or not isinstance(new, str):
+            return None
+        old, new = lf_text(old), lf_text(new)
+        if not old or old not in after:
+            return None
+        after = after.replace(old, new) if edit.get("replace_all") else after.replace(old, new, 1)
+    return before, after
 
 
 def design_folder():
@@ -785,6 +863,13 @@ def role_write_hit(role: str, tool_input, target: str, cwd: str, session_id: str
             where = where[:len(where) - len(rel)] if rel and where.endswith(rel) else ""
             if where and norm(rel).lstrip("/") in merge_route_paths(merge_conflicts(where) or ()):
                 return ""
+            # A conflicted workflow is the author's when the whole file after the write passes the builder's check
+            # (ruling B). An edit's own strings are no proof: a lone `if: false` line has no run line near it.
+            if where and is_workflow_rel(rel) and norm(rel).lstrip("/") in merge_workflow_paths(
+                    merge_conflicts(where) or ()):
+                whole = written_pair(tool_input, full)
+                if whole is not None and not workflow_result_refused(*whole):
+                    return ""
         return target
     if role == WRITER_ROLE:
         return "" if rel.lower().endswith(".md") else target
@@ -886,11 +971,20 @@ def merge_tree(root: str, ours: str, theirs: str):
 def merge_route_paths(conflicts):
     """The paths a test-author owns in a merge that left `conflicts` (decision builders-cannot-edit-tests).
     The route needs a test path or a mutation test (`AUTHOR_MUTATION_TESTS`) among the conflicts, and covers
-    product paths only: a workflow, test config or manifest keeps its own content check (`role_offences`),
-    so it is no product path."""
+    product paths only: a workflow, test config or manifest is no product path. Test config and manifests pass by
+    path, and only package.json and pyproject.toml have a content check (`role_offences`). A conflicted workflow of such a merge is `merge_workflow_paths`'s."""
     if not any(is_test_rel(path) or is_mutation_test_rel(path) for path in conflicts):
         return []
     return [path for path in conflicts if not (is_workflow_rel(path) or author_path_ok(path))]
+
+
+def merge_workflow_paths(conflicts):
+    """The conflicted workflow paths a test-author may write in a merge that left `conflicts` (decision
+    builders-cannot-edit-tests, ruling B). Like `merge_route_paths`, it needs a test path or a mutation test among
+    the conflicts. A workflow git merged clean is no conflict, so it is none of these."""
+    if not [path for path in conflicts if is_test_rel(path) or is_mutation_test_rel(path)]:
+        return []
+    return [path for path in conflicts if is_workflow_rel(path)]
 
 
 def merge_conflicts(root: str):
@@ -1398,7 +1492,8 @@ def _edit_dropped(first, second, base, result, union=()) -> bool:
     its version. Both parents changed it from the base: the result keeps one version at most, so one parent's edit
     is dropped, even when the edits only rename a case or flip its verdict. One changed it: the result must keep
     that version, since the base version drops that parent's edit. A key in `union` is one the result built from
-    both parents' entries (`_union_keys`): it drops no edit."""
+    both parents' entries (`_union_keys`), or a case whose body the result rewrote to a version that neither parent
+    nor the base holds (`merge_test_issue` refuses that one as a body): it drops no edit."""
     for key in set(first) & set(second) - set(union):
         mine, theirs, origin = first[key], second[key], base.get(key)
         if mine != theirs and (origin not in (mine, theirs) or result.get(key) == origin):
@@ -1469,7 +1564,13 @@ def merge_test_issue(result, first, second, elsewhere, base=None):
         unions = _union_keys(read)
         # A parent's rename or flip is an edit too: a result that drops it is lost. A parent that only renamed or
         # flipped a case that the other parent left as the base had it is kept by the exact reading.
-        if _edit_dropped(*({key: dump for key, (dump, _) in p["cases"].items()} for p in read)) \
+        dumps = [{key: dump for key, (dump, _) in p["cases"].items()} for p in read]
+        # A case resolved to a third body (neither parent's, not the base's) keeps its key and drops no case: the body
+        # check above has refused it as a body, and a "lost" reason would tell the builder a case is missing.
+        rewritten = {key for key, dump in dumps[3].items()
+                     if key in dumps[0] and key in dumps[1]
+                     and dump not in (dumps[0][key], dumps[1][key], dumps[2].get(key))}
+        if _edit_dropped(*dumps, union=rewritten) \
                 or _edit_dropped(*(_key_versions(p) for p in read), union=unions):
             issues.add("lost")
     # A statement a parent holds (not an import, not a comment) that the result no longer holds, unless the result
@@ -1620,7 +1721,13 @@ def role_offences(root: str, top: str, role: str, paths, old: str, new=None, con
             continue
         if role == AUTHOR_ROLE and is_workflow_rel(rel) and all(
                 is_workflow_rel(n) or author_path_ok(n) for n in names):
-            bad = not workflow_test_steps_only(text_at(root, old, rel, top), text_at(root, new, rel, top))
+            before, after = text_at(root, old, rel, top), text_at(root, new, rel, top)
+            # A conflicted workflow of a test-conflict merge: `old` holds git's markers, so the check reads the
+            # whole file, as the write check does.
+            if all(norm(n) in merge_workflow_paths(conflicts) for n in names):
+                bad = workflow_result_refused(before, after)
+            else:
+                bad = not workflow_test_steps_only(before, after)
         elif role == AUTHOR_ROLE:
             bad = not all(author_path_ok(n) for n in names)
             if not bad and basename(rel) == "package.json":

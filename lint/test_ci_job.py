@@ -79,14 +79,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
-from _test_standin import write_standin  # noqa: E402  the one home of a stand-in: a .cmd twin on Windows (lint/_test_standin.py)
+from _test_standin import program_named, write_standin  # noqa: E402  the one home of a stand-in: a .cmd twin on Windows, and of program_named (lint/_test_standin.py)
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
-from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, drop_condition, unwrap  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, and of the debt job's name
+from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, drop_condition, eval_value, unwrap, yaml_scalar  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, of the debt job's name, and of the if: reader
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
 from pin_note import ENV as PIN_NOTE_ENV  # noqa: E402  the one home of the pin note's variable (hooks/pin_note.py)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
+from test_ci_scope import suites_term  # noqa: E402  the suites term every suite step carries (decision scope-queue-steps)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py): on Windows PATH's bash may be the WSL launcher, which drops the env
 RUN_FOLDER = _test_temp.run_folder()
 CHECKOUT = os.path.abspath(os.path.join(HERE, ".."))
@@ -103,6 +104,25 @@ ENV.pop("CI_JOB_HEAD_SHA", None)  # the lane lint's pushed head: a case sets it,
 ENV.pop("CI_JOB_NO_CACHE", None)  # the rerun cache's knob: a case sets it, and the cache cases need it absent
 ENV["XDG_CACHE_HOME"] = os.path.join(RUN_FOLDER, "xdg-cache")  # the rerun cache's store: no case writes the real ~/.cache
 ENV.pop("VERDICT_HANG_SECONDS", None)  # ci-job's 600 s default is what the hang-stop cases read: a caller's value, from a CI step, must not leak in
+# THE CPU WAIT, STOOD IN (testing/cpu_wait.py). A --lint run waits for the CPU as the caller `lint`, and a live wait reads this host's
+# load with no time cap. Every run of bin/ci-job that a case starts runs under WAIT_PATCH, whether the case takes a launcher of its
+# own or none: the wait records its caller into the run's cpu-waits.txt and returns at once. A case's own launcher runs after the
+# stand-in, so no launcher drops it. A child process the run starts is not patched, so no step runs the wait.
+TESTING_DIR = os.path.abspath(os.path.join(HERE, "..", "testing"))
+WAITS_FILE = "cpu-waits.txt"
+RUNNER_TAIL = "import runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')\n"  # the script named first, then its argv
+WAIT_PATCH = (
+    "import sys\n"
+    "from unittest import mock\n"
+    "sys.path.insert(0, %r)\n"
+    "import cpu_wait, guard_load_brake\n"
+    "class _Recorder(cpu_wait.Recorder):\n"
+    "    def __call__(self, caller, *args, **kwargs):\n"
+    "        with open(%r, 'a', encoding='utf-8') as f:\n"
+    "            f.write(caller + '\\n')\n"
+    "        return super().__call__(caller, *args, **kwargs)\n"
+    "mock.patch.object(guard_load_brake, 'wait_for_cpu', _Recorder()).start()\n"
+)
 # Windows: a stand-in named with no extension is never run for `git` or `pipx`, since CreateProcess starts only .exe files.
 EXTENSIONLESS_STAND_IN_SKIP = "an extensionless stand-in on PATH cannot shadow git.exe or pipx.exe under CreateProcess"
 
@@ -137,7 +157,33 @@ SUMMARY_ANY = re.compile(r"^(?:summary: )?(?:ran|would run) \d+ of \d+ steps$") 
 NOT_RUN = re.compile(r"^not run(?! locally)\b")  # a step --lint does not run: its own line, never a verdict
 
 
-class Job(unittest.TestCase):
+class CpuWaitRecord:
+    """The CPU wait of a case's ci-job runs, stood in (WAIT_PATCH). A mixin with no test methods, so a class that takes it
+    runs only its own cases: wait_launch is the launcher the runs take, and waits is the callers the wait recorded."""
+
+    def wait_patch(self):
+        """WAIT_PATCH for this case's runs. Its record, WAITS_FILE, sits in a folder of its own, outside the throwaway repo, so no
+        run's diff reads it."""
+        if not hasattr(self, "waits_path"):
+            folder = tempfile.mkdtemp(prefix="cijob_waits_", dir=RUN_FOLDER)
+            self.addCleanup(shutil.rmtree, folder, True)
+            self.waits_path = os.path.join(folder, WAITS_FILE)
+        return WAIT_PATCH % (TESTING_DIR, self.waits_path)
+
+    def wait_launch(self):
+        """The launcher of a run that takes none of its own: the stand-in, then the script."""
+        return ("-c", self.wait_patch() + RUNNER_TAIL)
+
+    def waits(self):
+        """The callers the CPU wait recorded in this case's runs, in call order: [] when no wait ran."""
+        path = getattr(self, "waits_path", None)
+        if path is None or not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as f:
+            return [line.strip() for line in f if line.strip()]
+
+
+class Job(CpuWaitRecord, unittest.TestCase):
     NPM_OK = 'touch installed.marker\necho "$*" >> npm-calls.txt'  # an npm stub that succeeds and records its arguments
 
     def setUp(self):
@@ -159,6 +205,11 @@ class Job(unittest.TestCase):
         before the script, such as `-c` with a launcher's code. job: the job the steps belong to; other: the steps of a second
         job named `other` (by default one step that exits 1), which runs on other_runner; extra: more jobs, each (name, runner,
         steps)."""
+        if not launch:  # the CPU wait is stood in for every run: the run's own launcher, or wait_launch's
+            launch = self.wait_launch()
+        else:  # a case's own launcher is ("-c", code) ending in RUNNER_TAIL; the stand-in runs before its code, so it cannot drop the wait
+            assert launch[0] == "-c", "a case's launcher is ('-c', code): %r" % (launch,)
+            launch = ("-c", self.wait_patch() + launch[1])
         path = os.path.join(self.root, "wf.yml")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(workflow(*steps, job=job, other=other, other_runner=other_runner, extra=extra))
@@ -605,6 +656,30 @@ class HangExitsOne(Job):
         self.assertIn("FAIL - case name", step_line(lines, "hang-exit1"), "a HANG-shaped line with exit 1 reads another line as the verdict: " + out)
 
 
+class DiskStopStep(Job):
+    """A verdict disk stop ends its child and exits 28 with one DISK line on stdout (decision disk-stop). ci-job reads that line as the
+    step's reason, as it reads the HANG line: the step line carries the DISK text and the step reads unknown, never a FAIL. The stub
+    prints the line itself, as the HangExitsOne stub does, so this checks the reader and not the verdict."""
+
+    DISK_LINE = ("DISK home: 3.0 GB free of 100 GB, under the stop floor: sweep with "
+                 "python3 ~/.claude/janitor/sweep.py --root <repo> --attended --fast")
+    VERDICT_DISK = "import sys\nprint(%r)\nsys.exit(28)\n" % DISK_LINE  # a verdict its disk stop ended: the DISK line, then exit 28
+
+    def test_a_disk_stop_reads_as_unknown_with_its_disk_line_in_the_step_line(self):  # red on the old code: a rc 28 with no verdict line reads its own note
+        rc, lines, out = self.run_job(step("disk-stop", "true"), launch=self.verdict_stub(self.VERDICT_DISK))
+        self.assertTrue(self.stub_ran(), "the stub verdict did not run: " + out)
+        self.assertEqual(by_step(lines), {"disk-stop": "unknown"}, "a disk stop does not read unknown: " + out)
+        self.assertEqual(rc, 2, "a disk stop does not exit 2, the unknown code: " + out)
+        self.assertIn("DISK home: 3.0 GB free of 100 GB", step_line(lines, "disk-stop"),
+                      "the step line does not carry the DISK line of the stop: " + out)
+
+    def test_control_a_disk_shaped_line_with_exit_1_and_a_fail_line_reads_that_fail(self):  # the control: verdict's own FAIL line is still the verdict
+        body = "import sys\nprint(%r)\nprint('FAIL - case name')\nsys.exit(1)\n" % self.DISK_LINE
+        rc, lines, out = self.run_job(step("disk-fail", "true"), launch=self.verdict_stub(body))
+        self.assertEqual(by_step(lines), {"disk-fail": "FAIL"}, "a DISK-shaped line with exit 1 beside a FAIL line does not read FAIL: " + out)
+        self.assertEqual(rc, 1, "a DISK-shaped line with exit 1 beside a FAIL line does not exit 1: " + out)
+
+
 def checks_hooks_ifs():
     """The `if:` text of each step of the checks-hooks job, read from checks.yml: the one read the samplers below share."""
     with open(CHECKS, encoding="utf-8") as f:
@@ -693,6 +768,10 @@ class Conditions(Job):
         self.assertEqual(self.verdicts(lines), ["skipped"], out)
         self.assertNotIn("pass --base", lines[0])
 
+    def test_a_not_merge_group_step_runs_in_a_local_run(self):  # a local run is never a merge queue's group run
+        rc, lines, out = self.run_job(step("queue", "true", **{"if": "${{ github.event_name != 'merge_group' }}"}))
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), "a != 'merge_group' step is not read as true locally: " + out)
+
     def scope_lint(self, script, *steps):
         """--lint with --base main, on a fixture whose main holds `script` as the repo's scope script and the probe a lint step runs.
         Each flag a step reads takes the value `script` writes, as CI's scope job gives it."""
@@ -729,6 +808,13 @@ class Conditions(Job):
         self.assertNotIn("UNKNOWN scope", out, "scope: the scope script gave no value for a flag the sampled if: reads\n" + out)
         self.assertEqual(by_step(lines).get("hooks gate"), "PASS",
                          "--lint did not run the checks-hooks || step (%s) with only its second arm true\n%s" % (cond, out))
+
+    def test_a_padded_suites_list_from_the_scope_script_takes_each_listed_suite_step(self):  # the scope script's suites line keeps its padding
+        script = 'echo "suites= lint/test_x.py lint/test_y.py " >> "$GITHUB_OUTPUT"\n'
+        rc, lines, out = self.scope_lint(script, step("suite gate", "python3 %s sample" % ScopeLint.PROBE, **{"if": "${{ %s }}" % suites_term("lint/test_y.py")}))
+        self.assertNotIn("UNKNOWN scope", out, "scope: the scope script gave no suites value\n" + out)
+        self.assertEqual(by_step(lines).get("suite gate"), "PASS",
+                         "--lint skipped the step of a listed suite, whose suite is in the scope script's padded suites line\n" + out)
 
 
 class Usage(Job):
@@ -843,7 +929,7 @@ class StepSelect(Job):
                          "Later reads a cheaper check failed, but the only failure was the suite First: " + out)
         self.assertEqual(rc, 1, out)
 
-    RETIRED, SPLIT = "Retired names, one word per meaning", "Windows split guard"  # the two lint test files the ready pass names
+    RETIRED, SPLIT = "Retired names, one word per meaning", "Windows split suite"  # the two lint test files the ready pass names
     RETIRED_RAN, SPLIT_RAN = "retired-ran.txt", "split-ran.txt"  # the file each of them writes when it starts
 
     def write_test_file(self, rel, ran, code):
@@ -1308,7 +1394,7 @@ def merge_config_text(merge):
     return json.dumps({"merge": merge})
 
 
-class LintFamily(Job):
+class LintFamilyFixture(Job):
     """merge.lintJobs in the repo's .github/stamp.json names the lint family. A --lint plan of one family job plans the lint CI steps of
     every family job, so a lint step that checks-2 holds is planned by the checks run and no sibling pass has to drop it. With no lintJobs
     the lint steps of another job stay out of the plan, as they are today. The fixture: checks holds one plain step, other one plain step,
@@ -1347,6 +1433,10 @@ class LintFamily(Job):
         """({step name: verdict word}, output) of `checks --lint --plan` over the fixture."""
         rc, lines, out = self.run_job(self.OWN, args=("--lint", "--plan"), job="checks", other=self.OTHER, extra=self.TWO)
         return by_step(lines), out
+
+class LintFamily(LintFamilyFixture):
+    """The lint family's cases: a lint step of a family job is planned and run by the checks run (the fixture above holds the files
+    and the helpers, and no case in it is run here)."""
 
     def test_a_lint_step_of_a_family_job_is_planned_by_the_checks_run(self):
         self.write_merge_config({"lintJobs": ["checks", "checks-2"]})
@@ -1392,6 +1482,30 @@ class LintFamily(Job):
         unknown = [ln for ln in lines if ln.startswith("unknown") and "merge.lintJobs" in ln]
         self.assertTrue(unknown, "a merge.lintJobs that is no list prints no unknown line that names it\n" + out)
         self.assertEqual(rc, 2, "a merge.lintJobs that is no list did not exit 2: it read the default and passed\n" + out)
+
+
+class CpuWait(LintFamilyFixture):
+    """bin/ci-job --lint waits for the CPU once, as the caller `lint` (owner, 19:01 CST Dec 6 2026, "Lint and ready checks wait on
+    CPU", and "every lint start waits: approved"; decision machine-load-brake). A --plan run and a run with no --lint do not wait.
+    A family run waits once for the whole run, not once per family job. The wait is the stand-in of WAIT_PATCH."""
+
+    def test_a_lint_run_waits_once_as_lint(self):  # red on the old code: ci-job makes no CPU wait
+        rc, lines, out = self.run_job(step("probe", "true"), args=("--lint",))
+        self.assertEqual(self.waits(), ["lint"], "a --lint run did not wait once for the CPU as lint: %r\n%s" % (self.waits(), out))
+
+    def test_a_family_lint_run_waits_once_for_the_whole_run(self):  # red on the old code; the once is the whole family's, not one per job
+        self.write_merge_config({"lintJobs": ["checks", "checks-2"]})
+        rc, lines, out = self.run_job(SuiteSteps.LINT_STEP, args=("--lint",), job="checks", other=self.OTHER,
+                                      extra=(("checks-2", "ubuntu-latest", self.TWO_PASSES),))
+        self.assertEqual(self.waits(), ["lint"], "a family --lint run did not wait once for the whole run: %r\n%s" % (self.waits(), out))
+
+    def test_a_lint_plan_does_not_wait(self):  # the control: a plan starts no lint, so it waits for no CPU
+        rc, lines, out = self.run_job(step("probe", "true"), args=("--lint", "--plan"))
+        self.assertEqual(self.waits(), [], "a --lint --plan run waited for the CPU: %r" % self.waits())
+
+    def test_a_run_without_lint_does_not_wait(self):  # the control: a plain run is no lint start
+        rc, lines, out = self.run_job(step("probe", "true"))
+        self.assertEqual(self.waits(), [], "a run with no --lint waited for the CPU: %r" % self.waits())
 
 
 class OtherJobEnv(unittest.TestCase):
@@ -1488,7 +1602,7 @@ class TokenValue(unittest.TestCase):
 
 def launcher(patch):
     """A `python3 -c` launcher: the code in `patch` runs first, then ci-job runs in this process with the argv it was given."""
-    return patch + "\nimport runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    return patch + "\n" + RUNNER_TAIL
 
 
 # Runs ci-job with tool lookup stubbed to find every command, so a plan reads the same with or without pipx installed.
@@ -1947,6 +2061,37 @@ class SuiteSteps(Job):
         rc, lines, out = self.run_job(self.UNDO, args=self.LINT)
         self.assertEqual((rc, by_step(lines)), (0, {"Undo suite": "PASS"}),
                          "--lint must still run a suite that opens a file listed in REPORT_TARGETS\n" + out)
+
+    def test_a_family_file_gets_the_suite_of_the_module_that_loads_it(self):
+        # merge/merge.py loads merge/merge_lane_lint.py by path (load_family, decision merge-split-by-family), and the lane lint
+        # suite imports merge. No import names the family file, so the selector must read the load to pick that suite.
+        # The family file also takes each suite its loader takes (merge/test_merge.py imports merge, and merge.py takes it), so a
+        # change to the family runs what a change to merge.py runs, and the lane lint suite on top.
+        # Named failure: --tests-for names no suite for the family file, so a change to lane lint runs no lane lint suite.
+        self.make_repo({"merge/merge.py": 'def load_family(name):\n    return name\n_ll = load_family("merge_lane_lint.py")\n',
+                        "merge/merge_lane_lint.py": "X = 1\n",
+                        "merge/test_lane_lint.py": "import merge\n",
+                        "merge/test_merge.py": "import merge\n",
+                        "merge/test_no_import.py": "X = 2\n"}, {})
+        loader = subprocess.run([sys.executable, self.MUTATE_GUARD, "--tests-for", "merge/merge.py"],
+                                cwd=self.root, capture_output=True, text=True, env=ENV)
+        self.assertIn("merge/test_merge.py", loader.stdout.split(),
+                      "the fixture: --tests-for names no suite for merge/merge.py that imports merge\n" + loader.stdout + loader.stderr)
+        done = subprocess.run([sys.executable, self.MUTATE_GUARD, "--tests-for", "merge/merge_lane_lint.py"],
+                              cwd=self.root, capture_output=True, text=True, env=ENV)
+        self.assertIn("merge/test_lane_lint.py", done.stdout.split(),
+                      "the fixture: --tests-for names no suite that loads merge/merge_lane_lint.py through merge.py\n"
+                      + done.stdout + done.stderr)
+        self.assertIn("merge/test_merge.py", done.stdout.split(),
+                      "a family file takes the suites of its loader too: --tests-for merge/merge_lane_lint.py omits merge/test_merge.py, "
+                      "which merge/merge.py takes, so a change to the family skips a suite a change to the loader runs\n"
+                      + done.stdout + done.stderr)
+        self.assertEqual(set(done.stdout.split()), set(loader.stdout.split()) | {"merge/test_lane_lint.py"},
+                         "--tests-for merge/merge_lane_lint.py must name the loader's suites and the lane lint suite, and no other\n"
+                         + done.stdout + done.stderr)
+        self.assertLessEqual(set(loader.stdout.split()), set(done.stdout.split()),
+                             "--tests-for merge/merge_lane_lint.py must name every suite --tests-for merge/merge.py names\n"
+                             + done.stdout + done.stderr)
 
     PREP_WIRING = step("Wiring suite", "echo prep\npython3 hooks/test_wiring.py")
     WIRING_WITH_ARG = step("Wiring suite", "python3 hooks/test_wiring.py -v")
@@ -4333,7 +4478,7 @@ def state_of(lines, name):
     return None
 
 
-class RerunCache(unittest.TestCase):
+class RerunCache(CpuWaitRecord, unittest.TestCase):
     """The rerun cache of the lane job. A step that passed is saved under its name, the files it reads and the tool version,
     and a rerun at the same key runs no saved step and prints PASS (cached). A failed or unknown step is never saved. An edit to
     a script, a rename, or a corrupt saved result misses. A changed ambient variable, a changed tool file ci-job runs, or a changed
@@ -4419,7 +4564,8 @@ class RerunCache(unittest.TestCase):
                "CI_JOB_LINT_WORKERS": self.workers, "HOME": self.home, "XDG_CACHE_HOME": os.path.join(self.home, "cache"),
                "XDG_STATE_HOME": os.path.join(self.home, "state"), "TMPDIR": self.tmp, "TEMP": self.tmp, "TMP": self.tmp,
                **(ambient or {})}
-        done = subprocess.run([sys.executable, script, "lane", "--lint", "--workflow", wf, *args], cwd=root or self.root,
+        launch = self.wait_launch()  # the CPU wait is stood in: a --lint run waits for the CPU as the caller `lint`, as every run here does
+        done = subprocess.run([sys.executable, *launch, script, "lane", "--lint", "--workflow", wf, *args], cwd=root or self.root,
                               capture_output=True, text=True, env=env, timeout=120)
         ran = []
         if os.path.exists(runs):
@@ -4886,7 +5032,7 @@ class RerunCache(unittest.TestCase):
         os.utime(path, (when, when))
 
 
-class SuiteCarry(unittest.TestCase):
+class SuiteCarry(CpuWaitRecord, unittest.TestCase):
     """The carry of a suite step's saved pass across a commit. A suite CI step whose saved pass comes from head A is served at head B
     when no suite that the selector picks for the files changed from A to B is the step's own, so the step prints PASS (carried) and its
     command does not run. Each case runs the step at A, where it passes and is saved, then commits B. Before the carry run, each case checks
@@ -5422,9 +5568,6 @@ class ScopeLint(Job):
     # scope-skip text, wrapped by its --step line as an unknown, and the run exits 2. Each case names its steps with one probe each.
     SCOPE_SKIP_TEXT = "CI's scope job skips it for this diff (.github/scripts/ci-scope.sh)"  # if_held's text; merge.py reads the same words
     SCOPE_SKIP_LINE = "--step named it, but it did not run (skipped): " + SCOPE_SKIP_TEXT
-    ALWAYS_ROWS = ("Rules and records move together", "Silent undo check", "Code check")  # gated on the event or on !cancelled(): no scope flag
-    SCOPE_SKIPPED_ROWS = ("Comment narration check", "Windows split guard", "Mutant anchor census", "project-ops skill scaffold suite",
-                          "Time-pinned new-finding check")  # bare step names, as ready_by_job gives them (the entry's job is dropped)
 
     def scoped(self, names, *steps):
         """ci-job with --step NAME for each of `names`, --scoped and --base main: the ready pass's run of those steps on the lane's diff."""
@@ -5449,6 +5592,30 @@ class ScopeLint(Job):
             job, name = (m.group(1), m.group(2)) if m else ("checks", entry)
             groups.setdefault(job, []).append((entry, name))
         return groups
+
+    def scope_rows(self, flags):
+        """(skipped, always) as (job, step name) pairs, over the real stamp's ready rows: `skipped` holds each row whose own `if:` in
+        checks.yml reads false with these scope flags, `always` each row whose `if:` reads no scope output. The `if:` is read from the
+        workflow and evaluated by eval_value, the test-side reader; the planner under test is not consulted."""
+        with open(CHECKS, encoding="utf-8") as f:
+            text = f.read()
+        skipped, always = [], []
+        for job, rows in self.ready_by_job().items():
+            block = job_block(text, job)
+            steps = step_blocks(block) if block else []
+            for _entry, name in rows:
+                hits = [st for st in steps if step_key(st, "name") is not None and yaml_scalar(step_key(st, "name")) == name]
+                self.assertEqual(len(hits), 1, "scope: the ready row %r is not one step of job %s in checks.yml" % (name, job))
+                expr = unwrap(step_key(hits[0], "if"))
+                reads = re.findall(r"needs\.scope\.outputs\.(\w+)", expr or "")
+                if not reads:
+                    always.append((job, name))
+                    continue
+                unknown = [f for f in reads if f not in flags]
+                self.assertEqual(unknown, [], "scope: the script gives no value for %s, which the if: of %r reads" % (unknown, name))
+                if not eval_value(expr, "pull_request", "false", results={}, values=flags):
+                    skipped.append((job, name))
+        return skipped, always
 
     def test_step_scoped_prints_the_scope_skip_on_a_docs_only_diff(self):
         self.commit_base(self.real_script())
@@ -5534,7 +5701,9 @@ class ScopeLint(Job):
     def test_a_docs_decisions_diff_skips_exactly_the_scope_skipped_ready_rows(self):  # the real checks.yml: the rows a docs-only PR skips
         self.commit_base(self.real_script())
         self.lane({"docs/decisions/x.md": "a decision\n"})
-        self.assertEqual(self.flags_of_script()["code"], "false", "scope: the script sets code true for a docs/decisions diff")
+        flags = self.flags_of_script()
+        self.assertEqual(flags["code"], "false", "scope: the script sets code true for a docs/decisions diff")
+        want, _always = self.scope_rows(flags)
         skipped, missing = [], []
         for job, rows in self.ready_by_job().items():
             lines, text = self.plan_ready([name for _, name in rows], job)
@@ -5543,19 +5712,25 @@ class ScopeLint(Job):
                 if not line:
                     missing.append(entry)
                 elif self.SCOPE_SKIP_LINE in line:
-                    skipped.append(name)
+                    skipped.append((job, name))
         self.assertEqual(missing, [], "scope: the ready pass's plan printed no line for these rows\n" + text)
-        self.assertEqual(sorted(skipped), sorted(self.SCOPE_SKIPPED_ROWS),
-                         "scope: a docs/decisions diff skips other ready rows than SCOPE_SKIPPED_ROWS\n" + text)
+        self.assertTrue(want, "precondition: no ready row's if: is false for this diff, so the case checks nothing")
+        self.assertTrue(skipped, "precondition: the ready pass skips no ready row for this diff, so the case checks nothing")
+        self.assertEqual(sorted(skipped), sorted(want),
+                         "scope: a docs/decisions diff skips other ready rows than the if: lines of checks.yml say\n" + text)
 
     def test_the_always_rows_of_the_real_checks_yml_read_no_scope_flag(self):
         self.commit_base(self.real_script())
         self.lane({"docs/decisions/x.md": "a decision\n"})
-        lines, text = self.plan_ready(list(self.ALWAYS_ROWS), "checks")
-        for name in self.ALWAYS_ROWS:
-            line = line_named(lines, name)
-            self.assertTrue(line, "scope: the ready pass's plan printed no line for %r\n%s" % (name, text))
-            self.assertNotIn(self.SCOPE_SKIP_LINE, line, "scope: a row with no scope flag reads the scope skip on a docs-only diff\n" + text)
+        _skipped, always = self.scope_rows(self.flags_of_script())
+        self.assertTrue(always, "precondition: every ready row's if: reads a scope flag, so the case checks nothing")
+        for job in sorted({j for j, _ in always}):
+            names = [name for j, name in always if j == job]
+            lines, text = self.plan_ready(names, job)
+            for name in names:
+                line = line_named(lines, name)
+                self.assertTrue(line, "scope: the ready pass's plan printed no line for %r\n%s" % (name, text))
+                self.assertNotIn(self.SCOPE_SKIP_LINE, line, "scope: a row with no scope flag reads the scope skip on a docs-only diff\n" + text)
 
     # A suite step lint cannot select runs under --lint when the selector picks it for the change or the change touches its file, and
     # a picked or touched suite that fails makes lint FAIL. Any other reached suite that lint cannot run prints one `not run` line that
@@ -5570,7 +5745,7 @@ class ScopeLint(Job):
     INSTALL_STEP = checks_step("install.sh checkout-detection suite (shard 1 of 3)", job="checks-install-checkout")  # gated on code
     STALE_STEP = checks_step("Waiting page staleness fixture suite", job="checks-rest")  # gated on code and records_only_skip
     PARK_STEP = checks_step("Waiting page park relay prose suite", job="checks-rest")  # gated on code, doc_skills or doc_other
-    NODE_STEP = step("Scanner trap lint", "node lint/test_scanner_traps.mjs",  # the real run line; the gate is this fixture's
+    NODE_STEP = step("Scanner trap suite", "node lint/test_scanner_traps.mjs",  # the real run line; the gate is this fixture's
                      **{"if": "${{ needs.scope.outputs.code == 'true' }}"})
     PICKED_SUITE = ("skills/waiting-page/test_picked.py",  # opens hooks/bridge.py by a path constant, so the selector picks it for that change
                     "import os\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
@@ -5931,7 +6106,7 @@ class LintListedSuites(Job):
     NODE_STEP = step("Listed scanner suite", "node lint/test_listed.mjs", **{"if": CODE_IF})
     BASH_STEP = step("Listed shell suite", "bash lint/test_listed.sh", **{"if": CODE_IF})
     OTHER_STEP = step("Other scanner suite", "node lint/test_listed.mjs", **{"if": CODE_IF})  # a step of job other
-    REAL_LISTED = ("Opt-in CI template fixture suites", "checks-rest:Scanner trap lint", "checks-rest:Record stamp engine fixture suite",
+    REAL_LISTED = ("Opt-in CI template fixture suites", "checks-2:Scanner trap suite", "checks-rest:Record stamp engine fixture suite",
                    "checks-rest:Record stamp action fixture suite", "shell-macos:Shell syntax check, install.sh")  # the repo's own list must name these
 
     def job_call(self, *steps, **keys):
@@ -6424,14 +6599,89 @@ class CarryUnmappedDelta(unittest.TestCase):
         mod.select_suites = lambda *args, **kwargs: ({"hooks/test_tidy.py"}, None)  # the selector would pick one suite
         return mod.carry_delta_read(root, a_head, a_tree, b_tree)["picked"]
 
-    # Named failure: an unmapped delta carries the selector's suite, because the two skip outputs read as flags off.
+    # Named failure: an unmapped delta carries the selector's suite, because an output an unmapped path does not set reads as a flag off:
+    # the skip outputs (UNMAPPED_FLAGS), pr_full (false on a draft pull request), and suites (a list, or `all`, which is not `true`).
     def test_an_unmapped_delta_with_the_skip_outputs_set_carries_no_suite(self):
-        picked = self.carried(UNMAPPED_FLAGS)
-        self.assertIsNone(picked, f"an unmapped delta carries {sorted(picked or ())}: the skip outputs are not in SCOPE_APART")
+        for label, flags in (("the skip outputs", UNMAPPED_FLAGS), ("pr_full false", {**UNMAPPED_FLAGS, "pr_full": "false"}),
+                             ("suites all", {**UNMAPPED_FLAGS, "suites": "all"})):
+            with self.subTest(label):
+                picked = self.carried(flags)
+                self.assertIsNone(picked, f"an unmapped delta with {label} carries {sorted(picked or ())}: that output is not in SCOPE_APART")
 
     # Control: a delta the script maps picks the selector's suite, as before.
     def test_a_mapped_delta_still_carries_the_selector_suite(self):
         self.assertEqual(self.carried(MAPPED_FLAGS), {"hooks/test_tidy.py"}, "a mapped delta no longer carries the selector's suite")
+
+
+class ProgramNamed(unittest.TestCase):
+    """program_named (lint/_test_standin.py): a start names its program by base name, over either path separator, in any letter case,
+    with one trailing .exe, .cmd or .bat. Its three mutants: a split on / only, no lower-casing, no extension strip."""
+
+    def test_the_bare_name_is_claude(self):
+        self.assertTrue(program_named(["claude"], "claude"), "the bare name claude is not claude")
+
+    def test_a_unix_full_path_is_claude(self):
+        self.assertTrue(program_named(["/usr/bin/claude"], "claude"), "/usr/bin/claude is not claude")
+
+    def test_a_windows_full_path_is_claude(self):
+        self.assertTrue(program_named([r"C:\Users\x\claude.exe"], "claude"), r"C:\Users\x\claude.exe is not claude")
+
+    def test_the_name_matches_in_any_letter_case(self):
+        self.assertTrue(program_named([r"C:\Users\x\CLAUDE.EXE"], "claude"), "CLAUDE.EXE is not claude: the match is case-sensitive")
+
+    def test_a_cmd_program_is_claude(self):
+        self.assertTrue(program_named(["claude.cmd"], "claude"), "claude.cmd is not claude")
+
+    def test_a_bat_program_is_claude(self):
+        self.assertTrue(program_named(["claude.bat"], "claude"), "claude.bat is not claude")
+
+    def test_an_upper_case_cmd_path_is_claude(self):
+        self.assertTrue(program_named([r"C:\x\claude.CMD"], "claude"), r"C:\x\claude.CMD is not claude")
+
+    def test_claude_code_is_not_claude(self):
+        self.assertFalse(program_named(["claude-code"], "claude"), "claude-code counts as claude")
+
+    def test_myclaude_is_not_claude(self):
+        self.assertFalse(program_named(["myclaude"], "claude"), "myclaude counts as claude")
+
+    def test_empty_args_name_no_program(self):
+        self.assertFalse(program_named([], "claude"), "empty args name claude")
+
+
+class SuitesTermCondition(unittest.TestCase):
+    """bin/ci-job reads the suites term of a suite step's if: from the scope job's `suites` output, as it reads the other scope outputs
+    (decision scope-queue-steps). It takes no suite pick of its own: the output is `all` on a pull request and in SCOPE_FILES mode, so
+    the lint family runs what it runs today. Each case sets SCOPE by hand, as a run with a script result does."""
+
+    def setUp(self):
+        self.mod = load_ci_job()
+        self.saved = {k: (set(v) if isinstance(v, set) else v) for k, v in self.mod.SCOPE.items()}
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        self.mod.SCOPE.clear()
+        self.mod.SCOPE.update(self.saved)
+
+    def read(self, flags, suite):
+        self.mod.SCOPE.update(flags=flags, why=None if flags is not None else "no script", unknown=set())
+        return self.mod.condition(suites_term(suite), pr=True)
+
+    def test_suites_all_takes_every_suite_step(self):
+        self.assertIs(self.read({"suites": "all"}, "lint/test_x.py"), True, "suites all: the step runs whatever its suite")
+        self.assertIs(self.read({"suites": "all"}, "lint/test_y.py"), True, "suites all: another step's suite runs too")
+
+    def test_a_padded_list_takes_only_the_steps_own_suite(self):
+        flags = {"suites": " lint/test_x.py lint/test_y.py "}
+        self.assertIs(self.read(flags, "lint/test_x.py"), True, "a listed suite takes its own step")
+        self.assertIs(self.read(flags, "lint/test_y.py"), True, "the second listed suite takes its own step")
+        self.assertIs(self.read(flags, "lint/test_z.py"), False, "an unlisted suite does not take the step")
+
+    def test_a_padded_list_does_not_take_a_name_that_only_contains_the_suite(self):  # the term's padding: a name with `/` before the suite is no match
+        self.assertIs(self.read({"suites": " sub/lint/test_x.py "}, "lint/test_x.py"), False, "the padding keeps lint/test_x.py out of sub/lint/test_x.py")
+
+    def test_a_missing_suites_flag_reads_unknown_and_the_step_runs(self):
+        self.assertIs(self.read(None, "lint/test_x.py"), True, "no scope result: the term reads unknown, and the step runs (unknown T)")
+        self.assertIs(self.read({"code": "true"}, "lint/test_x.py"), True, "a scope result with no suites output: unknown, and the step runs")
 
 
 if __name__ == "__main__":

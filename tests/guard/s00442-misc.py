@@ -131,6 +131,7 @@ MSG_FENCE = os.path.join(ROOT, "msg_fence.txt")  # a message file that names a l
 # Message files in a session's scratchpad (scratchpad-message). The scratchpad is shared by the agents of
 # one session, so a file there may hold another agent's message. Each path names its own folder.
 MSG_NOGIT = os.path.join(NOGIT, "msg_nogit.txt")  # a clean message file outside every scratchpad
+PR_BODY_BLANK = os.path.join(NOGIT, "pr_body_blank.md")  # a pull request body file of white space only, outside every scratchpad
 SCRATCH_MSG = os.path.join(ROOT, FAKE_SESSION, "scratchpad", "probe", "commit_msg.txt")  # a clean one, this session's
 SCRATCH_EMPTY = os.path.join(ROOT, FAKE_SESSION, "scratchpad", "probe", "empty_msg.txt")  # an empty one, this session's
 SCRATCH_OTHER_MSG = os.path.join(ROOT, OTHER_SESSION, "scratchpad", "probe", "commit_msg.txt")  # a clean one, another session's
@@ -887,10 +888,6 @@ if state["broken"]:
     sys.exit(1)
 if not args:
     print(json.dumps({"base": state["pr"]["base"]["ref"]}))
-elif args[:2] == ["run", "list"]:
-    commit = args[args.index("--commit") + 1] if "--commit" in args else ""
-    others_runs = {o["head"]: o.get("runs", []) for o in state["others"]}  # another open pull request's runs; the head's are state["runs"]
-    print(json.dumps(others_runs[commit] if commit in others_runs else state["runs"]))
 elif args[:1] != ["api"]:
     print(GRAPHQL)  # gh pr ..., gh repo view: GraphQL, which a Claude Code cloud session refuses
     sys.exit(1)
@@ -983,6 +980,15 @@ else:
                           for name in state["refs"] if name.startswith(prefix)]))
     elif re.fullmatch(r"actions/runs/\d+/jobs", rel) and state.get("jobs") is not None:  # a run's jobs, each with its steps: one read answers both
         print(listing(state["jobs"], "jobs", fields, flags, {"total_count": len(state["jobs"])}, rel=rel))
+    elif rel == "actions/runs" and "head_sha" in fields:  # the workflow runs of one head, in REST's names; the queue read carries no head_sha and stays a 404
+        others_runs = {o["head"]: o.get("runs", []) for o in state["others"]}  # another open pull request's runs; the head's are state["runs"]
+        sha = fields["head_sha"]
+        rows = others_runs[sha] if sha in others_runs else state["runs"]
+        # the gh run list names mapped to REST's: merge.py's Host.runs maps them back. A key a row lacks stays null, as the raw row did
+        runs = [{"id": r.get("databaseId"), "workflow_id": r.get("workflowDatabaseId"), "name": r.get("name"), "status": r.get("status"),
+                 "conclusion": r.get("conclusion") or None, "created_at": r.get("createdAt"), "event": r.get("event"), "head_sha": sha}
+                for r in rows]
+        print(listing(runs, "workflow_runs", fields, flags, {"total_count": len(runs)}, rel=rel))
     elif re.fullmatch(r"branches/.+", rel):  # a branch's tip: its commit sha, at f * 40 unless the fixture names one
         name = rel[len("branches/"):]
         print(json.dumps({"name": name, "commit": {"sha": state["tips"].get(name, "f" * 40)}}))
@@ -1056,7 +1062,7 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
     os.makedirs(folder, exist_ok=True)
     # The answers live in a state file, and `ghfake.py` serves them the way the real tool does: `pulls/<n>`
     # the pull request, `pulls` the open ones, `commits/<sha>/check-runs` and `commits/<sha>/status` the
-    # checks of its head, `run list` the workflow runs. No argument at all answers the base alone, which is
+    # checks of its head, `actions/runs` with head_sha the workflow runs of a head. No argument at all answers the base alone, which is
     # what _verify_fake_gh_delay reads. `broken` answers every call with text that is not JSON.
     state = {
         "pr": {"state": "open", "merged": False, "draft": False, "body": None, "mergeable": True, "mergeable_state": "clean",
@@ -1235,6 +1241,7 @@ def build_fixtures():
     write(MSG_LANE, "title\n\nLane N20 lands the guard.\n")
     write(MSG_FENCE, "title\n\n```\nLane N20 lands the guard.\n```\n")
     write(MSG_NOGIT, "title\n\nclean body\n")
+    write(PR_BODY_BLANK, "  \n")
     write(SCRATCH_MSG, "title\n\nthe message another agent wrote\n")
     write(SCRATCH_EMPTY, "")
     write(SCRATCH_OTHER_MSG, "title\n\nthe message of another session\n")

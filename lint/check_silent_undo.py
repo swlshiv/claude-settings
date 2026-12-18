@@ -38,7 +38,7 @@ Four reads, one verdict. Design: docs/decisions/silent-undo-check-design.md.
               time, so at most two texts are held; each side whose tree lacks the file adds one `git ls-tree`. The
               process is closed when check() ends.
   lost quote  The range deletes a decision record whole, and an owner quote of it (a double-quoted span in a unit that
-              the owner-date readers match) or a `Mistake:`/`Harm:` unit is in no kept record, CLAUDE.md, concept page
+              the owner-date readers match) or a `Mistake:`/`Harm:` unit is in no kept record, rule file, concept page
               (outside its generated block) or `Home:` file. A plain Drops-lines reason does not excuse it: only
               `Drops-lines: <path> -- superseded by <slug>` does, for a later record. Runs only when a record is deleted.
 
@@ -82,12 +82,20 @@ import subprocess
 import sys
 import tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
 except ImportError:  # a hook loads this file; a missing helper never stops that hook
     _nowindow = subprocess
 
 TRAILER = "Drops-lines"
+# A line that starts with the key. git matches the key in ASCII case only: no U+017F for `s`.
+KEY = re.compile(r"^" + TRAILER + r":", re.I | re.M | re.ASCII)
+KEY_LINE = re.compile(r"^" + TRAILER + r":(.*)$", re.I | re.M | re.ASCII)  # group 1 is the line's value
+PATH_REASON = re.compile(r"\s*(\S.*?)\s+--\s+(\S.*?)\s*$")  # a trailer value: `<path> -- <reason>`
+# The hint for a line git does not read as a trailer. %s names the commit or message that holds it.
+HINT = "%s has a " + TRAILER + ": line, read not as a trailer: put it in the last paragraph, with Co-Authored-By."
+MESSAGE_SUBJECT = "the message"  # what the hint names when one message text is read, not a commit
 ZERO = "0" * 40
 WORD = re.compile(r"[A-Za-z0-9]")
 
@@ -190,35 +198,81 @@ def allowed(cwd, rng, pr_body=""):
 def excuses(trailer_lines, pr_body=""):
     """The {path: reason} that allowed() returns, from the trailer values of the range's commits (newest commit first,
     so the oldest reason for a path is the one kept) and the PR body."""
-    body = re.findall(r"^" + TRAILER + r":(.*)$", last_paragraph(pr_body), re.I | re.M | re.ASCII)
+    body = KEY_LINE.findall(last_paragraph(pr_body))
     res = {}
     for line in list(trailer_lines) + body:
-        m = re.match(r"\s*(\S.*?)\s+--\s+(\S.*?)\s*$", line)
+        m = PATH_REASON.match(line)
         if m:
             res[m.group(1)] = m.group(2)
     return res
 
 
+def path_of(value):
+    """The path of a `<path> -- <reason>` trailer value, or None when the value has no reason (it excuses nothing)."""
+    m = PATH_REASON.match(value)
+    return m.group(1) if m else None
+
+
+def unread_paths(body, parsed):
+    """The paths of the key lines in `body` that git did not read as trailers, one entry for each such line: the path of
+    its `<path> -- <reason>` value, or None when the value has no such shape. `parsed` is the text of the trailers git
+    parsed from the same message, one `Drops-lines: <value>` line each, unfolded. Lines are counted, and paths are
+    matched against the parsed trailers' paths, never line text, so a trailer folded onto a continuation line stays matched."""
+    lines = KEY_LINE.findall(body)
+    read = KEY_LINE.findall(parsed)
+    excess = len(lines) - len(read)
+    if excess <= 0:
+        return []
+    left = collections.Counter(map(path_of, lines)) - collections.Counter(map(path_of, read))
+    return (list(left.elements()) + [None] * excess)[:excess]
+
+
+def hint_line(subject):
+    """The hint for a line git did not read as a trailer, naming `subject`: a commit's short sha, or MESSAGE_SUBJECT."""
+    return HINT % subject
+
+
 def misplaced(cwd, rng):
     """Hint lines for commits of the range with a line that starts `Drops-lines:` and that git did not read as a trailer
     (it is not in the last paragraph, so it excuses nothing). A hint never excuses a finding."""
-    key = re.compile(r"^" + TRAILER + r":", re.I | re.M | re.ASCII)  # git matches the key in ASCII case only: no U+017F for `s`
     try:  # the hint is an extra: a failed read of it never changes the verdict
         # One read and no --grep, which grep.patternType in the repo config would change. git refuses a NUL in a message, so
         # NUL splits each commit into sha, parsed trailers (keys, not values: an empty or folded trailer counts once), body.
         f = git(cwd, "log", "-z", "--no-show-signature", "--format=%H%x00%(trailers:key=" + TRAILER + ",unfold)%x00%B", rng)[1].split("\0")
     except Unknown:
         return []  # ponytail: a failed read gives no hint at all, and no note; the finding and its exit code stand
-    return ["%s has a %s: line, read not as a trailer: put it in the last paragraph, with Co-Authored-By." % (sha[:9], TRAILER)
+    return [hint_line(sha[:9])
             for sha, got, body in zip(f[0::3], f[1::3], f[2::3])  # a record short of 3 fields (the closing NUL) drops out
-            if len(key.findall(body)) > len(key.findall(got))]
+            if unread_paths(body, got)]
+
+
+def read_message(cwd, message):
+    """`(unread, named)` for one commit message text: the paths of its key lines that git does not read as a trailer
+    (`unread_paths`), and the paths of the key lines git does read (a value with no reason has no path and is left out).
+    A message with no line that starts with the key is `([], [])` and starts no process. Otherwise one
+    `git interpret-trailers --parse` reads it, with the message on stdin. A failed read raises Unknown."""
+    if not KEY.search(message):
+        return [], []
+    # --no-divider: a `---` line in a commit message is text, as it is for `git log`.
+    parsed = git(cwd, "interpret-trailers", "--parse", "--no-divider", input=message if message.endswith("\n") else message + "\n")[1]
+    return unread_paths(message, parsed), [p for p in map(path_of, KEY_LINE.findall(parsed)) if p]
+
+
+def misplaced_message(cwd, message):
+    """Hint lines for one commit message text, one for each line that starts `Drops-lines:` and that git does not read
+    as a trailer, worded as `misplaced` words them (MESSAGE_SUBJECT names the holder). [] for a message with no such
+    line, which starts no process, and for a failed read."""
+    try:
+        unread, _named = read_message(cwd, message)
+    except Unknown:
+        return []
+    return [hint_line(MESSAGE_SUBJECT) for _ in unread]
 
 
 def misplaced_body(pr_body):
     """The hint lines for a PR body with a line that starts `Drops-lines:` in a paragraph other than the last one that
     counts. It is one line however many there are, and it excuses nothing."""
-    key = re.compile(r"^" + TRAILER + r":", re.I | re.M | re.ASCII)  # the same match as misplaced()
-    if not any(key.search(p) for p in body_paragraphs(pr_body)[:-1]):
+    if not any(KEY.search(p) for p in body_paragraphs(pr_body)[:-1]):
         return []
     return ["the PR body has a %s: line outside its last paragraph, so it excuses nothing: put it in the PR body's last paragraph." % TRAILER]
 
@@ -864,7 +918,7 @@ FENCE_CLOSED = re.compile(r"^ {0,3}(```|~~~).*?^ {0,3}\1[^\n]*", re.M | re.S)  #
 HEADING = re.compile(r"#+\s")
 LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
 COMMENT_MARK = re.compile(r"^\s*(?:#+|//+|/\*+|\*+(?!\*))\s?")  # the opener of a comment line in a code file
-# Rule building-guard-needs-incident: a guard record names its mistake and harm. House forms: `Mistake:`, `Harm:`,
+# Rule building-guard-needs-mistake-or-grant: a guard record names its mistake and harm. House forms: `Mistake:`, `Harm:`,
 # `Mistake it stops:`, `Mistake, <date>:`, `**Mistake**:`, a label after a sentence, and a `## Harm it stops` heading.
 LABEL = re.compile(r"\b(?:Mistake|Harm)\b[^:.\n]{0,40}:")  # a label word, then up to 40 characters of qualifier (`it stops`, `, reported`, `, Nov 24, 2026`), then the colon
 LABEL_HEADING = re.compile(r"#+\s.*\b(?:Mistake|Harm)\b")
@@ -975,18 +1029,18 @@ def survives(item, places, readers):
 
 
 def home_paths(text):
-    """The paths a record's `Home:` line names. `rule:<id>` and prose name no file: CLAUDE.md is always read."""
+    """The paths a record's `Home:` line names. `rule:<id>` and prose name no file: each rule file (CLAUDE.md and the output style) is always read."""
     line = re.search(r"^Home:[ \t]*(.*)$", text, re.M)
     toks = re.findall(r"[^\s,;`()]+", line.group(1)) if line else []
     return [t for t in toks if ("/" in t or "." in t) and not t.startswith("rule:")][:8]
 
 
 def shared_places(cwd, new, blobs, listing):
-    """Places any record may survive in: the records still on the tree (notes file excluded), CLAUDE.md, and each concept
+    """Places any record may survive in: the records still on the tree (notes file excluded), each rule file (CLAUDE.md and the output style), and each concept
     page outside its generated block."""
     import hook_catalog  # lazy, as layout is: the one home of the concept pages and their block markers
     places = [Place(blobs.get(new, p)) for p in listing]
-    places.append(Place(blobs.get(new, "CLAUDE.md")))
+    places += [Place(blobs.get(new, rule_file.replace(os.sep, "/"))) for rule_file in hook_catalog.RULE_FILES]  # a rule moved to the output style survives there
     _, out = git(cwd, "ls-tree", "-r", "--name-only", "-z", new, "--", hook_catalog.CONCEPTS_DIR)
     for p in (x for x in out.split("\0") if x.endswith(".md")):
         text = blobs.get(new, p)
@@ -1043,12 +1097,11 @@ def lost_quotes(cwd, old, new, files, ok, blobs=None):
             places = shared + [Place(blobs.get(new, h), code=True) for h in home_paths(text)]
             lost = [i for i in items if not survives(i, places, readers)]
             if lost:
-                shown = "".join("\n      - " + (i[1] and '"%s"' % i[1] or i[0])[:100] for i in lost[:CAP_SHOWN])
-                problems.append("%s: deleted record loses %d owner quote(s) or Mistake/Harm line(s) that no kept record, CLAUDE.md, "
+                shown = cut_list.bulleted([(i[1] and '"%s"' % i[1] or i[0])[:100] for i in lost], CAP_SHOWN, "      ")
+                problems.append("%s: deleted record loses %d owner quote(s) or Mistake/Harm line(s) that no kept record, rule file, "
                                 "concept page or Home file holds. A plain Drops-lines reason does not excuse this. Move the text to one of "
-                                "those, or excuse the record with `Drops-lines: %s -- superseded by <slug>` (a later record)%s%s%s"
-                                % (path, len(lost), path, " [%s]" % why if why else "", shown,
-                                   "\n      (+%d more)" % (len(lost) - CAP_SHOWN) if len(lost) > CAP_SHOWN else ""))
+                                "those, or excuse the record with `Drops-lines: %s -- superseded by <slug>` (a later record)%s%s"
+                                % (path, len(lost), path, " [%s]" % why if why else "", shown))
     return problems, notes
 
 

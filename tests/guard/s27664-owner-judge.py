@@ -13,15 +13,19 @@ FAMILY = "owner-judge"   # the family the cases after this section have always r
 # The lane reading is the guard's own (shared_names.is_lane_create_session), so the default follows the guard exactly.
 from shared_names import LANE_GRANT_MARKER, is_lane_create_session  # noqa: E402  the one reading of the lane tag and the Grant line
 from guard import SPAWN_TOOLS, role_key  # noqa: E402  the guard's own spawn tools and role reader
-from guard_core import PRIOR_WORK_EXEMPT_ROLES  # noqa: E402  the one home of the roles that make nothing and name no prior work
+from guard_core import PRIOR_WORK_EXEMPT_ROLES, SHELL_TOOLS, split_segments, strip_heredoc_bodies  # noqa: E402  the one home of the roles that make nothing and name no prior work, and the shell tools and the heredoc and segment splits the brake reads
+from guard_load_brake import RUNNING_AGENT_TOOLS, cpu_full_limit, cpu_limit  # noqa: E402  the brake's own agent and shell tools, and its CPU rows (one per platform, none on Linux)
+from guard_stream import cpu_heavy_hit  # noqa: E402  the one reader of a heavy shell command (cpu_shell_hit reads the same)
 from guard_merge import BRIEF_TOOL, PRIOR_WORK_LINE, _BRIEF_MARKER_LINE  # noqa: E402  the guard's own lane brief tool, lane brief line and marker word
 from probe import crash_reason  # noqa: E402  the one reader of a guard-crash row, whichever writer logged it (hooks/probe.py)
 import shutil  # noqa: E402
 import tempfile  # noqa: E402
+import fake_claude  # noqa: E402  the one stub `claude` for a handoff write's model call (testing/fake_claude.py)
 
 PRIOR_WORK_RULE = "spawn-searches-existing-builds"
-# A named line, not a none: a none must rest on a search of the session (rule spawn-searches-existing-builds), and most cases
-# here carry a transcript that holds none. Any text that names something passes without a read.
+# A named line, not a none. A named line passes only after a --prior-work run in the session (decision
+# shared-savings-every-surface), so a defaulted case whose transcript is a file reads a copy of it with that run first (see
+# backed_transcript). A defaulted case with no transcript passes as it did: the guard reads no transcript it was not given.
 PRIOR_WORK_DEFAULT = "Prior work: fixture default, no real build"
 PRIOR_WORK_WORDS = re.compile(re.escape(PRIOR_WORK_LINE.rstrip(":")), re.IGNORECASE)
 
@@ -136,14 +140,64 @@ def with_prior_work(tool, tool_input, rule=None):
     return named
 
 
+def backed_transcript(path, brief):
+    """The transcript a defaulted case reads: `path` with a --prior-work run first, whose words are the brief's own words (the
+    run shares a root with the brief the guard judges, less its Prior work lines). The default line names a build the fixture
+    never made, so the fixture's own session holds the run that backs it (decision shared-savings-every-surface: a Prior work
+    line passes only after a full run in the session). A path that is not a file, such as an unreadable case's folder, is
+    returned as it is, so that case still reads as unreadable. Written beside `path`, in the run folder."""
+    if not os.path.isfile(path):
+        return path
+    body = "\n".join(line for line in (brief or "").split("\n") if not line.lstrip(" *-#>").lower().startswith("prior work"))
+    words = []
+    for word in re.findall(r"[A-Za-z0-9]{2,}", body):
+        if word.lower() not in words:
+            words.append(word.lower())
+    shown = " ".join(words[:8]) or "fixture"
+    run = [json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "prior-default", "name": "Bash",
+         "input": {"command": "bin/item-search --prior-work " + shown}}]}}),
+        json.dumps({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "prior-default",
+             "content": [{"type": "text", "text": "sources searched: 9/9\n0 hits in docs/decisions for " + shown}]}]}})]
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read().rstrip("\n")
+    backed = os.path.splitext(path)[0] + ".default-run.jsonl"
+    with open(backed, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(run + ([text] if text else [])) + "\n")
+    return backed
+
+
+def _reads_the_cpu(case):
+    """True when the brake may read the CPU on this call, so it runs under the neutral reading. A start call (LB_TOOLS) and a
+    case that names its own reading (`load`) always do. A platform with no CPU row (Linux and Windows have none) judges no
+    CPU, so nothing else does there. On a row platform the reads are the brake's own: a heavy shell command (cpu_shell_hit),
+    and a running agent's or a lane's shell and write at CPU Full (running_agent_hit, lane_session_hit). A lane is named
+    by the remote session id the case's env sets; decide() drops the runner's own id."""
+    tool = case.get("tool")
+    if case.get("load") is not None or tool in dict(LB_TOOLS).values():
+        return True
+    if cpu_limit() is None and cpu_full_limit() is None:
+        return False
+    lane = (case.get("env") or {}).get("CLAUDE_CODE_REMOTE_SESSION_ID")
+    if tool in RUNNING_AGENT_TOOLS and (case.get("agent_id") or lane):
+        return True
+    if tool in SHELL_TOOLS:
+        command = (case.get("tool_input") or {}).get("command")
+        return isinstance(command, str) and bool(cpu_heavy_hit(split_segments(strip_heredoc_bodies(command))))
+    return False
+
+
 def decide(case):
     """Return (decision, reason) for one case."""
     materialize_for(case)
+    defaulted = False
     if case["raw"] is not None:
         payload = case["raw"]
     else:
-        body = {"tool_name": case["tool"],
-                "tool_input": with_prior_work(case["tool"], dict(case["tool_input"]), case.get("rule"))}
+        judged = with_prior_work(case["tool"], dict(case["tool_input"]), case.get("rule"))
+        defaulted = judged != case["tool_input"]
+        body = {"tool_name": case["tool"], "tool_input": judged}
         if case.get("event"):
             body = {"hook_event_name": case["event"]}
             if case.get("stop_active"):
@@ -153,7 +207,8 @@ def decide(case):
         if case["session"]:
             body["session_id"] = case["session"]
         if case.get("transcript"):
-            body["transcript_path"] = case["transcript"]
+            brief = next((judged[key] for key in ("prompt", "message", "script") if isinstance(judged.get(key), str)), "")
+            body["transcript_path"] = backed_transcript(case["transcript"], brief) if defaulted else case["transcript"]
         if case.get("agent_id"):
             body["agent_id"] = case["agent_id"]
         if case.get("agent_type"):
@@ -197,13 +252,18 @@ def decide(case):
         env["PATH"] = NOPS
     if case["env_path"]:
         env["PATH"] = case["env_path"]
+    if "handoffs" in payload.lower():
+        # The handoff judge calls a model on a removing write. The stub `claude` (testing/fake_claude.py) answers it, so no
+        # case makes a real model call; a case that needs a verdict configures the stub, and the default keeps every line.
+        stub = os.path.join(ROOT, "fake-claude")
+        fake_claude.install(stub)
+        env["PATH"] = fake_claude.with_stub(stub, env.get("PATH", ""))
     guard_file = case.get("guard") or GUARD
     command = guard_start(guard_file)
-    if case.get("tool") in dict(LB_TOOLS).values():
-        # A start call makes the guard read the machine's load. A case about another rule must
-        # not meet this host's load, or a busy host turns it red (the load brake refuses a
-        # background lane). The lane call runs in the load-brake probe with a neutral reading, unless
-        # the case names one (`load`). Only the load-brake family sets a busy or full reading.
+    if case.get("raw") is None and _reads_the_cpu(case):
+        # A call the brake may judge by the CPU runs in the load-brake probe with a neutral reading (CPU normal: no CPU key),
+        # unless the case names its own (`load`), so a busy host cannot turn another rule's case red. Every other call starts
+        # the guard as settings.json does: the launcher's loader cache is what those calls test (hooks/test_guard_beat.py).
         command = [sys.executable, "-c", LB_PROBE, guard_file, os.devnull,
                    json.dumps({"mode": "judge", "reading": case.get("load") or LB_NORMAL})]
     # A crash row this run appended to its config's guard.log is a failure, unless the case declares one (`crash=True`).
@@ -267,6 +327,8 @@ def _judged(case, command, payload, env):
         if not limit:
             raise
         return "slow", "still judging after %s s, over the %s s limit" % (limit + 1, limit)
+    case["stderr"] = result.stderr or ""  # what the run printed to stderr: a case's stderr_carries reads it (see add)
+    case["stdout"] = result.stdout or ""  # the whole stdout, for a checker that reads a context line decide() does not parse
     elapsed = time.monotonic() - started
     if case.get("max_seconds") and elapsed > case["max_seconds"]:
         return "slow", "judged in %.2f s, over the %s s limit" % (elapsed, case["max_seconds"])

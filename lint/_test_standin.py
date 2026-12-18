@@ -49,3 +49,22 @@ def write_standin(folder, name, text):
         with open(path + ".cmd", "w", encoding="utf-8", newline="\r\n") as f:
             f.write('@"%s" "%%~dp0%s" %%*\n' % (interpreter_of(text), name))
     return path
+
+
+def program_named(args, name):
+    """True when args[0] names program `name` by base name: any folder, forward or back slash, any case, one trailing .exe/.cmd/.bat.
+    Why: a start by a full Windows path is still `claude`; os.path.basename alone keeps a back-slash path whole on Linux."""
+    if not args:
+        return False
+    try:
+        first = os.fspath(args[0])
+    except TypeError:
+        return False
+    if not isinstance(first, str):
+        return False
+    base = re.split(r"[\\/]", first)[-1].lower()
+    for ext in (".exe", ".cmd", ".bat"):
+        if base.endswith(ext):
+            base = base[: -len(ext)]
+            break
+    return base == name.lower()

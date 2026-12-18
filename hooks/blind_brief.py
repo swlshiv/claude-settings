@@ -155,6 +155,31 @@ def kind_of(text):
     return None
 
 
+BLIND_TAG_LINE = re.compile(r"^blind\s*:\**\s*(\S.*?)\s*$", re.I)
+
+
+def is_blind(text, role=""):
+    """True when the brief's first non-blank line tags it blind. `Designer kind: blind` counts only for a designer `role`.
+    `Blind: <reason>` counts for any agent, and its reason must name something: it is read by guard_merge.prior_work_lines,
+    the reader a Prior work line goes through, so a reason that reader calls empty (`n/a`, `tbd`, a dash, `n/a.`, `_n/a_`,
+    `n/a (new area)`, `n/a | tbd`, an unfilled `<reason>`) is refused (rule spawn-searches-existing-builds, the blind tag).
+    The `Blind:` tag opens the line: a quote or heading mark in front of it (`> Blind: x`, `# Blind: x`) gives no exemption.
+    A tag on a later line does not count."""
+    if not isinstance(text, str):
+        return False
+    for line in text.splitlines():
+        if line.strip():
+            if BLIND_KIND_ONLY.match(LEADING_MARKS.sub("", line)):
+                from guard_core import DESIGNER_ROLE  # lazy: the hook's own run reads no guard module
+                return str(role or "").strip().lower().rsplit(":", 1)[-1] == DESIGNER_ROLE
+            tag = BLIND_TAG_LINE.match(line.lstrip())
+            if not tag:
+                return False
+            from guard_merge import PRIOR_WORK_LINE, prior_work_lines  # lazy: a top import would make the standalone hook load all of guard_merge
+            return any(kind == "named" for kind, _ in prior_work_lines("%s %s" % (PRIOR_WORK_LINE, tag.group(1))))
+    return False
+
+
 def sections(text):
     """(header lines, {heading: body}, extras, repeated headings). The header is every line before
     the first heading. An extra is (code, text): a heading the template lacks, or a line outside every
