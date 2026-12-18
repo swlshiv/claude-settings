@@ -51,6 +51,10 @@ class AllowedCase(unittest.TestCase):
     def test_a_fixed_flag_set_is_not_flagged(self):
         self.assertEqual(sites('def f(prune):\n    return _git(root, "log", *(("--x",) if prune else ()))\n'), [])
 
+    def test_a_spread_module_constant_is_not_flagged(self):
+        # Catches: a false alarm on `*FLAGS`, an ALL-CAPS module constant: it is fixed at import and cannot grow with a repo.
+        self.assertEqual(sites('def f():\n    return _git(root, "log", *FLAGS)\n'), [])
+
     def test_a_path_list_after_dashes_is_not_flagged(self):
         self.assertEqual(sites('def f(paths):\n    return _git(root, "log", "--", *paths)\n'), [])
 
