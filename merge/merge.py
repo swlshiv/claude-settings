@@ -1918,7 +1918,8 @@ class Host:
     def post_comment(self, n, body):
         """Post `body` as a comment on pull request n (REST POST issues/n/comments, through gh). A failed post is a Stop.
         With `post_as` set, the post carries that login's token in its own environment alone. A token that cannot be read, or that GitHub rejects (HTTP 401),
-        posts once under the active login and says so: only the owner's login counts as a lane-lint PASS (LANE_LINT_MEMBER). Nothing new refuses."""
+        posts once under the active login and says so: only the owner's two logins count as a lane-lint PASS (LANE_LINT_MEMBER). A 404 under the default
+        login, which cannot see an org it is not in, posts once more as the fallback login. Nothing new refuses."""
         token = None
         if self.post_as:
             token = self.login_token(self.post_as)
@@ -1928,8 +1929,10 @@ class Host:
         if c and token and self.post_as == GH_DEFAULT_LOGIN and NOT_FOUND.search(out):
             # The default login cannot see this repo (an org it is not in), so the owner's fallback login posts instead; its comment counts.
             fallback = self.login_token(GH_FALLBACK_LOGIN)
-            if fallback is not None:
-                say(f"merge: {GH_DEFAULT_LOGIN} cannot reach #{n}, so the comment posts as {GH_FALLBACK_LOGIN}.")
+            if fallback is None:
+                say(f"merge: {GH_DEFAULT_LOGIN} got 404 on #{n}, and no token for {GH_FALLBACK_LOGIN} could be read, so no second post is made.")
+            else:
+                say(f"merge: {GH_DEFAULT_LOGIN} got 404 on #{n}, so the comment posts once more as {GH_FALLBACK_LOGIN}.")
                 c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body}, token=fallback)
         elif c and token and AUTH_REJECTED.search(out):
             self.say_will_not_count(n, f"GitHub rejected the token of {self.post_as} for the post on #{n}")
