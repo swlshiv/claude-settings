@@ -31,6 +31,15 @@ gh_print_refuse("bare set", "set")
 gh_print_refuse("bare export", "export")
 gh_print_refuse("export -p", "export -p")
 gh_print_refuse("declare -x", "declare -x")
+gh_print_refuse("declare -p alone", "declare -p")
+gh_print_refuse("declare -p of the variable", "declare -p GH_TOKEN")
+# A null-separator flag, a full path, a wrapper or a joined stderr does not stop env from listing every variable.
+gh_print_refuse("env with a null-separator flag", "env -0")
+gh_print_refuse("printenv with a null-separator flag", "printenv -0")
+gh_print_refuse("env by its full path", "/usr/bin/env")
+gh_print_refuse("env run by command", "command env")
+gh_print_refuse("env in a subshell", "(env)")
+gh_print_refuse("env with stderr joined to its output, piped to head", "env 2>&1 | head")
 
 # Reading the token itself. gh auth token prints it unless it is assigned to a variable.
 gh_print_refuse("gh auth token on its own", "gh auth token -u shivinate7")
@@ -79,6 +88,41 @@ gh_print_allow("PowerShell block that sets the token and drops it",
                "& { $env:GH_TOKEN = (gh auth token -u shivinate7); if (-not $env:GH_TOKEN) { throw 'no token' }; "
                "try { gh pr list } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }",
                tool="PowerShell")
+
+# A quoted heredoc body is data that a command writes, so it shows nothing. A body the shell runs (an unquoted
+# delimiter expands it, `bash` runs it) is read as shell, so it still refuses.
+gh_print_allow("git commit message from a quoted heredoc that names the variable",
+               'git commit -m "$(cat <<\'EOF\'\nThe hook sets $GH_TOKEN for each call.\nEOF\n)"')
+gh_print_allow("file written from a quoted heredoc that names gh auth token", "cat > x.md <<'EOF'\ngh auth token\nEOF")
+gh_print_allow("file written from a quoted heredoc whose body is env", "cat > x.md <<'EOF'\nenv\nEOF")
+gh_print_allow("python reads a quoted heredoc that prints text naming the variable",
+               "python - <<'EOF'\nprint('use $GH_TOKEN here')\nEOF")
+gh_print_allow("file written from a quoted heredoc with a lone apostrophe, then an env line",
+               "cat > x.md <<'EOF'\nDon't\nenv\nEOF")
+gh_print_refuse("unquoted heredoc whose body expands the variable into cat", "cat <<EOF\nThe value is $GH_TOKEN\nEOF")
+gh_print_refuse("quoted heredoc body that bash runs and echoes the variable", "bash <<'EOF'\necho $GH_TOKEN\nEOF")
+gh_print_refuse("echo of the variable after a quoted heredoc", "cat <<'EOF'\nsome text\nEOF\necho $GH_TOKEN")
+gh_print_refuse("echo of the variable after a heredoc body with a lone apostrophe",
+                "cat > x.md <<'EOF'\nDon't\nEOF\necho $GH_TOKEN")
+gh_print_refuse("echo of the variable after a comment with a lone apostrophe",
+                "gh pr list --limit 1  # don't\necho $GH_TOKEN")
+
+# A single-quoted literal is not expanded, so a print of it shows text. Its second line may name the variable.
+gh_print_allow("echo of a two-line single-quoted literal that names the variable",
+               "echo 'The hook sets\n$GH_TOKEN for each call'")
+gh_print_refuse("echo of the variable in a string that holds a hash opener", 'echo "see #1" "$GH_TOKEN"')
+
+# A pipe that counts or hashes the variable prints no token. A tee or a base64 still shows it.
+gh_print_allow("echo of the variable piped to wc -c", 'echo -n "$GH_TOKEN" | wc -c')
+gh_print_allow("printf of the variable piped to sha256sum", 'printf %s "$GH_TOKEN" | sha256sum')
+gh_print_refuse("echo of the variable through tee into wc", 'echo "$GH_TOKEN" | tee /dev/stderr | wc -c')
+gh_print_refuse("printf of the variable piped to base64", 'printf %s "$GH_TOKEN" | base64')
+
+# declare -p of a named array, and declare -x with an assignment, name one variable and do not list the environment.
+gh_print_allow("declare -p of a named array", "declare -p myarr")
+gh_print_allow("declare -x with an assignment", "declare -x FOO=1")
+gh_print_allow("env with a command and an option, not a listing", "/usr/bin/env python3 --version")
+gh_print_allow("command env that drops the variable for one command", "command env -u GH_TOKEN gh pr list --limit 1")
 
 
 def hook_written_line():
