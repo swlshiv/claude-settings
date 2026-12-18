@@ -463,6 +463,14 @@ jobs:
           git archive origin/stable merge lint hooks actions | tar -x -C "$scratch"
           python3 lint/check_stable_readers.py --stable-tree "$scratch" --head-tree "$PWD" --base-ref "origin/$BASE_REF"
 
+      - name: Git argument lists fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_check_git_arg_lists.py
+
+      - name: Git argument lists check
+        if: ${{ !cancelled() }}
+        run: python3 lint/check_git_arg_lists.py
+
       - name: Comment narration fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_comment_narration.py
