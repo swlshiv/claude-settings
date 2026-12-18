@@ -46,6 +46,7 @@ FAKE_GH = r'''tok=${GH_TOKEN-}
 [ -n "$tok" ] || tok=${GITHUB_TOKEN-}
 [ -n "$tok" ] || tok=UNSET
 printf 'token %s argv %s\n' "$tok" "$*" >> "$FAKE_GH_LOG"
+printf 'msys %s\n' "${MSYS2_ARG_CONV_EXCL-UNSET}" >> "$FAKE_GH_LOG"
 case $tok in ghs_test_*)
   case ${FAKE_GH_APP_FAIL-} in
     401) echo 'gh: Bad credentials (HTTP 401)' >&2; exit 1 ;;
@@ -62,6 +63,7 @@ esac
 echo '[]'
 '''
 CALL_LINE = re.compile(r"^token (\S+) argv (.*)$")
+MSYS_LINE = re.compile(r"^msys (.*)$")  # the MSYS2_ARG_CONV_EXCL each fake gh run saw, one line per run, after its token line
 
 _RUN = []  # this run's folder, made at the first case
 _KEY = []  # the throwaway App key's path, made at the first case that signs
@@ -226,14 +228,21 @@ class GhCase(ShimHarness, unittest.TestCase):
         if os.path.exists(self.log):
             os.remove(self.log)
 
-    def sent(self):
-        """(GH_TOKEN the child saw, argv) of each gh run this case made, oldest first. The token is UNSET when the child had none."""
+    def log_lines(self):
+        """Every line the fake gh wrote this case, oldest first."""
         try:
             with open(self.log, encoding="utf-8") as f:
-                lines = f.read().splitlines()
+                return f.read().splitlines()
         except FileNotFoundError:
             return []
-        return [m.groups() for m in map(CALL_LINE.match, lines) if m]
+
+    def sent(self):
+        """(GH_TOKEN the child saw, argv) of each gh run this case made, oldest first. The token is UNSET when the child had none."""
+        return [m.groups() for m in map(CALL_LINE.match, self.log_lines()) if m]
+
+    def msys_seen(self):
+        """The MSYS2_ARG_CONV_EXCL each gh run this case made saw, oldest first. UNSET when the child had none."""
+        return [m.group(1) for m in map(MSYS_LINE.match, self.log_lines()) if m]
 
     def assertSent(self, args, want, **kw):
         """Run `gh ARGS`, and check its last run. want is True for an App token, False for the owner's login (UNSET), or an
@@ -339,6 +348,22 @@ class GhAppRoutes(GhCase):
                 printed = r.stdout if stream == "out" else r.stderr
                 self.assertIn("echoed", printed, "the fake gh's echo did not reach the shim's %s: %r" % (stream, printed))
                 self.assertNotIn(token, r.stdout + r.stderr, "the shim printed the App token on %s: %r" % (stream, r.stdout + r.stderr))
+
+    def test_bin_gh_sets_MSYS2_ARG_CONV_EXCL_to_repos_before_python_starts(self):
+        """Git Bash rewrites an argument such as /repos/o/r before it starts a native program, and the route would miss it. The shim
+        appends /repos/ to the value the person set, before it starts python. The fake gh is a child of python, so the value it
+        logs is the one python started with."""
+        cases = (
+            ("unset", None, "/repos/"),
+            ("set to another list", "/opt/keep", "/opt/keep;/repos/"),
+        )
+        for label, before, want in cases:
+            with self.subTest(label):
+                self.clear_log()
+                r = self.gh(*READ, MSYS2_ARG_CONV_EXCL=before)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                seen = self.msys_seen()
+                self.assertEqual(seen, [want], "the judged read saw MSYS2_ARG_CONV_EXCL %r, want %r" % (seen, want))
 
 
 class GhAppPicks(GhCase):
