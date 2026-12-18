@@ -559,6 +559,23 @@ class Scope(FlagAsserts, unittest.TestCase):
             with self.subTest(path=p):
                 self.assertFlags(run([p], existing=[p]), want_true=["guard"])
 
+    # merge.py loads each family file beside itself with load_family("<name>") (decision merge-split-by-family). A copied guard tree
+    # holds merge.py and the files GUARD_READ_FILES names, so a family file the list leaves out is missing there, and the load fails.
+    # Named failure: merge.py loads a family file that GUARD_READ_FILES does not name.
+    def test_every_merge_family_file_merge_loads_is_a_guard_read_file(self):
+        with open(os.path.join(HERE, "..", "merge", "merge.py"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        loaded = [node.args[0].value for node in ast.walk(tree)
+                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "load_family"
+                  and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)]
+        self.assertTrue(loaded, "merge/merge.py loads no family file with load_family, so the scope is unknown")
+        listed = set(guard_read_files())
+        for name in loaded:
+            with self.subTest(name=name):
+                self.assertIn("merge/" + name, listed,
+                              f"merge/merge.py loads {name} with load_family, but GUARD_READ_FILES does not name merge/{name}: "
+                              "a copied guard tree has no such file, so the load fails")
+
     # hooks/guard.py role_agent_keys reads every top-level agents/*.md of the checkout, and ci-scope.sh's arm names only today's ten. So an
     # edit to an agents file the arm does not name sets `guard` and `checks_guard` too. agents/scout.md is a fixture name: no such file is
     # tracked. It is an edit (`existing`): a new file under agents/ (a landed dir) sets `guard` through the landed-dirs rule.
@@ -632,7 +649,14 @@ class Scope(FlagAsserts, unittest.TestCase):
 
     # Map gaps found in review: each path is read by a suite in another job.
     def test_merge_tool_change_turns_on_the_suites_that_load_it(self):
-        self.assertFlags(run(["merge/merge.py"]), want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
+        # merge.py loads merge/merge_lane_lint.py (decision merge-split-by-family), so the sibling sets merge.py's flags, new file and edit alike.
+        want = run(["merge/merge.py"])
+        self.assertFlags(want, want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
+        with self.subTest(path="merge/merge_lane_lint.py", existing=False):
+            self.assertEqual(run(["merge/merge_lane_lint.py"]), want)
+        with self.subTest(path="merge/merge_lane_lint.py", existing=True):
+            self.assertEqual(run(["merge/merge_lane_lint.py"], existing=["merge/merge_lane_lint.py"]),
+                             run(["merge/merge.py"], existing=["merge/merge.py"]))
 
     def test_layout_change_turns_on_the_guard_and_merge_suites(self):
         for path in ("lint/layout.json", "lint/layout.py"):
@@ -2033,6 +2057,12 @@ def suite_steps(text, job):
     return [(step_key(step, "name"), step_key(step, "if")) for step in step_blocks(job_block(text, job)) if runs_suite(step)]
 
 
+def suites_term(suite):
+    """The if: term every suite CI step carries (decision scope-queue-steps): the run takes the step when the suites output is `all`, or
+    lists the step's own suite, padded, so `lint/test_a.py` never matches `lint/test_ab.py`."""
+    return f"(needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' {suite} '))"
+
+
 @unittest.skipUnless(BASH, "bash not on PATH")
 class RecordsOnlyEveryJob(unittest.TestCase):
     """The wider skip, ruling 830 c widened by item 857 pick b (19:48 CST Nov 15): a records-only run starts no job
@@ -2417,10 +2447,13 @@ class ModTestsRunsEveryCheck(unittest.TestCase):
 # above stay about the base flags.
 LINT_FLAGS = ("lint_red_run", "lint_plan_refuter", "lint_ruling_kind", "lint_comment_narration")
 LINT_STEPS = {  # flag -> the `name:` of each step it controls in checks.yml
-    "lint_red_run": ("Red-run trailer",),
+    "lint_red_run": ("Red-run trailer", "Kept growth suite"),
     "lint_plan_refuter": ("Plan refuter line",),
     "lint_ruling_kind": ("Ruling kind check",),
     "lint_comment_narration": ("Comment narration check", "Copied lists check", "Time-pinned new-finding check"),
+}
+LINT_EXTRA = {  # step -> the condition it adds to its flag and pull request: a suite also skips a records-only change
+    "Kept growth suite": {"needs.scope.outputs.records_only_skip != 'true'"},
 }
 
 
@@ -2515,9 +2548,9 @@ class LintStepScope(unittest.TestCase):
 
 
 def conjuncts(value):
-    """The `&&` parts of one `${{ ... }}` expression, each stripped, as a set. None when the value is no such expression."""
+    """The `&&` parts of one `${{ ... }}` expression, each stripped of its grouping parentheses, as a set. None when the value is no such expression."""
     m = re.fullmatch(r"\$\{\{(.*)\}\}", value or "")
-    return None if m is None else {part.strip() for part in m.group(1).split("&&")}
+    return None if m is None else {part.strip().strip("()").strip() for part in m.group(1).split("&&")}
 
 
 class LintStepWorkflow(unittest.TestCase):
@@ -2550,8 +2583,8 @@ class LintStepWorkflow(unittest.TestCase):
             for name in names:
                 with self.subTest(step=name):
                     raw = self.step_if(name)
-                    self.assertEqual(conjuncts(raw), {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"},
-                                     f"{name} must run on {flag} and on a pull request; its if: is {raw!r}")
+                    want = {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"} | LINT_EXTRA.get(name, set())
+                    self.assertEqual(conjuncts(raw), want, f"{name} must run on {flag} and on a pull request; its if: is {raw!r}")
 
     def test_the_scope_job_declares_each_lint_flag(self):
         self.assertIsNotNone(self.scope, "checks.yml has no scope job")

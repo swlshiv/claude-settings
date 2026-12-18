@@ -22,7 +22,7 @@ machine runs its hooks, lint and agents out of it, so an edit there is live for 
     the `frozen-path` rule (refuses writes to frozen files and checkouts) already refuses them. The
     `never_lifted` list reads `is_frozen`, so no override lifts them.
   - A config-dir spelling that resolves into a frozen directory. The same reason applies.
-- **Value.** Reviewer round 3 judged the net safety value small and positive (the `hold-unsafe-after-round-3`
+- **Value.** Reviewer round 3 judged the net value small and positive (the `hold-unsafe-after-round-3`
   decision, the net-value test).
   - Safety holes closed: a session whose cwd is in the pointer checkout; a session in another repo, or with no
     checkout, writing a pointer path; a non-isolated agent writing a pointer path.
@@ -33,7 +33,7 @@ machine runs its hooks, lint and agents out of it, so an edit there is live for 
   `pointer-edit` mutants in `hooks/mutate_guard.py`. No case tests an override against it. Its gaps are the
   notes in `docs/debts/notes.md` that cite this decision.
 
-Risk kind: incident, per the `building-guard-needs-incident` rule (a guard is built against a mistake Claude
+Risk kind: incident, per the `building-guard-needs-mistake-or-grant` rule (a guard is built against a mistake Claude
 has made): PR 2411, 2026-11-09 12:10 CST.
 
 Cost, per the `outcomes-mechanize-rules` rule (cost stated in the record): each Write, Edit, MultiEdit and

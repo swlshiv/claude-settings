@@ -1,0 +1,1 @@
+- unknown-reads-load-flake: the session_start unreachable-origin cases (F4, F6) of lint/check_unknown_reads_contract.py failed in a --ready run under load and passed run alone (64.7s). Seen: 2026-12-16 x1

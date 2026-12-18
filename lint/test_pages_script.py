@@ -14,6 +14,8 @@ Cases:
   FirstRuns: the first run makes a root commit of the pages only; a second run on a new main commit has the first as its
     parent; a re-run of one commit pushes nothing; a site with nothing to publish pushes nothing; a site with 25 records
     publishes every row.
+  ConceptPages: the concept page goes to the pages branch beside the records and catalog pages, in one commit, filled from the
+    store; a run whose generator writes no concept page while the branch holds one is UNKNOWN (exit 2) and pushes nothing.
   Refusals: main is never written, also when PAGES_BRANCH is the base branch; a branch name that is not plain is refused.
   UNKNOWN: a missing LINK_BASE and a generator that exits 2 are UNKNOWN (exit 2) and push nothing; a rejected push is exit 1 and
     `pages: failed:`.
@@ -22,6 +24,7 @@ Cases:
     shim on PATH, POSIX only).
   Links: the records page's links are absolute; a relative link in a gist is made absolute; a link inside a code span stays.
 """
+import json
 import os
 import re
 import shlex
@@ -40,7 +43,7 @@ sys.path.insert(0, HERE)
 import _test_git  # noqa: E402  the one home of the test-run commit-signing opt-out, applied to the script's env
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 import ruled_store  # noqa: E402  the git location variables a fixture must not inherit
-from test_hook_catalog import RULED, files, fixture_git, put  # noqa: E402  the catalog suite's fixture tree and helpers, not a copy
+from test_hook_catalog import AT, RULED, concept_entry, concept_page, files, fixture_git, put  # noqa: E402  the catalog suite's fixture tree and helpers, not a copy
 
 RUN_DIR = _test_temp.run_folder()
 PAGES = ("docs/catalog.md", "docs/records.md")  # the two pages the generator writes for this fixture
@@ -170,6 +173,8 @@ class Pages(unittest.TestCase):
 
 
 RECORDS_FILE = "decisions/ruled.md"
+CONCEPT = "docs/concepts/merging.md"  # a concept page: its block is empty on main, so the generator fills it from the store
+RULING = "r-one"
 
 
 def writes(*rels):
@@ -258,6 +263,55 @@ class FirstRuns(Pages):
         self.assertEqual(self.names(second), {"docs/records.md", "docs/catalog.md"}, "a page the generator stopped writing is still on the branch")
         self.assertNotEqual(second, first, "the second run pushed nothing")
         self.assertEqual(self.parents(second), [first], "the second run's commit is not one commit on the first run's tip")
+
+
+class ConceptPages(Pages):
+    """The concept pages reach the pages branch with the records and catalog pages, filled by the generator from the store."""
+
+    def roadmap(self, rulings):
+        """Give the fixture origin a roadmap branch that holds each ruling, and fetch it into the clone, where the generator reads
+        it as origin/roadmap. -> the branch's commit."""
+        work = os.path.join(self.home, "work")
+        fixture_git(work, "checkout", "-q", "-b", "roadmap-rulings")
+        for entry in rulings:
+            put(work, "roadmap/rulings/%s.json" % entry["id"], json.dumps(entry))
+        fixture_git(work, "add", "-A")
+        fixture_git(work, "commit", "-q", "--no-verify", "-m", "rulings")
+        fixture_git(work, "push", "-q", "origin", "HEAD:refs/heads/roadmap")
+        fixture_git(work, "checkout", "-q", "main")
+        fixture_git(self.clone, "fetch", "-q", "origin")
+        return bare_git(self.bare, "rev-parse", "refs/heads/roadmap")[1]
+
+    def test_the_concept_page_goes_to_the_pages_branch_beside_the_records_and_catalog_pages_in_one_commit(self):
+        self.origin(files(extra={RECORDS_FILE: RULED, CONCEPT: concept_page(["ruling: %s" % RULING], block="")}))
+        store = self.roadmap([concept_entry(RULING, AT, "Ruling one.", quote="Ruling one.")])
+        code, out = self.run_script()
+        self.assertEqual(code, 0, "the first run exits %d, not 0:\n%s" % (code, out))
+        tip = self.pages_tip()
+        self.assertIsNotNone(tip, "the first run pushed no pages branch:\n%s" % out)
+        self.assertEqual(self.names(tip), set(PAGES) | {CONCEPT},
+                         "the pages commit does not hold the concept page beside the records and catalog pages: %r" % sorted(self.names(tip)))
+        page = self.page(tip, CONCEPT)
+        self.assertIn("Built from store commit %s" % store, page, "the concept page does not name the store commit it was built from: %r" % page)
+        self.assertIn("Ruling one.", page, "the concept page holds no text of its ruling: %r" % page)
+        code, out = self.run_script()
+        self.assertEqual(code, 0, "the re-run exits %d, not 0:\n%s" % (code, out))
+        self.assertIn("pages: nothing changed", out, "a re-run of the same commit with a concept page did not report no change:\n%s" % out)
+        self.assertEqual(self.pages_tip(), tip, "a re-run of the same commit pushed a new pages commit")
+
+    def test_a_run_whose_generator_writes_no_concept_page_while_the_branch_holds_one_is_unknown_and_pushes_nothing(self):
+        self.origin(files(extra={RECORDS_FILE: RULED, CONCEPT: concept_page(["ruling: %s" % RULING], block="")}))
+        self.roadmap([concept_entry(RULING, AT, "Ruling one.", quote="Ruling one.")])
+        code, out = self.run_script()
+        self.assertEqual(code, 0, "the first run exits %d, not 0:\n%s" % (code, out))
+        tip = self.pages_tip()
+        self.assertIsNotNone(tip, "scope: the first run pushed no pages branch:\n%s" % out)
+        self.assertIn(CONCEPT, self.names(tip), "scope: the first run must publish the concept page, or the branch holds none to protect")
+        self.advance_main("README.md", "next\n")
+        code, out = self.run_script(GENERATOR=self.stand_in_generator(writes("docs/records.md", "docs/catalog.md")))
+        self.assertEqual(code, 2, "a run whose generator writes no concept page while the branch holds one exits %d, not 2:\n%s" % (code, out))
+        self.assertIn("pages: UNKNOWN:", out, "that run prints no UNKNOWN line:\n%s" % out)
+        self.assertEqual(self.pages_tip(), tip, "that run moved the pages branch, so the concept page went with the stale tree")
 
 
 class Refusals(Pages):

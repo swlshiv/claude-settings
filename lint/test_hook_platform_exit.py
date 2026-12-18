@@ -9,7 +9,8 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   with the payload, so the hook can give it the shell-job keeper prefix. Off MINGW the row reaches python.
   --stop has no posix check, so its row must still reach python on Windows.
 - sim_boot_record (Pre and Post rows): does nothing without xcrun.
-- ci_wake: watches only a `gh pr ready` call in the COMMAND (ci_wake.triggers). The row reads the
+- ci_wake: watches a `gh pr ready` call in the COMMAND (ci_wake.triggers), and, on the draft route below, a push or a
+  create --draft whose result names the PR. The row reads the
   payload first. It starts python for `gh pr ready`, with runs of spaces or tabs between the words,
   for a gh in any case, with `.exe`, quoted or with a full path, for a quoted `pr` or `ready`, and
   for `gh pr ready --undo` (python then watches nothing: the row is no parser). It starts none for
@@ -21,6 +22,10 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   reaches python, and the PostToolUse matcher covers that tool name. An MCP call with draft absent or
   true starts none, even when its body holds the ready words. The confirm row (`if` Bash(*confirm*) and
   PowerShell(*confirm*)) runs the same command: a merge with --confirm reaches python, and ci_wake.merge_calls reads it.
+  The draft route (ci-wake-draft-parity): a push whose command names a branch reaches python through some ci_wake row,
+  with the push output in the payload's stderr; so does a `gh pr create --draft`, and an MCP create_pull_request with
+  draft true. A `ls`, a `git log --grep=push` or an `echo pushed` reaches python through no ci_wake row. Rows are found by
+  their matcher and `if` (draft_rows), so a row's own name does not matter.
   A backslash-newline continued `merge N --confirm` is read the same way.
   A `merge N --ready` reaches python on some row whose `if` runs for it (the head's CI watch needs python).
 - stall_watch --hook, a foreground call: a MSYSTEM MINGW* exits early; with MSYSTEM unset, a MINGW uname does. Cygwin and MSYS
@@ -31,6 +36,7 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   line) watches as the one-line form does. Its harness is loaded from hooks/test_ci_wake.py, not copied.
 Override the settings file with HOOK_PLATFORM_EXIT_SETTINGS.
 """
+import fnmatch
 import importlib.util
 import json
 import os
@@ -58,6 +64,7 @@ STUB_PYTHON = '#!/bin/sh\necho "$0 $*" >> "$STUB_LOG"\ncat > "$STUB_LOG.stdin"\n
 
 
 MCP_READY = "mcp__github__update_pull_request"   # the cloud's ready route: draft false marks a PR ready
+MCP_CREATE = "mcp__github__create_pull_request"  # the cloud's create route: draft true makes a draft PR
 
 # The payloads a PreToolUse Bash row gets: a background call, and two foreground ones (no key, or false).
 BACKGROUND = json.dumps({"tool_name": "Bash", "tool_input": {"command": "sleep 1", "run_in_background": True}})
@@ -247,15 +254,53 @@ class CiWake(Quiet):
             msg = "ci_wake.merge_calls reads a merge in %r: re-point this control" % command
         self.assertEqual(got, want, msg)
 
+    def draft_rows(self, tool, command):
+        """The ci_wake rows a call reaches: each PostToolUse row whose matcher covers the tool and whose `if`, if it has
+        one, matches the text `<tool>(<command>)`. Found by matcher and `if` alone, so a row's name does not matter."""
+        return [cmd for ev, matcher, cond, cmd in script_hooks(self.script)
+                if ev == "PostToolUse" and re.fullmatch(matcher, tool)
+                and (cond is None or fnmatch.fnmatchcase("%s(%s)" % (tool, command), cond))]
+
+    def assert_draft_reaches_python(self, tool, command, payload):
+        """Some ci_wake row reaches python with the same bytes. Every row that reaches python hands them through."""
+        results = [run_row(cmd, self.script, payload) for cmd in self.draft_rows(tool, command)]
+        self.assertTrue(results, "no ci_wake row passes %r: the draft route is not wired" % command)
+        reached = [r for r in results if r[1]]
+        self.assertTrue(reached, "no ci_wake row starts python for %r" % command)
+        for result in reached:
+            self.assertEqual(result[2], payload.encode("utf-8"), "a row changed the bytes it hands python")
+
+    def test_draft_route_push_reaches_python(self):
+        # A push to a branch: the push output (git's line, on stderr) is in the payload. The row reads tool_input for
+        # the command and passes the payload through. The push is the same in every row's view: one branch, one line.
+        for command in ("git push origin hook-wave-2", "git push -u origin hook-wave-2",
+                        "git push origin HEAD:hook-wave-2"):
+            with self.subTest(command=command):
+                payload = self.payload(command, stderr="   6e0d4c3..9f3c2a1  hook-wave-2 -> hook-wave-2\n")
+                self.assert_draft_reaches_python("Bash", command, payload)
+
+    def test_draft_route_gh_pr_create_draft_reaches_python(self):
+        command = 'gh pr create --draft --title "Lane" --body "x"'
+        payload = self.payload(command, response="https://github.com/swlshiv/claude-settings/pull/12\n")
+        self.assert_draft_reaches_python("Bash", command, payload)
+
+    def test_draft_route_no_push_or_create_starts_no_python(self):
+        # Text that names no push and no create: no ci_wake row starts python for it.
+        for command in ("ls -la", "git log --grep=push", "echo pushed", "git status"):
+            with self.subTest(command=command):
+                for cmd in self.draft_rows("Bash", command):
+                    self.assert_does_nothing(run_row(cmd, self.script, self.payload(command)))
+
     @staticmethod
     def payload(command, tool="Bash", response="", response_first=False, indent=None, description="d",
-                compact=False):
+                compact=False, stderr=""):
         """A PostToolUse payload as the harness sends it, tool_response included. compact drops the spaces
-        after the colons and commas, so the row's case reads "tool_name":"Bash" with no space."""
+        after the colons and commas, so the row's case reads "tool_name":"Bash" with no space. stderr: what the
+        command wrote to stderr (git writes a push's refs there)."""
         parts = [("session_id", "abc"), ("transcript_path", "/t.jsonl"), ("cwd", "/x"),
                  ("hook_event_name", "PostToolUse"), ("tool_name", tool)]
         call = ("tool_input", {"command": command, "description": description})
-        reply = ("tool_response", {"stdout": response, "stderr": "", "interrupted": False})
+        reply = ("tool_response", {"stdout": response, "stderr": stderr, "interrupted": False})
         parts += [reply, call] if response_first else [call, reply]
         return json.dumps(dict(parts + [("tool_use_id", "toolu_1")]), indent=indent,
                           separators=(",", ":") if compact else None)
@@ -417,13 +462,16 @@ class CiWake(Quiet):
         self.assertEqual(done.returncode, 2)
 
     @staticmethod
-    def mcp_payload(tool_input, tool=MCP_READY, compact=False):
+    def mcp_payload(tool_input, tool=MCP_READY, compact=False, response=None):
         """A PostToolUse payload for an MCP call, as the harness sends it. The row reads tool_name and tool_input only.
-        compact drops the spaces after the colons and commas, so a draft field reads "draft":false."""
-        return json.dumps({"session_id": "abc", "transcript_path": "/t.jsonl", "cwd": "/x",
-                           "hook_event_name": "PostToolUse", "tool_name": tool,
-                           "tool_input": tool_input, "tool_use_id": "toolu_1"},
-                          separators=(",", ":") if compact else None)
+        compact drops the spaces after the colons and commas, so a draft field reads "draft":false. response: the
+        call's result, the PR object a create returns (its tool_response), when given."""
+        parts = {"session_id": "abc", "transcript_path": "/t.jsonl", "cwd": "/x",
+                 "hook_event_name": "PostToolUse", "tool_name": tool,
+                 "tool_input": tool_input, "tool_use_id": "toolu_1"}
+        if response is not None:
+            parts["tool_response"] = response
+        return json.dumps(parts, separators=(",", ":") if compact else None)
 
     def post_matchers(self):
         found = [m for ev, m, _command in script_entries(self.script) if ev == "PostToolUse"]
@@ -490,6 +538,21 @@ class CiWake(Quiet):
         self.assertIn('"draft":false', payload)
         self.assert_reaches_python(result, self.script)
         self.assertEqual(result[2], payload.encode("utf-8"))
+
+    def test_draft_route_mcp_create_draft_true_reaches_python(self):
+        # The cloud's draft route: create_pull_request with draft true makes a draft PR, and its result is the PR object.
+        # Its matcher must cover the create tool, and some ci_wake row must reach python with the same bytes.
+        self.assertTrue(any(re.fullmatch(m, MCP_CREATE) for m in self.post_matchers()),
+                        "no ci_wake matcher covers %s" % MCP_CREATE)
+        # copy-of: hooks/test_ci_wake.py: the MCP create arguments, held there in mcp_create(); a pointer would import that module, whose import makes a temp folder and loads the merge fixture
+        tool_input = {"owner": "swlshiv", "repo": "claude-settings", "title": "Lane", "head": "hook-wave-2",
+                      "base": "main", "draft": True}
+        response = {"number": 12, "html_url": "https://github.com/swlshiv/claude-settings/pull/12", "draft": True,
+                    "head": {"ref": "hook-wave-2"}}
+        payload = self.mcp_payload(tool_input, tool=MCP_CREATE, compact=True, response=response)
+        self.assertIn('"draft":true', payload)
+        self.assert_draft_reaches_python(MCP_CREATE, "", payload)
+
 
 def ci_wake_cases():
     """The case harness of hooks/test_ci_wake.py, loaded from that file: its fakes, fixtures and expect_* checks. One home:

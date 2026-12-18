@@ -1191,8 +1191,8 @@ RULE = re.compile(r"([A-Za-z]+)\((.*)\)", re.S)
 
 # The most handler runs one call may start, read from settings.json as it stands: Edit 2 (guard, prose_judge), Read 0,
 # Bash 5 (guard, stall_watch, sim_boot_record x2, config_watch). ci_wake starts none of these: its Bash and PowerShell rows
-# run only when the command names a gh pr ready or a merge --confirm (their if filters). A handler run is one hook start;
-# each start costs about three OS process starts, which is unmeasured.
+# run only when the command names a gh pr ready, a merge --confirm, a push or a create (their if filters). A handler run
+# is one hook start; each start costs about three OS process starts, which is unmeasured.
 COUNT_CALLS = (
     ("Edit", "C:\\work\\proj\\src\\app.py", 2),
     ("Read", "C:\\work\\proj\\src\\app.py", 0),
@@ -1413,8 +1413,8 @@ class ConfigWatchFilter(unittest.TestCase):
 
 
 class CiWakeFilter(unittest.TestCase):
-    """ci_wake runs on Bash and PowerShell through handlers filtered by READY_WORD (hooks/ci_wake.py). The MCP
-    ready route stays unfiltered."""
+    """ci_wake runs on Bash and PowerShell through handlers filtered by the four words of hooks/ci_wake.py (READY_WORD,
+    CONFIRM_WORD, PUSH_WORD, CREATE_WORD). The MCP ready route stays unfiltered."""
 
     @classmethod
     def setUpClass(cls):
@@ -1431,18 +1431,29 @@ class CiWakeFilter(unittest.TestCase):
         self.assertIsInstance(word, str, "hooks/ci_wake.py defines no CONFIRM_WORD string to build the merge filter from")
         return word
 
+    def push_word(self):
+        word = getattr(self.ci_wake, "PUSH_WORD", None)
+        self.assertIsInstance(word, str, "hooks/ci_wake.py defines no PUSH_WORD string to build the draft filter from")
+        return word
+
+    def create_word(self):
+        word = getattr(self.ci_wake, "CREATE_WORD", None)
+        self.assertIsInstance(word, str, "hooks/ci_wake.py defines no CREATE_WORD string to build the draft filter from")
+        return word
+
     def covering(self, tool):
         return [row for row in rows_running(self.settings, "ci_wake.py") if pre_tool_covers(row[2], tool)]
 
-    def test_ci_wake_runs_on_bash_and_powershell_only_through_the_ready_and_confirm_rows(self):
-        """Each shell tool runs ci_wake through exactly two handlers, the ready row and the confirm row, with these ifs and
-        no other. The confirm row starts the merge watch on `merge N --confirm`. A handler with no if, or any other if (such
-        as Bash(*gh*)), fails here, since it would run ci_wake on calls it must not."""
-        ready, confirm = self.ready_word(), self.confirm_word()
+    def test_ci_wake_runs_on_bash_and_powershell_only_through_the_four_word_rows(self):
+        """Each shell tool runs ci_wake through exactly four handlers, one per word: the ready, confirm, push and create rows,
+        with these ifs and no other. The confirm row starts the merge watch on `merge N --confirm`; the push and create rows
+        start the draft watch. A handler with no if, or any other if (such as Bash(*gh*)), fails here, since it would run
+        ci_wake on calls it must not."""
+        words = (self.ready_word(), self.confirm_word(), self.push_word(), self.create_word())
         for tool in ("Bash", "PowerShell"):
             with self.subTest(tool=tool):
                 got = sorted(str(row[3].get("if")) for row in self.covering(tool))
-                self.assertEqual(got, sorted(["%s(*%s*)" % (tool, ready), "%s(*%s*)" % (tool, confirm)]),
+                self.assertEqual(got, sorted("%s(*%s*)" % (tool, word) for word in words),
                                  "ci_wake runs on %s through handlers with if %s" % (tool, got))
 
     def test_the_confirm_filter_matches_a_merge_confirm_and_no_ordinary_call(self):
@@ -1886,6 +1897,49 @@ class PermissionRequestMatchers(unittest.TestCase):
         rows = [("Bash", 'g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rm_prompt_answer.py"; exec "$c" "$g"'),
                 ("Bash", 'g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/other_hook.py"; exec "$c" "$g"')]
         self.assertEqual(rm_prompt_matchers(rows), ["Bash"])
+
+
+# The app's own limit for a command hook on the events that do not use command-hook-timeout: a UserPromptSubmit hook
+# with none is cut at 30 s, and SessionEnd hooks share 1.5 s unless one sets its own
+# (https://code.claude.com/docs/en/hooks.md, Timeouts).
+EVENT_DEFAULTS = {"UserPromptSubmit": 30, "SessionEnd": 1.5}
+SESSION_END_MOST_ROW = "session-end-hook-timeout-most"  # the most a SessionEnd hook's own timeout may reach: one row of hooks/limits.json
+
+
+def session_end_most():
+    """The value of row SESSION_END_MOST_ROW. A missing row fails the test as an assert, not as a KeyError."""
+    limits = hooks_module("limits")
+    if SESSION_END_MOST_ROW not in [row["id"] for row in limits.rows()]:
+        raise AssertionError("limits.json has no row %s" % SESSION_END_MOST_ROW)
+    return limits.limit(SESSION_END_MOST_ROW)
+
+
+def cut_short(settings):
+    """(event, limit) for each command hook that the app cuts before the most it allows that event."""
+    most = hooks_module("limits").limit(COMMAND_HOOK_ROW)
+    most_by_event = {"SessionEnd": session_end_most()}
+    found = []
+    for event, groups in settings.get("hooks", {}).items():
+        for group in groups:
+            for hook in group.get("hooks", []):
+                limit = hook.get("timeout", EVENT_DEFAULTS.get(event, most))
+                if limit < most_by_event.get(event, most):
+                    found.append((event, limit))
+    return found
+
+
+class NoLimitOfOurOwn(unittest.TestCase):
+    """A hook the app cuts is discarded: a guard stops guarding and a start loses its lines (decision hang-stop)."""
+
+    def test_no_hook_is_cut_before_the_most_the_app_allows(self):
+        with open(SETTINGS, encoding="utf-8") as handle:
+            self.assertEqual(cut_short(json.load(handle)), [])
+
+    def test_the_scan_reads_each_event_default(self):
+        entry = lambda **limit: [{"hooks": [dict(type="command", command="c", **limit)]}]
+        self.assertEqual(cut_short({"hooks": {"Stop": entry(timeout=10), "PreToolUse": entry(), "PostToolUse": entry(timeout=3600),
+                                             "UserPromptSubmit": entry(), "SessionEnd": entry(timeout=60) + entry(timeout=30) + entry()}}),
+                         [("Stop", 10), ("UserPromptSubmit", 30), ("SessionEnd", 30), ("SessionEnd", 1.5)])
 
 
 if __name__ == "__main__":

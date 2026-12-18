@@ -55,6 +55,7 @@ sys.path.insert(0, os.path.join(REPO, "testing"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import tracked_tree  # noqa: E402  copies what git lists under a folder (testing/tracked_tree.py)
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
 
 ROOT = _test_temp.run_folder()
 WORLD_NAME = "gen1-world"  # the one root, and HOME, that the gen-1 install runs at: its links are absolute
@@ -63,6 +64,8 @@ GEN1 = None  # the manifest of that world, read once per run (FirstInstall.insta
 INSTALL = os.path.join(REPO, "install.sh")
 REAL_CP = shutil.which("cp") or "cp"
 REAL_MV = shutil.which("mv") or "mv"
+REG_STUB_SH = os.path.join(REPO, "testing", "reg_stub.sh")  # the one home of the reg.exe stub, shared with the shell suites
+BASH = find_git_bash() or "bash"  # never the System32 WSL launcher on Windows: the install and the stub run under Git Bash
 from shared_names import SETTINGS_REPO  # noqa: E402  the settings repo's one home (hooks/shared_names.py)
 REPO_URL = "https://github.com/" + SETTINGS_REPO + ".git"
 REF = "stable"
@@ -84,8 +87,6 @@ OLD_AGE = 2 * 3600
 YOUNG_AGE = 600
 LIVE_THEN_OLD_AGE = 3 * 3600  # made 3 h before the switch that retires it: old by creation, new by retirement
 RETIRED_AGE = 2 * 3600  # retired 2 h ago: past the hour
-INSTALL_GUARD = 180
-PROBE_GUARD = 60
 HOOK_PATH = re.compile(r"\bhooks/([A-Za-z0-9_.-]+\.py)\b")
 GIT_LOCATORS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX")
@@ -311,7 +312,8 @@ class SkillPoller:
 
 class Probe:
     """A hook process that prints "started", waits for one input line, then imports its sibling and prints it.
-    Each read blocks on the process, so no clock is read; a watchdog kills the process if it never answers."""
+    Each read blocks on the process, so no clock is read. A probe that never answers is a hang: the touched
+    run's hang stop ends it, and the full-suite step's job cap ends it there. A probe that exits closes its pipe, so a read returns empty and does not block."""
 
     def __init__(self, fixture):
         self.err = open(os.path.join(fixture.root, "probe-err.txt"), "w", encoding="utf-8")
@@ -320,8 +322,6 @@ class Probe:
         self.proc = subprocess.Popen([sys.executable, os.path.join(fixture.cfg, "hooks", "probe_entry.py")],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
                                      env=env, cwd=fixture.home, text=True)
-        self.watchdog = threading.Timer(PROBE_GUARD, self.proc.kill)
-        self.watchdog.start()
 
     def line(self):
         return self.proc.stdout.readline().strip()
@@ -335,11 +335,35 @@ class Probe:
         return self.line()
 
     def close(self):
-        self.watchdog.cancel()
         if self.proc.poll() is None:
             self.proc.kill()
         self.proc.wait()
         self.err.close()
+
+
+def reg_stub(folder):
+    """Writes the reg.exe stub into folder through testing/reg_stub.sh, and returns the override that helper names
+    (REG_STUB_ENV). install.sh writes the user PATH through reg.exe on Windows, so every install run here takes this stub
+    and this override, and never reaches the real tool or the real user Environment key."""
+    done = subprocess.run([BASH, "-c", '. "$1" && reg_stub_suite "$2" && printf %s "$REG_STUB_ENV"', "reg-stub",
+                           REG_STUB_SH.replace(os.sep, "/"), folder.replace(os.sep, "/")],
+                          capture_output=True, text=True)
+    if done.returncode or "=" not in done.stdout:
+        raise RuntimeError("testing/reg_stub.sh did not write its stub: %s" % done.stderr.strip())
+    return done.stdout
+
+
+REG_ENV = None  # the reg stub's override, read once per run by reg_env_once
+
+
+def reg_env_once():
+    """The override reg_stub returns, read once per run from a stub folder outside every world. A restore copies a world
+    whose stub files are already there, so it must not write them again: a rewrite changes the mtimes that
+    installed() compares."""
+    global REG_ENV
+    if REG_ENV is None:
+        REG_ENV = reg_stub(os.path.join(ROOT, "reg-env"))
+    return REG_ENV
 
 
 class Fixture:
@@ -372,10 +396,12 @@ class Fixture:
             if os.path.lexists(self.root):
                 shutil.rmtree(self.root)
             shutil.copytree(restore, self.root, symlinks=True)
+            self.reg_env = reg_env_once()
             return
         os.makedirs(self.home)
         for folder in (self.cp_dir, self.mv_dir, self.stub_dir):
             os.makedirs(folder)
+        self.reg_env = reg_stub(self.stub_dir)
         write_file(self.gitconfig, GITCONFIG % (self.origin, REPO_URL))
         write_file(os.path.join(self.cp_dir, "cp"), CP_SHIM, mode=0o755)
         write_file(os.path.join(self.mv_dir, "mv"), MV_SHIM, mode=0o755)
@@ -431,7 +457,8 @@ class Fixture:
 
     def install_env(self, fail_cp=None, fail_switch=False, mv=False):
         env = {k: v for k, v in os.environ.items()
-               if not k.startswith(("CLAUDE_", "CS_", "STUB_", "GIT_SHIM")) and k not in GIT_LOCATORS}
+               if not k.startswith(("CLAUDE_", "CS_", "STUB_", "GIT_SHIM")) and k not in GIT_LOCATORS and k != "TMPDIR"}
+        # TMPDIR is left out: the fixture sits under the run folder, and a clone under a temp folder is skipped as a temp clone.
         path = [self.stub_dir]
         if fail_cp:
             path.insert(0, self.cp_dir)
@@ -446,6 +473,8 @@ class Fixture:
                    SHIM_CFG=self.cfg, SHIM_COUNT=self.cp_count, SHIM_LOG=self.cp_log,
                    SHIM_MV_LOG=self.mv_log, SHIM_FIRED=self.fired_path, SHIM_GAP=self.gap_path,
                    SHIM_REAL_CP=REAL_CP, SHIM_REAL_MV=REAL_MV)
+        reg_key, _, reg_value = self.reg_env.partition("=")
+        env[reg_key] = reg_value
         if fail_cp:
             env["SHIM_FAIL_CP"] = str(fail_cp)
         if fail_switch:
@@ -459,9 +488,9 @@ class Fixture:
             if os.path.exists(path):
                 os.remove(path)
         with open(INSTALL, "rb") as script:
-            return subprocess.run(["bash", "-s", "--", "--cloud"], stdin=script, cwd=self.home,
+            return subprocess.run([BASH, "-s", "--", "--cloud"], stdin=script, cwd=self.home,
                                   env=self.install_env(fail_cp, fail_switch, mv), capture_output=True,
-                                  text=True, timeout=INSTALL_GUARD)
+                                  text=True)
 
     def fired(self):
         return os.path.exists(self.fired_path)
@@ -474,8 +503,7 @@ class Fixture:
     def guard_import(self):
         return subprocess.run([sys.executable, "-c", CHECK_GUARD, os.path.join(self.cfg, "hooks")],
                               capture_output=True, text=True, cwd=self.home,
-                              env=dict(os.environ, HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg),
-                              timeout=INSTALL_GUARD)
+                              env=dict(os.environ, HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg))
 
     def snapshot(self):
         """Digest of each landed file, read through its links, under the name the link has. A link that

@@ -14,7 +14,7 @@ import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, h
 #         null, a number) is refused. Any Workflow is refused. The refusal says to wait for the load to drop, or
 #         to make this an Agent call that leaves run_in_background out or sets it false. A disk reading
 #         names free disk space instead.
-#   full  memory over 90%, or disk free under the smaller of 5% of the disk and 5 GB. Every lane call is refused,
+#   full  memory over 90%, or disk free under the smaller of 15% of the disk and 5 GB. Every lane call is refused,
 #         an Agent or Task call too. In a cloud session a full disk or memory over 90% refuses a start (CLOUD, below).
 # The refusal names the reading that tripped it. A read that fails, or a reading left unread, counts as normal.
 # CPU CONTRACT (the names the CPU cases below pin). load_verdict(caller) in hooks/guard_load_brake.py returns a dict:
@@ -827,7 +827,7 @@ lb_add("Agent, 3.1 GB free of 926 GB, run_in_background false: full, refused, na
                          background=False))
 
 # THE DISK LINE, on the real reader under THE FAKE HOST. Busy is free under the smaller of 10% of the disk and
-# 15 GB; full is free under the smaller of 5% and 5 GB. A share rule would brake the 926 GB disk with 119 GB
+# 15 GB; full is free under the smaller of 15% and 5 GB. A share rule would brake the 926 GB disk with 119 GB
 # free (12.85%) and the 100 GB disk with 12 GB free (12%), which this line lets run.
 lb_add("disk 926 GB, 119 GB free, run_in_background true: not busy, allowed",
        lb_decision_check("Agent", None, "allow", background=True,
@@ -898,7 +898,7 @@ LB_CPU_FULL_ROW = "load-per-cpu-full-darwin"
 LB_CPU_LIMIT = 4.0
 LB_CPU_FULL_LIMIT = 8.0
 LB_CALLER_ACTIONS = (("agent", "refuse"), ("lint", "wait"), ("ready-checks", "wait"), ("combine", "merge alone"),
-                   ("compile-queue", "wait"), ("sim-lease", "wait"))
+                   ("compile-queue", "wait"), ("sim-lease", "wait"), ("ready-rows", "ci"))
 LB_CPU_OVER = lb_fake("darwin", load5=61.5)            # 4.1 per CPU on 15 CPUs
 LB_CPU_UNDER = lb_fake("darwin", load5=58.5)           # 3.9 per CPU
 LB_CPU_EDGE = lb_fake("darwin", load5=60.0)            # exactly 4.0 per CPU
@@ -978,6 +978,18 @@ def lb_unlisted_wait_check():
     return action == "wait", "an unlisted caller over the CPU limit gets action %r, want 'wait'" % action
 
 
+def lb_ready_rows_documented_check():
+    """The decision's "Who reads the CPU today." line names the ready-rows caller, quoted or in backticks: that line is the one
+    list of who reads the CPU (docs/decisions/machine-load-brake.md)."""
+    with open(os.path.join(REPO, "docs", "decisions", "machine-load-brake.md"), encoding="utf-8") as handle:
+        lines = [line for line in handle if line.startswith("- **" + LB_WHO_READS)]
+    if len(lines) != 1:
+        return False, "the decision has %d 'Who reads the CPU today.' lines, want one" % len(lines)
+    line = lines[0]
+    named = '"ready-rows"' in line or "`ready-rows`" in line
+    return named, "the 'Who reads the CPU today.' line does not name the ready-rows caller"
+
+
 def lb_real_row_check(row_id=LB_CPU_ROW, value=LB_CPU_LIMIT):
     """hooks/limits.json holds the darwin CPU row `row_id` at `value`: the one limit the CPU judge reads for that row."""
     rows = [row for row in lb_limit_rows() if row.get("id") == row_id]
@@ -1053,6 +1065,7 @@ lb_add("actions by caller from one table: over the CPU limit, agent refuses, lin
        "compile-queue and sim-lease wait", lb_table_check)
 lb_add("a caller the table does not list waits when the CPU is over (catch-all: the table lists only the exceptions)",
        lb_unlisted_wait_check)
+lb_add("the decision's 'Who reads the CPU today.' line names the ready-rows caller", lb_ready_rows_documented_check)
 
 
 # THE CALLER NAMES (decision machine-load-brake: the one table CPU_ACTIONS and the one line that says who reads the CPU). A
@@ -1680,12 +1693,15 @@ def lb_full_point(total):
 
 
 def lb_cloud_disk_check(tool, free, total, want, side, tool_input=None, background=None, memory=None, fake=False,
-                        reads=1, names=(), lacks=(), agent=None, disk_paths=None, disk_reads=None, remote=LB_CLOUD):
+                        reads=1, names=(), lacks=(), agent=None, disk_paths=None, disk_reads=None, remote=LB_CLOUD,
+                        ruled_point=None):
     """A cloud call on a disk of `total` GB with `free` GB free. `side` is "under" or "above": where the free space
     must sit against the full point. That is checked first, so a case whose numbers drift past the point fails on its
-    scope, not on the verdict. `memory` None leaves memory unread. `fake` runs the real reader on a linux host."""
+    scope, not on the verdict. `ruled_point` (GB), when given, is the point the case reads against, as a literal: a
+    moved share then fails on the verdict, not on the scope. `memory` None leaves memory unread.
+    `fake` runs the real reader on a linux host."""
     def check():
-        point = lb_full_point(total)
+        point = lb_full_point(total) if ruled_point is None else ruled_point
         where = "under" if free < point else "above"
         if where != side:
             return False, "scope: %.2f GB free of %.0f GB is %s the full point %.2f GB, the case wants %s" % (
@@ -1739,10 +1755,10 @@ for _tool, _bg, _say in LB_CLOUD_STARTS:
            "and sweep.py, never says wait" % (_tool, _say),
            lb_cloud_disk_check(_tool, 4.0, 252.0, "deny", "under", background=_bg,
                                names=(lb_gb(4.0, 252.0), LB_SWEEP), lacks=(LB_WAIT,)))
-lb_add("cloud: Agent, run_in_background left out, memory unread, disk 2.0 GB free of 60 GB (under the share point): "
+lb_add("cloud: Agent, run_in_background left out, memory unread, disk 2.0 GB free of 30 GB (under the 15% share, 4.5 GB): "
        "refused, names the disk and sweep.py, never says wait",
-       lb_cloud_disk_check("Agent", 2.0, 60.0, "deny", "under", names=(lb_gb(2.0, 60.0), LB_SWEEP),
-                           lacks=(LB_WAIT,)))
+       lb_cloud_disk_check("Agent", 2.0, 30.0, "deny", "under", names=(lb_gb(2.0, 30.0), LB_SWEEP),
+                           lacks=(LB_WAIT,), ruled_point=4.5))
 lb_add("cloud: Agent, linux disk 3.1 GB free of 926 GB, run_in_background true, the real reader: refused, names the "
        "disk and sweep.py, never says wait",
        lb_cloud_disk_check("Agent", 3.1, 926.0, "deny", "under", background=True, fake=True,
@@ -1771,8 +1787,10 @@ lb_add("cloud: Workflow, memory unread, disk 10.0 GB free of 252 GB (busy, above
        lb_cloud_disk_check("Workflow", 10.0, 252.0, "allow", "above", reads=None))
 lb_add("cloud: Agent, memory unread, disk 500 GB free of 926 GB: allowed",
        lb_cloud_disk_check("Agent", 500.0, 926.0, "allow", "above", reads=None))
-lb_add("cloud: Agent, memory unread, disk 3.5 GB free of 60 GB (above the share point of a small disk): allowed",
-       lb_cloud_disk_check("Agent", 3.5, 60.0, "allow", "above", reads=None))
+lb_add("cloud: Agent, memory unread, disk 3.5 GB free of 60 GB (under the 5 GB full point, 15% of the disk being 9 GB): "
+       "refused, names the disk and sweep.py, never says wait",
+       lb_cloud_disk_check("Agent", 3.5, 60.0, "deny", "under", names=(lb_gb(3.5, 60.0), LB_SWEEP),
+                           lacks=(LB_WAIT,), ruled_point=5.0))
 # Only the exact value "true" is cloud: the other values keep the local brake, so the refusal still stands.
 for _remote in ("1", "TRUE", ""):
     lb_add("CLAUDE_CODE_REMOTE=%r is local: Agent, memory 97.2%%, run_in_background false: full, refused" % _remote,

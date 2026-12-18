@@ -1436,6 +1436,10 @@ sh("detached: disown on its own line, even with a pid printed first",
    "python3 server.py & echo $!\ndisown", "deny", "detached-launch", cwd=NOGIT)
 sh("detached: a background job inside sh -c",
    "sh -c 'python3 -m http.server 8782 &'", "deny", "detached-launch", cwd=NOGIT)
+# One level below a shell is read by the nested reader (guard_core nested_shell_texts); two levels below it is read
+# only by the sh -c reader of the rule, so this case fails when that reader stops.
+sh("detached: sh -c two shells down, a background job, denies",
+   "sh -c \"sh -c 'python3 -m http.server 8782 &'\"", "deny", "detached-launch", cwd=NOGIT)
 sh("detached: a background job inside bash -lc, then another line",
    "bash -lc 'python3 server.py &\necho started'", "deny", "detached-launch", cwd=NOGIT)
 # Re-pointed (rule detached-launch, refusal-vs-rule row detached-launch): nohup inside sh -c, with no

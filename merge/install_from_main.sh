@@ -5,8 +5,8 @@
 # so the ~/.claude links, and the settings.json the install writes there, come from stable and never from the caller's tree. Local main still
 # fast-forwards to origin/main. With no origin/stable (missing, pruned or not fetchable), the pin goes to local
 # main and the run prints one WARN line naming stable; with CLAUDE_SETTINGS_REF=main (the recovery), to local main with no WARN. Makes the pinned checkout
-# when it is missing. install.sh and install.ps1 make it too, because they also run on their own.
-# Windows (MINGW, MSYS, CYGWIN) runs install.ps1; elsewhere install.sh.
+# when it is missing. install.sh makes it too, because it also runs on its own.
+# Every platform runs install.sh, Windows included (decision install-sh-stays-off-windows).
 # A step that cannot move or install prints one stderr line naming the fix and exits 1.
 #
 # The move never exposes a mix (merge-reinstalls-from-main). The new pin commit is checked out
@@ -34,8 +34,12 @@
 # runs under this lock and does not wait on it. The run logs a start line once it holds the lock
 # and an end line with its real exit code when it ends, each with a unique id and its pid, in the
 # install log install.sh writes. The installer logs its own pair inside this one.
-# ponytail: this lock code copies install.sh's, because install.sh runs on load and cannot be
-# sourced; one shared lock file is the one home. A shared lock script is the upgrade.
+# ponytail: this lock code copies install.sh's (take_install_lock), because install.sh runs on load and cannot be
+# sourced; one shared lock file is the one home. A shared lock script is the upgrade. Each try counts toward the
+# wait, a lock older than 10 minutes is broken by a rename (the age check and the rename are not atomic: two waiters that saw the
+# same stale lock can both rename, and the second can take the lock the first just made, so two installs may run at
+# once; the window is narrow and only after a dead run), and the exit trap removes
+# the lock only when it holds this run's id.
 # Every pinned worktree is locked, so the janitor sweep never removes it.
 # A run from a clone other than the one the live settings.json link names is refused before the lock; a dangling or
 # missing link does not refuse.
@@ -67,9 +71,14 @@ take_lock() {
   mkdir -p "$CLAUDE_DIR"
   tries=$(( ${CLAUDE_SETTINGS_LOCK_WAIT:-60} * 5 ))
   while ! ( set -C; printf '%s\n' "$INSTALL_ID" > "$INSTALL_LOCK" ) 2>/dev/null; do
-    if [ -n "$(find "$INSTALL_LOCK" -mmin +10 2>/dev/null)" ]; then rm -f "$INSTALL_LOCK"; continue; fi
     tries=$((tries - 1))
-    [ "$tries" -gt 0 ] || fail "another install holds the lock $INSTALL_LOCK; nothing was moved. Run merge/install_from_main.sh again when it ends, or delete that file if no install is running."
+    if [ -n "$(find "$INSTALL_LOCK" -mmin +10 2>/dev/null)" ] && mv "$INSTALL_LOCK" "$INSTALL_LOCK.stale.$$" 2>/dev/null; then
+      rm -f "$INSTALL_LOCK.stale.$$"
+      continue
+    fi
+    if [ "$tries" -le 0 ]; then
+      fail "another install holds the lock $INSTALL_LOCK; nothing was moved. Run merge/install_from_main.sh again when it ends, or delete that file if no install is running."
+    fi
     sleep 0.2
   done
   trap 'release_lock' EXIT
@@ -267,13 +276,13 @@ pin_commit() {
 sync_main() {
   git remote get-url origin >/dev/null 2>&1 || return 0
   tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 30"
-  if ! GIT_TERMINAL_PROMPT=0 $tmo git fetch -q origin "+refs/heads/main:refs/remotes/origin/main" >/dev/null 2>&1; then
+  if ! GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never $tmo git fetch -q origin "+refs/heads/main:refs/remotes/origin/main" >/dev/null 2>&1; then
     echo "install_from_main.sh: WARN: could not fetch origin main; installing local main as it is" >&2
     return 0
   fi
   # A $REF that cannot be fetched counts as missing, even when an earlier fetch left origin/$REF behind: that copy would
   # pin a branch origin no longer has. The pin then follows local main, and the run says so once.
-  if [ "$REF" != main ] && ! GIT_TERMINAL_PROMPT=0 $tmo git fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF" >/dev/null 2>&1; then
+  if [ "$REF" != main ] && ! GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never $tmo git fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF" >/dev/null 2>&1; then
     ref_gone=1
   fi
   have=$(git rev-parse --verify -q refs/heads/main) || fail "$no_main"
@@ -346,21 +355,14 @@ else
   git worktree lock --reason "$REASON" "$pin" >/dev/null 2>&1   # lock an unlocked pin; fails harmlessly when locked
 fi
 
-# origin/$REF is gone, so the pin sits at local main. The installers compare the pin with origin/$REF as last fetched, and that
-# copy is stale, so they would refuse the pin. Hand them REF=main (the recovery, the ref the pin follows) in this case; both
-# install.sh and install.ps1 read CLAUDE_SETTINGS_REF.
+# origin/$REF is gone, so the pin sits at local main. install.sh compares the pin with origin/$REF as last fetched, and that
+# copy is stale, so it would refuse the pin. Hand it REF=main (the recovery, the ref the pin follows) in this case;
+# install.sh reads CLAUDE_SETTINGS_REF.
 [ "$ref_gone" != 1 ] || export CLAUDE_SETTINGS_REF=main
 # The installer runs under this run's lock; the EXIT trap logs the end line with its exit code.
-case "$(uname)" in
-  MINGW*|MSYS*|CYGWIN*)
-    [ -f "$pin/install.ps1" ] || fail "$pin has no install.ps1"
-    echo "Installing from $pin at $(git -C "$pin" rev-parse --short HEAD)"
-    CLAUDE_SETTINGS_LOCK_TOKEN="$INSTALL_ID" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$pin/install.ps1")" ;;
-  *)
-    [ -f "$pin/install.sh" ] || fail "$pin has no install.sh"
-    echo "Installing from $pin at $(git -C "$pin" rev-parse --short HEAD)"
-    CLAUDE_SETTINGS_LOCK_TOKEN="$INSTALL_ID" bash "$pin/install.sh" ;;
-esac
+[ -f "$pin/install.sh" ] || fail "$pin has no install.sh"
+echo "Installing from $pin at $(git -C "$pin" rev-parse --short HEAD)"
+CLAUDE_SETTINGS_LOCK_TOKEN="$INSTALL_ID" bash "$pin/install.sh"
 install_rc=$?
 # Only a run that installed names its clone; a failed one leaves the record as it was.
 if [ "$install_rc" -eq 0 ]; then

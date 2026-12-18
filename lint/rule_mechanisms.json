@@ -705,7 +705,7 @@
       "mechanism": {
         "kind": "guard",
         "ref": "gh-login-switch",
-        "reason": "Guard rule gh-login-switch refuses a waiting-page task whose command runs gh with no gh auth switch to a known login before it (decision act-in-place). In a chat reply the Stop reply judge (hooks/reply_judge.py, a model, never blocks) flags a block that hands the owner a gh command with no such switch, and files the finding under the id output-never-hand-off-doable-step, because JUDGED_RULES and its prompt name only that id."
+        "reason": "Guard rule gh-login-switch refuses a waiting-page task whose command runs gh with no GH_TOKEN from gh auth token -u <known login> before it, or with no check before gh that stops when the token is empty, or runs gh auth switch, or prints the token (decision act-in-place). In a chat reply the Stop reply judge (hooks/reply_judge.py, a model, never blocks) flags a block that hands the owner a gh command with no such login or no stop on an empty token, and files the finding under the id output-never-hand-off-doable-step, because JUDGED_RULES and its prompt name only that id."
       }
     },
     "style-hand-off-one-shell": {
@@ -797,7 +797,7 @@
         "test": "lint/test_report_guard.py::MistakeNamesGuardTests.test_mg_red_inbox_admission_blocks"
       }
     },
-    "building-guard-needs-incident": {
+    "building-guard-needs-mistake-or-grant": {
       "mechanism": {
         "kind": "judgment",
         "reason": "Whether a record names a mistake Claude has made or is likely to make in normal work, and the harm the guard stops, is a human read of the record. Whether a guard's false alarms cost more than that harm at a cull is a human read too (owner, 2026-10-21)."
@@ -806,7 +806,7 @@
     "roles-review-cap-three": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Round counts live in briefs and reviewer reports. No check reads how many rounds a PR had. The hold rests on the round-3 reviewer's 'Net safety value:' line in agents/reviewer.md, which the orchestrator reads. No check blocks the merge of a held lane."
+        "reason": "Round counts live in briefs and reviewer reports. No check reads how many rounds a PR had. Which part may land rests on the round-3 reviewer's 'Net value:' line in agents/reviewer.md, which the orchestrator reads. The merge tool reads a record whose Net value is negative as open, never done (review_state in merge/merge.py)."
       }
     },
     "roles-findings-are-debts-or-notes": {

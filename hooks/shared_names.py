@@ -102,10 +102,6 @@ BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAW
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
 EXPLORE_AUDIT_MARKER = "Audit:"
 
-# A reviewer's brief for a guard or check diff has a line that starts with this text (rule agent-role-model); the guard then
-# reads the `1 guard` round row of the model record for it. It is the review record's field line for such a change, which
-# merge/merge.py review_body writes, so the record and the brief carry one text.
-REVIEW_GUARD_MARKER = "Guard or check: yes"
 # A reviewer may run Sonnet, above its Haiku row, when its brief's first non-blank line starts with this marker: the brief is a fix check.
 FIX_CHECK_MARKER = "Fix check"
 
@@ -136,8 +132,8 @@ BRIEF_MARKERS = (
     ("fixcheck", r"^[ \t]*" + re.escape(FIX_CHECK_MARKER) + r"\b", "first-line"),
 )
 
-# The owner's two gh logins on his computer. A gh command handed to him switches to the default first;
-# the fallback serves only a repo the default cannot reach (decision act-in-place, rule gh-login-switch).
+# The owner's two gh logins on his computer. A gh command handed to him takes its login through GH_TOKEN,
+# the default first; the fallback serves only a repo the default cannot reach (decision act-in-place, rule gh-login-switch).
 GH_DEFAULT_LOGIN = "shivinate7"
 GH_FALLBACK_LOGIN = "ssemwal-cdc"
 # The repo that holds the shared waiting-page template, and the folder of it (rule page-form-to-template: a page
@@ -150,6 +146,15 @@ SETTINGS_REPO = SETTINGS_ORG + "/claude-settings"
 # them here, so an old checkout's origin still names one. lint/children.py reads it as this repo (refused as a child);
 # no matcher accepts it.
 PRE_MOVE_SETTINGS_REPOS = (GH_DEFAULT_LOGIN + "/claude-settings",)
+# The three sentences that define "widening" (decision uniform-over-variants), the one home for the reply judge's prompt and
+# the call judge's widening rule. Each judge carries it verbatim, so the two cannot drift apart. The sentences that tell a
+# judge how to mark or label a widening stay in each judge: they differ by design.
+WIDENING_DEFINITION = (
+    "Widening means a shared tool is made so that the differing form of a repo other than " + SETTINGS_REPO + " passes. "
+    "Never flag a change to the shared tool that every repo gets alike, with no repo named as its reason. "
+    "Also never flag a change that names only " + SETTINGS_REPO + ", the tool's home, as where it applies, "
+    "unless it lets the differing form of a repo other than " + SETTINGS_REPO + " pass."
+)
 TEMPLATE_DIR = "skills/waiting-page"
 
 # The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
