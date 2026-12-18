@@ -4306,24 +4306,39 @@ refuse_git_blind_run() {
   rw_rc=$?
 }
 
-# refuse_blind_check NAME RC OUT: for a run from refuse_git_blind_run. The shim must have been reached, so the failure
-# was hit and not skipped. The run must exit non-zero and write nothing (refuse_untouched). Its refusal line (the line
-# with ERROR:) must name git's failure, so a reader sees why the install stopped.
-refuse_blind_check() {
-  why=""
-  grep -q 'rev-parse.*--git-dir' "$rw_glog" 2>/dev/null || why="$why the git shim saw no rev-parse --git-dir call, so the failure was not reached;"
-  [ "$2" -ne 0 ] || why="$why exit 0, want non-zero;"
-  printf '%s\n' "$3" | grep 'ERROR:' | grep -qF 'fatal: simulated' || why="$why no refusal line names git's failure [fatal: simulated];"
-  why="$why$(refuse_untouched)"
-  if [ -z "$why" ]; then ok "$1"; else bad "$1" "$why"; fi
+# refuse_blind_why RC OUT: prints each way a run from refuse_git_blind_run went wrong. The shim must have been reached, so
+# the git failure was hit and not skipped. The exit must be non-zero, and the run must write nothing (refuse_untouched).
+# Prints nothing when none.
+refuse_blind_why() {
+  rb_why=""
+  grep -q 'rev-parse.*--git-dir' "$rw_glog" 2>/dev/null || rb_why="$rb_why the git shim saw no rev-parse --git-dir call, so the failure was not reached;"
+  [ "$1" -ne 0 ] || rb_why="$rb_why exit 0, want non-zero;"
+  printf '%s' "$rb_why$(refuse_untouched)"
 }
 
 # refuse_wt6: when git cannot read the worktree's git dir, the check must not take the worktree for an unlinked folder.
+# Its refusal line (the line with ERROR:) must name git's failure, so a reader sees why the install stopped.
 refuse_wt6() {
   name="refuse_wt6: a linked worktree is refused when git cannot read its git dir, the refusal names git's failure, and nothing is written"
   refuse_fixture refuse_wt6 || { bad "$name" "fixture: git worktree add failed"; return; }
   refuse_git_blind_run refuse_wt6 "$rw_wt"
-  refuse_blind_check "$name" "$rw_rc" "$rw_out"
+  why=$(refuse_blind_why "$rw_rc")
+  printf '%s\n' "$rw_out" | grep 'ERROR:' | grep -qF 'fatal: simulated' || why="$why no refusal line names git's failure [fatal: simulated];"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "$why"; fi
+  rm -rf "$rw_h"
+}
+
+# refuse_wt7: a no-.git folder inside a linked worktree, with git unable to read the worktree's git dir. The folder has no
+# .git of its own, so is_linked_worktree can tell that it is linked only by asking git. When git fails, the install must
+# refuse and write nothing, not read the folder as unlinked. refuse_wt3 covers the subfolder with git working; refuse_wt6
+# covers git failing at the worktree root.
+refuse_wt7() {
+  name="refuse_wt7: a no-.git subfolder of a linked worktree is refused when git cannot read the worktree's git dir, and nothing is written"
+  refuse_fixture refuse_wt7 || { bad "$name" "fixture: git worktree add failed"; return; }
+  sub_source_fixture "$rw_wt" || { bad "$name" "fixture: the subfolder could not be made"; rm -rf "$rw_h"; return; }
+  refuse_git_blind_run refuse_wt7 "$rw_wt/sub"
+  why=$(refuse_blind_why "$rw_rc")
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "$why"; fi
   rm -rf "$rw_h"
 }
 
@@ -10022,6 +10037,7 @@ run keep_sub1
 run refuse_wt4
 run refuse_wt5
 run refuse_wt6
+run refuse_wt7
 run refuse_pin1
 run refuse_pin2
 run refuse_pin3
