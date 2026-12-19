@@ -51,9 +51,9 @@ Where it lives:
 - `bin/mail send` fills each mark in the body.
 - Tests: `lint/test_now_central.py`, `hooks/test_send_fill.py`, the `SendFill` cases in `hooks/test_mail.py`, and `SendFillRow` in `lint/test_settings_matcher.py`.
 
-Why the send path fills: sessions type header times by hand, and the times run ahead of the clock. Owner, 12:03 CST Dec 17, 2026: "can keep for now (since it is an improvement no?) and fix the cause too?" (ruling `own-stamp-forms-keep-for-now`).
+Why the send path fills: sessions type header times by hand, and the times run ahead of the clock. Owner, 12:03 CST Dec 17, 2026: "can keep for now (since it is an improvement no?) and fix the cause too?".
 
-Cost: one Python start and one clock read per send tool call, no file, no child process. `bin/mail send` adds one clock read in its own process.
+Cost: at most one Python start and at most one clock read per send tool call, no file, no child process. `bin/mail send` adds at most one clock read in its own process.
 
 Known miss:
 
