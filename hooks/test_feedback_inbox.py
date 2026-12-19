@@ -3258,6 +3258,12 @@ def expect_grant_block(name, p, text):
     check(name + ": names the message", names_message(reason, heading_time_of(BLOCK_HEADER), text), reason)
 
 
+def expect_no_home(name, p, text):
+    """A grant block for a message with no home: the grant check refused it, and its reason says so."""
+    expect_grant_block(name, p, text)
+    check(name + ": refused as having no home", "has no home" in (block_reason(p) or ""), block_reason(p))
+
+
 # Chat picks: F46 and F43. A pick is a chat answer to a waiting-page item, so the owner's pick needs a send.
 
 def case_chat_pick_without_a_send_blocks():
@@ -4074,8 +4080,10 @@ def case_chat_prose_and_no_waiting_page_pass():
 def case_grant_without_a_home_blocks():
     """F47, the owner's all-repos grant, sat in chat with no home. F31, a grant homed to the handoff, is the
     same gap: its standing id is in the handoff, so only the grant check can block it. A lone short message
-    needs no items today, so each row is red today. A closed [page] item with no page number or a malformed one
-    is no home either. page_problem never checks a closed item, so the grant check is what refuses it. Green today."""
+    needs no items, so each row is refused. A closed [page] item with no page number or a malformed one is no home
+    either: page_problem never checks a closed item, so the grant check refuses it. So is a closed [page] item whose
+    number is not filed: not in the waiting copy, and no export after the owner's message deleted it. Green today:
+    the grant check refuses every closed item."""
     for text in GRANT_WORDS + (F47_TEXT,):
         p = homed(new_cfg(), "grant-lone", (), text=text)
         expect_grant_block("grant home: %r with no item" % text[:30], p, text)
@@ -4089,10 +4097,17 @@ def case_grant_without_a_home_blocks():
         check("grant home scope: %r parses as a jotted, closed [page] item" % line,
               parsed is not None and parsed[2] and parsed[3] and parsed[1].startswith("[page]"), parsed)
         p = homed(new_cfg(), "grant-closed-bad", (line,), text=F47_TEXT)
-        expect_grant_block("grant home: F47 with a closed [page] -> %s is no home" % home, p, F47_TEXT)
-        reason = block_reason(p) or ""
-        check("grant home: F47 with a closed [page] -> %s is refused as having no home" % home,
-              "has no home" in reason, reason)
+        expect_no_home("grant home: F47 with a closed [page] -> %s" % home, p, F47_TEXT)
+    p = page_run(new_cfg(), "grant-closed-unfiled", [(F47_TEXT, (CLOSED_PAGE_ITEM,))],
+                 [owner_rec(F47_TEXT), said_rec("Noted.")], cwd=record_repo("unfiled", copy_files(UNFILED)))
+    expect_no_home("grant home: F47 with a closed [page] -> page:98, not in the copy", p, F47_TEXT)
+    untouched = record_repo("untouched-398", {}, history=untouched_history())
+    fixture_scope("grant home scope: item 398 deleted before the owner's message, 3980 added after it", untouched,
+                  ITEM_398, held=False, touched_after=False)
+    p = page_run(new_cfg(), "grant-closed-untouched", [(F47_TEXT, (CLOSED_PAGE_ITEM_398,))],
+                 [owner_rec(F47_TEXT, at=OWNER_AT), said_rec("Noted.")], cwd=untouched)
+    expect_no_home("grant home: F47 with a closed [page] -> page:398, touched only before the owner's message", p,
+                   F47_TEXT)
 
 
 def case_grant_with_a_home_passes():
