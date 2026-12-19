@@ -1,6 +1,6 @@
 # session-board
 
-A mod. It adds three commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, and sets either one. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs. It draws nothing else. It calls no model.
+A mod. It adds four commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, and sets either one. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs. `/intercom` sends one typed message to every live local session on this computer. It draws nothing else. It calls no model.
 
 ## /board
 
@@ -152,3 +152,115 @@ On a subscription account, the level is the higher of the all-models `five_hour`
 - At 96%, the hardstop: every call is refused, the git lines and the handoff too. Only the typed override lifts it.
 - Each refusal names rule `usage-brake`, writes one `guard.log` line and honours an owner override (`hooks/override.py`), all in one python start (a second with `python` when `python3` fails). Nothing starts while nothing is refused, except the python the wind-down prompt runs once per crossing.
 - Not known: whether a refusal reaches workflow agents and engine forks. One Haiku run saw it reach an Explore agent. See decision `usage-brake`.
+
+## /intercom
+
+`/intercom` sends one typed message to each local session that qualifies. It reaches local sessions only. No session sends to another. Each session checks on its own 30 s beat and sends itself one prompt. Decision `intercom` holds the ruling, the states and the open points.
+
+A session qualifies if it was open when the message was confirmed, or if its mod loaded by the due time and no ack for the message exists under an id this process left behind. A session loaded before the due time but not open at confirm gets the message once. A session that started after the due time gets nothing. The sender gets none of its own message, before or after a `/clear` or a resume. A `/clear` keeps the message under the new id, once.
+
+Commands, one per line:
+
+- `/intercom <text>` writes a draft and shows a preview. It sends nothing.
+- `/intercom at 7am <text>` writes the same draft, due at the next 7am on the computer's clock. `at 7:30pm` and `at 19:30` also read. `at 7` alone is refused.
+- `/intercom in 30m <text>` writes the draft, due 30 minutes from now. `in 2h` also reads, and so do `in 30 minutes` and `in 2 hours`.
+- `/intercom wind down <text>` and `/intercom at 7am wind down <text>` also add the safe-stop text to the same prompt. `wind down` is only a leading shortcut. The rest of the text is free.
+- `/intercom confirm` saves the draft as the message. Only the person can confirm, and only in an attended session. The reply says "saved".
+- `/intercom cancel` deletes the draft.
+- `/intercom` lists each message and each session's state.
+
+The preview shows the sessions open now, the exact text with the sender line, the due time, and the line `/intercom confirm`.
+
+States, one per session:
+
+- `queued`: the host took the prompt. It waits for the session's next turn.
+- `refused`: the host dropped the prompt.
+- `may be queued`: the ack still reads "sending". The prompt may have been submitted, but its result was not saved.
+- `waiting`: the due time has not come.
+- `not reached`: the due time came and the session wrote no final ack.
+
+Samples. The preview, with no time and one session open:
+
+```
+Intercom draft. Nothing goes out until you confirm.
+It reaches local sessions only.
+
+To 1 session open now:
+  repo-b
+
+Due now.
+
+Message from repo-a, sent at the due time:
+  Stand up
+
+To send it, type:
+/intercom confirm
+
+To drop it, type:
+/intercom cancel
+```
+
+The list: four header rows, then one block per message. The "Due" row reads "late" when one ack landed more than one beat past the due time. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each state. The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago". Three blocks, real output:
+
+```
+From repo-a
+  Wind down.
+  Due 07:00.
+  Says: Wifi cuts off at 7:30. Save your work.
+  Sessions:
+    repo-b: queued
+    repo-c: may be queued
+
+From repo-a
+  Due 07:00 yesterday, late.
+  Says: Standup moved to 10
+  Sessions:
+    repo-b: refused
+    repo-c: queued
+    repo-d: not reached
+
+From repo-a
+  Due 07:00 yesterday.
+  Says: Lunch moved
+  No session was open then.
+```
+
+The refusals. A refused input writes nothing:
+
+```
+Nothing was saved.
+Time not understood.
+
+Use one of:
+/intercom at 7am <text>
+/intercom at 19:30 <text>
+/intercom in 30m <text>
+```
+
+```
+Nothing was saved.
+Add the words to send.
+/intercom <text>
+```
+
+A confirm whose read-back fails:
+
+```
+Could not tell if it was saved.
+The draft is gone.
+If it is not listed, write it again.
+
+To check, type:
+/intercom
+```
+
+A session at or over the wind-down line, or with a stop mark, waits until it clears. A message sent after its due time reads "Message from <sender> sent late, was due <time>: <text>". When the due time is not on the day of the send, the line names the day: "yesterday", or "<n> days ago". It sends at the next beat, and nothing drops it for lateness. "Delivered" never appears.
+
+A message leaves the store only when it is a day past the later of its sent and due time, and every listed recipient has acked it or has no live entry. A day alone drops nothing.
+
+What it cannot promise:
+
+- A closed app, a sleeping computer or a session without the mod gets nothing until it runs its beat again.
+- A cloud session or a session on another machine is not reached.
+- A queued prompt may never start a turn (debt `sb-command-turn-unknown`).
+- Nothing reads whether a session acted on the message.

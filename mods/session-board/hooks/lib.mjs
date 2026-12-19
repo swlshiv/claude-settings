@@ -705,6 +705,160 @@ export function safeStopPlan(text, missing) {
   return steps.join('\n')
 }
 
+// ---- /intercom: one typed message to every local session (route A: the shared store). Each session's own beat
+// reads it and prompts itself, as Resume does; no session is sent anything from here.
+const DAY_MS = 86_400_000
+const ROW_MAX = 60
+export const clockText = (ms, offsetMin) => {
+  const d = new Date(ms + offsetMin * 60_000)
+  return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0')
+}
+const dayNumber = (ms, offsetMin) => Math.floor((ms + offsetMin * 60_000) / DAY_MS)
+
+// Only the leading words are read, so a time word later in the text stays text. "at 7" with no am, pm or minutes is
+// refused: it could mean 07:00 or 19:00.
+const INTERCOM_AT = /^at\s+(\d{1,2})(?::(\d{2}))?(?:\s*([ap]m))?(?=\s|$)/i
+const INTERCOM_IN = /^in\s+(\d{1,4})\s*(minutes?|mins?|m|hours?|hrs?|h)(?=\s|$)/i
+// `why` is the rows a refusal shows after its Nothing was saved. row.
+const INTERCOM_BAD_TIME = ['Time not understood.', '', 'Use one of:', '/intercom at 7am <text>', '/intercom at 19:30 <text>', '/intercom in 30m <text>']
+export function parseIntercom(args, now, offsetMin) {
+  let rest = String(args ?? '').trim()
+  let due = now
+  if (/^at\s+\d/i.test(rest)) {
+    const m = INTERCOM_AT.exec(rest)
+    if (!m) return { ok: false, why: INTERCOM_BAD_TIME }
+    const minutes = m[2] === undefined ? 0 : Number(m[2])
+    const ap = m[3] && m[3].toLowerCase()
+    let hour = Number(m[1])
+    const valid = minutes <= 59 && (ap ? hour >= 1 && hour <= 12 : hour <= 23 && m[2] !== undefined)
+    if (!valid) return { ok: false, why: INTERCOM_BAD_TIME }
+    if (ap) hour = (hour % 12) + (ap === 'pm' ? 12 : 0)
+    const localMidnight = dayNumber(now, offsetMin) * DAY_MS
+    due = localMidnight + (hour * 60 + minutes) * 60_000 - offsetMin * 60_000
+    if (due < now) due += DAY_MS
+    rest = rest.slice(m[0].length).trim()
+  } else if (/^in\s+\d/i.test(rest)) {
+    const m = INTERCOM_IN.exec(rest)
+    if (!m) return { ok: false, why: INTERCOM_BAD_TIME }
+    due = now + Number(m[1]) * (m[2][0].toLowerCase() === 'h' ? 3_600_000 : 60_000)
+    rest = rest.slice(m[0].length).trim()
+  }
+  let action = 'message'
+  const wind = /^wind\s+down(?=\s|$)/i.exec(rest)
+  if (wind) { action = 'wind down'; rest = rest.slice(wind[0].length).trim() }
+  if (!rest) return { ok: false, why: ['Add the words to send.', '/intercom <text>'] }
+  return { ok: true, due, action, text: rest }
+}
+
+// The day of a time against another day, in whole local days: '' for the same day.
+const dayWord = n => (n === 0 ? '' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n > 0 ? `in ${n} days` : `${-n} days ago`)
+
+// 'now', or the clock time with its day: "07:00 tomorrow". `from` is the time the day is counted from.
+export const intercomDue = (due, from, offsetMin) =>
+  due <= from ? 'now' : `${clockText(due, offsetMin)} ${dayWord(dayNumber(due, offsetMin) - dayNumber(from, offsetMin)) || 'today'}`
+
+// The row that says how often an open session looks for a message.
+export const INTERCOM_CHECK_ROW = `Each open session checks every ${HEARTBEAT_MS / 1000} s.`
+
+// What the receiving session is told. "Late" is a send more than one beat past its due time.
+export function intercomLine(msg, sentAt, offsetMin) {
+  const from = clean(msg.fromName, 40) || 'a session'
+  const day = dayWord(dayNumber(msg.due, offsetMin) - dayNumber(sentAt, offsetMin))
+  const when = sentAt - msg.due > HEARTBEAT_MS ? `sent late, was due ${day ? day + ' ' : ''}${clockText(msg.due, offsetMin)}` : `sent ${clockText(sentAt, offsetMin)}`
+  return `Message from ${from} ${when}: ${msg.text}`
+}
+
+// 'queued' and 'refused' are the receiving mod's own word on its submit. An ack still at 'sending' means the mod claimed the
+// message and the submit may have run, but its result was not saved. No ack after the due time is not reached.
+// The mod cannot see whether the session acted, so no state here says so.
+export function intercomState(msg, ack, now) {
+  if (ack && (ack.state === 'queued' || ack.state === 'refused')) return ack.state
+  if (ack && ack.state === 'sending') return 'may be queued'
+  return now < msg.due ? 'waiting' : 'not reached'
+}
+
+// Read back from the store: another writer on the machine may have put anything there.
+export function readIntercom(raw) {
+  if (!raw || typeof raw !== 'object' || raw.v !== 1) return null
+  const at = num(raw.at, 0, 8.64e15)
+  const due = num(raw.due, 0, 8.64e15)
+  if (at === null || due === null || typeof raw.text !== 'string' || !raw.text || typeof raw.from !== 'string') return null
+  if (!Array.isArray(raw.recipients)) return null
+  return {
+    from: raw.from,
+    fromName: clean(raw.fromName, 40),
+    at,
+    due,
+    action: raw.action === 'wind down' ? 'wind down' : 'message',
+    text: raw.text,
+    recipients: raw.recipients.filter(r => typeof r === 'string').slice(0, MAX_KEYS),
+  }
+}
+
+export function readIntercomDraft(raw) {
+  if (!raw || typeof raw !== 'object' || raw.v !== 1) return null
+  const at = num(raw.at, 0, 8.64e15)
+  const due = num(raw.due, 0, 8.64e15)
+  if (at === null || due === null || typeof raw.text !== 'string' || !raw.text) return null
+  return { at, due, action: raw.action === 'wind down' ? 'wind down' : 'message', text: raw.text }
+}
+
+// Greedy wrap: each row is `width` characters or fewer with its indent. A word longer than a row is cut.
+function wrapRows(text, width, indent = '') {
+  const room = width - Array.from(indent).length
+  const out = []
+  for (const line of String(text).split('\n')) {
+    const words = line.split(/\s+/).filter(Boolean)
+    if (!words.length) { out.push(''); continue }
+    let row = ''
+    const flush = () => { if (row) out.push(indent + row); row = '' }
+    for (const word of words) {
+      let chars = Array.from(word)
+      if (chars.length > room) { flush(); while (chars.length > room) { out.push(indent + chars.slice(0, room).join('')); chars = chars.slice(room) } }
+      const piece = chars.join('')
+      if (row && Array.from(row).length + 1 + chars.length > room) flush()
+      row = row ? row + ' ' + piece : piece
+    }
+    flush()
+  }
+  return out
+}
+
+// Every reply goes through here, so no row is over ROW_MAX whatever a name or an error holds.
+export const intercomText = rows => rows.flatMap(r => (Array.from(r).length > ROW_MAX ? wrapRows(r, ROW_MAX) : [r])).join('\n')
+
+// The preview of a draft: who gets it, when, and the exact words. names: { from, to: [session names] }.
+export function intercomPreview(draft, names, offsetMin) {
+  const to = names.to ?? []
+  const rows = ['Intercom draft. Nothing goes out until you confirm.', 'It reaches local sessions only.', '']
+  if (to.length) rows.push(`To ${to.length} session${to.length === 1 ? '' : 's'} open now:`, ...to.map(n => '  ' + clean(n, 50)))
+  else rows.push('No other session is open now.')
+  if (draft.due > draft.at) rows.push('', to.length ? 'Sessions open at the due time will get it too.' : 'Sessions open at the due time will get it.')
+  rows.push('', `Due ${intercomDue(draft.due, draft.at, offsetMin)}.`)
+  if (draft.action === 'wind down') rows.push('Each session then runs a safe stop.')
+  rows.push('', `Message from ${clean(names.from, 40) || 'a session'}, sent at the due time:`, ...wrapRows(draft.text, ROW_MAX, '  '))
+  rows.push('', 'To send it, type:', '/intercom confirm', '', 'To drop it, type:', '/intercom cancel')
+  return intercomText(rows)
+}
+
+// The list: one block per message, one row per listed session. items: [{ msg, acks: Map(id -> ack) }]; nameOf(id).
+export function intercomList(items, nameOf, now, offsetMin) {
+  const rows = ['Intercom reaches local sessions only.', INTERCOM_CHECK_ROW, 'Queued means the session took the prompt.', 'A closed or sleeping session is checked again when it wakes.']
+  if (!items.length) rows.push('', 'No messages yet. To write one, type:', '/intercom <text>')
+  for (const { msg, acks } of items) {
+    // Late: some session took it more than one beat past its due time.
+    const late = [...acks.values()].some(a => a && typeof a.at === 'number' && a.at - msg.due > HEARTBEAT_MS)
+    const day = dayWord(dayNumber(msg.due, offsetMin) - dayNumber(now, offsetMin))
+    rows.push('', `From ${clean(msg.fromName, 55) || 'a session'}`)
+    if (msg.action === 'wind down') rows.push('  Wind down.')
+    rows.push(`  Due ${clockText(msg.due, offsetMin)}${day ? ' ' + day : ''}${late ? ', late' : ''}.`, `  Says: ${clean(msg.text, 52)}`)
+    if (!msg.recipients.length) rows.push('  No session was open then.')
+    else rows.push('  Sessions:')
+    for (const id of msg.recipients) rows.push(`    ${clean(nameOf(id), 28)}: ${intercomState(msg, acks.get(id), now)}`)
+  }
+  return intercomText(rows)
+}
+
 // One session's running record. The hooks feed it; entry() and detail() read it.
 export function makeTracker() {
   let t
