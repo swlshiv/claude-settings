@@ -996,6 +996,21 @@ def gs_noted_step(lane):
     return "roadmap/data/steps/step-c.json", json.dumps(body, indent=2) + "\n"
 
 
+def gs_subfolder_check():
+    """A reviewer spawn run from a subfolder of the repository is allowed by a grant on the lane's step. The step is
+    read from the repository, not from the folder the spawn runs in, and the log names the step it lifted."""
+    repo = gs_repo("subfolder", dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant("reviewer")]),
+                                      ("pkg/app.py", "x = 1\n")]))
+    config, session = ov_config("grant-subfolder"), "gs-payload-subfolder"
+    problem = ov_want(*gs_spawn(config, session, os.path.join(repo, "pkg"), OP_REVIEWER), "allow", "agent-model-cap")
+    if problem:
+        return False, problem
+    lifts = [line for line in gs_log_lines(config) if "\tstep-grant\t" in line and GS_STEP in line]
+    if len(lifts) != 1:
+        return False, "guard.log wrote %r, want one step-grant line that names %s" % (lifts, GS_STEP)
+    return True, "allowed from a subfolder, on the step read from the repository"
+
+
 # Each refusal case below has a control: the same fixture with its one defect repaired, which must be allowed.
 # A control that is refused would mean the reader never ran, so the refusal case would pass for the wrong reason.
 GS_CHECKS = (
@@ -1077,6 +1092,11 @@ GS_CHECKS = (
      gs_unread_check("unread-log", [GS_BAD], [GS_STEP + ".json"])),
     ("step grant: an unparseable step that names no lane is logged as step-grant-unread, naming its file",
      gs_unread_check("unread-unrelated", [GS_UNRELATED], ["broken-unrelated.json"])),
+    # A bound record whose status is not a string cannot be judged, so it is refused and logged; the same step with a
+    # status string and a reviewer grant is allowed (ctl-bad-json).
+    ("step grant: a bound step whose status is null is logged as step-grant-unread, and refuses an Opus spawn",
+     gs_unread_check("null-status", [gs_step(GS_STEP, GS_LANE, status=None, grants=[gs_grant("reviewer")])],
+                     [GS_STEP + ".json"])),
     # A cut-short step that binds this lane does not refuse a valid grant beside it: the good record lifts.
     ("step grant: a cut-short step bound to this lane lifts beside a valid grant on the lane's step",
      gs_verdict_check("cut-beside-grant", dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant("reviewer")]), GS_CUT]),
@@ -1085,6 +1105,7 @@ GS_CHECKS = (
      gs_verdict_check("unrelated-beside-grant",
                       dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant("reviewer")]), GS_UNRELATED]),
                       OP_REVIEWER, "allow")),
+    ("step grant: a valid grant on the lane's step is found from a subfolder of the repository", gs_subfolder_check),
     ("step grant: the runner's own lane id does not reach a case that sets none", gs_runner_id_check),
 )
 for _label, _check in GS_CHECKS:
