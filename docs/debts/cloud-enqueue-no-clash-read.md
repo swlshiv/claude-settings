@@ -6,4 +6,4 @@
 
 **Decision.** `merge-lock` (the merge lock and its queue bullet).
 
-**Retire.** Closed when a cloud enqueue either runs the clash read or refuses to enqueue without it. The case `merge/test_merge.py::QueueClash.test_a_cloud_enqueue_never_skips_the_clash_read` shows it closed. The case is not written yet, so the check reads red until the fix adds it.
+**Retire.** Closed when a cloud enqueue either runs the clash read or refuses to enqueue without it. The case `merge/test_merge_queue.py::QueueClash.test_a_cloud_enqueue_never_skips_the_clash_read` shows it closed. The case is not written yet, so the check reads red until the fix adds it.
