@@ -329,9 +329,9 @@ pins no model and no default is set, and on a Workflow call when the Workflow de
 A step grant also lifts the Opus spawn refusal (owner, 2026-10-29 13:44 CDT: grants live in the roadmap).
 Triage writes the owner's grant in the `grants` field of the lane's roadmap step. The step names its
 lane in the field `lane`. `take()` in `hooks/override.py` reads it only on an Opus spawn refusal that no Opus
-override lifted. It reads the local ref `origin/roadmap` in the call's cwd and never fetches. Cost: one
-`git grep` for the lane id, and one `git show` for each hit. Freshness: the lane sees a grant only after
-it fetches `origin/roadmap`; until then the refusal stays. Kind of risk: likely. Landed 2026-10-29. Incident:
+override lifted. It reads the local ref `origin/<record branch>` in the call's cwd and never fetches. Cost: one
+`cat-file --batch` read of every file in the step folder, 3232 files in about 0.12 s on this repo (`step_records` in `lint/ruled_store.py`, pinned by `lint/test_ruled_store.py`). Freshness: the lane sees a grant only after
+it fetches `origin/<record branch>`; until then the refusal stays. Kind of risk: likely. Landed 2026-10-29. Incident:
 the Opus reviewer spawn of step c202, ask-in-chat-first, waited about 2 hours on the ask.
 
 **The agent compact window.** The agent files `designer` (400000), `test-author` (300000) and `design-reviewer` (300000) carry the frontmatter key `autoCompactWindow`. The 2026-12-06 probe showed the key is honoured: an agent compacted at 82.8k and 85.4k under a 100000 key, about 15-17k below the key. That offset is unmeasured at 300000 and 400000. Model and effort are unchanged (owner rulings). Each value is set above the role's median peak (designer 343k, test-author 213k, design-reviewer 225k) and chosen by judgement, not derived; unmeasured on live agent files. The runs: designer peak median 343k, 272 of 300 runs over 200k; test-author 170 of 300 over 200k; design-reviewer 177 of 300 over 200k. The agent skip in `hooks/swlshiv_precompaction.py` (merged in PR 4461) stops an agent's compaction overwriting its spawner's digest and state.

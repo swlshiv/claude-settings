@@ -1,0 +1,1 @@
+- batch-guard-config-from-cwd: the guard takes its pinned merge.requiredChecks list from the cwd's repo even with -R, and skips the tool's pin-drift check (hooks/guard_merge.py pinned_required). Fix: none, rare and harmless. Seen: 2026-12-17 x1

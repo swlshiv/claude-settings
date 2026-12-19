@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the record-branch skeleton of the project-ops skill into a checkout.
 
-    python3 scaffold.py --dest <dir> --repo <owner>/<name> [--branch roadmap]
+    python3 scaffold.py --dest <dir> --repo <owner>/<name> [--branch <name>]
 
 Each file under templates/record-branch/ lands at the same path under <dest>, with its `.tmpl`
 suffix dropped and `{{repo}}` and `{{branch}}` filled. Each folder in FOLDERS gets an empty
@@ -17,6 +17,9 @@ import contextlib
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "lint"))
+import layout  # noqa: E402  lint/layout.py: the one home of the record branch's default name
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "record-branch")
 FOLDERS = ("roadmap/data/steps", "roadmap/data/topics", "roadmap/data/meta", "briefs", "handoffs")
@@ -44,8 +47,10 @@ def main(argv):
     ap = argparse.ArgumentParser(description="Write the project-ops record-branch skeleton.")
     ap.add_argument("--dest", required=True)
     ap.add_argument("--repo", required=True, help="owner/name")
-    ap.add_argument("--branch", default="roadmap")
+    ap.add_argument("--branch", default=None, help="default: the record branch's default name (lint/layout.py)")
     a = ap.parse_args(argv)
+    if a.branch is None:
+        a.branch = layout.DEFAULT_RECORD_BRANCH
     if not REPO_RE.match(a.repo) or not BRANCH_RE.match(a.branch):
         print("scaffold: --repo must be owner/name, and --branch a plain branch name", file=sys.stderr)
         return 2
