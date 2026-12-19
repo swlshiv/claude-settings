@@ -1,0 +1,1 @@
+- push-check-let-missing-case-go: on pull request 5095 a commit said `Red-run: none` with no `Case:` trailer. The push went through, and CI's Red-run trailer step failed 18 minutes later. `_red_run_found` in `hooks/guard_merge.py` is meant to judge the same trailers before a push; why it did not refuse is not read. Seen: 2026-12-19 x1

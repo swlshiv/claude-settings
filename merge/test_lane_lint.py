@@ -4624,7 +4624,7 @@ def checks_text():
 
 
 def checks_jobs(text):
-    """Each job's name under `jobs:` in checks.yml, in file order. workflow_steps.job_re matches every job, so the job list has no second reader."""
+    """Each job's name under `jobs:` in checks.yml, in file order. The job pattern is workflow_steps.job_re."""
     top = re.search(r"^jobs:", text, re.M)
     return [re.match(r"  ([\w-]+):", m.group(0)).group(1) for m in job_re(r"[\w-]+").finditer(text, top.end() if top else 0)]
 
