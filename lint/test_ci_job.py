@@ -3028,6 +3028,11 @@ class Shallow(Job):
                                       args=("--pinned", "--step", self.SILENT_UNDO, "--base", "origin/main", "--scoped"))
         self.assertEqual(by_step(lines).get(self.SILENT_UNDO), "unknown", "the shallow silent undo row does not read unknown\n" + out)
         self.assertEqual(rc, 2, "the shallow silent undo row exits %d, not the unknown code 2\n%s" % (rc, out))
+        row = next((ln for ln in lines if ln.startswith("unknown") and self.SILENT_UNDO in ln), "")
+        self.assertIn(" log=", row, "the shallow silent undo row names no log of the step's output\n" + out)
+        with open(row.rpartition(" log=")[2], encoding="utf-8") as f:  # a run step's output goes to the log its row names, not under the row
+            step_output = f.read()
+        self.assertIn("silent-undo: UNKNOWN", step_output, "the exit 2 has no silent undo UNKNOWN line in the step's log, so another cause made it\n" + step_output)
 
 
 def checks_step(name, job="checks"):
