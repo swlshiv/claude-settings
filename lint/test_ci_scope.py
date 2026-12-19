@@ -572,10 +572,13 @@ HOT_PATH_ROWS = (
     ("tests/lift_line.py", "checks_windows checks_windows_rest checks_windows_sweep checks_macos code guard checks_guard"),  # hooks suites and tests/guard import it
     ("skills/project-ops/scripts/scaffold.py", "code"),  # skills/project-ops/tests/test_scaffold.py runs it
     ("skills/project-ops/templates/runner-state.json", "code"),  # skills/project-ops/tests/test_runner_state.py reads it
-    ("skills/waiting-page/stale_pages.py", "code shoot guard checks_guard shell_macos"),  # tests/guard/s25539 copies it
-    ("skills/waiting-page/page.html", "code shoot guard checks_guard"),  # tests/guard/s25539 copies it
+    ("skills/waiting-page/stale_pages.py", "checks_windows_rest code shoot guard checks_guard shell_macos"),  # hooks/test_session_start.py loads it, and hooks/test_question_form.py reaches it through question_form.py: both in checks-windows-rest steps; tests/guard/s25539 copies it
+    ("skills/waiting-page/splice.py", "checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # stale_pages.py imports it (the two rest suites above), and export_page.py imports it: janitor/test_sweep.py (sweep, checks_windows_sweep) and test_export_page.py (shoot); tests/guard/s25539 copies it
+    ("skills/waiting-page/page.html", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); tests/guard/s25539 copies it; skills/waiting-page/tests/page.test.mjs (shoot)
+    ("skills/waiting-page/tests/placement_cases.json", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); skills/waiting-page/tests/page.test.mjs reads it (shoot)
+    ("skills/waiting-page/export_page.py", "checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # janitor/sweep.py loads it for SECRET_SHAPES (sweep, checks_windows_sweep, checks_windows_rest); test_export_page.py (shoot)
     ("bin/ste-changed", "code"),  # actions/ste-lint/test_action.py runs it
-    ("bin/ste-changed.cmd", "code"),
+    ("bin/ste-changed.cmd", "code"),  # no suite runs it by name: the Windows launcher of bin/ste-changed, which actions/ste-lint/test_action.py runs
 )
 
 
