@@ -4554,7 +4554,7 @@ def _run_gap(transcript, make_gap, session=""):
         def gap(runs):
             sentence = make_gap(sc, runs)
             if sentence is None and runs:   # the last run read is the one that backs: hooks/guard_inject.py searches its words
-                guard_core.CALL_BACKING_WORDS[:] = getattr(runs[-1], "literal", ())
+                guard_core.CALL_BACKING_RUN[:] = runs[-1:]
             return sentence
         return sc.prior_gap_in_transcript(transcript, gap, session)
     return _guarded(read)

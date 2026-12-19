@@ -57,10 +57,11 @@ from _transcript import result_text, tool_results, tool_uses
 # --prior-work run printed `showing K of N`: the tool shows at most SHOWN_MAX (PRIOR_HITS_MAX) lines, so `hits` may leave out a hit.
 # `closest` is the step id a --prior-work run's last line names as its closest step (`(closest: <id>)`), else None.
 # `literal` is the words a --prior-work run searched, in the order its command gave them.
+# `use` is the tool_use id of the call that ran it, set by prior_run_searches on the runs it reads.
 # `cut` is set only on the mark of a --prior-work run that a pipe cut: the filter text after the `|`. The mark is no search:
 # it has no words, roots, stores or sources, so it backs nothing, and a refusal quotes it.
-Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut closest literal",
-                    defaults=(None, False, None, None, None, (), (), False, None, None, ()))
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut closest literal use",
+                    defaults=(None, False, None, None, None, (), (), False, None, None, (), None))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
@@ -731,7 +732,8 @@ def prior_run_searches(path, session=""):
                     fresh.append(block["tool_use_id"])
             for tool_id in fresh:
                 if tool_id in uses and tool_id in results:
-                    yield from [s for s in searches([uses.pop(tool_id), results.pop(tool_id)]) if s.sources or s.cut]
+                    yield from [s._replace(use=tool_id) for s in searches([uses.pop(tool_id), results.pop(tool_id)])
+                                if s.sources or s.cut]
 
 
 def prior_run_in(path, backs, session="", found=None):
@@ -1379,8 +1381,9 @@ def _prior_branches(repo, patterns):
     return PriorSource(SRC_BRANCHES, shown, total, None), refs, tips
 
 
-def _git_dir(repo):
-    """The git folder that holds the repo's objects (a worktree's own folder points at it by `commondir`), else None. No process."""
+def _git_dir(repo, own=False):
+    """The git folder that holds the repo's objects (a worktree's own folder points at it by `commondir`), else None. With
+    `own`, a linked worktree's own git folder. No process."""
     dot = os.path.join(repo, ".git")
     try:
         if os.path.isfile(dot):
@@ -1388,12 +1391,12 @@ def _git_dir(repo):
                 text = handle.read().strip()
             if not text.startswith("gitdir:"):
                 return None
-            own = os.path.normpath(os.path.join(repo, text[len("gitdir:"):].strip()))
-            common = os.path.join(own, "commondir")
-            if os.path.isfile(common):
+            own_dir = os.path.normpath(os.path.join(repo, text[len("gitdir:"):].strip()))
+            common = os.path.join(own_dir, "commondir")
+            if not own and os.path.isfile(common):
                 with open(common, encoding="utf-8") as handle:
-                    return os.path.normpath(os.path.join(own, handle.read().strip()))
-            return own
+                    return os.path.normpath(os.path.join(own_dir, handle.read().strip()))
+            return own_dir
     except OSError:
         return None
     return dot if os.path.isdir(dot) else None
