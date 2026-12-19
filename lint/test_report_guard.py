@@ -5220,13 +5220,16 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
 
     def test_qm_green_ack_from_the_writer_after_a_send_keeps_the_turn(self):
         # Catches: the writer's ack of this turn's send starting a new turn, which hides the send and blocks
-        # a question that send already covers. The ack is a peer message from the session the send went to.
+        # a question that send already covers. The ack is a peer message from the session the send went to. The two-option
+        # pick is the consult rule's read of the same turn: the send relays the pick, so the ack must not hide that send.
         ack = peer_msg("got it", from_session=self.WRITER)
+        replies = (("question", ["Close q_max #969?"]), ("two-option pick", self.PICK))
         for label, send in (("session_id", self.send(session_id=self.WRITER)), ("to", self.send(to=self.WRITER))):
-            with self.subTest(field=label):
-                out = self.stop([human("decide"), *self.writer_read(self.WRITER), *send, ack,
-                                 assistant_text(self.reply(["Close q_max #969?"]))])
-                self.assertIsNone(out)
+            for shape, body in replies:
+                with self.subTest(field=label, reply=shape):
+                    out = self.stop([human("decide"), *self.writer_read(self.WRITER), *send, ack,
+                                     assistant_text(self.reply(body))])
+                    self.assertIsNone(out)
 
     def test_qm_red_peer_from_the_writer_with_no_send_starts_a_turn(self):
         # Catches: an ack taken by its sender alone. With no send in the turn the peer message is new work,
