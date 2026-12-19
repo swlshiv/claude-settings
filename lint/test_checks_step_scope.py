@@ -1741,11 +1741,14 @@ ALWAYS_ON_SUITE_STEPS = {
     "sim-test fixture suite": "a shell suite (lint/test_sim_test.sh), on its own shell_macos flag, not on the suites term",
     "Opt-in CI template fixture suites": "the selector cannot see their helpers: its shell and Node suites run on every run that is not records-only",
 }
+# The differential's step (lint/test_scope_differential.py): the builder names it this, and the pin below reads it by that name.
+SCOPE_DIFF_STEP = "Scope differential suite"
 # The Python suite steps that name no suites term either. The selector reads a test file's imports and reads (hooks/mutate_guard.py), so it
 # cannot follow the runner files that lint/test_zero_case_runs.py takes from a list in a loop: a term would skip the step on a queue run
 # that changes one of them. Each name must be a suite step of a split job that runs only Python test files.
 LOOP_READ_SUITE_STEPS = {
     "Zero-case runs suite": "its runner files come from the RUNNERS list in a loop, which the selector cannot follow: it runs on every run that is not records-only",
+    SCOPE_DIFF_STEP: "it reads ci-scope.sh, the workflow and the selector's inputs by file path, which the selector cannot follow: it runs on every run that is not records-only",
 }
 UNTERMED_SUITE_STEPS = {**ALWAYS_ON_SUITE_STEPS, **LOOP_READ_SUITE_STEPS}
 
@@ -1813,6 +1816,29 @@ class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
                 with self.subTest(job=job, step=name):
                     raw = value(st, "if") or ""
                     self.assertNotIn("needs.scope.outputs.suites", raw, "%s / %r is always-on and carries a suites term: %r" % (job, name, raw))
+
+
+class ScopeDifferentialStep(unittest.TestCase):
+    """The differential's step in checks-3 (decision scope-queue-steps, D2): it runs lint/test_scope_differential.py, its if: is the
+    records-only skip alone (no suites term: the differential reads the scope inputs by path, which no selector pick reaches), and it sets
+    SCOPE_DIFF_BASE, the base commit the differential reads as its oracle. Until the builder adds the step these cases fail on the absent
+    step: the brief's stated state, not a proof of the step."""
+
+    def the_step(self):
+        steps = [st for st in ws.step_blocks(ws.job_block(read_repo(WORKFLOW), "checks-3") or "") if identity(st) == SCOPE_DIFF_STEP]
+        self.assertEqual(len(steps), 1, "no step of checks-3 is named %r: the builder adds the step that runs lint/test_scope_differential.py"
+                         % SCOPE_DIFF_STEP)
+        return steps[0]
+
+    def test_the_step_runs_the_differential_file(self):
+        self.assertEqual(suite_paths(self.the_step()), ["lint/test_scope_differential.py"])
+
+    def test_its_if_is_the_records_only_skip_and_no_suites_term(self):
+        raw = value(self.the_step(), "if") or ""
+        self.assertEqual(raw, "!cancelled() && " + RECORDS_ONLY_CONDITION, "the differential's if: is %r" % raw)
+
+    def test_it_sets_the_base_commit(self):
+        self.assertIn("SCOPE_DIFF_BASE", self.the_step(), "the differential reads SCOPE_DIFF_BASE as its oracle: unset, it fails, never skips")
 
 
 class HangStopWrap(unittest.TestCase):
