@@ -1356,7 +1356,7 @@ jobs:
         run: python3 hooks/test_sendmessage_state.py
 
       - name: Send fill fixture suite
-        if: ${{ (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_send_fill.py
 
       - name: Refusal note fixture suite
