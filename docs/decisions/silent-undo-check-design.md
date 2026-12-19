@@ -119,7 +119,10 @@ failed git read prints UNKNOWN. The exit codes of `lint/check_silent_undo.py`:
 - 1: a finding, also when the read then turned UNKNOWN.
 - 2: an UNKNOWN with no finding, with env `CI` or `--strict` (ci-unknown-is-red). 2 is the repo's code for a read
   that could not run, so CI is red and a named `ci-job --step` run, the merge tool's ready row among them, reads
-  `unknown`, never `fail` (`named_state` in `bin/ci-job`). A `--lint` run reads any nonzero exit of the step as FAIL.
+  `unknown`, never `fail` (`named_state` in `bin/ci-job`; case
+  `test_a_silent_undo_ready_row_on_a_shallow_clone_reads_unknown_and_exits_two` in `lint/test_ci_job.py`).
+  A `--lint` run reads any nonzero exit of the step as FAIL. A ready row that the merge tool reads from CI
+  has a limit, stated in the docstring of `draft_ready_rows` in `merge/merge.py`.
 
 `actions/silent-undo/check.sh` exits 2 when it stands in no git checkout or cannot fetch the base
 (case `unreadable-base-red` in `actions/silent-undo/test_action.sh`), so a named run of the action reads

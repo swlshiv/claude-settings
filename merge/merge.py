@@ -2288,7 +2288,8 @@ class Host:
         (a head with no run reads {}: the busy Mac refuses the one and runs the rows for the other, draft_step). `groups` is ready_job_groups of the
         rows asked for. A row is read when its job finished with success or failure and holds a step of the row's bare name: step success is "pass", failure is "fail", and skipped
         is "skip" only in a job that succeeded (CI's scope job skipped the step for the diff, as `ci-job --scoped` does here). Any other row is left out, so the caller runs it here:
-        no run of the head, a run not finished, a job skipped, cancelled or missing, a step missing or cancelled, a skipped step in a failed job. A failed read is a Stop, never an empty answer."""
+        no run of the head, a run not finished, a job skipped, cancelled or missing, a step missing or cancelled, a skipped step in a failed job. A failed read is a Stop, never an empty answer.
+        Limit: a step that exits 2 shows `failure` on GitHub, so a row read here reads `fail` where a local run reads `unknown`, and the job log holds the step's UNKNOWN line."""
         runs = [r for r in self.runs(sha) if r.get("name") == self.READY_FLOW and r.get("event") == "pull_request"]
         if not runs:
             return {}
