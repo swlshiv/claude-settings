@@ -1,0 +1,1 @@
+- bad-verdict-ancestry-unknown: with `bin/verdict` missing or broken, a `git_reads` read that passes `hang=` reads unknown and names "git could not start", and `hang_seconds_default` raises when `VERDICT_HANG_SECONDS` is set. Both refuse the merge, so nothing wrong lands. Only a broken install gets there. Decision `hang-stop` (a run stops on a hang). Seen: 2026-12-19 x1

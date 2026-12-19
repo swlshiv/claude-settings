@@ -1,0 +1,1 @@
+- shallow-hang-text-untested: no case in `merge/test_merge.py` `HoldsBaseCause` hangs the shallow probe, so the "the shallow check stopped on a hang" text of `branch_ancestry` (`hooks/git_reads.py`) has no test. Decision `hang-stop` (a run stops on a hang). Seen: 2026-12-19 x1
