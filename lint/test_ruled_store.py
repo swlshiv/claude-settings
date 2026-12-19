@@ -64,7 +64,9 @@ def remove_loose_object(path):
 def git(repo, *args, text=None, env=None):
     """stdout of one git start in `repo`. A failure raises: a fixture that cannot be built is an error, not a case result."""
     # Bytes, not text mode: Windows text mode writes each LF as CRLF, and a blob or tree entry would keep the CR.
-    answer = _nowindow.run([VCS, "-C", repo, *IDENT, *args], input=None if text is None else text.encode("utf-8"),
+    # A bytes value goes in as it is, so a case can store a file that is not UTF-8.
+    data = text if isinstance(text, bytes) or text is None else text.encode("utf-8")
+    answer = _nowindow.run([VCS, "-C", repo, *IDENT, *args], input=data,
                            capture_output=True, env=env or ENV, timeout=60)
     if answer.returncode != 0:
         raise RuntimeError("fixture: %s %s failed: %s"
@@ -1837,8 +1839,6 @@ KEPT = {
     ("hooks/ruling_home.py", "_fast_refs"): "picks the ref that holds a step path; the shared-home item moves it",
     ("hooks/sendmessage_state.py", "<module>"): "RULINGS_PATH and the store refs that the session message lists; the callers item moves it",
     ("hooks/sendmessage_state.py", "read_rulings"): "lists the rulings on the store refs; the callers item moves it",
-    ("lint/check_artifact_cites.py", "<module>"): "STEP_FOLDER, the record branch's step folder; the callers item moves it",
-    ("lint/check_artifact_cites.py", "step_files"): "lists the step files of the record branch; the callers item moves it",
     ("lint/hook_catalog.py", "_run_concepts"): "names the store ref in a message; the read is ruled_store's; stays",
     ("lint/hook_catalog.py", "render_concept"): "names the store ref in a message; the read is ruled_store's; stays",
     ("lint/search_claims.py", "<module>"): "ROADMAP_REFS and ROADMAP_STEPS, the record branch a prior-work search reads; the callers item moves it",
@@ -2489,11 +2489,12 @@ class StepRecordsTests(RepoCase):
         store = step_tree("good")
         store[STEP_FILE % "list"] = "[1, 2]\n"
         store[STEP_FILE % "broken"] = "{not json\n"
+        store[STEP_FILE % "bytes"] = b'{"note": "caf\xe9"}'  # not UTF-8: strict decoding names it bad, it is no record
         repo = self.make_repo("bad", store=store)
         self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "list"), "blob")
         records, state, bad = self.reader()(repo)
         self.assertEqual(state, "ok")
-        self.assertEqual(sorted(bad), ["broken.json", "list.json"])
+        self.assertEqual(sorted(bad), ["broken.json", "bytes.json", "list.json"])
         self.assertEqual(sorted(records), ["good"])
 
     def test_a_git_start_that_fails_reads_as_unreadable(self):
@@ -2657,6 +2658,64 @@ class StepRecordsTests(RepoCase):
         timed = [t for spy in spies for t in spy.timeouts if t is not None]
         self.assertTrue(timed, "no communicate or wait of the git process took a timeout")
         self.assertEqual(set(timed), {7}, "timeouts given to the git process: %r" % timed)
+
+
+class StepTextsTests(RepoCase):
+    """step_texts in lint/ruled_store.py, the raw view of the step folder: ({git path: text}, state). It reads through the
+    reader step_records uses, so a file that does not parse is kept as its text. Cost: one git start in each case's repo
+    under this run's folder. Writes only into that folder, which teardown removes. Adds no timer of its own."""
+
+    def reader(self):
+        """The home's raw reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "step_texts", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no step_texts, the raw reader of the step folder")
+        return fn
+
+    def test_each_step_file_comes_back_as_its_text_under_its_git_path(self):
+        store = step_tree("alpha", "beta")
+        repo = self.make_repo("texts", store=store)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        texts, state = self.reader()(repo)
+        self.assertEqual(state, "ok")
+        self.assertEqual(texts, {STEP_FILE % "alpha": store[STEP_FILE % "alpha"],
+                                 STEP_FILE % "beta": store[STEP_FILE % "beta"]},
+                         "step_texts did not return each step's text under its git path: %r" % (texts,))
+
+    def test_a_step_that_does_not_parse_comes_back_as_its_raw_text(self):
+        store = step_tree("good")
+        broken = '{"note": "raw-marker", "why": '  # not closed, so it is no JSON object; the text is still the step
+        store[STEP_FILE % "broken"] = broken
+        repo = self.make_repo("raw", store=store)
+        texts, state = self.reader()(repo)
+        self.assertEqual(state, "ok")
+        self.assertEqual(texts, {STEP_FILE % "good": store[STEP_FILE % "good"], STEP_FILE % "broken": broken},
+                         "a step that does not parse was not returned as its raw text: %r" % (texts,))
+
+    def test_a_non_utf8_step_comes_back_with_replacement_characters(self):
+        raw = b'{"note": "caf\xe9"}'  # the e-acute of latin-1: not UTF-8
+        repo = self.make_repo("latin1", store={STEP_FILE % "legacy": raw})
+        texts, state = self.reader()(repo)
+        self.assertEqual(state, "ok")
+        self.assertEqual(texts, {STEP_FILE % "legacy": '{"note": "caf\ufffd"}'},
+                         "a non-UTF-8 step was not decoded with replacement characters: %r" % (texts,))
+
+    def test_a_missing_ref_folder_or_repo_reads_as_absent(self):
+        plain = os.path.join(self.root, "plain")
+        os.makedirs(plain)
+        no_ref = self.make_repo("no-ref")
+        no_folder = self.make_repo("no-folder", store=fixture.ruling_files({"alpha": entry("alpha")}))
+        self.assertEqual(self.reader()(no_ref), ({}, "absent"), "step_texts with no origin ref did not read as absent")
+        self.assertEqual(self.reader()(no_folder), ({}, "absent"), "step_texts with no steps folder did not read as absent")
+        self.assertEqual(self.reader()(plain), ({}, "absent"), "step_texts with no repository did not read as absent")
+
+    def test_one_git_start_reads_every_step(self):
+        repo = self.make_repo("one-start", store=step_tree("alpha", "beta", "gamma"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "gamma"), "blob")
+        with git_starts_recorded() as starts:
+            texts, state = self.reader()(repo)
+        self.assertEqual((sorted(texts), state), (sorted(STEP_FILE % slug for slug in ("alpha", "beta", "gamma")), "ok"))
+        self.assertEqual(len(starts), 1, "git starts: %r" % starts)
+        self.assertIn("cat-file", starts[0])
 
 
 def tearDownModule():
