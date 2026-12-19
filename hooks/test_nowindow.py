@@ -761,10 +761,11 @@ class HangStopCall(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(os, "killpg"), "POSIX only: Windows forwards no signal")
     def test_a_signal_sent_to_the_caller_during_the_call_still_ends_the_caller(self):
-        code = ("import os, signal, sys, threading; sys.path.insert(0, %r); import _nowindow\n"
-                "threading.Timer(1, os.kill, (os.getpid(), signal.SIGTERM)).start()\n"
-                "_nowindow.run_until_hang([sys.executable, '-c', 'import time; time.sleep(60)'], hang=600)\n"
-                "print('the caller went on')\n" % os.path.dirname(os.path.abspath(__file__)))
+        # the call's own child sends the signal, so it cannot arrive before the call has started
+        child = "import os, signal, time; time.sleep(1); os.kill(os.getppid(), signal.SIGTERM); time.sleep(60)"
+        code = ("import sys; sys.path.insert(0, %r); import _nowindow\n"
+                "_nowindow.run_until_hang([sys.executable, '-c', %r], hang=600)\n"
+                "print('the caller went on')\n" % (os.path.dirname(os.path.abspath(__file__)), child))
         done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
         self.assertEqual(done.returncode, -signal.SIGTERM, "the caller was not ended by its signal: %r" % (done.stdout + done.stderr,))
 
