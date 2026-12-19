@@ -184,8 +184,8 @@ if [ -n "$files" ]; then
       # The page suites run in the browser jobs (shoot), and tests/guard copies page files.
       # These also have readers in the checks-windows-rest suites (hooks/ tests load or read them).
       skills/waiting-page/stale_pages.py|skills/waiting-page/page.html|skills/waiting-page/tests/placement_cases.json) on="$on $R code shoot guard " ;;
-      # These also reach janitor/sweep.py's suites: sweep.py loads export_page.py, which imports splice.py.
-      skills/waiting-page/splice.py|skills/waiting-page/export_page.py) on="$on $R $Z code shoot guard sweep " ;;
+      # These also reach janitor/sweep.py's suites: sweep.py loads export_page.py, which imports splice.py and page_check.py.
+      skills/waiting-page/splice.py|skills/waiting-page/export_page.py|skills/waiting-page/page_check.py) on="$on $R $Z code shoot guard sweep " ;;
       skills/waiting-page/*) on="$on code shoot guard " ;;
       # actions/ste-lint/test_action.py runs the shim.
       bin/ste-changed|bin/ste-changed.cmd) on="$on code " ;;
