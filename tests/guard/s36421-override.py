@@ -1067,6 +1067,10 @@ GS_CHECKS = (
     ("step grant: a cut-short step bound to this lane lifts beside a valid grant on the lane's step",
      gs_verdict_check("cut-beside-grant", dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant("reviewer")]), GS_CUT]),
                       OP_REVIEWER, "allow")),
+    ("step grant: a cut-short step that names no lane does not block a valid grant beside it",
+     gs_verdict_check("unrelated-beside-grant",
+                      dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant("reviewer")]), GS_UNRELATED]),
+                      OP_REVIEWER, "allow")),
     ("step grant: the runner's own lane id does not reach a case that sets none", gs_runner_id_check),
 )
 for _label, _check in GS_CHECKS:
