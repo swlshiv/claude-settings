@@ -2390,6 +2390,9 @@ def step_tree(*slugs):
     return {STEP_FILE % slug: json.dumps({"note": "n-" + slug, "why": "w-" + slug}) for slug in slugs}
 
 
+DEEP = 1000000  # levels of nesting: json parses 1000 levels on Python 3.12 and 3.15, and raises at 100000 on 3.12 and at 150000 on 3.15
+
+
 @contextlib.contextmanager
 def git_starts_recorded():
     """Yields the argv of each git start that ruled_store makes through _nowindow in the block. Each start still runs."""
@@ -2495,6 +2498,21 @@ class StepRecordsTests(RepoCase):
         records, state, bad = self.reader()(repo)
         self.assertEqual(state, "ok")
         self.assertEqual(sorted(bad), ["broken.json", "bytes.json", "list.json"])
+        self.assertEqual(sorted(records), ["good"])
+
+    def test_a_step_nested_past_the_parser_stack_is_named_in_bad_and_the_others_are_read(self):
+        """json.loads raises RecursionError, which is no ValueError, on a file nested past the parser's stack guard. The
+        read must name that file in bad, leave it out of records, and still read the other step, with state "ok"."""
+        store = step_tree("good")
+        store[STEP_FILE % "deep"] = "[" * DEEP + "]" * DEEP
+        repo = self.make_repo("deep", store=store)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "deep"), "blob")
+        try:
+            records, state, bad = self.reader()(repo)
+        except Exception as exc:  # the red: a failed assert that names the raise, not a crash
+            self.fail("step_records raised %s on a step nested %d levels deep: %s" % (type(exc).__name__, DEEP, exc))
+        self.assertEqual(state, "ok")
+        self.assertEqual(bad, ["deep.json"])
         self.assertEqual(sorted(records), ["good"])
 
     def test_a_git_start_that_fails_reads_as_unreadable(self):
