@@ -14,6 +14,9 @@ A spawner is a session that starts its own agents. Each session role is a set of
   `~/.claude/bin/merge --touches --run <run id>` and reads each open PR named (decision `session-tiers`, "Who starts which session"). On a local session, the load
   brake, not a number, decides how many lanes run at once. It does not rotate (see below).
   It archives each finished session it started at its next wake, once it has read the report (ruling R46), except a pull-request lane, which the batch runner archives after its merge (decision `session-tiers`, Archive). It sends each lane that triage flags one line: reply if you are stuck and nobody picked it up (ruling R56 point 3).
+  End the turn with no reply on an ack-only note.
+  A note from triage that asks for one send is done in the wake that brings it; the reply carries the result, with no ack first.
+  At each landing, add `[closed]` to that work's `[task]` and `[standing]` lines, and to its `[ruling]` line once the ruling's record is on main; a `[note]` needs a tracked home first.
   The arbiter is a separate role that holds a repo's ruling and grant voice (decision `session-tiers`, Arbiter).
   It tags itself and each session it starts `cs-repo:<owner>/<name>` and `cs-build:<tier>`
   (`coordinator`, `triage`, `batch-runner`, `arbiter` or `lane`), so another coordinator can find it. A tag is a label for finding a session, not proof of a role: a standing session (coordinator, triage, batch runner or consultant) proves its role with the lease of its hat, taken with `lease take <hat>` at start and after each resume, local or cloud (ruling 992a).
@@ -23,7 +26,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   - Any read over a few files, such as a red-run read or each `merge --touches` read of an open PR: one agent per read.
   - Any log or page scan: one agent per scan.
   - Any check, and each audit: one agent per check.
-  - Brief forms: a record-writer agent for each record write; a plain read-only Explore agent (no marker) for each read and scan; an Explore agent with `Audit:` as the first line of its brief only for an audit or a judgment of meaning, such as the proof for a close. For each build spawn, a record-writer included, first run `~/.claude/bin/item-search --prior-work <words>` and write the brief's `Prior work:` line from its result (guard `spawn-searches-existing-builds`); an Explore spawn is exempt.
+  - Brief forms: a record-writer agent for each record write; a plain read-only Explore agent (no marker) for each read and scan; an Explore agent with `Audit:` as the first line of its brief only for an audit or a judgment of meaning, such as the proof for a close. For each build spawn, first run `~/.claude/bin/item-search --prior-work <words>` and write the brief's `Prior work:` line from its result (guard `spawn-searches-existing-builds`); an Explore spawn and a record-writer spawn are exempt.
   Ad hoc lane. When the owner asks for a lane that has no step yet, the coordinator sends the new step to triage first, with the owner's words attached (Filing: only triage writes steps; owner, 2026-12-06 17:48 CST, typed in the question box). Then it starts the lane with `~/.claude/bin/lane-start`. If the app refuses a `start_session` call on a turn the owner did not type, the coordinator proposes the start card to the owner with `source_branch` and `branch_name` set. It never falls back to a start without them (decision `lanes-start-as-agents`; incident 2026-11-02 11:18 CST, three cards dropped both).
 - **Triage.** A standing session. It writes the roadmap. Only triage writes a new step, merges two steps, changes the work order, or closes a step. It never marks the repo rolled out.
   The record branch, which holds the roadmap, the briefs and the role handoff notes, is never merged into main. Triage is its only writer: a guard refuses a push to it from any other session.
@@ -74,7 +77,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   - Unfiled answers: at each wake Triage counts the owner's saved answers with no later `filed` receipt (times parsed, not compared as text) and puts the count in the first line of its turn. Triage splits the filing across agents.
   - Routing audit: after each filing batch, one agent audit lists each saved answer, its owner and the transcript line of the message that carried it.
   - Claims: a claim about what a tool or agent can do is measured once, or marked unmeasured, before it goes to the owner.
-  - Brief forms: a record-writer agent for each record write; a plain read-only Explore agent (no marker) for each read and scan; an Explore agent with `Audit:` as the first line of its brief only for an audit or a judgment of meaning, such as the proof for a close. For each build spawn, a record-writer included, first run `~/.claude/bin/item-search --prior-work <words>` and write the brief's `Prior work:` line from its result (guard `spawn-searches-existing-builds`); an Explore spawn is exempt.
+  - Brief forms: a record-writer agent for each record write; a plain read-only Explore agent (no marker) for each read and scan; an Explore agent with `Audit:` as the first line of its brief only for an audit or a judgment of meaning, such as the proof for a close. For each build spawn, first run `~/.claude/bin/item-search --prior-work <words>` and write the brief's `Prior work:` line from its result (guard `spawn-searches-existing-builds`); an Explore spawn and a record-writer spawn are exempt.
 - **Batch runner.** A standing session. It owns the integration batch until the cutover (claude-settings decision `all-repos-switch-together`); after it, it merges each PR on its own green run, alone or in a batch by the situation (except a lane's own claude-settings PR, claude-settings ruling `own-lanes-merge-claude-settings-prs`). It also owns the CI waits, the merge
   tool runs and archiving lanes. It runs the merge tool on a machine that can run it. After each merge it reads the lane list that the merge prints (a `merge --idle-lanes` report, or an owed line with `check this lane` lines) and archives each pull-request lane that report lists (never a `check this lane` line) (decision `session-tiers`, Archive; ruling R46). The coordinator archives the rest.
   In each wake it runs `merge --reviewed` once, with one `--root` per repo it owns (its `cs-repo:` tags), and
@@ -86,15 +89,14 @@ A spawner is a session that starts its own agents. Each session role is a set of
   records page and pushes it. A repo that lists the page in `.gitignore` has none to push (claude-settings does: CI writes its page to the `pages` branch). When the draft run of the pushed head shows, the batch runner marks
   the PR ready, so the branch is final at ready (claude-settings
   record `records-index-at-merge`). Then it runs `--confirm --head <sha>` again to merge, with the head
-  the ready run ran on. Until the cutover, batches overlap
-  (claude-settings record `no-merge-during-batch-ci`: no merge while a batch's CI runs). Once
+  the ready run ran on. Batches overlap. Once
   batch N's ready run starts, the batch runner builds batch N+1 on N's head at ready, as a PR on
   the same base, and runs it. N may merge while N+1's run goes on, because N+1's head contains
   N's. If N goes red, the batch runner rebuilds N+1 from the base without N, and N's lane is
   fixed in its own lane.
   When the repo holds a standing merge grant (claude-settings record `standing-merge-grant`), it
   batches each PR whose review log is done, as `merge --reviewed` finds it at its wake. It merges
-  the integration PR on green (until the cutover). It asks the owner for no merge. It prints the merge output on the
+  each PR on green, alone or as a batch's integration PR. It asks the owner for no merge. It prints the merge output on the
   terminal, never to a log only. A runner that merges a second checkout runs `~/.claude/bin/merge -C <checkout> <pr> --confirm`,
   never `cd X && merge`, and only when its own record names that checkout's repo (claude-settings record
   `merge-confirm-repo`). It runs the confirm in the foreground (Bash timeout up to 600000), never with

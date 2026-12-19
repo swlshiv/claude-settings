@@ -16,7 +16,7 @@ Sim Manager pick a on finding F2, 2026-12-01 03:09 CST: a completed run whose jo
 - 2026-11-30 15:03 CST: a session ran `gh workflow run checks.yml --ref win-ready-rows`. That branch was the head of PR 4110 (the open pull request on `win-ready-rows`).
 - The manual run went red on failures that only full runs reach on main. At 2026-11-30 19:17 CST it blocked `merge 4110 --confirm` (the merge tool's command for PR 4110).
 - Harm: one blocked merge per head, until the head moves.
-- Risk kind: a named incident (rule `building-guard-needs-incident`). Claude writes this by mistake, so the guard is in scope (decision `guard-guards-mistakes-only`: guards stop Claude's mistakes, not an attacker's).
+- Risk kind: a named incident (rule `building-guard-needs-mistake-or-grant`). Claude writes this by mistake, so the guard is in scope (decision `guard-guards-mistakes-only`: guards stop Claude's mistakes, not an attacker's).
 
 ## The cause, and why this is a bandaid
 
