@@ -13,8 +13,9 @@ Interface the check must meet (the builder builds to it):
   outside fenced blocks and multi-line HTML comments, up to its closing period. The anchor may wrap at any line
   break or bullet indent between its words. Drop any parenthetical first: a period inside one does not end the
   sentence. Split on commas and a final `and`. "batch runner" is one role, and a hyphen stands for a space, so
-  "batch-runner" is the same role. A list with commas and no final `and` ends at a stray period: it exits 2 and
-  names the record, and never drops roles silently. A role the sentence does not name needs no role text and no
+  "batch-runner" is the same role. A list with commas and no final `and` ends at a stray period: it exits 1 and
+  names the record, and never drops roles silently. The record was read, so this is a finding, not unreadable input.
+  A role the sentence does not name needs no role text and no
   template. A missing sentence, or one that gives no roles, exits 2 and names the record.
 - Case: a capitalised role in the sentence reads as its lowercase name. `Lane` is the role `lane`, so its template is
   brief.md, and a problem line names `lane`.
@@ -451,16 +452,16 @@ class Record(Fixture):
             self.check(files, 1, ["role `consultant`: no brief template templates/brief-consultant.md"],
                        "a period inside a mid-list parenthetical must keep consultant as its own role")
 
-    def test_a_stray_period_in_the_role_list_exits_2(self):
+    def test_a_stray_period_in_the_role_list_exits_1(self):
         # Control: prose after the list's closing period, as the record has it, is not read as roles.
-        # Red: "lane. Arbiter and consultant." ends a list that has commas and no final "and". The check must exit 2
-        # and name the record, never drop roles silently.
+        # Red: "lane. Arbiter and consultant." ends a list that has commas and no final "and". The record is read, so
+        # this is a record typo, a finding: the check must exit 1 and name the record, never drop roles silently.
         files = clean()
         files[RECORD] = record_text(SENTENCE + " Solo, one lane and lane session collapse into one role, lane.")
         self.check(files, 0, [], "control: prose after the closing period must not be read as roles")
         files[RECORD] = record_text(SENTENCE_START + "coordinator, triage, batch runner, lane. Arbiter and consultant.")
-        out = self.check(files, 2, None, "a stray period that cuts the role list must fail closed")
-        self.assertIn(RECORD_NAME, "\n".join(out), "the exit 2 output must name the record: %r" % out)
+        out = self.check(files, 1, None, "a stray period that cuts the role list is a record typo, so the check must exit 1")
+        self.assertIn(RECORD_NAME, "\n".join(out), "the exit 1 output must name the record: %r" % out)
 
     def test_a_hard_wrapped_anchor_is_found(self):
         # Control: the anchor on one line passes. Red: a line break between words of the anchor, plain or at a
