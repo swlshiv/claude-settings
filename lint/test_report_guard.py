@@ -4476,6 +4476,15 @@ class PickGuardTests(unittest.TestCase):
                 self.assertEqual(out.get("decision"), "block", out)
                 self.assertIn("consult-before-ask", out.get("reason", ""), out)
 
+    def test_cb_red_reply_only_pick_with_no_page_blocks_on_consult(self):
+        # Catches: a two-option pick written only in the reply, in a repo with no waiting page, with no refuter run and no
+        # consultant send, passing because the consult rule judged only a turn with a box. The reply is an ask with no box
+        # too; the box route is the row above. Old report (f324a57008): None, the Pick guard's note alone.
+        out = self.verdict(self.PICK, repo=self.no_page_repo())
+        self.assertIsNotNone(out, "an unbacked reply-only pick in a repo with no waiting page passed")
+        self.assertEqual(out.get("decision"), "block", out)
+        self.assertIn("consult-before-ask", out.get("reason", ""), out)
+
     def test_cb_green_owner_only_meaning_pick_passes(self):
         # Control: a pick whose Problem line declares Owner-only: meaning. The owner alone holds that answer, so no refuter is due.
         self.assertIsNone(self.verdict(self.owner_pick("meaning"), [("AskUserQuestion", {}, False)], repo=self.no_page_repo()))
