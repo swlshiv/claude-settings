@@ -19691,7 +19691,7 @@ class RedMainBrake(Env):
         self.assertTrue(merge.revert_proven(self.co, self.host, "main", beside_ok=True),
                         "with the real cap the revert is not proven beside the cancelled run, so the cap is not what this case tests")
         self.assertGreater(int(sh(self.co, "git", "rev-list", "--count", f"{B}..{M}")), 1, "the walk from the breaking merge holds one commit, which a cap of 1 passes")
-        with unittest.mock.patch.object(merge, "REVERT_WALK_MAX", 1):
+        with unittest.mock.patch.object(merge._mr, "REVERT_WALK_MAX", 1):  # revert_proven reads the cap in its family file's globals
             self.assertFalse(merge.revert_proven(self.co, self.host, "main", beside_ok=True),
                              "a walk past the cap is not proven, but the proof read it as something else")
             rc, out, before = self.go(runs, jobs, pulls=pulls, heads=heads)
