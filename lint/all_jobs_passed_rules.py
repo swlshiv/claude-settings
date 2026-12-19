@@ -40,7 +40,7 @@ PR_FULL_CLAUSE = f" && {PR_FULL_CONDITION}"
 # The one job the daily keeps on a proven head (mutation-report: the queue never runs its steps, so it proves nothing for it) ends its if in this form instead: a pull request, a push and a
 # merge group read the same as the plain clause, since github.event_name is not schedule there.
 PR_FULL_DAILY_CLAUSE = f" && ({PR_FULL_CONDITION} || github.event_name == 'schedule')"
-# The three install.sh checkout-detection jobs (checks-install-checkout, -2, -3) end their if in this form: on a queued base a ready pull request whose diff touches a file the suite reads runs them
+# The three install.sh checkout-detection jobs (checks-install-checkout, -2, -3) end their if in this form: on a queued base a ready pull request whose diff sets the `code` flag runs them
 # (scope's install_pr, ci-scope.sh). A pull request that sets no install_pr, a push and a merge group read the same as the plain clause.
 PR_FULL_INSTALL_CLAUSE = f" && ({PR_FULL_CONDITION} || needs.scope.outputs.install_pr == 'true')"
 # The clause each lint family job and the debt retire job carry last in their job-level if: none starts on the run of marking a draft ready once the draft run of that head is proven (scope's
