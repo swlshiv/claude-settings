@@ -1,12 +1,13 @@
 {
   "id": "mailbox-core-rebuild-on-main",
   "title": "Rebuild the mailbox core alone on a fresh branch from main as a HOLD draft PR",
-  "status": "todo",
+  "status": "done",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-17T12:09:55-06:00",
-  "why": "Messaging lane, relayed 12:10 CST Dec 17 by its own clock (triage's clock read 12:09 CST when the message arrived, so the lane's times run ahead; not checked further). Kin: step messaging-via-git-goes-to-the-ro and step mailbox-wake-routes.",
-  "note": "His words, as the lane quotes them (owner, 12:08 CST Dec 17, typed in the lane's chat; relayed): \"shouldnt the revive 1 session then be told to rebuild its branch with just the core git switchover essentials and then leave the rest of it to be an archived branch?\". The lane reads it as an assignment, not a ruling: lane mailbox-core (local_5e8491fb-7dcd-4576-9b09-aa358a0b23b8) ports the mailbox core of PR 4607 alone onto a fresh branch from main, as a draft PR to main titled HOLD (no merge until the git-mailbox switch-over), carrying the updated messaging ledger. Then the lane's branch claude/messaging-final-plan-76209d goes to archive/ and draft PR 4442 (open, read on GitHub) is closed. PR 4607 (the mailbox-core revival) is merged into the branch claude/messaging-final-plan-76209d, not main (base read on GitHub; merged 15:58 CST Dec 11). The lane's question whether to archive the mailbox-core session is withdrawn; the lane stays open for this task. Triage did not check the lane's plan. Done when: the HOLD draft PR exists, the branch is archived and PR 4442 is closed.",
-  "source": "message from the messaging lane, 12:10 CST Dec 17 2026 by its clock (relayed; PRs read on GitHub by triage)"
+  "updatedAt": "2026-12-19T14:38:26-06:00",
+  "why": "Messaging lane, relayed 12:10 CST Dec 17 by its own clock (triage's clock read 12:09 CST when the message arrived, so the lane's times run ahead; not checked further). Kin: step messaging-via-git-goes-to-the-ro and step mailbox-wake-routes.\n\nOlder note text (moved Dec 19): His words, as the lane quotes them (owner, 12:08 CST Dec 17, typed in the lane's chat; relayed): \"shouldnt the revive 1 session then be told to rebuild its branch with just the core git switchover essentials and then leave the rest of it to be an archived branch?\". The lane reads it as an assignment, not a ruling: lane mailbox-core (local_5e8491fb-7dcd-4576-9b09-aa358a0b23b8) ports the mailbox core of PR 4607 alone onto a fresh branch from main, as a draft PR to main titled HOLD (no merge until the git-mailbox switch-over), carrying the updated messaging ledger. Then the lane's branch claude/messaging-final-plan-76209d goes to archive/ and draft PR 4442 (open, read on GitHub) is closed. PR 4607 (the mailbox-core revival) is merged into the branch claude/messaging-final-plan-76209d, not main (base read on GitHub; merged 15:58 CST Dec 11). The lane's question whether to archive the mailbox-core session is withdrawn; the lane stays open for this task. Triage did not check the lane's plan. Done when: the HOLD draft PR exists, the branch is archived and PR 4442 is closed.",
+  "note": "DONE: the three parts of this step (HOLD draft, archive, close) are met. Dec 19 14:38 CST (lane, relayed; PRs and the archive branch read on origin): the mailbox core rebuild is HOLD draft PR 5082, held until he switches to git messaging; its guard part waits on PR 4996's send_texts. Old ledger PR 4442 is closed and the branch is copied to archive/messaging-final-plan-76209d.",
+  "source": "message from the messaging lane, 12:10 CST Dec 17 2026 by its clock (relayed; PRs read on GitHub by triage)",
+  "pr": 5082
 }
