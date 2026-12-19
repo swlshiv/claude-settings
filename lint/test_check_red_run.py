@@ -904,6 +904,16 @@ class CiPendingCase(Fixture):
         rc, out = self.lint()
         self.assertPendingJudged(sha, rc, out)
 
+    def test_pending_commit_that_only_removes_test_lines_is_judged_past_a_forged_revert_line(self):
+        """A ci-pending commit that only removes a test line, with the removal still in effect at head, then a later commit
+        whose revert line names it. The file at head differs from the parent's, so the pending commit is still judged."""
+        rel = self.new_test_path()
+        self.base({rel: TEST_TEXT})
+        sha = self.commit("remove the assert", {rel: "def test_widget():\n"}, red="Red-run: ci-pending: " + rel)
+        self.commit("Note the revert", {}, extra=("This reverts commit %s." % sha,))
+        rc, out = self.lint()
+        self.assertPendingJudged(sha, rc, out)
+
     def test_pending_line_beside_a_real_red_is_not_pending(self):
         """A commit with a real red run and a ci-pending line has run its tests, so nothing is pending and the check is clean."""
         self.base()
