@@ -190,6 +190,15 @@ class CiteTests(unittest.TestCase):
         self.assertEqual(done.returncode, 2, "git cannot start, and the check exited %d, not 2 (unknown): %s" % (done.returncode, out))
         self.assertIn("check_artifact_cites: unknown:", out)
 
+    def test_a_layout_error_exits_two_as_unknown(self):
+        registry = dict(REGISTRY)
+        registry["record-branch"] = "roadmap fork"  # a space: the layout reads no branch name from it
+        self.put(EXTRAS, json.dumps(registry))
+        self.steps({})  # a record branch with no steps folder: only the name is wrong
+        code, out = self.run_check()
+        self.assertEqual(code, 2, "a record-branch name that is no branch name exited %d, not 2 (unknown): %s" % (code, out))
+        self.assertIn("check_artifact_cites: unknown:", out)
+
     def test_a_local_only_record_branch_scans_nothing(self):
         self.steps({"c1.json": json.dumps({"note": URL})}, local_only=True)
         self.assertTrue(self.ref_exists("refs/heads/roadmap"), "scope: the local record branch exists")  # scope: the fixture
