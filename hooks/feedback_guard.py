@@ -189,7 +189,7 @@ state file that predates the key counts every item there as judged. One model ca
 all new items (`invoke_model`, the feedback guard row's model and effort, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
 compares each item's owner message by meaning with at most REPEAT_MAX candidates (REPEAT_SHARES per
 source) of REPEAT_CUT
-characters: roadmap steps at the local ref (one `git grep`, never fetched), the layout's backlog files
+characters: roadmap steps at the local `origin` record-branch ref (one bounded `git cat-file --batch`, never fetched), the layout's backlog files
 in the working tree, this inbox's blocks, and the blocks of the REPEAT_INBOXES newest other
 inboxes whose sidecar `<sid>.inbox.repo` (local_time.bind_repo) names a folder in this repo. Each item
 has its own candidate list: the judge drops the step, debt, note file, todo or old notes file the item's home names
@@ -1668,31 +1668,23 @@ def new_items(blocks, judged):
 
 
 def roadmap_candidates(root):
-    """[(ref, label, text)] for each step record at the local roadmap ref, from one `git grep` that
-    prints every line of every step. Steps whose status is not `done` come first, so the share keeps
-    every open step. No ref, no hit or a git error: none."""
-    run = ruling_home._run_git(root, ["grep", "-I", "-e", ".", override.STEP_REF, "--", override.STEP_DIR])
-    if run.returncode != 0:
+    """[(ref, label, text)] for each step record of the record branch, read by lint/ruled_store.py step_records, the
+    one reader. Steps whose status is not `done` come first, so the share keeps every open step. A record with no
+    title, why or note text, a file that is no JSON object, a record branch that is absent or a failed read: none."""
+    import ruled_store  # lint/ruled_store.py, the one reader of the step folder
+    records, state, _bad = ruled_store.step_records(root, ruling_home.GIT_TIMEOUT)
+    if state != "ok":
         return []
-    files, prefix = {}, override.STEP_REF + ":"
-    for ln in run.stdout.split("\n"):
-        if ln.startswith(prefix):
-            path, _, text = ln[len(prefix):].partition(":")
-            files.setdefault(path, []).append(text)
     out, done = [], set()
-    for path in sorted(files):
-        try:
-            step = json.loads("\n".join(files[path])) if path.endswith(".json") else None
-        except ValueError:
-            continue
-        parts = [step[k] for k in ("title", "why", "note") if isinstance(step.get(k), str)] \
-            if isinstance(step, dict) else []
+    # Sort by file path, not slug: a path sort puts `a-b.json` and `a.b.json` before `a.json`, and the share cut keeps that order.
+    for slug in sorted(records, key=lambda s: s + ".json"):
+        step = records[slug]
+        parts = [step[k] for k in ("title", "why", "note") if isinstance(step.get(k), str)]
         if parts:
-            slug = os.path.basename(path)[:-len(".json")]
             out.append(("roadmap:" + slug, squash(parts[0], 60), squash(" ".join(parts))))
             if step.get("status") == "done":
                 done.add(out[-1][0])
-    return sorted(out, key=lambda c: c[0] in done)  # stable: slug order within open and within done
+    return sorted(out, key=lambda c: c[0] in done)  # stable: file-path order within open and within done
 
 
 def line_candidates(path, prefix):

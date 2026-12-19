@@ -685,7 +685,8 @@ def homes(repo):
             sys.path.remove(str(LINT))
 
 
-DEFAULT_RECORD_BRANCH = "roadmap"  # the same default as lint/layout.py, for when layout.py cannot be imported
+# copy-of: lint/layout.py: the same default as layout.py, for when layout.py cannot be imported
+DEFAULT_RECORD_BRANCH = "roadmap"
 
 
 def default_record_branch(repo):

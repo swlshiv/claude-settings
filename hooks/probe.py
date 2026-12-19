@@ -38,9 +38,8 @@ files only to its temp dir. The guard's own `git status` may refresh .git/index.
 in progress, the guard's merge-tree check writes git objects. Bad input exits 2 or 1, with a
 message on stderr and no verdict.
 
-If the guard refuses the probe call itself, the guard's deny line is the verdict. Report it, and
-do not encode the command another way. A harness refusal ("too complex", worktree isolation) is
-not a verdict. Report it as a need, and do not re-encode the call.
+How to read a refusal of the probe call itself, and what to do, is in agents/reviewer.md: that file is
+the one home.
 """
 
 import argparse

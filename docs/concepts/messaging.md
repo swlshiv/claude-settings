@@ -6,6 +6,7 @@ Messaging covers messages between sessions and relays. It says how words travel 
 
 - record: session-messages
 - record: mailbox-core-waits
+- record: intercom
 - record: sendmessage-session-id-refused
 - record: agent-name-on-spawn
 - record: brief-ids-in-roster

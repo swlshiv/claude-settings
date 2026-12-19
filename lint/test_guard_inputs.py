@@ -278,7 +278,6 @@ FIXTURE_NAMES = {
     ".github/dependabot.yml": "a fixture file written into a temp repo",
     ".github/workflows/checks.yml": "a fixture file written into a temp repo; ci-scope.sh's own rule turns on for the real file",
     "install.ps1": "a fixture file in temp clones",
-    "install.test.ps1": "a name inside a fixture's text",
     "actions/stamp/stamp.mjs": "a name inside a fixture command string",
     "actions/stamp/test_stamp.mjs": "a name inside a fixture command string",
     "bin/ci-job": "a constant compared with endswith on a command's script operand, never opened (hooks/guard_stream.py:246)",
