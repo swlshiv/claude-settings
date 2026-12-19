@@ -3172,18 +3172,19 @@ await test('brake pane refusal note: a line that will not open on an unreadable 
   same(paneTextsStarting(opened, 'Nothing saved.'), [], 'the refusal note stays after a line opens')
 })
 
-await test('brake pane refusal: Reset to defaults on an unreadable key draws the error border with the editor open, and an undimmed note with it closed', async () => {
-  const seed = [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]]
-  const closed = await brakeHost({ seed })
+await test('brake pane refusal note: Reset to defaults on an unreadable key draws its refusal undimmed with the editor closed', async () => {
+  const closed = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
   await measure(closed, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
   closed.store.set(LEVELS_KEY, THROWS)
   await pressKey(closed, 'reset-lines', 'Reset to defaults with the key unreadable, editor closed')
   const note = paneTextStarting(await brakeTree(closed), 'Nothing saved. The saved lines could not be read')
   assert.ok(note, 'scope: the closed Reset refusal does not show')
   same(!!note.props.dimColor, false, 'the closed Reset refusal is dimmed')
+})
 
-  const h = await brakeHost({ seed })
-  await measure(h, [win('seven_day', 40)])
+await test('brake pane refusal border: Reset to defaults on an unreadable key draws the error border with the editor open, and a step that works clears it', async () => {
+  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(h, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
   await pressKey(h, 'line-workflows', 'open the workflows line')
   h.store.set(LEVELS_KEY, THROWS)
   await pressKey(h, 'reset-lines', 'Reset to defaults with the key unreadable, editor open')
@@ -3241,6 +3242,7 @@ await test('brake pane lines: a stale Reset to defaults press leaves the Saved. 
 })
 
 await test('brake pane lines: a stale minus, plus or Cancel press with no draft open keeps the last note', async () => {
+  const changed = [] // every press is run, so one failure names each press that changed the note
   for (const key of ['minus-workflows', 'plus-workflows', 'cancel-lines']) {
     const h = await brakeHost()
     await pressKey(h, 'line-workflows', 'open the workflows line')
@@ -3252,8 +3254,9 @@ await test('brake pane lines: a stale minus, plus or Cancel press with no draft 
     same(saved.length, 1, `scope: the Save did not show its Saved. note (before ${key})`)
     await stale.props.onPress()
     await settle()
-    same(savedNotes(await brakeTree(h)), saved, `a stale ${key} press changed the Saved. note`)
+    if (JSON.stringify(savedNotes(await brakeTree(h))) !== JSON.stringify(saved)) changed.push(key)
   }
+  same(changed, [], 'stale presses that changed the Saved. note')
 })
 
 await test('brake pane lines: the Save note says the lines reach every session on this machine, as the editor copy does', async () => {
