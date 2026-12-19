@@ -591,6 +591,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .bar:has(> #askRcpt:not([hidden])) .sent-list li { min-height: 24px; padding-inline: 5px; }
 }
 /* 500px high or less, an ask receipt beside send receipts: the ask receipt's first line and the newest send receipt's headline stay in view (owner, 13:56 CST Dec 19, 2026).
+   A failed Send is not covered: its taller Send row can run off the screen (note failed-send-runs-off-short).
    The headline leads the items, which can then be cut: with the items first, a headline on two lines does not fit. The space above it shrinks: the "earlier" row is 18px (its 16px line, 1px above and the 1px rule),
    and each receipt starts 4px down, its rule included, not 16px: 4px is what the 152px sum below has left for it. The sticky row's upper shadow is as tall as that 3px of padding, so it leaves the rule in sight.
    The send receipts' floor is then those 4px, the 44px Undo button (a headline on two lines, 39px, fits beside it) and the box's 1px rule. */
