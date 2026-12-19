@@ -6659,7 +6659,7 @@ class SuiteLineBehindVerdict(unittest.TestCase):
         wrapped = step("beat", "bin/verdict python3 hooks/test_s.py")
         self.assertEqual(mod.suite_paths(wrapped), ["hooks/test_s.py"], "lane lint picks the wrapped suite")
         self.assertEqual(mod.carry_suites(wrapped), ["hooks/test_s.py"], "the wrapped step carries a saved pass as the bare line does")
-        self.assertEqual(mod.suite_paths(step("lint", "bin/verdict python3 lint/test_s.py")), [], "a wrapped lint line stays a lint line")
+        self.assertEqual(mod.suite_paths(step("lint", "bin/verdict python3 lint/test_s.py")), [], "a wrapped lint line is no suite")
 
 
 class SuitesTermCondition(unittest.TestCase):
