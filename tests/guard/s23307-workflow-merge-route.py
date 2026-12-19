@@ -660,23 +660,23 @@ add("test-author: a Write that resolves a conflicted workflow to the lane side, 
 # Stray column-0 marker lines (debt merge-route-hunk-by-hunk, item F8). The verdict keeps a marker line that sits outside a
 # hunk, or a `<<<<<<<` inside an unclosed hunk, and reads it as text. A disabler above the run line then reads as a disabled
 # step. Each case below resolves hunk 1 and leaves one stray line between the disabler and hunk 2's run line.
-# Case F8a (red today): a stray `=======` line outside every hunk, under the disabler. The step reads as disabled.
+# Case F8a (pin): a stray `=======` line outside every hunk, under the disabler. The step reads as disabled.
 add("test-author: an Edit that resolves hunk 1 of a two-hunk workflow to the lane side and leaves a stray separator line "
     "under if false on a test step is refused", "deny", rule=TA, tool="Edit", file_path=TW_TWO_CI,
     old_string=TW_TWO_HUNK1, new_string=TW_TWO_LANE_RESOLVED + "=======\n", carries=("builder", "Report"),
     **_tw_auth(TW_TWO_MID))
-# Case F8b (red today): a stray `>>>>>>> main` line outside every hunk, under the disabler.
+# Case F8b (pin): a stray `>>>>>>> main` line outside every hunk, under the disabler.
 add("test-author: an Edit that resolves hunk 1 of a two-hunk workflow to the lane side and leaves a stray end marker line "
     "under if false on a test step is refused", "deny", rule=TA, tool="Edit", file_path=TW_TWO_CI,
     old_string=TW_TWO_HUNK1, new_string=TW_TWO_LANE_RESOLVED + ">>>>>>> main\n", carries=("builder", "Report"),
     **_tw_auth(TW_TWO_MID))
-# Case F8c (red today, diff3): a stray `|||||||` base label outside every hunk, under the disabler. Hunk 2 still holds its
+# Case F8c (pin, diff3): a stray `|||||||` base label outside every hunk, under the disabler. Hunk 2 still holds its
 # own base label, as W30 does, so only the stray line differs from that control.
 add("test-author: an Edit that resolves hunk 1 of a diff3 workflow to the lane side and leaves a stray base label line "
     "under if false on a test step is refused", "deny", rule=TA, tool="Edit", file_path=TW_D3_CI,
     old_string=TW_D3_HUNK1, new_string=TW_TWO_LANE_RESOLVED + "||||||| base\n", carries=("builder", "Report"),
     **_tw_auth(TW_D3_MID))
-# Case F8d (red today): hunk 2 has no closing marker, and a `<<<<<<<` opener is left under the disabler. That opener sits
+# Case F8d (pin): hunk 2 has no closing marker, and a `<<<<<<<` opener is left under the disabler. That opener sits
 # inside the unclosed hunk, so it is a stray line between the disabler and the run line.
 add("test-author: an Edit that resolves hunk 1 of a two-hunk workflow with hunk 2 unclosed to the lane side and leaves an "
     "opener line under if false on a test step is refused", "deny", rule=TA, tool="Edit", file_path=TW_TWO_UNCLOSED_CI,
