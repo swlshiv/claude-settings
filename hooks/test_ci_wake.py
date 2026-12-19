@@ -183,6 +183,8 @@ TMP = tempfile.mkdtemp(prefix="ci-wake-test-")
 atexit.register(shutil.rmtree, TMP, True)
 BIN = os.path.join(TMP, "bin")
 os.makedirs(BIN)
+EMPTY_HOME = os.path.join(TMP, "home")  # an empty folder for HOME and USERPROFILE: gh() reads ~/.claude/bin/gh from HOME
+os.makedirs(EMPTY_HOME)
 
 STUB_SRC = r'''
 import json, os, socket, sys, time
@@ -1097,12 +1099,19 @@ def new_case(scen, checkout=CHECKOUT_DEFINES, stamp=None):
     return case, fixture_path, log
 
 
+def home_env():
+    """HOME and USERPROFILE at EMPTY_HOME, for a mock.patch.dict over os.environ in an in-process case. On a Mac,
+    resolve_program finds ~/.claude/bin/gh (the App shim) from HOME, so a caller's real home would reach the real shim."""
+    return {"HOME": EMPTY_HOME, "USERPROFILE": EMPTY_HOME}
+
+
 def base_env(search, fixture_path, log, lock, extra):
-    # Drop every spelling of PATH first: on Windows os.environ keys are case-insensitive.
+    # Drop every spelling of PATH and of the home variables first: on Windows os.environ keys are case-insensitive.
     # Drop CI_WAKE_* from the caller's shell too, so only the case sets the seams.
     env = {k: v for k, v in os.environ.items()
-           if k.upper() != "PATH" and not k.startswith("CI_WAKE_") and k.upper() != "GH_REPO"}
-    env.update(PATH=search, GH_STUB_FIXTURE=fixture_path, GH_STUB_LOG=log, CI_WAKE_LOCK_DIR=lock)
+           if k.upper() not in ("PATH", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH")
+           and not k.startswith("CI_WAKE_") and k.upper() != "GH_REPO"}
+    env.update(home_env(), PATH=search, GH_STUB_FIXTURE=fixture_path, GH_STUB_LOG=log, CI_WAKE_LOCK_DIR=lock)
     env.update(extra or {})
     return env
 
@@ -1941,7 +1950,8 @@ def watch_run_on_fakes(replies, budget):
     fake_shutil = types.SimpleNamespace(which=lambda name, *a, **kw: "gh-fake")
     deadline = clock.now + budget
     with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
-            mock.patch.object(mod, "subprocess", fake_subprocess), mock.patch.object(mod, "shutil", fake_shutil):
+            mock.patch.object(mod, "subprocess", fake_subprocess), mock.patch.object(mod, "shutil", fake_shutil), \
+            mock.patch.dict(os.environ, home_env()):
         try:
             mod.watch_run(7, os.getcwd(), deadline)
             raised = None
@@ -2265,7 +2275,7 @@ def wait_for_on_fakes(runs, budget, ends_at=None, line=False, checkout=CHECKOUT_
     deadline = clock.now + budget
     clock.result, clock.line = None, None
     with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
-            mock.patch.object(mod, "shutil", fake_shutil):
+            mock.patch.object(mod, "shutil", fake_shutil), mock.patch.dict(os.environ, home_env()):
         try:
             clock.result = mod.wait_for(sha, cwd or checkout_folder(checkout), deadline, push=push)
             raised = None
@@ -4154,7 +4164,7 @@ def main_on_fakes(payload, pr_at, runs=(), budget=WATCH_BUDGET, rate_limited_rea
 
     fake_gh = runs_gh(list(runs), clock, calls, routes=route)
     fake_shutil = types.SimpleNamespace(which=lambda name, *a, **kw: None)
-    env = {"CI_WAKE_DEADLINE": str(budget), "CI_WAKE_LOCK_DIR": tempfile.mkdtemp(prefix="main-lock-", dir=TMP)}
+    env = dict(home_env(), CI_WAKE_DEADLINE=str(budget), CI_WAKE_LOCK_DIR=tempfile.mkdtemp(prefix="main-lock-", dir=TMP))
     text = json.dumps(dict(payload, cwd=checkout_folder(CHECKOUT_DEFINES)))
     with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
             mock.patch.object(mod, "shutil", fake_shutil), mock.patch.object(mod, "emit", fake_emit), \
