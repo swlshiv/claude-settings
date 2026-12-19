@@ -18,7 +18,8 @@ a list kept here. The cases pin that:
       patch string, with a literal name read through the module's string constants, and a patch whose owner one tuple conditional
       binds (each arm pairs its own owner and name);
   (g) merge.py loads the prose judge family, the second family the decision names;
-  (h) merge.py binds the main-run family, merge/merge_main_run.py, to the handle `_mr`, which the re-pointed patches read through.
+  (h) merge.py binds the main-run family, merge/merge_main_run.py, to the handle `_mr`, which the re-pointed patches read through;
+  (i) every name a family file binds, other than its view `_m`, is rebound on merge as `name = <handle>.name`, so merge.<name> exists.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -401,6 +402,16 @@ class FamilyLoadsFromSibling(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(os.path.realpath(got.get(name, "")) == os.path.realpath(rel),
                                 "by-path merge_tool: %s is defined in %s, not in %s" % (name, got.get(name), rel))
+
+    def test_every_name_a_family_file_binds_is_rebound_on_merge(self):
+        # The reverse of the identity case above: a name a family file binds that merge.py does not rebind is missing on merge, so a
+        # caller's merge.<name> raises AttributeError. `_m` is the family's view of merge.py, bound by the file itself, so it is no name.
+        merge_tree = parse(MERGE_PY)
+        for handle, (rel, tree) in family_map(merge_tree).items():
+            with self.subTest(file=rel):
+                missing = sorted(top_binds(tree) - {"_m"} - set(rebound(merge_tree, handle)))
+                self.assertEqual(missing, [], "%s binds %s, which merge.py does not rebind as `name = %s.name`, so merge.<name> is missing"
+                                 % (rel, ", ".join(missing), handle))
 
 
 class CopiesReachTheirOwnSibling(unittest.TestCase):
