@@ -156,13 +156,13 @@ def is_bin_script(rel):
 
 
 def is_python_script(path):
-    """False when the first line is a shebang that names no Python. A file that cannot be read is True, so scan_file reports it unread."""
+    """True when the first line is a shebang that names Python. A file that cannot be read is True too, so scan_file reports it unread."""
     try:
         with open(path, "rb") as f:
             first = f.readline(200)
     except OSError:
         return True
-    return b"python" in first or not first.startswith(b"#!")
+    return first.startswith(b"#!") and b"python" in first
 
 
 def list_files(root):
