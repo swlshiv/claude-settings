@@ -86,7 +86,11 @@ def record_files(root, kind):
 
 def step_files(root):
     """[(path, text)] of each step on origin's record branch, as `ruled_store.step_texts` reads them. [] when origin
-    holds no such branch or no steps folder. Raises Unknown when the read could not run."""
+    holds no such branch or no steps folder. Raises Unknown when the read could not run, and when `root` is no git
+    repository (the reader answers "absent" for that, so a check that scanned no step would pass)."""
+    code, _ = ruled_store._git(root, ["rev-parse", "--git-dir"])
+    if code != 0:
+        raise Unknown("%s is no git repository, or git cannot be read" % root)
     texts, state = ruled_store.step_texts(root)
     if state == "absent":
         return []
