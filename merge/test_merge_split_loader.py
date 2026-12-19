@@ -17,9 +17,9 @@ a list kept here, except the audit move set (case h): no file holds it until the
   (f) the scan reads each way a name is set on merge or on a part of it: a patch, patch.multiple, setattr, an assignment, and a
       patch string, with a literal name read through the module's string constants, and a patch whose owner one tuple conditional
       binds (each arm pairs its own owner and name);
-  (g) merge.py loads each later family the decision names: the prose judge family and the audit family. Red until each one moves.
+  (g) merge.py loads each later family the decision names: the prose judge family and the audit family.
   (h) the audit family's handle `_ap` names its file; its file defines the 19 names of the audit move set, and merge.py rebinds each
-      of them from the handle. Red until the audit family moves.
+      of them from the handle.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -51,8 +51,8 @@ SHA = "a" * 40
 PROSE_JUDGE_FAMILY = "merge/merge_prose_judge.py"  # the second family the decision names: merge.py loads it once the prose judge moves
 AUDIT_FAMILY = "merge/merge_audit_prs.py"  # the third family the decision names: the audit and status-label code, which merge.py loads as _ap
 AUDIT_HANDLE = "_ap"
-# The 19 names the audit family moves (decision merge-split-by-family). Nothing on the base derives them before that file exists, so
-# case (h) pins them: the file defines each one, and merge.py rebinds each one from the handle.
+# The 19 names the audit family moves (decision merge-split-by-family). No file derives them, so case (h) pins them: the file
+# defines each one, and merge.py rebinds each one from the handle.
 AUDIT_MOVE_SET = (
     "TYPE_LABELS", "TYPE_DOCS", "TYPE_SCREENS", "TYPE_PLUMBING", "pr_types", "apply_label_diff", "sync_type_labels",
     "REPLACED_SINCE", "STATUS_SINCE", "STATUS_LABEL_CITE", "STATUS_WRITE_OPEN", "STATUS_WRITE_HELD", "audit_pulls",
