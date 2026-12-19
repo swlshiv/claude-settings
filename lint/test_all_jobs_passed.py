@@ -1225,9 +1225,10 @@ class QueueDeferredJob(unittest.TestCase):
 
 class InstallCheckoutJobs(unittest.TestCase):
     """The three install.sh checkout-detection jobs (INSTALL_JOBS, checks-install-checkout, -2 and -3) on checks.yml. Each starts on a ready
-    pull_request whose scope install_pr is true, and on any run that pr_full leaves on. Each skips on a draft and on an untouched ready run of
-    a queued base, which the queue's run covers. Each job's job-level if ends in PR_FULL_INSTALL_CLAUSE (all_jobs_passed_rules.py). The cases
-    read the real checks.yml and the outputs of a real run of ci-scope.sh (test_ci_scope.run)."""
+    pull_request whose scope install_pr is true (a ready run that sets the `code` flag), and on any run that pr_full leaves on. Each skips on a
+    draft, and on a ready run of a queued base that sets no `code` flag, which the queue's run covers. Each job's job-level if ends in
+    PR_FULL_INSTALL_CLAUSE (all_jobs_passed_rules.py). The cases read the real checks.yml and the outputs of a real run of ci-scope.sh
+    (test_ci_scope.run)."""
 
     def setUp(self):
         with open(CHECKS, encoding="utf-8") as f:
@@ -1238,7 +1239,7 @@ class InstallCheckoutJobs(unittest.TestCase):
         """{job: whether its job-level if starts on a pull_request run with these scope outputs}."""
         return {name: eval_with(self.jobs[name]["if"], "pull_request", flags, default="false", draft=draft) for name in INSTALL_JOBS}
 
-    # Named failure: a ready run on a queued base leaves the install suite to the queue, so a pull request that touches the suite's files
+    # Named failure: a ready run on a queued base leaves the install suite to the queue, so a ready pull request that sets the `code` flag
     # never runs it before the queue does. The first assert proves the queue rule is on for this run.
     def test_the_install_checkout_jobs_start_on_a_ready_pull_request_that_touches_the_suite(self):
         flags = scope_run(["install.sh"], rules=QUEUE_RULES)
@@ -1247,7 +1248,7 @@ class InstallCheckoutJobs(unittest.TestCase):
         self.assertEqual(got, {name: True for name in INSTALL_JOBS},
                          f"a ready pull request that touches install.sh on a queued base: the install jobs start as {got}")
 
-    # Control, green on the old rules: a draft that touches the suite, and a ready run that touches none, both skip the three jobs on a queued
+    # Control, green on the old rules: a draft that sets `code`, and a ready run that sets no `code`, both skip the three jobs on a queued
     # base. Named failure: a job starts on a draft, so an unreviewed draft runs the suite.
     def test_the_install_checkout_jobs_skip_on_a_draft_and_on_an_untouched_ready_run_of_a_queued_base(self):
         for label, paths, draft in (("a draft that touches install.sh", ["install.sh"], True),
