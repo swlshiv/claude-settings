@@ -875,6 +875,22 @@ class LeaseCommandTest(LeaseCase):
         self.assertIn("lease merge: taken by %s" % ALPHA, run.stdout, "control: the take did not read taken")
         self.assertEqual(self.role_lines(run), [], "a take of a name that is no hat printed role lines: %r" % run.stdout)
 
+    def test_a_take_of_the_coordinator_hat_prints_one_delegate_first_line(self):
+        self.need()
+        run = self.command("take", "coordinator", "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "a take of the free coordinator hat did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease coordinator: taken by %s" % ALPHA, run.stdout, "control: the take did not read taken")
+        self.assert_role_lines(run, "coordinator", "control: a take of the coordinator hat prints the role lines")
+        lines = [line for line in run.stdout.splitlines() if "delegat" in line.lower() and line not in self.role_lines(run)]
+        self.assertEqual(len(lines), 1, "a take of the coordinator hat did not print one delegate-first line: %r" % run.stdout)
+        line = lines[0].lower()
+        self.assertIn("agent", line, "the delegate-first line does not name agents: %r" % lines[0])
+        self.assertIn("read", line, "the delegate-first line does not name reads: %r" % lines[0])
+        self.assertIn("check", line, "the delegate-first line does not name checks: %r" % lines[0])
+        delegate_first = getattr(lease, "DELEGATE_FIRST", None)
+        self.assertTrue(isinstance(delegate_first, str) and delegate_first, "hooks/lease.py has no DELEGATE_FIRST text: %r" % (delegate_first,))
+        self.assertIn(delegate_first, lines[0], "the delegate-first line is not lease.DELEGATE_FIRST: %r" % lines[0])
+
     def test_give_back_exits_0_for_the_holder_and_1_for_another(self):
         self.need()
         self.assertEqual(self.command("take", NAME, "--holder", ALPHA).returncode, 0, "control: the take did not exit 0")
