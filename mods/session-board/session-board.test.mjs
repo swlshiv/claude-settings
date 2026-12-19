@@ -3213,7 +3213,7 @@ await test('brake pane refusal: a Save whose store write throws draws the error 
   same(!!saved.props.dimColor, true, 'the Saved. note after a Save that landed is not dimmed')
 })
 
-await test('brake pane lines: a stale Save or a stale Reset press leaves the Saved. note as it was', async () => {
+await test('brake pane lines: a stale Save press leaves the Saved. note as it was', async () => {
   const h = await brakeHost()
   await pressKey(h, 'line-workflows', 'open the workflows line')
   await pressKey(h, 'plus-workflows', 'plus on the workflows line')
@@ -3225,7 +3225,9 @@ await test('brake pane lines: a stale Save or a stale Reset press leaves the Sav
   await staleSave.props.onPress()
   await settle()
   same(savedNotes(await brakeTree(h)), saved, 'a stale Save press changed the Saved. note')
+})
 
+await test('brake pane lines: a stale Reset to defaults press leaves the Saved. note as it was', async () => {
   const r = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
   await measure(r, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
   const staleReset = buttons(await brakeTree(r)).find(n => n.props.key === 'reset-lines')
