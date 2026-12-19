@@ -656,14 +656,14 @@ def step_statuses(repo_dir, slugs):
 
 
 def _tree_names(body, hash_size):
-    """(name, hex sha) for each file entry of a raw git tree object."""
+    """(name, hex sha) for each file entry of a raw git tree object: no subtree and no gitlink."""
     out, pos = [], 0
     while pos < len(body):
         end = body.index(b"\0", pos)
         mode, _, name = body[pos:end].partition(b" ")
         sha = body[end + 1:end + 1 + hash_size]
         pos = end + 1 + hash_size
-        if mode != b"40000":
+        if mode not in (b"40000", b"160000"):  # a subtree or a submodule is no file
             out.append((name.decode("utf-8", "replace"), sha.hex()))
     return out
 
@@ -685,7 +685,7 @@ def step_records(repo_dir, timeout=GIT_TIMEOUT):
     for name, raw in files.items():
         try:
             data = json.loads(raw.decode("utf-8"))
-        except ValueError:
+        except (ValueError, RecursionError):  # a step nested past the parser stack is a bad file, not a failed read
             data = None
         if isinstance(data, dict):
             records[name[:-5]] = data
