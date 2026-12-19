@@ -2911,6 +2911,37 @@ def case_gh_json_passes_its_timeout_to_gh():
           isinstance(err, mod.Unknown), "err=%r" % (err,))
 
 
+def write_gh_stub(path, who):
+    """A POSIX sh gh stand-in at path. It prints which stub ran and the CLAUDECODE it was given."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write('#!/bin/sh\necho "%s CLAUDECODE=${CLAUDECODE-unset}"\n' % who)
+    os.chmod(path, 0o755)
+
+
+def case_gh_call_runs_the_app_shim_not_a_gh_on_path_with_claudecode_set():
+    """The watch's gh call runs the App shim at HOME/.claude/bin/gh, not a gh earlier on PATH, and the child gets CLAUDECODE=1
+    when the caller has none (the shim steps aside without it). hooks/test_nowindow.py pins resolve_program, which finds the
+    shim; this pins the call that uses it. POSIX only: resolve_program skips the shim on Windows. In process, on two stub
+    folders: HOME's shim, and a gh on PATH."""
+    label = "gh call with HOME's shim and a gh on PATH"
+    if os.name == "nt":
+        check("%s: skipped on Windows, where the shim is not looked up" % label, True)
+        return
+    home, other = os.path.join(TMP, "shim-home"), os.path.join(TMP, "shim-path")
+    write_gh_stub(os.path.join(home, ".claude", "bin", "gh"), "shim")
+    write_gh_stub(os.path.join(other, "gh"), "path")
+    mod = load_module()
+    with mock.patch.dict(os.environ, {"HOME": home, "PATH": other + os.pathsep + os.environ.get("PATH", "")}):
+        os.environ.pop("CLAUDECODE", None)
+        rc, out, err = mod.gh(["api", "x"], None)
+    got = out.strip()
+    check("%s: the shim ran, not the gh on PATH" % label, got.startswith("shim "),
+          "got=%r rc=%r err=%r" % (got, rc, err))
+    check("%s: the child has CLAUDECODE=1 when the caller has none" % label, got.endswith("CLAUDECODE=1"),
+          "got=%r" % got)
+
+
 MCP_READY = "mcp__github__update_pull_request"   # the cloud's ready route: draft false marks a PR ready
 
 
@@ -4526,6 +4557,7 @@ def main():
     case_empty_selector_without_a_branch_is_unknown()
     case_read_pr_maps_rest_fields()
     case_gh_json_passes_its_timeout_to_gh()
+    case_gh_call_runs_the_app_shim_not_a_gh_on_path_with_claudecode_set()
     case_hash_number_selector_reads_the_number_route()
     case_api_reads_are_gets_unless_the_case_opts_in()
 
