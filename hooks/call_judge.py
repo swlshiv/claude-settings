@@ -163,8 +163,8 @@ SPAWN_PROMPT = (
     "(not only to find files, names or text) and the call's model field is neither sonnet nor opus "
     "(haiku, or no model field, blocks; text in the brief does not count). One case passes: no model field and "
     "the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line, since the spawn hook then fills "
-    "the model. The fix is that marker and no model field: the spawn hook fills the model and effort (rule "
-    "agent-model-cap, audit Explore row). Otherwise answer {\"ok\": true}. Block only on "
+    "the model; the fix is the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line and no "
+    "model field, since the spawn hook fills the model and effort (rule agent-model-cap, audit Explore row). Otherwise answer {\"ok\": true}. Block only on "
     "a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "
     "{\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"}."
 )
@@ -571,17 +571,21 @@ def filled_audit(args):
 
 
 def spawn_judged(args):
-    """True for the one spawn the model reads: an Explore spawn whose model field is missing or names haiku (the audit-Explore
-    row of agent-model-cap). A builder, reviewer, test-author or any other role, and an Explore on sonnet, opus or any other
-    model, pass with no call. explore_off_model is the wider test (neither sonnet nor opus) the override veto uses."""
+    """True for the one spawn the model reads: an Explore spawn whose model field names haiku, or is missing with no audit
+    marker (filled_audit), for the audit-Explore row of agent-model-cap. A builder, reviewer, test-author or any other
+    role, and an Explore on sonnet, opus or any other model, pass with no call. explore_off_model is the wider test
+    (neither sonnet nor opus, a filled audit aside) the override veto uses."""
     if str(args.get("subagent_type")).strip().lower() != "explore":
         return False
     model = str(args.get("model") or "").strip().lower()
-    return (not model and not filled_audit(args)) or "haiku" in model
+    if filled_audit(args):
+        return False
+    return not model or "haiku" in model
 
 
 def explore_off_model(tool, args):
-    """True for an Explore spawn whose model field is neither sonnet nor opus: a model guard."""
+    """True for an Explore spawn whose model field is neither sonnet nor opus, and not left to the fill (filled_audit): a
+    model guard."""
     if tool != "Agent" or str(args.get("subagent_type")).strip().lower() != "explore":
         return False
     model = str(args.get("model") or "").lower()

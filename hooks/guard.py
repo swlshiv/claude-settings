@@ -2390,7 +2390,8 @@ def judge(payload) -> None:
     # The owner's model hold (his judged word for a model, held_model) is read for a spawn call only, and replaces the row
     # of the roles it covers with his model as the ceiling (role_hold_verdict).
     hold = held_model(payload) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else None
-    role_reason, role_matched, role_unread = role_model_check(tool, tool_input, hold)
+    role_reason, role_matched, role_unread = role_model_check(
+        tool, tool_input, hold, lambda model, role: owner_names_model(payload, model, role))
     if role_unread:
         record(tool, "noted", "agent-role-model-unread", role_matched)
     if role_reason:

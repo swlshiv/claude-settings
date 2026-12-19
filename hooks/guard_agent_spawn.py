@@ -109,7 +109,7 @@ def step_up_reason(prompt: str, role, model, rounds=None) -> str:
         # A blank model runs the reviewer's role row (its agent file pins haiku), so it is below only a row above haiku.
         if want and ((not model and ROLE_MODEL_RANK.index(want) > 0)
                      or (named is not None and named < ROLE_MODEL_RANK.index(want))):
-            return "Reviewer round 1 runs on %s. Spawn it with model %s." % (want.capitalize(), want) + drop
+            return "Reviewer round 1 runs on %s. Spawn it with model %s." % (want.capitalize(), want)
     return ""
 
 
@@ -169,8 +169,8 @@ ROLE_BELOW_REASON = (
 )
 ROLE_NO_MODEL_REASON = (
     "Rule (configuration): this spawn names no model, its role has no model of its own, and no default "
-    "model is set, so it would run on its parent's model. Remedy: name the role's model%s, or name a "
-    "subagent_type that has a row in the role table, whose model the spawn hook fills. "
+    "model is set, so it would run on its parent's model. Remedy: name the role's model%s, or name an "
+    "agent type that has a row in the role table, whose model the spawn hook fills. "
     "(decision agent-model-cap)"
 )
 # A Workflow agent() call that names a role with a row and no model: the agent file's pin does not reach it, so it runs
@@ -398,7 +398,7 @@ def spawn_row(pointer_root, role, prompt):
     for an Explore on an audit brief, and the role row. A round with no row and
     no ROLE_ROUND_FALLBACK falls through. The one pick of a spawn's row, for the fill and the role model check."""
     name = role_key(role)
-    rounds = [n for kind, n in brief_markers(prompt) if kind.lower() == "round"]
+    rounds = [number for marker, number in brief_markers(prompt) if marker.lower() == "round"]
     if name == "reviewer" and ("fixcheck", None) in marker_hits(prompt):
         rounds = [ROLE_ROUND_FIX]
     if rounds:
@@ -422,8 +422,8 @@ def spawn_row(pointer_root, role, prompt):
 def spawn_fill(tool: str, tool_input):
     """The input of an Agent or Task call with the `model` and `effort` it does not name set from its row (spawn_row), or
     None when nothing is filled: another tool, no `subagent_type`, an unreadable record, or no row. A model the floor or
-    the Opus ceiling would refuse under the call's own spelling of the role is not filled, so the hook never refuses its
-    own fill. A Workflow agent() call is not filled: its input is a script."""
+    the Opus ceiling would refuse under the call's own spelling of the role is not filled. A Workflow agent() call is not
+    filled: its input is a script."""
     if tool not in SPAWN_TOOLS or not str(tool_input.get("subagent_type") or "").strip():
         return None
     named = str(tool_input.get("model") or "").strip()
@@ -592,14 +592,15 @@ def loop_where(tool_input, role) -> str:
     return ""
 
 
-def role_model_check(tool: str, tool_input, hold=None):
+def role_model_check(tool: str, tool_input, hold=None, granted=None):
     """(reason, matched, unread) for the spawns of an Agent, Task or Workflow call against their roles' rows: the
     first refusal, else the first unread. `hold` is the session's live model hold (override.model_override), which
-    replaces the row of the roles it covers with its model as the ceiling (role_hold_verdict). Cost: one table read per
+    replaces the row of the roles it covers with its model as the ceiling (role_hold_verdict). `granted(model, role)`
+    is true when the owner's typed word names that model, which lets it run below the row. Cost: one table read per
     spawn."""
     unread = ("", "", False)
     for spawn in spawn_inputs(tool, tool_input, hold is not None):
-        verdict = role_model_one(spawn, hold, tool in SPAWN_TOOLS)
+        verdict = role_model_one(spawn, hold, tool in SPAWN_TOOLS, granted)
         if verdict[0]:
             reason, matched, unread_here = verdict
             return reason, matched, unread_here
@@ -648,6 +649,13 @@ def hold_covers_role(hold, role) -> bool:
     return held is None or role_key(role) in (held if isinstance(held, list) else [held])
 
 
+def owner_holds(hold, role, rank) -> bool:
+    """True when the owner's judged model hold covers `role` and names the model of `rank`. An exempt role keeps its row
+    under a hold that names no role (hold_exempt), and may still run the model he named."""
+    return bool(isinstance(hold, dict) and hold.get("judged") and hold_covers_role(hold, role)
+                and role_model_rank(hold.get("model")) == rank)
+
+
 def hold_exempt(spawn, role, rounds) -> bool:
     """True for a spawn the main rows already free from the row it runs under: a standing Opus role, an Explore on an audit
     brief, a reviewer whose brief names a later round or a fix check. A hold that names no role leaves
@@ -683,7 +691,7 @@ def role_hold_verdict(hold, spawn, role, model, rounds):
     return ROLE_HOLD_REASON % (hold["model"], when, hold["model"], hold["model"], hold["model"]), served, False
 
 
-def role_model_one(tool_input, hold=None, agent_call=False):
+def role_model_one(tool_input, hold=None, agent_call=False, granted=None):
     """(reason, matched, unread) for one spawn against its role's row. `reason` is the deny, or "".
     `unread` is true when the table or the agent files could not be read: the spawn then passes. With no pointer checkout the rule stands down, silent. A spawn on Opus or Fable is left to
     opus_spawn_hit. An Explore on an audit brief
@@ -692,7 +700,8 @@ def role_model_one(tool_input, hold=None, agent_call=False):
     An above-row refusal is liftable by the general override (decision agent-model-cap); the
     no-model refusal (matched ROLE_NO_MODEL_MATCH...) is not, and never_lifted reads only that one.
     With `hold`, the owner's model hold is judged first (role_hold_verdict). With `agent_call` (an Agent or Task call,
-    which the hook fills), a named model below the call's row (spawn_row) is refused too."""
+    which the hook fills), a named model below the call's row (spawn_row) is refused too, unless his hold or his typed
+    word (`granted`) names it."""
     pointer = pointer_checkout()
     if not pointer:
         return "", "", False  # no pointer checkout: nothing to read, as the pointer rules stand down
@@ -721,7 +730,8 @@ def role_model_one(tool_input, hold=None, agent_call=False):
             return "", "", False
         if agent_call:
             want = spawn_row(pointer, role, tool_input.get("prompt"))[0]
-            if want and role_model_rank(want) > named:
+            if (want and role_model_rank(want) > named and not owner_holds(hold, role, named)
+                    and not (granted and granted(model, role))):
                 return ROLE_BELOW_REASON % want, model, False
         if role == EXPLORE_ROLE and named < top and ("audit", None) in marker_hits(tool_input.get("prompt")):
             return "", "", False
