@@ -54,6 +54,7 @@ A coordinator-started lane hands in a draft PR to the batch runner. Only in clau
 ## Report cap
 
 [lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". The owner never reads a lane: put each question and owner act (an override too), with its exact line, in your report, sent to your parent that turn; triage files it on the page under its step (`waiting-page`). Send the green head and branch to the coordinator.
+[lane] A turn that begins with a peer note, a `task-notification` or a `side-sessions-event` frame and lands nothing gets one line (the one-line rule, `output-tracking-turn-one-line`). A reply with a word from `RELAY_BROKEN_RE`, or one that asks a question (an Input Needed item or a line ending in `?`), may run longer.
 [agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
 End archive-ready (operating model, Lane bullet).
@@ -66,4 +67,4 @@ Markers: `Fix check` (the fix verifier row), `Round 2 of 3` and `Round 3 of 3` (
 None for product code or docs.
 
 An `Audit:` Explore sets `model` from the `Explore that audits or judges meaning` row of `agent-model-cap`.
-Each spawn but a reader's (such as Explore, reviewer, refuter, design-reviewer) or one the owner asked to be blind needs a `Prior work:` line, backed by a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.
+Each spawn but an exempt role's (Explore, reviewer, refuter, design-reviewer, claude-code-guide, web-fetch, record-writer) or one the owner asked to be blind needs a `Prior work:` line, backed by a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.

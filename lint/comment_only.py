@@ -14,18 +14,25 @@ What stays code, and what goes:
 - A mode change (the exec bit, a link) is code: the file's content may not move, but whether it runs does.
 - A shebang (line 1) and an encoding cookie (line 1 or 2) are comments to the tokenizer but pick the interpreter and the text
   decoder, so a change to one is code.
+- A guard section header (line 1, `# section <n>`, the text lint/_guard_sections.py HEADER matches) is a comment to the tokenizer
+  but names the section the guard suite loads and checks, so a change to it is code.
+- A UTF-8 BOM is no token to the tokenizer, but the guard section reader decodes with utf-8, which keeps the BOM and so hides a line-1
+  header behind it. The tokenizer reports 'utf-8' in its ENCODING token with or without a BOM (read on 3.9, 3.12, 3.14 and 3.15),
+  so py_code reads the BOM from the bytes and keeps it as a token: adding or removing one is code.
 - A `# noqa`, `# type:`, `# pragma`, `# shellcheck` or other tool directive is a comment here, and a change to one reads as
   comment-only. The tools that read them (Ruff, mypy, ShellCheck) run in the `Code check` step of the `checks` job, which no flag
   turns off and which starts on every comment-only run, so a directive that breaks a tool still turns the run red.
 - A string that holds a `#`, a `#` in a parameter expansion, a line that starts with `#` inside a multi-line string or a heredoc,
   and a lone quote in a comment are read by the language's own scan, so none is mistaken for a comment.
-- Python compares the `tokenize` tokens with each comment and blank-line token dropped; whitespace inside a line is no token. Shell
+- Python compares the BOM mark and the `tokenize` tokens, with each comment dropped except the ones above, and each ENCODING and
+  blank-line token dropped; whitespace inside a line is no token. Shell
   strips the comment spans that lint/check_comment_narration.py shell_comment_spans finds. A line holding only a comment is dropped,
   and a trailing comment takes the blank before it. A comment line that follows a line ending in a `\\` continuation is code: it
   ends the command, so the line after it runs as a new command. It leaves a marker line in its place.
 """
 import ast
 import bisect
+import codecs
 import io
 import os
 import re
@@ -37,6 +44,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 sys.path.insert(0, HERE)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import check_comment_narration as narration  # noqa: E402  the one home of the shell comment scan
+import _guard_sections  # noqa: E402  the one home of a guard section file's header
 
 COOKIE = re.compile(r"coding[:=]\s*[-\w.]+")
 CONTINUATION = re.compile(r"(?<!\\)(?:\\\\)*\\$")  # an odd run of backslashes ends the line: the next line joins it
@@ -44,19 +52,21 @@ CONTINUED_COMMENT = "# comment after a continuation"  # stands in for the droppe
 
 
 def py_code(data):
-    """The (type, text) tokens of Python source with comments and blank-line tokens dropped. A docstring stays: it is a string
+    """The (type, text) tokens of Python source with comments and blank-line tokens dropped, except the comments the module docstring says
+    stay code. A leading UTF-8 BOM comes first as a token of its own. A docstring stays: it is a string
     token, and suites read its text. Raises narration.Unread when the source does not parse."""
     try:
         ast.parse(data)
         tokens = list(tokenize.tokenize(io.BytesIO(data).readline))
     except (SyntaxError, ValueError, tokenize.TokenError) as e:
         raise narration.Unread("cannot read: %s" % e)
-    out = []
+    out = [(tokenize.ENCODING, "BOM")] if data.startswith(codecs.BOM_UTF8) else []
     for tok in tokens:
         if tok.type in (tokenize.ENCODING, tokenize.NL):
             continue
         if tok.type == tokenize.COMMENT:
-            if tok.start[0] == 1 and tok.string.startswith("#!") or tok.start[0] <= 2 and COOKIE.search(tok.string):
+            if (tok.start[0] == 1 and tok.string.startswith("#!") or tok.start[0] <= 2 and COOKIE.search(tok.string)
+                    or tok.start == (1, 0) and _guard_sections.HEADER.match(tok.string + "\n")):  # HEADER wants the line end the token lacks
                 out.append((tok.type, tok.string))
             continue
         out.append((tok.type, tok.string))

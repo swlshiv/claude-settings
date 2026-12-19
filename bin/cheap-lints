@@ -5,7 +5,7 @@
 # names (each with the reason it cannot run on a lane's laptop tree), through the same pre_ready_rows path (decision lanes-run-no-full-ci-job). It holds no list of its own. Pass the base the PR
 # targets: a stacked PR's base is not main.
 # The full run waits while the CPU is over the load brake's limit (guard_load_brake.wait_for_cpu, caller `lint`). `--diff` never waits: it reads the brake's own
-# CPU reading and limit once (guard_load_brake.judge_cpu), and at or over the limit it runs no row, prints one `unknown cheap-lints --diff:` line saying the draft run on
+# CPU word once (merge.ready_load_word, caller `ready-rows`, the helper `merge --ready` also asks), and at or over the limit it runs no row, prints one `unknown cheap-lints --diff:` line saying the draft run on
 # GitHub runs most of the ready rows, and exits 2 (decision lanes-run-no-full-ci-job). Both refuse at a full disk first (merge.refuse_full_disk), with exit 2 and `unknown cheap-lints: <why>`.
 # It is no hand-off proof: `merge --lane-lint` stays that.
 # base: main (default) or origin/main. Add new files to git first: the comment narration check reads the tracked working-tree diff from the
@@ -145,12 +145,10 @@ def main(argv):
             print("unknown cheap-lints: %s" % " ".join(str(e).split()))
             return 2
         checks = merge.ready_diff_rows(cfg["merge"])  # every readyChecks row but the ones merge.readyDiffSkip names
-        import guard_load_brake  # noqa: E402  hooks/ is on sys.path above; the one CPU reading and limit (judge_cpu), never a number here
-        per_cpu = guard_load_brake.read_load_per_cpu()
-        over = guard_load_brake.judge_cpu(per_cpu, "lint")  # an unread load, or a platform with no limit row, judges ok: the rows run here as before
-        if over["cpu"] == "over":  # a busy Mac runs no row: the draft run on GitHub does, and `merge --ready` reads it
-            print("unknown cheap-lints --diff: the CPU is over the load brake's limit (5-minute load %.2f per CPU%s), so none of the %d ready rows ran here. The draft run on GitHub "
-                  "runs most of them once the branch is pushed; `merge --ready` reads that run and runs the rest here. This run does not wait: run it again when the load drops." % (per_cpu, guard_load_brake.mode_note(over["mode"]), len(checks)))
+        load = merge.ready_load_word()  # the one helper `merge --ready` also asks (caller `ready-rows`): an unread load, or a platform with no limit row, judges ok and the rows run here as before
+        if load.word == "ci":  # a busy Mac runs no row: the draft run on GitHub does, and `merge --ready` reads it
+            print("unknown cheap-lints --diff: %s, so none of the %d ready rows ran here. The draft run on GitHub "
+                  "runs most of them once the branch is pushed; `merge --ready` reads that run and runs the rest here. This run does not wait: run it again when the load drops." % (merge.ready_busy_text(load), len(checks)))
             return 2
     body = os.environ.get("PR_BODY")
     why = ""

@@ -39,7 +39,7 @@ CONFIG_FROZEN_FILES = (
     os.path.normcase(".cs-current"),
 )
 # This tuple is a literal on purpose, not a read of landed-dirs.txt at the repo root (the
-# manifest install.sh and install.ps1 both read). A frozen-path list read from a file shrinks
+# manifest install.sh reads). A frozen-path list read from a file shrinks
 # to nothing when the file is missing or unreadable, which turns a missing file into a silent
 # weakening of a security control. This list must not be shrinkable, so it stays hardcoded here.
 # lint/check_landed_dirs.py checks by hand that this set and the manifest agree, `state` (below)

@@ -75,7 +75,7 @@ GIT_USAGE_EXIT = 129  # git exits 129 for an option it does not know
 NO_TRACK_REMOTE = "remote.lease-no-track"  # the -c key prefix of the second remote a push carries (see _push_record)
 FETCH_TRIES = 2  # a read's fetch and its one retry
 HOLDER_MAX = 200
-GIT_ENV = {"GIT_TERMINAL_PROMPT": "0"}  # a credential prompt would hang until the time runs out
+GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}  # a credential prompt would hang until the time runs out
 GIT_IDENT = ["-c", "user.name=lease", "-c", "user.email=lease@localhost"]
 
 Record = namedtuple("Record", "sha fields released")
@@ -104,6 +104,12 @@ def holder_id(env, payload_session_id=None):
     if env.get(override.LANE_ENV):
         return override.session_id_in(env)
     return env.get(LOCAL_ENV) or payload_session_id or None
+
+
+def host_local_id():
+    """The desktop host's id for this session (`local_<uuid>`, the id a send_message takes), or None when the env sets none or sets one of another shape. The one reader of HOST_ID_ENV. It reads os.environ only, so a fuzzed call has no argument to mistype."""
+    value = os.environ.get(HOST_ID_ENV, "")
+    return value if re.fullmatch(own_session._LOCAL_ID, value) else None
 
 
 def _git(repo, args, timeout, input=None):
@@ -350,8 +356,8 @@ def _taken_message(repo, remote, name, holder, roster, pid=None, child=None):
              "taken: " + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())]
     if roster:
         lines.append("roster: " + _line(roster))
-    host_id = os.environ.get(HOST_ID_ENV, "")
-    if re.fullmatch(own_session._LOCAL_ID, host_id):  # the holder line stays the bare uuid; this line is the id a send names
+    host_id = host_local_id()
+    if host_id:  # the holder line stays the bare uuid; this line is the id a send names
         lines.append("local: " + host_id)
     if pid is not None:  # an act's lease: it ends with the process that named it
         lines += ["pid: %d" % pid, "host: " + _host()]
