@@ -1,6 +1,6 @@
 # The review log rules contradict each other
 
-**What.** Both pairs of `pr-review-record` are settled by pull request #5079 (settle the review record's pairs). This debt closes in the next pull request, which deletes this file.
+**What.** Both pairs of `pr-review-record` are settled by pull request #5079 (settle the review log's two clashing pairs). This debt closes in the next pull request, which deletes this file.
 
 **Decision.** `pr-review-record`, the review log on a PR. It holds both settled pairs.
 
