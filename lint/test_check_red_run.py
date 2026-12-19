@@ -866,9 +866,8 @@ class CiPendingCase(Fixture):
 
     def test_reverted_pending_commit_is_not_judged(self):
         """A ci-pending test commit that a plain `git revert` undoes, with no ci line, is no gap: the pair nets to nothing, so
-        `--base` exits 0. Red on fb77aa92d0: the reverted original is still judged pending (debt red-run-revert-keeps-pending).
-        The control is test_pending_commit_with_no_later_ci_line_is_flagged. The nearest case, test_pending_revert_is_not_judged,
-        puts the pending line on the revert commit itself, so it does not show this."""
+        `--base` exits 0. The control is test_pending_commit_with_no_later_ci_line_is_flagged. The nearest case,
+        test_pending_revert_is_not_judged, puts the pending line on the revert commit itself, so it does not show this."""
         sha, _rel = self.pending_commit()
         self.git("revert", "--no-edit", sha)
         self.assertClean()
