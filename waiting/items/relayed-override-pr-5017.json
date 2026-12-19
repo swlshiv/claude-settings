@@ -1,6 +1,6 @@
 {
  "added": "2026-12-19T13:48:55-06:00",
- "context": "Goal: your typed words count when another session passes them on, without loosening a guard by an agent's hand.\nProblem (rule): draft pull request 5017 makes Claude's own guard override accept more, so no session may land it, and it now conflicts with main.\nBased on (notes): the lane's report of 2026-12-19; I read the pull request as an open draft and did not read its diff.\nDeparts from: main — main has no relay grant; landing it adds one.\nWaiting on: the lane has stopped; you land it by hand or a session closes it.",
+ "context": "Goal: your typed words count when another session passes them on, without loosening a guard by an agent's hand.\nProblem (rule): draft pull request 5017 makes Claude's own guard override accept more, so no session may land it, and it now conflicts with main.\nBased on (notes): the lane's report of 2026-12-19; I read the pull request as an open draft and did not read its diff.\nDeparts from: main — main has no relay grant; landing it adds one.\nWaiting on: the lane has stopped; you land it by hand or a session closes it.\nSince Dec 19 15:19 CST: pull request 5017 reads ready; its lane asks you to put it back to draft so it can push a conflict fix.",
  "home": "step relayed-owner-words-count",
  "id": "relayed-override-pr-5017",
  "kind": "decision",
