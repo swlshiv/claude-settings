@@ -410,7 +410,7 @@ function host(opts) {
     agentListThrow: false, usageThrow: false, hang: false, submitFails: false,
     python: null, context: { window: 1000, percent: 42 }, rateLimits: [], env: {}, placed: true,
     hooks: [], beats: [], registered: [], opened: [], logs: [], submitted: [], pythonCalls: [], pythonOpts: [], agentCalls: [], writes: [], gitCalls: [], gitHang: false,
-    gitManual: false, gitPending: [], hangStore: false, hangId: false, holdStore: false, held: [], gitDelayMs: 0, timers: [], fake: false,
+    gitManual: false, gitPending: [], hangStore: false, hangId: false, holdStore: false, setFails: false, held: [], gitDelayMs: 0, timers: [], fake: false,
     files: new Map(), fileWrites: [], hookEnv: {}, hookEnvThrows: false, hookEnvHangs: false, // the mode file (a $.fs write) and the hook env
     ...opts,
   }
@@ -423,6 +423,7 @@ function host(opts) {
       get: async k => { const v = h.store.get(k); if (v === THROWS) throw new Error('store read failed'); return clone(v) },
       set: async (k, v) => {
         h.writes.push(k)
+        if (h.setFails) throw new Error('store write failed') // a write the host refuses: the store keeps what it had
         if (h.hangStore) return never()
         if (h.holdStore) await new Promise(go => h.held.push({ go })) // held until the test releases it, then lands
         h.store.set(k, clone(v))
@@ -2756,6 +2757,542 @@ await test('usage brake /brake load write: a cloud session writes no mode file a
   assert.match(r.text, /cloud/i, 'the cloud refusal does not say cloud')
 })
 
+// ---- the /brake pane (direction A, bar on top): the presses, and the bar. The pane is drawn for requestId BRAKE_PANE. Each Button is
+// found by its key: line-<word> (a tick, opens that line's editor), minus-<word> and plus-<word> (the editor's steppers),
+// save-lines, reset-lines, and mode-light, mode-normal, mode-turbo. A press is the Button's onPress, as the Resume cases make it.
+// The bar is one row of six zone Boxes, each a whole-percent width (the gaps between zones are the ticks). The marker is a Box
+// whose first child is a spacer Box of the level's width and whose next child is a Text glyph.
+const BRAKE_PANE = 'session-board-brake'
+const MODE_KEYS = ['mode-light', 'mode-normal', 'mode-turbo']
+const widthOf = w => (typeof w === 'number' ? w : typeof w === 'string' && /^\d+(?:\.\d+)?%$/.test(w) ? Number(w.slice(0, -1)) : null)
+const childrenOf = n => [n.props.children].flat(Infinity).filter(c => c && typeof c === 'object' && c.props)
+// The brake pane's tree. chain, not fire: with no handler for the pane the reply is null, and each step asserts the element it needs.
+const brakeTree = (h, bodyColumns = 80) => chain(h, 'ui.render', { surface: 'terminal', component: 'Pane', requestId: BRAKE_PANE, bodyColumns }, async () => null)
+const brakeTexts = async (h, why) => { const t = await brakeTree(h); assert.ok(t, `${why}: the brake pane is not drawn`); return paneTexts(t).map(String).join('\n') }
+// One press, as the host makes it: the Button by key, pressed, then its work settled. why names the step in a failure.
+// optional: a Button the pane does not draw is no press, and the call returns false.
+async function pressKey(h, key, why, optional = false) {
+  const tree = await brakeTree(h)
+  assert.ok(tree, `${why}: the brake pane is not drawn (no ui.render handler for ${BRAKE_PANE})`)
+  const b = buttons(tree).find(n => n.props.key === key)
+  if (optional && !b) return false
+  assert.ok(b, `${why}: the brake pane has no button ${key}`)
+  await b.props.onPress()
+  await settle()
+  return true
+}
+// The one zone row: a Box whose six children are Boxes with a whole-percent width.
+const zoneRowOf = tree => kids(tree).find(n => n.name === 'Box' && childrenOf(n).length === 6 && childrenOf(n).every(c => c.name === 'Box' && widthOf(c.props.width) !== null))
+// The width of each marker spacer in the tree: a Box whose first child is a Box of a whole-percent width and whose next child is a Text.
+const markersOf = tree => kids(tree)
+  .filter(n => { const c = childrenOf(n); return c.length >= 2 && c[0].name === 'Box' && widthOf(c[0].props.width) !== null && c[1].name === 'Text' })
+  .map(n => widthOf(childrenOf(n)[0].props.width))
+// The zone widths for a set of lines: each zone runs from one line to the next, and the last one to 100.
+const zonesFor = lines => { const e = [0, ...lines, 100]; return e.slice(1).map((v, i) => v - e[i]) }
+const attendedBrake = (opts = {}) => brakeHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG }, hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '1' }, ...opts })
+
+await test('brake pane mode: an attended session draws the three mode Buttons; a cloud session draws none and says it is cloud', async () => {
+  const control = await attendedBrake()
+  const ct = await brakeTree(control)
+  assert.ok(ct, 'scope: the brake pane is not drawn in an attended session')
+  same(MODE_KEYS.filter(k => !buttons(ct).some(b => b.props.key === k)), [], 'scope: mode Buttons missing in an attended session')
+  const h = await brakeHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG, CLAUDE_CODE_REMOTE: 'true' }, hookEnv: { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_SESSION_ATTENDED: '1' } })
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'cloud: the brake pane is not drawn')
+  same(MODE_KEYS.filter(k => buttons(tree).some(b => b.props.key === k)), [], 'a cloud session draws mode Buttons')
+  assert.match(paneTexts(tree).map(String).join('\n'), /^A cloud session always reads normal\./m, 'a cloud session does not say A cloud session always reads normal.')
+})
+
+await test('brake pane mode: a press in a session that is not attended writes no mode file and says why beside the switch', async () => {
+  const control = await attendedBrake()
+  await pressKey(control, 'mode-turbo', 'scope: the attended turbo press')
+  assert.ok(control.fileWrites.includes(LOAD_FILE), 'scope: the attended turbo press wrote no mode file, so it is no control')
+  const h = await brakeHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG }, hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '0' } })
+  await pressKey(h, 'mode-turbo', 'the turbo press in a session that is not attended')
+  same(h.fileWrites.filter(p => p === LOAD_FILE), [], 'a press in a session that is not attended wrote the mode file')
+  const texts = await brakeTexts(h, 'the refused press')
+  assert.match(texts, /not attended/i, 'the refusal does not say the session is not attended')
+  assert.match(texts, /brake turbo/, 'the refusal does not give the typed line brake turbo')
+})
+
+await test('brake pane mode: a press in an attended session writes the mode file once, with turbo and no end time', async () => {
+  const h = await attendedBrake()
+  await pressKey(h, 'mode-turbo', 'the turbo press in an attended session')
+  same(h.fileWrites.filter(p => p === LOAD_FILE).length, 1, 'the mode file writes')
+  same([modeFile(h).mode, modeFile(h).until], ['turbo', null], 'the mode and its end')
+})
+
+await test('brake pane lines: a stepper press changes the draft and saves nothing; Save lines writes the lines key once, with the value /brake usage saves', async () => {
+  const h = await brakeHost()
+  const before = h.writes.length
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  same(h.writes.slice(before), [], 'a stepper press wrote the store')
+  await pressKey(h, 'save-lines', 'Save lines')
+  same(h.writes.slice(before), [LEVELS_KEY], 'Save lines wrote other than the one lines key')
+  const typed = await brakeHost()
+  await brakeCmd(typed, 'usage 83 85 88 92 96')
+  same(h.store.get(LEVELS_KEY), typed.store.get(LEVELS_KEY), 'the press saved other than /brake usage saves')
+})
+
+await test('brake pane lines: a stepper press that breaks the order is refused, saves nothing, and the pane says why', async () => {
+  // The wind-down line (88) moved down to the sessions line (85) is refused; moved up to the save line (92) it is refused too.
+  for (const [dir, key, presses, reason] of [['down', 'minus-winddown', 3, /above 85/], ['up', 'plus-winddown', 4, /below 92/]]) {
+    const h = await brakeHost()
+    await pressKey(h, 'line-winddown', `${dir}: open the wind-down line`)
+    for (let i = 1; i < presses; i++) await pressKey(h, key, `${dir}: a move that keeps the order`)
+    const before = h.writes.length
+    await pressKey(h, key, `${dir}: the move that breaks the order`)
+    same(h.writes.slice(before), [], `${dir}: a press that breaks the order wrote the store`)
+    const texts = await brakeTexts(h, `${dir}: the refused move`)
+    assert.match(texts, /not moved/i, `${dir}: the pane does not say the line was not moved`)
+    assert.match(texts, reason, `${dir}: the reason does not name the line the wind-down cannot pass`)
+  }
+})
+
+await test('brake pane lines: with the lines key unreadable, the typed refusal stands, and a press on a line or Save lines writes nothing and the pane says nothing saved', async () => {
+  for (const [name, reading] of [['no reading', false], ['a reading', true]]) {
+    const h = await brakeHost({ seed: [[LEVELS_KEY, THROWS]] })
+    if (reading) await measure(h, [win('seven_day', 40)]) // with a reading, a press takes the lines in force, read at the reading
+    const before = h.writes.length
+    const typed = (await brakeCmd(h, 'usage workflows 83')).text
+    assert.ok(typed.startsWith('brake: failed, nothing saved'), `${name}: the typed refusal changed: ${JSON.stringify(typed.slice(0, 80))}`)
+    await pressKey(h, 'line-workflows', `${name}: open the workflows line`)
+    await pressKey(h, 'plus-workflows', `${name}: plus on the workflows line`, true)
+    await pressKey(h, 'save-lines', `${name}: Save lines`, true)
+    same(h.writes.slice(before), [], `${name}: the typed refusal or a press wrote the store`)
+    assert.match(await brakeTexts(h, `${name}: the pane after the presses`), /^Nothing saved\. The saved lines could not be read/m, `${name}: the pane does not say Nothing saved. The saved lines could not be read`)
+  }
+})
+
+await test('brake pane lines: a lines key that breaks after the draft opens makes Save refuse, and writes nothing', async () => {
+  const control = await brakeHost()
+  await pressKey(control, 'line-workflows', 'control: open the workflows line')
+  await pressKey(control, 'plus-workflows', 'control: plus on the workflows line')
+  await pressKey(control, 'save-lines', 'control: Save lines')
+  same(control.writes.filter(k => k === LEVELS_KEY).length, 1, 'control: Save did not write the lines key once')
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  h.store.set(LEVELS_KEY, THROWS) // the key breaks after the draft opened
+  const before = h.writes.length
+  await pressKey(h, 'save-lines', 'Save lines')
+  same(h.writes.slice(before), [], 'Save wrote the store with the lines key unreadable')
+  assert.match(await brakeTexts(h, 'the pane after Save'), /nothing saved/i, 'the pane does not say nothing saved')
+})
+
+await test('brake pane reset: with the lines key unreadable, Reset to defaults refuses, writes nothing, and the pane says nothing saved', async () => {
+  const seed = [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]]
+  const control = await brakeHost({ seed })
+  await measure(control, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  await pressKey(control, 'reset-lines', 'control: Reset to defaults')
+  same(control.writes.filter(k => k === LEVELS_KEY).length, 1, 'control: Reset to defaults did not write the lines key once')
+  const h = await brakeHost({ seed })
+  await measure(h, [win('seven_day', 40)])
+  h.store.set(LEVELS_KEY, THROWS)
+  const before = h.writes.length
+  await pressKey(h, 'reset-lines', 'Reset to defaults with the lines key unreadable')
+  same(h.writes.slice(before), [], 'Reset to defaults wrote the store with the lines key unreadable')
+  assert.match(await brakeTexts(h, 'the pane after Reset'), /nothing saved/i, 'the pane does not say nothing saved')
+})
+
+await test('brake pane lines: a Save press repeated from the tree drawn before the save writes nothing more, throws nothing, and the pane stays drawn', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  const stale = buttons(await brakeTree(h)).find(n => n.props.key === 'save-lines')
+  assert.ok(stale, 'scope: the open editor has no Save lines button')
+  await pressKey(h, 'save-lines', 'Save lines')
+  same(h.writes.filter(k => k === LEVELS_KEY).length, 1, 'scope: the first Save did not write the lines key once')
+  const before = h.writes.length
+  let threw = null
+  try { await stale.props.onPress(); await settle() } catch (e) { threw = e }
+  assert.equal(threw, null, `a repeated Save press threw: ${threw && threw.message}`)
+  same(h.writes.slice(before), [], 'a repeated Save press wrote the store')
+  assert.ok(await brakeTree(h), 'a repeated Save press left the pane undrawn')
+})
+
+await test('brake pane reset: with saved lines that differ from the defaults, Reset to defaults writes the default lines once', async () => {
+  const plain = await brakeHost()
+  const pt = await brakeTree(plain)
+  assert.ok(pt, 'scope: the brake pane is not drawn with the default lines')
+  assert.ok(!buttons(pt).some(b => b.props.key === 'reset-lines'), 'the default lines draw Reset to defaults outside the editor')
+  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(h, [win('seven_day', 40)]) // a reading reads the saved lines
+  const before = h.writes.length
+  await pressKey(h, 'reset-lines', 'Reset to defaults with saved lines')
+  same(h.writes.slice(before), [LEVELS_KEY], 'Reset to defaults wrote other than the one lines key')
+  same(h.store.get(LEVELS_KEY).levels, [82, 85, 88, 92, 96], 'Reset to defaults did not write the default lines')
+})
+
+await test('brake pane reset: a Reset press repeated from the tree drawn before the reset writes nothing more, throws nothing, and the pane stays drawn', async () => {
+  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(h, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  const stale = buttons(await brakeTree(h)).find(n => n.props.key === 'reset-lines')
+  assert.ok(stale, 'scope: the saved lines draw no Reset to defaults button')
+  await pressKey(h, 'reset-lines', 'Reset to defaults')
+  same(h.store.get(LEVELS_KEY).levels, [82, 85, 88, 92, 96], 'scope: the first Reset did not write the default lines')
+  const before = h.writes.length
+  let threw = null
+  try { await stale.props.onPress(); await settle() } catch (e) { threw = e }
+  assert.equal(threw, null, `a repeated Reset press threw: ${threw && threw.message}`)
+  same(h.writes.slice(before), [], 'a repeated Reset press wrote the store')
+  assert.ok(await brakeTree(h), 'a repeated Reset press left the pane undrawn')
+})
+
+await test('brake pane bar: one row of six zones at the lines in force, and one marker at the reading, for each reading', async () => {
+  const rows = [
+    ['default lines at 0%', null, 0],
+    ['default lines at 33%', null, 33],
+    ['default lines at 85%', null, 85],
+    ['default lines at 92%', null, 92],
+    ['default lines at 96%', null, 96],
+    ['default lines at 100%', null, 100],
+    ['saved lines 60 70 80 90 95 at 75%', [60, 70, 80, 90, 95], 75],
+  ]
+  const bad = []
+  for (const [name, saved, level] of rows) {
+    const h = await brakeHost(saved ? { seed: [[LEVELS_KEY, { levels: saved, at: 1 }]] } : {})
+    await measure(h, [win('seven_day', level)])
+    const tree = await brakeTree(h)
+    if (!tree) { bad.push(`${name}: the brake pane is not drawn`); continue }
+    const want = zonesFor(saved ?? [82, 85, 88, 92, 96])
+    const row = zoneRowOf(tree)
+    if (!row) bad.push(`${name}: no row of six zone Boxes`)
+    else {
+      const got = childrenOf(row).map(c => widthOf(c.props.width))
+      if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${name}: zone widths ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
+    }
+    const marks = markersOf(tree)
+    if (JSON.stringify(marks) !== JSON.stringify([level])) bad.push(`${name}: markers ${JSON.stringify(marks)}, want [${level}]`)
+  }
+  assert.equal(bad.length, 0, `the bar differs from the lines and the reading at: ${bad.join('; ')}`)
+})
+
+await test('brake pane bar with no reading: the six zones are inactive, no marker is drawn, and the pane says No reading yet', async () => {
+  const h = await brakeHost()
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'the brake pane is not drawn with no reading')
+  const row = zoneRowOf(tree)
+  assert.ok(row, 'no reading: no row of six zone Boxes')
+  same(childrenOf(row).map(c => c.props.backgroundColor), Array(6).fill('inactive'), 'no reading: the zone colours')
+  same(markersOf(tree), [], 'no reading: a marker is drawn')
+  assert.match(paneTexts(tree).map(String).join('\n'), /no reading yet/i, 'no reading: the pane does not say No reading yet')
+})
+
+// The brake pane's layout and copy: the order of its blocks, the dimming of its status lines, the load section's note, the window
+// headings, the tick labels and the editor's copy. Each case reads the tree the pane draws.
+const paneNodes = tree => kids(tree).filter(n => n.name === 'Text')
+const paneTextOf = (tree, want) => paneNodes(tree).find(n => String(n.props.children) === want)
+const paneTextStarting = (tree, prefix) => paneNodes(tree).find(n => String(n.props.children).startsWith(prefix))
+const paneTextsStarting = (tree, prefix) => paneNodes(tree).map(n => String(n.props.children)).filter(t => t.startsWith(prefix))
+const setsCount = tree => paneNodes(tree).filter(n => String(n.props.children).includes('(this one sets the level)')).length
+const editorOf = tree => kids(tree).find(n => n.name === 'Box' && n.props.borderStyle === 'round')
+const tickLabel = (tree, key) => { const b = buttons(tree).find(n => n.props.key === key); return b && b.props.label }
+
+await test('brake pane order: the usage bar, then the line ticks, then the status lines, then the load brake', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 89)]) // a reading that crosses a line draws the status lines
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const bar = zoneRowOf(tree)
+  const head = lib.brakeSummary(89, lib.BRAKE_DEFAULT_LINES)[0]
+  assert.ok(bar && paneTextOf(tree, head), `scope: no usage bar, or no "${head}" line`)
+  const seq = kids(tree).flatMap(n => (n === bar ? ['bar']
+    : n.name === 'Button' && String(n.props.key).startsWith('line-') ? ['ticks']
+      : n.name === 'Text' && n.props.children === head ? ['status']
+        : n.name === 'Button' && MODE_KEYS.includes(n.props.key) ? ['load'] : []))
+  same(seq.filter((k, i) => k !== seq[i - 1]), ['bar', 'ticks', 'status', 'load'], 'the blocks in document order')
+})
+
+await test('brake pane status: the top crossed line, its effects and the Next line are not dimmed, and a secondary line is', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 89)])
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const crossed = lib.brakeRows(lib.BRAKE_DEFAULT_LINES).filter(r => r.at <= 89)
+  const top = crossed[crossed.length - 1]
+  const second = crossed[crossed.length - 2]
+  const secondNode = paneTextStarting(tree, `${second.at}% ${second.word}: `)
+  assert.ok(secondNode, 'scope: no secondary status line')
+  assert.equal(!!secondNode.props.dimColor, true, 'control: the secondary status line is not dimmed')
+  const topNodes = [paneTextOf(tree, `${top.at}% ${top.word}`), ...top.effects.map(e => paneTextOf(tree, e)), paneTextStarting(tree, 'Next: ')]
+  assert.ok(topNodes.every(Boolean), 'scope: the top crossed line, one of its effects or the Next line is not drawn')
+  same(topNodes.filter(n => n.props.dimColor).map(n => n.props.children), [], 'the top crossed line, its effects and the Next line are dimmed')
+})
+
+await test('brake pane load: No load reading yet. is drawn under the mode switch', async () => {
+  const h = await attendedBrake()
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const switchAt = kids(tree).reduce((at, n, i) => (n.name === 'Button' && MODE_KEYS.includes(n.props.key) ? i : at), -1)
+  assert.ok(switchAt >= 0, 'scope: no mode switch')
+  const noteAt = kids(tree).findIndex(n => n.name === 'Text' && n.props.children === 'No load reading yet.')
+  assert.ok(noteAt >= 0, 'the load section has no No load reading yet. line')
+  assert.ok(noteAt > switchAt, 'No load reading yet. is not under the mode switch')
+})
+
+await test('brake pane mode: Mode in force is drawn only when the mode has an end time', async () => {
+  const timed = await attendedBrake()
+  await brakeCmd(timed, 'load turbo 8h')
+  assert.match(await brakeTexts(timed, 'control: the timed turbo mode'), /^Mode in force: turbo, until /m, 'control: a timed mode does not say Mode in force')
+  const h = await attendedBrake()
+  await pressKey(h, 'mode-turbo', 'the turbo press with no end time')
+  assert.doesNotMatch(await brakeTexts(h, 'the pane after the turbo press'), /Mode in force/, 'a mode with no end time repeats the pressed switch in Mode in force')
+})
+
+await test('brake pane window heading: each window reads Five-hour window or Seven-day window, with its percent', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('five_hour', 89), win('seven_day', 40)])
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const five = paneNodes(tree).find(n => /^Five-hour window/.test(String(n.props.children)))
+  const seven = paneNodes(tree).find(n => /^Seven-day window/.test(String(n.props.children)))
+  assert.ok(five && seven, 'the window headings do not read Five-hour window and Seven-day window')
+  assert.match(String(five.props.children), /89%/, 'the Five-hour window heading has no percent')
+  assert.match(String(seven.props.children), /40%/, 'the Seven-day window heading has no percent')
+})
+
+await test('brake pane window heading: a window that has reset shows no percent', async () => {
+  const h = await brakeHost()
+  await measure(h, [{ kind: 'seven_day', percentUsed: 77, resetsAt: new Date(NOW - 60000).toISOString() }, win('five_hour', 40)])
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  assert.ok(paneTextOf(tree, 'That window has reset, so it sets no level.'), 'scope: the reset window does not say it has reset')
+  const heading = paneNodes(tree).find(n => /^seven-day window/i.test(String(n.props.children)))
+  assert.ok(heading, 'scope: no heading for the seven-day window')
+  assert.doesNotMatch(String(heading.props.children), /%/, 'the reset window heading shows its stale percent')
+})
+
+await test('brake pane window heading: a tie says (this one sets the level) once, as a single top window does', async () => {
+  const control = await brakeHost()
+  await measure(control, [win('five_hour', 89), win('seven_day', 40)])
+  same(setsCount(await brakeTree(control)), 1, 'control: one window sets the level and says so once')
+  const h = await brakeHost()
+  await measure(h, [win('five_hour', 89), win('seven_day', 89)])
+  same(setsCount(await brakeTree(h)), 1, 'a tie says (this one sets the level) on each window')
+})
+
+await test('brake pane ticks: each tick is its number alone, and the open editor titles its line with the word', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 84)])
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const editor = editorOf(tree)
+  assert.ok(editor && kids(editor).some(n => n.name === 'Text' && n.props.children === 'workflows'), 'scope: the open editor does not title its line workflows')
+  same([tickLabel(tree, 'line-workflows'), tickLabel(tree, 'line-sessions')], ['● 82', '○ 85'], 'the tick labels at 84%')
+})
+
+await test('brake pane editor: Not saved yet. is absent when a line opens, and shows after a change', async () => {
+  const control = await brakeHost()
+  await pressKey(control, 'line-workflows', 'control: open the workflows line')
+  await pressKey(control, 'plus-workflows', 'control: plus on the workflows line')
+  assert.ok(paneTextStarting(await brakeTree(control), 'Not saved yet.'), 'control: a change does not show Not saved yet.')
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  same(paneTextsStarting(await brakeTree(h), 'Not saved yet.'), [], 'Not saved yet. is drawn the moment a line opens')
+})
+
+await test('brake pane editor: the copy says every session on this machine', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  same(paneTextsStarting(await brakeTree(h), 'Not saved yet.'), ['Not saved yet. Saved lines reach every session on this machine at its next reading.'], 'the editor copy after a change')
+})
+
+await test('brake pane editor: Reset to defaults sits under the editor box, not inside it', async () => {
+  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(h, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const editor = editorOf(tree)
+  const reset = buttons(tree).find(n => n.props.key === 'reset-lines')
+  assert.ok(editor && reset, 'scope: the open editor or the Reset to defaults button is not drawn')
+  assert.ok(!kids(editor).includes(reset), 'Reset to defaults is inside the editor box')
+  assert.ok(kids(tree).indexOf(reset) > kids(tree).indexOf(editor), 'Reset to defaults is not drawn under the editor box')
+})
+
+await test('brake pane status: at the last row the Next line says only the typed override lifts it', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 96)])
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  same(paneTextsStarting(tree, 'Next: '), ['Next: none. This is the last line, and only your typed override lifts it.'], 'the Next line at the last row')
+})
+
+// The brake pane's refusals: a refusal draws the open editor's border in error colour and its note undimmed, and the next success
+// clears the border and dims the Saved. note again. A refusal with the editor closed draws its note undimmed.
+const editorBorder = tree => { const e = editorOf(tree); return e ? e.props.borderColor : null }
+const savedNotes = tree => paneTextsStarting(tree, 'Saved.')
+
+await test('brake pane refusal border: a step that breaks the order draws the error border on the open editor, and a step that keeps the order clears it', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-winddown', 'open the wind-down line')
+  await pressKey(h, 'minus-winddown', 'minus 1, which keeps the order')
+  await pressKey(h, 'minus-winddown', 'minus 2, which keeps the order')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'control: the border before a refused move')
+  await pressKey(h, 'minus-winddown', 'the move that breaks the order')
+  same(editorBorder(await brakeTree(h)), 'error', 'the border after the refused move')
+  await pressKey(h, 'plus-winddown', 'a move that keeps the order')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'the border after a move that keeps the order')
+})
+
+await test('brake pane refusal border: Save on an unreadable key draws the error border on the open editor; a step that works clears it, and a Save that lands dims its note', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  h.store.set(LEVELS_KEY, THROWS)
+  await pressKey(h, 'save-lines', 'Save lines with the key unreadable')
+  same(editorBorder(await brakeTree(h)), 'error', 'the border after Save on an unreadable key')
+  h.store.delete(LEVELS_KEY)
+  await pressKey(h, 'plus-workflows', 'plus once the key reads again')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'the border after a step that works')
+  await pressKey(h, 'save-lines', 'Save lines once the key reads again')
+  const tree = await brakeTree(h)
+  same(editorBorder(tree), null, 'the editor is still drawn after Save lands')
+  const saved = paneTextStarting(tree, 'Saved.')
+  assert.ok(saved, 'scope: the Save that landed shows no Saved. note')
+  same(!!saved.props.dimColor, true, 'the Saved. note after a Save that landed is not dimmed')
+})
+
+await test('brake pane refusal note: a line that will not open on an unreadable key draws its refusal undimmed with no editor, and a line that opens once the key reads clears it', async () => {
+  const h = await brakeHost({ seed: [[LEVELS_KEY, THROWS]] })
+  await pressKey(h, 'line-workflows', 'open the workflows line on an unreadable key')
+  const tree = await brakeTree(h)
+  const shown = paneTextStarting(tree, 'Nothing saved. The saved lines could not be read')
+  assert.ok(shown, 'scope: the refusal does not show')
+  assert.equal(editorOf(tree), undefined, 'a line opened on an unreadable key')
+  same(!!shown.props.dimColor, false, 'the refusal note with the editor closed is dimmed')
+  h.store.delete(LEVELS_KEY)
+  await pressKey(h, 'line-workflows', 'open the workflows line once the key reads')
+  const opened = await brakeTree(h)
+  assert.ok(editorOf(opened), 'scope: the line does not open once the key reads')
+  same(paneTextsStarting(opened, 'Nothing saved.'), [], 'the refusal note stays after a line opens')
+})
+
+await test('brake pane refusal note: Reset to defaults on an unreadable key draws its refusal undimmed with the editor closed', async () => {
+  const closed = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(closed, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  closed.store.set(LEVELS_KEY, THROWS)
+  await pressKey(closed, 'reset-lines', 'Reset to defaults with the key unreadable, editor closed')
+  const note = paneTextStarting(await brakeTree(closed), 'Nothing saved. The saved lines could not be read')
+  assert.ok(note, 'scope: the closed Reset refusal does not show')
+  same(!!note.props.dimColor, false, 'the closed Reset refusal is dimmed')
+})
+
+await test('brake pane refusal border: Reset to defaults on an unreadable key draws the error border with the editor open, and a step that works clears it', async () => {
+  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(h, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  h.store.set(LEVELS_KEY, THROWS)
+  await pressKey(h, 'reset-lines', 'Reset to defaults with the key unreadable, editor open')
+  same(editorBorder(await brakeTree(h)), 'error', 'the border after Reset on an unreadable key with the editor open')
+  h.store.set(LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 })
+  await pressKey(h, 'plus-workflows', 'a step that works with the editor open')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'the border after a step that works')
+  await pressKey(h, 'reset-lines', 'Reset to defaults once the key reads')
+  const saved = paneTextStarting(await brakeTree(h), 'Saved.')
+  assert.ok(saved, 'scope: Reset to defaults did not show its Saved. note')
+  same(!!saved.props.dimColor, true, 'the Saved. note after Reset to defaults is not dimmed')
+})
+
+await test('brake pane refusal: a Save whose store write throws draws the error border on the open editor; a Save that lands after it dims its note', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  h.setFails = true
+  await pressKey(h, 'save-lines', 'Save lines whose write throws')
+  same(editorBorder(await brakeTree(h)), 'error', 'the border after a Save whose write throws')
+  h.setFails = false
+  await pressKey(h, 'plus-workflows', 'plus once the write works again')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'the border after a step that works')
+  await pressKey(h, 'save-lines', 'Save lines once the write lands')
+  const saved = paneTextStarting(await brakeTree(h), 'Saved.')
+  assert.ok(saved, 'scope: the Save that landed shows no Saved. note')
+  same(!!saved.props.dimColor, true, 'the Saved. note after a Save that landed is not dimmed')
+})
+
+await test('brake pane lines: a stale Save press leaves the Saved. note as it was', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  const staleSave = buttons(await brakeTree(h)).find(n => n.props.key === 'save-lines')
+  assert.ok(staleSave, 'scope: the open editor has no Save lines button')
+  await pressKey(h, 'save-lines', 'Save lines')
+  const saved = savedNotes(await brakeTree(h))
+  same(saved.length, 1, 'scope: the Save did not show its Saved. note')
+  await staleSave.props.onPress()
+  await settle()
+  same(savedNotes(await brakeTree(h)), saved, 'a stale Save press changed the Saved. note')
+})
+
+await test('brake pane lines: a stale Reset to defaults press leaves the Saved. note as it was', async () => {
+  const r = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(r, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  const staleReset = buttons(await brakeTree(r)).find(n => n.props.key === 'reset-lines')
+  assert.ok(staleReset, 'scope: the saved lines draw no Reset to defaults button')
+  await pressKey(r, 'reset-lines', 'Reset to defaults')
+  const reset = savedNotes(await brakeTree(r))
+  same(reset.length, 1, 'scope: Reset to defaults did not show its Saved. note')
+  await staleReset.props.onPress()
+  await settle()
+  same(savedNotes(await brakeTree(r)), reset, 'a stale Reset press changed the Saved. note')
+})
+
+await test('brake pane lines: a stale minus, plus or Cancel press with no draft open keeps the last note', async () => {
+  const changed = [] // every press is run, so one failure names each press that changed the note
+  for (const key of ['minus-workflows', 'plus-workflows', 'cancel-lines']) {
+    const h = await brakeHost()
+    await pressKey(h, 'line-workflows', 'open the workflows line')
+    await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+    const stale = buttons(await brakeTree(h)).find(n => n.props.key === key)
+    assert.ok(stale, `scope: the open editor has no ${key} button`)
+    await pressKey(h, 'save-lines', 'Save lines')
+    const saved = savedNotes(await brakeTree(h))
+    same(saved.length, 1, `scope: the Save did not show its Saved. note (before ${key})`)
+    await stale.props.onPress()
+    await settle()
+    if (JSON.stringify(savedNotes(await brakeTree(h))) !== JSON.stringify(saved)) changed.push(key)
+  }
+  same(changed, [], 'stale presses that changed the Saved. note')
+})
+
+await test('brake pane lines: the Save note says the lines reach every session on this machine, as the editor copy does', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  await pressKey(h, 'save-lines', 'Save lines')
+  const saved = paneTextStarting(await brakeTree(h), 'Saved.')
+  assert.ok(saved, 'scope: the Save did not show its Saved. note')
+  assert.match(String(saved.props.children), /every session on this machine at its next reading/, 'the Save note does not say the lines reach every session on this machine')
+})
+
+await test('brake pane refusal outside the editor: an unreadable key when a line opens, and a failed Reset to defaults, draw the note in the error colour', async () => {
+  const open = await brakeHost({ seed: [[LEVELS_KEY, THROWS]] })
+  await pressKey(open, 'line-workflows', 'open the workflows line on an unreadable key')
+  const opened = paneTextStarting(await brakeTree(open), 'Nothing saved.')
+  assert.ok(opened, 'scope: the refusal does not show')
+  same(opened.props.color, 'error', 'the refusal when a line opens is not in the error colour')
+
+  const reset = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(reset, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  reset.store.set(LEVELS_KEY, THROWS)
+  await pressKey(reset, 'reset-lines', 'Reset to defaults with the key unreadable, editor closed')
+  const failed = paneTextStarting(await brakeTree(reset), 'Nothing saved.')
+  assert.ok(failed, 'scope: the Reset refusal does not show')
+  same(failed.props.color, 'error', 'the failed Reset to defaults is not in the error colour')
+})
+
+await test('brake pane status: the line A line keeps every line under it in force. is not dimmed', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 89)]) // two lines crossed: the line under the top one is kept in force by it
+  const keep = paneTextOf(await brakeTree(h), 'A line keeps every line under it in force.')
+  assert.ok(keep, 'scope: no A line keeps line at 89%')
+  same(!!keep.props.dimColor, false, 'the A line keeps line is dimmed')
+})
+
 // ---- /intercom: one typed message to every local session, now or at a time (route A: the shared store, local sessions only).
 // The names here are the builder's contract. The tests read these keys, record shapes and texts, and no other name.
 //   hooks/lib.mjs parseIntercom(args, now, offsetMin) -> { ok: true, due, action, text } | { ok: false, why }.
@@ -2787,17 +3324,20 @@ const icHost = (opts = {}) => brakeHost({ python: pyOk(), env: { HOME: '/home/u'
 // chain, not fire: with no intercom handler the reply is '' and the assert on the text fails, rather than the call throwing.
 const icCmd = (h, args, origin) => chain(h, 'command.run', { command: 'intercom', args, ...(origin ? { origin } : {}) }, async () => ({ text: '' }))
 const icDraft = (h, id = ID) => h.store.get('intercom-draft:' + id)
-const icMsgIds = store => [...store.keys()].filter(k => k.startsWith('intercom:'))
+const icMsgIds = store => [...store.keys()].filter(k => k.startsWith('intercom:') || k.startsWith('intercomf:'))
 const msgOf = store => { const ks = icMsgIds(store); return ks.length === 1 ? store.get(ks[0]) : undefined }
-const ackOf = (store, id) => { const k = [...store.keys()].find(x => x.startsWith('ack:') && x.endsWith(':' + id)); return k ? store.get(k) : undefined }
-const ackStates = store => [...store.keys()].filter(k => k.startsWith('ack:')).map(k => store.get(k).state)
+// A filtered message and its acks live under intercomf: and ackf:, keys a 0.1.25 sweep never scans.
+const icfKeys = store => [...store.keys()].filter(k => k.startsWith('intercomf:'))
+const ackfKeys = store => [...store.keys()].filter(k => k.startsWith('ackf:'))
+const ackOf = (store, id) => { const k = [...store.keys()].find(x => /^ackf?:/.test(x) && x.endsWith(':' + id)); return k ? store.get(k) : undefined }
+const ackStates = store => [...store.keys()].filter(k => /^ackf?:/.test(k)).map(k => store.get(k).state)
 const icSent = h => h.submitted.filter(t => t.includes('Message from ')) // the intercom prompts only
 const KINDS = ['plugin', 'peer', 'coordinator', 'scheduled-trigger', 'auto-continuation']
 // A confirmed message in the contract's shape. The delivery tests start here, so each one fails on delivery, not on confirm.
 const msgRow = (over = {}) => ({ v: 1, from: ID, fromName: 'repo-a', at: NOW, due: NOW, action: 'message', text: 'wifi cuts off soon', recipients: [OTHER], ...over })
 // The recipient (OTHER, in repo-b) and the sender share one store.
 async function icSeed(row = {}, rcpt = {}) {
-  const store = new Map([['intercom:m1', msgRow(row)]])
+  const store = new Map([[(row.v === 2 ? 'intercomf:' : 'intercom:') + 'm1', msgRow(row)]])
   const r = await icHost({ sid: OTHER, repoRoot: '/home/u/repo-b', store, ...rcpt })
   const s = await icHost({ store })
   return { s, r, store }
@@ -2819,6 +3359,247 @@ async function withTz(tz, fn) {
   try { return await fn() } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was }
 }
 const checkRow = () => `Each open session checks every ${lib.HEARTBEAT_MS / 1000} s.`
+
+// ---- /intercom groups and filters (the follow-up). The names here are the builder's contract, as the contract above is.
+//   Store field `act` on sess:<id>: a number, the time of the session's last turn start or turn end. The tracker writes it at
+//     those two events only; a beat that rewrites the entry keeps it. buildEntry keeps it as a number capped to 0..8.64e15 (num),
+//     and leaves it out when none is given. readEntry gives it back as a number, or null when the entry has none (an older mod).
+//   Store field `filter` on intercom-draft:<id> and on intercom:<msgId>: the typed filter token, or '' when the text has no `to`.
+//   parseIntercom(args, now, offsetMin) also returns `filter` (the token, or ''). A refusal stays { ok: false, why }.
+//   Refusals: an unknown word names the word and lists the filter words (working, waiting, repo:<name>, active:<N>m,
+//     active:<N>h, skip:<id4>). A filter that matches no session says No session matches. Both start with Nothing was saved.
+//   No new export. Output anchors the cases below read, which the builder prints:
+//     a header row `<repo> (<count>)`, one per repo, repos in name order;
+//     a session row holds the 4-character short id, the branch, the state word, and `active 5m ago` or `active unknown`;
+//       within a repo the rows run most recent activity first;
+//     `Repo: `, `State: `, `Active within: ` and `Skip: ` rows on a filtered preview, one per kind;
+//     `<N> open sessions do not match.` (or `1 open session does not match.`), N the sessions the filter drops;
+//     `1 of them has no activity time.` when an active: filter meets rows with no act (those rows are never matched).
+//   In the list, a session row also ends `: <message state>` (queued, refused, may be queued, waiting, not reached).
+//   The re-pointed cases (extended) find a session's row by its short id, not by its repo name.
+// The four sessions the filter and activity cases read. A short id is the first four characters of the session id.
+const FSESS = () => new Map([
+  ['sess:' + OTHER, raw({ repo: 'repo-b', branch: 'main', state: 'working', act: NOW - 600_000 })], // bbbb: repo-b, working, 10 min
+  ['sess:' + ALT, raw({ repo: 'repo-b', branch: 'feat/x', state: 'waiting', act: NOW - 300_000 })], // ffff: repo-b, waiting, 5 min
+  ['sess:' + THIRD, raw({ repo: 'repo-c', branch: 'main', state: 'waiting', act: NOW - 300_000 })], // eeee: repo-c, waiting, 5 min
+  ['sess:' + NOMOD, raw({ repo: 'repo-d', branch: 'main', state: 'working' })], // cccc: repo-d, working, no activity time
+])
+const s4 = id => id.slice(0, 4)
+const SHORT_IDS = [OTHER, ALT, THIRD, NOMOD]
+const headersOf = text => text.split('\n').map(l => /^\s*(\S+) \((\d+)\)\s*$/.exec(l)).filter(Boolean).map(m => [m[1], Number(m[2])])
+const sessionLines = text => text.split('\n').filter(l => !/^(Filter|Repo: |State: |Active within: |Skip: )/.test(l))
+const matchedIds = text => SHORT_IDS.filter(id => sessionLines(text).some(l => l.includes(s4(id)))).map(s4).sort()
+const rowOf = (text, id) => sessionLines(text).find(l => l.includes(s4(id))) ?? ''
+const filterPreview = async (filter, store = FSESS()) => (await icCmd(await icHost({ store }), `to ${filter} wifi cuts off soon`)).text
+const LONG_REPO = 'repository-' + 'x'.repeat(29) // 40 characters, the most an entry keeps
+const LONG_BRANCH = 'feature/' + 'branch-'.repeat(8).slice(0, 52) // 60 characters, the most an entry keeps
+
+await test('intercom parse: each filter form is the token after to, and the text starts at the next word', () => {
+  for (const [args, filter, text] of [
+    ['to repo:a wifi cuts off', 'repo:a', 'wifi cuts off'],
+    ['to repo:a,repo:b wifi cuts off', 'repo:a,repo:b', 'wifi cuts off'],
+    ['to waiting wifi cuts off', 'waiting', 'wifi cuts off'],
+    ['to working wifi cuts off', 'working', 'wifi cuts off'],
+    ['to active:30m wifi cuts off', 'active:30m', 'wifi cuts off'],
+    ['to active:2h wifi cuts off', 'active:2h', 'wifi cuts off'],
+    ['to skip:a3f1 wifi cuts off', 'skip:a3f1', 'wifi cuts off'],
+    ['to repo:a,waiting,active:30m,skip:a3f1 wifi cuts off', 'repo:a,waiting,active:30m,skip:a3f1', 'wifi cuts off'],
+    ['wifi cuts off', '', 'wifi cuts off'],
+  ]) {
+    const r = lib.parseIntercom(args, NOW, 0)
+    assert.ok(r && r.ok, `${args}: not parsed: ${JSON.stringify(r)}`)
+    same([r.filter, r.text, r.due], [filter, text, NOW], `${args}: filter, text, due`)
+  }
+})
+
+await test('intercom parse: a time, to and wind down come in that order, and the text follows them', () => {
+  for (const [args, offsetMin, ahead, filter, action] of [
+    ['at 7am to repo:a wind down wifi cuts off', -360, 5 * 3_600_000, 'repo:a', 'wind down'],
+    ['in 30m to waiting wind down wifi cuts off', 0, 1_800_000, 'waiting', 'wind down'],
+    ['in 30m to waiting wifi cuts off', 0, 1_800_000, 'waiting', 'message'],
+  ]) {
+    const r = lib.parseIntercom(args, NOW, offsetMin)
+    assert.ok(r && r.ok, `${args}: not parsed: ${JSON.stringify(r)}`)
+    same([r.due - NOW, r.filter, r.action, r.text], [ahead, filter, action, 'wifi cuts off'], `${args}: due, filter, action, text`)
+  }
+})
+
+await test('intercom parse: an unknown filter word is refused, and the refusal names the word and lists the filter words', () => {
+  const r = lib.parseIntercom('to bogus wifi cuts off', NOW, 0)
+  assert.ok(r && r.ok === false, `an unknown filter word was not refused: ${JSON.stringify(r)}`)
+  const why = (r.why ?? []).join('\n')
+  assert.ok(why.includes('bogus'), `the refusal does not name bogus: ${why}`)
+  for (const word of ['working', 'waiting', 'repo:', 'active:', 'skip:']) assert.ok(why.includes(word), `the refusal does not list ${word}: ${why}`)
+  assert.ok(r.why.includes('skip:<4-character id>'), `the refusal does not name the skip form: ${why}`)
+  const to = r.why.indexOf('A message cannot start with the word to.')
+  assert.ok(to > 0 && r.why[to - 1] === '', `no blank row above A message cannot start with the word to.: ${why}`)
+})
+
+await test('intercom parse: to with no token is refused', () => {
+  for (const args of ['to', 'in 30m to']) {
+    const r = lib.parseIntercom(args, NOW, 0)
+    assert.ok(r && r.ok === false, `${JSON.stringify(args)}: a to with no token was not refused: ${JSON.stringify(r)}`)
+  }
+  assert.ok(lib.parseIntercom('to', NOW, 0).why.includes('Add a filter after to.'), 'the to-alone refusal lacks Add a filter after to.')
+})
+
+await test('intercom parse: a filter-looking word after the token is text, and to in the middle of the text is text with no filter', () => {
+  const after = lib.parseIntercom('to repo:a waiting for wifi', NOW, 0)
+  assert.ok(after && after.ok, `not parsed: ${JSON.stringify(after)}`)
+  same([after.filter, after.text], ['repo:a', 'waiting for wifi'], 'the token, then the text that starts with waiting')
+  const mid = lib.parseIntercom('wifi cuts off to waiting', NOW, 0)
+  assert.ok(mid && mid.ok, `not parsed: ${JSON.stringify(mid)}`)
+  same([mid.filter, mid.text], ['', 'wifi cuts off to waiting'], 'to in the middle of the text')
+})
+
+await test('intercom activity: a turn start and a turn end each write the session\'s act time, and a beat between them keeps it', async () => {
+  const h = await start()
+  await fire(h, 'session.start', {})
+  h.now = NOW + 60_000
+  await fire(h, 'turn.start', { text: '', turnId: 't1' })
+  await settle()
+  same(h.store.get('sess:' + ID)?.act, NOW + 60_000, 'act after the turn start')
+  h.now = NOW + 120_000
+  await fire(h, 'turn.complete', { durationMs: 1000, isAborted: false, turnId: 't1' })
+  same(h.store.get('sess:' + ID)?.act, NOW + 120_000, 'act after the turn end')
+  h.now = NOW + 180_000
+  await tickBeat(h)
+  same(h.store.get('sess:' + ID)?.act, NOW + 120_000, 'act after a beat')
+})
+
+await test('intercom activity: buildEntry keeps act as a number, caps it at 8.64e15, and leaves it out when none is given', () => {
+  same(lib.buildEntry({ working: false, act: NOW - 600_000, now: NOW }).act, NOW - 600_000, 'act kept')
+  same(lib.buildEntry({ working: false, act: 9e15, now: NOW }).act, 8.64e15, 'act capped')
+  assert.ok(!('act' in lib.buildEntry({ working: false, now: NOW })), 'an entry with no act time has an act key')
+})
+
+await test('intercom activity: readEntry gives act back as a number, and null when the entry has none or a bad one', () => {
+  same(lib.readEntry(raw({ act: NOW - 600_000 })).act, NOW - 600_000, 'act of an entry with one')
+  same(lib.readEntry(raw()).act, null, 'act of an older entry with none')
+  same(lib.readEntry(raw({ act: 'soon' })).act, null, 'act of an entry with a bad one')
+})
+
+await test('intercom draft: the draft keeps the typed filter, and a draft with no to keeps an empty one', async () => {
+  const h = await icHost({ store: FSESS() })
+  await icCmd(h, 'to repo:repo-b,waiting wifi cuts off soon')
+  same(icDraft(h)?.filter, 'repo:repo-b,waiting', 'filter on the draft')
+  same(icDraft(h)?.text, 'wifi cuts off soon', 'text on the draft')
+  const plain = await icHost({ store: FSESS() })
+  await icCmd(plain, 'wifi cuts off soon')
+  same(icDraft(plain)?.filter, '', 'filter on a draft with no to')
+})
+
+await test('intercom refusals: a filter that matches no session says No session matches, and writes no draft', async () => {
+  const h = await icHost({ store: FSESS() })
+  const r = await icCmd(h, 'to repo:nope wifi cuts off soon')
+  assert.match(r.text, /No session matches/, `no No session matches row: ${JSON.stringify(r.text)}`)
+  assert.ok(r.text.split('\n').includes('Repo: nope'), `no Repo row on the zero match: ${JSON.stringify(r.text)}`)
+  same(icDraft(h), undefined, 'a draft for a filter that matches no session')
+  const act = await icCmd(await icHost({ store: FSESS() }), 'to active:1m wifi cuts off soon')
+  assert.ok(act.text.split('\n').includes('1 of them has no activity time.'), `no no-activity count on the zero match: ${JSON.stringify(act.text)}`)
+})
+
+await test('intercom preview: the sessions group under a header row per repo with its count, repos in name order', async () => {
+  const text = (await icCmd(await icHost({ store: FSESS() }), 'wifi cuts off soon')).text
+  same(headersOf(text), [['repo-b', 2], ['repo-c', 1], ['repo-d', 1]], 'header rows')
+})
+
+await test('intercom preview: each session row holds its short id, branch, state and activity, and a session with no activity time reads active unknown', async () => {
+  const text = (await icCmd(await icHost({ store: FSESS() }), 'wifi cuts off soon')).text
+  for (const [id, row] of [[OTHER, 'bbbb working active 10m ago main'], [ALT, 'ffff waiting active 5m ago feat/x'], [THIRD, 'eeee waiting active 5m ago main'], [NOMOD, 'cccc working active unknown main']]) {
+    same(rowOf(text, id).trim(), row, `the ${s4(id)} row`)
+  }
+  same(rowOf(text, OTHER).indexOf('working'), rowOf(text, ALT).indexOf('waiting'), 'the state column does not line up')
+})
+
+await test('intercom preview: within a repo the rows run most recent activity first', async () => {
+  const lines = sessionLines((await icCmd(await icHost({ store: FSESS() }), 'wifi cuts off soon')).text)
+  const at = id => lines.findIndex(l => l.includes(s4(id)))
+  assert.ok(at(ALT) >= 0 && at(OTHER) >= 0, `a repo-b row is missing: ${JSON.stringify(lines)}`)
+  assert.ok(at(ALT) < at(OTHER), `ffff (5 min) is not above bbbb (10 min): ${JSON.stringify(lines)}`)
+})
+
+await test('intercom preview: a long repo name or branch keeps each row at 60 characters or fewer, with its state and activity', async () => {
+  const store = new Map([
+    ['sess:' + OTHER, raw({ repo: LONG_REPO, branch: LONG_BRANCH, state: 'working', act: NOW - 600_000 })],
+    ['sess:' + ALT, raw({ repo: 'repo-b', branch: LONG_BRANCH, state: 'waiting', act: NOW - 300_000 })],
+  ])
+  const text = (await icCmd(await icHost({ store }), 'wifi cuts off soon')).text
+  same(rowsOver(text), [], 'rows over 60 characters')
+  assert.match(rowOf(text, OTHER), /working/, `no state on the long-name row: ${JSON.stringify(rowOf(text, OTHER))}`)
+  assert.match(rowOf(text, OTHER), /active 10m ago/, `no activity on the long-name row: ${JSON.stringify(rowOf(text, OTHER))}`)
+  assert.match(rowOf(text, ALT), /active 5m ago/, `no activity on the long-branch row: ${JSON.stringify(rowOf(text, ALT))}`)
+  assert.ok(rowOf(text, ALT).endsWith('…'), `the long branch is not cut with … at the end of its row: ${JSON.stringify(rowOf(text, ALT))}`)
+})
+
+await test('intercom preview: a filtered preview names the filter in words', async () => {
+  const lines = (await filterPreview('repo:repo-b,waiting')).split('\n')
+  for (const row of ['Repo: repo-b', 'State: waiting']) assert.ok(lines.includes(row), `no row ${JSON.stringify(row)}: ${JSON.stringify(lines)}`)
+})
+
+await test('intercom preview: a filtered preview counts the sessions the filter does not match', async () => {
+  const lines = (await filterPreview('repo:repo-b')).split('\n')
+  assert.ok(lines.includes('2 open sessions do not match.'), `sessions not matched by repo:repo-b (eeee and cccc): ${JSON.stringify(lines)}`)
+})
+
+await test('intercom preview: each filter keeps the sessions it names, and kinds together keep only those that match both', async () => {
+  for (const [filter, ids] of [
+    ['repo:repo-b', [OTHER, ALT]],
+    ['repo:repo-b,repo:repo-c', [OTHER, ALT, THIRD]],
+    ['waiting', [ALT, THIRD]],
+    ['working', [OTHER, NOMOD]],
+    ['active:7m', [ALT, THIRD]],
+    ['active:1h', [OTHER, ALT, THIRD]],
+    ['skip:bbbb', [ALT, THIRD, NOMOD]],
+    ['repo:repo-b,waiting', [ALT]],
+    ['repo:repo-b,skip:ffff', [OTHER]],
+  ]) {
+    same(matchedIds(await filterPreview(filter)), ids.map(s4).sort(), `the sessions kept by ${filter}`)
+  }
+})
+
+await test('intercom preview: an activity filter counts the sessions with no activity time, and a filter with no activity word counts none', async () => {
+  const text = await filterPreview('active:1h')
+  assert.ok(text.split('\n').includes('1 of them has no activity time.'), `no row counting 1 session with no activity time: ${JSON.stringify(text)}`)
+  assert.doesNotMatch(await filterPreview('waiting'), /no activity time/, 'control: a filter with no activity word counts rows with no activity time')
+})
+
+await test('intercom confirm: the frozen recipients are the sessions the filter matched', async () => {
+  const h = await icHost({ store: FSESS() })
+  await icCmd(h, 'to repo:repo-b wifi cuts off soon')
+  await icCmd(h, 'confirm')
+  const m = msgOf(h.store)
+  assert.ok(m, `no message written by confirm: ${JSON.stringify(icMsgIds(h.store))}`)
+  same([...m.recipients].sort(), [ALT, OTHER].sort(), 'frozen recipients')
+})
+
+await test('intercom confirm: the message record keeps the typed filter, and an empty one with no to', async () => {
+  const h = await icHost({ store: FSESS() })
+  await icCmd(h, 'to repo:repo-b wifi cuts off soon')
+  await icCmd(h, 'confirm')
+  same(msgOf(h.store)?.filter, 'repo:repo-b', 'filter on the message')
+  const plain = await icHost({ store: FSESS() })
+  await icCmd(plain, 'wifi cuts off soon')
+  await icCmd(plain, 'confirm')
+  same(msgOf(plain.store)?.filter, '', 'filter on a message with no to')
+})
+
+await test('intercom eligibility: a filtered message does not reach a session loaded before its due time that the filter did not list; an unfiltered one does', async () => {
+  for (const [filter, want] of [['', 1], ['repo:repo-b', 0]]) {
+    const store = new Map([['intercom:m1', msgRow({ filter })]])
+    const early = await icHost({ sid: THIRD, repoRoot: '/home/u/repo-c', store, now: NOW - 300_000 })
+    early.now = NOW
+    await tickBeat(early)
+    same(icSent(early).length, want, `filter "${filter}": prompts to a session loaded before the due time and not listed`)
+  }
+})
+
+await test('intercom list: a message\'s sessions group under a header row per repo with its count', async () => {
+  const store = FSESS()
+  store.set('intercom:m1', msgRow({ recipients: [OTHER, ALT, THIRD, NOMOD], at: NOW - 60_000, due: NOW - 60_000 }))
+  const text = (await icCmd(await icHost({ store }), '')).text
+  same(headersOf(text), [['repo-b', 2], ['repo-c', 1], ['repo-d', 1]], 'header rows of the list')
+})
 
 await test('intercom parse: at 7am and at 19:30 are the next such local time, and at 7am after that time rolls to tomorrow', () => {
   const parse = lib.parseIntercom ?? (() => null)
@@ -2885,7 +3666,7 @@ await test('intercom parse: a bad time gets Time not understood and the forms to
   const at = rows.indexOf('Time not understood.')
   assert.ok(at >= 0, `no Time not understood. row for a bad time: ${JSON.stringify(r.text)}`)
   same(rows.slice(at, at + 6), ['Time not understood.', '', 'Use one of:', '/intercom at 7am <text>', '/intercom at 19:30 <text>', '/intercom in 30m <text>'], 'the bad-time block')
-  same(added(h, before).filter(k => k.startsWith('intercom') || k.startsWith('ack:')), [], 'keys written for a bad time')
+  same(added(h, before).filter(k => k.startsWith('intercom') || /^ackf?:/.test(k)), [], 'keys written for a bad time')
 })
 
 await test('intercom draft: /intercom <text> writes only the draft, and sends nothing', async () => {
@@ -2937,6 +3718,16 @@ await test('intercom origin: a plugin, peer, coordinator, schedule or continuati
   const control = await icHost()
   await icCmd(control, 'wifi cuts off soon')
   assert.ok(icDraft(control), 'control: the person\'s draft was not written')
+  // A filtered draft from another origin writes nothing either. The store holds a session the filter matches, so a gate
+  // that let the draft through would write it. Checked first: it is the claim this pin adds.
+  const filtered = await icHost({ store: FSESS() })
+  await icCmd(filtered, 'to repo:repo-b wifi cuts off soon')
+  assert.ok(icDraft(filtered), 'control: the person\'s filtered draft was not written')
+  for (const kind of KINDS) {
+    const h = await icHost({ store: FSESS() })
+    await icCmd(h, 'to repo:repo-b wifi cuts off soon', { kind, name: 'other-plugin' })
+    same(icDraft(h), undefined, `origin ${kind}: a filtered draft written`)
+  }
   for (const kind of KINDS) {
     const h = await icHost()
     const r = await icCmd(h, 'wifi cuts off soon', { kind, name: 'other-plugin' })
@@ -3302,15 +4093,15 @@ await test('intercom list: each session\'s state is queued, refused, waiting or 
   const h = await icHost({ store })
   const text = (await icCmd(h, '')).text
   assert.match(text, /queued/, `no states listed: ${JSON.stringify(text)}`)
-  const line = name => text.split('\n').find(l => l.includes(name)) ?? ''
-  assert.match(line('repo-b'), /queued/, 'repo-b state')
+  const line = id => text.split('\n').find(l => l.includes(s4(id))) ?? ''
+  assert.ok(text.split('\n').includes('A closed or sleeping session checks again when it wakes.'), 'the list has no closed-or-sleeping row')
+  assert.match(line(OTHER), /bbbb queued\s+active /, 'bbbb message state in its column, then the activity')
   assert.ok(text.split('\n').includes(checkRow()), `the list has no ${checkRow()} row`)
   assert.doesNotMatch(text, /next turn|next beat/i, 'the list still says next turn or next beat')
-  assert.ok(text.split('\n').includes('A closed or sleeping session is checked again when it wakes.'), 'the list has no closed-or-sleeping row')
   assert.doesNotMatch(text, /gets it/, 'the list promises delivery to a closed or sleeping session')
-  assert.match(line('repo-c'), /refused/, 'repo-c state')
-  assert.match(line('repo-d'), /not reached/, 'repo-d state: due, no ack')
-  assert.match(line('repo-e'), /waiting/, 'repo-e state: not yet due')
+  assert.match(line(THIRD), /eeee refused\s+active /, 'eeee message state in its column, then the activity')
+  assert.match(line(NOMOD), /cccc not reached\s+active /, 'cccc message state: due, no ack')
+  assert.match(line(ALT), /ffff not due yet\s+active /, 'ffff message state: not yet due')
   assert.match(text.split(/\n\s*\n/)[0], /local sessions only/i, 'the first block does not say local sessions only')
   assert.doesNotMatch(text, /delivered|sent to all/i, 'the list claims delivery')
 })
@@ -3323,7 +4114,7 @@ await test('intercom list: an ack stuck at sending after the due time reads may 
     ['ack:m1:' + OTHER, { state: 'sending', at: DUE }],
   ])
   const text = (await icCmd(await icHost({ store }), '')).text
-  const line = text.split('\n').find(l => l.includes('repo-b')) ?? ''
+  const line = text.split('\n').find(l => l.includes(s4(OTHER))) ?? ''
   assert.match(line, /may be queued/, `the row: ${JSON.stringify(line)}`)
   assert.doesNotMatch(line, /: sent,/, `the row says sent: ${JSON.stringify(line)}`)
   assert.doesNotMatch(text, /not reached/, 'a sending ack reads not reached')
@@ -3341,7 +4132,8 @@ await test('intercom list: a session that took the message by loading before the
   await tickBeat(early)
   same(icSent(early).length, 1, 'prompts to the load-time session')
   const text = (await icCmd(await icHost({ store }), '')).text
-  assert.match(text, /repo-c: queued/, `no row for the load-time session: ${JSON.stringify(text)}`)
+  const row = text.split('\n').find(l => l.includes(s4(THIRD))) ?? ''
+  assert.match(row, /eeee queued\s+active /, `no queued row for the load-time session: ${JSON.stringify(text)}`)
 })
 
 await test('intercom list: a message due on another day shows the day after its due time', async () => {
@@ -3357,7 +4149,7 @@ await test('intercom list: the text sits on a Says row and the sessions on a Ses
   const says = lines.find(l => /^\s*Says: wifi cuts off soon$/.test(l))
   assert.ok(says !== undefined, `no Says: row with the message text: ${JSON.stringify(text)}`)
   assert.ok(lines.some(l => /^\s*Sessions:$/.test(l)), `no Sessions: row: ${JSON.stringify(text)}`)
-  const row = lines.find(l => /^\s*repo-b: /.test(l))
+  const row = lines.find(l => l.includes(s4(OTHER)))
   assert.ok(row !== undefined, `no recipient row: ${JSON.stringify(text)}`)
   const indent = l => l.length - l.trimStart().length
   assert.notEqual(indent(row), indent(says), `the recipient rows and the Says row have one indent: ${JSON.stringify(text)}`)
@@ -3393,7 +4185,10 @@ await test('intercom refusals: no refusal starts with the intercom: prefix', asy
 await test('intercom refusals: a refusal that wrote nothing says Nothing was saved, and no reply says Nothing changed, Nothing written or Nothing goes out', async () => {
   const h = await icHost()
   const attendedNot = await icHost({ hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '0' } })
-  const refusals = [(await icCmd(h, 'at 25:00 wifi')).text, (await icCmd(h, 'confirm')).text, (await icCmd(attendedNot, 'confirm')).text]
+  const refusals = [
+    (await icCmd(h, 'at 25:00 wifi')).text, (await icCmd(h, 'confirm')).text, (await icCmd(attendedNot, 'confirm')).text,
+    (await icCmd(h, 'to bogus wifi')).text, (await icCmd(h, 'to')).text, (await icCmd(await icHost({ store: FSESS() }), 'to repo:nope wifi')).text,
+  ]
   for (const t of refusals) assert.match(t, /Nothing was saved\./, `a refusal with no Nothing was saved.: ${JSON.stringify(t)}`)
   await icCmd(h, 'wifi cuts off soon')
   const all = [...refusals, (await icCmd(h, 'cancel')).text, (await icCmd(h, 'confirm')).text]
@@ -3433,10 +4228,13 @@ await test('intercom list: a long sender name keeps the From row and the Due row
   assert.match(lines[from + 1], /^  Due \d\d:\d\d\.$/, `the row under the From row is not one Due row: ${JSON.stringify(lines.slice(from, from + 3))}`)
 })
 
-await test('intercom list: a message no session was listed for says No session was open then., on a row of its own', async () => {
-  const store = new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })], ['intercom:m1', msgRow({ recipients: [], at: NOW - 60_000, due: NOW - 60_000 })]])
-  const lines = (await icCmd(await icHost({ store }), '')).text.split('\n')
-  assert.ok(lines.some(l => l.trim() === 'No session was open then.'), `no No session was open then. row: ${JSON.stringify(lines)}`)
+await test('intercom list: a message no session was listed for says No session was open when you wrote it, and a due-later one says Sessions open at its due time get it, on rows of their own', async () => {
+  const due = Date.UTC(2027, 0, 16, 2, 30)
+  const store = new Map([['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })], ['intercom:m1', msgRow({ recipients: [], at: NOW - 60_000, due })]])
+  const text = await withTz('UTC', async () => (await icCmd(await icHost({ store }), '')).text)
+  const lines = text.split('\n')
+  assert.ok(lines.some(l => l.trim() === 'No session was open when you wrote it.'), `no No session was open when you wrote it. row: ${JSON.stringify(lines)}`)
+  assert.ok(lines.some(l => l.trim() === 'Sessions open at 02:30 get it.'), `no Sessions open at 02:30 get it. row: ${JSON.stringify(lines)}`)
 })
 
 await test('intercom output: every row is 60 characters or fewer on each reply, a long text and the refusals included', async () => {
@@ -3471,21 +4269,24 @@ await test('intercom output: no reply says a message is refused or was sent in t
 })
 
 await test('intercom cost: a beat that delivers starts no process, adds no timer, and reads exactly one key list and one get per intercom key', async () => {
-  const { r, store } = await icSeed()
-  const control = await icHost({ sid: NOMOD, repoRoot: '/home/u/repo-x', store: new Map() }) // a beat with no intercom key
-  const cr = countStore(r)
-  const cc = countStore(control)
-  const before = { r: runs(r), c: runs(control) }
-  await tickBeat(r)
-  await tickBeat(control)
-  same(icSent(r).length, 1, 'prompts to the due recipient in the beat measured')
-  same(runs(r) - before.r, runs(control) - before.c, 'processes started by the beat, against a beat with no intercom key')
-  same(r.beats.length, 1, 'timers registered')
-  same(cr.keys, 1, 'store key lists in the delivering beat')
-  const gets = [...cr.gets].filter(([k]) => k.startsWith('intercom:')).map(([, c]) => c)
-  assert.ok(gets.every(c => c <= 1), `gets per intercom key: ${gets}`)
-  const sets = [...cr.sets].filter(([k]) => k.startsWith('ack:')).map(([, c]) => c)
-  assert.ok(sets.every(c => c <= 2), `writes per ack: ${sets}`)
+  // Unfiltered and filtered: a filter on the message adds no key list and no timer to the beat.
+  for (const filter of ['', 'repo:repo-b']) {
+    const tag = filter || 'unfiltered'
+    const { r } = await icSeed({ filter, v: filter ? 2 : 1 })
+    const control = await icHost({ sid: NOMOD, repoRoot: '/home/u/repo-x', store: new Map() }) // a beat with no intercom key
+    const cr = countStore(r)
+    const before = { r: runs(r), c: runs(control) }
+    await tickBeat(r)
+    await tickBeat(control)
+    same(icSent(r).length, 1, `${tag}: prompts to the due recipient in the beat measured`)
+    same(runs(r) - before.r, runs(control) - before.c, `${tag}: processes started by the beat, against a beat with no intercom key`)
+    same(r.beats.length, 1, `${tag}: timers registered`)
+    same(cr.keys, 1, `${tag}: store key lists in the delivering beat`)
+    const gets = [...cr.gets].filter(([k]) => /^intercomf?:/.test(k)).map(([, c]) => c)
+    assert.ok(gets.length > 0 && gets.every(c => c <= 1), `${tag}: gets per intercom key: ${gets}`)
+    const sets = [...cr.sets].filter(([k]) => /^ackf?:/.test(k)).map(([, c]) => c)
+    assert.ok(sets.length > 0 && sets.every(c => c <= 2), `${tag}: writes per ack: ${sets}`)
+  }
 })
 
 await test('intercom cost: a beat with no intercom message lists the store keys once', async () => {
@@ -3516,6 +4317,229 @@ await test('intercom sweep: a day-old message goes at the board read only when e
   await tickBeat(r)
   same(icSent(r).length, 1, 'prompts to the listed session at its next beat')
   assert.match(icSent(r)[0] ?? '', /sent late, was due (\S+ )?\d\d:\d\d: late/, `the prompt: ${icSent(r)[0]}`)
+})
+
+// ---- /intercom filters: the recipients across a /clear and a resume, the record version, the skip id, the preview and list wording.
+//   A filtered confirm stores the message as v 2; an unfiltered one stays v 1; readers take both.
+//   A /clear writes the new id's act as the time of the /clear.
+//   skip:<id4> must be exactly four characters, and one that two sessions share is refused and names each.
+//   A filtered preview due later says `Sessions that open later do not get it.`
+//   A closed session's list row reads `<id4> no longer open`, with no message state after it.
+//   The refusals: `Add a filter after to.`, `Write the filter with no spaces.`, `Use active:<N>m or active:<N>h, N above 0.`.
+const TWIN = 'bbbb1111-1111-2222-3333-444444444444' // shares OTHER's short id, bbbb
+const RESUMED = '10101010-2020-3030-4040-505050505050'
+
+await test('intercom recipients: a filtered message reaches a /clear of a listed session, and not a resume after that /clear before it is due', async () => {
+  const due = NOW + 60_000
+  const control = await icSeed({ filter: 'repo:repo-b', due })
+  await fire(control.r, 'session.end', { sessionId: OTHER, reason: 'clear' })
+  control.r.sid = NEW_ID
+  control.r.now = due
+  await tickBeat(control.r)
+  same(icSent(control.r).length, 1, 'the /clear of a listed session gets the filtered message once')
+  const h = await icSeed({ filter: 'repo:repo-b', due })
+  await fire(h.r, 'session.end', { sessionId: OTHER, reason: 'clear' })
+  h.r.sid = NEW_ID
+  await fire(h.r, 'session.end', { sessionId: NEW_ID, reason: 'resume' })
+  h.r.sid = RESUMED
+  h.r.now = due
+  await tickBeat(h.r)
+  same(icSent(h.r).length, 0, 'the resume after the /clear, before due, gets the filtered message')
+})
+
+await test('intercom confirm: a filtered message is stored as version 2, and an unfiltered one stays version 1', async () => {
+  const h = await icHost({ store: FSESS() })
+  await icCmd(h, 'to repo:repo-b wifi cuts off soon')
+  await icCmd(h, 'confirm')
+  same(icfKeys(h.store).length, 1, 'filtered message keys under intercomf:')
+  same(h.store.get(icfKeys(h.store)[0])?.v, 2, 'version of a filtered message')
+  same([...h.store.keys()].filter(k => k.startsWith('intercom:')), [], 'intercom: keys for a filtered message')
+  const plain = await icHost({ store: FSESS() })
+  await icCmd(plain, 'wifi cuts off soon')
+  await icCmd(plain, 'confirm')
+  same(msgOf(plain.store)?.v, 1, 'version of an unfiltered message')
+  same(icfKeys(plain.store), [], 'intercomf: keys for an unfiltered message')
+})
+
+await test('intercom delivery: a version 2 message reaches the session it lists, as a version 1 one does', async () => {
+  const { r, store } = await icSeed({ v: 2, filter: 'repo:repo-b' })
+  r.now = NOW
+  await tickBeat(r)
+  same(icSent(r).length, 1, 'prompts to the listed session for a version 2 message')
+  same(store.has('ackf:m1:' + OTHER), true, 'the ack of a version 2 message is stored under ackf:')
+  same(store.has('ack:m1:' + OTHER), false, 'the ack of a version 2 message is not stored under ack:')
+})
+
+await test('intercom sweep: a 0.1.25 sweep, which reads only intercom: and ack: keys, leaves a filtered message and its ackf: ack alone', async () => {
+  // What 0.1.25 scans and deletes: an intercom: value it cannot read (any v but 1), and an ack: whose message is gone.
+  const oldSweep = store => {
+    for (const k of [...store.keys()]) if (k.startsWith('intercom:') && store.get(k)?.v !== 1) store.delete(k)
+    const msgs = new Set([...store.keys()].filter(k => k.startsWith('intercom:')).map(k => k.slice('intercom:'.length)))
+    for (const k of [...store.keys()]) if (k.startsWith('ack:') && !msgs.has(k.slice('ack:'.length, k.lastIndexOf(':')))) store.delete(k)
+  }
+  const h = await icHost({ store: FSESS() })
+  await icCmd(h, 'to repo:repo-b wifi cuts off soon')
+  await icCmd(h, 'confirm')
+  const [msgKey] = icfKeys(h.store)
+  same(icfKeys(h.store).length, 1, 'the filtered message is stored under intercomf:')
+  const r = await icHost({ sid: OTHER, repoRoot: '/home/u/repo-b', store: h.store })
+  await tickBeat(r)
+  same(icSent(r).length, 1, 'the filtered message reaches the listed session')
+  const ackKey = 'ackf:' + msgKey.slice('intercomf:'.length) + ':' + OTHER
+  oldSweep(h.store)
+  same([h.store.has(msgKey), h.store.has(ackKey)], [true, true], 'after a 0.1.25 sweep: the filtered message and its ack')
+})
+
+await test('intercom list and sweep: a filtered message under intercomf: gets its row, a day-old one every listed session acked goes at the board read, and an ack whose message is gone goes too', async () => {
+  const OLD = NOW - 86_400_001
+  const store = new Map([
+    ['sess:' + OTHER, raw({ repo: 'repo-b', at: NOW })],
+    ['intercomf:m1', { v: 2, from: ID, fromName: 'repo-a', at: NOW, due: NOW, action: 'message', text: 'wifi cuts off soon', filter: 'repo:repo-b', recipients: [OTHER] }],
+    ['ackf:m1:' + OTHER, { state: 'queued', at: NOW }],
+    ['intercomf:done', { v: 2, from: ID, fromName: 'repo-a', at: OLD, due: OLD, action: 'message', text: 'done', filter: 'repo:repo-b', recipients: [OTHER] }],
+    ['ackf:done:' + OTHER, { state: 'queued', at: OLD }],
+    ['ack:gone:' + OTHER, { state: 'queued', at: OLD }],
+  ])
+  const h = await icHost({ store })
+  assert.match((await icCmd(h, '')).text, /^ +bbbb queued\s/m, 'no row for the filtered message')
+  await boardText(h)
+  same([store.has('intercomf:done'), store.has('ackf:done:' + OTHER)], [false, false], 'the day-old filtered message every listed session acked, and its ack')
+  same(store.has('ack:gone:' + OTHER), false, 'the ack whose message is gone')
+  same([store.has('intercomf:m1'), store.has('ackf:m1:' + OTHER)], [true, true], 'control: the live filtered message and its ack')
+})
+
+await test('intercom activity: a /clear writes the new id\'s act time as the time of the /clear, so active:30m still matches it', async () => {
+  const h = await start()
+  await fire(h, 'session.start', {})
+  h.now = NOW + 60_000
+  await fire(h, 'session.end', { sessionId: ID, reason: 'clear' })
+  h.sid = NEW_ID
+  await tickBeat(h)
+  same(h.store.get('sess:' + NEW_ID)?.act, NOW + 60_000, 'act of the entry after a /clear')
+})
+
+await test('intercom activity: a turn start sets the session working before the clock is read for its act time', async () => {
+  const h = await start()
+  await fire(h, 'session.start', {})
+  const clock = h.$.clock.now
+  let release
+  const held = new Promise(res => { release = res })
+  // Only the read the turn start makes (clockAt in register.mjs) waits; the beat's own reads run at once.
+  let sawHold = false
+  h.$.clock.now = async () => { if (/\bclockAt\b/.test(new Error().stack)) { sawHold = true; await held } return clock() }
+  const turn = fire(h, 'turn.start', { text: '', turnId: 't1' })
+  await tickBeat(h)
+  same(sawHold, true, 'the clock read of clockAt waited on the hold, so the helper still has its name')
+  same(lib.readEntry(h.store.get('sess:' + ID))?.state, 'working', 'the entry written during the clock read')
+  release()
+  await turn
+})
+
+await test('intercom filter: a skip id that two sessions share is refused, names both, and writes no draft', async () => {
+  const store = FSESS()
+  store.set('sess:' + TWIN, raw({ repo: 'repo-e', branch: 'main', state: 'working', act: NOW - 60_000 }))
+  const h = await icHost({ store })
+  const text = (await icCmd(h, 'to skip:bbbb wifi cuts off soon')).text
+  assert.ok(text.startsWith('Nothing was saved.'), `not refused: ${JSON.stringify(text)}`)
+  const lines = text.split('\n')
+  const rows = lines.filter(l => /^ +bbbb /.test(l))
+  same(rows.map(r => lines[lines.indexOf(r) - 1].trim().split(' ')[0]).sort(), ['repo-b', 'repo-e'], 'the two rows under their repo headers')
+  same(icDraft(h), undefined, 'a draft written for a refused skip')
+})
+
+await test('intercom preview: a Skip row names each skipped session by its short id', async () => {
+  const text = await filterPreview('skip:bbbb,skip:cccc')
+  const row = text.split('\n').find(l => l.startsWith('Skip: '))
+  assert.ok(row, `no Skip row: ${JSON.stringify(text)}`)
+  assert.ok(row.includes('bbbb') && row.includes('cccc'), `the Skip row misses a short id: ${row}`)
+  same(row, 'Skip: bbbb (repo-b), cccc (repo-d)', 'the Skip row names each session by the repo of its entry')
+})
+
+await test('intercom preview: the match count reads 1 session matches: or 3 sessions match:, and the not-matched line reads 1 open session does not match.', async () => {
+  const one = (await filterPreview('repo:repo-c')).split('\n')
+  assert.ok(one.includes('1 session matches:'), `one matched: ${JSON.stringify(one)}`)
+  const three = (await filterPreview('repo:repo-b,repo:repo-c')).split('\n')
+  assert.ok(three.includes('3 sessions match:'), `three matched: ${JSON.stringify(three)}`)
+  assert.ok(three.includes('1 open session does not match.'), `one not matched: ${JSON.stringify(three)}`)
+  const two = (await filterPreview('repo:repo-b')).split('\n')
+  const at = two.indexOf('2 open sessions do not match.')
+  assert.ok(at > 0 && two[at - 1] === '', `no blank line above the two not-matched: ${JSON.stringify(two)}`)
+})
+
+await test('intercom preview: a filtered message due later says sessions that open later do not get it', async () => {
+  const text = (await icCmd(await icHost({ store: FSESS() }), 'in 30m to repo:repo-b wifi cuts off soon')).text
+  assert.ok(text.split('\n').includes('Sessions that open later do not get it.'), `no row: ${JSON.stringify(text)}`)
+  assert.doesNotMatch(text, /will get it|also get it/, 'a row says a session that opens later gets it')
+})
+
+await test('intercom parse: skip: takes exactly four hex characters; a 3-character, a 5-character or a non-hex id is refused and names skip:<4-character id>', () => {
+  for (const id of ['abc', 'bbbbb', 'zzzz']) {
+    const r = lib.parseIntercom(`to skip:${id} wifi cuts off soon`, NOW, 0)
+    assert.ok(r && r.ok === false, `skip:${id} was not refused: ${JSON.stringify(r)}`)
+    assert.ok(r.why.includes('skip:<4-character id>'), `the refusal of skip:${id} does not name the skip form: ${JSON.stringify(r.why)}`)
+  }
+})
+
+await test('intercom parse: a space after a comma in the filter is refused with Write the filter with no spaces.', () => {
+  const r = lib.parseIntercom('to repo:repo-b, waiting wifi cuts off soon', NOW, 0)
+  assert.ok(r && r.ok === false && r.why.includes('Write the filter with no spaces.'), `a spaced filter: ${JSON.stringify(r)}`)
+})
+
+await test('intercom parse: active:0m is refused with Use active:<N>m or active:<N>h, N above 0.', () => {
+  const r = lib.parseIntercom('to active:0m wifi cuts off soon', NOW, 0)
+  assert.ok(r && r.ok === false && r.why.includes('Use active:<N>m or active:<N>h, N above 0.'), `active:0m: ${JSON.stringify(r)}`)
+})
+
+await test('intercom list: a closed session row reads its short id and no longer open, with no message state after it', async () => {
+  const store = new Map([['intercom:m1', { v: 1, from: ID, fromName: 'repo-a', at: NOW, due: NOW + 1_800_000, action: 'message', text: 'later', recipients: [OTHER] }]])
+  const h = await icHost({ store })
+  const text = (await icCmd(h, '')).text
+  assert.ok(text.split('\n').includes('    ' + s4(OTHER) + ' no longer open'), `the closed row: ${JSON.stringify(text)}`)
+})
+
+await test('intercom list: a session row reads its id, the message state in a column of 14, the activity, then the full branch last', async () => {
+  const A = '1a01aaaa-1111-2222-3333-444444444444'
+  const B = '2b02bbbb-1111-2222-3333-444444444444'
+  const DUE = NOW - 60_000
+  const store = new Map([
+    ['sess:' + A, raw({ repo: 'repo-f', branch: 'main', state: 'working', act: NOW - 120_000 })],
+    ['sess:' + B, raw({ repo: 'repo-g', branch: 'lane/merge-fix-thing', state: 'waiting', act: NOW - 120_000 })],
+    ['intercom:m1', msgRow({ recipients: [A, B], at: DUE, due: DUE })],
+    ['ack:m1:' + A, { state: 'queued', at: DUE }],
+    ['ack:m1:' + B, { state: 'refused', at: DUE }],
+  ])
+  const text = (await icCmd(await icHost({ store }), '')).text
+  const lines = text.split('\n')
+  const aRow = '      1a01 ' + 'queued'.padEnd(14) + 'active 2m ago main'
+  const bRow = '      2b02 ' + 'refused'.padEnd(14) + 'active 2m ago lane/merge-fix-thing'
+  assert.ok(lines.includes(aRow), `no row ${JSON.stringify(aRow)}: ${JSON.stringify(lines)}`)
+  assert.ok(lines.includes(bRow), `no row ${JSON.stringify(bRow)}: ${JSON.stringify(lines)}`)
+  same(rowsOver(text), [], 'rows over 60 characters')
+})
+
+await test('intercom preview: a skip id that no open session has says No open session has the id, and drops the 0 open sessions row', async () => {
+  const lines = (await filterPreview('skip:d0d0')).split('\n')
+  assert.ok(lines.includes('No open session has the id d0d0.'), `no No open session has the id d0d0. row: ${JSON.stringify(lines)}`)
+  assert.ok(!lines.some(l => l.startsWith('0 open session')), `a 0 open sessions row is still shown: ${JSON.stringify(lines)}`)
+})
+
+await test('intercom confirm: a filtered message says 2 sessions match., and due later also says Sessions that open later do not get it.', async () => {
+  const h = await icHost({ store: FSESS() })
+  await icCmd(h, 'in 30m to repo:repo-b wifi cuts off soon')
+  const lines = (await icCmd(h, 'confirm')).text.split('\n')
+  assert.ok(lines.includes('2 sessions match.'), `no 2 sessions match. row: ${JSON.stringify(lines)}`)
+  assert.ok(lines.includes('Sessions that open later do not get it.'), `no Sessions that open later row: ${JSON.stringify(lines)}`)
+})
+
+await test('intercom confirm: a draft whose filter matches no session at confirm says The draft stays., then To drop it, type: and /intercom cancel on its own row', async () => {
+  const store = FSESS()
+  const h = await icHost({ store })
+  await icCmd(h, 'to repo:repo-b wifi cuts off soon')
+  for (const k of [...store.keys()]) if (k.startsWith('sess:')) store.delete(k)
+  const lines = (await icCmd(h, 'confirm')).text.split('\n')
+  const at = lines.indexOf('The draft stays.')
+  assert.ok(at >= 0, `no The draft stays. row: ${JSON.stringify(lines)}`)
+  same(lines.slice(at + 1).filter(l => l !== ''), ['To drop it, type:', '/intercom cancel'], 'the rows after The draft stays.')
 })
 
 await test('intercom text: <, quotes, //, and a newline reach the recipient exactly as typed', async () => {
