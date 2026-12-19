@@ -388,6 +388,7 @@ MAIN_STEPS = [
     'Reply judge fixture suite',
     'Prose judge fixture suite',
     'SendMessage state fixture suite',
+    'Send fill fixture suite',
     'Refusal note fixture suite',
     'Refusal note agent row suite',
     'Refusal note route row suite',
