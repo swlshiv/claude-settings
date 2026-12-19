@@ -10,8 +10,9 @@ link, so a move edits one entry. This check refuses two things:
   2. an `artifact:<id>` cite whose id is not in the registry.
 
 It reads the decisions folder and the debts folder of the working tree (each `.md`, any depth), and every string of
-each roadmap step (`roadmap/data/steps/*.json`) on the record branch, from the local ref, else origin's. Briefs,
-handoffs and every other folder are working files and are not read. A registry that cannot be read is a FAIL.
+each roadmap step (`roadmap/data/steps/*.json`) on origin's record branch, read by `ruled_store.step_texts`; a local
+record branch that origin does not hold is not read. Briefs, handoffs and every other folder are working files and are
+not read.
 
     python3 lint/check_artifact_cites.py [--root DIR] [--steps refuse|list]
 
@@ -19,9 +20,9 @@ handoffs and every other folder are working files and are not read. A registry t
 leaves the exit code to the decisions and debts: the mode for a repo whose steps still hold links that triage has not
 yet moved, because lanes never write the roadmap.
 
-Exit 0: no FAIL. Exit 1: a FAIL line for each find. Exit 2: a read that could not run (git did not start), as
-`check_artifact_cites: unknown: ...`; never a pass. Cost: one pass over the record files, and two git processes
-for the steps; no network, no timer.
+Exit 0: no FAIL. Exit 1: a FAIL line for each find. Exit 2: a read that could not run (git did not start or
+failed, or the layout or the registry cannot be read), as `check_artifact_cites: unknown: ...`; never a pass. Cost:
+one pass over the record files, and two git processes for the steps (a repository test, then the read), bounded by `ruled_store.GIT_TIMEOUT`; no network.
 """
 import argparse
 import json
@@ -33,11 +34,10 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 import layout  # noqa: E402  the one home of the registry and of every kind's path
-import _nowindow  # noqa: E402  the one home of a no-window child start
+import ruled_store  # noqa: E402  the one home of the step folder reader
 
 BARE_LINK = re.compile(r"claude\.ai/(?:code/)?artifact/[A-Za-z0-9_-]", re.I)
 CITE = re.compile(r"(?<![A-Za-z0-9_-])artifact:([A-Za-z0-9_-]+)")
-STEP_FOLDER = "roadmap/data/steps"  # the record branch's steps, as skills/project-ops/scripts/scaffold.py makes them
 FAIL, LIST = "check_artifact_cites: FAIL: ", "check_artifact_cites: LIST: "
 
 
@@ -84,47 +84,19 @@ def record_files(root, kind):
     return found
 
 
-def git(root, *args, data=None):
-    try:
-        return _nowindow.run(["git", "-C", root, *args], capture_output=True, input=data)
-    except OSError as err:
-        raise Unknown("git did not start (%s)" % type(err).__name__)
-
-
 def step_files(root):
-    """[(path, text)] of each step on the record branch: the local ref, else origin's. [] when neither ref is there."""
-    branch = layout.record_branch(root)
-    for ref in ("refs/heads/" + branch, "refs/remotes/origin/" + branch):
-        probe = git(root, "rev-parse", "--verify", "-q", ref + "^{commit}")
-        if probe.returncode == 1:
-            continue
-        if probe.returncode != 0:
-            raise Unknown("git cannot read %s" % ref)
-        listed = git(root, "ls-tree", "-r", ref, "--", STEP_FOLDER)
-        if listed.returncode != 0:
-            raise Unknown("git cannot list %s" % ref)
-        entries = []
-        for line in listed.stdout.decode("utf-8", "replace").splitlines():
-            meta, _, name = line.partition("\t")
-            parts = meta.split()
-            if len(parts) == 3 and parts[1] == "blob" and name.endswith(".json"):
-                entries.append((name, parts[2]))
-        if not entries:
-            return []
-        blobs = git(root, "cat-file", "--batch", data="".join(sha + "\n" for _, sha in entries).encode())
-        if blobs.returncode != 0:
-            raise Unknown("git cannot read the steps of %s" % ref)
-        out, pos, found = blobs.stdout, 0, []
-        for name, sha in entries:
-            end = out.index(b"\n", pos)
-            head = out[pos:end].split()
-            if len(head) != 3 or head[0].decode() != sha:
-                raise Unknown("git gave no blob for %s" % name)
-            size = int(head[2])
-            found.append((name, out[end + 1:end + 1 + size].decode("utf-8", "replace")))
-            pos = end + 1 + size + 1
-        return found
-    return []
+    """[(path, text)] of each step on origin's record branch, as `ruled_store.step_texts` reads them. [] when origin
+    holds no such branch or no steps folder. Raises Unknown when the read could not run, and when `root` is no git
+    repository (the reader answers "absent" for that, so a check that scanned no step would pass)."""
+    code, _ = ruled_store._git(root, ["rev-parse", "--git-dir"])
+    if code != 0:
+        raise Unknown("%s is no git repository, or git cannot be read" % root)
+    texts, state = ruled_store.step_texts(root)
+    if state == "absent":
+        return []
+    if state != "ok":
+        raise Unknown("the steps cannot be read (%s)" % state)
+    return sorted(texts.items())
 
 
 def step_findings(text, known):
@@ -140,10 +112,7 @@ def step_findings(text, known):
 def check(root, steps_mode):
     """(fail lines, list lines) for the repo at `root`."""
     fails, listed = [], []
-    try:
-        known = {entry["id"] for entry in layout.artifacts(root)}
-    except layout.LayoutError as err:
-        return [FAIL + "the artifacts registry cannot be read: %s" % err], listed
+    known = {entry["id"] for entry in layout.artifacts(root)}
     for kind in ("decisions", "debts"):
         for rel, text in record_files(root, kind):
             fails.extend("%s%s:%d: %s" % (FAIL, rel, number, what) for number, what in findings(text, known))
@@ -168,8 +137,8 @@ def main(argv):
         print("check_artifact_cites: unknown: %s" % err)
         return 2
     except layout.LayoutError as err:
-        print(FAIL + "the layout cannot be read: %s" % err)
-        return 1
+        print("check_artifact_cites: unknown: the layout cannot be read: %s" % err)
+        return 2
     for line in fails + listed:
         print(line)
     return 1 if fails else 0
