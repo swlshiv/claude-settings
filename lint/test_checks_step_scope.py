@@ -1963,6 +1963,12 @@ READY_LIST_SKIPS = {
     ("checks-windows", "Mod and map-skill tests"): "a test suite with an install step, about 62 s here; CI runs it on the ready pull request",
     ("checks-windows-rest-2", "Unknown-read contract (guard + session_start)"): "its command is bare python, written for the Windows runner, "
                                                                                  "which this Mac lacks; the checks job runs the same script as python3",
+    ("checks-install-checkout", "Case verdicts (shard 1 of 3)"): "prints the install suite's per-case lines from its log; the suite step "
+                                                                 "above decides the verdict, and this step fails on CI when the log is lost",
+    ("checks-install-checkout-2", "Case verdicts (shard 2 of 3)"): "prints the install suite's per-case lines from its log; the suite step "
+                                                                   "above decides the verdict, and this step fails on CI when the log is lost",
+    ("checks-install-checkout-3", "Case verdicts (shard 3 of 3)"): "prints the install suite's per-case lines from its log; the suite step "
+                                                                   "above decides the verdict, and this step fails on CI when the log is lost",
 }
 SETUP_USES = ("actions/checkout", "actions/setup-", "actions/cache/")  # setup, and the CI cache steps that keep state between runs
 INSTALL_PART = re.compile(r"(?:npm|pnpm|yarn)\s+(?:ci|install)\b|(?:pip3?|pipx)\s+install\b")  # matched at the start of one command
