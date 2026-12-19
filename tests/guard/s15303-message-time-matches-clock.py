@@ -280,74 +280,6 @@ for mark, mark_name in MTC_LIST_FORMS:
     mtc_allow("a list marker, " + mark_name + ", before a label header at the clock's own minute is allowed",
               mark + "Coordinator, 20:22 CST: x", clock=MTC_LIST_CLOCK)
 
-# ---- mail send: a Bash call that runs `mail send` sends its body, and the body's first non-blank line is judged the same
-# way as a send_message's first line, by the one text test both paths call. The body is read by send_texts
-# (hooks/send_text.py): a heredoc, a here-string, a piped echo, or the file of --body-file. A command that only quotes
-# the words sends nothing, so a header inside it passes.
-MTC_SEND_CMD = "bin/mail send --to coordinator --kind inform"
-MTC_SEND_BODY_DIR = os.path.join(ROOT, "mailbody")  # the cwd of the --body-file cases: one file, a header 18 minutes ahead
-
-
-def write_mtc_send_body():
-    """The --body-file folder: body.md, whose first line is a header 18 minutes ahead of the clock."""
-    os.makedirs(MTC_SEND_BODY_DIR, exist_ok=True)
-    with open(os.path.join(MTC_SEND_BODY_DIR, "body.md"), "w", encoding="utf-8") as handle:
-        handle.write("Coordinator 13:40 CST: pick 1 taken\n")
-
-
-lazy_fixture([MTC_SEND_BODY_DIR], write_mtc_send_body)
-
-
-def mtc_send_refuse(name, command, cwd=NOGIT, clock=MTC_CLOCK, carries=("13:22 CST",)):
-    """A Bash call whose `mail send` body is a header off the clock. The guard refuses the call, and the reason names the
-    rule, the clock and the now-central helper. `carries` is the clock's time the reason must print."""
-    sh("message-time-matches-clock: " + name, command, "deny", rule=MTC_RULE, cwd=cwd, env=mtc_env(clock),
-       carries=tuple(carries) + (NOW_CENTRAL_PATH,))
-
-
-def mtc_send_allow(name, command, cwd=NOGIT, clock=MTC_CLOCK):
-    """A Bash call the guard lets through silently: its send body passes, or the call sends nothing."""
-    sh("message-time-matches-clock: " + name, command, "allow", cwd=cwd, env=mtc_env(clock), silent=True)
-
-
-# Refused: a heredoc, a here-string, a piped echo and a --body-file, each with a header 18 minutes ahead as the body.
-mtc_send_refuse("a mail send heredoc whose body is a header 18 minutes ahead is refused",
-                MTC_SEND_CMD + " --body-file - <<'EOF'\nCoordinator 13:40 CST: pick 1 taken\nEOF")
-mtc_send_refuse("a mail send here-string whose body is a header 18 minutes ahead is refused",
-                MTC_SEND_CMD + " --body-file - <<< 'Coordinator 13:40 CST: pick 1 taken'")
-mtc_send_refuse("a mail send fed by a piped echo whose body is a header 18 minutes ahead is refused",
-                "echo 'Coordinator 13:40 CST: pick 1 taken' | " + MTC_SEND_CMD + " --body-file -")
-mtc_send_refuse("a mail send --body-file whose file opens with a header 18 minutes ahead is refused",
-                MTC_SEND_CMD + " --body-file body.md", cwd=MTC_SEND_BODY_DIR)
-# Refused: the first non-blank line of the body is the one judged, so a blank line above the header does not hide it.
-mtc_send_refuse("a mail send heredoc whose body opens with a blank line still judges its first non-blank line",
-                MTC_SEND_CMD + " --body-file - <<'EOF'\n\nCoordinator 13:40 CST: pick 1 taken\nEOF")
-# Passes: a body header at the clock's own minute, or behind it, and a stamp on line 2 of the body.
-mtc_send_allow("a mail send heredoc whose header is at the clock's own minute is allowed",
-               MTC_SEND_CMD + " --body-file - <<'EOF'\nCoordinator 13:22 CST: pick 1 taken\nEOF")
-mtc_send_allow("a mail send heredoc whose header is 10 minutes behind is allowed: a stamp behind the clock passes",
-               MTC_SEND_CMD + " --body-file - <<'EOF'\nCoordinator 13:12 CST: pick 1 taken\nEOF")
-mtc_send_allow("a mail send heredoc whose stamp sits on line 2 is allowed: the first line is a status line",
-               MTC_SEND_CMD + " --body-file - <<'EOF'\nStatus: PR 12 merged.\nCoordinator 13:40 CST: pick 1 taken\nEOF")
-mtc_send_allow("a mail send heredoc whose body opens with a date-led line 18 minutes ahead is allowed: no header",
-               MTC_SEND_CMD + " --body-file - <<'EOF'\n2026-11-07 13:40 CST: go\nEOF")
-# Passes: a body whose first line opens with a bullet or a table bar is no header, though a stamp 3 minutes ahead follows.
-mtc_send_allow("a mail send heredoc whose body opens with a bullet, - 19:25 CST: merge, 3 minutes ahead is allowed",
-               MTC_SEND_CMD + " --body-file - <<'EOF'\n- 19:25 CST: merge\nEOF", clock=MTC_EVENING)
-mtc_send_allow("a mail send heredoc whose body opens with a table cell, | 19:25 CST | merge |, 3 minutes ahead is allowed",
-               MTC_SEND_CMD + " --body-file - <<'EOF'\n| 19:25 CST | merge |\nEOF", clock=MTC_EVENING)
-# Refused: the same list-marker forms as the send_message cases above, as the first line of a mail send heredoc.
-for mark, mark_name in MTC_LIST_FORMS:
-    mtc_send_refuse("a mail send heredoc whose body opens with a list marker, " + mark_name + ", before a label is refused",
-                    MTC_SEND_CMD + " --body-file - <<'EOF'\n" + mark + "Coordinator, 20:40 CST: x\nEOF",
-                    clock=MTC_LIST_CLOCK, carries=("20:22 CST",))
-    mtc_send_allow("a mail send heredoc whose body opens with a list marker, " + mark_name + ", before a label at the clock's own minute is allowed",
-                   MTC_SEND_CMD + " --body-file - <<'EOF'\n" + mark + "Coordinator, 20:22 CST: x\nEOF", clock=MTC_LIST_CLOCK)
-# Passes: an echo that only quotes `mail send` runs no send, so the header inside its words is not judged.
-mtc_send_allow("an echo that quotes a mail send with a header in it runs no send and is allowed",
-               'echo "bin/mail send --to coordinator --kind inform <<EOF Coordinator 13:40 CST: pick 1 taken EOF"')
-
-
 # ---- the written values: ArtifactData `added`, a roadmap step's `updatedAt`, a literal `updatedAt` in Bash
 # The same rule on more tools. Only these written values are judged, as ISO-8601 instants with an offset (`Z` or
 # +-HH:MM): `added` in an ArtifactData write (set, update, each write of a batch) to collection `items`; `updatedAt`
@@ -693,5 +625,74 @@ mtc_bash("a Bash > compare of updatedAt to 14:30 at -06:00 is allowed: a compare
 mtc_set("an added 14 minutes ahead in items, at a CDT clock of 09:26, is refused: the reason prints -05:00", "deny",
         {"id": "silent-undo-edit-pass", "added": "2026-07-08T14:40:00Z"},
         clock=MTC_CDT_CLOCK, carries=MTC_CDT_CARRIES, lacks=("-06:00",))
+
+# These send cases sit after the Bash write cases: the shape variants (section 43899) take this rule's first
+# plain Bash deny row as its canonical, and that row holds its stamp inline.
+# ---- mail send: a Bash call that runs `mail send` sends its body, and the body's first non-blank line is judged the same
+# way as a send_message's first line, by the one text test both paths call. The body is read by send_texts
+# (hooks/send_text.py): a heredoc, a here-string, a piped echo, or the file of --body-file. A command that only quotes
+# the words sends nothing, so a header inside it passes.
+MTC_SEND_CMD = "bin/mail send --to coordinator --kind inform"
+MTC_SEND_BODY_DIR = os.path.join(ROOT, "mailbody")  # the cwd of the --body-file cases: one file, a header 18 minutes ahead
+
+
+def write_mtc_send_body():
+    """The --body-file folder: body.md, whose first line is a header 18 minutes ahead of the clock."""
+    os.makedirs(MTC_SEND_BODY_DIR, exist_ok=True)
+    with open(os.path.join(MTC_SEND_BODY_DIR, "body.md"), "w", encoding="utf-8") as handle:
+        handle.write("Coordinator 13:40 CST: pick 1 taken\n")
+
+
+lazy_fixture([MTC_SEND_BODY_DIR], write_mtc_send_body)
+
+
+def mtc_send_refuse(name, command, cwd=NOGIT, clock=MTC_CLOCK, carries=("13:22 CST",)):
+    """A Bash call whose `mail send` body is a header off the clock. The guard refuses the call, and the reason names the
+    rule, the clock and the now-central helper. `carries` is the clock's time the reason must print."""
+    sh("message-time-matches-clock: " + name, command, "deny", rule=MTC_RULE, cwd=cwd, env=mtc_env(clock),
+       carries=tuple(carries) + (NOW_CENTRAL_PATH,))
+
+
+def mtc_send_allow(name, command, cwd=NOGIT, clock=MTC_CLOCK):
+    """A Bash call the guard lets through silently: its send body passes, or the call sends nothing."""
+    sh("message-time-matches-clock: " + name, command, "allow", cwd=cwd, env=mtc_env(clock), silent=True)
+
+
+# Refused: a heredoc, a here-string, a piped echo and a --body-file, each with a header 18 minutes ahead as the body.
+mtc_send_refuse("a mail send heredoc whose body is a header 18 minutes ahead is refused",
+                MTC_SEND_CMD + " --body-file - <<'EOF'\nCoordinator 13:40 CST: pick 1 taken\nEOF")
+mtc_send_refuse("a mail send here-string whose body is a header 18 minutes ahead is refused",
+                MTC_SEND_CMD + " --body-file - <<< 'Coordinator 13:40 CST: pick 1 taken'")
+mtc_send_refuse("a mail send fed by a piped echo whose body is a header 18 minutes ahead is refused",
+                "echo 'Coordinator 13:40 CST: pick 1 taken' | " + MTC_SEND_CMD + " --body-file -")
+mtc_send_refuse("a mail send --body-file whose file opens with a header 18 minutes ahead is refused",
+                MTC_SEND_CMD + " --body-file body.md", cwd=MTC_SEND_BODY_DIR)
+# Refused: the first non-blank line of the body is the one judged, so a blank line above the header does not hide it.
+mtc_send_refuse("a mail send heredoc whose body opens with a blank line still judges its first non-blank line",
+                MTC_SEND_CMD + " --body-file - <<'EOF'\n\nCoordinator 13:40 CST: pick 1 taken\nEOF")
+# Passes: a body header at the clock's own minute, or behind it, and a stamp on line 2 of the body.
+mtc_send_allow("a mail send heredoc whose header is at the clock's own minute is allowed",
+               MTC_SEND_CMD + " --body-file - <<'EOF'\nCoordinator 13:22 CST: pick 1 taken\nEOF")
+mtc_send_allow("a mail send heredoc whose header is 10 minutes behind is allowed: a stamp behind the clock passes",
+               MTC_SEND_CMD + " --body-file - <<'EOF'\nCoordinator 13:12 CST: pick 1 taken\nEOF")
+mtc_send_allow("a mail send heredoc whose stamp sits on line 2 is allowed: the first line is a status line",
+               MTC_SEND_CMD + " --body-file - <<'EOF'\nStatus: PR 12 merged.\nCoordinator 13:40 CST: pick 1 taken\nEOF")
+mtc_send_allow("a mail send heredoc whose body opens with a date-led line 18 minutes ahead is allowed: no header",
+               MTC_SEND_CMD + " --body-file - <<'EOF'\n2026-11-07 13:40 CST: go\nEOF")
+# Passes: a body whose first line opens with a bullet or a table bar is no header, though a stamp 3 minutes ahead follows.
+mtc_send_allow("a mail send heredoc whose body opens with a bullet, - 19:25 CST: merge, 3 minutes ahead is allowed",
+               MTC_SEND_CMD + " --body-file - <<'EOF'\n- 19:25 CST: merge\nEOF", clock=MTC_EVENING)
+mtc_send_allow("a mail send heredoc whose body opens with a table cell, | 19:25 CST | merge |, 3 minutes ahead is allowed",
+               MTC_SEND_CMD + " --body-file - <<'EOF'\n| 19:25 CST | merge |\nEOF", clock=MTC_EVENING)
+# Refused: the same list-marker forms as the send_message cases above, as the first line of a mail send heredoc.
+for mark, mark_name in MTC_LIST_FORMS:
+    mtc_send_refuse("a mail send heredoc whose body opens with a list marker, " + mark_name + ", before a label is refused",
+                    MTC_SEND_CMD + " --body-file - <<'EOF'\n" + mark + "Coordinator, 20:40 CST: x\nEOF",
+                    clock=MTC_LIST_CLOCK, carries=("20:22 CST",))
+    mtc_send_allow("a mail send heredoc whose body opens with a list marker, " + mark_name + ", before a label at the clock's own minute is allowed",
+                   MTC_SEND_CMD + " --body-file - <<'EOF'\n" + mark + "Coordinator, 20:22 CST: x\nEOF", clock=MTC_LIST_CLOCK)
+# Passes: an echo that only quotes `mail send` runs no send, so the header inside its words is not judged.
+mtc_send_allow("an echo that quotes a mail send with a header in it runs no send and is allowed",
+               'echo "bin/mail send --to coordinator --kind inform <<EOF Coordinator 13:40 CST: pick 1 taken EOF"')
 
 # =========================================================================== 5i. SendMessage to a cloud session
