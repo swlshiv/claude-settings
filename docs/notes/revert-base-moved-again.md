@@ -1,0 +1,1 @@
+- revert-base-moved-again: CI still fails a reverted pending commit wrongly when `origin/$BASE_REF` moved past the merge ref's base and changed the same file again. Seen: 2026-12-19 x1
