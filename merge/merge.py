@@ -5836,13 +5836,14 @@ def express_refusal(root, wt, base_ref, info):
     path = RULED_STORE_PATH.format(id=rid)
     import layout  # lint/layout.py: the one home of the record branch's name
     try:
-        tip = fetch_branch(root, layout.record_branch(root), EXPRESS_CITE)
+        record = layout.record_branch(root)
+        tip = fetch_branch(root, record, EXPRESS_CITE)
     except layout.LayoutError as e:  # an unreadable record-branch key is an unread store, never a fall back to the default name
         return f"unknown: the ruling store cannot be read, so ruling {rid} is unproven ({' '.join(str(e).split())[:300]})"
     except Stop as e:
         return f"unknown: the ruling store cannot be read, so ruling {rid} is unproven ({str(e).removesuffix(' ' + EXPRESS_CITE)})"
     if git(root, "cat-file", "-e", f"{tip}:{path}")[0]:
-        return f"ruling {rid} has no entry at origin/roadmap:{path}"
+        return f"ruling {rid} has no entry at origin/{record}:{path}"
     c, script = git(wt, "show", f"{base_ref}:{CI_SCOPE}")
     c2, base_tip = git(wt, "rev-parse", base_ref)
     jobs = re.search(r'^JOBS="([^"]*)"', script, re.M)
@@ -9917,11 +9918,11 @@ def idle_lanes_read(live, repo_dir=None):
 
 LIVE_PATH = "roadmap/live/live.json"  # triage commits the live file here on origin's roadmap branch at each batch merge
 # The owed line names the command. The could-not-read line deliberately does not (see IDLE_UNKNOWN_FIX) and never says "owed".
-IDLE_OWED = "merge: the idle-lanes pass is owed: the live file on origin/roadmap is %s. Run merge --idle-lanes --live FILE once triage has read it. " + IDLE_CITE
-IDLE_OWED_PARTLY = ("merge: the idle-lanes pass is owed: the live file on origin/roadmap is fresh but its report holds an unknown line, so it is only partly read (above). "
+IDLE_OWED = "merge: the idle-lanes pass is owed: the live file on origin/%(record)s is %(state)s. Run merge --idle-lanes --live FILE once triage has read it. " + IDLE_CITE
+IDLE_OWED_PARTLY = ("merge: the idle-lanes pass is owed: the live file on origin/%(record)s is fresh but its report holds an unknown line, so it is only partly read (above). "
                     "Fix what the unknown line names in the live file, then run merge --idle-lanes --live FILE. " + IDLE_CITE)
 IDLE_UNREAD = "merge: could not read %s (%s). No lane list was made from it, so no idle lane is named here. Read the live file again. " + IDLE_CITE
-IDLE_LIST_UNREAD = "the idle lanes in the live file on origin/roadmap"
+IDLE_LIST_UNREAD = "the idle lanes in the live file on origin/%(record)s"
 
 def idle_lanes_after_merge(root, commit, host, n, body, before=None):
     """After a landed merge onto the default branch: read the live file on origin/roadmap and print by what its list of idle lanes holds
@@ -9942,13 +9943,16 @@ def idle_lanes_after_merge(root, commit, host, n, body, before=None):
     a stale one's too (decision session-tiers holds the measure). A file stale by its age alone builds no report.
     The checks after it: one log of the merge (a second only when its range cannot be read), the step records in three git ls-tree and one
     git cat-file, and one open-pulls read only for a lane no earlier test skipped. One more `git ls-remote` only when the fetch fails."""
-    import layout  # lint/layout.py: the one home of the record branch's name
+    live_file = "the live file on the record branch"  # names the branch once it is read; the outer except below may fire first
     try:
+        import layout  # lint/layout.py: the one home of the record branch's name
         try:
             record = layout.record_branch(root)
         except layout.LayoutError as e:  # the pass never raises: an unreadable record-branch key reads as unreadable input
             say(IDLE_UNREAD % ("the record branch's name", " ".join(str(e).split())[:300]))
             return
+        live_file = f"the live file on origin/{record}"
+        list_unread = IDLE_LIST_UNREAD % {"record": record}
         try:
             fetch_branch(root, record, IDLE_CITE)
         except Stop:
@@ -9956,7 +9960,7 @@ def idle_lanes_after_merge(root, commit, host, n, body, before=None):
             lc, listed = git(root, "ls-remote", "--heads", "origin", f"refs/heads/{record}")
             if lc == 0 and not listed.strip():
                 return
-            say(IDLE_UNREAD % ("the live file on origin/roadmap", "the fetch of origin/roadmap failed"))
+            say(IDLE_UNREAD % (live_file, f"the fetch of origin/{record} failed"))
             return
         c, text = git(root, "show", f"refs/remotes/origin/{record}:{LIVE_PATH}")
         c2, merged_at = git(root, "show", "-s", "--format=%cI", commit)
@@ -9993,7 +9997,7 @@ def idle_lanes_after_merge(root, commit, host, n, body, before=None):
                 if minutes > limit:
                     why = f"it was read {minutes} minutes before this merge landed, past the roadmap build's {limit}-minute limit"
         if why is not None:
-            say(IDLE_UNREAD % ("the live file on origin/roadmap", why))
+            say(IDLE_UNREAD % (live_file, why))
         else:
             # The report prints as the command prints it, caught so a stale file's report lines stay unprinted when its list is read in full.
             report = io.StringIO()
@@ -10005,18 +10009,18 @@ def idle_lanes_after_merge(root, commit, host, n, body, before=None):
             if lines and (fresh or code or (partial and not lanes)):  # a line that says "above" has the report's unknown line above it
                 say(*lines)
             if code:
-                say(IDLE_UNREAD % (IDLE_LIST_UNREAD, "its report reads unknown, above"))
+                say(IDLE_UNREAD % (list_unread, "its report reads unknown, above"))
             elif lanes and not fresh:
-                say(IDLE_OWED % "stale (read before this merge landed)")
+                say(IDLE_OWED % {"record": record, "state": "stale (read before this merge landed)"})
             elif lanes and partial:
-                say(IDLE_OWED_PARTLY)
+                say(IDLE_OWED_PARTLY % {"record": record})
             elif partial:
-                say(IDLE_UNREAD % (IDLE_LIST_UNREAD, "its report holds an unknown line, above"))
+                say(IDLE_UNREAD % (list_unread, "its report holds an unknown line, above"))
             elif fresh:
                 return  # a fully read report is printed and nothing is owed
         idle_lanes_to_check(root, commit, host, n, body, raw, before)
     except Exception as e:
-        say(IDLE_UNREAD % ("the live file on origin/roadmap", f"{type(e).__name__}: {e}"))
+        say(IDLE_UNREAD % (live_file, f"{type(e).__name__}: {e}"))
 
 def idle_lanes_to_check(root, commit, host, n, body, raw, before=None):
     """The owed path's second source: each step the merge landed (Step trailers on the merge's commits) names a lane in its record on
@@ -10041,8 +10045,9 @@ def idle_lanes_to_check(root, commit, host, n, body, raw, before=None):
     if not slugs:
         return
     try:
+        import layout  # lint/layout.py: the one home of the record branch's name
         build = load_roadmap_build()
-        steps =build.load(build.Ref(pathlib.Path(root), "origin/roadmap"))["steps"]  # raises SystemExit when git cannot read the record branch
+        steps =build.load(build.Ref(pathlib.Path(root), f"origin/{layout.record_branch(root)}"))["steps"]  # raises SystemExit when git cannot read the record branch
     except (Exception, SystemExit) as e:
         say(f"unknown (the step records could not be read: {type(e).__name__}: {e}, so the merged lane is not named)")
         return
