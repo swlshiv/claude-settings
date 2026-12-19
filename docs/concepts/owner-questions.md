@@ -9,6 +9,7 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 - record: question-reviewer-agent-hook
 - record: owner-judge-test
 - record: decisions-reach-a-clickable-pick
+- record: pick-cites-ruling-before-send
 - record: cross-repo-question-checked
 - record: option-keys-are-letters
 - record: item-field-rendered

@@ -301,17 +301,19 @@ def _label_template(arg):
     return None
 
 
-def _registers_label(node, cites, wrappers=()) -> bool:
+def _registers_label(node, cites, wrappers=None) -> bool:
     """True when `node` is a registrar call whose label is one of `cites`, literally or as a rendered template.
 
     A cite whose slot opens with a %-spec shows the template unrendered, not a rendered label, and
     matches no template. Rendered text that holds a percent sign, as `94% ignored` does, still matches.
     `lb_add` renders `load-brake: ` before its label, so a cite may omit that prefix, except for a label
     that already starts with it: that label renders the prefix twice and only the doubled cite names it.
+    A wrapper built as `add("<prefix>: " + name, ...)` renders its prefix before the label it is called with, so a cite
+    may carry the prefix or omit it (as for `lb_add`); a cite that cuts the label short, or names another label, names no case.
     """
     if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.args):
         return False
-    fn = node.func.id
+    fn, wrappers = node.func.id, wrappers or {}
     if fn not in CASE_REGISTRARS and fn != LB_ADD and fn not in wrappers:
         return False
     cites = {c for c in cites if isinstance(c, str)}
@@ -324,6 +326,8 @@ def _registers_label(node, cites, wrappers=()) -> bool:
             return False
         (head, rx), is_template = template, True
     pats = [rx]
+    if fn in wrappers and fn not in CASE_REGISTRARS:
+        pats += [re.compile(re.escape(p) + rx.pattern, re.S) for p in wrappers[fn] if p]
     if fn == LB_ADD:
         pats = [re.compile(re.escape(LB_ADD_PREFIX) + rx.pattern, re.S)]
         if not head.startswith(LB_ADD_PREFIX):
@@ -424,26 +428,39 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     wrappers = _label_wrappers(tree)
     for n in _live_nodes(tree):
         if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-                and (n.func.id in CASE_REGISTRARS or n.func.id in wrappers) and n.args
-                and isinstance(n.args[0], ast.Constant) and n.args[0].value == name):
+                and n.args and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str)
+                and any(p + n.args[0].value == name
+                        for p in ((("",) if n.func.id in CASE_REGISTRARS else ()) + tuple(wrappers.get(n.func.id, ()))))):
             return None
     return f"`{path}` has no test, case function, or live registered case named {name!r}."
 
 
 def _label_wrappers(tree):
-    """Names of module-level defs that pass their own first parameter to a registrar as its label: a section file's
-    `def tgt_send(name, ...): add(name, ...)`. A call to one with a literal label registers a case of that label.
+    """{name: prefixes} of module-level defs that pass their own first parameter to a registrar as its label: a section file's
+    `def tgt_send(name, ...): add(name, ...)`, prefix `""`. A def that builds the label as `"<prefix>: " + name` has that
+    prefix. A call to one with a literal label registers a case of the prefix and the label, joined.
     A def that registers a fixed label, takes the label and registers nothing, or binds its first parameter anywhere (a normalizing wrapper reads as none: the safe side), is no wrapper."""
-    found = set()
+    found = {}
     for fn in tree.body:
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.args.args:
             continue
         first = fn.args.args[0].arg
-        rebound = any(isinstance(n, ast.Name) and n.id == first and isinstance(n.ctx, ast.Store) for n in ast.walk(fn))
-        if not rebound and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in CASE_REGISTRARS and n.args
-               and isinstance(n.args[0], ast.Name) and n.args[0].id == first for n in ast.walk(fn)):
-            found.add(fn.name)
-    return found
+        if any(isinstance(n, ast.Name) and n.id == first and isinstance(n.ctx, ast.Store) for n in ast.walk(fn)):
+            continue
+        for n in ast.walk(fn):
+            if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in CASE_REGISTRARS and n.args):
+                continue
+            label = n.args[0]
+            if isinstance(label, ast.Name) and label.id == first:
+                prefix = ""
+            elif (isinstance(label, ast.BinOp) and isinstance(label.op, ast.Add)
+                    and isinstance(label.left, ast.Constant) and isinstance(label.left.value, str)
+                    and isinstance(label.right, ast.Name) and label.right.id == first):
+                prefix = label.left.value
+            else:
+                continue
+            found.setdefault(fn.name, set()).add(prefix)
+    return {name: tuple(sorted(prefixes)) for name, prefixes in found.items()}
 
 
 def link_problem(test_id: str, ref: str, root: str = ROOT):

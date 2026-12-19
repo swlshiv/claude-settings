@@ -46,6 +46,7 @@ class RouteFixture(trg.SameTurnWriter):
     LANE_ENV = trg.QuestionReachesPageTests.LANE_ENV
     LANE_ID = trg.QuestionReachesPageTests.LANE_ID
     PICK = trg.QuestionReachesPageTests.PICK
+    CHAT_PICK = trg.QuestionReachesPageTests.CHAT_PICK  # the chat form a counted send to the writer requires
     QUESTION = trg.QuestionReachesPageTests.QUESTION
     NO_KEY = trg.QuestionReachesPageTests.NO_KEY  # make_repo's writer default; the same object, so the identity test holds
 
@@ -125,7 +126,7 @@ class RouteTests(RouteFixture, unittest.TestCase):
         # Catches: an owner-facing record's send to the writer refused. This is the route the ruling names.
         out = self.stop([human("decide"), *self.lane_record(tags=("coordinator",), parent=None),
                          *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
-                         assistant_text(self.reply(self.PICK))], env_id=self.LANE_ENV)
+                         assistant_text(self.reply(self.CHAT_PICK))], env_id=self.LANE_ENV)
         self.assertIsNone(out, "the owner's send to the writer was blocked")
 
     # The question box. In a repo with a waiting page the box is no route: the question goes to the writer.
@@ -145,10 +146,10 @@ class RouteTests(RouteFixture, unittest.TestCase):
     def test_rt_green_box_with_a_send_to_the_writer_passes(self):
         # Catches: a box in the turn stopping the writer's send from counting, with or without a remote id.
         writer_turn = [*self.writer_read(self.WRITER), *self.box(), *self.send(session_id=self.WRITER)]
-        self.assertIsNone(self.stop([human("decide"), *writer_turn, assistant_text(self.reply(self.PICK))]),
+        self.assertIsNone(self.stop([human("decide"), *writer_turn, assistant_text(self.reply(self.CHAT_PICK))]),
                           "the box and the writer send were blocked with no remote id")
         self.assertIsNone(self.stop([human("decide"), *self.lane_record(tags=("coordinator",), parent=None),
-                                     *writer_turn, assistant_text(self.reply(self.PICK))], env_id=self.LANE_ENV),
+                                     *writer_turn, assistant_text(self.reply(self.CHAT_PICK))], env_id=self.LANE_ENV),
                           "the box and the writer send were blocked with a remote id")
 
     def test_rt_green_box_alone_in_a_repo_with_no_page_passes(self):

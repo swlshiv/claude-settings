@@ -1,0 +1,1 @@
+- pick-cite-one-word-slug: After `decision`, a one-word slug is no cite (`decision lease`), but its path (`decisions/<slug>`) is. `lease` is the only one-word decision slug (checked 2026-12-17). Decision `pick-cites-ruling-before-send` (a pick cites its ruling before it is sent). Seen: 2026-12-10 x1

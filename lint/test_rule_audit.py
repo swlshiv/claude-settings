@@ -532,6 +532,63 @@ class CitationTests(unittest.TestCase):
         self.assertIn("no test", self.problem(rebound + 'send("a wrapped case")\n', "a wrapped case", exists_only=True) or "",
                       "a def that rebinds its label counts as a wrapper, so its call resolves the case")
 
+    # A section file's helpers, as tests/guard/s15303-message-time-matches-clock.py writes them: each builds its label as a
+    # "<prefix>: " + name concatenation, so a call registers the whole prefixed text, not the bare name.
+    PREFIXED_HELPERS_PATH = "tests/guard/s15303-message-time-matches-clock.py"
+    PREFIXED_HELPERS_SRC = ('def mtc_refuse(name, message):\n'
+                            '    add("message-time-matches-clock: " + name, "deny", message)\n'
+                            'def mtc_allow(name, message):\n'
+                            '    add("message-time-matches-clock: " + name, "allow", message)\n'
+                            'mtc_refuse("a stamp 4 minutes ahead is refused", "Coordinator, 13:26 CST")\n'
+                            'mtc_allow("a stamp 4 minutes behind is allowed", "Coordinator, 13:18 CST")\n')
+
+    def test_helper_label_built_with_a_prefix_resolves_by_its_full_text(self):
+        # A Case trailer cites the whole prefixed text of a case that a helper registers, and that cite resolves.
+        # Catches: a `+` label that matches no template, so `citation_problem` finds no registration for a cite of a
+        # case the file registers, and check_red_run fails a correct `Case: extended` trailer as not in the parent tree.
+        self.assertRegex(self.PREFIXED_HELPERS_SRC, r'add\("[^"]+: " \+ name',
+                         "scope: the helper builds its label with a prefix and a + concatenation")
+        for cite in ("message-time-matches-clock: a stamp 4 minutes ahead is refused",
+                     "message-time-matches-clock: a stamp 4 minutes behind is allowed"):
+            with self.subTest(case=cite):
+                problem = self.problem(self.PREFIXED_HELPERS_SRC, cite, filename=self.PREFIXED_HELPERS_PATH, exists_only=True)
+                self.assertIsNone(problem, "exists_only refused a prefixed helper label the file registers: %s" % problem)
+
+    def test_helper_label_built_with_a_prefix_names_no_case_it_does_not_register(self):
+        # The same helpers. A cite of a name the file does not register, or of a registered name cut short, names no case.
+        # Catches: a fix that matches a prefixed label loosely (a prefix match, or any cite that starts with the prefix), so a
+        # Case trailer that names a case which never runs reads as registered.
+        for label, cite in (
+                ("a name the file does not register", "message-time-matches-clock: a stamp 9 minutes ahead is refused"),
+                ("a registered name cut short", "message-time-matches-clock: a stamp 4 minutes ahead"),
+        ):
+            with self.subTest(case=label):
+                problem = self.problem(self.PREFIXED_HELPERS_SRC, cite, filename=self.PREFIXED_HELPERS_PATH, exists_only=True)
+                self.assertIn("no test", problem or "", "exists_only passed %r, which names no case the file registers" % cite)
+
+    def test_helper_label_built_with_a_prefix_resolves_by_its_bare_name(self):
+        # A Case trailer cites the bare name of a case that a helper registers with a prefix, and that cite resolves.
+        # Catches: a fix that matches only the whole prefixed text, so a `Case: extended` trailer that names the case by the
+        # name its helper call passes (`mtc_refuse("a stamp 4 minutes ahead is refused", ...)`) fails as not in the parent tree.
+        self.assertRegex(self.PREFIXED_HELPERS_SRC, r'add\("[^"]+: " \+ name',
+                         "scope: the helper builds its label with a prefix and a + concatenation")
+        for cite in ("a stamp 4 minutes ahead is refused", "a stamp 4 minutes behind is allowed"):
+            with self.subTest(case=cite):
+                problem = self.problem(self.PREFIXED_HELPERS_SRC, cite, filename=self.PREFIXED_HELPERS_PATH, exists_only=True)
+                self.assertIsNone(problem, "exists_only refused the bare name of a case the file registers: %s" % problem)
+
+    def test_helper_label_built_with_a_prefix_bare_name_naming_no_case_it_does_not_register(self):
+        # The same helpers, cited by bare name. A name the file does not register, or a registered name cut short, names no case.
+        # Catches: a fix that matches a bare name loosely (a prefix match, or any cite that starts with the name), so a
+        # Case trailer that names a case which never runs reads as registered.
+        for label, cite in (
+                ("a name the file does not register", "a stamp 9 minutes ahead is refused"),
+                ("a registered name cut short", "a stamp 4 minutes ahead"),
+        ):
+            with self.subTest(case=label):
+                problem = self.problem(self.PREFIXED_HELPERS_SRC, cite, filename=self.PREFIXED_HELPERS_PATH, exists_only=True)
+                self.assertIn("no test", problem or "", "exists_only passed %r, which names no case the file registers" % cite)
+
     def test_mjs_registration_resolves_and_a_comment_is_red(self):
         self.assertIsNone(self.problem(NODE_TEST + 'test("it works", () => {});\n', "it works", "t.mjs"))
         self.assertIn("registers no test", self.problem(NODE_TEST + '// test("it works", () => {});\n',
