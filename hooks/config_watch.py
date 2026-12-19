@@ -660,7 +660,7 @@ def sweep(payload, clock=None):
     _load_guard()
     tool = payload.get("tool_name", "") or ""
     try:
-        guard.set_log_session(payload.get("session_id"))  # the last column of a revert's log line
+        guard.set_log_session(payload.get("session_id"))  # the session column of a revert's log line
     except Exception:
         pass  # a guard without the setter still reverts: its line has no session cell (unknown session)
     tool_input = payload.get("tool_input", {}) or {}

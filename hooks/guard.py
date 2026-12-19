@@ -2742,7 +2742,7 @@ def main() -> None:
     except Exception:
         pass  # a git_reads without the memo still judges: it reads git again each time
     try:
-        guard_core.set_log_session(payload.get("session_id"))  # the last column of every log line
+        guard_core.set_log_session(payload.get("session_id"))  # the session column of every log line
     except Exception:
         pass  # a guard_core without the setter still judges: its line has no session cell (unknown session)
     try:

@@ -2255,7 +2255,7 @@ _log_session = SESSION_LOG_PLACEHOLDER
 def session_log_field(value) -> str:
     """Return the guard.log session column: the id without control characters, cut at 64, else "-".
 
-    A guard.log line ends in this field. It reads the hook input's id only, never the environment
+    A guard.log line carries it sixth, and an agent's call adds the agent's id after it. It reads the hook input's id only, never the environment
     (an environment id can belong to a parent session), so it is not session_id_of. It never raises.
     """
     try:
