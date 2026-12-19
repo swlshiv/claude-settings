@@ -172,6 +172,12 @@ class CiteTests(unittest.TestCase):
         self.steps({"c1.json": '{"note": "' + URL + '"'})  # not closed, so no JSON object: its link is found as raw text
         self.assertRed("roadmap/data/steps/c1.json", "a bare link in a step that does not parse was not refused")
 
+    def test_an_absent_step_folder_gives_no_finding(self):
+        self.steps({})  # a record branch with no steps folder
+        self.assertTrue(self.ref_exists("refs/remotes/origin/roadmap"), "scope: origin holds the record branch")  # scope: the fixture
+        self.decision("# Record\n\nSee artifact:" + REGISTERED + ".\n")
+        self.assertGreen("a record branch with no steps folder gave a finding")
+
     def test_a_local_only_record_branch_scans_nothing(self):
         self.steps({"c1.json": json.dumps({"note": URL})}, local_only=True)
         self.assertTrue(self.ref_exists("refs/heads/roadmap"), "scope: the local record branch exists")  # scope: the fixture
