@@ -845,6 +845,8 @@ GS_SONNET = {"prompt": "Round 2 of 3. Review the diff.", "model": "sonnet", "sub
 GS_WIZARD = {"prompt": "Round 1 of 3. Start the fix.", "model": "claude-opus-5-5", "subagent_type": "wizard"}
 GS_BAD = ("roadmap/data/steps/%s.json" % GS_STEP,  # a bound record cut short: it does not parse
           '{"id": "%s", "lane": "session_%s", "status": ' % (GS_STEP, GS_LANE))
+GS_UNRELATED = ("roadmap/data/steps/broken-unrelated.json",  # a record cut short that names no lane
+                '{"id": "broken-unrelated", "status": ')
 
 
 def gs_step(step_id, lane, status="in_progress", grants=()):
@@ -922,16 +924,24 @@ def gs_lift_check():
     return True, "allowed on the lane's own grant; one step-grant line names the step"
 
 
-def gs_unread_log_check():
-    """A bound step the guard cannot parse is refused, and guard.log gets a step-grant-unread line for it."""
-    repo = gs_repo("unread-log", dict([GS_BAD]))
-    config, session = ov_config("grant-unread-log"), "gs-payload-unread-log"
-    problem = ov_want(*gs_spawn(config, session, repo, OP_REVIEWER), "deny", "agent-model-cap")
-    if problem:
-        return False, problem
-    if not [line for line in gs_log_lines(config) if "\tstep-grant-unread\t" in line]:
-        return False, "guard.log has no step-grant-unread line for the bound step"
-    return True, "refused, and the unreadable bound step is logged as step-grant-unread"
+def gs_unread_check(name, files, names):
+    """A check: an Opus spawn on the lane's step, with `files` on the ref, is refused, and guard.log gets a
+    step-grant-unread line that names each of `names`. A bound step the guard cannot parse and a step that names no
+    lane both log this way, each under the file name the guard could not read."""
+    def check():
+        repo = gs_repo(name, dict(files))
+        config, session = ov_config("grant-" + name), "gs-payload-" + name
+        problem = ov_want(*gs_spawn(config, session, repo, OP_REVIEWER), "deny", "agent-model-cap")
+        if problem:
+            return False, problem
+        unread = [line for line in gs_log_lines(config) if "\tstep-grant-unread\t" in line]
+        if not unread:
+            return False, "guard.log has no step-grant-unread line for the unreadable step"
+        unnamed = [want for want in names if not any(want in line for line in unread)]
+        if unnamed:
+            return False, "the step-grant-unread line names none of %s: %r" % (", ".join(unnamed), unread)
+        return True, "refused, and the unreadable step is logged as step-grant-unread, naming %s" % ", ".join(names)
+    return check
 
 
 def gs_cost_check():
@@ -1047,7 +1057,10 @@ GS_CHECKS = (
      gs_verdict_check("ctl-two-steps", dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant(None)])]),
                       OP_REVIEWER, "allow")),
     ("step grant: a Sonnet spawn runs no git call that names the roadmap", gs_cost_check),
-    ("step grant: an unparseable bound step is logged as step-grant-unread", gs_unread_log_check),
+    ("step grant: an unparseable bound step is logged as step-grant-unread",
+     gs_unread_check("unread-log", [GS_BAD], [GS_STEP + ".json"])),
+    ("step grant: an unparseable step that names no lane is logged as step-grant-unread, naming its file",
+     gs_unread_check("unread-unrelated", [GS_UNRELATED], ["broken-unrelated.json"])),
     ("step grant: the runner's own lane id does not reach a case that sets none", gs_runner_id_check),
 )
 for _label, _check in GS_CHECKS:
