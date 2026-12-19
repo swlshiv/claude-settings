@@ -1,0 +1,12 @@
+{
+  "id": "prior-work-at-chat-answer",
+  "title": "A chat reply that proposes new work is checked for prior work",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-19T13:50:38-06:00",
+  "why": "Mistake relayed by the prior-work planning session: at 14:23 CST Dec 17 it presented \"a hook fills the spawn's model\" as a new idea, 2 h after his 12:00 ruling own-model-pick-spawn-hook had ordered it.",
+  "note": "The question-box check (PR 4936) covers boxes only; a chat reply that proposes new work is not checked. Guard or check: yes, to be designed. Kin: step prior-work-at-answer (done, box only). Not started.",
+  "source": "message from the prior-work planning session (local_7ff809d5), 13:50 CST Dec 19 2026 (relayed)"
+}

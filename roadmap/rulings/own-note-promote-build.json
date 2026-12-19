@@ -1,0 +1,11 @@
+{
+  "id": "own-note-promote-build",
+  "at": "2026-12-17T13:47:00-06:00",
+  "title": "Build the note promote command in lane agent-spawn-prompts",
+  "ruling": "Owner, 13:47 CST Dec 17, typed in lane agent-spawn-prompts' chat (relayed by that lane): \"plan/land the promote command here yourself\". So that lane plans and lands step note-promote-command.",
+  "quote": "plan/land the promote command here yourself",
+  "source": "Message from lane agent-spawn-prompts to triage, 13:5x CST Dec 19 2026, quoting the owner typed in its chat (relayed).",
+  "status": "open",
+  "supersedes_none": "first build ask for step note-promote-command; it was filed as not asked",
+  "step": "note-promote-command"
+}
