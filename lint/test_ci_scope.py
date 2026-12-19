@@ -53,8 +53,9 @@ SCRIPT = os.environ.get("CI_SCOPE") or os.path.join(HERE, "..", ".github", "scri
 JOB_FLAGS = ["checks_windows", "checks_windows_merge", "checks_windows_rest", "checks_macos", "shell_macos", "pointer_windows"]
 STEP_FLAGS = ["code", "guard", "sweep", "mods", "shoot"]
 # Flags derived from others, kept out of JOB_FLAGS so the exact-set cases below stay about the base flags:
-# checks_windows_sweep is set with checks_windows_rest. checks_guard is set when both `code` and `guard` are set, or
-# directly by the arm for actions/playwright-setup and .github/shoot (the paths checks-guard installs from).
+# checks_windows_sweep is set with checks_windows_rest, except for the waiting-page files that only a rest suite reads (the
+# script header names them). checks_guard is set when both `code` and `guard` are set, or directly by the arm for
+# actions/playwright-setup and .github/shoot (the paths checks-guard installs from).
 DERIVED_FLAGS = ["checks_windows_sweep", "checks_guard"]
 ALL = JOB_FLAGS + STEP_FLAGS
 # install_pr is not in ALL: a draft, a push and a merge group set it false, so the exact-set cases derive it with with_install_pr.
@@ -577,6 +578,7 @@ HOT_PATH_ROWS = (
     ("skills/waiting-page/page.html", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); tests/guard/s25539 copies it; skills/waiting-page/tests/page.test.mjs (shoot)
     ("skills/waiting-page/tests/placement_cases.json", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); skills/waiting-page/tests/page.test.mjs reads it (shoot)
     ("skills/waiting-page/export_page.py", "checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # janitor/sweep.py loads it for SECRET_SHAPES (sweep, checks_windows_sweep, checks_windows_rest); test_export_page.py (shoot)
+    ("skills/waiting-page/page_check.py", "checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py imports it, so every reader of export_page.py reads it: janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep, checks_windows_rest); hooks/test_waiting_export.py runs export_page.py by path (checks_windows_rest); test_export_page.py (shoot); the sim-test suite (shell_macos)
     ("bin/ste-changed", "code"),  # actions/ste-lint/test_action.py runs it
     ("bin/ste-changed.cmd", "code"),  # no suite runs it by name: the Windows launcher of bin/ste-changed, which actions/ste-lint/test_action.py runs
 )
@@ -1159,6 +1161,17 @@ class Scope(FlagAsserts, unittest.TestCase):
         if missing:
             self.fail("shoot stays off when a pull request changes only one of these export suite files, "
                       "so the suite is skipped:\n  " + "\n  ".join(missing))
+
+    # janitor/sweep.py loads export_page.py by path (_secret_shapes), so the sweep suite reads what export_page.py imports. The walk
+    # roots at export_page.py and stays in its folder: each waiting-page file it reaches must set the sweep flags. A module outside
+    # the folder that page_check.py imports (hooks/guard_merge.py) loads stale_pages.py only lazily, on a page publish, so
+    # stale_pages.py keeps checks_windows_rest alone, as the script header says.
+    # Named failure: a waiting-page file export_page.py reaches sets no sweep flag, so an edit to it skips janitor/test_sweep.py.
+    def test_every_page_file_export_page_reaches_sets_the_sweep_flags(self):
+        reached = sorted(import_closure(REPO, ["skills/waiting-page/export_page.py"], ["skills/waiting-page"]))
+        self.assertIn("skills/waiting-page/page_check.py", reached, "the walk from export_page.py does not reach page_check.py")
+        misses = [p for p in reached if not all(run([p], existing=[p])[n] == "true" for n in ("sweep", "checks_windows_sweep"))]
+        self.assertEqual(misses, [], "janitor/sweep.py loads export_page.py, which reads these, and an edit to each sets no sweep flag")
 
     # actions/playwright-setup has four callers (checks.yml): checks-guard and checks-guard-2 are conditioned on checks_guard
     # alone, and checks-shoot and checks-waiting-page are conditioned on shoot alone. An edit to the action must set
