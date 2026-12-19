@@ -197,10 +197,11 @@ if [ -n "$files" ]; then
     case "$f" in
       hooks/compile_queue.py|hooks/config_watch.py|hooks/launch_guard.py|hooks/sim_boot_record.py|hooks/cc_compaction_baseline.json) on="$on $S " ;;
     esac
-    # The sim-test suite also reads these lint/ and janitor/ files (the closure lint/test_ci_scope.py walks as SIM_SUITE_ROOTS follows
-    # lint/ and janitor/ too), so each also sets $S. A second case, so the flags each path sets above stay as they are. An explicit
-    # list, not lint/* or janitor/*: those folders hold files the suite never reads. The walk fails on a file missing here.
+    # The sim-test suite also reads these lint/, janitor/ and skills/waiting-page/ files (the closure lint/test_ci_scope.py walks as
+    # SIM_SUITE_ROOTS follows those folders too), so each also sets $S. A second case, so the flags each path sets above stay as they
+    # are. An explicit list, not a folder glob: those folders hold files the suite never reads. The walk fails on a file missing here.
     case "$f" in
+      skills/waiting-page/export_page.py|skills/waiting-page/page_check.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py) on="$on $S " ;;
       janitor/sweep.py|janitor/temp_sweep.py|lint/_clause.py|lint/_guard_sections.py|lint/_transcript.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_plan_refuter.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/guard_log_report.py|lint/hook_catalog.py|lint/layout.py|lint/pace_numbers.py|lint/report_guard.py|lint/rule_audit.py|lint/ruled_store.py|lint/search_claims.py) on="$on $S " ;;
     esac
     # shoot also covers the files the waiting page export suite (skills/waiting-page/test_export_page.py) imports, lazy
