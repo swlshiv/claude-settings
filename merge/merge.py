@@ -5834,8 +5834,11 @@ def express_refusal(root, wt, base_ref, info):
         return (f"--express needs a `Ruling: <id>` line in the PR body with an id of lower-case letters, digits and hyphens; the first Ruling line "
                 f"reads {rid!r}" if found else "--express needs a `Ruling: <id>` line in the PR body, and it has none")
     path = RULED_STORE_PATH.format(id=rid)
+    import layout  # lint/layout.py: the one home of the record branch's name
     try:
-        tip = fetch_branch(root, "roadmap", EXPRESS_CITE)
+        tip = fetch_branch(root, layout.record_branch(root), EXPRESS_CITE)
+    except layout.LayoutError as e:  # an unreadable record-branch key is an unread store, never a fall back to the default name
+        return f"unknown: the ruling store cannot be read, so ruling {rid} is unproven ({' '.join(str(e).split())[:300]})"
     except Stop as e:
         return f"unknown: the ruling store cannot be read, so ruling {rid} is unproven ({str(e).removesuffix(' ' + EXPRESS_CITE)})"
     if git(root, "cat-file", "-e", f"{tip}:{path}")[0]:
@@ -9939,17 +9942,23 @@ def idle_lanes_after_merge(root, commit, host, n, body, before=None):
     a stale one's too (decision session-tiers holds the measure). A file stale by its age alone builds no report.
     The checks after it: one log of the merge (a second only when its range cannot be read), the step records in three git ls-tree and one
     git cat-file, and one open-pulls read only for a lane no earlier test skipped. One more `git ls-remote` only when the fetch fails."""
+    import layout  # lint/layout.py: the one home of the record branch's name
     try:
         try:
-            fetch_branch(root, "roadmap", IDLE_CITE)
+            record = layout.record_branch(root)
+        except layout.LayoutError as e:  # the pass never raises: an unreadable record-branch key reads as unreadable input
+            say(IDLE_UNREAD % ("the record branch's name", " ".join(str(e).split())[:300]))
+            return
+        try:
+            fetch_branch(root, record, IDLE_CITE)
         except Stop:
             # A fetch of a missing branch and a failed fetch both exit non-zero; only a listing that works and is empty proves the branch is absent.
-            lc, listed = git(root, "ls-remote", "--heads", "origin", "refs/heads/roadmap")
+            lc, listed = git(root, "ls-remote", "--heads", "origin", f"refs/heads/{record}")
             if lc == 0 and not listed.strip():
                 return
             say(IDLE_UNREAD % ("the live file on origin/roadmap", "the fetch of origin/roadmap failed"))
             return
-        c, text = git(root, "show", f"refs/remotes/origin/roadmap:{LIVE_PATH}")
+        c, text = git(root, "show", f"refs/remotes/origin/{record}:{LIVE_PATH}")
         c2, merged_at = git(root, "show", "-s", "--format=%cI", commit)
         raw = None  # the live file parsed, or None when it could not be read
         if c:
