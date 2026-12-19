@@ -168,6 +168,10 @@ class CiteTests(unittest.TestCase):
         self.steps({"c1.json": json.dumps({"title": "```", "note": URL, "more": "```"})})
         self.assertRed("roadmap/data/steps/c1.json", "a bare link between fence markers in a step was not refused")
 
+    def test_a_step_that_does_not_parse_is_scanned_as_raw_text(self):
+        self.steps({"c1.json": '{"note": "' + URL + '"'})  # not closed, so no JSON object: its link is found as raw text
+        self.assertRed("roadmap/data/steps/c1.json", "a bare link in a step that does not parse was not refused")
+
     def test_a_local_only_record_branch_scans_nothing(self):
         self.steps({"c1.json": json.dumps({"note": URL})}, local_only=True)
         self.assertTrue(self.ref_exists("refs/heads/roadmap"), "scope: the local record branch exists")  # scope: the fixture
