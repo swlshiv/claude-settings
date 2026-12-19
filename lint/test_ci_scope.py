@@ -2568,18 +2568,21 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
                     for name in whole:
                         self.assertIn(f" {name} ", suites, f"{label} on {event}: each suite is written padded, with a space each side: {suites!r}")
 
-    # Named failure: a draft pull request runs every suite for a .py change beside a docs note, so the suite that imports the changed module
-    # is run with the rest. The docs note is exempt from the "any non-.py path means all" rule (ci-scope.sh's case table), so the draft pick
-    # narrows the run. The ready run (the same diff, not a draft) keeps `all`: the control that the draft pick is what narrows this run.
-    def test_a_docs_note_beside_a_code_change_picks_its_suites_on_a_draft_only(self):
+    # Named failure: a queue run or a draft pull request runs every suite for a .py change beside a docs note, so the suite that imports
+    # the changed module is run with the rest. The docs note is exempt from the "any non-.py path means all" rule (ci-scope.sh's case
+    # table), so both runs pick. Control: the ready run (the same diff, not a draft) keeps `all`, which shows the draft pick narrows it.
+    # The record arm (a record file beside the same change gives `all`) is pinned by the records loop of the case above.
+    def test_a_docs_note_beside_a_code_change_picks_its_suites_on_a_queue_or_draft_run(self):
         changed = ["hooks/limits.py", "docs/decisions/some-record.md"]
         existing = ["hooks/limits.py", "hooks/test_limits.py", "docs/decisions/some-record.md"]
         texts = {"hooks/test_limits.py": "import limits\n"}
-        got = run(changed, draft=True, existing=existing, base_texts=texts)
-        self.assertEqual(got.get("code"), "true", f"precondition: the .py change sets code, so a docs note beside it is judged as a code run: {got.get('code')!r}")
-        suites = self.suites_of(got)
-        self.assertNotEqual(suites, "all", f"a draft pull request picks its suites for a .py change beside a docs note, not all: {suites!r}")
-        self.assertIn(" hooks/test_limits.py ", suites, f"the draft's pick names the suite that imports the changed module: {suites!r}")
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            with self.subTest(event=event):
+                got = run(changed, event=event, base="auto", existing=existing, base_texts=texts, **mode)
+                self.assertEqual(got.get("code"), "true", f"precondition: the .py change sets code, so a docs note beside it is judged as a code run: {got.get('code')!r}")
+                suites = self.suites_of(got)
+                self.assertNotEqual(suites, "all", f"a {event} run picks its suites for a .py change beside a docs note, not all: {suites!r}")
+                self.assertIn(" hooks/test_limits.py ", suites, f"the {event} pick names the suite that imports the changed module: {suites!r}")
         self.assertSuitesAll(run(changed, draft=False, existing=existing, base_texts=texts))  # control: the same diff on a ready pull request
 
     def test_a_change_to_a_mapped_test_helper_picks_the_suite_that_reads_it(self):
