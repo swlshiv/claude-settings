@@ -303,7 +303,7 @@ export function register(on) {
   })
 
   // /intercom: one typed message for every other local session. A draft shows who gets it and the words; only /intercom
-  // confirm, typed in an attended session, writes the message (intercom:<msgId>). Nothing is sent from here: each session's own
+  // confirm, typed in an attended session, writes the message (intercom:<msgId>, or intercomf:<msgId> when it has a filter). Nothing is sent from here: each session's own
   // beat reads the message and prompts itself (deliverIntercom). The origin check and the attended flag do not prove that a
   // person typed the command, as for /brake.
   on('command.run', { command: 'intercom' }, async ($, e) => {
