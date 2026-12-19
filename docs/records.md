@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit e672f7ed942317897baa8beff435165851cefc17
+Built from commit e581608d94f8c0e0f3924ac8fda3b2d12d956028
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -665,6 +665,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `mcp-merge-no-repo-tag` | `mcp__github__merge_pull_request` has one merge test, the `MERGE_TOOLS` clause in `judge` (read `hooks/guard.py` `judge`). | [`docs/debts/mcp-merge-no-repo-tag.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mcp-merge-no-repo-tag.md) |
 | `measured-time-table` | `bin/verdict` logs no kind, seconds and exit per run, and no table keeps measured times. | [`docs/debts/measured-time-table.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/measured-time-table.md) |
 | `merge-commit-skips-review` | While it resolved a merge of main into a lane branch, a builder pushed a logic change to `lint/report_guard.py`. | [`docs/debts/merge-commit-skips-review.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-commit-skips-review.md) |
+| `merge-grant-own-pr-limits` | The standing grant lets a session merge any PR in any of the owner's repos. | [`docs/debts/merge-grant-own-pr-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-grant-own-pr-limits.md) |
 | `merge-head-race-remains` | The race between a push and `gh pr ready` remains. | [`docs/debts/merge-head-race-remains.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-head-race-remains.md) |
 | `merge-only-no-class-units` | A PR that changes only `merge/merge.py` lists no `merge/test_merge.py` class units, because units come only from that test file's own changed lines. | [`docs/debts/merge-only-no-class-units.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-only-no-class-units.md) |
 | `merge-proves-head-not-tree` | A merge is checked on the branch head: its own green run or a lane-lint PASS, and a clean text merge of head and base (`git merge-tree --write-tree`; a conflict refuses). | [`docs/debts/merge-proves-head-not-tree.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/merge-proves-head-not-tree.md) |
