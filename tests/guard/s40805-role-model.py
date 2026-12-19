@@ -554,7 +554,8 @@ role_model_allow("role-model: a missing decision file never denies a builder wit
 # A refusal of a spawn above its row is liftable by the general override. The no-model refusal stays never-lifted, so
 # it spends no override. An Explore on Opus and a test-author on Opus are lifted by their own opus grants.
 ROLE_OV_TEST_AUTHOR = role_input("test-author", "sonnet", "Write the failing cases.")
-ROLE_OV_NO_MODEL = role_input("builder", None, "Fix the failing case.")
+# No subagent_type: the spawn hook fills a call that names a role from its row, so only a call with no role reaches the no-model refusal.
+ROLE_OV_NO_MODEL = role_input(None, None, "Fix the failing case.")
 ROLE_OV_UNSET = {"CLAUDE_CODE_SUBAGENT_MODEL": None}
 
 
