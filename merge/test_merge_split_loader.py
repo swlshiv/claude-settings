@@ -130,9 +130,8 @@ def rebound(merge_tree, handle):
     return names
 
 
-def top_binds(tree):
-    """-> the names a module binds at its top level: defs, classes, assignments and imports, all of them. An import counts: a family's own
-    `import time` would leave a patch of merge.time reaching nothing."""
+def top_defines(tree):
+    """-> the names a module defines at its top level with a def, a class or an assignment (not its imports)."""
     names = set()
     for node in module_scope(tree):
         if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
@@ -142,9 +141,22 @@ def top_binds(tree):
                 names.update(n.id for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             names.add(node.target.id)
-        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+    return names
+
+
+def top_binds(tree):
+    """-> the names a module binds at its top level: defs, classes, assignments and imports, all of them. An import counts: a family's own
+    `import time` would leave a patch of merge.time reaching nothing."""
+    names = top_defines(tree)
+    for node in module_scope(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
             names.update((a.asname or a.name).split(".")[0] for a in node.names if a.name != "*")
     return names
+
+
+def family_names(tree):
+    """-> the names a family file gives merge.py to rebind: its top-level defines, less `_m`, the view the family reads merge's names through."""
+    return top_defines(tree) - {"_m"}
 
 
 def top_defs(tree):
@@ -365,15 +377,20 @@ class FamilyFiles(unittest.TestCase):
 
 
 class FamilyLoadsFromSibling(unittest.TestCase):
-    def test_import_merge_gives_each_family_function_from_its_file(self):
+    def test_import_merge_gives_each_family_name_from_its_file(self):
+        # Each name a family gives is rebound on merge, and merge's binding is the family's object. A name merge.py forgets to rebind is named
+        # here, not left to a caller's AttributeError. A def also has its file checked.
         merge_tree = parse(MERGE_PY)
         for handle, (rel, tree) in family_map(merge_tree).items():
-            for name in sorted(set(rebound(merge_tree, handle)) & top_defs(tree)):
+            for name in sorted(family_names(tree)):
                 with self.subTest(file=rel, name=name):
+                    self.assertIn(name, rebound(merge_tree, handle),
+                                  "merge.py does not rebind %s from %s, so merge.%s is missing" % (name, handle, name))
                     obj = getattr(merge, name)
                     self.assertIs(obj, getattr(getattr(merge, handle), name), "merge.%s is not the %s binding" % (name, handle))
-                    self.assertTrue(os.path.realpath(inspect.getfile(obj)) == os.path.realpath(os.path.join(REPO, rel)),
-                                    "merge.%s is defined in %s, not in %s, so that family has not moved" % (name, inspect.getfile(obj), rel))
+                    if name in top_defs(tree):
+                        self.assertTrue(os.path.realpath(inspect.getfile(obj)) == os.path.realpath(os.path.join(REPO, rel)),
+                                        "merge.%s is defined in %s, not in %s, so that family has not moved" % (name, inspect.getfile(obj), rel))
 
     def test_by_path_load_with_merge_folder_off_sys_path_gives_each_family_function_from_its_file(self):
         # The guard loads merge.py by path, in a process where merge/ is not on sys.path. -I keeps the script's folder and the cwd off
