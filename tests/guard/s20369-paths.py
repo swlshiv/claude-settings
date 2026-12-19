@@ -880,7 +880,7 @@ TEST_SHAPE_ROWS = (
     ("builder-test", "docs/selftest_notes.md", "allow", ""),
     ("builder-test", "scripts/selftest", "allow", ""),
     ("builder-test", "hooks/test_install_src.sh", "deny", "shell/ps1 test"),
-    ("builder-test", "install.test.ps1", "deny", "shell/ps1 test"),
+    ("builder-test", "sample.test.ps1", "deny", "shell/ps1 test"),
     ("builder-test", "scripts/foo_test.sh", "deny", "shell/ps1 test"),
     ("builder-test", "scripts/Foo.Tests.ps1", "deny", "shell/ps1 test"),
     ("builder-test", "install.ps1", "allow", ""),

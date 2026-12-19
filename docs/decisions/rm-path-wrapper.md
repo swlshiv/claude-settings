@@ -18,7 +18,7 @@ shim reads the path at run time.
 - A removed cwd does not stop the check. The shim then judges absolute operands against `/` and home, and skips relative ones.
 - The reading is `_rm_target_bad` in `hooks/guard_rm_var.py`, the one home. The shim finds `hooks/` from its own real path, so a symlinked
   install and a copied install both work.
-- `land_dir bin` links `bin/rm` into `~/.claude/bin`, which the existing rc line puts first on PATH. `install.ps1` skips it.
+- `land_dir bin` links `bin/rm` into `~/.claude/bin`, which the existing rc line puts first on PATH. On Windows `land_dir` in install.sh skips it.
 - **Fail-open.** If `python3` is missing, or `guard_rm_var` cannot load, or the judgment raises, the shim prints one warning line and runs
   the real `rm`. The shim sits in front of every `rm` a Claude session runs, so a broken helper that refused would stop all deletes. The
   rule and the hook are the first stops. A missing last stop is a smaller harm than a session that cannot delete a file.
