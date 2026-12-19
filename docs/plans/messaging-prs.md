@@ -26,11 +26,11 @@ Read from the GitHub REST API on 2026-12-17. Times are CST. Read times are given
 |---|---|---|---|
 | #4949 | 2026-12-17 02:34 CST | Narrow the push-report debt: a push to a draft PR now starts a watch | Records only. It narrows debt `push-report-before-checks`. A push to an open draft PR starts a watch, through main's draft watch. A push to a ready PR or to main starts no watch, by design. The debt stays open until the owner retires it. It replaces the port of #4606, the push-report revival, to main. See Dropped. |
 
-### Open now: integration PR 4996
+### Open at 2026-12-19: integration PR 4996
 
 PR 4996, "Messaging super PR: send guards, notification markup check and debts (merges ten PRs)", is an integration PR. It joins ten lane PRs into one. It covers the messaging work that is not mailbox-specific.
 
-- State at 12:40 CST: open, not a draft, mergeable and clean. Last update seen 2026-12-17 11:57 CST. Head `msg-super` at 1fc9933d75. 131 commits: 99 are not merges, and 32 are merges.
+- State at 2026-12-19 14:37 CST: open, a draft again, head `msg-super` at 58b16d3de7. At 2026-12-17 12:40 CST it was not a draft, mergeable and clean, at 1fc9933d75, with 131 commits (99 not merges, 32 merges).
 - CI state: unknown. Not read in this update.
 - owner, 2026-12-17 08:52 CST (relayed by the messaging lane): merge the messaging PRs that are not mailbox-specific into one PR, close the old ones, and take it through a green ready run to the queue.
 - It adds decision `mailbox-core-waits`. The decision is not on main yet.
@@ -65,7 +65,8 @@ The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is t
 - Its body names three old PRs it carries: #3137 (mail status read receipt), #2890 (cloud to cloud by mail send) and #3211 (feedback guard counts a mail send).
 - The lane reads PR 4607 as the mailbox core. Triage has not checked that reading. The lane later called that narrowing an over-read (roadmap step `messaging-via-git-goes-to-the-ro`).
 - The lane's HOLD reading came from the parent lane's relayed ask of 12:08 CST Dec 17.
-- It is being rebuilt for main on branch `msg-mailbox-core-main`. No PR is open yet (REST, 12:38 CST Dec 17; re-read at 12:40 CST). The PR number is filled in later.
+- It is being rebuilt for main on branch `msg-mailbox-core-hold`. The PR number is filled in later.
+- That branch holds `mail status` and the cloud route. It does not yet hold the guard part (row #3211, step `mail-guards-read-send-message`), which waits for the send reader in PR 4996. It must not merge without it: main's Stop guard for lanes counts only `send_message`, so a lane that follows the new route with `mail send` is refused.
 - owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may fetch main and resume from main. Ruling record: `own-messaging-split-mailbox-waits`. Decision `mailbox-core-waits`, in PR 4996, holds the owner's words. It is not on main yet.
 
 ## Revive: messaging
