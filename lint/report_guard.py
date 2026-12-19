@@ -2494,14 +2494,15 @@ def consult_problem(records, turn, text, hook):
     consult is a refuter run that the pick cites by agent id or whose brief holds its options, or a delivered send to the
     consultant (hooks/guard_search_claim.py consult_gap, the one reader, shared with the box). A turn that relays the pick
     is not judged: a send to the page writer or the parent, or a write of the waiting page's items, hands the question to
-    another session; a send to any other session does not. A pick that declares `Owner-only: meaning` or `Owner-only: test`
-    passes. Cost: one regex read of the item; the records are read only for such a pick. Only when no refuter run backs it:
-    the lease reads (one local git start each), and, for a turn that sent something, one read of the session's own record
-    for a lane's parent id."""
+    another session; a send to any other session does not. A peer's ack of this turn's send starts no turn (_turn_acks),
+    so that send stays in it. A pick that declares `Owner-only: meaning` or `Owner-only: test` passes. Cost: one regex
+    read of the item; the records are read only for such a pick, plus the reads of _turn_acks. Only when no refuter run
+    backs it: the lease reads (one local git start each), and, for a turn that sent something, one read of the session's
+    own record for a lane's parent id."""
     section = reply_input_needed(text)
     if not section.strip() or not reply_offers_a_pick(section):
         return ""
-    uses, sends = _turn_acts(records, turn, {})
+    uses, sends = _turn_acts(records, turn, _turn_acks(records, hook))
     root = repo_root(hook.get("cwd"))
     writes = [u for u in uses if str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(u.get("input"), dict)
               and items_write(u["input"], tool_verb(u.get("name")))]

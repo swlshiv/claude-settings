@@ -50,7 +50,7 @@ run). The reason comes from that list, in `question_form.CONSULT_EXEMPT_REASONS`
 not pass. A write of a waiting-page item is exempt: a session relays it, and the page writer vets it (decision
 `shared-savings-every-surface`). The reply is an ask: a Stop check judges every Input Needed pick, with a box call in its
 turn or none, in a repo with a waiting page or with none. It skips a pick its turn relays: a send to the page writer or
-the parent, or a write of the page's items.
+the parent, or a write of the page's items. The recipient's ack of that send starts no new turn.
 
 The refusal tells the session to spawn a refuter, or send to the consultant, with the question, its options and its lean,
 word for word, to read the report, to cite the refuter's agent id on a `Refuter:` line, and to ask again.
