@@ -4156,12 +4156,14 @@ caseG7() {
 # keep_wt1 and keep_plain1 guard the other side: the main clone of a repo that has a linked worktree
 # still installs, and a plain folder copy with no .git still installs.
 
-# refuse_fixture NAME: a main clone with one detached linked worktree, a copy of
-# install.sh in the worktree, and a config dir seeded with a pointer to the main clone. Sets rw_h
+# refuse_fixture NAME [WT]: a main clone with one detached linked worktree, a copy of
+# install.sh in the worktree, and a config dir seeded with a pointer to the main clone. WT, when
+# given, is the worktree's path (a case with a space in it); the default is $work/NAME-wt. Sets rw_h
 # (the fake HOME), rw_co, rw_wt, rw_cfg, rw_ptr (the seeded pointer) and rw_snap (the config dir
-# listing). Returns 1 when git cannot make the worktree.
+# listing), rw_main (the main clone's path as git prints it, the form install.sh names it in). Returns 1 when git cannot
+# make the worktree.
 refuse_fixture() {
-  rw_co="$work/$1-main"; rw_wt="$work/$1-wt"; rw_cfg="$work/$1-cfg"
+  rw_co="$work/$1-main"; rw_wt="${2:-$work/$1-wt}"; rw_cfg="$work/$1-cfg"
   rw_h=$(new_home)
   make_checkout "$rw_co" "# $1 main"
   git -C "$rw_co" worktree add -q --detach "$rw_wt" >/dev/null 2>&1 || return 1
@@ -4169,24 +4171,45 @@ refuse_fixture() {
   for sub in $(landed_dirs); do mkdir -p "$rw_wt/$sub"; done
   seed_pointer "$rw_cfg" "$rw_co"
   rw_ptr=$(cat "$rw_cfg/CLAUDE.md"); rw_snap=$(find "$rw_cfg" | sort)
+  rw_main=$(git -C "$rw_co" rev-parse --show-toplevel 2>/dev/null)
 }
 
-# refuse_check NAME RC OUT: the run must exit non-zero, name the main clone, and write nothing but its install-log
-# line (pointer unchanged, config dir listing unchanged apart from the install log, fake HOME empty). The install
-# log holds exactly one line, and that line names the linked worktree (decision install-hooks-whole: a refusal
-# is logged, so a reader can see why the install did not run). Every reason found goes into the FAIL line, so
-# a red run shows what the installer wrote.
+# refuse_wording: the text that install.sh's linked-worktree refusal prints after the path ("is a linked git worktree;
+# run the installer from the main clone"). It is read from the source, so a reword there moves the checks with it.
+# Prints nothing when that line is not in install.sh, and the case then fails.
+refuse_wording() {
+  sed -n 's/^ *refuse "\$SRC \(.*\)\${m:+.*$/\1/p' "$INSTALL_SH" | head -n 1
+}
+
+# refuse_untouched: prints each way a refused run wrote anything: a moved pointer, a changed config dir (its install
+# log aside), a written fake HOME. Prints nothing when it wrote none. Reads rw_cfg, rw_ptr, rw_snap and rw_h.
+refuse_untouched() {
+  ru_why=""
+  [ "$(cat "$rw_cfg/CLAUDE.md" 2>/dev/null)" = "$rw_ptr" ] || ru_why="$ru_why pointer changed to [$(cat "$rw_cfg/CLAUDE.md" 2>/dev/null)];"
+  [ "$(find "$rw_cfg" ! -name claude-settings-install.log | sort)" = "$rw_snap" ] || ru_why="$ru_why config dir changed;"
+  [ -z "$(home_entries "$rw_h")" ] || ru_why="$ru_why fake HOME was written;"
+  printf '%s' "$ru_why"
+}
+
+# refuse_check NAME RC OUT: the run must exit non-zero, print the refusal wording (refuse_wording) on a line that also
+# names the main clone's path (rw_main), and write nothing but its install-log line (refuse_untouched). The wording is
+# read from the source, so a reword alone passes; the path pins the remedy's meaning, so a remedy that drops the clone
+# goes red. The install log holds exactly one line, and that line carries the wording too (decision install-hooks-whole:
+# a refusal is logged, so a reader can see why the install did not run). Every reason found goes into the FAIL line,
+# so a red run shows what the installer wrote.
 refuse_check() {
   why=""
+  rw_want=$(refuse_wording)
+  [ -n "$rw_want" ] || why="$why install.sh has no linked-worktree refusal line to read its wording from;"
   [ "$2" -ne 0 ] || why="$why exit 0, want non-zero;"
-  printf '%s\n' "$3" | grep -qi 'main clone' || why="$why no output line names the main clone;"
-  [ "$(cat "$rw_cfg/CLAUDE.md" 2>/dev/null)" = "$rw_ptr" ] || why="$why pointer changed to [$(cat "$rw_cfg/CLAUDE.md" 2>/dev/null)];"
-  [ "$(find "$rw_cfg" ! -name claude-settings-install.log | sort)" = "$rw_snap" ] || why="$why config dir changed;"
-  [ -z "$(home_entries "$rw_h")" ] || why="$why fake HOME was written;"
+  [ -z "$rw_want" ] || printf '%s\n' "$3" | grep -qF "$rw_want" || why="$why no output line has the refusal wording [$rw_want];"
+  [ -n "$rw_main" ] || why="$why the fixture gives no main clone path;"
+  [ -z "$rw_want" ] || [ -z "$rw_main" ] || printf '%s\n' "$3" | grep -F "$rw_want" | grep -qF "$rw_main" || why="$why the refusal line does not name the main clone [$rw_main];"
+  why="$why$(refuse_untouched)"
   rw_log="$rw_cfg/claude-settings-install.log"
   rw_lines=$(wc -l < "$rw_log" 2>/dev/null | tr -d ' ')
   [ "$rw_lines" = 1 ] || why="$why install log holds [${rw_lines:-no file}] lines, want one;"
-  grep -q 'linked git worktree' "$rw_log" 2>/dev/null || why="$why no install-log line names the linked worktree;"
+  [ -z "$rw_want" ] || grep -qF "$rw_want" "$rw_log" 2>/dev/null || why="$why no install-log line has the refusal wording;"
   if [ -z "$why" ]; then ok "$1"; else bad "$1" "$why"; fi
 }
 
@@ -4205,6 +4228,173 @@ refuse_wt2() {
   out=$(cd "$rw_co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash "$rw_wt/install.sh" 2>&1)
   rc=$?
   refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
+# sub_source_fixture ROOT: a folder ROOT/sub with no .git of its own, holding copies of install.sh, CLAUDE.md,
+# settings.json and landed-dirs.txt, and the landed dirs. install.sh takes the folder it sits in as its source only
+# when CLAUDE.md and settings.json are there, so this makes sub the source. Returns 1 when a copy fails.
+sub_source_fixture() {
+  ss_dir="$1/sub"
+  mkdir -p "$ss_dir" || return 1
+  cp "$INSTALL_SH" "$ss_dir/install.sh" && cp "$1/CLAUDE.md" "$1/settings.json" "$1/landed-dirs.txt" "$ss_dir/" || return 1
+  for ss_sub in $(landed_dirs); do mkdir -p "$ss_dir/$ss_sub"; done
+}
+
+# refuse_wt3: a no-.git folder inside a linked worktree is refused. git walks up from it to the worktree's own git dir,
+# so the folder reads as a linked worktree.
+refuse_wt3() {
+  name="refuse_wt3: a no-.git subfolder of a linked worktree, run as the source folder, refuses"
+  refuse_fixture refuse_wt3 || { bad "$name" "fixture: git worktree add failed"; return; }
+  sub_source_fixture "$rw_wt" || { bad "$name" "fixture: the subfolder could not be made"; rm -rf "$rw_h"; return; }
+  out=$(cd "$rw_wt/sub" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
+  rc=$?
+  refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
+# keep_sub1: a no-.git folder inside the main clone is not a linked worktree, so it is not refused. From a subfolder of
+# the main clone, git prints the git dir absolute and the common dir relative (../.git), so the two strings differ.
+# abs_git_path resolves each to one absolute path, so they compare equal and is_linked_worktree reads the subfolder as not linked.
+keep_sub1() {
+  name="keep_sub1: a no-.git subfolder of the main clone, run as the source folder, is not refused and still installs"
+  co="$work/keep_sub1-main"; cfg="$work/keep_sub1-cfg"
+  h=$(new_home)
+  make_checkout "$co" "# keep_sub1 main"
+  sub_source_fixture "$co" || { bad "$name" "fixture: the subfolder could not be made"; rm -rf "$h"; return; }
+  out=$(cd "$co/sub" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  rc=$?
+  keep_check "$name" "$rc" "$out" "$cfg" "$h" "$co/sub"
+  rm -rf "$h"
+}
+
+# walk_git_above DIR: prints the first folder above DIR that holds a .git and returns 0. Returns 1 when none is above it.
+walk_git_above() {
+  wga_d=$(dirname "$1")
+  while :; do
+    [ -e "$wga_d/.git" ] && { printf '%s\n' "$wga_d"; return 0; }
+    [ "$wga_d" = / ] && return 1
+    wga_d=$(dirname "$wga_d")
+  done
+}
+
+# dirname_walk_shim DIR LOG: a dirname for one run, in DIR, that logs each call to LOG as "IN -> OUT". It runs the real
+# dirname, except that a result of / comes out as //, and an input of // gives //. A walk up from a one-level path then
+# reaches //, and the real dirname keeps it there. under_git_repo returns at /, so that walk never ends.
+dirname_walk_shim() {
+  dws_real=$(command -v dirname)
+  mkdir -p "$1"
+  cat > "$1/dirname" <<EOF
+#!/bin/sh
+d=\$("$dws_real" "\$1") || exit \$?
+case "\$1" in //) d=// ;; esac
+case "\$d" in /) d=// ;; esac
+printf '%s -> %s\n' "\$1" "\$d" >> "$2"
+printf '%s\n' "\$d"
+EOF
+  chmod +x "$1/dirname"
+}
+
+# keep_walk1: a plain folder with git failing still installs when its walk up reaches //, a fixed point of dirname that is
+# not /. under_git_repo must stop at the fixed point. A walk that never stops hangs, so the run is bounded by timeout.
+keep_walk1() {
+  name="keep_walk1: a plain folder with git failing installs, and its walk up to a dirname fixed point ends, not spins"
+  if ! command -v timeout >/dev/null 2>&1; then skip "$name" "timeout(1) not found: without a bound, the walk that never ends would hang the run"; return; fi
+  if g=$(walk_git_above "$work/keep_walk1-release"); then skip "$name" "a .git sits above the run folder at $g, so the walk stops there and never reaches the fixed point"; return; fi
+  dir="$work/keep_walk1-release"; cfg="$work/keep_walk1-cfg"; shim="$work/keep_walk1-bin"
+  dlog="$work/keep_walk1-dirname.log"; glog="$work/keep_walk1-git.log"
+  h=$(new_home)
+  make_checkout "$dir" "# keep_walk1 release"
+  rm -rf "$dir/.git"
+  cp "$INSTALL_SH" "$dir/install.sh"
+  git_shim "$shim" "$glog" "$GIT_BLIND_SNIPPET"
+  dirname_walk_shim "$shim" "$dlog"
+  out=$(cd "$dir" && env -i "$REG_STUB_ENV" PATH="$shim:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" timeout -k 5 60 bash ./install.sh 2>&1)
+  rc=$?
+  why=""
+  grep -q 'rev-parse.*--git-dir' "$glog" 2>/dev/null || why="$why the git shim saw no rev-parse --git-dir call, so git did not fail;"
+  grep -q ' -> //$' "$dlog" 2>/dev/null || why="$why the dirname shim never returned //, so no walk reached the fixed point;"
+  if [ "$rc" = 124 ]; then why="$why install.sh did not end within 60 s (rc 124): the walk up from the folder never stopped at the fixed point;"
+  elif [ "$rc" -ne 0 ]; then why="$why install.sh exited $rc, want 0: $out;"; fi
+  if [ -n "$why" ]; then bad "$name" "$why"; else keep_check "$name" "$rc" "$out" "$cfg" "$h" "$dir"; fi
+  rm -rf "$h"
+}
+
+# refuse_wt4: a linked worktree whose path has a space in it refuses. Every path the check builds from SRC must survive
+# the space unsplit.
+refuse_wt4() {
+  name="refuse_wt4: a linked worktree whose path has a space in it refuses, and writes nothing but one install-log line"
+  refuse_fixture refuse_wt4 "$work/refuse_wt4 linked wt" || { bad "$name" "fixture: git worktree add failed"; return; }
+  out=$(cd "$rw_wt" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
+  rc=$?
+  refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
+# refuse_wt5: a linked worktree reached through a symlink refuses. install.sh takes the path it was run through as its
+# source, so the check reads the link, and the refusal must hold through it.
+refuse_wt5() {
+  name="refuse_wt5: a linked worktree reached through a symlink refuses, and writes nothing but one install-log line"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  refuse_fixture refuse_wt5 || { bad "$name" "fixture: git worktree add failed"; return; }
+  ln -sfn "$rw_wt" "$work/refuse_wt5-link"
+  [ -L "$work/refuse_wt5-link" ] || { bad "$name" "fixture: the symlink was not made"; rm -rf "$rw_h"; return; }
+  out=$(cd "$work/refuse_wt5-link" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
+  rc=$?
+  refuse_check "$name" "$rc" "$out"
+  rm -rf "$rw_h"
+}
+
+# GIT_BLIND_SNIPPET: the git_shim snippet that fails the two rev-parse calls for the git dir (is_linked_worktree's) and
+# passes every other git call through. Its stderr is "fatal: simulated". Used by refuse_git_blind_run and keep_walk1.
+GIT_BLIND_SNIPPET='case "$*" in *"rev-parse"*"--git-dir"*|*"rev-parse"*"--git-common-dir"*) echo "fatal: simulated" >&2; exit 128;; esac'
+
+# refuse_git_blind_run NAME DIR: runs install.sh in DIR with a git shim that fails the two rev-parse calls for the git dir
+# (is_linked_worktree's) and passes every other git call through, so the run reaches that failure. Its stderr is
+# "fatal: simulated". Sets rw_out, rw_rc and rw_glog (the shim's call log). Reads rw_h and rw_cfg from refuse_fixture.
+refuse_git_blind_run() {
+  rw_shim="$work/$1-bin"; rw_glog="$work/$1-git.log"
+  git_shim "$rw_shim" "$rw_glog" "$GIT_BLIND_SNIPPET"
+  rw_out=$(cd "$2" && env -i "$REG_STUB_ENV" PATH="$rw_shim:$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
+  rw_rc=$?
+}
+
+# refuse_blind_why RC OUT: prints each way a run from refuse_git_blind_run went wrong. The shim must have been reached, so
+# the git failure was hit and not skipped. The exit must be non-zero, and the run must write nothing (refuse_untouched).
+# Prints nothing when none.
+refuse_blind_why() {
+  rb_why=""
+  grep -q 'rev-parse.*--git-dir' "$rw_glog" 2>/dev/null || rb_why="$rb_why the git shim saw no rev-parse --git-dir call, so the failure was not reached;"
+  [ "$1" -ne 0 ] || rb_why="$rb_why exit 0, want non-zero;"
+  printf '%s' "$rb_why$(refuse_untouched)"
+}
+
+# refuse_wt6: when git cannot read the worktree's git dir, the check must not take the worktree for an unlinked folder.
+# Its refusal line (the line with ERROR:) must name git's failure, so a reader sees why the install stopped.
+refuse_wt6() {
+  name="refuse_wt6: a linked worktree is refused when git cannot read its git dir, the refusal names git's failure, and nothing is written"
+  refuse_fixture refuse_wt6 || { bad "$name" "fixture: git worktree add failed"; return; }
+  refuse_git_blind_run refuse_wt6 "$rw_wt"
+  why=$(refuse_blind_why "$rw_rc")
+  printf '%s\n' "$rw_out" | grep 'ERROR:' | grep -qF 'fatal: simulated' || why="$why no refusal line names git's failure [fatal: simulated];"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "$why"; fi
+  rm -rf "$rw_h"
+}
+
+# refuse_wt7: a no-.git folder inside a linked worktree, with git unable to read the worktree's git dir. The folder has no
+# .git of its own, so is_linked_worktree can tell that it is linked only by asking git. When git fails, the install must
+# refuse and write nothing, not read the folder as unlinked. refuse_wt3 covers the subfolder with git working; refuse_wt6
+# covers git failing at the worktree root.
+refuse_wt7() {
+  name="refuse_wt7: a no-.git subfolder of a linked worktree is refused when git cannot read the worktree's git dir, and nothing is written"
+  refuse_fixture refuse_wt7 || { bad "$name" "fixture: git worktree add failed"; return; }
+  sub_source_fixture "$rw_wt" || { bad "$name" "fixture: the subfolder could not be made"; rm -rf "$rw_h"; return; }
+  refuse_git_blind_run refuse_wt7 "$rw_wt/sub"
+  why=$(refuse_blind_why "$rw_rc")
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "$why"; fi
   rm -rf "$rw_h"
 }
 
@@ -9898,11 +10088,18 @@ run caseG6
 run caseG7
 run refuse_wt1
 run refuse_wt2
+run refuse_wt3
+run keep_sub1
+run refuse_wt4
+run refuse_wt5
+run refuse_wt6
+run refuse_wt7
 run refuse_pin1
 run refuse_pin2
 run refuse_pin3
 run keep_wt1
 run keep_plain1
+run keep_walk1
 run pinned_wt1
 run pinoff1
 run pinoff2
