@@ -16,7 +16,8 @@ Interface the check must meet (the builder builds to it):
   "batch-runner" is the same role. A list with commas and no final `and` ends at a stray period: it exits 1 and
   names the record, and never drops roles silently. The record was read, so this is a finding, not unreadable input.
   A role the sentence does not name needs no role text and no
-  template. A missing sentence, or one that gives no roles, exits 2 and names the record.
+  template. A missing sentence, or one that gives no roles, exits 1 and names the record: the record was read, so it is a
+  finding. Exit 2 stays for a read that cannot run.
 - Case: a capitalised role in the sentence reads as its lowercase name. `Lane` is the role `lane`, so its template is
   brief.md, and a problem line names `lane`.
 - Role text: a line that starts `- **<Role>.**` in operating-model.md, outside fenced blocks and multi-line HTML
@@ -373,8 +374,9 @@ class Record(Fixture):
         out = self.check(files, 2, None, "a missing record is unreadable input")
         self.assertIn(RECORD_NAME, "\n".join(out), "the exit 2 output must name the record: %r" % out)
 
-    def test_a_sentence_that_is_missing_or_hidden_exits_2(self):
-        # Red: no sentence, a sentence only in a fence, and one only in a multi-line comment. None is read, so exit 2.
+    def test_a_sentence_that_is_missing_or_hidden_exits_1(self):
+        # Red: no sentence, a sentence only in a fence, and one only in a multi-line comment. The record is read, so
+        # this is a record typo, a finding: exit 1 and name the record. Exit 2 stays for a read that cannot run.
         cases = {
             "no sentence": record_text(sentence=None),
             "sentence only in a fence": record_text(sentence=None, extra="```text\n%s\n```\n" % SENTENCE),
@@ -384,11 +386,12 @@ class Record(Fixture):
             with self.subTest(case=label):
                 files = clean()
                 files[RECORD] = text
-                out = self.check(files, 2, None, "a sentence that is %s must fail closed" % label)
-                self.assertIn(RECORD_NAME, "\n".join(out), "the exit 2 output must name the record: %r" % out)
+                out = self.check(files, 1, None, "a sentence that is %s is a record typo, so the check must exit 1" % label)
+                self.assertIn(RECORD_NAME, "\n".join(out), "the exit 1 output must name the record: %r" % out)
 
-    def test_a_sentence_that_gives_no_roles_exits_2(self):
-        # Red: a sentence with only a parenthetical, or an empty list, gives no roles. Fails closed, never clean.
+    def test_a_sentence_that_gives_no_roles_exits_1(self):
+        # Red: a sentence with only a parenthetical, or an empty list, gives no roles. The record is read, so this is a
+        # finding: exit 1, never clean.
         cases = {
             "only a parenthetical": SENTENCE_START + "(see below).",
             "an empty list": SENTENCE_START + ".",
@@ -397,8 +400,8 @@ class Record(Fixture):
             with self.subTest(case=label):
                 files = clean()
                 files[RECORD] = record_text(sentence)
-                out = self.check(files, 2, None, "a sentence with %s gives no roles and must fail closed" % label)
-                self.assertIn(RECORD_NAME, "\n".join(out), "the exit 2 output must name the record: %r" % out)
+                out = self.check(files, 1, None, "a sentence with %s gives no roles, a record typo, so the check must exit 1" % label)
+                self.assertIn(RECORD_NAME, "\n".join(out), "the exit 1 output must name the record: %r" % out)
 
     def test_a_parenthetical_adds_no_roles(self):
         # Red: the parenthetical names triage, arbiter and batch runner, but they are not roles. Only consultant
