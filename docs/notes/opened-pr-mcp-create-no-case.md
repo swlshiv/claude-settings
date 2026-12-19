@@ -1,0 +1,1 @@
+- opened-pr-mcp-create-no-case: The opened-PR cases use gh pr create only; no case covers a PR opened through the MCP tool (#4837 review, F8). Seen: 2026-12-19 x1
