@@ -410,7 +410,7 @@ function host(opts) {
     agentListThrow: false, usageThrow: false, hang: false, submitFails: false,
     python: null, context: { window: 1000, percent: 42 }, rateLimits: [], env: {}, placed: true,
     hooks: [], beats: [], registered: [], opened: [], logs: [], submitted: [], pythonCalls: [], pythonOpts: [], agentCalls: [], writes: [], gitCalls: [], gitHang: false,
-    gitManual: false, gitPending: [], hangStore: false, hangId: false, holdStore: false, held: [], gitDelayMs: 0, timers: [], fake: false,
+    gitManual: false, gitPending: [], hangStore: false, hangId: false, holdStore: false, setFails: false, held: [], gitDelayMs: 0, timers: [], fake: false,
     files: new Map(), fileWrites: [], hookEnv: {}, hookEnvThrows: false, hookEnvHangs: false, // the mode file (a $.fs write) and the hook env
     ...opts,
   }
@@ -423,6 +423,7 @@ function host(opts) {
       get: async k => { const v = h.store.get(k); if (v === THROWS) throw new Error('store read failed'); return clone(v) },
       set: async (k, v) => {
         h.writes.push(k)
+        if (h.setFails) throw new Error('store write failed') // a write the host refuses: the store keeps what it had
         if (h.hangStore) return never()
         if (h.holdStore) await new Promise(go => h.held.push({ go })) // held until the test releases it, then lands
         h.store.set(k, clone(v))
@@ -3119,6 +3120,122 @@ await test('brake pane status: at the last row the Next line says only the typed
   const tree = await brakeTree(h)
   assert.ok(tree, 'scope: the brake pane is not drawn')
   same(paneTextsStarting(tree, 'Next: '), ['Next: none. This is the last line, and only your typed override lifts it.'], 'the Next line at the last row')
+})
+
+// The brake pane's refusals: a refusal draws the open editor's border in error colour and its note undimmed, and the next success
+// clears the border and dims the Saved. note again. A refusal with the editor closed draws its note undimmed.
+const editorBorder = tree => { const e = editorOf(tree); return e ? e.props.borderColor : null }
+const savedNotes = tree => paneTextsStarting(tree, 'Saved.')
+
+await test('brake pane refusal border: a step that breaks the order draws the error border on the open editor, and a step that keeps the order clears it', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-winddown', 'open the wind-down line')
+  await pressKey(h, 'minus-winddown', 'minus 1, which keeps the order')
+  await pressKey(h, 'minus-winddown', 'minus 2, which keeps the order')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'control: the border before a refused move')
+  await pressKey(h, 'minus-winddown', 'the move that breaks the order')
+  same(editorBorder(await brakeTree(h)), 'error', 'the border after the refused move')
+  await pressKey(h, 'plus-winddown', 'a move that keeps the order')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'the border after a move that keeps the order')
+})
+
+await test('brake pane refusal border: Save on an unreadable key draws the error border on the open editor; a step that works clears it, and a Save that lands dims its note', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  h.store.set(LEVELS_KEY, THROWS)
+  await pressKey(h, 'save-lines', 'Save lines with the key unreadable')
+  same(editorBorder(await brakeTree(h)), 'error', 'the border after Save on an unreadable key')
+  h.store.delete(LEVELS_KEY)
+  await pressKey(h, 'plus-workflows', 'plus once the key reads again')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'the border after a step that works')
+  await pressKey(h, 'save-lines', 'Save lines once the key reads again')
+  const tree = await brakeTree(h)
+  same(editorBorder(tree), null, 'the editor is still drawn after Save lands')
+  const saved = paneTextStarting(tree, 'Saved.')
+  assert.ok(saved, 'scope: the Save that landed shows no Saved. note')
+  same(!!saved.props.dimColor, true, 'the Saved. note after a Save that landed is not dimmed')
+})
+
+await test('brake pane refusal note: a line that will not open on an unreadable key draws its refusal undimmed with no editor, and a line that opens once the key reads clears it', async () => {
+  const h = await brakeHost({ seed: [[LEVELS_KEY, THROWS]] })
+  await pressKey(h, 'line-workflows', 'open the workflows line on an unreadable key')
+  const tree = await brakeTree(h)
+  const shown = paneTextStarting(tree, 'Nothing saved. The saved lines could not be read')
+  assert.ok(shown, 'scope: the refusal does not show')
+  assert.equal(editorOf(tree), undefined, 'a line opened on an unreadable key')
+  same(!!shown.props.dimColor, false, 'the refusal note with the editor closed is dimmed')
+  h.store.delete(LEVELS_KEY)
+  await pressKey(h, 'line-workflows', 'open the workflows line once the key reads')
+  const opened = await brakeTree(h)
+  assert.ok(editorOf(opened), 'scope: the line does not open once the key reads')
+  same(paneTextsStarting(opened, 'Nothing saved.'), [], 'the refusal note stays after a line opens')
+})
+
+await test('brake pane refusal: Reset to defaults on an unreadable key draws the error border with the editor open, and an undimmed note with it closed', async () => {
+  const seed = [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]]
+  const closed = await brakeHost({ seed })
+  await measure(closed, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  closed.store.set(LEVELS_KEY, THROWS)
+  await pressKey(closed, 'reset-lines', 'Reset to defaults with the key unreadable, editor closed')
+  const note = paneTextStarting(await brakeTree(closed), 'Nothing saved. The saved lines could not be read')
+  assert.ok(note, 'scope: the closed Reset refusal does not show')
+  same(!!note.props.dimColor, false, 'the closed Reset refusal is dimmed')
+
+  const h = await brakeHost({ seed })
+  await measure(h, [win('seven_day', 40)])
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  h.store.set(LEVELS_KEY, THROWS)
+  await pressKey(h, 'reset-lines', 'Reset to defaults with the key unreadable, editor open')
+  same(editorBorder(await brakeTree(h)), 'error', 'the border after Reset on an unreadable key with the editor open')
+  h.store.set(LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 })
+  await pressKey(h, 'plus-workflows', 'a step that works with the editor open')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'the border after a step that works')
+  await pressKey(h, 'reset-lines', 'Reset to defaults once the key reads')
+  const saved = paneTextStarting(await brakeTree(h), 'Saved.')
+  assert.ok(saved, 'scope: Reset to defaults did not show its Saved. note')
+  same(!!saved.props.dimColor, true, 'the Saved. note after Reset to defaults is not dimmed')
+})
+
+await test('brake pane refusal: a Save whose store write throws draws the error border on the open editor; a Save that lands after it dims its note', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  h.setFails = true
+  await pressKey(h, 'save-lines', 'Save lines whose write throws')
+  same(editorBorder(await brakeTree(h)), 'error', 'the border after a Save whose write throws')
+  h.setFails = false
+  await pressKey(h, 'plus-workflows', 'plus once the write works again')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'the border after a step that works')
+  await pressKey(h, 'save-lines', 'Save lines once the write lands')
+  const saved = paneTextStarting(await brakeTree(h), 'Saved.')
+  assert.ok(saved, 'scope: the Save that landed shows no Saved. note')
+  same(!!saved.props.dimColor, true, 'the Saved. note after a Save that landed is not dimmed')
+})
+
+await test('brake pane lines: a stale Save or a stale Reset press leaves the Saved. note as it was', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  const staleSave = buttons(await brakeTree(h)).find(n => n.props.key === 'save-lines')
+  assert.ok(staleSave, 'scope: the open editor has no Save lines button')
+  await pressKey(h, 'save-lines', 'Save lines')
+  const saved = savedNotes(await brakeTree(h))
+  same(saved.length, 1, 'scope: the Save did not show its Saved. note')
+  await staleSave.props.onPress()
+  await settle()
+  same(savedNotes(await brakeTree(h)), saved, 'a stale Save press changed the Saved. note')
+
+  const r = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(r, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  const staleReset = buttons(await brakeTree(r)).find(n => n.props.key === 'reset-lines')
+  assert.ok(staleReset, 'scope: the saved lines draw no Reset to defaults button')
+  await pressKey(r, 'reset-lines', 'Reset to defaults')
+  const reset = savedNotes(await brakeTree(r))
+  same(reset.length, 1, 'scope: Reset to defaults did not show its Saved. note')
+  await staleReset.props.onPress()
+  await settle()
+  same(savedNotes(await brakeTree(r)), reset, 'a stale Reset press changed the Saved. note')
 })
 
 // ---- /intercom: one typed message to every local session, now or at a time (route A: the shared store, local sessions only).
