@@ -9,11 +9,12 @@ import {
   BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
   accountReading, readSaved, resumeMessage, isPersonPrompt,
   INTERCOM_CHECK_ROW, LATER_FILTERED, intercomDue, filterRows, intercomLine, intercomList, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
-  cpuLines, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
+  BRAKE_KEEPS_LINE, BRAKE_MODES, brakeSummary, cpuLimits, cpuLines, hasReset, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
 
 const PANE = 'session-board'
+const BRAKE_PANE = 'session-board-brake' // the /brake pane
 const tracker = makeTracker()
 let beat = null // the heartbeat timer
 let sid = '' // this session's id, read again on every write (a /clear changes it)
@@ -43,6 +44,9 @@ let windFor = '' // the id whose wind-down marker (store key brake:<id>) is know
 let windClear = '' // the id whose wind-down marker is known to be absent
 let winding = false // a wind-down is being sent
 let delivering = false // an intercom message is being sent
+let brakeOpen = false // the /brake pane is open: a new reading redraws it
+let brakeDraft = null // the line editor's draft, { lines, sel }: kept in memory until Save lines, Cancel or the session's end
+let brakeNote = { lines: '', mode: '', refused: false } // the last press's answer beside the line editor and beside the mode switch; refused: the lines answer is a refusal
 let loadedAt = null // when this process first started the mod: a session open at a message's due time gets it
 const cleared = new Set() // ids a /clear left behind: a message listed under one still reaches this session
 
@@ -188,6 +192,7 @@ export function register(on) {
   on('session.measure', async ($, e, next) => {
     try { const r = brakeReading(e.rateLimits); usage = r.level; usageWindows = r.windows } catch { usage = null; usageWindows = [] }
     await soon($, Promise.all([readLines($), saveReading($, usageWindows)]))
+    if (brakeOpen) $.ui.invalidate('ui.render')
     const result = await next(e)
     try { await soon($, windDown($)) } catch (err) { note($, 'wind-down failed: ' + (err && err.message)) }
     return result
@@ -266,6 +271,7 @@ export function register(on) {
       const given = word === 'usage' ? rest : args
       if (!given) {
         if (!usageWindows.length) await readLines($) // no reading has read the saved lines yet
+        if (!args) await openBrakePane($)
         const usageText = brakeText(await $.clock.now())
         return { text: args ? usageText : usageText + '\n\n' + await loadText($) }
       }
@@ -285,8 +291,7 @@ export function register(on) {
           : ['Save one line with a word and a number:', '/brake usage <word> <n>', `Words: ${words}.`, 'Or save five ascending numbers from 1 to 100:', `/brake usage ${BRAKE_DEFAULT_LINES.join(' ')}`]
         return { text: ['brake: nothing saved.', ...why, '', brakeText(await $.clock.now())].join('\n') }
       }
-      await $.store.set(BRAKE_LEVELS_KEY, { levels: lines, at: await $.clock.now() })
-      await readLines($)
+      await linesSave($, lines)
       return { text: 'Brake lines saved.\n\n' + brakeText(await $.clock.now()) }
     } catch (err) {
       return { text: 'brake: failed, nothing saved: ' + clean(err && err.message, 100) }
@@ -317,12 +322,18 @@ export function register(on) {
   // The pane closed: stop refreshing the board on the heartbeat.
   on('ui.close', async ($, e, next) => {
     if (e && e.id === PANE) watching = false
+    if (e && e.id === BRAKE_PANE) brakeOpen = false
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     return paneTree($, e, Box, Text, Button)
+  })
+
+  on('ui.render', { component: 'Pane', requestId: BRAKE_PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    return brakePaneTree($, Box, Text, Button)
   })
 }
 
@@ -362,9 +373,10 @@ async function windDown($) {
 
 // The lines in force, read from the store at each reading: one bounded store read, no process, no timer. A value that is
 // missing, bad or out of order, or a read that fails, gives the defaults, so the brake never turns off.
-async function readLines($) {
+// With strict set, a failed read throws instead: a pane press must never build or save lines from the defaults it fell back to.
+async function readLines($, strict = false) {
   let raw = null
-  try { raw = await bounded($, $.store.get(BRAKE_LEVELS_KEY)) } catch { raw = null }
+  try { raw = await bounded($, $.store.get(BRAKE_LEVELS_KEY)) } catch (err) { if (strict) throw err }
   const { lines, custom } = brakeLines(raw)
   brake = { lines, custom, rows: brakeRows(lines) }
 }
@@ -661,37 +673,45 @@ async function boardMarks($, rows, now) {
 
 const brakeText = now => brakeReadout(usageWindows, now, brake.lines, brake.custom)
 
-// The load brake's mode in force, its end, and the CPU lines it gives: two file reads, no process.
-async function loadText($) {
-  if ((await $.env.get('CLAUDE_CODE_REMOTE')) === 'true') return 'Load brake: normal (a cloud session always reads normal).'
+// The mode file and hooks/limits.json, read once each: two file reads, no process. limits is '' where no CPU row applies.
+async function loadState($) {
   const { config, hooks, win } = await configFolder($)
-  if (!config) return 'Load brake: taken as normal. No config folder was found, so no mode file was read.'
+  if (!config) return { config, mode: 'normal', until: null, limits: '' }
   let file = ''
   try { file = await bounded($, $.fs.read(modeFile(config, win))) } catch { /* no file reads normal */ }
   const { mode, until } = modeInForce(file, await $.clock.now())
-  let cpu = ''
-  try { if (!win) cpu = cpuLines(await bounded($, $.fs.read(hooks + '/limits.json')), mode) } catch { /* the mode alone */ }
-  return `Load brake: ${mode}${until ? `, until ${shortTime(until)}` : ''}.${cpu}`
+  let limits = ''
+  try { if (!win) limits = await bounded($, $.fs.read(hooks + '/limits.json')) } catch { /* the mode alone */ }
+  return { config, mode, until, limits }
+}
+
+// The load brake's mode in force, its end, and the CPU lines it gives.
+async function loadText($) {
+  if ((await $.env.get('CLAUDE_CODE_REMOTE')) === 'true') return 'Load brake: normal (a cloud session always reads normal).'
+  const { config, mode, until, limits } = await loadState($)
+  if (!config) return 'Load brake: taken as normal. No config folder was found, so no mode file was read.'
+  return `Load brake: ${mode}${until ? `, until ${shortTime(until)}` : ''}.${cpuLines(limits, mode)}`
 }
 
 const modeFile = (config, win) => [config, 'state', 'brake-mode.json'].join(win ? '\\' : '/')
 
 // The mode file, written by the mod itself, only in a session the hook env marks as attended. The attended flag is in the
 // hook env (`claude -p` has "0"); $.env.get does not hold it. An unread flag refuses and names the typed line. The flag
-// does not prove that a person typed the command.
-async function writeMode($, want) {
+// does not prove that a person typed the command. { wrote, text }: text is the refusal, or the mode now in force.
+async function tryWriteMode($, want) {
   const typed = `Type brake ${want.said} instead.`
   const { cloud, attended } = await attendance($)
-  if (cloud) return 'Load brake: this is a cloud session, which always reads normal. Nothing was written.'
-  if (attended !== '1') return `Load brake: nothing written. ${attended === '0' ? 'This session is not attended.' : 'Could not confirm that this session is attended.'} ${typed}`
+  if (cloud) return { wrote: false, text: 'Load brake: this is a cloud session, which always reads normal. Nothing was written.' }
+  if (attended !== '1') return { wrote: false, text: `Load brake: nothing written. ${attended === '0' ? 'This session is not attended.' : 'Could not confirm that this session is attended.'} ${typed}` }
   const { config, win } = await configFolder($)
-  if (!config) return `Load brake: nothing written. No config folder was found. ${typed}`
+  if (!config) return { wrote: false, text: `Load brake: nothing written. No config folder was found. ${typed}` }
   const now = await $.clock.now()
   const id = await ident($)
   const until = want.ms ? new Date(now + want.ms).toISOString() : null
   await $.fs.write(modeFile(config, win), JSON.stringify({ mode: want.mode, until, id: isSessionId(id) ? id : null, at: new Date(now).toISOString() }))
-  return await loadText($)
+  return { wrote: true, text: await loadText($) }
 }
+const writeMode = async ($, want) => (await tryWriteMode($, want)).text
 
 // Whether this is a cloud session, and the hook env's attended flag ('1', '0', or undefined when the env is unread).
 async function attendance($) {
@@ -1024,6 +1044,190 @@ function paneTree($, e, Box, Text, Button) {
     flexDirection: 'column',
     children: [line(board.band), line(headerText(cols), true), ...rows, ...more, ...(board.note ? [line(board.note, true)] : []), line('Press a number or a row to open one session.', true), ...resumeAll, refresh],
   })
+}
+
+// ---- The /brake pane (decision usage-brake, "Saved lines"; decision machine-load-brake, "Modes"). A press calls the functions the
+// typed /brake calls: linesSave for the lines and tryWriteMode for the mode, so each check the command has applies to a press.
+
+// Saves five ascending lines to the store key every session reads, then reads them back. false, saving nothing, for any other list.
+async function linesSave($, lines) {
+  const ok = parseLines(lines)
+  if (!ok) return false
+  await $.store.set(BRAKE_LEVELS_KEY, { levels: ok, at: await $.clock.now() })
+  await readLines($)
+  return true
+}
+
+// Bare /brake: the pane opens beside the text reply. A host with no pane (claude -p) opens nothing and the reply stands alone.
+async function openBrakePane($) {
+  try {
+    const opened = await $.ui.open({ id: BRAKE_PANE, title: 'Brake' })
+    brakeOpen = !!(opened && opened.isPlaced) // a host that places no pane never sends its close
+    $.ui.invalidate('ui.render')
+  } catch (err) { brakeOpen = false; note($, 'brake pane not opened: ' + (err && err.message)) }
+}
+
+// What a press's work returns: text (an answer, '' for none), refusal(text) (an answer the pane draws as an error), or KEEP
+// (a stale press that did nothing leaves the last answer as it was).
+const KEEP = Symbol('keep')
+const refusal = text => ({ refused: text })
+
+// Each press ends in a redraw. A press never throws: a failure is its answer beside the control.
+async function brakePress($, field, work) {
+  try {
+    const r = await work()
+    if (r !== KEEP) {
+      const refused = !!r && typeof r === 'object'
+      brakeNote[field] = (refused ? r.refused : r) || ''
+      if (field === 'lines') brakeNote.refused = refused
+    }
+  } catch (err) {
+    brakeNote[field] = 'Not done: ' + clean(err && err.message, 100)
+    if (field === 'lines') brakeNote.refused = true
+  }
+  $.ui.invalidate('ui.render')
+}
+
+// The failure a press shows when the saved lines cannot be read: a draft built from the defaults could save them over the person's lines.
+const unreadable = err => refusal(`Nothing saved. The saved lines could not be read (${clean(err && err.message, 60)}).`)
+
+const openLine = ($, i) => brakePress($, 'lines', async () => {
+  if (!brakeDraft) {
+    try { await readLines($, true) } catch (err) { return unreadable(err) } // the draft starts from the lines in force, read now
+    brakeDraft = { lines: brake.lines.slice(), sel: i }
+  } else brakeDraft.sel = i
+})
+
+// One percent per press. A move that breaks the order, or leaves 1 to 100, changes nothing and says which line stops it.
+const stepLine = ($, i, dir) => brakePress($, 'lines', async () => {
+  if (!brakeDraft) return KEEP
+  const d = brakeDraft.lines
+  const n = d[i] + dir
+  if (i > 0 ? n <= d[i - 1] : n < 1) return refusal(`Not moved. This line must stay ${i > 0 ? `above ${d[i - 1]}, the ${BRAKE_LEVELS[i - 1].word} line` : 'at 1 or more'}.`)
+  if (i < d.length - 1 ? n >= d[i + 1] : n > 100) return refusal(`Not moved. This line must stay ${i < d.length - 1 ? `below ${d[i + 1]}, the ${BRAKE_LEVELS[i + 1].word} line` : 'at 100 or less'}.`)
+  d[i] = n
+  return ''
+})
+
+// pick is read inside the press, so a press from a tree drawn before the draft closed (or before the lines were reset) finds
+// nothing to save, writes nothing and keeps the last answer.
+const saveLines = ($, pick) => brakePress($, 'lines', async () => {
+  const lines = pick()
+  if (!lines) return KEEP
+  try { await readLines($, true) } catch (err) { return unreadable(err) }
+  if (!(await linesSave($, lines))) return refusal('Not saved. The lines must be five ascending numbers from 1 to 100.')
+  brakeDraft = null
+  return 'Saved. The lines reach every session on this machine at its next reading.'
+})
+
+const cancelLines = $ => brakePress($, 'lines', async () => {
+  if (!brakeDraft) return KEEP
+  brakeDraft = null
+  return ''
+})
+
+const pressMode = ($, mode) => brakePress($, 'mode', async () => {
+  const r = await tryWriteMode($, parseLoad(mode))
+  return r.wrote ? '' : refusal(r.text)
+})
+
+// The pane's tree: the usage bar for each window, the five lines and their editor, the status lines, then the load brake's switch.
+async function brakePaneTree($, Box, Text, Button) {
+  const now = await $.clock.now()
+  if (!usageWindows.length) await readLines($)
+  const box = (p, ...kids) => Box({ ...p, children: kids.flat().filter(Boolean) })
+  const text = (s, o) => Text({ ...o, children: s })
+  const lines = brakeDraft ? brakeDraft.lines : brake.lines
+  const { level } = brakeLevelAt(usageWindows, now)
+  const colourAt = pct => (pct >= lines[3] ? 'error' : pct >= lines[0] ? 'warning' : 'success')
+
+  // Six zones, each a whole-percent width from one line to the next; the gap between zones is the tick. A zone fills up to the level.
+  const bar = (pct, colour) => {
+    const edges = [0, ...lines.map(Math.round), 100]
+    return box({ gap: 'xs', width: '100%' }, edges.slice(1).map((b, i) => {
+      const a = edges[i]
+      const w = b - a
+      const fill = pct === null || w <= 0 ? 0 : Math.max(0, Math.min(100, Math.round(((pct - a) / w) * 100)))
+      return box({ width: w + '%', height: 1, backgroundColor: 'inactive' }, fill ? box({ width: fill + '%', height: 1, backgroundColor: colour }) : null)
+    }))
+  }
+  // The marker: a spacer Box of the level's width, then the glyph.
+  const marker = (pct, colour) => box({ width: '100%' }, box({ width: Math.max(0, Math.min(100, Math.round(pct))) + '%' }), text('▲', { color: colour }))
+
+  const usage = [text('Usage brake', { bold: true })]
+  if (!usageWindows.length) {
+    usage.push(bar(null, 'inactive'), text('No reading yet', { bold: true, dimColor: true }), text('With no reading, the brake refuses no call.', { dimColor: true }))
+  } else {
+    let told = false // two windows at one percent: only the first says it sets the level
+    for (const w of usageWindows) {
+      const ms = typeof w.resetsAt === 'string' ? Date.parse(w.resetsAt) : NaN
+      const reset = hasReset(w, now)
+      const sets = !told && !reset && usageWindows.filter(x => !hasReset(x, now)).length > 1 && w.percentUsed === level
+      if (sets) told = true
+      const kind = String(w.kind).replace('_', '-')
+      usage.push(
+        text(`${kind[0].toUpperCase()}${kind.slice(1)} window${reset ? '' : `: ${Number(w.percentUsed.toFixed(1))}%`}${sets ? ' (this one sets the level)' : ''}`),
+        ...(Number.isFinite(ms) ? [text(`Resets ${shortTime(ms)}`, { dimColor: true })] : []),
+        reset ? bar(null, 'inactive') : bar(w.percentUsed, colourAt(w.percentUsed)),
+        reset ? text('That window has reset, so it sets no level.', { dimColor: true }) : marker(w.percentUsed, colourAt(w.percentUsed)),
+      )
+    }
+  }
+  // The head, the top crossed line with its effects, and the Next line take full weight; the lines under the top one dim.
+  const summary = brakeSummary(level, brake.lines)
+  const crossed = brakeRows(brake.lines).filter(r => level !== null && level >= r.at)
+  const top = crossed.length ? crossed[crossed.length - 1] : null
+  const status = summary.map((s, i) => {
+    const last = i === summary.length - 1
+    const dim = !!top && i >= 2 + top.effects.length && !last && s !== BRAKE_KEEPS_LINE
+    // The pane adds what the text read-out leaves out: at the last line only the typed override lifts the brake.
+    const shown = top && last && s.startsWith('Next: none') ? s.replace(/\.$/, ', and only your typed override lifts it.') : s
+    return text(shown, { bold: i === 0, dimColor: dim })
+  })
+
+  const rows = BRAKE_LEVELS
+  const ticks = box({ gap: 'xs', flexWrap: 'wrap' }, rows.map((r, i) => Button({
+    key: 'line-' + r.word,
+    label: `${level !== null && level >= lines[i] ? '●' : '○'} ${lines[i]}`,
+    ...(brakeDraft && brakeDraft.sel === i ? { variant: 'primary' } : {}),
+    onPress: () => openLine($, i),
+  })))
+  // Drawn only while the saved lines differ from the defaults, so a press from an older tree finds no difference and writes nothing.
+  const reset = brake.custom ? Button({ key: 'reset-lines', label: 'Reset to defaults', onPress: () => saveLines($, () => (brake.custom ? BRAKE_DEFAULT_LINES.slice() : null)) }) : null
+  const changed = !!brakeDraft && brakeDraft.lines.some((v, i) => v !== brake.lines[i])
+  const edit = brakeDraft ? (() => {
+    const i = brakeDraft.sel
+    const r = rows[i]
+    return box({ flexDirection: 'column', gap: 'xs', borderStyle: 'round', borderColor: brakeNote.refused ? 'error' : 'suggestion', padding: 'xs' },
+      text(r.word, { bold: true }),
+      box({ gap: 'xs' }, Button({ key: 'minus-' + r.word, label: '-', onPress: () => stepLine($, i, -1) }), text(`${lines[i]}%`, { bold: true }), Button({ key: 'plus-' + r.word, label: '+', onPress: () => stepLine($, i, 1) })),
+      brakeNote.lines ? text(brakeNote.lines, { color: 'error' }) : null,
+      ...r.effects.map(f => text(f, { dimColor: true })),
+      box({ gap: 'xs', flexWrap: 'wrap' }, Button({ key: 'save-lines', label: 'Save lines', variant: 'primary', onPress: () => saveLines($, () => brakeDraft && brakeDraft.lines.slice()) }), Button({ key: 'cancel-lines', label: 'Cancel', onPress: () => cancelLines($) })),
+      changed ? text('Not saved yet. Saved lines reach every session on this machine at its next reading.', { dimColor: true }) : null)
+  })() : null
+  const lineBlock = box({ flexDirection: 'column', gap: 'xs' },
+    text(`Lines (${brake.custom ? 'saved with /brake' : 'default'})`, { bold: true }),
+    ticks,
+    edit,
+    reset,
+    !edit && brakeNote.lines ? text(brakeNote.lines, brakeNote.refused ? { color: 'error' } : { dimColor: true }) : null,
+    edit ? null : text('Press a line to move it. /brake usage <word> <n> also sets one.', { dimColor: true }))
+
+  const cloud = (await $.env.get('CLAUDE_CODE_REMOTE')) === 'true'
+  const load = [text('Load brake', { bold: true })]
+  if (cloud) load.push(text('A cloud session always reads normal. The mode cannot be switched here.', { dimColor: true }))
+  else {
+    const { mode, until, limits } = await loadState($)
+    load.push(
+      box({ gap: 'xs', flexWrap: 'wrap' }, BRAKE_MODES.map(m => Button({ key: 'mode-' + m, label: m[0].toUpperCase() + m.slice(1), ...(m === mode ? { variant: 'primary' } : {}), onPress: () => pressMode($, m) }))),
+      text('No load reading yet.', { dimColor: true }),
+      until ? text(`Mode in force: ${mode}, until ${shortTime(until)}.`) : null,
+      ...(cpuLimits(limits, mode) ? [text(cpuLines(limits, mode).trim(), { dimColor: true })] : []),
+      brakeNote.mode ? text(brakeNote.mode, { color: 'error' }) : null,
+      text('A length such as 8h is typed: /brake load turbo 8h.', { dimColor: true }))
+  }
+  return box({ flexDirection: 'column', gap: 'sm' }, box({ flexDirection: 'column', gap: 'xs' }, usage), lineBlock, status.length ? box({ flexDirection: 'column' }, status) : null, box({ flexDirection: 'column', gap: 'xs' }, load))
 }
 
 async function openSession($, id) {

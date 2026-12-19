@@ -410,7 +410,7 @@ function host(opts) {
     agentListThrow: false, usageThrow: false, hang: false, submitFails: false,
     python: null, context: { window: 1000, percent: 42 }, rateLimits: [], env: {}, placed: true,
     hooks: [], beats: [], registered: [], opened: [], logs: [], submitted: [], pythonCalls: [], pythonOpts: [], agentCalls: [], writes: [], gitCalls: [], gitHang: false,
-    gitManual: false, gitPending: [], hangStore: false, hangId: false, holdStore: false, held: [], gitDelayMs: 0, timers: [], fake: false,
+    gitManual: false, gitPending: [], hangStore: false, hangId: false, holdStore: false, setFails: false, held: [], gitDelayMs: 0, timers: [], fake: false,
     files: new Map(), fileWrites: [], hookEnv: {}, hookEnvThrows: false, hookEnvHangs: false, // the mode file (a $.fs write) and the hook env
     ...opts,
   }
@@ -423,6 +423,7 @@ function host(opts) {
       get: async k => { const v = h.store.get(k); if (v === THROWS) throw new Error('store read failed'); return clone(v) },
       set: async (k, v) => {
         h.writes.push(k)
+        if (h.setFails) throw new Error('store write failed') // a write the host refuses: the store keeps what it had
         if (h.hangStore) return never()
         if (h.holdStore) await new Promise(go => h.held.push({ go })) // held until the test releases it, then lands
         h.store.set(k, clone(v))
@@ -2754,6 +2755,542 @@ await test('usage brake /brake load write: a cloud session writes no mode file a
   const r = await brakeCmd(h, 'load turbo 8h')
   assert.equal(h.files.has(LOAD_FILE), false, 'a cloud session wrote the mode file')
   assert.match(r.text, /cloud/i, 'the cloud refusal does not say cloud')
+})
+
+// ---- the /brake pane (direction A, bar on top): the presses, and the bar. The pane is drawn for requestId BRAKE_PANE. Each Button is
+// found by its key: line-<word> (a tick, opens that line's editor), minus-<word> and plus-<word> (the editor's steppers),
+// save-lines, reset-lines, and mode-light, mode-normal, mode-turbo. A press is the Button's onPress, as the Resume cases make it.
+// The bar is one row of six zone Boxes, each a whole-percent width (the gaps between zones are the ticks). The marker is a Box
+// whose first child is a spacer Box of the level's width and whose next child is a Text glyph.
+const BRAKE_PANE = 'session-board-brake'
+const MODE_KEYS = ['mode-light', 'mode-normal', 'mode-turbo']
+const widthOf = w => (typeof w === 'number' ? w : typeof w === 'string' && /^\d+(?:\.\d+)?%$/.test(w) ? Number(w.slice(0, -1)) : null)
+const childrenOf = n => [n.props.children].flat(Infinity).filter(c => c && typeof c === 'object' && c.props)
+// The brake pane's tree. chain, not fire: with no handler for the pane the reply is null, and each step asserts the element it needs.
+const brakeTree = (h, bodyColumns = 80) => chain(h, 'ui.render', { surface: 'terminal', component: 'Pane', requestId: BRAKE_PANE, bodyColumns }, async () => null)
+const brakeTexts = async (h, why) => { const t = await brakeTree(h); assert.ok(t, `${why}: the brake pane is not drawn`); return paneTexts(t).map(String).join('\n') }
+// One press, as the host makes it: the Button by key, pressed, then its work settled. why names the step in a failure.
+// optional: a Button the pane does not draw is no press, and the call returns false.
+async function pressKey(h, key, why, optional = false) {
+  const tree = await brakeTree(h)
+  assert.ok(tree, `${why}: the brake pane is not drawn (no ui.render handler for ${BRAKE_PANE})`)
+  const b = buttons(tree).find(n => n.props.key === key)
+  if (optional && !b) return false
+  assert.ok(b, `${why}: the brake pane has no button ${key}`)
+  await b.props.onPress()
+  await settle()
+  return true
+}
+// The one zone row: a Box whose six children are Boxes with a whole-percent width.
+const zoneRowOf = tree => kids(tree).find(n => n.name === 'Box' && childrenOf(n).length === 6 && childrenOf(n).every(c => c.name === 'Box' && widthOf(c.props.width) !== null))
+// The width of each marker spacer in the tree: a Box whose first child is a Box of a whole-percent width and whose next child is a Text.
+const markersOf = tree => kids(tree)
+  .filter(n => { const c = childrenOf(n); return c.length >= 2 && c[0].name === 'Box' && widthOf(c[0].props.width) !== null && c[1].name === 'Text' })
+  .map(n => widthOf(childrenOf(n)[0].props.width))
+// The zone widths for a set of lines: each zone runs from one line to the next, and the last one to 100.
+const zonesFor = lines => { const e = [0, ...lines, 100]; return e.slice(1).map((v, i) => v - e[i]) }
+const attendedBrake = (opts = {}) => brakeHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG }, hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '1' }, ...opts })
+
+await test('brake pane mode: an attended session draws the three mode Buttons; a cloud session draws none and says it is cloud', async () => {
+  const control = await attendedBrake()
+  const ct = await brakeTree(control)
+  assert.ok(ct, 'scope: the brake pane is not drawn in an attended session')
+  same(MODE_KEYS.filter(k => !buttons(ct).some(b => b.props.key === k)), [], 'scope: mode Buttons missing in an attended session')
+  const h = await brakeHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG, CLAUDE_CODE_REMOTE: 'true' }, hookEnv: { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_SESSION_ATTENDED: '1' } })
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'cloud: the brake pane is not drawn')
+  same(MODE_KEYS.filter(k => buttons(tree).some(b => b.props.key === k)), [], 'a cloud session draws mode Buttons')
+  assert.match(paneTexts(tree).map(String).join('\n'), /^A cloud session always reads normal\./m, 'a cloud session does not say A cloud session always reads normal.')
+})
+
+await test('brake pane mode: a press in a session that is not attended writes no mode file and says why beside the switch', async () => {
+  const control = await attendedBrake()
+  await pressKey(control, 'mode-turbo', 'scope: the attended turbo press')
+  assert.ok(control.fileWrites.includes(LOAD_FILE), 'scope: the attended turbo press wrote no mode file, so it is no control')
+  const h = await brakeHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG }, hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '0' } })
+  await pressKey(h, 'mode-turbo', 'the turbo press in a session that is not attended')
+  same(h.fileWrites.filter(p => p === LOAD_FILE), [], 'a press in a session that is not attended wrote the mode file')
+  const texts = await brakeTexts(h, 'the refused press')
+  assert.match(texts, /not attended/i, 'the refusal does not say the session is not attended')
+  assert.match(texts, /brake turbo/, 'the refusal does not give the typed line brake turbo')
+})
+
+await test('brake pane mode: a press in an attended session writes the mode file once, with turbo and no end time', async () => {
+  const h = await attendedBrake()
+  await pressKey(h, 'mode-turbo', 'the turbo press in an attended session')
+  same(h.fileWrites.filter(p => p === LOAD_FILE).length, 1, 'the mode file writes')
+  same([modeFile(h).mode, modeFile(h).until], ['turbo', null], 'the mode and its end')
+})
+
+await test('brake pane lines: a stepper press changes the draft and saves nothing; Save lines writes the lines key once, with the value /brake usage saves', async () => {
+  const h = await brakeHost()
+  const before = h.writes.length
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  same(h.writes.slice(before), [], 'a stepper press wrote the store')
+  await pressKey(h, 'save-lines', 'Save lines')
+  same(h.writes.slice(before), [LEVELS_KEY], 'Save lines wrote other than the one lines key')
+  const typed = await brakeHost()
+  await brakeCmd(typed, 'usage 83 85 88 92 96')
+  same(h.store.get(LEVELS_KEY), typed.store.get(LEVELS_KEY), 'the press saved other than /brake usage saves')
+})
+
+await test('brake pane lines: a stepper press that breaks the order is refused, saves nothing, and the pane says why', async () => {
+  // The wind-down line (88) moved down to the sessions line (85) is refused; moved up to the save line (92) it is refused too.
+  for (const [dir, key, presses, reason] of [['down', 'minus-winddown', 3, /above 85/], ['up', 'plus-winddown', 4, /below 92/]]) {
+    const h = await brakeHost()
+    await pressKey(h, 'line-winddown', `${dir}: open the wind-down line`)
+    for (let i = 1; i < presses; i++) await pressKey(h, key, `${dir}: a move that keeps the order`)
+    const before = h.writes.length
+    await pressKey(h, key, `${dir}: the move that breaks the order`)
+    same(h.writes.slice(before), [], `${dir}: a press that breaks the order wrote the store`)
+    const texts = await brakeTexts(h, `${dir}: the refused move`)
+    assert.match(texts, /not moved/i, `${dir}: the pane does not say the line was not moved`)
+    assert.match(texts, reason, `${dir}: the reason does not name the line the wind-down cannot pass`)
+  }
+})
+
+await test('brake pane lines: with the lines key unreadable, the typed refusal stands, and a press on a line or Save lines writes nothing and the pane says nothing saved', async () => {
+  for (const [name, reading] of [['no reading', false], ['a reading', true]]) {
+    const h = await brakeHost({ seed: [[LEVELS_KEY, THROWS]] })
+    if (reading) await measure(h, [win('seven_day', 40)]) // with a reading, a press takes the lines in force, read at the reading
+    const before = h.writes.length
+    const typed = (await brakeCmd(h, 'usage workflows 83')).text
+    assert.ok(typed.startsWith('brake: failed, nothing saved'), `${name}: the typed refusal changed: ${JSON.stringify(typed.slice(0, 80))}`)
+    await pressKey(h, 'line-workflows', `${name}: open the workflows line`)
+    await pressKey(h, 'plus-workflows', `${name}: plus on the workflows line`, true)
+    await pressKey(h, 'save-lines', `${name}: Save lines`, true)
+    same(h.writes.slice(before), [], `${name}: the typed refusal or a press wrote the store`)
+    assert.match(await brakeTexts(h, `${name}: the pane after the presses`), /^Nothing saved\. The saved lines could not be read/m, `${name}: the pane does not say Nothing saved. The saved lines could not be read`)
+  }
+})
+
+await test('brake pane lines: a lines key that breaks after the draft opens makes Save refuse, and writes nothing', async () => {
+  const control = await brakeHost()
+  await pressKey(control, 'line-workflows', 'control: open the workflows line')
+  await pressKey(control, 'plus-workflows', 'control: plus on the workflows line')
+  await pressKey(control, 'save-lines', 'control: Save lines')
+  same(control.writes.filter(k => k === LEVELS_KEY).length, 1, 'control: Save did not write the lines key once')
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  h.store.set(LEVELS_KEY, THROWS) // the key breaks after the draft opened
+  const before = h.writes.length
+  await pressKey(h, 'save-lines', 'Save lines')
+  same(h.writes.slice(before), [], 'Save wrote the store with the lines key unreadable')
+  assert.match(await brakeTexts(h, 'the pane after Save'), /nothing saved/i, 'the pane does not say nothing saved')
+})
+
+await test('brake pane reset: with the lines key unreadable, Reset to defaults refuses, writes nothing, and the pane says nothing saved', async () => {
+  const seed = [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]]
+  const control = await brakeHost({ seed })
+  await measure(control, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  await pressKey(control, 'reset-lines', 'control: Reset to defaults')
+  same(control.writes.filter(k => k === LEVELS_KEY).length, 1, 'control: Reset to defaults did not write the lines key once')
+  const h = await brakeHost({ seed })
+  await measure(h, [win('seven_day', 40)])
+  h.store.set(LEVELS_KEY, THROWS)
+  const before = h.writes.length
+  await pressKey(h, 'reset-lines', 'Reset to defaults with the lines key unreadable')
+  same(h.writes.slice(before), [], 'Reset to defaults wrote the store with the lines key unreadable')
+  assert.match(await brakeTexts(h, 'the pane after Reset'), /nothing saved/i, 'the pane does not say nothing saved')
+})
+
+await test('brake pane lines: a Save press repeated from the tree drawn before the save writes nothing more, throws nothing, and the pane stays drawn', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  const stale = buttons(await brakeTree(h)).find(n => n.props.key === 'save-lines')
+  assert.ok(stale, 'scope: the open editor has no Save lines button')
+  await pressKey(h, 'save-lines', 'Save lines')
+  same(h.writes.filter(k => k === LEVELS_KEY).length, 1, 'scope: the first Save did not write the lines key once')
+  const before = h.writes.length
+  let threw = null
+  try { await stale.props.onPress(); await settle() } catch (e) { threw = e }
+  assert.equal(threw, null, `a repeated Save press threw: ${threw && threw.message}`)
+  same(h.writes.slice(before), [], 'a repeated Save press wrote the store')
+  assert.ok(await brakeTree(h), 'a repeated Save press left the pane undrawn')
+})
+
+await test('brake pane reset: with saved lines that differ from the defaults, Reset to defaults writes the default lines once', async () => {
+  const plain = await brakeHost()
+  const pt = await brakeTree(plain)
+  assert.ok(pt, 'scope: the brake pane is not drawn with the default lines')
+  assert.ok(!buttons(pt).some(b => b.props.key === 'reset-lines'), 'the default lines draw Reset to defaults outside the editor')
+  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(h, [win('seven_day', 40)]) // a reading reads the saved lines
+  const before = h.writes.length
+  await pressKey(h, 'reset-lines', 'Reset to defaults with saved lines')
+  same(h.writes.slice(before), [LEVELS_KEY], 'Reset to defaults wrote other than the one lines key')
+  same(h.store.get(LEVELS_KEY).levels, [82, 85, 88, 92, 96], 'Reset to defaults did not write the default lines')
+})
+
+await test('brake pane reset: a Reset press repeated from the tree drawn before the reset writes nothing more, throws nothing, and the pane stays drawn', async () => {
+  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(h, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  const stale = buttons(await brakeTree(h)).find(n => n.props.key === 'reset-lines')
+  assert.ok(stale, 'scope: the saved lines draw no Reset to defaults button')
+  await pressKey(h, 'reset-lines', 'Reset to defaults')
+  same(h.store.get(LEVELS_KEY).levels, [82, 85, 88, 92, 96], 'scope: the first Reset did not write the default lines')
+  const before = h.writes.length
+  let threw = null
+  try { await stale.props.onPress(); await settle() } catch (e) { threw = e }
+  assert.equal(threw, null, `a repeated Reset press threw: ${threw && threw.message}`)
+  same(h.writes.slice(before), [], 'a repeated Reset press wrote the store')
+  assert.ok(await brakeTree(h), 'a repeated Reset press left the pane undrawn')
+})
+
+await test('brake pane bar: one row of six zones at the lines in force, and one marker at the reading, for each reading', async () => {
+  const rows = [
+    ['default lines at 0%', null, 0],
+    ['default lines at 33%', null, 33],
+    ['default lines at 85%', null, 85],
+    ['default lines at 92%', null, 92],
+    ['default lines at 96%', null, 96],
+    ['default lines at 100%', null, 100],
+    ['saved lines 60 70 80 90 95 at 75%', [60, 70, 80, 90, 95], 75],
+  ]
+  const bad = []
+  for (const [name, saved, level] of rows) {
+    const h = await brakeHost(saved ? { seed: [[LEVELS_KEY, { levels: saved, at: 1 }]] } : {})
+    await measure(h, [win('seven_day', level)])
+    const tree = await brakeTree(h)
+    if (!tree) { bad.push(`${name}: the brake pane is not drawn`); continue }
+    const want = zonesFor(saved ?? [82, 85, 88, 92, 96])
+    const row = zoneRowOf(tree)
+    if (!row) bad.push(`${name}: no row of six zone Boxes`)
+    else {
+      const got = childrenOf(row).map(c => widthOf(c.props.width))
+      if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${name}: zone widths ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
+    }
+    const marks = markersOf(tree)
+    if (JSON.stringify(marks) !== JSON.stringify([level])) bad.push(`${name}: markers ${JSON.stringify(marks)}, want [${level}]`)
+  }
+  assert.equal(bad.length, 0, `the bar differs from the lines and the reading at: ${bad.join('; ')}`)
+})
+
+await test('brake pane bar with no reading: the six zones are inactive, no marker is drawn, and the pane says No reading yet', async () => {
+  const h = await brakeHost()
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'the brake pane is not drawn with no reading')
+  const row = zoneRowOf(tree)
+  assert.ok(row, 'no reading: no row of six zone Boxes')
+  same(childrenOf(row).map(c => c.props.backgroundColor), Array(6).fill('inactive'), 'no reading: the zone colours')
+  same(markersOf(tree), [], 'no reading: a marker is drawn')
+  assert.match(paneTexts(tree).map(String).join('\n'), /no reading yet/i, 'no reading: the pane does not say No reading yet')
+})
+
+// The brake pane's layout and copy: the order of its blocks, the dimming of its status lines, the load section's note, the window
+// headings, the tick labels and the editor's copy. Each case reads the tree the pane draws.
+const paneNodes = tree => kids(tree).filter(n => n.name === 'Text')
+const paneTextOf = (tree, want) => paneNodes(tree).find(n => String(n.props.children) === want)
+const paneTextStarting = (tree, prefix) => paneNodes(tree).find(n => String(n.props.children).startsWith(prefix))
+const paneTextsStarting = (tree, prefix) => paneNodes(tree).map(n => String(n.props.children)).filter(t => t.startsWith(prefix))
+const setsCount = tree => paneNodes(tree).filter(n => String(n.props.children).includes('(this one sets the level)')).length
+const editorOf = tree => kids(tree).find(n => n.name === 'Box' && n.props.borderStyle === 'round')
+const tickLabel = (tree, key) => { const b = buttons(tree).find(n => n.props.key === key); return b && b.props.label }
+
+await test('brake pane order: the usage bar, then the line ticks, then the status lines, then the load brake', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 89)]) // a reading that crosses a line draws the status lines
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const bar = zoneRowOf(tree)
+  const head = lib.brakeSummary(89, lib.BRAKE_DEFAULT_LINES)[0]
+  assert.ok(bar && paneTextOf(tree, head), `scope: no usage bar, or no "${head}" line`)
+  const seq = kids(tree).flatMap(n => (n === bar ? ['bar']
+    : n.name === 'Button' && String(n.props.key).startsWith('line-') ? ['ticks']
+      : n.name === 'Text' && n.props.children === head ? ['status']
+        : n.name === 'Button' && MODE_KEYS.includes(n.props.key) ? ['load'] : []))
+  same(seq.filter((k, i) => k !== seq[i - 1]), ['bar', 'ticks', 'status', 'load'], 'the blocks in document order')
+})
+
+await test('brake pane status: the top crossed line, its effects and the Next line are not dimmed, and a secondary line is', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 89)])
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const crossed = lib.brakeRows(lib.BRAKE_DEFAULT_LINES).filter(r => r.at <= 89)
+  const top = crossed[crossed.length - 1]
+  const second = crossed[crossed.length - 2]
+  const secondNode = paneTextStarting(tree, `${second.at}% ${second.word}: `)
+  assert.ok(secondNode, 'scope: no secondary status line')
+  assert.equal(!!secondNode.props.dimColor, true, 'control: the secondary status line is not dimmed')
+  const topNodes = [paneTextOf(tree, `${top.at}% ${top.word}`), ...top.effects.map(e => paneTextOf(tree, e)), paneTextStarting(tree, 'Next: ')]
+  assert.ok(topNodes.every(Boolean), 'scope: the top crossed line, one of its effects or the Next line is not drawn')
+  same(topNodes.filter(n => n.props.dimColor).map(n => n.props.children), [], 'the top crossed line, its effects and the Next line are dimmed')
+})
+
+await test('brake pane load: No load reading yet. is drawn under the mode switch', async () => {
+  const h = await attendedBrake()
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const switchAt = kids(tree).reduce((at, n, i) => (n.name === 'Button' && MODE_KEYS.includes(n.props.key) ? i : at), -1)
+  assert.ok(switchAt >= 0, 'scope: no mode switch')
+  const noteAt = kids(tree).findIndex(n => n.name === 'Text' && n.props.children === 'No load reading yet.')
+  assert.ok(noteAt >= 0, 'the load section has no No load reading yet. line')
+  assert.ok(noteAt > switchAt, 'No load reading yet. is not under the mode switch')
+})
+
+await test('brake pane mode: Mode in force is drawn only when the mode has an end time', async () => {
+  const timed = await attendedBrake()
+  await brakeCmd(timed, 'load turbo 8h')
+  assert.match(await brakeTexts(timed, 'control: the timed turbo mode'), /^Mode in force: turbo, until /m, 'control: a timed mode does not say Mode in force')
+  const h = await attendedBrake()
+  await pressKey(h, 'mode-turbo', 'the turbo press with no end time')
+  assert.doesNotMatch(await brakeTexts(h, 'the pane after the turbo press'), /Mode in force/, 'a mode with no end time repeats the pressed switch in Mode in force')
+})
+
+await test('brake pane window heading: each window reads Five-hour window or Seven-day window, with its percent', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('five_hour', 89), win('seven_day', 40)])
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const five = paneNodes(tree).find(n => /^Five-hour window/.test(String(n.props.children)))
+  const seven = paneNodes(tree).find(n => /^Seven-day window/.test(String(n.props.children)))
+  assert.ok(five && seven, 'the window headings do not read Five-hour window and Seven-day window')
+  assert.match(String(five.props.children), /89%/, 'the Five-hour window heading has no percent')
+  assert.match(String(seven.props.children), /40%/, 'the Seven-day window heading has no percent')
+})
+
+await test('brake pane window heading: a window that has reset shows no percent', async () => {
+  const h = await brakeHost()
+  await measure(h, [{ kind: 'seven_day', percentUsed: 77, resetsAt: new Date(NOW - 60000).toISOString() }, win('five_hour', 40)])
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  assert.ok(paneTextOf(tree, 'That window has reset, so it sets no level.'), 'scope: the reset window does not say it has reset')
+  const heading = paneNodes(tree).find(n => /^seven-day window/i.test(String(n.props.children)))
+  assert.ok(heading, 'scope: no heading for the seven-day window')
+  assert.doesNotMatch(String(heading.props.children), /%/, 'the reset window heading shows its stale percent')
+})
+
+await test('brake pane window heading: a tie says (this one sets the level) once, as a single top window does', async () => {
+  const control = await brakeHost()
+  await measure(control, [win('five_hour', 89), win('seven_day', 40)])
+  same(setsCount(await brakeTree(control)), 1, 'control: one window sets the level and says so once')
+  const h = await brakeHost()
+  await measure(h, [win('five_hour', 89), win('seven_day', 89)])
+  same(setsCount(await brakeTree(h)), 1, 'a tie says (this one sets the level) on each window')
+})
+
+await test('brake pane ticks: each tick is its number alone, and the open editor titles its line with the word', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 84)])
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const editor = editorOf(tree)
+  assert.ok(editor && kids(editor).some(n => n.name === 'Text' && n.props.children === 'workflows'), 'scope: the open editor does not title its line workflows')
+  same([tickLabel(tree, 'line-workflows'), tickLabel(tree, 'line-sessions')], ['● 82', '○ 85'], 'the tick labels at 84%')
+})
+
+await test('brake pane editor: Not saved yet. is absent when a line opens, and shows after a change', async () => {
+  const control = await brakeHost()
+  await pressKey(control, 'line-workflows', 'control: open the workflows line')
+  await pressKey(control, 'plus-workflows', 'control: plus on the workflows line')
+  assert.ok(paneTextStarting(await brakeTree(control), 'Not saved yet.'), 'control: a change does not show Not saved yet.')
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  same(paneTextsStarting(await brakeTree(h), 'Not saved yet.'), [], 'Not saved yet. is drawn the moment a line opens')
+})
+
+await test('brake pane editor: the copy says every session on this machine', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  same(paneTextsStarting(await brakeTree(h), 'Not saved yet.'), ['Not saved yet. Saved lines reach every session on this machine at its next reading.'], 'the editor copy after a change')
+})
+
+await test('brake pane editor: Reset to defaults sits under the editor box, not inside it', async () => {
+  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(h, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const editor = editorOf(tree)
+  const reset = buttons(tree).find(n => n.props.key === 'reset-lines')
+  assert.ok(editor && reset, 'scope: the open editor or the Reset to defaults button is not drawn')
+  assert.ok(!kids(editor).includes(reset), 'Reset to defaults is inside the editor box')
+  assert.ok(kids(tree).indexOf(reset) > kids(tree).indexOf(editor), 'Reset to defaults is not drawn under the editor box')
+})
+
+await test('brake pane status: at the last row the Next line says only the typed override lifts it', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 96)])
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  same(paneTextsStarting(tree, 'Next: '), ['Next: none. This is the last line, and only your typed override lifts it.'], 'the Next line at the last row')
+})
+
+// The brake pane's refusals: a refusal draws the open editor's border in error colour and its note undimmed, and the next success
+// clears the border and dims the Saved. note again. A refusal with the editor closed draws its note undimmed.
+const editorBorder = tree => { const e = editorOf(tree); return e ? e.props.borderColor : null }
+const savedNotes = tree => paneTextsStarting(tree, 'Saved.')
+
+await test('brake pane refusal border: a step that breaks the order draws the error border on the open editor, and a step that keeps the order clears it', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-winddown', 'open the wind-down line')
+  await pressKey(h, 'minus-winddown', 'minus 1, which keeps the order')
+  await pressKey(h, 'minus-winddown', 'minus 2, which keeps the order')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'control: the border before a refused move')
+  await pressKey(h, 'minus-winddown', 'the move that breaks the order')
+  same(editorBorder(await brakeTree(h)), 'error', 'the border after the refused move')
+  await pressKey(h, 'plus-winddown', 'a move that keeps the order')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'the border after a move that keeps the order')
+})
+
+await test('brake pane refusal border: Save on an unreadable key draws the error border on the open editor; a step that works clears it, and a Save that lands dims its note', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  h.store.set(LEVELS_KEY, THROWS)
+  await pressKey(h, 'save-lines', 'Save lines with the key unreadable')
+  same(editorBorder(await brakeTree(h)), 'error', 'the border after Save on an unreadable key')
+  h.store.delete(LEVELS_KEY)
+  await pressKey(h, 'plus-workflows', 'plus once the key reads again')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'the border after a step that works')
+  await pressKey(h, 'save-lines', 'Save lines once the key reads again')
+  const tree = await brakeTree(h)
+  same(editorBorder(tree), null, 'the editor is still drawn after Save lands')
+  const saved = paneTextStarting(tree, 'Saved.')
+  assert.ok(saved, 'scope: the Save that landed shows no Saved. note')
+  same(!!saved.props.dimColor, true, 'the Saved. note after a Save that landed is not dimmed')
+})
+
+await test('brake pane refusal note: a line that will not open on an unreadable key draws its refusal undimmed with no editor, and a line that opens once the key reads clears it', async () => {
+  const h = await brakeHost({ seed: [[LEVELS_KEY, THROWS]] })
+  await pressKey(h, 'line-workflows', 'open the workflows line on an unreadable key')
+  const tree = await brakeTree(h)
+  const shown = paneTextStarting(tree, 'Nothing saved. The saved lines could not be read')
+  assert.ok(shown, 'scope: the refusal does not show')
+  assert.equal(editorOf(tree), undefined, 'a line opened on an unreadable key')
+  same(!!shown.props.dimColor, false, 'the refusal note with the editor closed is dimmed')
+  h.store.delete(LEVELS_KEY)
+  await pressKey(h, 'line-workflows', 'open the workflows line once the key reads')
+  const opened = await brakeTree(h)
+  assert.ok(editorOf(opened), 'scope: the line does not open once the key reads')
+  same(paneTextsStarting(opened, 'Nothing saved.'), [], 'the refusal note stays after a line opens')
+})
+
+await test('brake pane refusal note: Reset to defaults on an unreadable key draws its refusal undimmed with the editor closed', async () => {
+  const closed = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(closed, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  closed.store.set(LEVELS_KEY, THROWS)
+  await pressKey(closed, 'reset-lines', 'Reset to defaults with the key unreadable, editor closed')
+  const note = paneTextStarting(await brakeTree(closed), 'Nothing saved. The saved lines could not be read')
+  assert.ok(note, 'scope: the closed Reset refusal does not show')
+  same(!!note.props.dimColor, false, 'the closed Reset refusal is dimmed')
+})
+
+await test('brake pane refusal border: Reset to defaults on an unreadable key draws the error border with the editor open, and a step that works clears it', async () => {
+  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(h, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  h.store.set(LEVELS_KEY, THROWS)
+  await pressKey(h, 'reset-lines', 'Reset to defaults with the key unreadable, editor open')
+  same(editorBorder(await brakeTree(h)), 'error', 'the border after Reset on an unreadable key with the editor open')
+  h.store.set(LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 })
+  await pressKey(h, 'plus-workflows', 'a step that works with the editor open')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'the border after a step that works')
+  await pressKey(h, 'reset-lines', 'Reset to defaults once the key reads')
+  const saved = paneTextStarting(await brakeTree(h), 'Saved.')
+  assert.ok(saved, 'scope: Reset to defaults did not show its Saved. note')
+  same(!!saved.props.dimColor, true, 'the Saved. note after Reset to defaults is not dimmed')
+})
+
+await test('brake pane refusal: a Save whose store write throws draws the error border on the open editor; a Save that lands after it dims its note', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  h.setFails = true
+  await pressKey(h, 'save-lines', 'Save lines whose write throws')
+  same(editorBorder(await brakeTree(h)), 'error', 'the border after a Save whose write throws')
+  h.setFails = false
+  await pressKey(h, 'plus-workflows', 'plus once the write works again')
+  same(editorBorder(await brakeTree(h)), 'suggestion', 'the border after a step that works')
+  await pressKey(h, 'save-lines', 'Save lines once the write lands')
+  const saved = paneTextStarting(await brakeTree(h), 'Saved.')
+  assert.ok(saved, 'scope: the Save that landed shows no Saved. note')
+  same(!!saved.props.dimColor, true, 'the Saved. note after a Save that landed is not dimmed')
+})
+
+await test('brake pane lines: a stale Save press leaves the Saved. note as it was', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  const staleSave = buttons(await brakeTree(h)).find(n => n.props.key === 'save-lines')
+  assert.ok(staleSave, 'scope: the open editor has no Save lines button')
+  await pressKey(h, 'save-lines', 'Save lines')
+  const saved = savedNotes(await brakeTree(h))
+  same(saved.length, 1, 'scope: the Save did not show its Saved. note')
+  await staleSave.props.onPress()
+  await settle()
+  same(savedNotes(await brakeTree(h)), saved, 'a stale Save press changed the Saved. note')
+})
+
+await test('brake pane lines: a stale Reset to defaults press leaves the Saved. note as it was', async () => {
+  const r = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(r, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  const staleReset = buttons(await brakeTree(r)).find(n => n.props.key === 'reset-lines')
+  assert.ok(staleReset, 'scope: the saved lines draw no Reset to defaults button')
+  await pressKey(r, 'reset-lines', 'Reset to defaults')
+  const reset = savedNotes(await brakeTree(r))
+  same(reset.length, 1, 'scope: Reset to defaults did not show its Saved. note')
+  await staleReset.props.onPress()
+  await settle()
+  same(savedNotes(await brakeTree(r)), reset, 'a stale Reset press changed the Saved. note')
+})
+
+await test('brake pane lines: a stale minus, plus or Cancel press with no draft open keeps the last note', async () => {
+  const changed = [] // every press is run, so one failure names each press that changed the note
+  for (const key of ['minus-workflows', 'plus-workflows', 'cancel-lines']) {
+    const h = await brakeHost()
+    await pressKey(h, 'line-workflows', 'open the workflows line')
+    await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+    const stale = buttons(await brakeTree(h)).find(n => n.props.key === key)
+    assert.ok(stale, `scope: the open editor has no ${key} button`)
+    await pressKey(h, 'save-lines', 'Save lines')
+    const saved = savedNotes(await brakeTree(h))
+    same(saved.length, 1, `scope: the Save did not show its Saved. note (before ${key})`)
+    await stale.props.onPress()
+    await settle()
+    if (JSON.stringify(savedNotes(await brakeTree(h))) !== JSON.stringify(saved)) changed.push(key)
+  }
+  same(changed, [], 'stale presses that changed the Saved. note')
+})
+
+await test('brake pane lines: the Save note says the lines reach every session on this machine, as the editor copy does', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  await pressKey(h, 'save-lines', 'Save lines')
+  const saved = paneTextStarting(await brakeTree(h), 'Saved.')
+  assert.ok(saved, 'scope: the Save did not show its Saved. note')
+  assert.match(String(saved.props.children), /every session on this machine at its next reading/, 'the Save note does not say the lines reach every session on this machine')
+})
+
+await test('brake pane refusal outside the editor: an unreadable key when a line opens, and a failed Reset to defaults, draw the note in the error colour', async () => {
+  const open = await brakeHost({ seed: [[LEVELS_KEY, THROWS]] })
+  await pressKey(open, 'line-workflows', 'open the workflows line on an unreadable key')
+  const opened = paneTextStarting(await brakeTree(open), 'Nothing saved.')
+  assert.ok(opened, 'scope: the refusal does not show')
+  same(opened.props.color, 'error', 'the refusal when a line opens is not in the error colour')
+
+  const reset = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(reset, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  reset.store.set(LEVELS_KEY, THROWS)
+  await pressKey(reset, 'reset-lines', 'Reset to defaults with the key unreadable, editor closed')
+  const failed = paneTextStarting(await brakeTree(reset), 'Nothing saved.')
+  assert.ok(failed, 'scope: the Reset refusal does not show')
+  same(failed.props.color, 'error', 'the failed Reset to defaults is not in the error colour')
+})
+
+await test('brake pane status: the line A line keeps every line under it in force. is not dimmed', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 89)]) // two lines crossed: the line under the top one is kept in force by it
+  const keep = paneTextOf(await brakeTree(h), 'A line keeps every line under it in force.')
+  assert.ok(keep, 'scope: no A line keeps line at 89%')
+  same(!!keep.props.dimColor, false, 'the A line keeps line is dimmed')
 })
 
 // ---- /intercom: one typed message to every local session, now or at a time (route A: the shared store, local sessions only).
