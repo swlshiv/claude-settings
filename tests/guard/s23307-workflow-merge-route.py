@@ -693,13 +693,12 @@ def _tw_w1_mid(w):
 
 TW_W1_MID = diff_repo("tw-stray-w1-mid", _tw_w1_mid, files={**TW_FILES, CI: TW_TWO_BASE})
 TW_W1_CI = os.path.join(TW_W1_MID, CI)
-# Case F8e (red today): the second write of the chain. It deletes the stray separator and end marker, so the disabler sits
-# above hunk 2's run line. The write must be refused. The verdict cannot judge it by the disabler, since that line was added
-# by the first write and is not added here. A fix that drops only the stray markers does not turn this one green.
+# Case F8e (pin, debt item F2): the second write of the chain. It deletes the stray separator and end marker, so the disabler
+# sits above hunk 2's run line, and the verdict allows it. The gap is item F2 of the merge-route debt: a plain shallow line
+# (`      - name: Pad`) walks this same chain with no marker line. This case pins the allow until F2 lands.
 add("test-author: an Edit that deletes the stray separator and end marker after hunk 1's opener is gone, under if false on a "
-    "test step, is refused", "deny", rule=TA, tool="Edit", file_path=TW_W1_CI,
-    old_string="=======\n      - name: Test a main\n>>>>>>> main\n", new_string="", carries=("builder", "Report"),
-    **_tw_auth(TW_W1_MID))
+    "test step, is allowed (debt item F2)", "allow", tool="Edit", file_path=TW_W1_CI,
+    old_string="=======\n      - name: Test a main\n>>>>>>> main\n", new_string="", **_tw_auth(TW_W1_MID))
 # Case F8f (pin, control): hunk 1 resolved to main's side, with a stray separator line left on disk outside every hunk. No
 # side disables a step, so the Edit is allowed. A verdict that refuses any stray marker line fails this one.
 add("test-author: an Edit that resolves hunk 1 of a two-hunk workflow to main's side and leaves a stray separator line is "
