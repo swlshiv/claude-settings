@@ -30,40 +30,40 @@ Departs from: decision `session-messages`, section "One route", for `/intercom` 
 
 Only the person's typed command can draft, confirm or cancel. The origin check is `isUserOrigin`, the same one `/brake` uses. Confirm also needs an attended session (`CLAUDE_CODE_SESSION_ATTENDED` is "1") and is refused in a cloud session. Any other origin writes nothing. No peer, plugin, schedule, continuation or coordinator can trigger a send.
 
-- Draft: `/intercom [at <time>] [to <filter>] [wind down] <text>` writes the person's draft, the key `intercom-draft:<senderId>`. The time comes first, then the filter. It sends nothing. The preview lists the sessions open now, the exact text with the sender line, the due time, and the line `/intercom confirm`.
+- Draft: `/intercom [at <time>] [to <filter>] [wind down] <text>` writes the person's draft, the key `intercom-draft:<senderId>`. The time comes first, then the filter. It sends nothing. The preview lists the sessions open now, or the sessions a filter matches, then the exact text with the sender line, the due time, and the line `/intercom confirm`.
 - Time forms: `at 7am`, `at 7:30pm` or `at 19:30` is the next such time on the computer's clock. `in 30m` or `in 2h` is that long from now. With no time, the message is due now. Only the leading words are read. A time word in the middle of the text is text.
 - Text: any words, written into the prompt whole. A leading `wind down` (after the time, if there is one) sets the wind-down action. The prompt then also holds the `/safe-stop` text (decision `safe-stop-queues-one-prompt`). A `wind down` later in the text is text.
-- Confirm: `/intercom confirm` deletes the draft first, then writes the message, the key `intercom:<msgId>`. The message holds the sender, the text, the due time, the action and the list of recipients. The reply says "Intercom saved.", not "queued". If the write throws and the read-back also throws, the reply reads "Could not tell if it was saved.", "The draft is gone." and "If it is not listed, write it again." If the write throws and the read-back finds the message, the reply adds "The write reported an error, but the message was saved." The reply also says how many sessions are open now, and with a due time ahead it adds "Sessions open at the due time also get it." Sample replies are in `mods/session-board/README.md`.
-- Who gets it: a session gets the message if either of these holds. Its id is on the list frozen at confirm. Or its mod loaded at or before the due time, and no ack for the message exists under an id this process left behind. A session that started after the due time gets nothing. A session loaded before the due time but not on the list gets the message once. The sender gets none of its own message, before or after a `/clear` or a resume. A listed session that has ended gets nothing. A filtered message reaches only the sessions its filter matched at confirm (see "Filters and groups").
+- Confirm: `/intercom confirm` deletes the draft first, then writes the message, the key `intercom:<msgId>` (`intercomf:<msgId>` with a filter). The message holds the sender, the text, the due time, the action, the filter and the list of recipients. The reply says "Intercom saved.", not "queued". If the write throws and the read-back also throws, the reply reads "Could not tell if it was saved.", "The draft is gone." and "If it is not listed, write it again." If the write throws and the read-back finds the message, the reply adds "The write reported an error, but the message was saved." The reply also says how many sessions are open now, or how many a filter matches. With a due time ahead, an unfiltered message adds "Sessions open at the due time also get it." A filtered message adds "Sessions that open later do not get it." Sample replies are in `mods/session-board/README.md`.
+- Who gets it: a session gets the message if either of these holds. Its id is on the list frozen at confirm. Or, for an unfiltered message, its mod loaded at or before the due time, and no ack for the message exists under an id this process left behind. A session that started after the due time gets nothing. A session loaded before the due time but not on the list gets an unfiltered message once. The sender gets none of its own message, before or after a `/clear` or a resume. A listed session that has ended gets nothing. A filtered message reaches only the sessions its filter matched at confirm (see "Filters and groups").
 - `/clear` and resume: a session that does `/clear` keeps its message, and the message reaches it under its new id. A session that already took the message under the old id does not take it again under the new id.
 - Cancel: `/intercom cancel` deletes the draft. Nothing is sent.
-- Delivery: each session checks on its own beat. The beat runs every 30 s (`HEARTBEAT_MS`). For each due message that reaches this session with no final ack yet, the session writes its ack `sending` (the key `ack:<msgId>:<id>`), submits one prompt to itself, then writes `queued` if the host took the prompt or `refused` if the host dropped it. A failed ack write does not cause a second prompt on later beats.
+- Delivery: each session checks on its own beat. The beat runs every 30 s (`HEARTBEAT_MS`). For each due message that reaches this session with no final ack yet, the session writes its ack `sending` (the key `ack:<msgId>:<id>`, or `ackf:<msgId>:<id>` for a filtered message), submits one prompt to itself, then writes `queued` if the host took the prompt or `refused` if the host dropped it. A failed ack write does not cause a second prompt on later beats.
 - The prompt reads "Message from <sender> sent <HH:MM>: <text>". A message sent more than one beat past its due time reads "Message from <sender> sent late, was due <HH:MM>: <text>" instead. When the due time is not on the day of the send, the line names the day: "yesterday" for one day before, or "<n> days ago". Lateness drops no message. The late message sends at the next beat.
 - Waiting: a session at or over the wind-down line (88%, decision `usage-brake`) waits. A session with a stop mark (`stopped:<id>`) also waits. Each gets its message once its usage drops or its mark clears. After a wind-down message, the session's other due messages wait for a later beat.
 - Sweep: at session start and at each board read, the mod deletes a message only when two things hold. First, it is a day past the later of its sent and due time (`GC_MS`, the mod's one-day limit for its records). Second, every listed recipient has an ack for it, or has no live session entry left. A day alone drops nothing. Its ack keys go with it. The second test reads the confirm-time list only, so a session loaded by the due time and not on the list does not hold a message back.
 
 ## Filters and groups
 
-The owner's asks, typed in lane `intercom`'s chat. They are asks, not rulings:
+Owner's asks, typed in lane `intercom`'s chat. Asks, not rulings:
 
-- 2026-12-18 22:54 CST: "Why can't i have the session list be more configurable"
-- 2026-12-18 22:55 CST: "Preferably some organization like per repo or by recent activity etc"
+- owner, 2026-12-18 22:54 CST: asked for a more configurable session list.
+- owner, 2026-12-18 22:55 CST: asked for the list grouped by repo or by recent activity.
 
-The build for them (branch `intercom-groups`, head ddf06efe40):
+The build for them (lane branch `intercom-groups`, mod 0.1.26):
 
 - One `to` token sits after the time and before the text: `/intercom [at <time> | in <len>] to <filter> [wind down] <text>`. The filter is one word with no spaces.
-- Filter words, joined by commas: `working`, `waiting`, `repo:<name>`, `active:<N>m` or `active:<N>h` (N above 0), `skip:<4-character id>`.
+- Filter words, joined by commas: `working`, `waiting`, `repo:<name>`, `active:<N>m` or `active:<N>h` (N above 0), `skip:<4 hex digits>`.
 - Words of one kind join with OR (repo names, states, activity windows). Different kinds join with AND. Each skip drops its session.
 - `active unknown` never matches an activity window. Such a session counts as having no activity time.
 - A skip id that two open sessions share is refused. The refusal names both sessions and says to filter by repo.
 - A filter that matches no session is refused. Nothing is stored.
 - A message whose text starts with the word `to` is read as a filter. A message cannot start with the word `to`.
-- A filtered message is stored as version 2. The reader before filters takes only version 1, so it ignores the message and sends nothing.
+- A filtered message is stored under `intercomf:` as version 2, and its acks under `ackf:`. The mod before filters (0.1.25, on origin/main) scans only `intercom:` and `ack:`, so it neither reads nor deletes them. Unfiltered messages stay version 1 under `intercom:` and `ack:`.
 - A session loaded after confirm gets nothing from a filtered message, even before its due time. Only the sessions the filter matched at confirm get it.
-- The session entry holds `act`, its activity time. The tracker sets it at turn start, at turn end and at `/clear`. Nothing new is read and no timer is added.
+- The session entry holds `act`, its activity time. The tracker sets it at turn start, at turn end and at `/clear`, reading the clock at each. It adds no store call and no timer.
 - The list groups sessions by repo: a header row per repo with its count, repos in name order, and the most recent activity first within a repo.
 - Activity text: `active now`, `active <N>m ago`, `active <N>h ago`, `active <N>d ago`, or `active unknown`.
-- The list state `not due yet` replaces `waiting`.
+- A message not yet due shows `not due yet` in the list.
 
 ## States
 
@@ -100,6 +100,7 @@ The cost, in short: the beat adds no process and no timer. The beat lists the st
 
 - The SendMessage guard hooks (`agent-model-cap`, `hooks/sendmessage_state.py`). The brief asks that the design pass them. Route A calls no `SendMessage`, so those hooks do not read it. Whether that counts as routing around them is open.
 - Route B, the mailbox, is the later pick. Nothing is set for it.
+- Known display rows are left open. Note `intercom-groups-nits` lists them.
 
 ## Build (picks, not ruled)
 

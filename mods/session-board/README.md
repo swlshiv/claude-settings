@@ -164,16 +164,16 @@ Commands, one per line:
 - `/intercom <text>` writes a draft and shows a preview. It sends nothing.
 - `/intercom at 7am <text>` writes the same draft, due at the next 7am on the computer's clock. `at 7:30pm` and `at 19:30` also read. `at 7` alone is refused.
 - `/intercom in 30m <text>` writes the draft, due 30 minutes from now. `in 2h` also reads, and so do `in 30 minutes` and `in 2 hours`.
-- `/intercom to repo:repo-b,waiting <text>` sends only to the sessions the filter matches. The filter is one word with no spaces. Its words are `working`, `waiting`, `repo:<name>`, `active:<N>m`, `active:<N>h` and `skip:<4-character id>`. Words of one kind join with OR. Words of different kinds join with AND. A skip drops its session.
+- `/intercom to repo:repo-b,waiting <text>` sends only to the sessions the filter matches. The filter is one word with no spaces. Its words are `working`, `waiting`, `repo:<name>`, `active:<N>m`, `active:<N>h` and `skip:<4 hex digits>`. Words of one kind join with OR. Words of different kinds join with AND. A skip drops its session. `active unknown` never matches an `active:` word. The preview counts such a session as having no activity time.
 - `/intercom in 30m to repo:repo-b <text>` takes the time first, then the filter.
 - `/intercom to skip:bbbb <text>` drops the session whose id starts with `bbbb`. A skip id that two open sessions share is refused.
 - A message whose text starts with the word `to` is read as a filter, so it cannot start with that word.
 - `/intercom wind down <text>` and `/intercom at 7am wind down <text>` also add the safe-stop text to the same prompt. `wind down` is only a leading shortcut. The rest of the text is free.
-- `/intercom confirm` saves the draft as the message. Only the person can confirm, and only in an attended session. The reply says "saved".
+- `/intercom confirm` saves the draft as the message. Only the person can confirm, and only in an attended session. The reply says "Intercom saved.".
 - `/intercom cancel` deletes the draft.
 - `/intercom` lists each message and each session's state.
 
-The preview shows the sessions open now, the exact text with the sender line, the due time, and the line `/intercom confirm`.
+The preview shows the sessions open now, or the sessions a filter matches, then the exact text with the sender line, the due time, and the line `/intercom confirm`.
 
 States, one per session:
 
@@ -183,23 +183,29 @@ States, one per session:
 - `not due yet`: the due time has not come.
 - `not reached`: the due time came and the session wrote no final ack.
 
-Samples. The preview, with no time and three sessions open, grouped by repo:
+Samples. Each block is the reply the command prints. The times come from a fixed test clock, read in CST.
+
+A preview with a filter, due in 30 minutes. The filter rows name each kind of filter word. The counts give the sessions it does not match:
 
 ```
 Intercom draft. Nothing goes out until you confirm.
 It reaches local sessions only.
 
-To 3 sessions open now:
-  repo-b (2)
-    bbbb working active 2m ago feature-x
-    cccc waiting active 1h ago main
-  repo-c (1)
-    dddd waiting active unknown main
+Repo: repo-b
+State: waiting
 
-Due now.
+1 session matches:
+  repo-b (1)
+    ffff waiting active 5m ago feat/x
+
+3 open sessions do not match.
+
+Sessions that open later do not get it.
+
+Due 02:30 today.
 
 Message from repo-a, sent at the due time:
-  Plain message
+  wifi cuts off soon
 
 To send it, type:
 /intercom confirm
@@ -208,40 +214,105 @@ To drop it, type:
 /intercom cancel
 ```
 
-The list: four header rows, then one block per message. The "Due" row reads "late" when one ack landed more than one beat past the due time. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each session, grouped by repo with a count per repo. The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago". Real output:
+A preview with no filter, due now. It lists each session open now, grouped by repo:
+
+```
+Intercom draft. Nothing goes out until you confirm.
+It reaches local sessions only.
+
+To 4 sessions open now:
+  repo-b (2)
+    ffff waiting active 5m ago feat/x
+    bbbb working active 10m ago main
+  repo-c (1)
+    eeee waiting active 5m ago main
+  repo-d (1)
+    cccc working active unknown main
+
+Due now.
+
+Message from repo-a, sent at the due time:
+  wifi cuts off soon
+
+To send it, type:
+/intercom confirm
+
+To drop it, type:
+/intercom cancel
+```
+
+The reply to a confirm with no filter and a due time ahead:
+
+```
+Intercom saved.
+4 sessions are open now.
+Sessions open at the due time also get it.
+Due 02:30 today.
+Each open session checks every 30 s.
+It reaches local sessions only.
+
+To see each session, type:
+/intercom
+```
+
+The reply to a confirm with a filter. It counts the matches and says that later sessions do not get the message:
+
+```
+Intercom saved.
+1 session matches.
+Sessions that open later do not get it.
+Due 02:30 today.
+Each open session checks every 30 s.
+It reaches local sessions only.
+
+To see each session, type:
+/intercom
+```
+
+The list. Its first four rows say what the list is. Then one block per message, each with its own "From" row. The "Due" row reads "late" when one session took the message more than one beat past its due time. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each session, grouped by repo with a count per repo. Each session row holds its short id, its state for that message, its activity and its branch. The activity reads `active now`, `active <N>m ago`, `active <N>h ago`, `active <N>d ago` or `active unknown`. A session with no entry left reads "no longer open". The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago". This sample has three messages: one due now, one due in 30 minutes, and one filtered:
 
 ```
 Intercom reaches local sessions only.
 Each open session checks every 30 s.
 Queued means the session took the prompt.
-A closed or sleeping session is checked again when it wakes.
+A closed or sleeping session checks again when it wakes.
 
 From repo-a
-  Due 07:00 yesterday, late.
-  Says: Standup moved to 10
+  Due 02:31.
+  Says: Lunch is at noon
+  Sessions:
+    repo-b (1)
+      ffff not due yet   active 6m ago feat/x
+  Sessions that open later do not get it.
+
+From repo-a
+  Due 02:31.
+  Says: Standup moves to 10
   Sessions:
     repo-b (2)
-      bbbb working active 2m ago feature-x: refused
-      cccc waiting active 1h ago main: queued
+      ffff not due yet   active 6m ago feat/x
+      bbbb not due yet   active 11m ago main
     repo-c (1)
-      dddd waiting active unknown main: not reached
+      eeee not due yet   active 6m ago main
+    repo-d (1)
+      cccc not due yet   active unknown main
+  Sessions open at 02:31 get it.
 
 From repo-a
-  Due 06:30 yesterday.
-  Says: Lunch moved
-  No session was open then.
+  Due 02:00, late.
+  Says: wifi cuts off soon
+  Sessions:
+    repo-b (2)
+      ffff refused       active 6m ago feat/x
+      bbbb queued        active 11m ago main
+    repo-c (1)
+      eeee may be queued active 6m ago main
+    repo-d (1)
+      cccc not reached   active unknown main
+    dddd no longer open
 ```
 
-A filter that matches no session, a filter word the mod does not know, and a skip id that two sessions share:
-
-```
-Nothing was saved.
-No session matches.
-
-Repo: nope
-
-3 open sessions do not match.
-```
+Refusals. A refused input writes nothing. A filter word the mod does not know:
 
 ```
 Nothing was saved.
@@ -256,18 +327,36 @@ skip:<4-character id>
 
 Example:
 /intercom to repo:a,waiting <text>
+
 A message cannot start with the word to.
 ```
+
+The help row reads `skip:<4-character id>`, but the `skip:` word takes four hex digits. Decision `intercom` lists the known display rows as open.
+
+A filter that matches no session:
+
+```
+Nothing was saved.
+No session matches.
+
+Repo: nope
+
+4 open sessions do not match.
+```
+
+A skip id that two open sessions share:
 
 ```
 Nothing was saved.
 More than one session has the id bbbb:
-  bbbb working active 2m ago feature-x
-  bbbb waiting active 5m ago main
+  repo-b (1)
+    bbbb working active 10m ago main
+  repo-f (1)
+    bbbb waiting active 5m ago main
 Pick by repo with repo:<name> instead.
 ```
 
-The refusals. A refused input writes nothing:
+A time the mod cannot read:
 
 ```
 Nothing was saved.
@@ -278,6 +367,8 @@ Use one of:
 /intercom at 19:30 <text>
 /intercom in 30m <text>
 ```
+
+A time with no words to send:
 
 ```
 Nothing was saved.
