@@ -111,6 +111,8 @@ REASON_MIN_WORDS = 8
 KINDS = {"guard", "check", "ci", "unmechanized", "judgment"}
 # A case-registering call whose first argument is a literal case name.
 CASE_REGISTRARS = {"add", "sh", "check"}
+# The guard runner's lists of (label, check) rows (hooks/test_guard.py): a case also joins one with no registrar call.
+LOG_LISTS = {"LOG_CHECKS", "LOG_CHECKS_EXTRA"}
 
 
 def _defs(tree):
@@ -345,7 +347,8 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     names, and a registration inside a function that live code never calls.
 
     `exists_only` asks a weaker question: does the name exist in the file. Any def or literal
-    `add`/`sh`/`check` registration of it passes, and so does a module-level tuple, list or dict
+    `add`/`sh`/`check` registration of it passes, and so does a label that joins a log list
+    (`_log_list_labels`), or a module-level tuple, list or dict
     literal that a top-level loop registers cases from (the table a test-author extends). No "runs"
     proof is made. It also takes the pytest forms `path::Class::test_m` and `path::test_f[param]`.
     An id whose file is not .py passes when the file exists and holds the literal case name, and
@@ -403,7 +406,8 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
                if n.name == func and (not cls_name or (c is not None and c.name == cls_name))]
     if exists_only:
         wrappers = _label_wrappers(tree)
-        registered = any(_registers_label(n, (name, raw), wrappers) for n in ast.walk(tree))
+        registered = any(_registers_label(n, (name, raw), wrappers) for n in ast.walk(tree)) \
+            or not _log_list_labels(tree, ast.walk(tree)).isdisjoint((name, raw))
         if matches or registered or (not cls_name and func in _loop_tables(tree)):
             return None
         return f"`{path}` has no test, case function, or registered case named {name!r}."
@@ -422,7 +426,10 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
             return f"`{name}` in `{path}` is never named by code that runs, so no run calls it."
         return None
     wrappers = _label_wrappers(tree)
-    for n in _live_nodes(tree):
+    live = _live_nodes(tree)
+    if name in _log_list_labels(tree, live):
+        return None
+    for n in live:
         if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
                 and (n.func.id in CASE_REGISTRARS or n.func.id in wrappers) and n.args
                 and isinstance(n.args[0], ast.Constant) and n.args[0].value == name):
@@ -444,6 +451,72 @@ def _label_wrappers(tree):
                and isinstance(n.args[0], ast.Name) and n.args[0].id == first for n in ast.walk(fn)):
             found.add(fn.name)
     return found
+
+
+def _log_row_labels(node):
+    """The label expression of each row `node` adds to a log list, by `LIST.append((label, ..))`,
+    `LIST += ((label, ..),)` or `LIST = LIST + ((label, ..),)`."""
+    rows = []
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "append"
+            and isinstance(node.func.value, ast.Name) and node.func.value.id in LOG_LISTS):
+        rows = node.args
+    elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name) and node.target.id in LOG_LISTS \
+            and isinstance(node.value, (ast.Tuple, ast.List)):
+        rows = node.value.elts
+    elif (isinstance(node, ast.Assign) and isinstance(node.value, ast.BinOp) and isinstance(node.value.left, ast.Name)
+          and node.value.left.id in LOG_LISTS and isinstance(node.value.right, (ast.Tuple, ast.List))):
+        rows = node.value.right.elts
+    return [r.elts[0] for r in rows if isinstance(r, ast.Tuple) and r.elts]
+
+
+def _joins_log_list(nodes, name):
+    """True when code under `nodes` adds a row to a log list whose label is the variable `name`."""
+    return any(isinstance(label, ast.Name) and label.id == name
+               for top in nodes for n in ast.walk(top) for label in _log_row_labels(n))
+
+
+def _prefix_wrappers(tree):
+    """{name: prefix} of the module-level defs that join a log list under `"prefix" + <first parameter>`, bound once
+    to a local. A def that rebinds that parameter or that local is no wrapper."""
+    found = {}
+    for fn in tree.body:
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not fn.args.args:
+            continue
+        first = fn.args.args[0].arg
+        stores = [n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
+        if first in stores:
+            continue
+        for n in ast.walk(fn):
+            if (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+                    and isinstance(n.value, ast.BinOp) and isinstance(n.value.op, ast.Add)
+                    and isinstance(n.value.left, ast.Constant) and isinstance(n.value.left.value, str)
+                    and isinstance(n.value.right, ast.Name) and n.value.right.id == first
+                    and stores.count(n.targets[0].id) == 1 and _joins_log_list(fn.body, n.targets[0].id)):
+                found[fn.name] = n.value.left.value
+    return found
+
+
+def _log_list_labels(tree, nodes):
+    """The case labels that join a log list with no registrar call: each row head of a module-level tuple or list
+    literal that a top-level `for label, ..` loop adds, and each literal label a call in `nodes` passes to a
+    prefix wrapper, with its prefix."""
+    tables = {n.targets[0].id: n.value.elts for n in tree.body
+              if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+              and isinstance(n.value, (ast.Tuple, ast.List))}
+    labels = set()
+    for node in tree.body:
+        if not (isinstance(node, ast.For) and isinstance(node.iter, ast.Name) and isinstance(node.target, ast.Tuple)
+                and node.target.elts and isinstance(node.target.elts[0], ast.Name)):
+            continue
+        if _joins_log_list(node.body, node.target.elts[0].id):
+            labels.update(row.elts[0].value for row in tables.get(node.iter.id, ())
+                          if isinstance(row, ast.Tuple) and row.elts and isinstance(row.elts[0], ast.Constant))
+    prefixes = _prefix_wrappers(tree)
+    for n in nodes:
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in prefixes and n.args
+                and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str)):
+            labels.add(prefixes[n.func.id] + n.args[0].value)
+    return labels
 
 
 def link_problem(test_id: str, ref: str, root: str = ROOT):
