@@ -896,6 +896,14 @@ class CiPendingCase(Fixture):
         rc, out = self.lint()
         self.assertPendingJudged(sha, rc, out)
 
+    def test_hand_written_revert_line_on_a_commit_that_removes_nothing_keeps_the_pending_commit_judged(self):
+        """A ci-pending test commit, then a commit with no file change that carries a hand-written revert line naming it. The
+        commit removes nothing, so the pending commit is still judged."""
+        sha, _rel = self.pending_commit()
+        self.commit("Note the revert", {}, extra=("This reverts commit %s." % sha,))
+        rc, out = self.lint()
+        self.assertPendingJudged(sha, rc, out)
+
     def test_pending_line_beside_a_real_red_is_not_pending(self):
         """A commit with a real red run and a ci-pending line has run its tests, so nothing is pending and the check is clean."""
         self.base()
