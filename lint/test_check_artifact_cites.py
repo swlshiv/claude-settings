@@ -178,6 +178,18 @@ class CiteTests(unittest.TestCase):
         self.decision("# Record\n\nSee artifact:" + REGISTERED + ".\n")
         self.assertGreen("a record branch with no steps folder gave a finding")
 
+    def test_a_git_that_cannot_start_exits_two_as_unknown(self):
+        if os.name == "nt":
+            self.skipTest("POSIX only: the child's PATH is a dict key here, which Windows reads case-insensitively")
+        no_git = os.path.join(self.root, "no-git")
+        os.makedirs(no_git)
+        self.assertIsNone(shutil.which("git", path=no_git), "scope: git is on the PATH the child gets")
+        env = dict(os.environ, PATH=no_git)
+        done = subprocess.run([sys.executable, SCRIPT, "--root", self.root], capture_output=True, text=True, timeout=60, env=env)
+        out = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 2, "git cannot start, and the check exited %d, not 2 (unknown): %s" % (done.returncode, out))
+        self.assertIn("check_artifact_cites: unknown:", out)
+
     def test_a_local_only_record_branch_scans_nothing(self):
         self.steps({"c1.json": json.dumps({"note": URL})}, local_only=True)
         self.assertTrue(self.ref_exists("refs/heads/roadmap"), "scope: the local record branch exists")  # scope: the fixture
