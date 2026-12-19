@@ -57,7 +57,7 @@ The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is t
 ### Old ledger PR
 
 - PR 4442, "List every messaging pull request with a verdict", is the old ledger PR. It is an open draft on main. Its merge state is dirty (merge conflicts). Its head is the old messaging branch `claude/messaging-final-plan-76209d` (REST, 12:40 CST).
-- This ledger replaces it. Its fate (close with a pointer to this ledger) is in the parent lane's ask.
+- This ledger replaces it. It is closed with a pointer to #5082. The old branch is copied to `archive/messaging-final-plan-76209d`; the old branch itself stays until the ports of #4619 and #4689 are done.
 
 ### Held: group 1, the mailbox core
 
@@ -65,7 +65,7 @@ The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is t
 - Its body names three old PRs it carries: #3137 (mail status read receipt), #2890 (cloud to cloud by mail send) and #3211 (feedback guard counts a mail send).
 - The lane reads PR 4607 as the mailbox core. Triage has not checked that reading. The lane later called that narrowing an over-read (roadmap step `messaging-via-git-goes-to-the-ro`).
 - The lane's HOLD reading came from the parent lane's relayed ask of 12:08 CST Dec 17.
-- It is being rebuilt for main on branch `msg-mailbox-core-hold`. The PR number is filled in later.
+- It is rebuilt for main in #5082, the HOLD draft PR (branch `msg-mailbox-core-hold`).
 - That branch holds `mail status` and the cloud route. It does not yet hold the guard part (row #3211, step `mail-guards-read-send-message`), which waits for the send reader in PR 4996. It must not merge without it: main's Stop guard for lanes counts only `send_message`, so a lane that follows the new route with `mail send` is refused.
 - owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may fetch main and resume from main. Ruling record: `own-messaging-split-mailbox-waits`. Decision `mailbox-core-waits`, in PR 4996, holds the owner's words. It is not on main yet.
 
