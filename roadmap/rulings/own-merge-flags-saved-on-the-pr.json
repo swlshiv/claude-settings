@@ -1,11 +1,11 @@
 {
   "id": "own-merge-flags-saved-on-the-pr",
-  "at": "2026-12-17T08:47:00-06:00",
-  "title": "The merge tool saves its post-merge flags as part of the PR, so over time there is a record of a log (or a note per merged PR)",
-  "ruling": "Owner, 08:47 CST Dec 17, typed in the chat of the lane that checks for unposted review logs (relayed by that lane), on page item 1188: \"I think it's more so merge tool saves that as part of the PR so that way over time there's like a record / source of a log? that or merge tool directly commits a note per PR it sees merged?\" The lane reads it as its first form: the merge tool posts the judge flags as one comment on the merged PR, the record is the PR itself, and no note file is committed per PR; his second form, a note commit per merged PR, is not built. His words name no option letter and no reader; the reading is the lane's.",
-  "quote": "I think it's more so merge tool saves that as part of the PR so that way over time there's like a record / source of a log? that or merge tool directly commits a note per PR it sees merged?",
-  "source": "Message from the lane that checks for unposted review logs to triage, 08:48 CST Dec 17 2026, quoting the owner (relayed; the reading is the lane's and was not checked by triage).",
+  "at": "2026-12-17T13:44:00-06:00",
+  "title": "NOT RULED: his 08:47 words on saving merge flags were a question; the pick is still open",
+  "ruling": "Owner, 13:44 CST Dec 17, typed in the chat of the lane that checks for unposted review logs (relayed by that lane, message Dec 19): \"this was a question btw\", about his 08:47 CST words \"I think it's more so merge tool saves that as part of the PR so that way over time there's like a record / source of a log? that or merge tool directly commits a note per PR it sees merged?\". So the 08:47 words rule nothing. Who reads the merge tool's saved flags (page item 1188: Triage, the lane that merged, or save nothing) is still open with him; the lane has put it to him again in its chat.",
+  "quote": "this was a question btw",
+  "source": "Message from the lane that checks for unposted review logs to triage, Dec 19 2026, quoting the owner (relayed). It replaces triage's earlier filing of the 08:47 words as a ruling.",
   "status": "open",
-  "supersedes_none": "answers page item 1188 once; no earlier ruling on where the merge tool's flags are saved",
+  "supersedes_none": "withdraws this record's own earlier reading; page item 1188 is open again",
   "step": "merge-judge-flags-saved"
 }

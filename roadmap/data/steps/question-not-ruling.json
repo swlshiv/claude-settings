@@ -1,0 +1,12 @@
+{
+  "id": "question-not-ruling",
+  "title": "A check that a typed question is not filed as a ruling",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-19T13:53:00-06:00",
+  "why": "Mistake: triage filed his 08:47 CST Dec 17 words, which ended in question marks, as ruling own-merge-flags-saved-on-the-pr and closed page item 1188 on it. He said at 13:44 CST: \"this was a question btw\". Asked by lane push-needs-review-log, Dec 19 (relayed).",
+  "note": "Guard or check: yes. A ruling whose quote ends in a question mark, or is phrased as a question, is refused or flagged unless the record says why it rules. Kin: step ruling-effect-quoted-not-inferred (an effect not quoted from him), step consultant-pick-shown-as-owner. Not started.",
+  "source": "message from lane push-needs-review-log, Dec 19 2026 (relayed)"
+}
