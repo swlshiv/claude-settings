@@ -858,6 +858,8 @@ def line_command(start, text, match, join, env_ok=False):
     if env_ok:
         while words and ENV_ASSIGNMENT.fullmatch(words[0]):
             env.append(words.pop(0))
+    if words[:1] == ["bin/verdict"]:  # the hang-stop wrapper; every leg runs its files through bin/verdict itself, so the command is what follows
+        words = words[1:]
     interpreter = interpreter_word(words[0]) if words else None
     if interpreter is None:
         fail(f"{CI_PATH} line {start + first} names a test after {words[0] if words else 'nothing'!r}, not an interpreter "
