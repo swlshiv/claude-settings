@@ -1,0 +1,1 @@
+- session-desktop-or-local: the session line rule's text says "desktop session" where other guard text and records say "local session" for the same thing. Decision `pr-create-session-link`. Seen: 2026-12-13 x1

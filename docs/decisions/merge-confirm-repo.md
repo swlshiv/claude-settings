@@ -1,10 +1,10 @@
-# A cloud merge confirm acts only in a repo its own record names
+# A cloud merge confirm acts only from a checkout that proves the session
 
 ## The ruling
 
 Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise. Guard rule id `merge-confirm-repo`, verdict deny. It runs beside `merge-role-proof`, after the merge-checks guard.
 
-The mistake: a batch runner runs `merge <pr> --confirm` in a checkout that its own `cs-repo` tags do not name. The cloud allow rule for `merge * --confirm` (`merge/cloud_allow.json`) takes any arguments. Once the merge tool takes `-C PATH` / `--repo-dir PATH`, only the runner's own care keeps the merge in its own repo. The role check proves the tier, not the repo.
+The mistake: a session runs `merge <pr> --confirm` in a checkout it holds no right in. The cloud allow rule for `merge * --confirm` (`merge/cloud_allow.json`) takes any arguments. Once the merge tool takes `-C PATH` / `--repo-dir PATH`, only the runner's own care keeps the merge in its own repo. The role check proves the tier, not the repo.
 
 The harm: an unreviewed merge to another repo's main. The batch runner's grant is per build, and a build's reviews, lock and checks belong to one repo.
 
@@ -18,11 +18,11 @@ The rule:
 - A merge inside a subshell paren or a `bash -c`, `sh -c` or `eval` string is judged as a bare one is: the guard unwraps it (`inner_commands`) and carries the `cd` of its segment into the script.
 - The merge tool takes no flag prefix (`allow_abbrev=False`): `--conf` or `--repo` is an error, never the flag it starts, so the guard and the tool read one spelling. Main accepted prefixes; this lane refuses them.
 - The repo is `git_reads.github_repo` of that checkout, the one reading the roadmap build and `lane-repo-tag` share.
-- The merge passes only when a tag of the session's own newest `get_session` record names that repo (`shared_names.repo_tag_names`), and no `set_session_tags` call follows that record; or, in a cloud session, when the session holds `lease/batch-runner` on that checkout's origin (decision `session-tiers`, Cloud merge proof).
-- It fails closed inside the clause: an unreadable checkout, an empty flag value, flags the parser refuses and any read error are each a refusal, as in `merge-role-proof`. A cloud session with no `get_session` record is not refused for that alone. It passes when it holds `lease/batch-runner` on the checkout's origin and no `set_session_tags` call that names it has come since (a call with no readable list of ids counts). Without that lease it is refused.
-- The reason names the rule and the remedy (hand the pull request to a batch runner whose `cs-repo` tags name the repo, or run `get_session` alone first). It never names the refused path or repo, so a session does not learn a retry target.
+- The merge passes only on one of two arms, and no tag proves either (owner ruling 992a; ruling own-998-b-lane-branch-proof). The lane arm: the checkout's origin is `LANE_MERGE_REPO` and its branch is one of the lane branches of the lane's step (`_lane_branch_proves`; the step is the call's `--step` under `--role lane`, else the step in the lane role file, `lane_role_record`). The lease arm: the session holds a live hat lease on that checkout's origin (decision `session-tiers`, Cloud merge proof).
+- It fails closed inside the clause: an unreadable checkout, an empty flag value, flags the parser refuses and any read error are each a refusal, as in `merge-role-proof`. No record is read, so a cloud session with no `get_session` record passes on either arm alone.
+- The reason names the rule and the remedy (a lane checks out its lane branch; any other session takes a hat lease or hands the pull request to a batch runner). It never names the refused path or repo, so a session does not learn a retry target.
 
-A runner that merges a second checkout runs `~/.claude/bin/merge -C <checkout> <pr> --confirm`, never `cd X && merge`, and only when its record names that checkout's repo. It runs in the foreground (Bash timeout up to 600000), never with `run_in_background`. Measured 2026-11-03 16:56 CST in a cloud auto-mode session: the foreground `merge N --confirm` matched the allow rule and ran. The same command with `run_in_background: true` went to the auto-mode classifier, which refused it. No code change follows from this.
+A runner that merges a second checkout runs `~/.claude/bin/merge -C <checkout> <pr> --confirm`, never `cd X && merge`, and only when it holds the batch-runner lease on that checkout's origin. It runs in the foreground (Bash timeout up to 600000), never with `run_in_background`. Measured 2026-11-03 16:56 CST in a cloud auto-mode session: the foreground `merge N --confirm` matched the allow rule and ran. The same command with `run_in_background: true` went to the auto-mode classifier, which refused it. No code change follows from this.
 
 Kind: build
 Plan: docs/decisions/merge-confirm-repo.md#the-ruling (all)
