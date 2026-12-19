@@ -12,6 +12,8 @@
   - Sheet shut, bar at its 40% limit: the ask receipt's not-told note is cut at the sizes where the bar is full, such as 667 by 375, 360 by 480 and a phone. This is the cost of the owner's 22:39 "Every size" limit.
   - Sheet open at 568 by 320, and at 360 by 480 and 375 by 480 beside a send receipt: the not-told note is cut.
   - Sheet shut, two or more send receipts: the told ask receipt's second line is cut at 360 to 390 wide and 501 to 520 high.
+  - Sheet shut, two or more send receipts, at 568 by 320, 320 by 300 and 360 by 300: about half of the ask receipt's Undo shows at rest. A page case taps the centre of that half and reaches the button. This is a lane pick, refuter agreed; the owner's words do not cover it.
+  - Sheet shut, two or three send receipts, at 360 by 400: the ask receipt's second line is cut.
   - Sheet shut, two or more send receipts, on a short phone over 500px high: the ask receipt's first line can be cut. At 500px high or less it is no accepted cut (the 13:56 CST ruling above).
 - Known gap, not an accepted cut: after a failed Send the Send row grows and can run off a screen 500px high or less (note `failed-send-runs-off-short`).
 - Headline before the items (lane pick, measured; no owner words). Sheet shut, 500px high or less, beside an ask receipt: the newest send receipt's headline leads its item chips, so the chips can be cut and show on scrolling. With the chips first, the headline is cut at 320 and 640 wide.
