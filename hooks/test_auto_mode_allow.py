@@ -353,8 +353,9 @@ def installer_forms():
     ps = open(os.path.join(REPO_ROOT, "install.ps1"), encoding="utf-8").read()
     repo = re.search(r'^REPO="([^"]+)"', sh, re.M).group(1)
     ref = re.search(r'^REF="\$\{CLAUDE_SETTINGS_REF:-([^}]+)\}"', sh, re.M).group(1)
-    hook = re.search(r"HOOK_CMD='i=\$\(cat\); (curl -\w+) '\"\$\{RAW\}\"'/install\.sh \| "
-                     r"(CS_HOOK_INPUT)=\"\$i\" (bash -s -- --cloud)'", sh)
+    hook = re.search(r"HOOK_CMD='i=\$\(cat\); u='\"\$\{RAW\}\"'/install\.sh; [^\n]*?"
+                     r"s=\$\((curl -\w+) \"\$u\"\) \|\| [^\n]*?"
+                     r"printf \"%s\\n\" \"\$s\" \| (CS_HOOK_INPUT)=\"\$i\" (bash -s -- --cloud)'", sh)
     win = re.search(r"Run once from the clone:\s+(powershell -ExecutionPolicy Bypass -File \.\\install\.ps1)", ps)
     mac = re.search(r"Local \(from a clone\):\s+(bash install\.sh)\b", sh)
     assert repo and ref and hook and win and mac, "installer forms moved: update the readers"
