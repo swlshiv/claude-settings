@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit a52ee07ecfb65630bc390956fc9606185c7a9d27
+Built from commit 9ef0da03bbd15246ee52358cc71a9e29f62a0142
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -476,7 +476,9 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 |---|---|---|
 | `agent-bash-handoff-write` | An agent that writes the handoff with a Bash call, such as `cp`, inside the post-compaction window sets no re-read flag, so the main session is not told to read the rewrite. | [`docs/debts/agent-bash-handoff-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-bash-handoff-write.md) |
 | `agent-reports-with-live-watcher` | No check stops an agent that sends its final report while a Monitor or background task it started is still running. | [`docs/debts/agent-reports-with-live-watcher.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-reports-with-live-watcher.md) |
+| `agent-resume-fails-after-removal` | A resume of a finished agent fails once its worktree is gone, after the idle limit. | [`docs/debts/agent-resume-fails-after-removal.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-resume-fails-after-removal.md) |
 | `agent-session-tools` | On 2026-11-07 an agent called session tools by mistake. | [`docs/debts/agent-session-tools.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-session-tools.md) |
+| `agents-stall-on-cheap-lints` | Agents of roles builder, test-author and record-writer started `cheap-lints --diff origin/main` in the background, then stopped with "waiting on its own background work". | [`docs/debts/agents-stall-on-cheap-lints.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agents-stall-on-cheap-lints.md) |
 | `agents-wait-on-whole-cheap-lints` | On Dec 15-16 a test-author or record-writer waited on a whole `cheap-lints` run before its push four times, though its brief said not to wait. | [`docs/debts/agents-wait-on-whole-cheap-lints.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agents-wait-on-whole-cheap-lints.md) |
 | `aligned-skips-agents-skills` | Round 1 review found `agents/reviewer.md` lines 75-77 copy text of `hold-unsafe-after-round-3` and cite it. | [`docs/debts/aligned-skips-agents-skills.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/aligned-skips-agents-skills.md) |
 | `answered-brief-paths` | The answered-claim check judges only the text fields of SendMessage, the remote send, and create_session. | [`docs/debts/answered-brief-paths.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/answered-brief-paths.md) |
