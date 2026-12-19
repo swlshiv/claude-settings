@@ -1,0 +1,1 @@
+- batch3-fix-commit-unreviewed: Batch 3 (PR 4861, merged 06:14 CST Dec 14) carried a fix commit, 5e3cb71b9c ("an import by the name `reply_judge` reads no grant file"), a bandaid the batch body names, that is in no member PR and had no review. Seen: 2026-12-14 x1. Source: the PR 4861 body, section "The two red draft runs".

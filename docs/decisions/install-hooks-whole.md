@@ -26,8 +26,9 @@ No running session judges a call with a missing, short or mixed set of hook file
 - `route_match.py` and `reply_judge.py` ride in the four guard-set lists. `route_match.py` finds `hooks/route_rows.json` through `shared_names.install_root`, so a copy in `guard.d/<id>/` reads the install's rows. `lint/report_guard.py` puts the flat `hooks/` folder ahead of the stamped folder on `sys.path`, so the lists alone do not make it read the stamped copies. That gap stays open.
 - `hooks/proc_env.py` imports ctypes only inside its macOS read (`_environ_entries_macos`), so a Python without `_ctypes` still loads the guard. A missing guard module fails closed, but a missing standard-library module that only one platform's read uses is not a guard module.
 - `hooks/question_form.py` finds `lint/` and `skills/` under the install root, the folder that holds `hooks/`. Its stamped copy sits in `hooks/guard.d/<id>/`, so its own folder misses both. `guard.py` passes its own folder in through `question_form.use_hooks_home`, and `question_form.install_path` is the lookup from that told folder. It stays apart from `shared_names.install_root`: routing it through `install_root` would find the copy's `lint/` with no `use_hooks_home` call, and the mutant that drops the call would survive. A copy without that would fail to import `lint/layout.py` and allow a waiting-page write it should refuse.
-- One install runs at a time (owner ruling 2026-10-15). One lock file serves every installer path: `install.sh`, `install.ps1` and the post-merge hook that `install.ps1` writes.
+- One install runs at a time (owner ruling 2026-10-15). One lock file serves both lock takers: `install.sh` and `merge/install_from_main.sh`, which holds the lock through its `install.sh` call. On Windows, `install.ps1` is a thin start that runs `install.sh`, which takes the lock. No installer writes a post-merge hook.
 - Each installer path logs a start line and an end line. Each line carries a unique install id and the pid.
+- In `install.sh`, a refusal (a linked worktree, a pin off main) and a lock timeout each write one install-log line that names the cause, so a session on an old pin can see why. `merge/install_from_main.sh` is not covered. Source: debt `install-early-exit-unlogged` (early exits wrote no log line) and lane L1 of the install.sh hardening plan, a session pick checked by a refuter on 2026-12-16; no owner quote.
 
 Why: a post-merge hook that copied in place gave every session's Bash call guard-crash for a few seconds (arbiter rulings 2026-10-14 03:41 and 03:50 CDT). A cloud refresh that replaced files one by one left a session a mix of old and new files for the whole copy.
 
@@ -39,5 +40,4 @@ Proof: `hooks/test_refresh_whole.py` pins these claims. A failed copy and a fail
 
 Kind: process
 Home: install.sh
-Home: install.ps1
 Home: hooks/guard.py

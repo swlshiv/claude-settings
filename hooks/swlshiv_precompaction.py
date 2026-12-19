@@ -541,24 +541,30 @@ _HEADING_LINE = re.compile(r"^#{1,6}[ \t]+(.*)")
 
 
 def _tagged_lines(text):
-    """[(section heading, line)] of `text`, spacing folded, blank lines and headings left out. A premise's `Checked`
-    stamp is cut first: a rewrite restamps premises, and a restamp drops nothing."""
+    """[(line number, section heading, line)] of `text`, spacing folded, blank lines and headings left out. A premise's
+    `Checked` stamp is cut first: a rewrite restamps premises, and a restamp drops nothing."""
     section, found = "", []
-    for raw in strip_premise_checks(text).splitlines():
+    for number, raw in enumerate(strip_premise_checks(text).splitlines(), 1):
         head = _HEADING_LINE.match(raw)
         if head:
             section = " ".join(head.group(1).split())
             continue
         line = " ".join(raw.split())
         if line:
-            found.append((section, line))
+            found.append((number, section, line))
     return found
 
 
+def removed_numbered(before, after):
+    """[(line number in `before`, section, line)] of each line of `before` that `after` lacks. A line moved to another
+    section is kept."""
+    kept = {line for _, _, line in _tagged_lines(after)}
+    return [row for row in _tagged_lines(before) if row[2] not in kept]
+
+
 def removed_lines(before, after):
-    """[(section, line)] of each line of `before` that `after` lacks. A line moved to another section is kept."""
-    kept = {line for _, line in _tagged_lines(after)}
-    return [(section, line) for section, line in _tagged_lines(before) if line not in kept]
+    """removed_numbered, as [(section, line)]."""
+    return [(section, line) for _, section, line in removed_numbered(before, after)]
 
 
 def dropped_lines(before, after):
@@ -618,7 +624,7 @@ def read_cuts(stem):
 
 def absent_cuts(rows, text):
     """The rows whose line `text` lacks, each once."""
-    kept = {line for _, line in _tagged_lines(text)}
+    kept = {line for _, _, line in _tagged_lines(text)}
     return [list(row) for row in dict.fromkeys(tuple(row) for row in rows) if row[1] not in kept]
 
 
@@ -638,7 +644,7 @@ _CUT_MARK = re.compile(r" \(cut in session [^()]*\)$")
 
 def _still_dropped(items, text):
     """The stored `dropped` items (`<section>: <line>`) whose line `text` still lacks, in any section."""
-    held = {line for _, line in _tagged_lines(text)}
+    held = {line for _, _, line in _tagged_lines(text)}
     return [item for item in items if _CUT_MARK.sub("", item).split(": ", 1)[-1] not in held]
 
 
@@ -765,8 +771,19 @@ def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, f
     os.replace(tmp, path)
 
 
+def _from_agent(payload):
+    """reread_check.from_agent, the one home of the test: `agent_id`, or an agent's transcript path. Falls back to
+    `agent_id` alone when that module cannot load."""
+    try:
+        from reread_check import from_agent
+        return from_agent(payload)
+    except Exception as e:
+        sys.stderr.write("swlshiv_precompaction: could not tell an agent from the main session: %s\n" % e)
+        return bool(payload.get("agent_id"))
+
+
 def run_precompact(payload):
-    if payload.get("agent_id"):
+    if _from_agent(payload):
         # An agent's payload carries its parent's session_id; a write here would overwrite the parent's digest.
         return 0
     session_id = payload.get("session_id", "")
@@ -775,8 +792,7 @@ def run_precompact(payload):
     repo_top = _repo_top_level(cwd)
     ensure_handoff_dir(session_id)
     try:
-        from reread_check import from_agent
-        if session_id and not from_agent(payload):   # an agent shares its parent's session_id
+        if session_id:
             drop_plan_reads(session_id)
     except Exception as e:
         sys.stderr.write("swlshiv_precompaction: could not drop the plan reads: %s\n" % e)
@@ -1616,6 +1632,8 @@ def size_note():
 
 
 def run_reorient(payload):
+    if _from_agent(payload):   # an agent shares its parent's session_id: the handoff and its orders are the parent's
+        return 0
     try:
         return _run_reorient(payload)
     finally:

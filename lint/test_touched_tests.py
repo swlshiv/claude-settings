@@ -650,7 +650,7 @@ class Selector(SelectorBase):
 
     def test_powershell_test_is_listed_for_windows_only(self):
         """A touched *.test.ps1 runs on Windows only: it is in files_windows and not in files_macos."""
-        path = "install.test.ps1"
+        path = "install-set.test.ps1"  # run by the real checks.yml's Windows job, so the fixture's checks.yml names it there
         windows, macos, stdout = self.per_os({path: "old\n"}, {path: "new\n"})
         self.assertIn(path, windows, "a touched *.test.ps1 is not in files_windows")
         self.assertNotIn(path, macos, "a touched *.test.ps1 is in files_macos, where it cannot run")
@@ -798,9 +798,9 @@ class Selector(SelectorBase):
         _, macos, _ = self.per_os(with_checks(base, self.MAC_HOOK_CI), {plain: "def test_add():\n    assert 1 + 1 == 2\n"})
         self.assertNotIn(plain, macos, f"{plain} has no macOS word, yet files_macos lists it")
 
-    # Row 2: a .ps1 source maps to its own .test.ps1 and install-*.test.ps1 beside it.
+    # Row 2: a .ps1 source maps to its own .test.ps1 and <stem>-*.test.ps1 beside it.
     def test_a_ps1_source_names_its_test_and_its_dash_tests(self):
-        base = {"install.ps1": "old\n", "install.test.ps1": "old\n", "install-no-gap.test.ps1": "old\n"}
+        base = {"tool.ps1": "old\n", "tool.test.ps1": "old\n", "tool-no-gap.test.ps1": "old\n"}
         text = dedent("""\
             name: fixture checks
             on: pull_request
@@ -809,13 +809,13 @@ class Selector(SelectorBase):
                 runs-on: windows-latest
                 steps:
                   - shell: powershell
-                    run: powershell -NoProfile -File install.test.ps1
+                    run: powershell -NoProfile -File tool.test.ps1
                   - shell: powershell
-                    run: powershell -NoProfile -File install-no-gap.test.ps1
+                    run: powershell -NoProfile -File tool-no-gap.test.ps1
             """)
-        windows, _, linux, stdout = self.placed(with_checks(base, text), {"install.ps1": "new\n"})
-        for test in ("install-no-gap.test.ps1", "install.test.ps1"):
-            self.assertTrue(candidate_named(stdout, test), f"install.ps1 does not name {test} as a candidate: {stdout!r}")
+        windows, _, linux, stdout = self.placed(with_checks(base, text), {"tool.ps1": "new\n"})
+        for test in ("tool-no-gap.test.ps1", "tool.test.ps1"):
+            self.assertTrue(candidate_named(stdout, test), f"tool.ps1 does not name {test} as a candidate: {stdout!r}")
         self.assertEqual(windows + linux, [], "install.ps1's reached tests are listed on a leg, though no pull request edits them")
 
     # Row 2: a .sh source maps to its .test.sh beside it, as well as test_<stem>.sh.

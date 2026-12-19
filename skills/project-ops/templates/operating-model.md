@@ -86,15 +86,14 @@ A spawner is a session that starts its own agents. Each session role is a set of
   records page and pushes it. A repo that lists the page in `.gitignore` has none to push (claude-settings does: CI writes its page to the `pages` branch). When the draft run of the pushed head shows, the batch runner marks
   the PR ready, so the branch is final at ready (claude-settings
   record `records-index-at-merge`). Then it runs `--confirm --head <sha>` again to merge, with the head
-  the ready run ran on. Until the cutover, batches overlap
-  (claude-settings record `no-merge-during-batch-ci`: no merge while a batch's CI runs). Once
+  the ready run ran on. Batches overlap. Once
   batch N's ready run starts, the batch runner builds batch N+1 on N's head at ready, as a PR on
   the same base, and runs it. N may merge while N+1's run goes on, because N+1's head contains
   N's. If N goes red, the batch runner rebuilds N+1 from the base without N, and N's lane is
   fixed in its own lane.
   When the repo holds a standing merge grant (claude-settings record `standing-merge-grant`), it
   batches each PR whose review log is done, as `merge --reviewed` finds it at its wake. It merges
-  the integration PR on green (until the cutover). It asks the owner for no merge. It prints the merge output on the
+  each PR on green, alone or as a batch's integration PR. It asks the owner for no merge. It prints the merge output on the
   terminal, never to a log only. A runner that merges a second checkout runs `~/.claude/bin/merge -C <checkout> <pr> --confirm`,
   never `cd X && merge`, and only when its own record names that checkout's repo (claude-settings record
   `merge-confirm-repo`). It runs the confirm in the foreground (Bash timeout up to 600000), never with

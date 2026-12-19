@@ -180,8 +180,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        read that selects `CommandLine`. Pid and name forms pass. Read from the parsed
                        command words, also inside wrappers, `bash -c` and `$(...)`, so quoted text and a
                        heredoc body pass. (process-args-guard)
-  merge-checks         deny. A merge while the head has a check pending or red, while another
-                       ready PR on the base runs CI, or when the read could not run. `--auto` too.
+  merge-checks         deny. A merge while the head has a check pending or red, or when the read
+                       could not run. Another ready PR's CI holds no merge. `--auto` too.
   merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the batch-runner and
                        standing roles are the hat lease the session holds, which the merge tool reads, so the flag is
                        refused whatever tag or lease the session has (ruling 992a). The lane tier needs the own
@@ -541,12 +541,15 @@ Other tools, in `judge` order:
   builder-test-edit, test-author-scope, record-writer-scope, designer-scope
                        deny. A role's write outside its scope. (builders-cannot-edit-tests)
   readonly-shell-write deny. Text: hooks/guard_readonly.py
+  agent-handoff-brief  deny. Text: hooks/guard_handoff.py
   handoff-sections     deny. Text: hooks/guard_handoff.py
   handoff-too-big      deny. Text: hooks/guard_handoff.py
   handoff-checked-stamp
                        deny. Text: hooks/guard_handoff.py
   handoff-item-desc    deny. Text: hooks/guard_handoff.py
+  handoff-ruling-home  deny. Text: hooks/guard_handoff.py
   handoff-shell-write  deny. Text: hooks/guard_handoff.py
+  handoff-lost-ask     deny. Text: hooks/guard_handoff.py
   env-file, frozen-path, config-edit, agent-model-cap
                        the write-tool forms of the rules above. Every deny runs over all path
                        fields of a call before any ask.
@@ -589,8 +592,8 @@ or `worktree-home`. `agent-model-floor` reads no override: only the owner's type
 (owner_names_model). No override check reaches the missing-module deny, the `settings.json` deny list
 or the `bin/rm` and `bin/merge` shims; each of those refusals says that no override lifts it. Every
 refusal that goes through refuse() ends with the line the owner types, or with that same sentence.
-The model judges (hooks/call_judge.py, hooks/prose_judge.py, hooks/sendmessage_state.py) refuse through
-refuse() too, so an override lifts them.
+The model judges (hooks/call_judge.py, hooks/prose_judge.py, hooks/sendmessage_state.py, and rule
+handoff-lost-ask in hooks/guard_handoff.py) refuse through refuse() too, so an override lifts them.
 """
 
 import importlib
@@ -714,7 +717,7 @@ while True:
             norm,
             _segment_cd_target, record, refuse, resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
             segment_tokens, split_segments, strip_heredoc_bodies,
-            amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts,
+            amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts, nested_shell_texts,
         )
         _loading = "guard_branch_worktree"
         from guard_branch_worktree import (
@@ -981,6 +984,7 @@ while True:
             HANDOFF_STAMP_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding  # glossary-ok: the pinned names of existing handoff rules
             handoff_stamp_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding  # glossary-ok: the pinned names of existing handoff rules
             judge_handoff_write,
+            agent_handoff_judge,
             HANDOFF_SHELL_WRITE_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             HANDOFF_FOLDER_NAME,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             HANDOFF_READ_CAP,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1421,6 +1425,11 @@ while True:
 # The ready budget (guard_merge.ready_hook_budget) counts from the hook's load start, not from its first read.
 sys.modules["guard_merge"].HOOK_START = _load_start
 
+# A module that does `import guard` inside this process (decision_watch, for rule handoff-lost-ask) gets the running
+# guard. A second load of this file would restart the budget's clock above.
+if __name__ == "__main__":
+    sys.modules.setdefault("guard", sys.modules[__name__])
+
 
 # `_git`, `config_dir` and the session reads are never bound here: a test or the janitor patches
 # them on git_reads, and `guard.<name>` must read that one object, so git_reads is searched first.
@@ -1463,6 +1472,7 @@ INLINE_CRASH_REASON = (
 
 INLINE_DEPTH = [0]   # how many inline lines deep `judge_shell` stands: 0 is the typed command
 INLINE_DEEPEST = 3   # code that runs code that runs code: a fourth level is unread, so the call is refused
+NESTED_SHELL_DEPTH = [0]   # how many shell -c / eval texts deep `judge_shell` stands: a text inside one is read once, never again
 
 
 def judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, agent, background, description,
@@ -1513,6 +1523,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # Not a recursive judge_shell: that clears PENDING_ASK and would lose a deny.
     texts = [stripped, *substitution_commands(raw, stripped)]
     inline_texts = inline_command_texts(stripped)   # the shell lines inside `python -c` and `node -e` code
+    nested_texts = [] if NESTED_SHELL_DEPTH[0] else nested_shell_texts(stripped)   # what `bash -c`, `pwsh -Command` and `eval` run
     whole_root = []   # command_root reads the whole command: once per command, never per segment
     judged = []       # (segment, folder the shell is in when it runs, or None) for every text
     whole_reading = (GIT_WORK_TREE_RE.search(stripped) or "<<" in stripped
@@ -2047,7 +2058,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
     # 7c2. A write onto a session handoff (rules handoff-sections, handoff-too-big, handoff-checked-stamp, and
     # handoff-shell-write for text the guard cannot read first). Not in never_lifted: the owner may mean the write.
-    handoff_shell_judge(tool, raw, cwd, transcript, session_id)
+    handoff_shell_judge(tool, raw, cwd, transcript, session_id, payload)
 
     # 7d. A read-only agent's shell write (rule readonly-shell-write): a redirect, `tee`, `touch` or `mktemp` to a
     # file outside its own session's scratchpad, here or in an ssh remote command.
@@ -2079,6 +2090,14 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
                                cwd, session_id, role, transcript, raw, stripped, cmd)
     judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, agent, background, description,
                        payload, timeout_ms)
+    # The text a shell or `eval` runs is a command of its own: every rule above reads it as typed, so none needs its own
+    # reader of these wrappers. One level only: a shell inside that text is read by the rules that read it themselves.
+    NESTED_SHELL_DEPTH[0] += bool(nested_texts)
+    try:
+        judge_inline_lines(tool, nested_texts, cwd, session_id, role, transcript, agent, background, description,
+                           payload, timeout_ms)
+    finally:
+        NESTED_SHELL_DEPTH[0] -= bool(nested_texts)
     if typed:
         settle_ask(tool, raw)
 
@@ -2168,13 +2187,23 @@ def all_inline_lines(command: str, depth: int = 0) -> list:
     return out
 
 
-def judge_inline_calls(tool: str, tool_input: dict, command: str, payload: dict, cwd: str) -> None:
+def all_nested_lines(command: str) -> list:
+    """Every text a shell or `eval` in `command` runs (`nested_shell_texts`), each with the `python -c` and `node -e` lines inside it:
+    the lines `judge_shell` reads one level down."""
+    out = []
+    for text in nested_shell_texts(strip_heredoc_bodies(command)):
+        out.append(text)
+        out += all_inline_lines(text, 1)
+    return out
+
+
+def judge_inline_calls(tool: str, tool_input: dict, command: str, payload: dict, cwd: str, nested: bool = False) -> None:
     """The rules that `judge` runs on a shell call as a whole, outside `judge_shell`, read for each shell line inside
     inline code as for the typed command: other-checkout and session-home, each taking the call with its `command` replaced
     by the line. Not routed: the simulator boot rules, agent-tree-scratch and scratchpad-owner, whose mutant rows anchor the
     one block that judges the typed call, so a second block would copy it; and the rules that read no command text
     (worktree-home reads the call's folder, the override veto and the load brake read the call)."""
-    for line in all_inline_lines(command):
+    for line in all_nested_lines(command) if nested else all_inline_lines(command):
         sub = dict(tool_input, command=line)
         other_hit = other_checkout_hit(tool, sub, cwd, session_id_of(payload), payload, bool(payload.get("agent_id")))
         if other_hit:
@@ -2567,6 +2596,7 @@ def judge(payload) -> None:
         command = tool_input.get("command", "") or ""
         if isinstance(command, str) and command.strip():
             transcript = payload.get("transcript_path") if isinstance(payload, dict) else ""
+            judge_inline_calls(tool, tool_input, command, payload, cwd, nested=True)   # before the shell rules, as the typed call's own read comes first
             judge_shell(tool, command, cwd, session_id_of(payload), agent_role(payload),
                         transcript if isinstance(transcript, str) else "",
                         bool(payload.get("agent_id") or payload.get("agent_type")),
@@ -2642,6 +2672,7 @@ def judge(payload) -> None:
 
         # 7a. The handoff rules (handoff-sections, handoff-too-big, handoff-checked-stamp, handoff-item-desc). Not in never_lifted:
         # the owner may mean the write.
+        agent_handoff_judge(payload, tool, session_handoff_path(target, cwd))   # rule agent-handoff-brief, first
         judge_handoff_write(tool, tool_input, target, cwd, payload.get("transcript_path"), session_id=session_id_of(payload))
         # 7d. A path the repo that holds the target lists as protected (decision protected-path). Cost: the
         # holding checkout's extras file, read once per call, only when the target sits in a checkout.

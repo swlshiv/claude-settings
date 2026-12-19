@@ -324,6 +324,11 @@ GH_CALLS = ("run", "Popen", "call", "check_call", "check_output")
 SKIP_DIRS = (".git", ".claude", "__pycache__", "node_modules")  # .claude holds other sessions' worktrees, never repository content
 
 
+def _repo_python(rel):
+    """True for a repo-relative path that is a non-test .py file outside SKIP_DIRS. The one home of that rule."""
+    return rel.endswith(".py") and not any(part in SKIP_DIRS for part in rel.split("/")[:-1]) and not guard_paths.is_test_rel(rel)
+
+
 def repo_python_files(root):
     """-> the non-test .py files under `root`, repo-relative with forward slashes. A filesystem walk, not git ls-files: a red run's copy has no .git."""
     found = []
@@ -331,9 +336,14 @@ def repo_python_files(root):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for f in files:
             rel = os.path.relpath(os.path.join(folder, f), root).replace(os.sep, "/")
-            if f.endswith(".py") and not guard_paths.is_test_rel(rel):
+            if _repo_python(rel):
                 found.append(rel)
     return sorted(found)
+
+
+def repo_python_paths(rels):
+    """-> the same files, picked out of a list of repo-relative paths (a git archive's members, read with no checkout)."""
+    return sorted(rel for rel in rels if _repo_python(rel))
 
 
 def _bare_gh(node):

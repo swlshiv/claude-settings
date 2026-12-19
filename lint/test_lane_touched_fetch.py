@@ -53,7 +53,7 @@ import _nowindow  # noqa: E402  the one home of the hang stop's default (HANG_SE
 from test_windows_split import yaml_scalar  # noqa: E402  the one home of the scalar reader (a step env value's quotes and comment)
 
 RUN_FOLDER = None  # set by setUpModule
-CI_JOB = os.path.join(ROOT, "bin", "ci-job")  # HANG_DEFAULT_SKIP is read from this file, never copied
+CI_JOB = os.path.join(ROOT, "bin", "ci-job")  # the source that ci_job_text copies into the sandbox
 HANG_SECONDS = str(_nowindow.HANG_SECONDS_DEFAULT)  # the value each leg's step gives VERDICT_HANG_SECONDS (no number of its own)
 FULL_LOG = "1"  # the value each leg's step gives VERDICT_FULL_LOG
 
