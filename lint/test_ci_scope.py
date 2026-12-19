@@ -572,7 +572,7 @@ HOT_PATH_ROWS = (
     ("tests/lift_line.py", "checks_windows checks_windows_rest checks_windows_sweep checks_macos code guard checks_guard"),  # hooks suites and tests/guard import it
     ("skills/project-ops/scripts/scaffold.py", "code"),  # skills/project-ops/tests/test_scaffold.py runs it
     ("skills/project-ops/templates/runner-state.json", "code"),  # skills/project-ops/tests/test_runner_state.py reads it
-    ("skills/waiting-page/stale_pages.py", "code shoot guard checks_guard"),  # tests/guard/s25539 copies it
+    ("skills/waiting-page/stale_pages.py", "code shoot guard checks_guard shell_macos"),  # tests/guard/s25539 copies it
     ("skills/waiting-page/page.html", "code shoot guard checks_guard"),  # tests/guard/s25539 copies it
     ("bin/ste-changed", "code"),  # actions/ste-lint/test_action.py runs it
     ("bin/ste-changed.cmd", "code"),
