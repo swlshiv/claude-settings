@@ -5356,6 +5356,7 @@ WHOLE_TREE_SUITES = (
     "lint/test_check_ruling_kind.py", "lint/test_check_silent_undo.py", "lint/test_check_skill_model_rows.py",
     "lint/test_check_stable_readers.py", "lint/test_checks_step_scope.py", "lint/test_ci_job.py",
     "lint/test_ci_scope.py", "lint/test_compliance_probes.py", "lint/test_guard_inputs.py", "lint/test_guard_log_report.py",
+    "lint/test_hang_shell.py",
     "lint/test_hook_catalog.py", "lint/test_lane_touched_fetch.py", "lint/test_layout.py", "lint/test_no_window_spawn.py", "lint/test_ready_rows_lockstep.py",
     "lint/test_report_guard_cannot.py", "lint/test_report_guard_review.py", "lint/test_report_guard_stamped.py",
     "lint/test_retired_names.py", "lint/test_retired_repos.py", "lint/test_ruled_store.py",
