@@ -1,11 +1,11 @@
 {
   "id": "own-merge-flags-saved-on-the-pr",
-  "at": "2026-12-17T13:44:00-06:00",
-  "title": "NOT RULED: his 08:47 words on saving merge flags were a question; the pick is still open",
-  "ruling": "Owner, 13:44 CST Dec 17, typed in the chat of the lane that checks for unposted review logs (relayed by that lane, message Dec 19): \"this was a question btw\", about his 08:47 CST words \"I think it's more so merge tool saves that as part of the PR so that way over time there's like a record / source of a log? that or merge tool directly commits a note per PR it sees merged?\". So the 08:47 words rule nothing. Who reads the merge tool's saved flags (page item 1188: Triage, the lane that merged, or save nothing) is still open with him; the lane has put it to him again in its chat.",
-  "quote": "this was a question btw",
-  "source": "Message from the lane that checks for unposted review logs to triage, Dec 19 2026, quoting the owner (relayed). It replaces triage's earlier filing of the 08:47 words as a ruling.",
+  "at": "2026-12-19T13:59:00-06:00",
+  "title": "The merge tool's judge flags stay as a comment on the merged PR",
+  "ruling": "Owner, 13:59 CST Dec 19, in the question box of the lane that checks for unposted review logs (relayed by that lane), picked \"Keep PR comment\" for the merge tool's judge flags; the options were the PR comment, a note file per merged PR, or save nothing. So the merge tool keeps posting the flags as a comment on the merged PR (built in PR 5005) and commits no note file. His 08:47 CST Dec 17 words on this were a question, not a ruling (\"this was a question btw\", 13:44 CST Dec 17). The pick names no reader of the comment; page item 1188's reader question is answered only as far as where the flags are kept.",
+  "quote": "Keep PR comment",
+  "source": "Message from the lane that checks for unposted review logs to triage, Dec 19 2026, quoting his pick (relayed). It replaces the earlier filings of this record.",
   "status": "open",
-  "supersedes_none": "withdraws this record's own earlier reading; page item 1188 is open again",
+  "supersedes_none": "replaces this record's earlier readings; answers page item 1188",
   "step": "merge-judge-flags-saved"
 }
