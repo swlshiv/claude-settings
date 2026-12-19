@@ -3701,8 +3701,8 @@ ARCHIVE_READ_REASON = (
     "records have landed. {remedy} (decision session-tiers, a lane closes only after its records pull request has landed)"  # glossary-ok: session-tiers is the decision's file name
 )
 ARCHIVE_SELF_REASON = (
-    "the archive names the session as self, and the guard cannot resolve self to this session's own id (a local session has "
-    "no remote session id for it to read), so it cannot read the own session's record. Pass the session's explicit id as "
+    "the archive names the session as self, and the guard cannot resolve self to this session's own id (the environment "
+    "names neither a remote session id nor the desktop host's local session id), so it cannot read the own session's record. Pass the session's explicit id as "
     "session_id instead of self: run get_session on that id in one message, then archive it in the next message. " + ARCHIVE_CITE
 )
 ARCHIVE_NO_PR_REASON = (
@@ -4055,10 +4055,12 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
         return None
     target = tool_input.get("session_id") if isinstance(tool_input, dict) else None
     if tool == ARCHIVE_DESKTOP_TOOL and target == ARCHIVE_SELF:
-        # The desktop tool's "self" is the calling session: resolve it as every other own-session read does, else refuse.
+        # The desktop tool's "self" is the calling session: a cloud session by its remote session id, else a desktop
+        # session by the host's local id (lease.host_local_id), else refuse.
         try:
-            from override import remote_session_id
-            target = remote_session_id()
+            from override import LANE_ENV, remote_session_id
+            # A cloud id that is set but malformed gives no id; it never falls through to the host's id (as lease.holder_id).
+            target = remote_session_id() if os.environ.get(LANE_ENV) else lease.host_local_id()
         except Exception:
             target = None
         if not target:
