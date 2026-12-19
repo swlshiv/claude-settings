@@ -728,8 +728,10 @@ const INTERCOM_BAD_TIME = ['Time not understood.', '', 'Use one of:', '/intercom
 // The filter words, one per row, for a refusal.
 const FILTER_ROWS = ['working', 'waiting', 'repo:<name>', 'active:<N>m or active:<N>h', 'skip:<4-character id>']
 const FILTER_MAX = 200
-const FILTER_USE = ['Use these, joined by commas:', ...FILTER_ROWS, '', 'Example:', '/intercom to repo:a,waiting <text>', 'A message cannot start with the word to.']
+const FILTER_USE = ['Use these, joined by commas:', ...FILTER_ROWS, '', 'Example:', '/intercom to repo:a,waiting <text>', '', 'A message cannot start with the word to.']
 const filterBad = (word, head = 'Filter word not understood: ' + (clean(word, 30) || '(empty)')) => ({ ok: false, why: [head, '', ...FILTER_USE] })
+// A filtered message reaches only the sessions that matched when it was written.
+export const LATER_FILTERED = 'Sessions that open later do not get it.'
 const ACTIVE_USE = 'Use active:<N>m or active:<N>h, N above 0.'
 
 // The typed filter token as terms: repos and skips are lists, states and windows are lists of words and milliseconds.
@@ -747,7 +749,7 @@ export function parseFilter(token) {
       m = /^active:(\d{1,4})([mh])$/i.exec(w)
       if (!m || Number(m[1]) < 1) return { ok: false, why: ['Filter word not understood: ' + clean(w, 30), ACTIVE_USE] }
       f.windows.push({ n: Number(m[1]), unit: m[2].toLowerCase(), ms: Number(m[1]) * (m[2].toLowerCase() === 'h' ? 3_600_000 : 60_000) })
-    } else if ((m = /^skip:(.{4})$/iu.exec(w))) f.skips.push(m[1].toLowerCase())
+    } else if ((m = /^skip:([0-9a-f]{4})$/i.exec(w))) f.skips.push(m[1].toLowerCase())
     else return filterBad(w)
   }
   return f
@@ -770,8 +772,13 @@ export function filterRows(f, sessions) {
 }
 
 // The counts under a filtered list. `dropped` open sessions did not match; `noAct` of them have no activity time.
-export function matchCounts(dropped, noAct) {
-  return [`${dropped} open session${dropped === 1 ? ' does' : 's do'} not match.`, ...(noAct ? [`${noAct} of them ${noAct === 1 ? 'has' : 'have'} no activity time.`] : [])]
+// `missing`: skip ids that no open session has. A 0 count says nothing, so it gets no row.
+export function matchCounts(dropped, noAct, missing = []) {
+  return [
+    ...(dropped ? [`${dropped} open session${dropped === 1 ? ' does' : 's do'} not match.`] : []),
+    ...(noAct ? [`${noAct} of them ${noAct === 1 ? 'has' : 'have'} no activity time.`] : []),
+    ...missing.map(k => `No open session has the id ${k}.`),
+  ]
 }
 
 // A skip id that two open sessions share cannot say which to skip: the rows that refuse it, or [] when none is shared.
@@ -779,13 +786,13 @@ export function skipClash(f, sessions, now) {
   const rows = []
   for (const k of f.skips) {
     const hit = sessions.filter(x => x.id.slice(0, 4).toLowerCase() === k)
-    if (hit.length > 1) rows.push(`More than one session has the id ${k}:`, ...hit.map(x => sessionRow('  ', x, now, '')), 'Pick by repo with repo:<name> instead.')
+    if (hit.length > 1) rows.push(`More than one session has the id ${k}:`, ...groupRows(hit, now, '  ', (i, x) => sessionRow(i, x, now)), 'Pick by repo with repo:<name> instead.')
   }
   return rows
 }
 
 // sessions: [{ id, repo, branch, state, act }]. A session with no act time never matches an active: word, and is counted
-// (among those that pass the other words) so the preview can say so.
+// (among those that pass the other words) so the preview can say so. `missing` is the skip ids no session has.
 export function intercomMatch(f, sessions, now) {
   const kept = []
   let noAct = 0
@@ -799,7 +806,8 @@ export function intercomMatch(f, sessions, now) {
     }
     kept.push(s)
   }
-  return { kept, dropped: sessions.length - kept.length, noAct }
+  const missing = f.skips.filter(k => !sessions.some(s => s.id.slice(0, 4).toLowerCase() === k))
+  return { kept, dropped: sessions.length - kept.length, noAct, missing }
 }
 
 export function parseIntercom(args, now, offsetMin) {
@@ -930,46 +938,50 @@ function activeText(act, now) {
   return `active ${Math.min(999, Math.floor(min / 1440))}d ago`
 }
 
-// One session row: short id, state, activity, then the branch and `tail`. The branch goes last and takes what room is left, so
-// the row never passes ROW_MAX and the state and activity always show.
-function sessionRow(indent, s, now, tail) {
+// One session row: short id, state, activity, then the branch. The branch goes last and takes what room is left, so the row
+// never passes ROW_MAX and the state and activity always show. `msgState` is the list's message state, which takes the place of the
+// session's own state in a column of 14, so the activity lines up down the list.
+function sessionRow(indent, s, now, msgState) {
   const id = s.id.slice(0, 4)
   if (s.gone) return `${indent}${id} no longer open`
-  const state = s.state === 'working' || s.state === 'waiting' ? s.state : 'unknown'
-  const head = `${indent}${id} ${state} ${activeText(s.act, now)} `
-  const room = Math.max(1, ROW_MAX - Array.from(head + tail).length)
+  const state = msgState === undefined ? (s.state === 'working' || s.state === 'waiting' ? s.state + ' ' : 'unknown ') : msgState.padEnd(14)
+  const head = `${indent}${id} ${state}${activeText(s.act, now)} `
+  const room = Math.max(1, ROW_MAX - Array.from(head).length)
   const branch = Array.from(s.branch || '-')
-  return head + (branch.length > room ? branch.slice(0, room - 1).join('') + '…' : branch.join('')) + tail
+  return head + (branch.length > room ? branch.slice(0, room - 1).join('') + '…' : branch.join(''))
 }
 
-// A header row per repo with its count, repos in name order, rows within a repo most recent activity first.
-function groupRows(sessions, now, indent, tailOf) {
+// A header row per repo with its count, repos in name order, rows within a repo most recent activity first. rowOf(indent, s) is
+// the row of one session.
+function groupRows(sessions, now, indent, rowOf) {
   const repos = new Map()
   for (const s of sessions) repos.set(s.repo, [...(repos.get(s.repo) ?? []), s])
   const rows = []
   for (const name of [...repos.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
     const list = repos.get(name).sort((a, b) => (b.act ?? -1) - (a.act ?? -1) || (a.id < b.id ? -1 : 1))
-    rows.push(`${indent}${clean(name, 40)} (${list.length})`, ...list.map(s => sessionRow(indent + '  ', s, now, tailOf(s))))
+    rows.push(`${indent}${clean(name, 40)} (${list.length})`, ...list.map(s => rowOf(indent + '  ', s)))
   }
   return rows
 }
 
 // The rows a filter that matches no open session refuses with.
-export function intercomNoMatch(rows, dropped, noAct, stays) {
-  return intercomText(['Nothing was saved.', 'No session matches.', '', ...rows, '', ...matchCounts(dropped, noAct), ...(stays ? ['', 'The draft stays.'] : [])])
+export function intercomNoMatch(rows, dropped, noAct, stays, missing = []) {
+  const counts = matchCounts(dropped, noAct, missing)
+  return intercomText(['Nothing was saved.', 'No session matches.', '', ...rows, ...(counts.length ? ['', ...counts] : []), ...(stays ? ['', 'The draft stays.'] : [])])
 }
 
 // The preview of a draft: who gets it, when, and the exact words. who: { from, to: [{ id, repo, branch, state, act }] }; a
-// filtered draft also has who.rows (filterRows), who.dropped and who.noAct.
+// filtered draft also has who.rows (filterRows), who.dropped, who.noAct and who.missing.
 export function intercomPreview(draft, who, offsetMin) {
   const to = who.to ?? []
   const filtered = !!(who.rows && who.rows.length)
   const rows = ['Intercom draft. Nothing goes out until you confirm.', 'It reaches local sessions only.', '']
   if (filtered) rows.push(...who.rows, '')
-  if (to.length) rows.push(filtered ? `${to.length} session${to.length === 1 ? ' matches' : 's match'}:` : `To ${to.length} session${to.length === 1 ? '' : 's'} open now:`, ...groupRows(to, draft.at, '  ', () => ''))
+  if (to.length) rows.push(filtered ? `${to.length} session${to.length === 1 ? ' matches' : 's match'}:` : `To ${to.length} session${to.length === 1 ? '' : 's'} open now:`, ...groupRows(to, draft.at, '  ', (i, s) => sessionRow(i, s, draft.at)))
   else rows.push('No other session is open now.')
-  if (filtered) rows.push('', ...matchCounts(who.dropped, who.noAct))
-  if (draft.due > draft.at) rows.push('', filtered ? 'Sessions that open later do not get it.' : to.length ? 'Sessions open at the due time will get it too.' : 'Sessions open at the due time will get it.')
+  const counts = filtered ? matchCounts(who.dropped, who.noAct, who.missing) : []
+  if (counts.length) rows.push('', ...counts)
+  if (draft.due > draft.at) rows.push('', filtered ? LATER_FILTERED : to.length ? 'Sessions open at the due time will get it too.' : 'Sessions open at the due time will get it.')
   rows.push('', `Due ${intercomDue(draft.due, draft.at, offsetMin)}.`)
   if (draft.action === 'wind down') rows.push('Each session then runs a safe stop.')
   rows.push('', `Message from ${clean(who.from, 40) || 'a session'}, sent at the due time:`, ...wrapRows(draft.text, ROW_MAX, '  '))
@@ -980,7 +992,7 @@ export function intercomPreview(draft, who, offsetMin) {
 // The list: one block per message, its sessions grouped by repo. items: [{ msg, acks: Map(id -> ack) }]; infoOf(id) is the
 // session's entry as { repo, branch, state, act }, or null when it has none left (its row says so, with no message state).
 export function intercomList(items, infoOf, now, offsetMin) {
-  const rows = ['Intercom reaches local sessions only.', INTERCOM_CHECK_ROW, 'Queued means the session took the prompt.', 'A closed or sleeping session is checked again when it wakes.']
+  const rows = ['Intercom reaches local sessions only.', INTERCOM_CHECK_ROW, 'Queued means the session took the prompt.', 'A closed or sleeping session checks again when it wakes.']
   if (!items.length) rows.push('', 'No messages yet. To write one, type:', '/intercom <text>')
   for (const { msg, acks } of items) {
     // Late: some session took it more than one beat past its due time.
@@ -989,12 +1001,13 @@ export function intercomList(items, infoOf, now, offsetMin) {
     rows.push('', `From ${clean(msg.fromName, 55) || 'a session'}`)
     if (msg.action === 'wind down') rows.push('  Wind down.')
     rows.push(`  Due ${clockText(msg.due, offsetMin)}${day ? ' ' + day : ''}${late ? ', late' : ''}.`, `  Says: ${clean(msg.text, 52)}`)
-    if (!msg.recipients.length) rows.push('  No session was open then.')
+    if (!msg.recipients.length) rows.push('  No session was open when you wrote it.')
     else rows.push('  Sessions:')
     const open = []
     const closed = []
     for (const id of msg.recipients) { const i = infoOf(id); if (i) open.push({ ...i, id }); else closed.push({ id, gone: true }) }
-    rows.push(...groupRows(open, now, '    ', s => `: ${intercomState(msg, acks.get(s.id), now)}`), ...closed.map(s => sessionRow('    ', s, now, '')))
+    rows.push(...groupRows(open, now, '    ', (i, s) => sessionRow(i, s, now, intercomState(msg, acks.get(s.id), now))), ...closed.map(s => sessionRow('    ', s, now)))
+    if (msg.due > msg.at) rows.push(msg.filter ? `  ${LATER_FILTERED}` : `  Sessions open at ${clockText(msg.due, offsetMin)} get it.`)
   }
   return intercomText(rows)
 }
