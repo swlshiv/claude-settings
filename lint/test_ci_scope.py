@@ -2642,11 +2642,8 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         # untested. Each data path is a modification of a file the base holds, paired with a .py change the selector maps. Green control:
         # the .py change alone narrows the run. A draft pull request is a code run too: its pick is the queue's, and it gives `all` for
         # the same paths. The README and the five records of ci-scope.sh's unmapped arm are paths no suite reads by name.
-        # Three of these records are built from parts: a literal tracked name in this file would make the names check of
-        # lint/test_checks_step_scope.py read it as a name this file uses. This file opens none of them; the scope script takes them as text.
-        decisions, debts = "docs/decisions/", "docs/debts/"
-        records = ("docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", decisions + "standing-merge-grant.md",
-                   decisions + "auto-mode-owner-acts.md", debts + "windows-merge-dead-pid-trees.md")
+        records = ("docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "docs/decisions/standing-merge-grant.md",
+                   "docs/decisions/auto-mode-owner-acts.md", "docs/debts/windows-merge-dead-pid-trees.md")
         paths = ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md", "README.md", *records)
         for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
             for data in paths:
