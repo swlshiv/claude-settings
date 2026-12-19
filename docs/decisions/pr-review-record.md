@@ -102,7 +102,7 @@ The review a changed head owes. The first three bullets are the owner's ruling o
 - Round 2 runs first when it is missing. Post it with the lines the merge tool prints: the real round 1 and round 2 lines, the new round 3 line, and no `Fix check` line.
 - Free text goes only below `---`. A record is never edited or deleted.
 - A round 3 FAIL with net value at or above zero merges (round 3 done rule above).
-- A lane merges origin/main once, after the pending batch lands (until the cutover; after it, a PR merges on its own green run unless the situation calls for a batch). It uses an ordinary merge commit. It never replays, rebases or force-pushes.
+- When a batch is pending, a lane merges origin/main once, after the batch lands. A PR merges on its own green run unless the situation calls for a batch. It uses an ordinary merge commit. It never replays, rebases or force-pushes.
 - A merge with both test and product conflicts waits for the mixed-merge route, which is on main (decision `builders-cannot-edit-tests`, Builders cannot edit tests, its merge route; owner, 2026-11-08 10:05 CST, waiting-page item 420 pick a; cases in `hooks/test_guard.py`).
 
 ## The cost

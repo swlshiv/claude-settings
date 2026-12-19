@@ -1849,8 +1849,6 @@ KEPT = {
     ("merge/merge.py", "<module>"): "RULED_STORE_PATH, the path of one ruling in the store; the callers item moves it",
     ("merge/merge.py", "express_refusal"): "reads one ruling file for --express; the callers item moves it",
     ("merge/merge.py", "fetch_store"): "fetches the store ref before a concept write; the session-start fetch item moves it",
-    ("merge/merge.py", "idle_lanes_after_merge"): "reads the live file on origin/roadmap after a merge; the callers item moves it",
-    ("merge/merge.py", "idle_lanes_to_check"): "reads origin/roadmap through the roadmap build; the callers item moves it",
     ("skills/project-ops/scripts/brief_from_step.py", "build"): "builds a brief from a step on STORE_REF; the callers item moves it",
     ("skills/project-ops/scripts/brief_from_step.py", "main"): "reads the store for a brief; the callers item moves it",
     ("skills/project-ops/scripts/brief_from_step.py", "read_step"): "reads one step file; the callers item moves it",
