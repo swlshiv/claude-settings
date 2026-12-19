@@ -3370,6 +3370,7 @@ def create_pr_link_hit(tool: str, tool_input, where: str):
 
 # ---- the record branch's one writer: only the triage session pushes to it (rule roadmap-one-writer)
 RECORD_WRITER_TIER = "triage"
+# copy-of: lint/layout.py: the fallback for when layout.py cannot be imported
 DEFAULT_RECORD_BRANCH = "roadmap"
 RECORD_DECISION_CITE = "(decision session-tiers, the triage session is the only writer of the record branch)"  # glossary-ok: session-tiers is the decision's file name
 RECORD_CITE = (
