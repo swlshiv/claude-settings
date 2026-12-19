@@ -3238,6 +3238,56 @@ await test('brake pane lines: a stale Save or a stale Reset press leaves the Sav
   same(savedNotes(await brakeTree(r)), reset, 'a stale Reset press changed the Saved. note')
 })
 
+await test('brake pane lines: a stale minus, plus or Cancel press with no draft open keeps the last note', async () => {
+  for (const key of ['minus-workflows', 'plus-workflows', 'cancel-lines']) {
+    const h = await brakeHost()
+    await pressKey(h, 'line-workflows', 'open the workflows line')
+    await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+    const stale = buttons(await brakeTree(h)).find(n => n.props.key === key)
+    assert.ok(stale, `scope: the open editor has no ${key} button`)
+    await pressKey(h, 'save-lines', 'Save lines')
+    const saved = savedNotes(await brakeTree(h))
+    same(saved.length, 1, `scope: the Save did not show its Saved. note (before ${key})`)
+    await stale.props.onPress()
+    await settle()
+    same(savedNotes(await brakeTree(h)), saved, `a stale ${key} press changed the Saved. note`)
+  }
+})
+
+await test('brake pane lines: the Save note says the lines reach every session on this machine, as the editor copy does', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  await pressKey(h, 'save-lines', 'Save lines')
+  const saved = paneTextStarting(await brakeTree(h), 'Saved.')
+  assert.ok(saved, 'scope: the Save did not show its Saved. note')
+  assert.match(String(saved.props.children), /every session on this machine at its next reading/, 'the Save note does not say the lines reach every session on this machine')
+})
+
+await test('brake pane refusal outside the editor: an unreadable key when a line opens, and a failed Reset to defaults, draw the note in the error colour', async () => {
+  const open = await brakeHost({ seed: [[LEVELS_KEY, THROWS]] })
+  await pressKey(open, 'line-workflows', 'open the workflows line on an unreadable key')
+  const opened = paneTextStarting(await brakeTree(open), 'Nothing saved.')
+  assert.ok(opened, 'scope: the refusal does not show')
+  same(opened.props.color, 'error', 'the refusal when a line opens is not in the error colour')
+
+  const reset = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(reset, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  reset.store.set(LEVELS_KEY, THROWS)
+  await pressKey(reset, 'reset-lines', 'Reset to defaults with the key unreadable, editor closed')
+  const failed = paneTextStarting(await brakeTree(reset), 'Nothing saved.')
+  assert.ok(failed, 'scope: the Reset refusal does not show')
+  same(failed.props.color, 'error', 'the failed Reset to defaults is not in the error colour')
+})
+
+await test('brake pane status: the line A line keeps every line under it in force. is not dimmed', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 89)]) // two lines crossed: the line under the top one is kept in force by it
+  const keep = paneTextOf(await brakeTree(h), 'A line keeps every line under it in force.')
+  assert.ok(keep, 'scope: no A line keeps line at 89%')
+  same(!!keep.props.dimColor, false, 'the A line keeps line is dimmed')
+})
+
 // ---- /intercom: one typed message to every local session, now or at a time (route A: the shared store, local sessions only).
 // The names here are the builder's contract. The tests read these keys, record shapes and texts, and no other name.
 //   hooks/lib.mjs parseIntercom(args, now, offsetMin) -> { ok: true, due, action, text } | { ok: false, why }.
