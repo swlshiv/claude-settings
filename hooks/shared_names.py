@@ -77,30 +77,12 @@ AGENT_WAITING_TEXT = "is waiting on its own background work"
 _HAND_BACK_TAGS = tuple("<agent-message" + end for end in "> \t\n\r")
 # Bandaid (debt inbox-saves-other-notices): a peer's send_message frame, bare at the start of the
 # prompt. The tag name ends at `>` or whitespace.
-PEER_FRAME_TAGS = tuple("<cross-session-message" + end for end in "> \t\n\r")
+_PEER_FRAME_TAGS = tuple("<cross-session-message" + end for end in "> \t\n\r")
 MACHINE_TAGS = ("<system-reminder>", TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + tuple(
     frame + "\n" + tag
     for frame in ("Another Claude session sent a message:",
                   "Another Claude session sent a message while you were working:")
-    for tag in _HAND_BACK_TAGS) + PEER_FRAME_TAGS
-# The one Grant line of a relayed override or held model (decision owner-override, ruling own-relayed-override-checked-quote): a
-# peer message that opens with a PEER_FRAME_TAGS frame holds it. The sender writes it with RELAY_LINE.format; hooks/override.py
-# grant_relayed reads it with relay_line_re(), built from the same string so the two cannot drift. The `act` text is never read:
-# the owner's own words, found whole in the sender's chat, decide the act.
-RELAY_LINE = 'Grant: "{words}" (owner, {when}) covers {act}'
-
-
-def relay_line_re() -> "re.Pattern[str]":
-    """RELAY_LINE as a compiled pattern with groups `words`, `when` and `act`: `words` runs to the last `" (owner, ` on the line."""
-    fields = {"words": r".+", "when": r"[^)]*", "act": r".*"}
-    parts = []
-    for literal, name, _, _ in string.Formatter().parse(RELAY_LINE):
-        parts.append(re.escape(literal))
-        if name is not None:
-            parts.append("(?P<%s>%s)" % (name, fields[name]))
-    return re.compile("".join(parts))
-
-
+    for tag in _HAND_BACK_TAGS) + _PEER_FRAME_TAGS
 # More notice frames that the plain Opus ask cuts (hooks/override.py). Kept apart from MACHINE_TAGS: the inbox skip
 # of MACHINE_TAGS is ruled one tag at a time (debt inbox-saves-other-notices), and test_shared_names pins its copy.
 # The desktop app's own frames are here too: a <side-sessions-event> frame that follows an app block, and a bare
@@ -334,3 +316,22 @@ def route_flags_path(session_id: object) -> Optional[str]:
     if not isinstance(session_id, str) or not re.fullmatch(r"[\w.-]+", session_id) or session_id.startswith("."):
         return None
     return os.path.join(config_dir(), STATE_DIR_NAME, "route-flags", session_id + ".json")
+
+
+PEER_FRAME_TAGS = _PEER_FRAME_TAGS  # the public name hooks/override.py reads a relay frame with
+# The one Grant line of a relayed override or held model (decision owner-override, ruling own-relayed-override-checked-quote): a
+# peer message that opens with a PEER_FRAME_TAGS frame holds it. The sender writes it with RELAY_LINE.format; hooks/override.py
+# grant_relayed reads it with relay_line_re(), built from the same string so the two cannot drift. The `act` text is never read:
+# the owner's own words, found whole in the sender's chat, decide the act.
+RELAY_LINE = 'Grant: "{words}" (owner, {when}) covers {act}'
+
+
+def relay_line_re() -> "re.Pattern[str]":
+    """RELAY_LINE as a compiled pattern with groups `words`, `when` and `act`: `words` runs to the last `" (owner, ` on the line."""
+    fields = {"words": r".+", "when": r"[^)]*", "act": r".*"}
+    parts = []
+    for literal, name, _, _ in string.Formatter().parse(RELAY_LINE):
+        parts.append(re.escape(literal))
+        if name is not None:
+            parts.append("(?P<%s>%s)" % (name, fields[name]))
+    return re.compile("".join(parts))
