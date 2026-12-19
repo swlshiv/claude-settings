@@ -15,7 +15,7 @@
 #    holds the revert, so a green here comes from the skip, not from a clean diff.
 #  - pr-head-sha-read-red: the checkout sits at main and HEAD_SHA names the revert. check.sh reads
 #    HEAD_SHA (the pull request head), not the checkout's HEAD, so it goes red.
-#  - unreadable-base-red: a base that cannot be fetched is UNKNOWN, exit 1, never green.
+#  - unreadable-base-red: a base that cannot be fetched is UNKNOWN, exit 2, never green.
 #  - unpersisted-local-base-red: origin/main is local and origin is unreachable. The run uses the
 #    local ref and names the file. A check.sh that fetches first goes UNKNOWN.
 #  - shallow-unknown-red: a depth-1 clone is UNKNOWN, exit 2 (the unknown code, so a ready row reads it as unknown).
@@ -109,7 +109,7 @@ expect trailer-without-reason-red 1 "$work/noreason" main "FAIL: rules.md"
 expect trailer-other-path-red 1 "$work/otherpath" main "FAIL: rules.md"
 expect no-base-skipped 0 "$work/revert" "" "skipped"
 expect pr-head-sha-read-red 1 "$work/base" main "FAIL: rules.md" "$head_rev"
-expect unreadable-base-red 1 "$work/revert" no-such-base "UNKNOWN"
+expect unreadable-base-red 2 "$work/revert" no-such-base "UNKNOWN"
 expect unpersisted-local-base-red 1 "$work/unpersisted" main "FAIL: rules.md"
 expect shallow-unknown-red 2 "$work/shallow" main "UNKNOWN"
 expect single-branch-fetches-base 1 "$work/single" main "FAIL: rules.md"
