@@ -2096,6 +2096,7 @@ OWNER_EPOCH = datetime.datetime(2026, 10, 13, 15, 4, tzinfo=datetime.timezone.ut
 NEUTRAL_398 = "rename item 398 now"  # no pick: "398 n" is no answer letter
 SENT_398 = "Ruling on item 398 now"  # a send that names 398 as a whole token
 PAGE_ITEM_398 = "- fb-0958-7 [page] -> page:398"
+CLOSED_PAGE_ITEM_398 = PAGE_ITEM_398 + " [closed]"
 
 
 def item_path(doc_id):
@@ -4097,7 +4098,8 @@ def case_grant_without_a_home_blocks():
 def case_grant_with_a_home_passes():
     """The homes a grant may take: a ruling whose home passes, a page answer with its send, and a note that
     says the grant word is no grant. Each passes today too. A closed [page] item with a page number is a home
-    as well, with no send: a closed page item is never checked (case_page_closed_item_is_never_checked). Red today."""
+    too, with no send, when its number passes the page filing check: the waiting copy holds it, or an export
+    deleted the item after the owner's message. Red today: the grant check refuses every closed item."""
     p = homed(new_cfg(), "grant-ruling", ("- fb-0958-1 [ruling] -> decisions/a-ruling.md",), text=F47_TEXT)
     expect_silent("grant home: F47 with [ruling] -> decisions/a-ruling.md passes", p)
     p = homed(new_cfg(), "grant-note", ("- fb-0958-3 [note] -> not-a-grant",), text=F47_TEXT)
@@ -4110,10 +4112,19 @@ def case_grant_with_a_home_passes():
     check("grant home scope: the closed page item parses as a jotted, closed [page] item with page:<digits>",
           parsed is not None and parsed[2] and parsed[3] and mod.PAGE_HOME.fullmatch(mod.home_word(parsed[1])) is not None,
           parsed)
+    filed = record_repo("filed", copy_files(FILED))
+    tip = git(filed, "ls-tree", "-r", "--name-only", "refs/remotes/origin/" + RECORD_BRANCH, "waiting/items/").split()
+    check("grant home scope: the waiting copy holds item 98", item_path("disk-cleanup") in tip, tip)
     for text in (F47_TEXT, "approved, merge PR 12"):
-        p = page_run(new_cfg(), "grant-closed-page", [(text, (CLOSED_PAGE_ITEM,))],
-                     [owner_rec(text), said_rec("Noted.")])
-        expect_silent("grant home: %r with a closed [page] -> page:98 and no send passes" % text[:30], p)
+        p = page_run(new_cfg(), "grant-closed-filed", [(text, (CLOSED_PAGE_ITEM,))],
+                     [owner_rec(text), said_rec("Noted.")], cwd=filed)
+        expect_silent("grant home: %r with a closed [page] -> page:98 filed in the copy, no send, passes" % text[:30], p)
+    replayed = record_repo("replayed-398", {}, history=replay_history())
+    fixture_scope("grant home scope: item 398 closed, then deleted after the owner's message", replayed, ITEM_398,
+                  held=False, touched_after=True)
+    p = page_run(new_cfg(), "grant-closed-replayed", [(F47_TEXT, (CLOSED_PAGE_ITEM_398,))],
+                 [owner_rec(F47_TEXT, at=OWNER_AT), said_rec("Noted.")], cwd=replayed)
+    expect_silent("grant home: F47 with a closed [page] -> page:398 deleted after the owner's message passes", p)
 
 
 def case_grant_root_home_passes():
