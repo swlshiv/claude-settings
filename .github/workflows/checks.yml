@@ -2029,7 +2029,7 @@ jobs:
           MERGE_SHARD: 1/2
         run: python3 merge/test_merge.py
 
-      - name: Merge prose judge cases (shard 1 of 2)
+      - name: Merge prose judge cases suite (shard 1 of 2)
         if: ${{ needs.scope.outputs.code == 'true' }}
         env:
           MERGE_SHARD: 1/2
@@ -2067,7 +2067,7 @@ jobs:
           MERGE_SHARD: 2/2
         run: python3 merge/test_merge.py
 
-      - name: Merge prose judge cases (shard 2 of 2)
+      - name: Merge prose judge cases suite (shard 2 of 2)
         if: ${{ needs.scope.outputs.code == 'true' }}
         env:
           MERGE_SHARD: 2/2
