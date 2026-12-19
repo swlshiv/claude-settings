@@ -1,8 +1,8 @@
 # /brake pane: design notes
 
-Mockups: `brake-pane-bar-top.html` (direction A, Bar on top) and `brake-pane-strip.html` (direction B, Status strip). Each page draws every state at three widths, light and dark. Owner's ask, 2026-12-18 20:25 CST, after the text `/brake`: "Can this not be more, idk like ui'y? like a visual ?", then "go for it".
+Mockups: `brake-pane-bar-top.html` (direction A, Bar on top) and `brake-pane-strip.html` (direction B, Status strip). Each page draws nine states at three widths, light and dark. Owner's ask, 2026-12-18 20:25 CST, after the text `/brake`: "Can this not be more, idk like ui'y? like a visual ?", then "go for it".
 
-Drawn from `mods/session-board/hooks/lib.mjs` (`BRAKE_LEVELS`, `brakeReadout`, `cpuLines`, `BRAKE_MODES`, `shortTime`), `hooks/limits.json` and `hooks/guard_load_brake.py`, read at c356a8fd01 (main on 2026-12-18). Every figure on the pages is a sample.
+Drawn from `mods/session-board/hooks/lib.mjs` (`BRAKE_LEVELS`, `brakeReadout`, `parseLines`, `cpuLines`, `BRAKE_MODES`, `shortTime`), `hooks/limits.json` and `hooks/guard_load_brake.py`, read at c356a8fd01 (main on 2026-12-18). Every figure on the pages is a sample.
 
 ## Pick
 
@@ -15,17 +15,19 @@ Direction A, Bar on top. The owner asked for a visual, and the bar is the visual
 3. **The bar is a row of six zone Boxes.** Each zone runs from one line to the next, with a whole-percent width (82, 3, 3, 4, 4, 4). A zone fills up to the level. The row's gap between zones is the tick. Gain: the platform draws it on every surface, the terminal included. Loss: a tick is a gap, not a mark, and at 340 px the four top zones are 10 to 14 px wide. Pick: yes.
 4. **The line ticks are five Buttons under the bar, in order, not placed under their tick.** A dot on each shows crossed (filled, in the level's colour) or not (ring). Gain: no two labels collide when lines sit 1% apart, and each Button keeps the 24 px mouse floor and the 44 px phone floor. Loss: the eye links a Button to its zone by order, not by place. Pick: yes.
 5. **The marker is a spacer Box of the level's width, then the glyph and the figure.** Past 70% the figure goes to the left of the glyph. Gain: no absolute position, which the platform lacks. Loss: the glyph's edge, not its centre, sits on the level. Pick: yes.
-6. **Colour is the status.** Under the lowest line the fill is `success`. From the lowest line to under the save line it is `warning`. At the save line and over it is `error`. The ThemeKey names are the build's colours. The hex values on the page are stand-ins.
-7. **Status summary and ux-all-is-well.** The summary is one block under the ticks. It names only what is not normal: each crossed line, the next line, and a CPU or memory over its Busy or Full line. With none, it shows "All is well." and no other item. The bar's colour is a picture, not a status item. The five ticks, the mode switch and the gauges are controls and readings, not status items. The brake mode is a setting the owner chose, so turbo or light is shown on its switch, not in the summary. `Owner grant: yes`, because it reads the rule for this pane.
-8. **No reading yet is not All is well.** The bar is all `inactive`, with no marker. It says "No reading yet" and the code's sentence "With no reading, the brake refuses no call." The summary shows nothing for usage (ux-unknown-is-not-empty).
-9. **Two windows, two bars.** Each window has its own bar, its own reset and its own marker. The lines are the same on both. The window with the higher level says "(this one sets the level)". The summary reads the higher level.
+6. **Colour is the status.** Under the lowest line the fill is `success`. From the lowest line to under the save line it is `warning`. At the save line and over it is `error`. Gain: three colours map to three acts: go on, land the work, stop. Loss: the wind-down at 88% shares `warning` with the 82% line, so colour alone does not tell them apart; the summary does. Pick: yes. The ThemeKey names are the build's colours; the hex values on the page are stand-ins.
+7. **Status summary and ux-all-is-well.** The summary is one block under the ticks. It names only what is not normal: each crossed line, the next line, and a CPU, memory or disk reading at or over its Busy or Full line. With none, it shows "All is well." and no other item. The bar's colour is a picture, not a status item. The five ticks, the mode switch and the gauges are controls and readings, not status items. The brake mode is a setting the owner chose, so turbo or light shows on its switch, not in the summary. Gain: at a glance, one line says nothing needs the owner. Loss: a turbo mode left on does not show in the summary. Pick: yes. `Owner grant: yes`, because it reads the rule for this pane.
+8. **No reading yet is not All is well.** The bar is all `inactive`, with no marker. It says "No reading yet" and the code's sentence "With no reading, the brake refuses no call." The summary shows nothing for usage (ux-unknown-is-not-empty). Gain: an unknown never reads as safe. Loss: none seen. Pick: yes.
+9. **Two windows, two bars.** Each window has its own bar, its own reset and its own marker. The lines are the same on both. The window with the higher level says "(this one sets the level)". The summary reads the higher level. Gain: the owner sees which window drives the brake. Loss: the pane grows by one bar. Pick: yes.
 10. **Crossed lines, highest first.** The top line shows all its effects. Each line under it shows its first effect, on one row. With two or more crossed lines: "A line keeps every line under it in force." Gain: the brief's "every line under it" is said once. Loss: the second effect of a lower line (the wind-down's /safe-stop prompt, the save line's exception) shows only when that line is the top line. Pick: yes.
-11. **Edit path, draft then Save lines.** A press on a tick opens the line editor beside the ticks: the line's word, a minus and plus stepper, its effects, then Save lines, Cancel and Reset to defaults. The bar redraws with the draft lines. Gain: one deliberate save for a change that reaches every session on the machine. Loss: two presses more than a direct save. Pick: yes. The mockup's control "Hide Each press saves" removes the other option.
+11. **Edit path, draft then Save lines.** A press on a tick opens the line editor under the ticks: the line's word, a minus and plus stepper, its effects, then Save lines, Cancel and Reset to defaults. The bar redraws with the draft lines. Gain: one deliberate save for a change that reaches every session on the machine. Loss: two presses more than a direct save. Pick: yes. The mockup's control "Hide Each press saves" removes the other option.
 12. **Edit path, each press saves.** Each stepper press saves at once, and the answer shows beside the stepper. Gain: fewer presses. Loss: a walk from 88 to 91 saves three times, and each save reaches every session. Pick: no.
-13. **A bad order is refused at the stepper, never saved.** The minus press that would put a line at or under the line below it answers beside the stepper: "Not moved. This line must stay above 85, the sessions line." The draft keeps its last good value. Gain: the draft can never hold a bad order, so Save lines has no refusal of its own. Loss: none seen. Pick: yes.
-14. **Reset to defaults shows in the editor.** It is in the editor's row in both edit options. Outside the editor it shows only when the saved lines are not the defaults, because a control that changes nothing is absent (ux-control-earns-place) and the platform's Button has no disabled state. `Owner grant: yes`, because the brief asked for it to be visible.
-15. **The load brake: a three-way mode switch and three gauges.** The switch is three Buttons, the mode in force pressed. Each gauge is the same zone bar, its ticks at Busy and Full. CPU: Busy and Full move with the mode (normal 4 and 8, light 2.67 and 5.33, turbo 5 and 10 load per CPU; rows `load-per-cpu-darwin`, `load-per-cpu-full-darwin` and the two factor rows). Memory: 80% and 90% in every mode. Disk: busy under the smaller of 10% and 15 GB free, full under the smaller of 15% and 5 GB free (`guard_load_brake.py`), in every mode.
-16. **Dates keep the code's format.** "Resets Dec 23, 13:00 CST" is `shortTime`'s output. Departs from: the brief's "Resets Dec 23 at 13:00 CST". The code format wins as the default (building-port-keeps-behaviour). Not blocking.
+13. **A bad order is refused at the stepper, never saved.** The refused state draws a minus press that would put the wind-down line at 85: "Not moved. This line must stay above 85, the sessions line." A plus press that would reach the line above answers the same way: "Not moved. This line must stay below 92, the save line." The lowest line stops at 1 and the highest at 100 (`parseLines`). The draft keeps its last good value. Gain: the draft can never hold a bad order, so Save lines has no refusal of its own. Loss: none seen. Pick: yes.
+14. **Reset to defaults.** It is in the editor's row in both edit options. Outside the editor it shows only when the saved lines are not the defaults (state "Saved lines, disk busy"), because a control that changes nothing is absent (ux-control-earns-place) and the platform's Button has no disabled state. Gain: the button is there whenever a press can change something. Loss: it is not always visible, which the brief asked for. Pick: yes. `Owner grant: yes`, because the brief asked for it to be visible.
+15. **The load brake: a three-way mode switch and three gauges.** The switch is three Buttons, the mode in force pressed. Each gauge is the same zone bar, its ticks at Busy and Full. CPU: Busy and Full move with the mode (normal 4 and 8, light 2.67 and 5.33, turbo 5 and 10 load per CPU; rows `load-per-cpu-darwin`, `load-per-cpu-full-darwin` and the two factor rows). Memory: 80% and 90% in every mode. Disk: busy under the smaller of 10% and 15 GB free, full under the smaller of 15% and 5 GB free (`guard_load_brake.py`), in every mode. Gain: the gauge and the usage bar read the same way. Loss: the disk's lines sit at 98% and 99% on a large disk, so its two ticks almost touch. Pick: yes.
+16. **The heading keeps the read-out's marker.** "Lines (default)" or "Lines (saved with /brake)", as `brakeReadout` prints. Pick: yes.
+17. **Dates keep the code's format.** "Resets Dec 23, 13:00 CST" is `shortTime`'s output. Departs from: the brief's "Resets Dec 23 at 13:00 CST". The code format wins as the default (building-port-keeps-behaviour). Not blocking.
+18. **A window that has reset is not drawn.** Departs from: `brakeReadout`, which prints "That window has reset, so it sets no level." A build draws that window's bar as `inactive`, with that sentence under it, as for no reading. Not blocking.
 
 ## Sizes
 
@@ -55,14 +57,22 @@ Read from the plugin-authoring skill's `reference.md` (section "Drawing: ui.rend
 - `Svg` exists on the desktop and mobile surfaces, not on the terminal. The design uses no Svg, so one tree serves every surface.
 - `Input` exists, but a mobile app draws it only if it names it in `draws`. Steppers avoid that.
 
-## Critique (impeccable, single context)
+## Critique (impeccable)
 
-The run had no tool to start an agent, so both assessments ran in this context: design review first, then the detector. The detector (`impeccable detect`) found nothing on either page. The browser overlay did not run: the built-in browser may not open a `file:` page, so the renders came from `shoot`.
+DEGRADED: single-context (no tool to start an agent). The design review ran first, then the detector. The detector (`impeccable detect`) found nothing on either page. The browser overlay did not run: the built-in browser may not open a `file:` page, so the renders came from `shoot`.
+
+Design review, short form:
+
+- Specificity: the pane is built from the brake's own data and the platform's own parts. An unrelated product could not use it unchanged.
+- Lowest heuristics: flexibility and efficiency (2 of 4: one percent per press, no typed value); recognition over recall (3 of 4: a tick Button links to its zone by order only).
+- Top issues, all addressed below or in the choices: ticks far from the bar; a long summary at 92% and over; disk missing from the summary; the strip page opening on the full pane.
 
 Fixed:
 
 - The ticks sat under the summary, far from the bar they mark. They now sit right under the bar (ux-control-beside-area).
 - At 92% and over the summary ran long. A lower line now shows one effect on one row.
+- The summary read only CPU and memory, so a full disk would show "All is well." It now reads the disk too.
+- The strip page opened on the strip and the full pane. It now opens on the strip alone.
 
 Open:
 
@@ -71,4 +81,4 @@ Open:
 
 ## Label check
 
-`label_once.py` on each page that `shoot` wrote: 8 states, 3 widths, 2 themes for A; the same with the strip closed for B, and B open in two states on the phone. No hits.
+`label_once.py` on each page that `shoot` wrote: 9 states, 3 widths, 2 themes for A; the same with the strip closed for B; B open in two states at the narrow dock and the phone. 116 pages, no hits.

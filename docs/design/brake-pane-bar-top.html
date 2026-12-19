@@ -91,6 +91,7 @@ html.frame body { background: var(--ground); color: var(--tk-text); font: 14px/1
     <button data-s="two">Two windows</button>
     <button data-s="edit">Editing a line</button>
     <button data-s="refused">Refused order</button>
+    <button data-s="custom">Saved lines, disk busy</button>
   </div>
   <div class="row" id="optRow"><span>Edit path</span>
     <button data-e="draft">Draft, then Save lines</button>
@@ -108,7 +109,7 @@ html.frame body { background: var(--ground); color: var(--tk-text); font: 14px/1
     <button id="labBtn">Labels on</button><button id="elBtn">Element outlines off</button>
   </div>
   <details><summary>Today: the text /brake prints at 93% (sample)</summary><pre id="today"></pre></details>
-  <p id="links">Deep links: <code>#s=ok|s85|save|hardstop|none|two|edit|refused &amp;e=draft|each &amp;w=all|wide|narrow|phone &amp;t=all|light|dark &amp;lab=off &amp;el=on &amp;hide=each</code>. The element being chosen is <code>#pick-bar</code>. Drawn from <code>mods/session-board/hooks/lib.mjs</code> (<code>BRAKE_LEVELS</code>, <code>brakeReadout</code>, <code>cpuLines</code>, <code>BRAKE_MODES</code>) and <code>hooks/limits.json</code> at c356a8fd01. The three widths are stand-ins: no device list names a dock width. Notes: brake-pane-notes.md.</p>
+  <p id="links">Deep links: <code>#s=ok|s85|save|hardstop|none|two|edit|refused|custom &amp;e=draft|each &amp;w=all|wide|narrow|phone &amp;t=all|light|dark &amp;lab=off &amp;el=on &amp;hide=each</code>. The element being chosen is <code>#pick-bar</code>. Drawn from <code>mods/session-board/hooks/lib.mjs</code> (<code>BRAKE_LEVELS</code>, <code>brakeReadout</code>, <code>cpuLines</code>, <code>BRAKE_MODES</code>) and <code>hooks/limits.json</code> at c356a8fd01. The three widths are stand-ins: no device list names a dock width. Notes: brake-pane-notes.md.</p>
 </header>
 <main class="stage" id="pick-bar" data-harness></main>
 
@@ -141,6 +142,7 @@ const STATES = {
   none: { ...base, win: [] },
   two: { ...base, win: [{ kind: FIVE, pct: 89, reset: 'Dec 18, 23:00 CST' }, { kind: SEVEN, pct: 71, reset: 'Dec 23, 13:00 CST' }], load: { cpu: 4.6, mem: 66, freeGb: 402 } },
   edit: { ...base, win: [{ kind: SEVEN, pct: 41, reset: 'Dec 23, 13:00 CST' }], edit: { sel: 2, draft: [82, 85, 90, 92, 96] } },
+  custom: { ...base, lines: [80, 84, 88, 91, 95], win: [{ kind: SEVEN, pct: 81, reset: 'Dec 23, 13:00 CST' }], load: { cpu: 2.2, mem: 64, freeGb: 12 } },
   refused: { ...base, win: [{ kind: SEVEN, pct: 41, reset: 'Dec 23, 13:00 CST' }], edit: { sel: 2, draft: [82, 85, 86, 92, 96], refused: true } },
 }
 
@@ -251,6 +253,9 @@ function summary(st) {
   else if (st.load.cpu >= busy) items.push(Text({ color: 'warning' }, `The CPU is busy at ${st.load.cpu} per CPU. A Workflow and a background agent are refused.`))
   if (st.load.mem >= MEM.full) items.push(Text({ color: 'error' }, `Memory is full at ${st.load.mem}%. Every start call is refused.`))
   else if (st.load.mem >= MEM.busy) items.push(Text({ color: 'warning' }, `Memory is busy at ${st.load.mem}%. A Workflow and a background agent are refused.`))
+  const diskFull = Math.min(DISK.fullShare / 100 * DISK.totalGb, DISK.fullGb), diskBusy = Math.min(DISK.busyShare / 100 * DISK.totalGb, DISK.busyGb)
+  if (st.load.freeGb < diskFull) items.push(Text({ color: 'error' }, `The disk is full with ${st.load.freeGb} GB free. Every start call is refused.`))
+  else if (st.load.freeGb < diskBusy) items.push(Text({ color: 'warning' }, `The disk is busy with ${st.load.freeGb} GB free. A Workflow and a background agent are refused.`))
   if (!items.length && lvl == null) return null // no reading: the usage block says so; this is not "All is well."
   if (!items.length) return Box({ gap: 'sm', alignItems: 'center', cls: 'sec', id: 'summary', lab: 'New: status' }, Text({ color: 'success', hidden: true }, '\u25CF'), Text({ bold: true }, 'All is well.'))
   return Box({ flexDirection: 'column', gap: 'md', cls: 'sec', id: 'summary', lab: 'Today: read-out lines' }, items)
@@ -264,7 +269,13 @@ function linesBlock(st, opt) {
     return Button({ key: 'line-' + i, variant: sel ? 'primary' : undefined, pressed: !!sel, label: `Move the ${ROWS[i].word} line, now ${n}%` },
       Text({ color: on ? band(lvl, st.lines) : moved ? 'suggestion' : 'subtle', hidden: true }, on ? '\u25CF' : '\u25CB'), Text({}, String(n)))
   }))
-  const kids = [Box({ justifyContent: 'space-between', alignItems: 'baseline', gap: 'sm', flexWrap: true }, Text({ bold: true }, 'Lines'), ed ? null : Text({ dimColor: true, small: true }, 'Press a line to move it.')), chips]
+  // The heading keeps the read-out's marker: Lines (default) or Lines (saved with /brake).
+  const custom = st.lines.some((n, i) => n !== DEFAULT_LINES[i])
+  const kids = [Box({ justifyContent: 'space-between', alignItems: 'baseline', gap: 'sm', flexWrap: true },
+    Box({ gap: 'xs', alignItems: 'baseline' }, Text({ bold: true }, 'Lines'), Text({ dimColor: true }, custom ? '(saved with /brake)' : '(default)')),
+    ed ? null : Text({ dimColor: true, small: true }, 'Press a line to move it.')), chips]
+  // Outside the editor, Reset to defaults shows only when the saved lines are not the defaults (ux-control-earns-place).
+  if (!ed && custom) kids.push(Box({ gap: 'xs' }, Button({ key: 'reset' }, 'Reset to defaults')))
   if (ed) {
     const i = ed.sel, n = lines[i]
     const answer = ed.refused
@@ -320,7 +331,7 @@ function paneBody(st, opt) {
 function strip(st, open) {
   const lvl = levelOf(st.win), c = lvl == null ? 'inactive' : band(lvl, st.lines)
   const on = lvl == null ? [] : crossed(lvl, st.lines)
-  const cpuF = CPU.factor[st.mode], loadBad = st.load.cpu >= CPU.busy * cpuF || st.load.mem >= MEM.busy
+  const cpuF = CPU.factor[st.mode], loadBad = st.load.cpu >= CPU.busy * cpuF || st.load.mem >= MEM.busy || st.load.freeGb < Math.min(DISK.busyShare / 100 * DISK.totalGb, DISK.busyGb)
   const word = lvl == null ? Text({ dimColor: true }, 'No reading yet')
     : on.length ? Text({ color: c, bold: true }, `${lvl}%, ${ROWS[on[on.length - 1]].word} in force`)
     : loadBad ? Text({ color: 'warning', bold: true }, 'Load busy') : Text({ bold: true }, 'All is well.')
@@ -366,7 +377,7 @@ function todayText() {
 }
 function drawHarness() {
   const h = hash(), st = h.s || 'save', w = h.w || 'all', t = h.t || 'all', e = h.e || 'draft', hide = (h.hide || '').split(',').filter(Boolean)
-  const lab = h.lab !== 'off', el = h.el === 'on', p = h.p || 'open'
+  const lab = h.lab !== 'off', el = h.el === 'on', p = h.p || 'closed'
   document.getElementById('today').textContent = todayText()
   document.getElementById('paneRow').hidden = DIRECTION !== 'strip'
   const set = (attr, v) => document.querySelectorAll(`[data-${attr}]`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === v)))
