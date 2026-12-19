@@ -598,11 +598,14 @@ class FixtureFailureClasses(unittest.TestCase):
             if rel == SCRIPT else (replace_once(text, "jobs:\n", "jobs:\n  ungated:\n    runs-on: ubuntu-latest\n    steps:\n"
                                                 "      - name: Lint step\n        run: python3 lint/test_scope_differential.py\n")
                                    if rel == WORKFLOW else text))
-        trailers, _ = parse_trailers("Scope-narrow: bin/ci-job -code reads: ungated/Lint step\n")
+        trailers, _ = parse_trailers("Scope-narrow: bin/ci-job -code,-install_pr reads: ungated/Lint step\n")
         verdict = differential(base, head, ["bin/ci-job"], trailers)
+        self.assertEqual([p for p in verdict.problems if p.startswith("F1 ")], [], "the trailer covers the narrowing")
         self.assertEqual([p for p in verdict.problems if p.startswith("F3 the trailer")],
                          ["F3 the trailer for bin/ci-job -code names step ungated/Lint step, which is not gated on "
-                          "\"needs.scope.outputs.code == 'true'\""])
+                          "\"needs.scope.outputs.code == 'true'\"",
+                          "F3 the trailer for bin/ci-job -install_pr names step ungated/Lint step, which is not gated on "
+                          "\"needs.scope.outputs.install_pr == 'true'\""])
 
     def test_a_guard_input_path_may_not_lose_guard(self):
         base, head = fixture_sides(
