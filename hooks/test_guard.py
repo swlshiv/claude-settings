@@ -238,7 +238,6 @@ FAMILIES = {
     "page-writer-only": "the page writer: an item write of the waiting page is refused unless the session holds lease/triage, an agent of the holder passes, and a lease that cannot be read refuses",
     "rule9": "rule 9, the agent model floor",
     "role-model": "agent-role-model: a spawn's model against its role's row in the decision table, the missing-model default, and the fail-open read; a builder, test-author, record-writer or designer spawn with no `Prior work:` line is refused (rule spawn-searches-existing-builds), and a reviewer, Explore, refuter or design-reviewer spawn passes",
-    "prior-work-inject": "rule spawn-searches-existing-builds, option C: the prior-work block the guard writes into a build spawn's prompt (hooks/guard_inject.py), its stub search, its cache and its timeout. The cases are in hooks/test_guard_inject.py, not in CASES here",
     "mask-script": "mask_script lexemes",
     "simulator": "the simulator boot and hold rules",
     "rm-var": "every case named rm-var, wherever it sits",
