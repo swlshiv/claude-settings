@@ -506,6 +506,31 @@ class CitationTests(unittest.TestCase):
     def test_registered_case_resolves_and_a_commented_one_is_red(self):
         self.assertIsNone(self.problem('sh("a case name", "ls", "allow")\n', "a case name"))
         self.assertIn("no test", self.problem('# sh("a case name", "ls", "allow")\n', "a case name"))
+        # A label registered through a module wrapper resolves too.
+        # Catches: a section file's `tgt_send("label", ...)` wrapper over `add(name, ...)` reading as no registered case, so a Case
+        # trailer that extends such a case fails check_red_run though the case exists and runs.
+        wrap = 'def send(name, who):\n    add(name, "deny", who)\n\n'
+        self.assertIsNone(self.problem(wrap + 'send("a wrapped case", "x")\n', "a wrapped case"))
+        self.assertIn("no test", self.problem(wrap + '# send("a wrapped case", "x")\n', "a wrapped case"))
+        self.assertIn("no test", self.problem(wrap + 'send("another case", "x")\n', "a wrapped case"))
+        # check_red_run reads a Case trailer through exists_only, which sees a wrapper's label too.
+        self.assertIsNone(self.problem(wrap + 'send("a wrapped case", "x")\n', "a wrapped case", exists_only=True))
+        self.assertIn("no test", self.problem(wrap + 'send("another case", "x")\n', "a wrapped case", exists_only=True))
+        self.assertIn("no test", self.problem('def note(name):\n    print(name)\nnote("a wrapped case")\n', "a wrapped case",
+                                              exists_only=True))
+        # A def that takes a label but registers nothing, and one that registers a fixed label, are no wrappers.
+        self.assertIn("no test", self.problem('def note(name):\n    print(name)\nnote("a wrapped case")\n', "a wrapped case"))
+        self.assertIn("no test", self.problem('def send(name):\n    add("fixed", "deny", name)\nsend("a wrapped case")\n',
+                                              "a wrapped case"))
+        # A def that rebinds its first parameter before the registrar call registers another label, so a call to it with
+        # "a wrapped case" registers no case of that name, and no wrapper.
+        # Catches: `name = "p: " + name` above `add(name, ...)` counting as a wrapper, so a Case trailer naming a case that the
+        # call never registers reads as registered.
+        rebound = 'def send(name):\n    name = "p: " + name\n    add(name, "deny", "x")\n'
+        self.assertIn("no test", self.problem(rebound + 'send("a wrapped case")\n', "a wrapped case") or "",
+                      "a def that rebinds its label counts as a wrapper, so its call resolves the case")
+        self.assertIn("no test", self.problem(rebound + 'send("a wrapped case")\n', "a wrapped case", exists_only=True) or "",
+                      "a def that rebinds its label counts as a wrapper, so its call resolves the case")
 
     def test_mjs_registration_resolves_and_a_comment_is_red(self):
         self.assertIsNone(self.problem(NODE_TEST + 'test("it works", () => {});\n', "it works", "t.mjs"))
@@ -682,8 +707,13 @@ class CitationTests(unittest.TestCase):
         with self.subTest(case="a name the file does not define"):
             problem = self.problem("def test_f(x):\n    assert x\n", "test_g", exists_only=True)
             self.assertIn("no test", problem or "", "exists_only passed a name the file does not define")
-        # A cite is a problem unless it names a literal table that a top-level loop registers from. Each row breaks one clause.
+        # A cite is a problem unless it names a literal table that a top-level loop registers from, or a label a
+        # registration builds from a constant %-format or an f-string (test_exists_only_resolves_a_label_built_by_a_format).
+        # The label rows each break the text: a cite that matches no such template is still a problem.
         formats = 'ROWS = (("alpha",),)\nfor name in ROWS:\n    add("case %s is refused" % name)\n'
+        foreground = 'for cmd in ("swift test",):\n    add("foreground %r at 5.1 per CPU: refused" % cmd, "ls", "refuse")\n'
+        lb_prefixed = ('def lb_add(label, check):\n    LOG.append(("load-brake: " + label, check))\n'
+                       'for cmd in ("swift test",):\n    lb_add("load-brake: probe control: a child process is counted", cmd)\n')
         rows = (
             ("an unbound name that a loop reads", 'for name in NOPE:\n    add("case %s is refused" % name)\n', "NOPE"),
             ("a name bound to a non-literal", 'ROWS = (("alpha",),)\nROWS2 = ROWS + (("beta",),)\n'
@@ -700,13 +730,126 @@ class CitationTests(unittest.TestCase):
             ("a table iterated only inside an if", 'ROWS = (("alpha",),)\nif __name__ == "__main__":\n'
              '    for name in ROWS:\n        add("case %s is refused" % name)\n', "ROWS"),
             ("a bare format string", formats, "case %s is refused"),
-            ("a row's built name", formats, "case alpha is refused"),
+            # A cite that holds a %-spec is a template, not a rendered label, whatever spec it holds.
+            ("a cite with a named-key spec", formats, "case %(n)s is refused"),
+            ("a cite with a star-width spec", formats, "case %*r is refused"),
+            ("a cite with a length-modifier spec", formats, "case %ld is refused"),
+            ("a cite with an unsigned spec", formats, "case %u is refused"),
+            ("a cite with an escaped percent", formats, "case %% is refused"),
+            ("an lb_add label that holds the prefix, cited with one prefix", lb_prefixed,
+             "load-brake: probe control: a child process is counted"),
+            ("a %-label whose literal number differs", foreground, "foreground 'swift test' at 5.2 per CPU: refused"),
+            ("a %-label whose dot matches any character", foreground, "foreground 'swift test' at 5x1 per CPU: refused"),
+            ("a %-label cited short", foreground, "foreground 'swift test' at 5.1 per CPU"),
+            ("a %-label cited with a longer tail", foreground, "foreground 'swift test' at 5.1 per CPU: refused, and more"),
+            ("an f-string label whose literal number differs",
+             'for cmd in ("swift test",):\n    add(f"foreground {cmd} at 5.1 per CPU: refused", "ls", "refuse")\n',
+             "foreground swift test at 5.2 per CPU: refused"),
+            ("a %-template held in a name",
+             'TEMPLATE = "foreground %r at 5.1 per CPU: refused"\nfor cmd in ("swift test",):\n    add(TEMPLATE % cmd, "ls", "refuse")\n',
+             "foreground 'swift test' at 5.1 per CPU: refused"),
+            ("another name with lb_add's shape",
+             'def lb_other(label, check):\n    LOG.append(label)\nfor cmd in ("swift test",):\n'
+             '    lb_other("probe control: a child process is counted", cmd)\n',
+             "probe control: a child process is counted"),
+            ("lb_add's prefix on a label add registers",
+             'for cmd in ("swift test",):\n    add("probe control: a child process is counted", cmd, "allow")\n',
+             "load-brake: probe control: a child process is counted"),
         )
         for label, src, cite in rows:
             with self.subTest(case=label):
                 self.assertIn("for ", src, "scope: the row has a loop")
                 problem = self.problem(src, cite, exists_only=True)
-                self.assertIn("no test", problem or "", "exists_only passed %r, which is no table: %s" % (cite, label))
+                self.assertIn("no test", problem or "", "exists_only passed %r, which names no test: %s" % (cite, label))
+        # The same lb_add row: its label already holds the prefix, so lb_add renders it twice and only the doubled cite names it.
+        with self.subTest(case="an lb_add label that holds the prefix, cited with two prefixes"):
+            self.assertIn("lb_add(", lb_prefixed, "scope: the row registers its label through lb_add")
+            problem = self.problem(lb_prefixed, "load-brake: load-brake: probe control: a child process is counted", exists_only=True)
+            self.assertIsNone(problem, "exists_only refused the doubled-prefix cite of an lb_add label: %s" % problem)
+
+    def test_exists_only_resolves_a_label_built_by_a_format(self):
+        # A registration whose label is a constant %-format or an f-string names its rendered text, each %-spec a wildcard.
+        # lb_add adds the prefix "load-brake: " at run time, so a cite of its label resolves with the prefix or without it.
+        lb_add = 'def lb_add(label, check):\n    LOG.append(("load-brake: " + label, check))\n'
+        rows = (
+            ("a loop's %r label, one row per command",
+             'for cmd in ("swift test", "pytest -q"):\n    add("foreground %r at 5.1 per CPU (15 CPUs): refused" % cmd, "ls", "refuse")\n',
+             "foreground 'pytest -q' at 5.1 per CPU (15 CPUs): refused", ast.BinOp),
+            ("a %s label whose constant template holds a literal %%",
+             'for short, say in (("normal", "bg"),):\n    add("%s, memory 91.7%%, %s: busy" % (short, say), "ls", "refuse")\n',
+             "normal, memory 91.7%, bg: busy", ast.BinOp),
+            ("a %d label",
+             'for n in (3,):\n    add("pass %d of 10" % n, "ls", "refuse")\n', "pass 3 of 10", ast.BinOp),
+            ("an f-string label",
+             'for cmd in ("swift test",):\n    add(f"foreground {cmd} at 5.1 per CPU (15 CPUs): refused", "ls", "refuse")\n',
+             "foreground swift test at 5.1 per CPU (15 CPUs): refused", ast.JoinedStr),
+            ("an f-string label with a format spec",
+             'for pct in (91.7,):\n    add(f"memory {pct:.1f}%: busy", "ls", "refuse")\n', "memory 91.7%: busy", ast.JoinedStr),
+            ("a loop's row, the name a %-format builds from it",
+             'ROWS = (("alpha",),)\nfor name in ROWS:\n    add("case %s is refused" % name)\n', "case alpha is refused", ast.BinOp),
+            ("lb_add's literal label, cited with its prefix",
+             lb_add + 'lb_add("probe control: a child process is counted", "ls")\n',
+             "load-brake: probe control: a child process is counted", ast.Constant),
+            ("lb_add's literal label, cited without its prefix",
+             lb_add + 'lb_add("probe control: a child process is counted", "ls")\n',
+             "probe control: a child process is counted", ast.Constant),
+            ("lb_add's %-label, cited with its prefix",
+             lb_add + 'for cmd in ("swift test",):\n    lb_add("foreground %r at 5.1 per CPU: refused" % cmd, "ls")\n',
+             "load-brake: foreground 'swift test' at 5.1 per CPU: refused", ast.BinOp),
+            ("lb_add's %-label, cited without its prefix",
+             lb_add + 'for cmd in ("swift test",):\n    lb_add("foreground %r at 5.1 per CPU: refused" % cmd, "ls")\n',
+             "foreground 'swift test' at 5.1 per CPU: refused", ast.BinOp),
+            # Rendered text may hold a % and a letter, as `94% ignored` does; the cite still names its case.
+            ("a %s loop value renders '12% free'",
+             'for n in ("12% free",):\n    add("case %s is refused" % n, "ls", "refuse")\n',
+             "case 12% free is refused", ast.BinOp),
+            ("a %s loop value renders '100%'",
+             'for n in ("100%",):\n    add("case %s is refused" % n, "ls", "refuse")\n',
+             "case 100% is refused", ast.BinOp),
+            ("a %s loop value renders '91% of 926 GB'",
+             'for n in ("91% of 926 GB",):\n    add("case %s" % n, "ls", "refuse")\n',
+             "case 91% of 926 GB", ast.BinOp),
+            ("a template holding 91.7%% renders '91.7% idle'",
+             'for cmd in ("swift test",):\n    add("case 91.7%% idle is refused" % (), cmd, "refuse")\n',
+             "case 91.7% idle is refused", ast.BinOp),
+            ("a template with a %s and %% renders the disk-and-CPU shape",
+             'for short in ("Agent",):\n    add("%s, memory 70%%, disk 463 of 926 GB free, CPU 94%% ignored, '
+             'run_in_background true: allowed" % short, "ls", "allow")\n',
+             "Agent, memory 70%, disk 463 of 926 GB free, CPU 94% ignored, run_in_background true: allowed", ast.BinOp),
+        )
+        for label, src, cite, kind in rows:
+            with self.subTest(case=label):
+                self.assertTrue(any(isinstance(n, ast.Call) and n.args and isinstance(n.args[0], kind)
+                                    for n in ast.walk(ast.parse(src))),
+                                "scope: the row registers a label whose first argument is a %s" % kind.__name__)
+                problem = self.problem(src, cite, exists_only=True)
+                self.assertIsNone(problem, "exists_only refused %r, a label the file registers: %s" % (cite, problem))
+
+    def test_exists_only_resolves_the_load_brake_labels_the_suite_cites(self):
+        # The real suite: lb_add registers the probe control label, and a %-format in a top-level loop registers each
+        # foreground label. A changed number matches no template, so that cite stays a problem.
+        path = "tests/guard/s39497-load-brake.py"
+        with open(os.path.join(rule_audit.ROOT, path), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("lb_add(", text, "scope: the suite file must register its labels through lb_add")
+        self.assertIn("memory 70%%, disk 463 of 926 GB free, CPU 94%% ignored, run_in_background true: allowed", text,
+                      "scope: the suite registers the 70% label as this template")
+        cites = (
+            ("a loop's %r label", "load-brake: foreground 'swift test' at 4.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push"),
+            ("an lb_add label with the prefix", "load-brake: probe control: a child process the probe starts is counted"),
+            ("an lb_add label whose rendered text holds '94% ignored', with the prefix",
+             "load-brake: Agent, memory 70%, disk 463 of 926 GB free, CPU 94% ignored, run_in_background true: allowed"),
+            ("the same label without the prefix",
+             "Agent, memory 70%, disk 463 of 926 GB free, CPU 94% ignored, run_in_background true: allowed"),
+        )
+        for label, name in cites:
+            with self.subTest(case=label):
+                problem = rule_audit.citation_problem(path + "::" + name, rule_audit.ROOT, exists_only=True)
+                self.assertIsNone(problem, "exists_only refused a label the suite registers: %s" % problem)
+        with self.subTest(case="a changed number in a %-label matches no template"):
+            name = "load-brake: foreground 'swift test' at 4.2 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push"
+            problem = rule_audit.citation_problem(path + "::" + name, rule_audit.ROOT, exists_only=True)
+            self.assertIn("no test", problem or "", "exists_only passed a changed-number label the suite does not register")
 
     def test_exists_only_accepts_a_table_a_loop_reaches(self):
         # P12 extends a table: the cite names a module-level literal, and a top-level loop registers each row of it.
@@ -957,6 +1100,9 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge:Host.pr_number: no pull request is named": ("refusal-matches-rule", "no pull request is named and the branch cannot be read, so the stop prints git's output"),
     "merge:Host.pr_number: open pull requests have the head": ("refusal-matches-rule", "more than one open pull request has the same head, so the stop names the branch"),
     "merge:Host.required_names: merge.ignoreChecks names a required check": ("refusal-matches-rule", "the config names a required check to ignore, and the stop states that rule with no decision cite"),
+    "merge:after_landed: the local main did not move in": ("refusal-matches-rule", "the local main cannot fast-forward in that tree, so the stop names the fix by hand"),
+    "merge:after_landed: is not on . Nothing was moved": ("refusal-matches-rule", "the checkout that holds the base is on another branch, so no local move was made, and the stop names only that"),
+    "merge:after_landed: is not on origin/. Nothing was moved": ("refusal-matches-rule", "the commit is not on origin's base, so no local move was made, and the stop names only that"),
     "merge:base_config: on origin/: defaultBranch must be a non-empty string": ("refusal-matches-rule", "the merge config on the base names no usable default branch, and the stop names the field"),
     "merge:base_config: on origin/: merge. is not valid": ("refusal-matches-rule", "a merge config field on the base holds a value the tool refuses, and the stop names the field"),
     "merge:base_config: on origin/: merge.deadlineMinutes must be a whole number": ("refusal-matches-rule", "the merge deadline on the base is not a whole number from 1 to 360, and the stop names it"),
@@ -968,18 +1114,15 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge:confirm: the push of was refused": ("refusal-matches-rule", "a plain push was refused, so nothing reaches origin, and the stop prints only that", 1),
     "merge:confirm: unexpected after the claim was pushed":("refusal-matches-rule", "an error that is not a Stop hit the run after the claim, and the stop prints its name and text"),
     "merge:confirm: unexpected after the claim was pushed: merge: the worktree is gone": ("refusal-matches-rule", "the same unexpected error with the worktree gone, so the claim stays on the branch"),
-    "merge:confirm: the local main did not move in": ("refusal-matches-rule", "the local main cannot fast-forward in that tree, so the stop names the fix by hand"),
-    "merge:confirm: is not on . Nothing was moved": ("refusal-matches-rule", "the commit is not on origin, so no local move was made, and the stop names only that"),
-    "merge:confirm: is not on origin/. Nothing was moved": ("refusal-matches-rule", "the commit is not on origin's base, so no local move was made, and the stop names only that"),
     "merge:ff_main: git fetch origin failed, so the local main": ("refusal-matches-rule", "git fetch failed, so the local main cannot be moved, and the stop prints git's output"),
     "merge:host_default_branch: network error from `gh api repos`": ("refusal-matches-rule", "gh failed on a network error after its retries, and the stop says to run again"),
     "merge:host_default_branch: the default branch cannot be read from gh": ("refusal-matches-rule", "gh could not give the default branch, and the stop prints the error"),
     "merge:ignore_checks: merge.ignoreChecks entry needs a name": ("refusal-matches-rule", "a merge.ignoreChecks entry has no name or no reason, and the stop names the config entry"),
     "merge:load_config: cannot read the config on origin/": ("refusal-matches-rule", "the config file cannot be read on the base, and the stop prints the read's error"),
     "merge:load_config: cannot read origin/ to look for": ("refusal-matches-rule", "the config folder on the base cannot be listed, and the stop prints git's output"),
-    "merge:main: not in a git checkout": ("refusal-matches-rule", "the run is not in a git checkout, so no merge can start, and the stop names no decision"),
-    "merge:main: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
-    "merge:main: git fetch origin failed": ("refusal-matches-rule", "git fetch failed, so the base cannot be read, and the stop prints git's output"),
+    "merge:run_main: not in a git checkout": ("refusal-matches-rule", "the run is not in a git checkout, so no merge can start, and the stop names no decision"),
+    "merge:run_main: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
+    "merge:run_main: git fetch origin failed": ("refusal-matches-rule", "git fetch failed, so the base cannot be read, and the stop prints git's output"),
     "merge:add_worktree: cannot make the worktree": ("refusal-matches-rule", "git could not add the worktree, and the stop prints git's output"),
     "merge:preview: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:prove: network error on the fetch of origin": ("refusal-matches-rule", "a network error hit the fetch of the base after its retries, and the claim stays on the branch"),
@@ -1220,6 +1363,11 @@ def _unparse(node):
     return ast.unparse(node)
 
 
+def _is_family_attr(node):
+    """True for `_m.<name>`, how a family file (decision merge-split-by-family) reads merge.py's names."""
+    return isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "_m"
+
+
 def _union(parts):
     """Join the alternatives of several branches. None when a branch is read only at run time, so
     the reason is not read at all. A branch that is [] never yields text, and adds nothing."""
@@ -1358,6 +1506,8 @@ class _Reasons:
             return _union([self.alts(expr.body, mod, locs, d), self.alts(expr.orelse, mod, locs, d)])
         if isinstance(expr, ast.Name):
             return self._name(expr, mod, locs, d, None)
+        if _is_family_attr(expr):
+            return self._family_name(expr.attr, d)  # a family file's `_m.NAME`: merge.py's module-level value of NAME
         if isinstance(expr, ast.Subscript):
             if isinstance(expr.slice, ast.Constant) and isinstance(expr.slice.value, int) and expr.slice.value >= 0:
                 return self._elt(expr.value, expr.slice.value, mod, locs, d)  # `reason[0]` of a tuple-valued name
@@ -1449,7 +1599,7 @@ class _Reasons:
             options = _dict_get_options(expr)
             if options is not None:
                 return _union([self._elt(o, i, mod, locs, d) for o in options])
-            if isinstance(expr.func, ast.Name):
+            if isinstance(expr.func, ast.Name) or _is_family_attr(expr.func):
                 return self._call(expr, mod, locs, d, i)
             return None
         if isinstance(expr, ast.Name):
@@ -1475,6 +1625,14 @@ class _Reasons:
         hmod, values = home
         return _union([self._value(v, None, index, hmod, self._no_locals, depth) for v in values])
 
+    def _family_name(self, name, depth):
+        """The text of merge.py's module-level `name`, read through a family file's `_m` (decision merge-split-by-family)."""
+        home = self._home(self.world["merge"], name) if "merge" in self.world else None
+        if home is None:
+            return None
+        hmod, values = home
+        return _union([self._value(v, None, None, hmod, self._no_locals, depth) for v in values])
+
     def _home(self, mod, name, depth=0):
         """(module, values) where a module-level name is bound, following `from` imports."""
         if name in mod.values:
@@ -1499,9 +1657,15 @@ class _Reasons:
                                lambda: self._call_of(call, mod, locs, depth, index))
 
     def _call_of(self, call, mod, locs, depth, index):
-        if not isinstance(call.func, ast.Name) or depth > MAX_DEPTH:
+        if depth > MAX_DEPTH:
             return None
-        found = self._function(call.func.id, mod)
+        if _is_family_attr(call.func):
+            # A family file's `_m.func(...)` calls merge.py's def (decision merge-split-by-family), so its returns read here too.
+            found = self._function(call.func.attr, self.world["merge"]) if "merge" in self.world else None
+        elif isinstance(call.func, ast.Name):
+            found = self._function(call.func.id, mod)
+        else:
+            return None
         if found is None:
             return None
         fmod, fdef = found
@@ -1782,11 +1946,12 @@ def _base_name(base):
     return base.attr if isinstance(base, ast.Attribute) else None
 
 
-def _stop_classes(mod):
+def _stop_classes(mod, inherited=frozenset()):
     """The names of the exception classes of a module that stops its run: `Stop` and each class that
-    derives from one, by a plain or an attribute base. Empty when the module defines no `Stop`."""
+    derives from one, by a plain or an attribute base. Empty when the module defines no `Stop`. `inherited` holds the
+    stop classes of merge.py, which a family file reads as `_m.<name>` and so counts here too."""
     classes = [n for n in mod.tree.body if isinstance(n, ast.ClassDef)]
-    names = {"Stop"} if any(c.name == "Stop" for c in classes) else set()
+    names = set(inherited) | ({"Stop"} if any(c.name == "Stop" for c in classes) else set())
     grown = True
     while grown:
         grown = False
@@ -1816,6 +1981,8 @@ def _stop_reason(node, stops, kinds=frozenset()):
     if not (isinstance(call, ast.Call) and call.args):
         return None
     func = call.func
+    if _is_family_attr(func):  # `_m.Stop(...)`: a family file raises a stop class of merge.py through `_m`
+        return call.args[0] if func.attr in stops else None
     named = [n.id for n in ast.walk(func) if isinstance(n, ast.Name)] if isinstance(func, (ast.Name, ast.IfExp)) else []
     return call.args[0] if named and all(n in stops or n in kinds for n in named) else None
 
@@ -2138,6 +2305,10 @@ def refusal_status(sources, homes, scope, guards=None):
     is no guard module (a judge hook) prints its refusal in its own refuse(), so only that print counts there.
     unattributed: the calls whose id the scan cannot read."""
     world = {name: _Module(name, text) for name, text in sources.items()}
+    family = world["merge"].stops if "merge" in world else frozenset()
+    for mod in world.values():
+        if "_m" in mod.name_loads:  # a family file reads merge.py's names through `_m` (decision merge-split-by-family)
+            mod.stops = _stop_classes(mod, family)
     reasons = _Reasons(world)
     statuses, unattributed = {}, []
     guards = scope if guards is None else guards
@@ -2276,11 +2447,11 @@ def settings_scripts(root=rule_audit.ROOT):
 
 
 def _hooks_world():
-    """The text of every hooks module but the tests, the merge tool, and each .py script that settings.json wires
-    (lint/report_guard.py, janitor/*.py). The scan reads all of them, so a judge hook or a new module that prints a
-    refusal is in scope with no list of its own."""
+    """The text of every hooks module but the tests, the merge tool (merge/merge*.py: merge.py and each family file it loads,
+    which holds refusals too), and each .py script that settings.json wires (lint/report_guard.py, janitor/*.py). The scan
+    reads all of them, so a judge hook or a new module that prints a refusal is in scope with no list of its own."""
     root = rule_audit.ROOT
-    paths = glob.glob(os.path.join(root, "hooks", "*.py")) + [os.path.join(root, "merge", "merge.py")]
+    paths = glob.glob(os.path.join(root, "hooks", "*.py")) + glob.glob(os.path.join(root, "merge", "merge*.py"))
     paths += [os.path.join(root, rel) for rel in settings_scripts(root)]
     return {os.path.splitext(os.path.basename(p))[0]: rule_audit.read(p)
             for p in paths if not os.path.basename(p).startswith("test_")}
@@ -2302,7 +2473,9 @@ class RefusalCiteRepoTests(unittest.TestCase):
         self.assertEqual(problems, [], "\n".join(problems))
 
     def test_the_repo_scope_reads_the_judge_hooks_and_the_merge_tool(self):
-        self.assertLessEqual({"blind_brief", "call_judge", "prose_judge", "sendmessage_state", "merge"},
+        # merge_lane_lint is the family file that holds the lane lint refusals (moved out of merge.py): a scope that reads merge.py alone
+        # leaves them out of the cite scan.
+        self.assertLessEqual({"blind_brief", "call_judge", "prose_judge", "sendmessage_state", "merge", "merge_lane_lint"},
                              set(_hooks_world()))
 
     def test_settings_wires_the_scripts_outside_hooks(self):
@@ -3086,6 +3259,35 @@ class RefusalKindParameterTests(unittest.TestCase):
     def test_a_stop_subclass_with_an_attribute_base_is_a_stop(self):
         src = body_src('    raise Lift("no cite")\n', 'class Lift(stops.Stop):\n    """A refusal."""\n')
         self.assertEqual(status_of(src, "merge:go", module="merge"), ["no cite"])
+
+
+FAMILY_MERGE = merge_src("pass", defs='class UnknownStop(Stop):\n    """A lane refusal that stops the run."""\n')  # merge.py's stop classes
+
+
+class FamilyFileStopTests(unittest.TestCase):
+    """A family file (decision merge-split-by-family) reads merge.py's names through `_m`. Its refusals are `raise _m.Stop(...)`
+    and `raise _m.UnknownStop(...)`, the stop classes of merge.py, so each is a refusal site: a cite it drops is no cite, and a
+    cite it keeps through `_m.NAME` passes."""
+
+    def test_a_family_stop_with_no_cite_is_no_cite(self):
+        src = 'def helper(x):\n    raise _m.Stop("cannot do the thing")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["no cite"],
+                         "a family file's `raise _m.Stop(...)` with no cite is a refusal site, read as a Stop")
+
+    def test_a_family_unknown_stop_with_no_cite_is_no_cite(self):
+        src = 'def helper(x):\n    raise _m.UnknownStop("the lint is unknown")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["no cite"],
+                         "a family file's `raise _m.UnknownStop(...)` is a Stop of merge.py's classes, read as a Stop")
+
+    def test_a_family_stop_that_keeps_its_cite_through_m_passes(self):
+        src = 'def helper(x):\n    raise _m.Stop(f"cannot do the thing {_m.LOCK_CITE}")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), ["cited"],
+                         "a cite the family file reads through `_m.NAME` is a cite, as in merge.py")
+
+    def test_a_family_call_to_a_name_that_is_no_stop_is_no_site(self):
+        src = 'def helper(x):\n    return _m.git(x, "status")\n'
+        self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), [],
+                         "a family file's `return _m.git(...)` is no refusal site: git is no stop class of merge.py")
 
 
 class RefusePrintTests(unittest.TestCase):

@@ -1,0 +1,1 @@
+- brake-until-no-offset-tz: A hand-written `until` with no offset reads as UTC in Python (`_parse_when`) but as local time in the mod (`Date.parse`), so the two readers disagree by the machine's UTC offset. Seen: 2026-12-13 x1

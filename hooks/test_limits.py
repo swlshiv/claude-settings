@@ -31,10 +31,15 @@ evidence, and the reader checks that the source holds it:
 import importlib.util
 import json
 import os
+import pathlib
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
+from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
@@ -288,14 +293,22 @@ class FieldAloneTest(ReaderCase):
 # The kind each row of hooks/limits.json carries, pinned so a row cannot pass under a weaker kind than its source earns
 # (decision outsider-fixed-numbers). A row's kind changes only with its source.
 MAIN_KINDS = {
+    "after-merge-lock-wait": "outside-measured",
     "agent-hook-timeout": "outside-doc",
+    "audit-silence-seconds": "owner-ruling",
     "bash-call-seconds": "outside-doc",
     "command-hook-timeout": "outside-doc",
     "compaction-blocking-margin": "outside-code",
     "compaction-default-window": "outside-code",
     "compaction-output-reserve": "outside-code",
     "compaction-summary-fraction": "outside-code",
+    "disk-full-gb": "owner-ruling",
+    "disk-full-share": "owner-ruling",
+    "disk-watch-seconds": "owner-ruling",  # the 1 s disk watch tick: the owner sets it, so its kind is owner-ruling
+    "enqueue-lock-poll-seconds": "outside-measured",
+    "enqueue-lock-wait-seconds": "outside-measured",
     "github-job-minutes": "outside-doc",
+    "github-rest-timeout": "outside-doc",
     "hook-additional-context-table-chars": "outside-code",
     "hook-permission-decision-reason-table-chars": "outside-code",
     "hook-reason-table-chars": "outside-code",
@@ -311,17 +324,24 @@ MAIN_KINDS = {
     "judge-margin-spawn-check": "owner-ruling",
     "load-per-cpu-darwin": "owner-ruling",
     "load-per-cpu-full-darwin": "owner-ruling",
+    "load-per-cpu-light-factor-darwin": "owner-ruling",
+    "load-per-cpu-turbo-factor-darwin": "owner-ruling",
     "local-time-hook-timeout": "owner-ruling",
     "mail-fetch-seconds": "owner-ruling",
     "mail-grep-seconds": "owner-ruling",
     "mail-log-seconds": "owner-ruling",
     "mail-remote-seconds": "owner-ruling",
+    "memory-busy": "owner-ruling",
+    "memory-full": "owner-ruling",
     "prompt-cache-ttl": "outside-doc",
     "prompt-hook-timeout": "outside-doc",
     "read-tool-tokens": "outside-doc",
     "ready-hook-cleanup": "outside-measured",
     "ready-mark-head-read": "outside-measured",
     "review-rounds": "owner-ruling",
+    "session-end-exit-margin": "outside-measured",
+    "session-end-hook-timeout-most": "outside-doc",
+    "session-end-min-useful-sweep": "outside-measured",
     "session-start-body-cut-chars": "owner-ruling",
     "stale-install-run-seconds": "owner-ruling",
     "transcript-cleanup-days": "outside-doc",
@@ -606,17 +626,43 @@ class PlatformLimitTest(ReaderCase):
         self.assertIsNone(module.platform_limit("load-per-cpu", "win32"),
                           "platform_limit gives the darwin row's limit on win32: a Windows machine would judge its CPU")
 
+    def test_shipped_mode_factors_read_on_darwin_and_give_no_limit_on_linux(self):
+        """The two mode factors of hooks/limits.json (MODE_FACTORS) are darwin rows: platform_limit gives each factor on darwin,
+        and none on linux, so a machine with no CPU row has no mode limit."""
+        with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
+            module = self.reader(json.load(handle)["rows"])
+        for row_id, factor in sorted(MODE_FACTORS.items()):
+            base = row_id[:-len("-darwin")]
+            with self.subTest(row=row_id):
+                self.assertEqual(module.platform_limit(base, "darwin"), factor,
+                                 "platform_limit(%r, 'darwin') is not the row's factor %r" % (base, factor))
+                self.assertIsNone(module.platform_limit(base, "linux"),
+                                  "platform_limit(%r, 'linux') gives a mode factor: a linux machine would judge by a mode" % base)
+
+
+# The brake modes' factors (owner, 16:08 CST Dec 10 2026, own-1089-modes-third-less-quarter-more): light allows a third less load
+# than normal and turbo a quarter more. Each is a factor of the darwin Busy and Full limits (hooks/guard_load_brake.py).
+MODE_FACTORS = {"load-per-cpu-light-factor-darwin": 2 / 3, "load-per-cpu-turbo-factor-darwin": 1.25}
+MODE_FACTOR_CITES = {
+    "load-per-cpu-light-factor-darwin": ("16:08 CST Dec 10", "a third less"),
+    "load-per-cpu-turbo-factor-darwin": ("16:08 CST Dec 10", "a quarter more"),
+}
+
 
 # The owner rows below, with their expected values. The mail bounds (hooks/mail.py) and the local_time hook timeout
 # (settings.json) are read from their rows; the session-start cut is a shell literal pinned to its row (SessionStartCutTest).
 OWNER_ROWS = {"local-time-hook-timeout": 600, "mail-fetch-seconds": 10, "mail-grep-seconds": 5, "mail-log-seconds": 5,
-              "mail-remote-seconds": 10, "session-start-body-cut-chars": 400}
+              "mail-remote-seconds": 10, "session-start-body-cut-chars": 400, "memory-busy": 80.0, "memory-full": 90.0,
+              **MODE_FACTORS}
 # The owner's words each row's source must cite. local_time: the page save that settled Q122 (20:12 CST Dec 7, 2026) and the
 # earlier typed approval (13:56 CST Dec 7). Session-start cut: "add it" (15:22 CST Dec 8) and "approved" (Dec 9). Each quote is kept whole, typos included.
 OWNER_SOURCE_CITES = {
     "local-time-hook-timeout": ("20:12 CST Dec 7", "i think i told windows alrdy to raise it to 600s for now",
                                 "13:56 CST Dec 7", "approved raise it to 60"),
     "session-start-body-cut-chars": ("15:22 CST Dec 8", "add it", "Dec 9 2026", "approved"),
+    "memory-busy": ("16:41 CST Dec 10", "80%"),
+    "memory-full": ("16:41 CST Dec 10", "90%"),
+    **MODE_FACTOR_CITES,
 }
 
 
@@ -678,6 +724,218 @@ class LiveFileTest(unittest.TestCase):
         stdout_cap = module.field_cap("stdout")
         self.assertEqual(stdout_cap, 10000,
                          "field_cap('stdout') on the live limits.json is %r, not 10000: no enforced, verified row names stdout" % (stdout_cap,))
+
+
+class MemoryFallbackPointsTest(unittest.TestCase):
+    """The shipped memory points the brake judges by when hooks/limits.json cannot be read (guard_load_brake.MEMORY_FALLBACK_POINTS)
+    equal the two limits rows, so an edit of one without the other fails here."""
+
+    def test_fallback_points_equal_the_memory_limits_rows(self):
+        import guard_load_brake  # beside this file: the hooks folder is on sys.path when the file runs
+        with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
+            by_id = {row.get("id"): row for row in json.load(handle)["rows"]}
+        fallback = guard_load_brake.MEMORY_FALLBACK_POINTS
+        self.assertEqual(set(fallback), {guard_load_brake.MEMORY_BUSY_ROW, guard_load_brake.MEMORY_FULL_ROW},
+                         "MEMORY_FALLBACK_POINTS names rows %s, not the busy and full memory rows" % sorted(fallback))
+        for row_id, point in sorted(fallback.items()):
+            with self.subTest(row=row_id):
+                if row_id not in by_id:
+                    self.fail("scope: hooks/limits.json has no %s row, so the fallback point is not pinned to one" % row_id)
+                self.assertEqual(float(by_id[row_id].get("value")), point,
+                                 "fallback point %r for %s differs from the row's value %r in hooks/limits.json"
+                                 % (point, row_id, by_id[row_id].get("value")))
+
+
+class BrakeModeCloudTest(unittest.TestCase):
+    """guard_load_brake.brake_mode in a cloud session (CLAUDE_CODE_REMOTE "true"): a light or turbo file reads normal and the file is
+    never opened. Each case has a control: the same file outside a cloud session reads its mode and is opened."""
+
+    def check_mode(self, mode):
+        import guard_load_brake  # beside this file: the hooks folder is on sys.path when the file runs
+        config = tempfile.mkdtemp(prefix="brake_mode_", dir=RUN_DIR)
+        os.makedirs(os.path.join(config, "state"))
+        path = os.path.abspath(os.path.join(config, "state", "brake-mode.json"))
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"mode": mode, "until": None}, handle)
+        real_open = open
+        opened = []
+
+        def counting_open(file, *args, **kwargs):
+            opened.append(os.path.abspath(str(file)))
+            return real_open(file, *args, **kwargs)
+
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), \
+                unittest.mock.patch.object(guard_load_brake, "open", counting_open, create=True):
+            os.environ.pop("CLAUDE_CODE_REMOTE", None)
+            local = guard_load_brake.brake_mode()
+            local_opened = list(opened)
+            del opened[:]
+            os.environ["CLAUDE_CODE_REMOTE"] = "true"
+            cloud = guard_load_brake.brake_mode()
+            cloud_opened = list(opened)
+        self.assertEqual(local, mode, "control: outside a cloud session the %s file reads %r, so the case reads the file" % (mode, local))
+        self.assertIn(path, local_opened, "control: outside a cloud session the brake did not open the mode file, so the open count proves nothing")
+        self.assertEqual(cloud, guard_load_brake.MODE_NORMAL, "a cloud session read a %s file as %r, not normal" % (mode, cloud))
+        self.assertNotIn(path, cloud_opened, "a cloud session opened the %s mode file" % mode)
+
+    def test_a_cloud_session_reads_a_light_file_as_normal_and_never_opens_it(self):
+        self.check_mode("light")
+
+    def test_a_cloud_session_reads_a_turbo_file_as_normal_and_never_opens_it(self):
+        self.check_mode("turbo")
+
+
+# The mode file: {"mode", "until", "id", "at"}. The session board's mod writes it itself (mods/session-board/hooks/register.mjs,
+# writeMode), with toISOString, so its times end in Z. The owner's typed `brake <mode>` line writes it through override.grant_mode, with
+# +00:00. until is that isoformat, or null. The reader and the session board's copy both read it at READ_AT, a fixed instant, so no case reads the clock.
+MOD_ID = "aaaaaaaa-1111-2222-3333-444444444444"
+READ_AT = datetime(2027, 1, 15, 8, 0, tzinfo=timezone.utc)
+UNTIL_LATER = (READ_AT + timedelta(hours=1)).isoformat()
+UNTIL_SAME = READ_AT.isoformat()  # the read instant itself: the mode has ended
+UNTIL_1MS_AFTER = (READ_AT + timedelta(milliseconds=1)).isoformat()
+UNTIL_1S_BEFORE = (READ_AT - timedelta(seconds=1)).isoformat()
+NOW_MS = int(READ_AT.timestamp() * 1000)  # READ_AT in the copy's clock, epoch milliseconds
+# The session board's copy of the reader, the typed line and the CPU lines (mods/session-board/hooks/lib.mjs).
+MJS_LIB = os.path.join(HERE, "..", "mods", "session-board", "hooks", "lib.mjs")
+NODE = shutil.which("node") or "node"
+
+
+def mode_file_text(payload):
+    """The mode file's text: a dict as /brake load writes it (JSON), or a str as given (a file that is not JSON)."""
+    return payload if isinstance(payload, str) else json.dumps(payload)
+
+
+def mode_file_then(payload, read):
+    """Run read() with a config folder whose mode file holds `payload` (see mode_file_text)."""
+    config = tempfile.mkdtemp(prefix="brake_mode_", dir=RUN_DIR)
+    os.makedirs(os.path.join(config, "state"))
+    with open(os.path.join(config, "state", "brake-mode.json"), "w", encoding="utf-8") as handle:
+        handle.write(mode_file_text(payload))
+    with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
+        os.environ.pop("CLAUDE_CODE_REMOTE", None)
+        return read()
+
+
+def copy_reads(expr, data):
+    """The JSON value of the JS expression `expr`, run in one node start with `lib` (the exports of lib.mjs) and `data` (the JSON here)."""
+    script = "const lib = await import(%s);\nconst data = %s;\nprocess.stdout.write(JSON.stringify(%s));" % (
+        json.dumps(pathlib.Path(MJS_LIB).resolve().as_uri()), json.dumps(data), expr)
+    done = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60)
+    if done.returncode != 0:
+        raise AssertionError("the session board's copy did not run: %s" % done.stderr.strip()[:300])
+    return json.loads(done.stdout)
+
+
+class BrakeModeFileTest(unittest.TestCase):
+    """guard_load_brake.brake_mode reads the file /brake load writes. Each case has a control: the same reader on a file whose
+    mode it must read as live turbo, so a normal result is the reader's reading of the file and not a file it never opened."""
+
+    def test_a_mode_file_reads_the_same_in_the_reader_and_in_the_session_board_copy(self):
+        import guard_load_brake  # beside this file: the hooks folder is on sys.path when the file runs
+        import override
+        # Each probe names the reading it must give, and both sides are checked against it, so a drift on either side fails its probe.
+        probes = [  # (label, mode file, the reading it must give)
+            ("control: live turbo, until a later instant", {"mode": "turbo", "until": UNTIL_LATER}, "turbo"),
+            ("live turbo, until with a Z", {"mode": "turbo", "until": "2027-01-15T09:00:00.000Z"}, "turbo"),
+            ("turbo, until absent", {"mode": "turbo"}, "turbo"),
+            ("turbo, until null", {"mode": "turbo", "until": None}, "turbo"),
+            ("turbo, until 1 ms after the read instant", {"mode": "turbo", "until": UNTIL_1MS_AFTER}, "turbo"),
+            ("turbo, until the read instant", {"mode": "turbo", "until": UNTIL_SAME}, "normal"),
+            ("turbo, until 1 s before the read instant", {"mode": "turbo", "until": UNTIL_1S_BEFORE}, "normal"),
+            ("turbo, until a number", {"mode": "turbo", "until": 5}, "normal"),
+            ("turbo, until text that is no time", {"mode": "turbo", "until": "not a time"}, "normal"),
+            ("light, until null", {"mode": "light", "until": None}, "light"),
+            ("normal", {"mode": "normal", "until": None}, "normal"),
+            ("mode Turbo", {"mode": "Turbo", "until": None}, "normal"),
+            ("mode fast", {"mode": "fast", "until": None}, "normal"),
+            ("mode empty", {"mode": "", "until": None}, "normal"),
+            ("a file that is not JSON", "{not json", "normal"),
+            ("a file that is a list", "[]", "normal"),
+        ]
+        mine = [mode_file_then(payload, lambda: guard_load_brake.brake_mode(READ_AT)) for _, payload, _ in probes]
+        theirs = copy_reads("data.files.map(f => lib.modeInForce(f.text, f.now).mode)",
+                            {"files": [{"text": mode_file_text(payload), "now": NOW_MS} for _, payload, _ in probes]})
+        for (label, _, want), got_mine, got_theirs in zip(probes, mine, theirs):
+            with self.subTest(probe=label):
+                self.assertEqual(got_mine, want, "the reader reads %r, not %r" % (got_mine, want))
+                self.assertEqual(got_theirs, want, "the session board's copy reads %r, not %r" % (got_theirs, want))
+        # The typed line (BRAKE_LOAD in the copy, BRAKE_LINE in override.py): the mode each word gives, or none.
+        words = [("light", "light"), ("normal", "normal"), ("turbo", "turbo"), ("Turbo", "turbo"), ("fast", None),
+                 ("turbo 8h", "turbo"), ("light 30m", "light"), ("normal 2h", "normal"), ("turbo 0h", None)]
+        typed_mine = []
+        for word, _ in words:
+            found = override.BRAKE_LINE.fullmatch("brake " + word)
+            typed_mine.append(found.group(1).lower() if found else None)
+        typed_theirs = copy_reads("data.words.map(w => { const p = lib.parseLoad(w); return p ? p.mode : null })",
+                                  {"words": [word for word, _ in words]})
+        for (word, want), got_mine, got_theirs in zip(words, typed_mine, typed_theirs):
+            with self.subTest(typed_line=word):
+                self.assertEqual(got_mine, want, "the typed line gives %r for %r, not %r" % (got_mine, word, want))
+                self.assertEqual(got_theirs, want, "the session board's typed line gives %r for %r, not %r" % (got_theirs, word, want))
+        # The modes each side lists: override.BRAKE_MODES, the list the reader takes, and the session board's copy (lib.mjs). A mode in one
+        # list only fails here, since no probe above names it. `?? null` makes a missing export a value, not a crash.
+        modes_theirs = copy_reads("lib.BRAKE_MODES ?? null", {})
+        self.assertEqual(modes_theirs, list(override.BRAKE_MODES),
+                         "the session board lists the modes %r, override.py lists %r" % (modes_theirs, list(override.BRAKE_MODES)))
+
+    def test_the_cpu_limit_of_each_mode_is_the_same_in_the_reader_and_in_the_session_board_copy(self):
+        import guard_load_brake  # beside this file: the hooks folder is on sys.path when the file runs
+        normal = {"mode": "normal", "until": None, "id": MOD_ID, "at": "2027-01-15T08:00:00.000Z"}
+        turbo = dict(normal, mode="turbo")
+        normal_limit = guard_load_brake.limits.platform_limit(guard_load_brake.CPU_LIMIT_BASE, "darwin")
+        self.assertEqual(mode_file_then(turbo, lambda: guard_load_brake.brake_mode(READ_AT)), "turbo",
+                         "control: a turbo file with no until reads turbo")
+        self.assertEqual(mode_file_then(normal, lambda: guard_load_brake.brake_mode(READ_AT)), guard_load_brake.MODE_NORMAL,
+                         "a normal file does not read normal")
+        self.assertEqual(mode_file_then(normal, lambda: guard_load_brake.cpu_limit("darwin")), normal_limit,
+                         "a normal file judges the CPU at a limit other than the normal one (%r)" % normal_limit)
+        # The CPU lines of each mode: the reader's limits, from a file in that mode, against the copy's lines for that mode.
+        modes = ["normal", "light", "turbo", "Turbo", "fast"]
+        with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
+            limits_text = handle.read()
+        lines = copy_reads("data.modes.map(m => lib.cpuLines(data.limits, m))", {"limits": limits_text, "modes": modes})
+        for mode, line in zip(modes, lines):
+            with self.subTest(mode=mode):
+                found = re.search(r"busy at ([0-9.]+), full at ([0-9.]+) load per CPU", line)
+                self.assertIsNotNone(found, "the copy gave no Mac CPU lines in mode %r: %r" % (mode, line))
+                payload = {"mode": mode, "until": None, "id": MOD_ID, "at": "2027-01-15T08:00:00.000Z"}
+                busy = mode_file_then(payload, lambda: guard_load_brake.cpu_limit("darwin"))
+                full = mode_file_then(payload, lambda: guard_load_brake.cpu_full_limit("darwin"))
+                self.assertAlmostEqual(float(found.group(1)), busy, delta=0.005,
+                                       msg="the copy's busy line in mode %r is not the reader's busy limit" % mode)
+                self.assertAlmostEqual(float(found.group(2)), full, delta=0.005,
+                                       msg="the copy's full line in mode %r is not the reader's full limit" % mode)
+
+
+class SessionEndBudgetRowsTest(ReaderCase):
+    """The SessionEnd sweep's exit margin and least useful sweep are rows in the real limits.json, and a hook budget
+    is a base row less a reserve row, with the base named by the caller. The real module is loaded from its file."""
+
+    NEW_ROWS = ("session-end-exit-margin", "session-end-min-useful-sweep")
+
+    def real_module(self):
+        self.require_reader()
+        spec = importlib.util.spec_from_file_location("limits_real", LIMITS_PY)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_the_real_file_holds_the_two_session_end_rows(self):
+        ids = {row["id"] for row in self.real_module().rows()}
+        missing = [row_id for row_id in self.NEW_ROWS if row_id not in ids]
+        self.assertEqual(missing, [], "limits.json has no row for %s" % ", ".join(missing))
+
+    def test_hook_budget_takes_its_base_row_as_an_argument(self):
+        import inspect
+        module = self.real_module()
+        params = inspect.signature(module.hook_budget).parameters
+        self.assertGreaterEqual(len(params), 2,
+                                "hook_budget takes %d argument(s), so its base row cannot be named: the SessionEnd "
+                                "budget would read command-hook-timeout" % len(params))
+        base, reserve = "session-end-hook-timeout-most", "session-end-exit-margin"
+        want = float(module.limit(base)) - float(module.limit(reserve))
+        self.assertAlmostEqual(module.hook_budget(reserve, base), want,
+                               msg="hook_budget(reserve, base) is not the base row less the reserve row")
 
 
 if __name__ == "__main__":

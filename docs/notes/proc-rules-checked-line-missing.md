@@ -1,0 +1,1 @@
+- proc-rules-checked-line-missing: Process cause: a fix check FAILed a clean diff because the PR body had no `Rules checked:` line. Coordinator ruling (time not in the brief): one fresh full review at the live head, note the cause, no new guard unless it repeats. Seen: 2026-12-10 x1

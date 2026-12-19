@@ -11,9 +11,11 @@ A capability has one home. Read this page before you build a helper, and remold 
 - loading the typescript package for the map skill — `skills/plain-english-map/scripts/lib/lazy-typescript.mjs:load`
 - running a test command in a copy of an old commit, for a red run or a mutant, removed when the run ends — `bin/red-run`
 - exporting a commit's tree into a folder — `hooks/tree_export.py:export_tree`
+- storing the lines a handoff write removes, for the next compaction's audit — `hooks/swlshiv_precompaction.py:record_cuts`
+- the owner's own words from a transcript, and the handoff quotes of them — `hooks/handoff_extract.py:owner_messages`
 - reading source text with comments and strings blanked — `skills/plain-english-map/scripts/lib/source-text.mjs:blankCommentsAndStrings`
 - taking, giving back and lifting a lease in git — `hooks/lease.py`
-- the list of files that make up the guard set, read by install.sh, install.ps1 and the CI scope script — `hooks/guard-set.txt`
+- the list of files that make up the guard set, read by install.sh and the CI scope script — `hooks/guard-set.txt`
 
 ## Code files
 

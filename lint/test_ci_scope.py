@@ -15,12 +15,21 @@ Output names pinned (the `scope` job re-exports them as job outputs):
   records_only_skip  true exactly when the records-only shortcut forced the 13 flags off (RecordsOnlyPush pins it)
   records_only_short_run  true exactly when no test flag is on (RecordsOnlyShortRun pins it; the heavy jobs skip on it)
   DOC_FLAGS  doc_decisions, doc_rules, doc_skills, doc_agents, doc_glossary, doc_map, doc_other, doc_any (DocGroups pins them)
+  pr_full    false on a draft pull_request (env DRAFT=true) and on a pull_request whose base has a merge_queue rule; true on any
+             other event, whatever QUEUE_PROVEN is (owner, 01:18 CST Dec 14), and on a failed rules read
+             (FastPrFlag pins the draft and queue rules, QueueProvenFlag that QUEUE_PROVEN changes no flag; the stub gh answers the rules read)
+  draft_unqueued  true only on a draft pull_request whose base is not known to have a merge_queue rule, a failed read included
+             (the rules read runs on every pull_request run, a draft's too; the draft cases of FastPrFlag read it)
+  install_pr true on a ready pull_request whose run sets the code flag, or whose diff is empty or unreadable; false on a draft and on
+             every other run (InstallPrFlag pins it, with a queue rule set and without)
 
 Run with:  python3 lint/test_ci_scope.py -v
 """
 import ast
+import json
 import os
 import re
+from collections import defaultdict
 import shutil
 import subprocess
 import tempfile
@@ -35,6 +44,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies the script under test into a scratch tree; rm_tree removes the run folder
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser
+import test_green_head as green_reader  # noqa: E402  the one home of a checks run as the runs read lists it (checks_run)
 import test_windows_split as split  # noqa: E402  the one home of the checks.yml reader and the `if:` evaluator (eval_with)
 SCRIPT = os.environ.get("CI_SCOPE") or os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh")
 JOB_FLAGS = ["checks_windows", "checks_windows_merge", "checks_windows_rest", "checks_macos", "shell_macos", "pointer_windows"]
@@ -44,6 +54,19 @@ STEP_FLAGS = ["code", "guard", "sweep", "mods", "shoot"]
 # directly by the arm for actions/playwright-setup and .github/shoot (the paths checks-guard installs from).
 DERIVED_FLAGS = ["checks_windows_sweep", "checks_guard"]
 ALL = JOB_FLAGS + STEP_FLAGS
+# install_pr is not in ALL: a draft, a push and a merge group set it false, so the exact-set cases derive it with with_install_pr.
+INSTALL_PR = "install_pr"
+
+
+def with_install_pr(want, event="pull_request", draft=False):
+    """-> the sorted flag names in `want`, with install_pr added where ci-scope.sh sets it: on a ready pull_request whose `code` flag is in
+    `want`. Derived from `code`, so no exact-set case lists install_pr by hand; each case compares against it, so a wrong value still fails."""
+    names = set(want)
+    if event == "pull_request" and not draft and "code" in names:
+        names.add(INSTALL_PR)
+    return sorted(names)
+
+
 BASH = shutil.which("bash")
 # This module's run folder (test-temp-standard). run() makes its scratch repos under it; the module teardown removes it.
 RUN_DIR = None
@@ -161,10 +184,34 @@ def guard_read_folders():
     return folders
 
 
+# The fast-PR flag (plan D of the queue builds): the scope job writes PR_FULL false on a draft pull_request (DRAFT=true: the draft run keeps the
+# lint family on GitHub) and on a pull_request whose base has a merge_queue rule. The script reads the base's rules once, through `gh api repos/$REPO/rules/branches/main`; run() answers that read with a stub gh
+# on PATH, whose rules are the `rules` argument of run(): one of the three texts below, or None for a failed read.
+PR_FULL = "pr_full"
+PLAIN_RULES = '[{"type":"required_status_checks","parameters":{"required_status_checks":[]}}]'  # a base with no queue rule
+QUEUE_RULES = ('[{"type":"required_status_checks","parameters":{"required_status_checks":[]}},'
+               '{"type":"merge_queue","parameters":{"merge_method":"MERGE","max_entries_to_build":5}}]')
+NO_RULES = "[]"  # a base with no rules at all
+GH_STUB = """#!/usr/bin/env bash
+# Test stub for gh. The scope job's reads answer from fixture files: the base's rules from $GH_STUB_RULES, the checks workflow's runs
+# from $GH_STUB_RUNS, and a run's jobs from $GH_STUB_JOBS/<run id>.json (draft_proven's read). A missing file is a failed read.
+case "$*" in
+  *rules/branches/main*) exec cat "$GH_STUB_RULES" ;;
+  *actions/workflows/*/runs*) exec cat "$GH_STUB_RUNS" ;;
+  *actions/runs/*/jobs*) all="$*"; id=${all#*actions/runs/}; id=${id%%/*}; exec cat "$GH_STUB_JOBS/$id.json" ;;
+esac
+echo "gh stub: unexpected call: $*" >&2
+exit 1
+"""
+
+
 def run(paths, event="pull_request", base="auto", existing=(), landed=None, head_ref="", green=None,
         green_sibling=False, green_head=None, contents=None, green_contents=None, facts=None, merged=None, moves=None,
-        guard_inputs=REAL_GUARD_INPUTS, scope_files=None, proven=False, modes=(), guard_set=None):
-    """-> {name: 'true'|'false'} the script wrote. `paths` are committed on top of one base commit. `scope_files` (a list of paths), when
+        guard_inputs=REAL_GUARD_INPUTS, scope_files=None, proven=False, modes=(), guard_set=None, rules=PLAIN_RULES, draft=False,
+        queue_proven=None, pr_action=None, runs=None, jobs=None):
+    """-> {name: 'true'|'false'} the script wrote. `pr_action` is PR_ACTION (a ready run's `ready_for_review`) and sets PR_HEAD to HEAD. `runs`
+    is the checks workflow's run list for the reads of draft_proven (a run whose head_sha is `HEAD` gets this case's head), and `jobs` maps a
+    run id to {job: conclusion}; the run that asks is GITHUB_RUN_ID 9, and PR is 7. Without `runs` that read fails. `paths` are committed on top of one base commit. `scope_files` (a list of paths), when
     given, is SCOPE_FILES: the script reads those paths in place of the diff, with the same BASE_SHA range as the other cases. `head_ref` is HEAD_REF,
     empty when not given, so no HEAD_REF of the caller's environment reaches the script. `base` is BASE_SHA: "auto" is the base
     commit (the pull request's base), and "head" (HEAD itself), "green" (the `green` commit) and "sibling" (a commit off the base
@@ -187,7 +234,10 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
     BASE_SHA is then that base commit, and PR_HEAD is the head commit's sha. Without `merged`, PR_HEAD is unset, whatever the
     caller's environment holds. `facts`, a dict, is filled with the earlier head's `green` sha, the `delta` and `delta_head`
     (git diff --name-only --no-renames GREEN_HEAD HEAD), `delta_pr_head` (the same to the head commit) and `ancestor`
-    (GREEN_HEAD is an ancestor of HEAD)."""
+    (GREEN_HEAD is an ancestor of HEAD). `rules` is the base's rules JSON the stub gh answers the scope job's read with (PLAIN_RULES
+    by default, so the other cases see no queue rule); None makes that read fail. GH_TOKEN and REPO are set as the workflow sets them,
+    and a caller's GH_REPO never reaches the script. `queue_proven` is QUEUE_PROVEN (nightly-skip's queue_proven output), None when not
+    given; a caller's QUEUE_PROVEN never reaches the script."""
     contents = contents or {}
     green_texts = {**contents, **(green_contents or {})}  # the earlier head's text: its own, else the head's
     moves = moves or {}
@@ -243,7 +293,7 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
             for p in names:
                 full = os.path.join(d, p)
                 os.makedirs(os.path.dirname(full), exist_ok=True)
-                open(full, "w").write(texts.get(p, "changed\n"))
+                open(full, "w", encoding="utf-8").write(texts.get(p, "changed\n"))  # the BOM rows need the exact bytes, whatever the locale
         green_sha = ""
         if green is not None and green_sibling:
             git(d, "checkout", "-q", "-b", "side")
@@ -282,12 +332,50 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
         out = os.path.join(d, "..", f"out-{os.getpid()}.txt")
         env = dict(os.environ, EVENT=event, GITHUB_OUTPUT=out, HEAD_REF=head_ref,
                    BASE_SHA=base_sha, GREEN_HEAD=green_sha if green_head is None else green_head)
-        env.pop("PR_HEAD", None)  # a caller's value never reaches the script; only `merged` sets it
-        if merged is not None:
+        env.pop("DRAFT", None)  # a caller's value never reaches the script; only `draft` sets it (the draft run, ci-scope.sh's pr_full)
+        if draft:
+            env["DRAFT"] = "true"
+        env.pop("PR_HEAD", None)  # a caller's value never reaches the script; only `merged` or `pr_action` sets it
+        if merged is not None or pr_action is not None:
             env["PR_HEAD"] = head_sha
+        env.pop("PR_ACTION", None)  # a caller's value never reaches the script; only `pr_action` sets it
+        if pr_action is not None:
+            env["PR_ACTION"] = pr_action
+        env["PR"], env["GITHUB_RUN_ID"] = "7", "9"  # the pull request and the run that asks, which green-head.sh reads for draft_proven
+        env.pop("QUEUE_PROVEN", None)  # a caller's value never reaches the script; only `queue_proven` sets it
+        if queue_proven is not None:
+            env["QUEUE_PROVEN"] = queue_proven
         env.pop("SCOPE_FILES", None)  # a caller's value never reaches the script; only `scope_files` sets it
         if scope_files is not None:
             env["SCOPE_FILES"] = "\n".join(scope_files)
+        # The scope job's rules read: a stub gh first on PATH answers it from a fixture file, and the workflow's REPO and GH_TOKEN are set.
+        # The stub folder sits beside the scratch repo, under the run folder, and is removed after the script runs.
+        stub_dir = os.path.join(d, "..", f"gh-stub-{os.getpid()}")
+        shutil.rmtree(stub_dir, ignore_errors=True)
+        os.makedirs(stub_dir)
+        with open(os.path.join(stub_dir, "gh"), "w", encoding="utf-8") as f:
+            f.write(GH_STUB)
+        os.chmod(os.path.join(stub_dir, "gh"), 0o755)
+        rules_file = os.path.join(stub_dir, "rules.json")
+        if rules is not None:
+            with open(rules_file, "w", encoding="utf-8") as f:
+                f.write(rules)
+        runs_file = os.path.join(stub_dir, "runs.json")  # missing when `runs` is None: the runs read fails, as a gh error does
+        if runs is not None:
+            with open(runs_file, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"workflow_runs": [dict(r, head_sha=head_sha) if r["head_sha"] == "HEAD" else r for r in runs]}))
+        jobs_dir = os.path.join(stub_dir, "jobs")
+        os.makedirs(jobs_dir)
+        for run_id, results in (jobs or {}).items():
+            with open(os.path.join(jobs_dir, f"{run_id}.json"), "w", encoding="utf-8") as f:
+                f.write(json.dumps({"jobs": [{"name": n, "status": "completed", "conclusion": c} for n, c in results.items()]}))
+        env["PATH"] = stub_dir + os.pathsep + env.get("PATH", "")
+        env["GH_STUB_RULES"] = rules_file if rules is not None else os.path.join(stub_dir, "unread.json")  # missing: the read fails
+        env["GH_STUB_RUNS"] = runs_file
+        env["GH_STUB_JOBS"] = jobs_dir
+        env["GH_TOKEN"] = "test-token"
+        env["REPO"] = "owner/repo"
+        env.pop("GH_REPO", None)
         if facts is not None and green_sha:
             delta_head = git(d, "diff", "--name-only", "--no-renames", green_sha, "HEAD").split()
             facts.update(green=green_sha, delta=delta_head, delta_head=delta_head,
@@ -295,6 +383,7 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
                          ancestor=subprocess.run(["git", "merge-base", "--is-ancestor", green_sha, "HEAD"],
                                                  cwd=d).returncode == 0)
         r = subprocess.run([BASH, os.path.abspath(SCRIPT)], cwd=d, env=env, capture_output=True, text=True)
+        shutil.rmtree(stub_dir, ignore_errors=True)
         assert r.returncode == 0, r.stdout + r.stderr
         lines = open(out).read().split()
         os.remove(out)
@@ -485,6 +574,23 @@ class Scope(FlagAsserts, unittest.TestCase):
             with self.subTest(path=p):
                 self.assertFlags(run([p], existing=[p]), want_true=["guard"])
 
+    # merge.py loads each family file beside itself with load_family("<name>") (decision merge-split-by-family). A copied guard tree
+    # holds merge.py and the files GUARD_READ_FILES names, so a family file the list leaves out is missing there, and the load fails.
+    # Named failure: merge.py loads a family file that GUARD_READ_FILES does not name.
+    def test_every_merge_family_file_merge_loads_is_a_guard_read_file(self):
+        with open(os.path.join(HERE, "..", "merge", "merge.py"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        loaded = [node.args[0].value for node in ast.walk(tree)
+                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "load_family"
+                  and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)]
+        self.assertTrue(loaded, "merge/merge.py loads no family file with load_family, so the scope is unknown")
+        listed = set(guard_read_files())
+        for name in loaded:
+            with self.subTest(name=name):
+                self.assertIn("merge/" + name, listed,
+                              f"merge/merge.py loads {name} with load_family, but GUARD_READ_FILES does not name merge/{name}: "
+                              "a copied guard tree has no such file, so the load fails")
+
     # hooks/guard.py role_agent_keys reads every top-level agents/*.md of the checkout, and ci-scope.sh's arm names only today's ten. So an
     # edit to an agents file the arm does not name sets `guard` and `checks_guard` too. agents/scout.md is a fixture name: no such file is
     # tracked. It is an edit (`existing`): a new file under agents/ (a landed dir) sets `guard` through the landed-dirs rule.
@@ -514,13 +620,23 @@ class Scope(FlagAsserts, unittest.TestCase):
                 got = run([p], existing=[p])
                 self.assertEqual(got["checks_windows_merge"], "true", f"{p} sets checks_windows_merge {got['checks_windows_merge']}")
 
+    # .github/workflows/full-run-alarm.yml: the alarm's own workflow. The checks job runs actions/ci-alarm/test_action.sh under `code`,
+    # so the file sets `code` through the alarm's arm in ci-scope.sh, beside events.json. Named failure: the file falls to the
+    # fail-safe arm, which sets every flag, so an edit to the alarm's wiring reruns every suite and not the one it needs.
+    def test_a_full_run_alarm_workflow_edit_turns_on_the_alarm_suite_not_every_suite(self):
+        p = ".github/workflows/full-run-alarm.yml"
+        got = run([p], existing=[p])
+        self.assertFlags(got, want_true=["code"], want_false=["checks_windows", "shoot", "sweep"])
+
     def test_a_merge_change_leaves_a_job_that_never_runs_merge_suites_off(self):
         got = run(["merge/merge.py"])
         self.assertFlags(got, want_false=["pointer_windows", "shell_macos"])
 
     def test_workflow_or_scope_script_change_runs_everything(self):
-        for p in (".github/workflows/checks.yml", ".github/scripts/ci-scope.sh"):
-            self.assertFlags(run([p]), want_true=ALL)
+        for event in ("pull_request", "merge_group"):
+            for p in (".github/workflows/checks.yml", ".github/scripts/ci-scope.sh"):
+                with self.subTest(event=event, path=p):
+                    self.assertFlags(run([p], event=event), want_true=ALL)
 
     def test_a_test_run_signing_helper_change_runs_everything(self):
         # Every suite loads the helper, so a change to any of its three twins runs every job.
@@ -529,24 +645,33 @@ class Scope(FlagAsserts, unittest.TestCase):
                 self.assertFlags(run([p]), want_true=ALL + DERIVED_FLAGS)
 
     def test_unmapped_path_runs_everything(self):
-        self.assertFlags(run(["zz-unmapped/blob.bin"]), want_true=ALL)
+        for event in ("pull_request", "merge_group"):
+            with self.subTest(event=event):
+                self.assertFlags(run(["zz-unmapped/blob.bin"], event=event), want_true=ALL)
 
     def test_unreadable_diff_runs_everything(self):
         bogus = "f" * 40
         self.assertFlags(run(["README.md"], base=bogus), want_true=ALL)
         self.assertFlags(run(["README.md"], base=""), want_true=ALL)
 
-    def test_push_schedule_and_dispatch_run_everything_even_for_docs(self):
+    def test_push_schedule_dispatch_and_merge_group_run_everything_even_for_docs(self):
         # Decision push-skip-on-proven-tree: a push with no proven base runs every flag, even for a docs-only diff. A schedule or
-        # a dispatch never scopes, even when CI hands it a base commit.
-        self.assertFlags(run(["README.md"], event="push", base=""), want_true=ALL)
-        for ev in ("schedule", "workflow_dispatch"):
+        # a dispatch never scopes, even when CI hands it a base commit. A merge_group with no base (BASE_SHA empty) runs every flag too,
+        # since nothing scopes it. Named failure: a merge queue run with no base scopes to a docs-only diff (owner, 01:18 CST Dec 14).
+        for ev, base in (("push", ""), ("merge_group", ""), ("schedule", "auto"), ("workflow_dispatch", "auto")):
             with self.subTest(event=ev):
-                self.assertFlags(run(["README.md"], event=ev), want_true=ALL)
+                self.assertFlags(run(["README.md"], event=ev, base=base), want_true=ALL)
 
     # Map gaps found in review: each path is read by a suite in another job.
     def test_merge_tool_change_turns_on_the_suites_that_load_it(self):
-        self.assertFlags(run(["merge/merge.py"]), want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
+        # merge.py loads merge/merge_lane_lint.py (decision merge-split-by-family), so the sibling sets merge.py's flags, new file and edit alike.
+        want = run(["merge/merge.py"])
+        self.assertFlags(want, want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
+        with self.subTest(path="merge/merge_lane_lint.py", existing=False):
+            self.assertEqual(run(["merge/merge_lane_lint.py"]), want)
+        with self.subTest(path="merge/merge_lane_lint.py", existing=True):
+            self.assertEqual(run(["merge/merge_lane_lint.py"], existing=["merge/merge_lane_lint.py"]),
+                             run(["merge/merge.py"], existing=["merge/merge.py"]))
 
     def test_layout_change_turns_on_the_guard_and_merge_suites(self):
         for path in ("lint/layout.json", "lint/layout.py"):
@@ -931,10 +1056,12 @@ class Scope(FlagAsserts, unittest.TestCase):
         # hooks/mutate_shared.py keeps every flag origin/main gives it, less shell_macos: checks_windows and sweep, because
         # janitor/mutate_sweep.py imports it and sweep gates the Janitor sweep mutation test (checks.yml, the sweep fixture steps).
         # No shell-macos suite reads it, so shell_macos stays off. Named failure: the hooks/* arm drops checks_windows and sweep.
+        # pr_full is the fast-PR flag: true on a base with no merge queue (run()'s default rules), so it is in the set too.
+        # install_pr is on too: the diff sets code on a ready pull_request, and with_install_pr derives it from code.
         got = run(["hooks/mutate_shared.py"], existing=["hooks/mutate_shared.py"])
         want = {"checks_guard", "checks_macos", "checks_windows", "checks_windows_rest", "checks_windows_rest_2",
-                "checks_windows_sweep", "code", "guard", "lint_comment_narration", "lint_red_run", "sweep", "windows_guard"}
-        self.assertEqual({k for k in got if got[k] == "true"}, want,
+                "checks_windows_sweep", "code", "guard", "lint_comment_narration", "lint_red_run", "pr_full", "sweep", "windows_guard"}
+        self.assertEqual({k for k in got if got[k] == "true"}, set(with_install_pr(want)),
                          "hooks/mutate_shared.py flags are not origin/main's less shell_macos")
 
     # Named failure: a file the suite reaches sets `shoot` off, so a pull request that changes only that file skips the suite.
@@ -1453,6 +1580,7 @@ class RecordsOnlyPush(unittest.TestCase):
 # values: the narration lint and the red-run lint read the changed text.
 PY_PATH = "lib/tidy.py"
 SH_PATH = "lib/tidy.sh"
+SECTION_PATH = "tests/guard/s43882-tidy.py"  # a guard section file: its line 1 `# section <n>` is the header lint/_guard_sections.py reads
 COMMENT_EDIT = ("def tidy(x):\n    return x + 1  # old note\n", "def tidy(x):\n    return x + 1  # new note\n")  # (green, head)
 # The flags a comment-only delta turns off: the 14 the records-only skip turns off, and mutation_report.
 SKIP_FLAGS = JOB_FLAGS + STEP_FLAGS + DERIVED_FLAGS + ["windows_guard", "mutation_report"]
@@ -1486,22 +1614,28 @@ class CommentOnlyDelta(unittest.TestCase):
     def assertCodeOn(self, got, label):
         self.assertEqual(got.get("code"), "true", f"code is off after {label}, so the code suites do not run: {got}")
 
-    # Named failure: a comment-only .py delta runs the code suites. The second case is a file that holds only comments.
+    # Named failure: a comment-only .py delta runs the code suites. The second case is a file that holds only comments. The last
+    # three are controls: a later comment changes under an unchanged section header, a line-1 comment that is not a header changes,
+    # and a header-looking comment off line 1 of an ordinary file changes.
     def test_python_comment_only_delta_sets_no_code_flag(self):
         cases = [
-            ("a comment changed and one added", "def tidy(x):\n    return x + 1  # old note\n",
+            ("a comment changed and one added", PY_PATH, "def tidy(x):\n    return x + 1  # old note\n",
              "# Added above the function.\ndef tidy(x):\n    return x + 1  # new note\n"),
-            ("a file of comments only", "# old note\n", "# new note\n"),
+            ("a file of comments only", PY_PATH, "# old note\n", "# new note\n"),
+            ("a later comment changed under a section header", SECTION_PATH,
+             "# section 43882\nX = 1  # old note\n", "# section 43882\nX = 1  # new note\n"),
+            ("a line-1 comment that is not a header changed", PY_PATH, "# helpers\nX = 1\n", "# helper utils\nX = 1\n"),
+            ("a header-looking comment off line 1 changed", PY_PATH, "X = 1\nY = 2\n# section 5\n", "X = 1\nY = 2\n# section 6\n"),
         ]
-        for label, green, head in cases:
+        for label, path, green, head in cases:
             for event in self.EVENTS:
                 with self.subTest(case=label, event=event):
                     facts = {}
-                    got = edit_run(green, head, event, facts)
-                    self.assertEqual(facts.get("delta"), [PY_PATH], f"scope: the delta from GREEN_HEAD is not the one .py file: {facts}")
+                    got = edit_run(green, head, event, facts, path=path)
+                    self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
                     self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
-                    self.assertSuitesOff(got, f"a comment-only .py delta ({label}) on a {event} run")
-                    self.assertLintsOn(got, f"a comment-only .py delta ({label}) on a {event} run")
+                    self.assertSuitesOff(got, f"a comment-only {path} delta ({label}) on a {event} run")
+                    self.assertLintsOn(got, f"a comment-only {path} delta ({label}) on a {event} run")
 
     # Named failure: a comment-only .sh delta runs the code suites.
     def test_shell_comment_only_delta_sets_no_code_flag(self):
@@ -1626,19 +1760,26 @@ class CommentOnlyDelta(unittest.TestCase):
                     self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
                     self.assertCodeOn(got, f"a comment change to {path}, which the judge reads, on a {event} run")
 
-    # Control: a shebang is a COMMENT token to the tokenizer, but it picks the interpreter, so a shebang change keeps the suites on.
-    def test_a_shebang_change_keeps_the_code_suites_on(self):
+    # Named failure: a line-1 comment that is code keeps the code suites on. A shebang is a COMMENT token to the tokenizer, but it
+    # picks the interpreter. A guard section header (`# section <n>`) on line 1 is read by the guard, so a renumber or an added
+    # header is code. A UTF-8 BOM added to or removed from a section header is code too: the tokenizer drops it, but the guard
+    # reads the file as UTF-8 without the BOM signature, so a BOM in front of the header hides the header from it.
+    def test_a_line_one_comment_that_is_code_keeps_the_code_suites_on(self):
         cases = [
-            (PY_PATH, "#!/usr/bin/env python3\nX = 1\n", "#!/usr/bin/env python3.12\nX = 1\n"),
-            (SH_PATH, "#!/usr/bin/env bash\necho hi\n", "#!/bin/sh\necho hi\n"),
+            ("a shebang changed", PY_PATH, "#!/usr/bin/env python3\nX = 1\n", "#!/usr/bin/env python3.12\nX = 1\n"),
+            ("a shebang changed", SH_PATH, "#!/usr/bin/env bash\necho hi\n", "#!/bin/sh\necho hi\n"),
+            ("a section header renumbered", SECTION_PATH, "# section 43882\nX = 1\n", "# section 43883\nX = 1\n"),
+            ("a section header added to a file with none", SECTION_PATH, "X = 1\n", "# section 5\nX = 1\n"),
+            ("a BOM added before a section header", SECTION_PATH, "# section 5\nX = 1\n", "﻿# section 5\nX = 1\n"),
+            ("a BOM removed from a section header", SECTION_PATH, "﻿# section 5\nX = 1\n", "# section 5\nX = 1\n"),
         ]
-        for path, green, head in cases:
+        for label, path, green, head in cases:
             for event in self.EVENTS:
-                with self.subTest(path=path, event=event):
+                with self.subTest(case=label, path=path, event=event):
                     facts = {}
                     got = edit_run(green, head, event, facts, path=path)
                     self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
-                    self.assertCodeOn(got, f"a shebang change in {path} on a {event} run")
+                    self.assertCodeOn(got, f"{label} in {path} on a {event} run")
 
     # Control: a code token change beside a comment change keeps the code suites on.
     def test_a_code_change_beside_a_comment_change_keeps_the_code_suites_on(self):
@@ -1929,16 +2070,27 @@ def rollup_needs(text):
 SUITE_CMD = re.compile(r"\b(?:python3?|node|bash)\s+(?:--test\s+)?(?:\S*/)?(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh)\b")
 
 
+def step_commands(step):
+    """The command lines of a step's run: a comment line is no command. A block scalar's body is read through run_body, so each
+    line of a multi-line run is a command. The one home of that reading."""
+    return [line.strip() for line in (run_body(step) or "").split("\n") if line.strip() and not line.lstrip().startswith("#")]
+
+
 def runs_suite(step):
-    """True when a step runs a test suite: one of its command lines matches SUITE_CMD. A comment line is no command. A block
-    scalar's body is read through run_body, so a suite named in a multi-line run still counts. The one home of that reading."""
-    commands = [line for line in (run_body(step) or "").split("\n") if line.strip() and not line.lstrip().startswith("#")]
-    return any(SUITE_CMD.search(line) for line in commands)
+    """True when a step runs a test suite: one of its command lines matches SUITE_CMD, so a suite named in a multi-line run still
+    counts."""
+    return any(SUITE_CMD.search(line) for line in step_commands(step))
 
 
 def suite_steps(text, job):
     """(name, if) of each step of `job` that runs a test suite (runs_suite), in file order."""
     return [(step_key(step, "name"), step_key(step, "if")) for step in step_blocks(job_block(text, job)) if runs_suite(step)]
+
+
+def suites_term(suite):
+    """The if: term every suite CI step carries (decision scope-queue-steps): the run takes the step when the suites output is `all`, or
+    lists the step's own suite, padded, so `lint/test_a.py` never matches `lint/test_ab.py`."""
+    return f"(needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' {suite} '))"
 
 
 @unittest.skipUnless(BASH, "bash not on PATH")
@@ -2120,13 +2272,25 @@ class RecordsOnlyEveryJob(unittest.TestCase):
     # in all three.
     SUITE_JOBS = ("checks", "checks-hooks", "checks-rest")
 
-    # Control: the pattern reads each runner form the lint jobs use, and no lint, mod or mutation step.
+    # One suite file per runner form the lint jobs run. The case reads each form's command lines from checks.yml, so a form that
+    # leaves the workflow fails it, and the case holds no copy of those command lines.
+    SUITE_FILES = ("janitor/test_sweep.py", "actions/stamp/test_stamp.mjs", "lint/test_scanner_traps.mjs",
+                   "actions/stamp/test_action.sh", "lint/test_ios_ship.sh", "testing/skip-locally-fail-in-ci.test.mjs")
+
+    def command_lines(self):
+        """Every command line of every run step of checks.yml, in job order."""
+        text = self.workflow()
+        return [line for job in job_names(text) for step in step_blocks(job_block(text, job)) for line in step_commands(step)]
+
+    # Control: the pattern reads each runner form the lint jobs run, and no lint, mod or mutation step.
     def test_the_suite_pattern_reads_each_runner_form_and_no_lint_mod_or_mutation_step(self):
-        for line in ("python3 janitor/test_sweep.py", "node actions/stamp/test_stamp.mjs", "node lint/test_scanner_traps.mjs",
-                     "bash actions/stamp/test_action.sh", "/bin/bash lint/test_ios_ship.sh",
-                     "node --test testing/skip-locally-fail-in-ci.test.mjs"):
-            with self.subTest(line=line):
-                self.assertIsNotNone(SUITE_CMD.search(line), f"the pattern misses a suite command: {line}")
+        commands = self.command_lines()
+        for path in self.SUITE_FILES:
+            with self.subTest(path=path):
+                forms = [line for line in commands if path in line]
+                self.assertTrue(forms, f"checks.yml runs no command on {path}, so the pattern is not read on its runner form")
+                for form in forms:
+                    self.assertIsNotNone(SUITE_CMD.search(form), f"the pattern misses a suite command of checks.yml: {form}")
         for line in ("python3 lint/check_red_run.py", "bash .github/scripts/map-check.sh", "bash .github/scripts/mod-tests.sh",
                      "python3 janitor/mutate_sweep.py", "npm ci --ignore-scripts --no-audit --no-fund"):
             with self.subTest(line=line):
@@ -2313,10 +2477,13 @@ class ModTestsRunsEveryCheck(unittest.TestCase):
 # above stay about the base flags.
 LINT_FLAGS = ("lint_red_run", "lint_plan_refuter", "lint_ruling_kind", "lint_comment_narration")
 LINT_STEPS = {  # flag -> the `name:` of each step it controls in checks.yml
-    "lint_red_run": ("Red-run trailer",),
+    "lint_red_run": ("Red-run trailer", "Kept growth suite"),
     "lint_plan_refuter": ("Plan refuter line",),
     "lint_ruling_kind": ("Ruling kind check",),
-    "lint_comment_narration": ("Comment narration check", "Time-pinned new-finding check"),
+    "lint_comment_narration": ("Comment narration check", "Copied lists check", "Time-pinned new-finding check"),
+}
+LINT_EXTRA = {  # step -> the condition it adds to its flag and pull request: a suite also skips a records-only change
+    "Kept growth suite": {"needs.scope.outputs.records_only_skip != 'true'"},
 }
 
 
@@ -2411,9 +2578,9 @@ class LintStepScope(unittest.TestCase):
 
 
 def conjuncts(value):
-    """The `&&` parts of one `${{ ... }}` expression, each stripped, as a set. None when the value is no such expression."""
+    """The `&&` parts of one `${{ ... }}` expression, each stripped of its grouping parentheses, as a set. None when the value is no such expression."""
     m = re.fullmatch(r"\$\{\{(.*)\}\}", value or "")
-    return None if m is None else {part.strip() for part in m.group(1).split("&&")}
+    return None if m is None else {part.strip().strip("()").strip() for part in m.group(1).split("&&")}
 
 
 class LintStepWorkflow(unittest.TestCase):
@@ -2446,8 +2613,8 @@ class LintStepWorkflow(unittest.TestCase):
             for name in names:
                 with self.subTest(step=name):
                     raw = self.step_if(name)
-                    self.assertEqual(conjuncts(raw), {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"},
-                                     f"{name} must run on {flag} and on a pull request; its if: is {raw!r}")
+                    want = {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"} | LINT_EXTRA.get(name, set())
+                    self.assertEqual(conjuncts(raw), want, f"{name} must run on {flag} and on a pull request; its if: is {raw!r}")
 
     def test_the_scope_job_declares_each_lint_flag(self):
         self.assertIsNotNone(self.scope, "checks.yml has no scope job")
@@ -2624,9 +2791,10 @@ class DocGroups(unittest.TestCase):
 
 @unittest.skipUnless(BASH, "bash not on PATH")
 class MutationReport(unittest.TestCase):
-    """The mutation_report output: on a pull request only from a `batch-` branch, and on every other event."""
+    """The mutation_report output: on a pull request only from a `batch-` branch, on a push or a schedule, and never on a merge queue run."""
 
-    # Named failure: the mutation-report job starts on every pull request, or on none, not only the batch ones.
+    # Named failure: the mutation-report job starts on every pull request, or on none, not only the batch ones. A merge_group starts it
+    # too, since the case's `*)` arm is every other event.
     def test_only_a_batch_pull_request_turns_it_on_and_a_push_always_does(self):
         feature = run(["README.md"], head_ref="feature-x")
         self.assertIn("mutation_report", feature, feature)
@@ -2635,6 +2803,8 @@ class MutationReport(unittest.TestCase):
         self.assertEqual(batch["mutation_report"], "true", f"a pull request from batch-11: {batch}")
         push = run(["README.md"], event="push")
         self.assertEqual(push["mutation_report"], "true", f"a push: {push}")
+        merge = run(["README.md"], event="merge_group", base="")
+        self.assertEqual(merge["mutation_report"], "false", f"a merge queue run starts the mutation report: {merge}")
 
 
 # The guard-inputs gate. The daily runs the Windows guard shards (checks-windows-guard and its -2 to -n copies) when a diff touches a guard
@@ -2817,14 +2987,17 @@ class WindowsGuardShards(unittest.TestCase):
         shards = guard_shards_run(got)
         self.assertEqual(set(shards.values()), {False}, f"a guard shard runs after a records-only push: {shards}")
 
-    # The gate adds one output and changes no other: each sample diff keeps the flags the pre-gate script set. The records-only short run
-    # is that one output (RecordsOnlyShortRun), so it is no test flag and stays out of the set.
+    # The gate adds outputs and changes no other: each sample diff keeps the flags the pre-gate script set. The records-only short run
+    # (RecordsOnlyShortRun) and the fast-PR flag are those outputs, so neither is a test flag and both stay out of the set. The fast-PR
+    # flag is asserted on its own: these samples run on a base with no merge queue (run()'s default rules), so it reads "true".
+    # install_pr is the other flag this PR adds: with_install_pr derives it from `code`, the ready pull_request rule the script runs.
     def test_every_other_flag_keeps_its_value_for_the_sample_diffs(self):
         for paths, kw, want in SNAPSHOT_DIFFS:
             with self.subTest(paths=paths, kw=kw):
                 got = run(paths, **kw)
-                have = sorted(n for n, v in got.items() if v == "true" and n not in ("windows_guard", split.SHORT_RUN_OUTPUT))
-                self.assertEqual(have, sorted(want), f"a flag changed for {paths}: {got}")
+                self.assertEqual(got.get(PR_FULL), "true", f"the fast-PR flag is not true off a queue base for {paths}: {got}")
+                have = sorted(n for n, v in got.items() if v == "true" and n not in ("windows_guard", split.SHORT_RUN_OUTPUT, PR_FULL))
+                self.assertEqual(have, with_install_pr(want), f"a flag changed for {paths}: {got}")
 
 
 # The merge and rest shards read the flags below. Each named path sets the merge or the rest flag, the one whose shard runs the suite
@@ -2908,8 +3081,8 @@ class WindowsFlagsOnScheduleAndDispatch(unittest.TestCase):
 
 @unittest.skipUnless(BASH, "bash not on PATH")
 class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
-    """A push with a proven base (push-skip's base output: the head of the newest green push run of main whose suites ran) scopes its
-    flags from base..HEAD. A base that is not a full sha, not an ancestor of HEAD, or HEAD itself turns every flag on, and so does no
+    """A push with a proven base (push-skip's base output: the head of the newest green push run of main whose suites ran), and a merge
+    group run with its queue base, scopes its flags from base..HEAD. A base that is not a full sha, not an ancestor of HEAD, or HEAD itself turns every flag on, and so does no
     base. The base is never the records-only green head, so it never sets records_only_skip. A pull request's diff is unchanged.
     Named failure: a push scopes from the whole history, or from a base that push-skip did not prove."""
 
@@ -2918,28 +3091,37 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
     RECORDS = ["docs/records.md"]
 
     def test_a_docs_only_diff_from_a_proven_base_turns_code_off_and_the_doc_flags_on(self):
-        got = run(self.DOCS, event="push", proven=True)
-        self.assertFlags(got, want_false=ALL)
-        self.assertEqual(got.get("doc_other"), "true", f"a docs/ path sets doc_other: {got}")
-        self.assertEqual(got.get("doc_any"), "true", f"a .md path sets doc_any: {got}")
+        for event in ("push", "merge_group"):
+            with self.subTest(event=event):
+                got = run(self.DOCS, event=event, proven=True)
+                self.assertFlags(got, want_false=ALL)
+                self.assertEqual(got.get("doc_other"), "true", f"a docs/ path sets doc_other: {got}")
+                self.assertEqual(got.get("doc_any"), "true", f"a .md path sets doc_any: {got}")
 
     def test_a_code_diff_from_a_proven_base_turns_its_mapped_suites_on_and_the_rest_off(self):
-        got = run(self.CODE, event="push", proven=True)
-        self.assertFlags(got, want_true=["checks_windows", "checks_windows_merge", "checks_macos", "code", "guard"],
-                         want_false=["checks_windows_rest", "pointer_windows", "shell_macos", "sweep", "mods", "shoot"])
+        for event in ("push", "merge_group"):
+            with self.subTest(event=event):
+                got = run(self.CODE, event=event, proven=True)
+                self.assertFlags(got, want_true=["checks_windows", "checks_windows_merge", "checks_macos", "code", "guard"],
+                                 want_false=["checks_windows_rest", "pointer_windows", "shell_macos", "sweep", "mods", "shoot"])
 
     def test_the_diff_runs_from_the_proven_base_so_a_code_change_below_it_does_not_count(self):
-        got = run(self.DOCS, green=self.CODE, green_head="", event="push", base="green", proven=True)
-        self.assertFlags(got, want_false=ALL)
-        self.assertEqual(got.get("doc_other"), "true", f"the docs path above the base sets doc_other: {got}")
+        for event in ("push", "merge_group"):
+            with self.subTest(event=event):
+                got = run(self.DOCS, green=self.CODE, green_head="", event=event, base="green", proven=True)
+                self.assertFlags(got, want_false=ALL)
+                self.assertEqual(got.get("doc_other"), "true", f"the docs path above the base sets doc_other: {got}")
 
     def test_a_base_that_is_not_an_ancestor_of_head_turns_every_flag_on(self):
-        self.assertFlags(run(self.DOCS, event="push", base="sibling"), want_true=ALL)
+        for event in ("push", "merge_group"):
+            with self.subTest(event=event):
+                self.assertFlags(run(self.DOCS, event=event, base="sibling"), want_true=ALL)
 
     def test_a_base_that_is_not_a_full_sha_turns_every_flag_on(self):
-        for base in ("HEAD~1", "1234567", "g" * 40):
-            with self.subTest(base=base):
-                self.assertFlags(run(self.DOCS, event="push", base=base), want_true=ALL)
+        for event in ("push", "merge_group"):
+            for base in ("HEAD~1", "1234567", "g" * 40):
+                with self.subTest(event=event, base=base):
+                    self.assertFlags(run(self.DOCS, event=event, base=base), want_true=ALL)
 
     def test_an_empty_base_turns_every_flag_on(self):
         self.assertFlags(run(self.DOCS, event="push", base=""), want_true=ALL)
@@ -3003,10 +3185,10 @@ class RecordsOnlyShortRun(unittest.TestCase):
         lint = [*split.LINT_FAMILY, split.CHECKS_DEBT_JOB]
         jobs = split.all_jobs(text)
         values = {"records_only_skip": "false", split.SHORT_RUN_OUTPUT: "true"}
-        running = [n for n in heavy if split.eval_value(jobs[n]["if"], "pull_request", "false", values=values)]
+        running = [n for n in heavy if split.eval_value(jobs[n]["if"], "pull_request", "false", values=values, action="synchronize")]
         self.assertEqual(running, [], f"heavy jobs still run on a short run: {running}")
         stopped = [n for n in lint if not split.eval_value(jobs[n]["if"], "pull_request", "false",
-                                                           results={"scope": "success"}, values=values)]
+                                                           results={"scope": "success"}, values=values, action="synchronize")]
         self.assertEqual(stopped, [], f"lint jobs skip on a short run: {stopped}")
 
     def test_a_decision_that_turns_on_the_guard_is_no_short_run(self):
@@ -3120,6 +3302,272 @@ class DataFileReads(unittest.TestCase):
         self.assertEqual(reads, {"hooks/limits.json": ["hooks/m.py"], "hooks/route_rows.json": ["hooks/m.py"],
                                  "hooks/precompact_handoff_prompt.md": ["hooks/m.py"]},
                          "a name in a comment, a docstring, a longer message or a multi-line string counted as a read")
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class FastPrFlag(unittest.TestCase):
+    """The fast-PR flag pr_full (plan D of the queue builds). It is false on a draft pull_request (whatever the rules read says) and on a pull_request
+    whose base has a merge_queue rule, read once from the base (the stub gh answers that read). A merge queue run, a base with no queue
+    rule and a failed read each keep it true, so a skip the rollup passes is only ever a skip on a draft or a queued pull request."""
+
+    # Named failure: a queued pull request keeps every heavy job, so the fast form saves nothing on the queue's own inputs.
+    def test_a_pull_request_on_a_base_with_a_merge_queue_rule_sets_pr_full_false(self):
+        got = run(["README.md"], rules=QUEUE_RULES)
+        self.assertEqual(got.get(PR_FULL), "false", f"a pull request on a base with a merge_queue rule: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a merge queue run skips a heavy job on the flag, so the queue's group run would not be the full run.
+    def test_a_merge_queue_run_keeps_pr_full_true(self):
+        got = run(["README.md"], event="merge_group", base="", rules=QUEUE_RULES)
+        self.assertEqual(got.get(PR_FULL), "true", f"a merge queue run: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a pull request on a base with no queue rule skips a heavy job that nothing else runs.
+    def test_a_pull_request_with_no_merge_queue_rule_keeps_pr_full_true(self):
+        for label, rules in (("a plain rule set", PLAIN_RULES), ("no rules", NO_RULES)):
+            with self.subTest(base=label):
+                got = run(["README.md"], rules=rules)
+                self.assertEqual(got.get(PR_FULL), "true", f"{label}: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a failed rules read turns a heavy job off without knowing a queue runs it. The read fails closed, to true.
+    def test_a_failed_rules_read_keeps_pr_full_true(self):
+        got = run(["README.md"], rules=None)
+        self.assertEqual(got.get(PR_FULL), "true", f"a failed rules read: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a draft pull request keeps every heavy job, so its run is no fast-PR form. The draft is read from DRAFT, so a failed
+    # rules read leaves it false too.
+    def test_a_draft_pull_request_sets_pr_full_false_whatever_the_rules_read(self):
+        for label, rules in (("a plain rule set", PLAIN_RULES), ("a failed rules read", None)):
+            with self.subTest(rules=label):
+                got = run(["lint/check_glossary.py"], draft=True, rules=rules)
+                self.assertEqual(got.get(PR_FULL), "false", f"a draft pull request ({label}): {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    def job_if(self, name):
+        with open(split.CHECKS, encoding="utf-8") as f:
+            expr = split.all_jobs(f.read()).get(name, {}).get("if")
+        self.assertIsNotNone(expr, f"checks.yml: {name} has no job-level if")
+        return expr
+
+    # Named failure: a draft on a base with no merge queue passes the rollup, so an unqueued draft counts as proven. The flags are the ones
+    # the script wrote for that draft, so the case holds whatever flag a draft carries.
+    def test_a_draft_on_a_base_with_no_merge_queue_gets_no_rollup_pass(self):
+        flags = run(["README.md"], draft=True, rules=PLAIN_RULES)
+        expr = self.job_if("all-jobs-passed")
+        self.assertFalse(split.eval_with(expr, "pull_request", flags, default="false", draft=True),
+                         f"a draft on a base with no merge queue passes the rollup: if {expr}, flags {flags}")
+
+    # Named failure: a queue-scoped draft run skips ci-done, so a red draft run posts no wake comment.
+    def test_a_queue_scoped_draft_run_runs_ci_done(self):
+        flags = run(["README.md"], draft=True, rules=QUEUE_RULES)
+        expr = self.job_if("ci-done")
+        self.assertTrue(split.eval_with(expr, "pull_request", flags, default="false", draft=True),
+                        f"ci-done skips a queue-scoped draft run: if {expr}, flags {flags}")
+
+    # Control, green on the old script: the queue rule changes pr_full and no other flag.
+    def test_the_queue_rule_changes_no_flag_but_pr_full(self):
+        for paths in (["README.md"], ["hooks/guard.py"], ["install.sh"]):
+            with self.subTest(paths=paths):
+                queued = run(paths, rules=QUEUE_RULES)
+                plain = run(paths, rules=PLAIN_RULES)
+                queued.pop(PR_FULL, None)
+                plain.pop(PR_FULL, None)
+                self.assertEqual(queued, plain, f"a queue rule changes a flag other than {PR_FULL}: {queued} against {plain}")
+
+
+class QueueProvenFlag(unittest.TestCase):
+    """QUEUE_PROVEN (nightly-skip's queue_proven, passed to scope by checks.yml) changes no flag on any event or value (owner, 01:18 CST
+    Dec 14): the daily runs its heavy jobs whatever a queue run of its commit ran. No flag reads it."""
+
+    # Named failure: a schedule reads a QUEUE_PROVEN value as a proof, so a daily skips heavy jobs no queue run proved.
+    def test_a_schedule_with_any_other_queue_proven_value_keeps_pr_full_true(self):
+        for value in ("false", "", "TRUE", "yes", "1", " true"):
+            with self.subTest(queue_proven=value):
+                got = run(["README.md"], event="schedule", base="", queue_proven=value)
+                self.assertEqual(got.get(PR_FULL), "true", f"a schedule with QUEUE_PROVEN={value!r}: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a queue proof turns a heavy job off on the daily, so the daily's green covers a job no run of it ran.
+    def test_any_other_event_with_queue_proven_true_keeps_pr_full_true(self):
+        for event, base in (("schedule", ""), ("push", ""), ("merge_group", ""), ("workflow_dispatch", ""), ("pull_request", "auto")):
+            with self.subTest(event=event):
+                got = run(["README.md"], event=event, base=base, queue_proven="true")
+                self.assertEqual(got.get(PR_FULL), "true", f"{event} with QUEUE_PROVEN=true: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a queue proof changes a flag, so the daily skips a job that no run of its commit ran.
+    def test_the_queue_proof_changes_no_flag(self):
+        for paths in (["README.md"], ["hooks/guard.py"], ["install.sh"]):
+            with self.subTest(paths=paths):
+                proven = run(paths, event="schedule", base="", queue_proven="true")
+                unproven = run(paths, event="schedule", base="", queue_proven="false")
+                self.assertEqual(proven, unproven, f"QUEUE_PROVEN changes a flag: {proven} against {unproven}")
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class ReadyRunOnTheQueue(unittest.TestCase):
+    """The ready run: a pull_request run with action ready_for_review, once a draft is marked ready. While the base has a merge queue,
+    the draft run before the queue counts only once it is proven (draft_proven, owner 18:49 CST Dec 13 2026). A proven draft leaves the
+    ready run no lint step. An unproven one leaves the lint steps to the ready run, which starts the steps a synchronize run starts. On a base
+    with no queue the ready run starts the lint steps a synchronize run starts, as main does. Flags come from the real scope script."""
+
+    def setUp(self):
+        with open(split.CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+        self.jobs = split.all_jobs(self.text)
+
+    def starts(self, flags, action):
+        """{(lint job, step number): True when that step starts on a pull_request run with this action and these scope flags}."""
+        out = {}
+        for job in [*split.LINT_FAMILY, split.CHECKS_DEBT_JOB]:  # the debt retire job carries the same ready clause (checks.yml:1147)
+            job_if = self.jobs[job]["if"]
+            for n, step in enumerate(step_blocks(job_block(self.text, job) or "")):
+                out[(job, n)] = self.runs(job_if, flags, action) and self.runs(step_key(step, "if"), flags, action)
+        return out
+
+    def runs(self, expr, flags, action):
+        """True when an if: holds on this run. Every needed job reads success, and no if: means the step starts."""
+        if expr is None:
+            return True
+        return bool(split.eval_value(expr, "pull_request", "false", draft=False, values=flags, action=action,
+                                     results=defaultdict(lambda: "success")))
+
+    # On a queued base, the ready run starts its lint steps unless the draft run is proven (draft_proven "true"). A proven draft leaves the
+    # ready run no lint step. Each other row starts the lint steps a synchronize run starts on the same queued base. The some-step check
+    # keeps the control from passing on no steps.
+    def test_a_ready_run_on_a_merge_queue_base_starts_its_lint_steps_only_when_the_draft_run_is_not_proven(self):
+        synced = self.starts(run(["README.md"], rules=QUEUE_RULES), "synchronize")
+        self.assertIn(True, synced.values(), "no lint step starts on a synchronize run on a queued base, so the control checks nothing")
+        green = {"8": {"scope": "success", "all-jobs-passed": "success"}}
+        cases = {
+            "the draft run passed": (True, [self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "HEAD")], green),
+            "the draft run is still running": (False, [self.run_of(9, "HEAD", None, "in_progress"),
+                                                       self.run_of(8, "HEAD", None, "in_progress")], {}),
+            "the draft run failed": (False, [self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "HEAD", "failure")], green),
+            "no earlier run could be read": (False, None, None),
+        }
+        for label, (proven, runs, jobs) in cases.items():
+            with self.subTest(draft=label):
+                flags = run(["README.md"], pr_action="ready_for_review", rules=QUEUE_RULES, runs=runs, jobs=jobs)
+                self.assertEqual(flags.get("queued_ready"), "true", f"{label}: queued_ready is {flags.get('queued_ready')!r}")
+                self.assertEqual(flags.get("draft_proven") == "true", proven, f"{label}: draft_proven is {flags.get('draft_proven')!r}")
+                got = self.starts(flags, "ready_for_review")
+                started = sorted(k for k, on in got.items() if on)
+                if proven:
+                    self.assertEqual(started, [], f"{label}: the ready run starts lint steps though the draft run is proven: {started}")
+                else:
+                    self.assertEqual(got, synced, f"{label}: the ready run starts other lint steps than a synchronize run on the same base: {started}")
+
+    # Green control, as main does: with no merge queue the ready run starts the lint steps a synchronize run starts. The some-step check
+    # keeps the control from passing on a family with no step at all.
+    def test_a_ready_run_on_a_base_with_no_merge_queue_starts_the_lint_steps_a_push_starts(self):
+        flags = run(["README.md"], rules=PLAIN_RULES)
+        ready = self.starts(flags, "ready_for_review")
+        self.assertIn(True, ready.values(), "no lint step starts on the ready run, so the control checks nothing")
+        self.assertEqual(ready, self.starts(flags, "synchronize"), "the ready run on a base with no queue starts other lint steps than a push")
+
+    # The ready run's outputs. This run is GITHUB_RUN_ID 9 and its earlier run of this head is 8; `HEAD` in a runs fixture is this case's head.
+    @staticmethod
+    def run_of(run_id, head, conclusion="success", status="completed"):
+        """One pull request run of the checks workflow, as the runs read lists it. The fixture's one home is test_green_head.py."""
+        return green_reader.checks_run(run_id, head, conclusion, status, created=f"2026-12-13T10:00:{run_id:02d}Z")
+
+    # Named failure: a ready run on a queued base writes no queued_ready, so ci-done and the rollup cannot tell it from any other run.
+    def test_a_ready_run_on_a_merge_queue_base_writes_queued_ready_true(self):
+        flags = run(["README.md"], pr_action="ready_for_review", rules=QUEUE_RULES)
+        self.assertEqual(flags.get("queued_ready"), "true", f"a ready run on a base with a merge queue: queued_ready is {flags.get('queued_ready')!r}")
+
+    # Green control: queued_ready is true on that run only. A ready run on a base with no queue, a synchronize run, a draft and a push do not write it.
+    def test_queued_ready_is_not_true_on_any_other_run(self):
+        for label, kw in (("a ready run on a base with no queue", dict(pr_action="ready_for_review", rules=PLAIN_RULES)),
+                          ("a synchronize run on a queued base", dict(pr_action="synchronize", rules=QUEUE_RULES)),
+                          ("a draft run on a queued base", dict(pr_action="synchronize", draft=True, rules=QUEUE_RULES)),
+                          ("a push to a queued base", dict(event="push", rules=QUEUE_RULES))):
+            with self.subTest(run=label):
+                flags = run(["README.md"], **kw)
+                self.assertNotEqual(flags.get("queued_ready"), "true", f"{label}: queued_ready is {flags.get('queued_ready')!r}")
+
+    # Named failure: the ready run on a queued base passes its skipped lint jobs with no proof that this head passed before.
+    def test_a_ready_run_on_a_merge_queue_base_writes_draft_proven_true_when_the_head_passed_earlier(self):
+        runs = [self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "HEAD")]
+        jobs = {"8": {"scope": "success", "all-jobs-passed": "success"}}
+        flags = run(["README.md"], pr_action="ready_for_review", rules=QUEUE_RULES, runs=runs, jobs=jobs)
+        self.assertEqual(flags.get("draft_proven"), "true", f"the earlier run of this head passed: draft_proven is {flags.get('draft_proven')!r}")
+
+    # Green control: draft_proven is not true unless the newest earlier run of this head is green with its required jobs passed. An unreadable,
+    # failed, running or foreign earlier run, and one whose all-jobs-passed failed, each leave it unset.
+    def test_draft_proven_is_not_true_unless_the_earlier_run_of_this_head_passed(self):
+        green_jobs = {"8": {"scope": "success", "all-jobs-passed": "success"}}
+        cases = {
+            "no earlier run could be read": (None, None),
+            "the earlier run of this head failed": ([self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "HEAD", "failure")], green_jobs),
+            "the earlier run of this head is still running": ([self.run_of(9, "HEAD", None, "in_progress"),
+                                                               self.run_of(8, "HEAD", None, "in_progress")], {}),
+            "the earlier run's all-jobs-passed failed": ([self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "HEAD")],
+                                                        {"8": {"scope": "success", "all-jobs-passed": "failure"}}),
+            "the only earlier green run is of another head": ([self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "a" * 40)], green_jobs),
+        }
+        for label, (runs, jobs) in cases.items():
+            with self.subTest(earlier=label):
+                flags = run(["README.md"], pr_action="ready_for_review", rules=QUEUE_RULES, runs=runs, jobs=jobs)
+                self.assertNotEqual(flags.get("draft_proven"), "true", f"{label}: draft_proven is {flags.get('draft_proven')!r}")
+
+    # Named failure: ci-done skips the ready run on a queued base, so that run posts no wake comment.
+    def test_a_ready_run_on_a_merge_queue_base_runs_ci_done(self):
+        flags = run(["README.md"], pr_action="ready_for_review", rules=QUEUE_RULES)
+        expr = self.jobs["ci-done"]["if"]
+        self.assertTrue(split.eval_with(expr, "pull_request", flags, default="false", draft=False, action="ready_for_review"),
+                        f"ci-done skips the ready run on a queued base: if {expr}, flags {flags}")
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class InstallPrFlag(unittest.TestCase):
+    """install_pr (ci-scope.sh): true on a ready pull_request whose run sets the code flag, and on one whose diff is empty or unreadable.
+    False on a draft pull_request and on every other event. It reads no path list and no queue rule, so the same run gives the same value on
+    a base with a merge queue (checks.yml's checks-install-checkout, -2 and -3 read it beside pr_full)."""
+
+    # Named failure: a ready run that changes a code file outside any list leaves the three install-checkout jobs to the queue, so the suite
+    # first runs on the merge group. The first assert proves the run sets `code`, so the case tests the code flag, not a path. Both rule sets:
+    # a base with a queue is the case the flag exists for.
+    def test_a_ready_pull_request_changing_code_outside_any_list_sets_install_pr_true(self):
+        for label, rules in (("a base with a merge queue", QUEUE_RULES), ("a base with no queue", PLAIN_RULES)):
+            with self.subTest(rules=label):
+                got = run(["settings.json"], rules=rules)
+                self.assertEqual(got.get("code"), "true",
+                                 f"a ready pull request that changes settings.json on {label}: code is {got.get('code')!r}")
+                self.assertEqual(got.get(INSTALL_PR), "true",
+                                 f"a ready pull request that changes settings.json on {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: a ready run whose diff is unreadable or empty leaves the suite off, although this script could not read what the pull
+    # request changed. A heavy job is never skipped on a diff the script could not read.
+    def test_an_unreadable_or_empty_diff_on_a_ready_pull_request_sets_install_pr_true(self):
+        for label, kw in (("an unreadable diff", dict(paths=["README.md"], base="")), ("an empty diff", dict(paths=[]))):
+            with self.subTest(diff=label):
+                got = run(**kw)
+                self.assertEqual(got.get(INSTALL_PR), "true", f"a ready pull request with {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: a draft run sets the flag on, so a draft that changes code runs the suite before its review. The first assert proves
+    # the run sets `code`, so the draft is the only reason the flag is false.
+    def test_install_pr_is_false_on_a_draft_pull_request(self):
+        for label, rules in (("a base with a merge queue", QUEUE_RULES), ("a base with no queue", PLAIN_RULES)):
+            with self.subTest(rules=label):
+                got = run(["install.sh"], draft=True, rules=rules)
+                self.assertEqual(got.get("code"), "true", f"a draft that changes install.sh on {label}: code is {got.get('code')!r}")
+                self.assertEqual(got.get(INSTALL_PR), "false",
+                                 f"a draft that changes install.sh on {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: a ready run that changes only docs sets the flag on, so the suite runs on every docs pull request. The first assert
+    # proves the run sets no `code`. docs/guide.md is a docs file outside every records folder, so it is not a records-only run either.
+    def test_install_pr_is_false_on_a_ready_docs_only_pull_request(self):
+        for label, rules in (("a base with a merge queue", QUEUE_RULES), ("a base with no queue", PLAIN_RULES)):
+            with self.subTest(rules=label):
+                got = run(["docs/guide.md"], rules=rules)
+                self.assertEqual(got.get("code"), "false", f"a ready docs-only pull request on {label}: code is {got.get('code')!r}")
+                self.assertEqual(got.get(INSTALL_PR), "false",
+                                 f"a ready docs-only pull request on {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: a push or a merge group writes the flag on, so install_pr reads as a ready pull request's flag on every run, though the
+    # script writes it for a ready pull request only.
+    def test_install_pr_is_false_on_a_push_and_on_a_merge_group(self):
+        for event, kw in (("push", dict(proven=True)), ("merge_group", {})):
+            with self.subTest(event=event):
+                got = run(["install.sh"], event=event, **kw)
+                self.assertEqual(got.get(INSTALL_PR), "false", f"a {event} that touches install.sh: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
 
 
 if __name__ == "__main__":

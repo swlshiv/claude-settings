@@ -39,7 +39,6 @@
     "tests-guard": {"path": "tests/guard"},
     "tools": {"path": "tools"}
   },
-  "page-writer": "none",
   "rolled-out": true,
   "visibility": "public",
   "waiting-page": "https://claude.ai/artifact/LrRQYs6e9mSutn364Yo1aj"

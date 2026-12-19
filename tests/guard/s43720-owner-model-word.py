@@ -18,6 +18,18 @@ FAMILY = "rule9"
 OMW_DIR = os.path.join(ROOT, "owner-model-word")  # the run folder's home for these transcripts
 OMW_HAIKU = "Run the model audit on haiku."       # the owner's typed text that names the model
 OMW_FULL_LINES = 1500                             # about 1.6 MB of filler, more than one megabyte
+# The spawn's brief. A --prior-work run backs the default Prior work line only when it shares two roots with the brief, so the
+# brief names two work words, and every transcript below holds a run of them after its owner turns (decision
+# shared-savings-every-surface). The run is last, so the owner's latest turn and the bounded read still see the owner's words.
+OMW_PROMPT = "Prune the stale feed."
+OMW_RUN = [
+    {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "toolu_omw_run", "name": "Bash",
+         "input": {"command": "bin/item-search --prior-work prune stale feed"}}]}},
+    {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "toolu_omw_run",
+         "content": [{"type": "text", "text": "sources searched: 9/9\n0 hits in docs/decisions for prune stale feed"}]}]}},
+]
 
 
 def omw_user(text):
@@ -46,6 +58,8 @@ def omw_file(name, records):
     """A transcript under the run folder, one JSON record per line. The file is built the first time a case names it,
     so a case that names no transcript builds none."""
     path = os.path.join(OMW_DIR, name + ".jsonl")
+    if records:  # an empty transcript stays empty: its case is a refusal for having no record
+        records = list(records) + OMW_RUN
 
     def build():
         write(path, "".join(json.dumps(record) + "\n" for record in records))
@@ -69,52 +83,52 @@ OMW_NOTICE_HAIKU = omw_file("notice-haiku", [omw_user("Run the model audit."),
 OMW_EMPTY = omw_file("empty", [])
 OMW_MISSING = os.path.join(OMW_DIR, "missing.jsonl")  # named, never built
 
-WF_SCRIPT = "await agent(\"do it\", {model:\"%s\"})"
+WF_SCRIPT = "await agent(\"" + OMW_PROMPT + "\", {model:\"%s\"})"
 
 # ---- Red: the owner's latest turn names haiku, so an Agent or Workflow spawn on haiku passes. Each has a Sonnet twin.
 add("owner-model-word: an Agent spawn on haiku is allowed when the owner's latest turn names haiku", "allow",
-    tool="Agent", prompt="do it", model="haiku", transcript=OMW_OWNER_HAIKU)
+    tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_OWNER_HAIKU)
 add("owner-model-word: twin, an Agent spawn on sonnet is allowed with the same owner turn", "allow",
-    tool="Agent", prompt="do it", model="sonnet", transcript=OMW_OWNER_HAIKU)
+    tool="Agent", prompt=OMW_PROMPT, model="sonnet", transcript=OMW_OWNER_HAIKU)
 add("owner-model-word: a Workflow agent on haiku is allowed when the owner's latest turn names haiku", "allow",
     tool="Workflow", script=WF_SCRIPT % "haiku", transcript=OMW_OWNER_HAIKU)
 add("owner-model-word: twin, a Workflow agent on sonnet is allowed with the same owner turn", "allow",
     tool="Workflow", script=WF_SCRIPT % "sonnet", transcript=OMW_OWNER_HAIKU)
 add("owner-model-word: an Agent spawn on haiku is allowed when the owner's latest turn names haiku after a transcript "
     "over one megabyte", "allow",
-    tool="Agent", prompt="do it", model="haiku", transcript=OMW_FULL_HAIKU)
+    tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_FULL_HAIKU)
 add("owner-model-word: twin, an Agent spawn on sonnet is allowed after the same transcript over one megabyte", "allow",
-    tool="Agent", prompt="do it", model="sonnet", transcript=OMW_FULL_HAIKU)
+    tool="Agent", prompt=OMW_PROMPT, model="sonnet", transcript=OMW_FULL_HAIKU)
 
 # ---- Controls: each word below is not the owner's latest typed turn, so the refusal stands as it does today.
 add("owner-model-word: an Agent spawn on haiku is refused when the owner's turns name no model", "deny",
-    "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_PLAIN)
+    "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_PLAIN)
 add("owner-model-word: an Agent spawn on haiku is refused when the owner's latest turn names sonnet, though an earlier one "
     "named haiku", "deny", "agent-model-floor",
-    tool="Agent", prompt="do it", model="haiku", transcript=OMW_LATEST_SONNET)
+    tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_LATEST_SONNET)
 add("owner-model-word: an Agent spawn on haiku is refused when the owner's latest turn names opus, though an earlier one "
     "named haiku", "deny", "agent-model-floor",
-    tool="Agent", prompt="do it", model="haiku", transcript=OMW_LATEST_OPUS)
+    tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_LATEST_OPUS)
 add("owner-model-word: an Agent spawn on haiku is refused when only Claude's own reply names haiku", "deny",
-    "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_ASSISTANT_HAIKU)
+    "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_ASSISTANT_HAIKU)
 add("owner-model-word: an Agent spawn on haiku is refused when only a tool result names haiku", "deny",
-    "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_RESULT_HAIKU)
+    "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_RESULT_HAIKU)
 add("owner-model-word: an Agent spawn on haiku is refused when only a peer relay names haiku", "deny",
-    "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_PEER_HAIKU)
+    "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_PEER_HAIKU)
 add("owner-model-word: an Agent spawn on haiku is refused when only a machine notice names haiku", "deny",
-    "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_NOTICE_HAIKU)
+    "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_NOTICE_HAIKU)
 add("owner-model-word: an Agent spawn on haiku with no transcript_path is refused", "deny",
-    "agent-model-floor", tool="Agent", prompt="do it", model="haiku")
+    "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku")
 add("owner-model-word: an Agent spawn on haiku whose transcript is missing is refused", "deny",
-    "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_MISSING)
+    "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_MISSING)
 add("owner-model-word: an Agent spawn on haiku whose transcript is empty is refused", "deny",
-    "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_EMPTY)
+    "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_EMPTY)
 
 # ---- The default holds. A spawn that names no model is judged as today, and the owner's model name does not give it haiku.
 add("owner-model-word: an Agent spawn with no model is allowed as today, with no owner word", "allow",
-    tool="Agent", prompt="do it", transcript=OMW_PLAIN, silent=True)
+    tool="Agent", prompt=OMW_PROMPT, transcript=OMW_PLAIN, silent=True)
 add("owner-model-word: an Agent spawn with no model stays on the default when the owner names haiku", "allow",
-    tool="Agent", prompt="do it", transcript=OMW_OWNER_HAIKU, silent=True)
+    tool="Agent", prompt=OMW_PROMPT, transcript=OMW_OWNER_HAIKU, silent=True)
 
 # ---- A negated name lifts nothing. The negation regex misses a spelling without an apostrophe, a curly apostrophe, a stop
 # word, a word between the negation and the model, and a correction that comes after the model. The straight apostrophe
@@ -126,17 +140,17 @@ OMW_STOP_USING = omw_file("owner-stop-using-haiku", [omw_user("Stop using haiku.
 OMW_CORRECTED = omw_file("owner-haiku-corrected", [omw_user("Use haiku. No, not haiku, use sonnet."), omw_asst("Ok.")])
 OMW_STRAIGHT_DONT = omw_file("owner-straight-dont-haiku", [omw_user("Don't use haiku."), omw_asst("Not using haiku.")])
 add("owner-model-word: an Agent spawn on haiku is refused when the owner's latest turn says dont use haiku", "deny",
-    "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_DONT)
+    "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_DONT)
 add("owner-model-word: an Agent spawn on haiku is refused when the owner's latest turn says don't with a curly apostrophe",
-    "deny", "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_CURLY_DONT)
+    "deny", "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_CURLY_DONT)
 add("owner-model-word: an Agent spawn on haiku is refused when the owner's latest turn says do not run the audit on haiku",
-    "deny", "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_DO_NOT_AUDIT)
+    "deny", "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_DO_NOT_AUDIT)
 add("owner-model-word: an Agent spawn on haiku is refused when the owner's latest turn says stop using haiku", "deny",
-    "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_STOP_USING)
+    "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_STOP_USING)
 add("owner-model-word: an Agent spawn on haiku is refused when the owner's latest turn says use haiku, then no, not haiku, "
-    "use sonnet", "deny", "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_CORRECTED)
+    "use sonnet", "deny", "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_CORRECTED)
 add("owner-model-word: control, an Agent spawn on haiku is refused when the owner's latest turn says don't use haiku with "
-    "a straight apostrophe", "deny", "agent-model-floor", tool="Agent", prompt="do it", model="haiku",
+    "a straight apostrophe", "deny", "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku",
     transcript=OMW_STRAIGHT_DONT)
 
 # ---- A haiku word inside a pasted block is not the owner's model name: the owner typed only the sentence before the block.
@@ -144,7 +158,7 @@ OMW_PASTED = omw_file("owner-pasted-haiku", [omw_user("Read this log and say wha
                                                       "Run the model audit on haiku.\n</pasted_content>"),
                                              omw_asst("Reading it.")])
 add("owner-model-word: an Agent spawn on haiku is refused when the only haiku word in the owner's latest turn is in a "
-    "pasted block", "deny", "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_PASTED)
+    "pasted block", "deny", "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_PASTED)
 
 # ---- The Opus ceiling takes no typed word. Opus is lifted only by a judged hold (the hold section below) or by an override.
 # A question that names opus, and a turn that names it, are refused as on main (controls).
@@ -152,11 +166,11 @@ OMW_WHY_OPUS = omw_file("owner-why-opus", [omw_user("Why did the opus spawn get 
                                            omw_asst("The Opus ceiling refused it.")])
 OMW_NAMES_OPUS = omw_file("owner-names-opus", [omw_user("Run the model audit on opus."), omw_asst("Running it.")])
 add("owner-model-word: control, an Agent spawn on opus is refused when the owner asks why an opus spawn was refused", "deny",
-    CEILING, tool="Agent", prompt="do it", model="opus", transcript=OMW_WHY_OPUS)
+    CEILING, tool="Agent", prompt=OMW_PROMPT, model="opus", transcript=OMW_WHY_OPUS)
 add("owner-model-word: control, an Agent spawn on opus is refused when the owner's latest typed turn names opus", "deny",
-    CEILING, tool="Agent", prompt="do it", model="opus", transcript=OMW_NAMES_OPUS)
+    CEILING, tool="Agent", prompt=OMW_PROMPT, model="opus", transcript=OMW_NAMES_OPUS)
 add("owner-model-word: control, an Agent spawn on opus is refused when the owner's latest turn names haiku", "deny", CEILING,
-    tool="Agent", prompt="do it", model="opus", transcript=OMW_OWNER_HAIKU)
+    tool="Agent", prompt=OMW_PROMPT, model="opus", transcript=OMW_OWNER_HAIKU)
 
 # ---- A lane start takes the same word. Its floor is judged with the lane-start rules; every other lane rule still holds.
 # _lsp_fields (section 43500) is the one home of a passing lane start: the Grant line, the title and the effort are set.
@@ -172,9 +186,9 @@ add("owner-model-word: control, a lane start on haiku is refused when the owner'
 OMW_OLD_HAIKU = omw_file("owner-haiku-then-over-mib", [omw_user(OMW_HAIKU)]
                          + [omw_asst("x" * 1000) for _ in range(OMW_FULL_LINES)])
 add("owner-model-word: an Agent spawn on haiku is allowed when the owner's latest turn names haiku and over one megabyte "
-    "of Claude's reply follows it", "allow", tool="Agent", prompt="do it", model="haiku", transcript=OMW_OLD_HAIKU)
+    "of Claude's reply follows it", "allow", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_OLD_HAIKU)
 add("owner-model-word: twin, an Agent spawn on sonnet is allowed after the same transcript", "allow",
-    tool="Agent", prompt="do it", model="sonnet", transcript=OMW_OLD_HAIKU)
+    tool="Agent", prompt=OMW_PROMPT, model="sonnet", transcript=OMW_OLD_HAIKU)
 
 # ---- Clause and negation reach. A negation reaches only to the end of its own clause (MODEL_CLAUSE_BREAK, guard.py), and
 # a negation that governs another word does not refuse the name: `Not sonnet but haiku`, `Skip the checks and run it on
@@ -194,42 +208,42 @@ OMW_SONNET_INSTEAD_OF = omw_file("owner-sonnet-instead-of-haiku",
 OMW_NOT_HAIKU_BUT = omw_file("owner-not-haiku-but-sonnet", [omw_user("Not haiku but sonnet."), omw_asst("Ok.")])
 
 add("owner-model-word: an Agent spawn on haiku is allowed when a negation sits in an earlier clause, after a full stop", "allow",
-    tool="Agent", prompt="do it", model="haiku", transcript=OMW_CLAUSE_DONT)
+    tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_CLAUSE_DONT)
 add("owner-model-word: an Agent spawn on haiku is allowed when the owner's latest turn says instead use haiku", "allow",
-    tool="Agent", prompt="do it", model="haiku", transcript=OMW_INSTEAD)
+    tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_INSTEAD)
 add("owner-model-word: twin, an Agent spawn on sonnet is allowed with the same owner turn (instead use haiku)", "allow",
-    tool="Agent", prompt="do it", model="sonnet", transcript=OMW_INSTEAD)
+    tool="Agent", prompt=OMW_PROMPT, model="sonnet", transcript=OMW_INSTEAD)
 add("owner-model-word: an Agent spawn on haiku is allowed when the owner's latest turn says not sonnet but haiku", "allow",
-    tool="Agent", prompt="do it", model="haiku", transcript=OMW_NOT_SONNET_BUT)
+    tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_NOT_SONNET_BUT)
 add("owner-model-word: twin, an Agent spawn on sonnet is allowed with the same owner turn (not sonnet but haiku)", "allow",
-    tool="Agent", prompt="do it", model="sonnet", transcript=OMW_NOT_SONNET_BUT)
+    tool="Agent", prompt=OMW_PROMPT, model="sonnet", transcript=OMW_NOT_SONNET_BUT)
 add("owner-model-word: an Agent spawn on haiku is allowed when the owner's latest turn says don't overthink it: use haiku",
-    "allow", tool="Agent", prompt="do it", model="haiku", transcript=OMW_DONT_COLON)
+    "allow", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_DONT_COLON)
 add("owner-model-word: twin, an Agent spawn on sonnet is allowed with the same owner turn (don't overthink it: use haiku)",
-    "allow", tool="Agent", prompt="do it", model="sonnet", transcript=OMW_DONT_COLON)
+    "allow", tool="Agent", prompt=OMW_PROMPT, model="sonnet", transcript=OMW_DONT_COLON)
 add("owner-model-word: an Agent spawn on haiku is allowed when the owner's latest turn says skip the checks and run it on "
-    "haiku", "allow", tool="Agent", prompt="do it", model="haiku", transcript=OMW_SKIP_CHECKS)
+    "haiku", "allow", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_SKIP_CHECKS)
 add("owner-model-word: twin, an Agent spawn on sonnet is allowed with the same owner turn (skip the checks, run it on haiku)",
-    "allow", tool="Agent", prompt="do it", model="sonnet", transcript=OMW_SKIP_CHECKS)
+    "allow", tool="Agent", prompt=OMW_PROMPT, model="sonnet", transcript=OMW_SKIP_CHECKS)
 add("owner-model-word: an Agent spawn on claude-haiku-4-5 is allowed when the owner's latest turn names claude-haiku-4-5",
-    "allow", tool="Agent", prompt="do it", model="claude-haiku-4-5", transcript=OMW_FULL_NAME)
+    "allow", tool="Agent", prompt=OMW_PROMPT, model="claude-haiku-4-5", transcript=OMW_FULL_NAME)
 add("owner-model-word: twin, an Agent spawn on sonnet is allowed with the same owner turn (claude-haiku-4-5)", "allow",
-    tool="Agent", prompt="do it", model="sonnet", transcript=OMW_FULL_NAME)
+    tool="Agent", prompt=OMW_PROMPT, model="sonnet", transcript=OMW_FULL_NAME)
 add("owner-model-word: an Agent spawn on haiku-4.5 is allowed when the owner's latest turn names haiku-4.5", "allow",
-    tool="Agent", prompt="do it", model="haiku-4.5", transcript=OMW_POINT_NAME)
+    tool="Agent", prompt=OMW_PROMPT, model="haiku-4.5", transcript=OMW_POINT_NAME)
 add("owner-model-word: twin, an Agent spawn on sonnet is allowed with the same owner turn (haiku-4.5)", "allow",
-    tool="Agent", prompt="do it", model="sonnet", transcript=OMW_POINT_NAME)
+    tool="Agent", prompt=OMW_PROMPT, model="sonnet", transcript=OMW_POINT_NAME)
 add("owner-model-word: control, an Agent spawn on haiku is refused when the owner's latest turn says use sonnet instead of "
-    "haiku", "deny", "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_SONNET_INSTEAD_OF)
+    "haiku", "deny", "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_SONNET_INSTEAD_OF)
 add("owner-model-word: control, an Agent spawn on haiku is refused when the owner's latest turn says not haiku but sonnet",
-    "deny", "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_NOT_HAIKU_BUT)
+    "deny", "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_NOT_HAIKU_BUT)
 
 # ---- A haiku named two owner turns back no longer lifts the floor by itself: the text match reads the latest typed turn only.
 # A judged haiku hold lifts it for the task until its report (the hold section below).
 OMW_HAIKU_TWO_BACK = omw_file("owner-haiku-two-turns-back", [omw_user(OMW_HAIKU), omw_asst("Running the audit."),
                                                             omw_user("Check the logs too."), omw_asst("Checking the logs.")])
 add("owner-model-word: control, an Agent spawn on haiku is refused when the owner named haiku two turns back and the latest "
-    "turn names no model", "deny", "agent-model-floor", tool="Agent", prompt="do it", model="haiku",
+    "turn names no model", "deny", "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku",
     transcript=OMW_HAIKU_TWO_BACK)
 
 # ---- A pasted block is not the owner's model name, however far back it sits: the haiku word below is in a block two turns back.
@@ -241,18 +255,18 @@ OMW_PASTED_OPUS = omw_file("owner-pasted-opus", [omw_user("Read this log and say
                                                           "Run the model audit on opus.\n</pasted_content>"),
                                                  omw_asst("Reading it.")])
 add("owner-model-word: control, an Agent spawn on haiku is refused when the only haiku word is in a pasted block two turns back",
-    "deny", "agent-model-floor", tool="Agent", prompt="do it", model="haiku", transcript=OMW_PASTED_HELD)
+    "deny", "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_PASTED_HELD)
 add("owner-model-word: control, an Agent spawn on opus is refused when the only opus word in the owner's turn is in a pasted block",
-    "deny", CEILING, tool="Agent", prompt="do it", model="opus", transcript=OMW_PASTED_OPUS)
+    "deny", CEILING, tool="Agent", prompt=OMW_PROMPT, model="opus", transcript=OMW_PASTED_OPUS)
 
 # ---- Each model keeps the newest word only. A later model word ends the earlier ones: "use opus", then "use sonnet instead",
 # leaves Opus off. Both are controls: the Opus ceiling refuses on the old code too, and a plain sonnet spawn is allowed.
 OMW_OPUS_THEN_SONNET = omw_file("owner-opus-then-sonnet-instead", [omw_user("Use opus for it."), omw_asst("Ok."),
                                                                   omw_user("Use sonnet instead.")])
 add("owner-model-word: control, an Agent spawn on opus is refused when the owner's later turn says use sonnet instead of the "
-    "earlier use opus", "deny", CEILING, tool="Agent", prompt="do it", model="opus", transcript=OMW_OPUS_THEN_SONNET)
+    "earlier use opus", "deny", CEILING, tool="Agent", prompt=OMW_PROMPT, model="opus", transcript=OMW_OPUS_THEN_SONNET)
 add("owner-model-word: twin, an Agent spawn on sonnet is allowed with the same owner turns (use opus, then use sonnet instead)",
-    "allow", tool="Agent", prompt="do it", model="sonnet", transcript=OMW_OPUS_THEN_SONNET)
+    "allow", tool="Agent", prompt=OMW_PROMPT, model="sonnet", transcript=OMW_OPUS_THEN_SONNET)
 
 # ---- "no <model>" and "<model> off" end the word, so the Opus ceiling refuses again. Both are controls on the old code too.
 OMW_OPUS_NO = omw_file("owner-opus-then-no-opus", [omw_user("Use opus for it."), omw_asst("Ok."), omw_user("no opus"),
@@ -260,9 +274,9 @@ OMW_OPUS_NO = omw_file("owner-opus-then-no-opus", [omw_user("Use opus for it."),
 OMW_OPUS_OFF = omw_file("owner-opus-then-opus-off", [omw_user("Use opus for it."), omw_asst("Ok."), omw_user("opus off"),
                                                     omw_asst("Stopped.")])
 add("owner-model-word: control, an Agent spawn on opus is refused when the owner's later turn says no opus", "deny", CEILING,
-    tool="Agent", prompt="do it", model="opus", transcript=OMW_OPUS_NO)
+    tool="Agent", prompt=OMW_PROMPT, model="opus", transcript=OMW_OPUS_NO)
 add("owner-model-word: control, an Agent spawn on opus is refused when the owner's later turn says opus off", "deny", CEILING,
-    tool="Agent", prompt="do it", model="opus", transcript=OMW_OPUS_OFF)
+    tool="Agent", prompt=OMW_PROMPT, model="opus", transcript=OMW_OPUS_OFF)
 
 # ---- THE HOLD FILE (the lane decision). A judged yes for a named model writes the hold to the Opus pass file,
 # state/override/opus/<session>.json: `model`, and `end` "report" for a plain ask with no length. It ends at the session's next
@@ -361,12 +375,12 @@ omw_lets_through("control, an Opus builder spawn is allowed under a model-less O
 # ---- The floor takes the judged haiku hold as well as the text match. A haiku hold lifts the floor on a transcript that names no
 # model. Haiku keeps the plain text match: a judge error writes no hold, and the owner's typed haiku word still lifts the floor.
 omw_lets_through("an Agent spawn on haiku is allowed while the owner's haiku hold is on, with no model word in the transcript",
-                 {"prompt": "do it", "model": "haiku"}, omw_hold("haiku-held", "omw-haiku-held", "haiku"),
+                 {"prompt": OMW_PROMPT, "model": "haiku"}, omw_hold("haiku-held", "omw-haiku-held", "haiku"),
                  "omw-haiku-held", 60, "agent-model-floor")
 add("owner-model-word: control, an Agent spawn on haiku is allowed by the plain match when the judge's error left no hold",
-    "allow", tool="Agent", prompt="do it", model="haiku", transcript=OMW_OWNER_HAIKU)
+    "allow", tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_OWNER_HAIKU)
 add("owner-model-word: control, an Agent spawn on haiku is refused after a report ends the haiku hold", "deny",
-    "agent-model-floor", tool="Agent", prompt="do it", model="haiku", config=omw_hold("haiku-report", "omw-haiku-report", "haiku"),
+    "agent-model-floor", tool="Agent", prompt=OMW_PROMPT, model="haiku", config=omw_hold("haiku-report", "omw-haiku-report", "haiku"),
     session="omw-haiku-report", transcript=OMW_REPORT_AFTER, env={"LOCAL_TIME_NOW": ov_clock(180)})
 
 # ---- A hold ends at the session's next report, and at `until` (2 h after it was set). A plain Opus hold is the same file.
@@ -375,10 +389,10 @@ add("owner-model-word: control, a record-writer spawn on sonnet is refused after
     session="omw-sonnet-report", transcript=OMW_REPORT_AFTER, env={"LOCAL_TIME_NOW": ov_clock(180)},
     carries=(ROLE_REMEDY,), lacks=ROLE_LACKS, **role_input("record-writer", "sonnet", "Write the record."))
 omw_lets_through("control, an Agent spawn on opus is allowed while a plain Opus hold is on, before the report",
-                 {"prompt": "do it", "model": "opus"}, omw_hold("opus-held", "omw-opus-held", "opus"), "omw-opus-held", 60,
+                 {"prompt": OMW_PROMPT, "model": "opus"}, omw_hold("opus-held", "omw-opus-held", "opus"), "omw-opus-held", 60,
                  CEILING)
 add("owner-model-word: an Agent spawn on opus is refused after the report ends a plain Opus hold", "deny", CEILING,
-    tool="Agent", prompt="do it", model="opus", config=omw_hold("opus-report", "omw-opus-report", "opus"),
+    tool="Agent", prompt=OMW_PROMPT, model="opus", config=omw_hold("opus-report", "omw-opus-report", "opus"),
     session="omw-opus-report", transcript=OMW_REPORT_AFTER, env={"LOCAL_TIME_NOW": ov_clock(180)})
 omw_lets_through("a held sonnet still lifts a record-writer spawn at 1 h 59 min, before its 2 h end",
                  role_input("record-writer", "sonnet", "Write the record."), omw_hold("sonnet-2h", "omw-sonnet-2h", "sonnet"),
@@ -391,7 +405,7 @@ add("owner-model-word: control, a record-writer spawn on sonnet is refused at 2 
 # ---- A held model lifts only its three rules. Neither the Opus ceiling nor a remote session call from an agent is lifted by a
 # held sonnet. Both are controls: each is refused on the old code too.
 add("owner-model-word: a held sonnet does not lift the Opus ceiling for a spawn with no role", "deny", CEILING,
-    tool="Agent", prompt="do it", model="opus", config=omw_hold("sonnet-ceiling", "omw-sonnet-ceiling", "sonnet"),
+    tool="Agent", prompt=OMW_PROMPT, model="opus", config=omw_hold("sonnet-ceiling", "omw-sonnet-ceiling", "sonnet"),
     session="omw-sonnet-ceiling", transcript=OMW_HOLD_PLAIN, env=OMW_NOW_ENV)
 add("owner-model-word: control, a held sonnet lifts no other rule: an agent's remote session call is still refused", "deny",
     "agent-no-remote-tools", tool=CREATE_SESSION, agent_id=OV_AGENT, config=omw_hold("sonnet-other", "omw-sonnet-other", "sonnet"),
@@ -400,7 +414,7 @@ add("owner-model-word: control, a held sonnet lifts no other rule: an agent's re
 # ---- A local session's first typed turn is the owner's own word: no seed skip applies outside a cloud session. Control.
 OMW_FIRST_HAIKU = omw_file("local-first-turn-haiku", [omw_user(OMW_HAIKU)])
 add("owner-model-word: control, an Agent spawn on haiku is allowed when a local session's first typed turn names haiku", "allow",
-    tool="Agent", prompt="do it", model="haiku", transcript=OMW_FIRST_HAIKU)
+    tool="Agent", prompt=OMW_PROMPT, model="haiku", transcript=OMW_FIRST_HAIKU)
 
 # ---- THE NAMED MODEL IS A CEILING FOR THE ROLES HE NAMED. A judged hold
 # for haiku, sonnet or opus caps each spawn of a role he names at his model, and of every role when he names none. The hold
@@ -475,7 +489,7 @@ add("owner-model-word: control, a builder spawn on opus is refused when the opus
 # 7. A Workflow agent with no model is served the Workflow default (sonnet, settings.json). Under a haiku hold with no role named,
 # that is above the ceiling, so it is refused. On the old code a role-less Workflow spawn is not judged against any row.
 add("owner-model-word: a Workflow agent with no model is refused under agent-role-model when the owner's haiku hold names no role",
-    "deny", ROLE_MODEL_RULE, tool="Workflow", script='await agent("do it")', config=omw_word_hold("haiku-workflow", "haiku"),
+    "deny", ROLE_MODEL_RULE, tool="Workflow", script='await agent("' + OMW_PROMPT + '")', config=omw_word_hold("haiku-workflow", "haiku"),
     session="omw-haiku-workflow", transcript=OMW_PLAIN, env={**WORKFLOW_SONNET, **OMW_WORD_NOW},
     carries=omw_word_carries("haiku"), lacks=ROLE_LACKS)
 

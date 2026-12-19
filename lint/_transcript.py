@@ -14,22 +14,24 @@ import re
 import sys
 
 
-def _db_prefix():
-    """CLAUDE_ARTIFACTS_DB of hooks/shared_names.py beside this file, its one home; None when it cannot be read. Loaded by
-    path under a private name, with no sys.path entry: a `shared_names` this import registered would win over the stamped
-    guard.d copy that report_guard puts on the path after it imports this module."""
+def _shared_names():
+    """hooks/shared_names.py beside this file, the one home of CLAUDE_ARTIFACTS_DB and `checkin_tool`; None when it cannot
+    be read. Loaded by path under a private name, with no sys.path entry: a `shared_names` this import registered would win
+    over the stamped guard.d copy that report_guard puts on the path after it imports this module."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "shared_names.py")
     try:
         spec = importlib.util.spec_from_file_location("_transcript_shared_names", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module.CLAUDE_ARTIFACTS_DB
-    except Exception as error:  # an older or missing copy: every reader here still loads, and reads no claude-artifacts db call
-        sys.stderr.write("_transcript: cannot read the claude-artifacts db prefix: %s\n" % error)
+        return module
+    except Exception as error:  # an older or missing copy: every reader here still loads, and reads no claude-artifacts db call and no check-in
+        sys.stderr.write("_transcript: cannot read hooks/shared_names.py: %s\n" % error)
         return None
 
 
-CLAUDE_ARTIFACTS_DB = _db_prefix()
+_SHARED_NAMES = _shared_names()
+CLAUDE_ARTIFACTS_DB = getattr(_SHARED_NAMES, "CLAUDE_ARTIFACTS_DB", None)
+_checkin_tool = getattr(_SHARED_NAMES, "checkin_tool", lambda name: None)
 
 SEND_TOOLS = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
 
@@ -47,10 +49,12 @@ DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its sessio
 ARTIFACT_DATA = tuple(p for p in ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB) if p)
 WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
 TOOL_WRITE_VERBS = ("write", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
+SHAPED_TOOL_VERBS = TOOL_WRITE_VERBS + ("delete",)  # the verbs as_artifact_data reads as an ArtifactData call: db_delete stands for delete, which is no WRITE_VERBS write
 
 
-def read_transcript(path):
-    records = []
+def read_transcript_counted(path):
+    """(records, bad): the transcript's records, and the number of non-blank lines that did not parse as a JSON object."""
+    records, bad = [], 0
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -59,14 +63,117 @@ def read_transcript(path):
             try:
                 rec = json.loads(line)
             except Exception:
+                bad += 1
                 continue
             if isinstance(rec, dict):
                 records.append(rec)
-    return records
+            else:
+                bad += 1
+    return records, bad
+
+
+def read_transcript(path):
+    return read_transcript_counted(path)[0]
+
+
+_BOUNDARY_MARK = b"compact_boundary"
+TAIL_CHUNK = 1024 * 1024
+
+
+def _is_boundary(line):
+    """True when the bytes `line` are a JSON `compact_boundary` system record."""
+    try:
+        rec = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(rec, dict) and rec.get("type") == "system" and rec.get("subtype") == "compact_boundary"
+
+
+def read_transcript_tail_counted(path, max_bytes):
+    """(records, bad, cut): the records from the newest `compact_boundary` record (itself the first one) to the end of the
+    transcript, read from the end back in chunks so a long transcript is never loaded whole. With no boundary, the whole
+    file, but never more than the last `max_bytes` bytes. `bad` counts the non-blank lines that did not parse, as
+    read_transcript_counted does. `cut` is true when the bytes cap stopped the walk before a boundary or the file's
+    start: the first, partial line is then dropped, and the caller must treat what it holds as a partial read."""
+    with open(path, "rb") as f:
+        pos = f.seek(0, os.SEEK_END)
+        buf = b""
+        hi = 0  # buf[hi:] holds no boundary mark that still needs a look
+        start = None  # the offset in buf of the boundary line, once found
+        while pos > 0 and start is None:
+            step = min(TAIL_CHUNK, pos, max_bytes - len(buf))
+            if step <= 0:
+                break
+            pos -= step
+            f.seek(pos)
+            buf = f.read(step) + buf
+            hi += step
+            while start is None:
+                at = buf.rfind(_BOUNDARY_MARK, 0, hi)
+                if at < 0:
+                    hi = len(_BOUNDARY_MARK) - 1  # a mark may straddle the start of what the next chunk adds
+                    break
+                line_start = buf.rfind(b"\n", 0, at) + 1
+                if line_start == 0 and pos > 0:
+                    hi = at + len(_BOUNDARY_MARK)  # the line's start is in the next chunk: look again then
+                    break
+                end = buf.find(b"\n", at)
+                if _is_boundary(buf[line_start:end if end >= 0 else len(buf)]):
+                    start = line_start
+                else:
+                    hi = at
+    cut = start is None and pos > 0
+    if start is not None:
+        buf = buf[start:]
+    elif cut:
+        buf = buf[buf.find(b"\n") + 1:] if b"\n" in buf else b""
+    records, bad = [], 0
+    for line in buf.decode("utf-8").split("\n"):  # bytes that are not UTF-8 raise, as read_transcript_counted does
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            bad += 1
+            continue
+        if isinstance(rec, dict):
+            records.append(rec)
+        else:
+            bad += 1
+    return records, bad, cut
 
 
 def _is_peer(origin):
     return isinstance(origin, dict) and origin.get("kind") == "peer"
+
+
+def _block_text(content):
+    """`content` as text: a string as it is, a list of content blocks as its text blocks joined by newlines (an image or
+    other block adds nothing), anything else None."""
+    if isinstance(content, list):
+        return "\n".join(b["text"] for b in content if isinstance(b, dict) and b.get("type") == "text"
+                         and isinstance(b.get("text"), str))
+    return content if isinstance(content, str) else None
+
+
+def queued_prompt(rec):
+    """The text of a main-session queued_command attachment's prompt (a message that reached the session while it ran: an
+    owner prompt typed then, a task notice, a peer note), else None. The prompt is a string or a list of content blocks
+    (_block_text: an app block and the words, or the words and an image). The one reader of this shape: owner_text,
+    _record_text and last_incoming_index read it here."""
+    if rec.get("type") != "attachment" or rec.get("isSidechain"):
+        return None
+    att = rec.get("attachment")
+    if not isinstance(att, dict) or att.get("type") != "queued_command":
+        return None
+    return _block_text(att.get("prompt"))
+
+
+def is_peer(rec):
+    """True when record `rec` came from a peer session: its origin, or a queued_command attachment's own origin, says so."""
+    att = rec.get("attachment")
+    return _is_peer(rec.get("origin")) or (isinstance(att, dict) and _is_peer(att.get("origin")))
 
 
 def is_last_human(rec):
@@ -98,8 +205,11 @@ def is_incoming(rec):
 # separates from the next block that opens right after it. The desktop app puts its linked-sessions block ahead of the
 # owner's typed words this way, and may chain a second block after one newline. An unclosed block, or one that nothing
 # separates from other text, is not one.
-APP_NOTE = re.compile(r"\s*<system-reminder>(?:(?!<system-reminder>).)*?</system-reminder>[ \t]*"
-                      r"(?:(?:\r?\n[ \t]*){2,}|\r?\n[ \t]*(?=<system-reminder>))", re.S)
+_APP_BLOCK = r"\s*<system-reminder>(?:(?!<system-reminder>).)*?</system-reminder>[ \t]*"
+APP_NOTE = re.compile(_APP_BLOCK + r"(?:(?:\r?\n[ \t]*){2,}|\r?\n[ \t]*(?=<system-reminder>))", re.S)
+# An app block that one newline separates from a notice frame (a `<side-sessions-event>` element): APP_NOTE does not
+# strip it, since only a blank line or another block ends one, and a frame ends it with a single newline.
+_APP_NOTE_BEFORE_FRAME = re.compile(_APP_BLOCK + r"\r?\n[ \t]*", re.S)
 
 
 def strip_app_notes(text, keep=None):
@@ -111,6 +221,31 @@ def strip_app_notes(text, keep=None):
         if note is None or (keep is not None and keep.match(text.lstrip())):
             return text
         text = text[note.end():]
+
+
+def opens_with_frame(rec, frames):
+    """True when the text of message record `rec`, past the app blocks at its start (strip_app_notes), begins with one
+    of `frames`. An app block that a single newline separates from a frame counts as an app block here, so a frame the
+    app sends after its own block is read as the frame it is. Used for the frames that start a relay turn, never for
+    the owner's words."""
+    text = strip_app_notes(_record_text(rec))
+    note = _APP_NOTE_BEFORE_FRAME.match(text)
+    if note is not None:
+        text = text[note.end():]
+    return text.lstrip().startswith(tuple(frames))
+
+
+# The app's element for an artifact the owner has open: app-written JSON that follows the app blocks, closed by a blank
+# line ahead of the typed words, or by the end of the prompt.
+VIEW_NOTE = re.compile(r"\s*<artifact-view-context(?=[\s>])(?:(?!<artifact-view-context).)*?</artifact-view-context>[ \t]*"
+                       r"(?:(?:\r?\n[ \t]*){2,}|\s*\Z)", re.S)
+
+
+def strip_view_note(text):
+    """`text` without the view element (VIEW_NOTE) at its start. A caller passes text that strip_app_notes cut a block
+    from: with no app block ahead of it, the element is read as it stands."""
+    note = VIEW_NOTE.match(text)
+    return text if note is None else text[note.end():]
 
 
 def owner_text(rec, notice_tags=(), app_notes=None):
@@ -125,17 +260,11 @@ def owner_text(rec, notice_tags=(), app_notes=None):
     """
     if rec.get("type") == "user":
         text = (rec.get("message") or {}).get("content") if is_last_human(rec) else None
-    elif rec.get("type") == "attachment" and not rec.get("isSidechain"):
-        att = rec.get("attachment")
-        if (not isinstance(att, dict) or att.get("type") != "queued_command"
-                or _is_peer(rec.get("origin")) or _is_peer(att.get("origin"))):
-            return None
-        text = att.get("prompt")
+    elif rec.get("type") == "attachment":
+        text = None if is_peer(rec) else queued_prompt(rec)
     else:
         return None
-    if isinstance(text, list):
-        text = "\n".join(b["text"] for b in text if isinstance(b, dict) and b.get("type") == "text"
-                         and isinstance(b.get("text"), str))
+    text = _block_text(text)
     if isinstance(text, str) and app_notes is not None:
         typed = strip_app_notes(text, app_notes)
         if typed is not text and not typed.strip():
@@ -258,17 +387,22 @@ def _lines_backwards(path, chunk=1 << 18, limit=None):
     """Yield the transcript's lines (bytes), last first, reading only as far as asked.
     `limit` caps the bytes read from the end; the line cut by the cap is dropped."""
     with open(path, "rb") as f:
-        pos = f.seek(0, 2)
-        stop = 0 if limit is None else max(0, pos - limit)
-        carry = b""
-        while pos > stop:
-            n = min(chunk, pos - stop)
-            pos -= n
-            f.seek(pos)
-            lines = (f.read(n) + carry).split(b"\n")
-            carry = lines[0] if pos > 0 else b""
-            for line in reversed(lines[1:] if pos > 0 else lines):
-                yield line
+        yield from lines_backwards_of(f, chunk, limit)
+
+
+def lines_backwards_of(f, chunk=1 << 18, limit=None):
+    """`_lines_backwards` over a binary file already open: a caller that reads the head and the tail of one file opens it once."""
+    pos = f.seek(0, 2)
+    stop = 0 if limit is None else max(0, pos - limit)
+    carry = b""
+    while pos > stop:
+        n = min(chunk, pos - stop)
+        pos -= n
+        f.seek(pos)
+        lines = (f.read(n) + carry).split(b"\n")
+        carry = lines[0] if pos > 0 else b""
+        for line in reversed(lines[1:] if pos > 0 else lines):
+            yield line
 
 
 def tail_records(path, limit):
@@ -364,6 +498,9 @@ CROSS_SESSION_FROM = re.compile(r"<cross-session-message\s[^>]*?\bfrom=\"([^\"]+
 
 
 def _record_text(rec):
+    queued = queued_prompt(rec)
+    if queued is not None:
+        return queued
     content = (rec.get("message") or {}).get("content")
     if isinstance(content, list):
         content = "".join(b.get("text", "") for b in content if isinstance(b, dict))
@@ -372,27 +509,199 @@ def _record_text(rec):
 
 def peer_sender(rec):
     """The id of the session that sent a peer message record, else None. A cloud record names it in
-    origin.fromSession; a desktop record names it in the `from` attribute of its cross-session-message tag."""
-    origin = rec.get("origin")
+    origin.fromSession; a desktop record names it in the `from` attribute of its cross-session-message tag. A
+    queued_command attachment carries the same origin under attachment.origin (fromSession or from) and its words in
+    attachment.prompt."""
+    origin, text = rec.get("origin"), None
     if not _is_peer(origin):
-        return None
-    found = origin.get("fromSession")
+        att = rec.get("attachment")
+        if not (isinstance(att, dict) and att.get("type") == "queued_command" and _is_peer(att.get("origin"))):
+            return None
+        origin, text = att["origin"], att.get("prompt")
+    found = origin.get("fromSession") or origin.get("from")
     if not (isinstance(found, str) and found):
-        match = CROSS_SESSION_FROM.search(_record_text(rec))
+        match = CROSS_SESSION_FROM.search(text if isinstance(text, str) else _record_text(rec))
         found = match.group(1) if match else None
     return found if isinstance(found, str) and found else None
 
 
-def last_incoming_index(records, acks=None):
-    """Index of the last incoming message (is_incoming), or None when the transcript has none.
+def replied_after(records, use_id, sender):
+    """True when a record after the tool call `use_id` is a peer message from `sender`, a session id or a set of them."""
+    senders = {sender} if isinstance(sender, str) else set(sender)
+    seen = False
+    for rec in records:
+        if seen and peer_sender(rec) in senders:
+            return True
+        seen = seen or any(u.get("id") == use_id for u in tool_uses(rec))
+    return False
+
+
+def one_time_checkin(use, failed, checkin_tools):
+    """True for a check-in call (a tool named in `checkin_tools`, shared_names.CI_CHECKIN_TOOLS) that did not fail and
+    fires once. CronCreate repeats unless its `recurring` input is false (the tool's default is true); another
+    check-in tool is one-shot unless `recurring` is true."""
+    name = _checkin_tool(str(use.get("name", "")))
+    inp = use.get("input")
+    if name not in checkin_tools or use.get("id") in failed or not isinstance(inp, dict):
+        return False
+    return inp.get("recurring") is False or (name != "CronCreate" and inp.get("recurring") is not True)
+
+
+def _local_tzinfo():
+    """The tzinfo of hooks/local_time.py's clock (the one home of the clock, which LOCAL_TIME_NOW replaces in tests), loaded
+    by path as _db_prefix loads shared_names; None when it cannot be read."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "local_time.py")
+    try:
+        spec = importlib.util.spec_from_file_location("_transcript_local_time", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.clock().tzinfo
+    except Exception:  # no readable clock: an `at` with no offset has no readable time
+        return None
+
+
+def checkin_wait_minutes(inp, when, default_tz=None):
+    """How many minutes ahead a check-in set at epoch seconds `when` asks to wake: the larger of its delay_minutes (a number
+    or a string of digits), its delaySeconds / 60 and its `at` time (ISO-8601) minus `when`. `inp` is the check-in's input
+    dict. An `at` with no offset reads in `default_tz`, and is skipped when that is None. None when no field reads. The home of
+    this reader for transcript scans: hooks/stall_watch.py checkin_minutes_ahead calls it. hooks/guard_ci_wait.py
+    ci_wait_minutes keeps its own reader, because its clock reads "now"."""
+    if not isinstance(inp, dict):
+        return None
+    waits = []
+    delay = inp.get("delay_minutes")
+    if isinstance(delay, str) and re.fullmatch(r"\d+(?:\.\d+)?", delay.strip()):
+        waits.append(float(delay))
+    elif isinstance(delay, (int, float)) and not isinstance(delay, bool):
+        waits.append(delay)
+    seconds = inp.get("delaySeconds")  # a ScheduleWakeup check-in
+    if isinstance(seconds, (int, float)) and not isinstance(seconds, bool):
+        waits.append(seconds / 60)
+    at = inp.get("at")
+    if isinstance(at, str) and when is not None:
+        from datetime import datetime
+        raw = at.strip()
+        try:
+            target = datetime.fromisoformat(raw[:-1] + "+00:00" if raw[-1:] in ("Z", "z") else raw)
+        except ValueError:  # an `at` that does not read leaves the waits already read standing
+            target = None
+        if target is not None and target.tzinfo is None and default_tz is not None:
+            target = target.replace(tzinfo=default_tz)
+        if target is not None and target.tzinfo is not None:
+            waits.append((target.timestamp() - when) / 60)
+    return max(waits) if waits else None
+
+
+def checkin_delay(use, when):
+    """The seconds a check-in call set at epoch seconds `when` waits before it fires, from its own input (checkin_wait_minutes:
+    delaySeconds, delay_minutes as a number or a string of digits, an `at` time), never below 0; else None. A check-in whose
+    input gives none of these (a cron expression, say) has no readable fire time here; queued_send_cleared reads a one-time
+    CronCreate's fire time from its result (cron_fire_time)."""
+    inp = use.get("input")
+    if not isinstance(inp, dict):
+        return None
+    minutes = checkin_wait_minutes(inp, when, _local_tzinfo() if isinstance(inp.get("at"), str) else None)
+    return None if minutes is None else max(minutes, 0) * 60
+
+
+def cron_fire_time(rec, pending):
+    """The fire time, in epoch seconds, a tool-result record `rec` gives for a CronCreate call whose id is in `pending`: the
+    record's toolUseResult.nextFireAt (epoch milliseconds), the only place a CronCreate's fire time appears. None when the
+    record answers none of them, is an error result, or gives no number there."""
+    res = rec.get("toolUseResult")
+    content = (rec.get("message") or {}).get("content")
+    if not isinstance(res, dict) or not isinstance(content, list):
+        return None
+    ms = res.get("nextFireAt")
+    if isinstance(ms, bool) or not isinstance(ms, (int, float)):
+        return None
+    if any(isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in pending
+           and b.get("is_error") is not True for b in content):
+        return ms / 1000
+    return None
+
+
+def queued_send_cleared(records, use_id, failed, checkin_tools, aliases=None):
+    """True when the queued desktop send `use_id` is shown to have reached a live session: a later record is a peer
+    message from the send's target; or a one-time check-in set after the send has fired (a later record whose time is the
+    check-in's time plus its own delay) and, in a record after that, a send that did not fail goes to a session other than
+    the target and its message names the target (the escalation). A target is a session id the send's `to` or `session_id`
+    names. A one-time CronCreate fires at the nextFireAt its result gives; a recurring one, or one whose result gives none,
+    never fires. `aliases` maps a target that names a session by alias (@parent) to that session's id, the id its peer
+    message carries. A check-in counts by its tool name (`one_time_checkin`), never by a part of it. One forward pass over
+    the records; the caller asks only for a queued send."""
+    def named(use):
+        return {(aliases or {}).get(t, t) for t in send_targets(use)}
+
+    targets, fire_times, fired, crons = None, [], False, set()
+    for rec in records:
+        if targets is None:
+            send = next((u for u in tool_uses(rec) if u.get("id") == use_id), None)
+            if send is not None:
+                targets = named(send)
+                if not targets:
+                    return False
+            continue
+        if peer_sender(rec) in targets:
+            return True
+        if rec.get("isSidechain"):
+            continue
+        uses = list(tool_uses(rec))
+        at = parse_utc_timestamp(rec.get("timestamp"))
+        # The record's own time can fire a check-in set earlier, so a send in this record can be the escalation; a check-in
+        # set in this record is added below, after the test, and never fires for itself.
+        fired = fired or (at is not None and any(at >= t for t in fire_times))
+        if fired and any(named(u) and not named(u) & targets and u.get("id") not in failed
+                         and any(t in str((u.get("input") or {}).get("message") or "") for t in targets)
+                         for u in uses):
+            return True
+        for use in uses:
+            if _checkin_tool(str(use.get("name", ""))) == "CronCreate" and one_time_checkin(use, failed, checkin_tools):
+                crons.add(use.get("id"))
+        cron_at = cron_fire_time(rec, crons)
+        if cron_at is not None:
+            fire_times.append(cron_at)
+        if at is None:
+            continue
+        for use in uses:
+            delay = checkin_delay(use, at)
+            if delay is not None and one_time_checkin(use, failed, checkin_tools):
+                fire_times.append(at + delay)
+    return False
+
+
+def _is_notice(rec, notice_frames=()):
+    """True for a queued message that is a machine's or a peer's, never the owner's typed words: a peer note, or text that opens
+    with one of `notice_frames` (shared_names MACHINE_TAGS and NOTICE_FRAMES, which the caller passes), past the app blocks at
+    its start."""
+    return is_peer(rec) or (bool(notice_frames) and opens_with_frame(rec, tuple(notice_frames)))
+
+
+def _holds_tool_result(rec):
+    """True when the user record `rec` carries a tool_result block."""
+    content = (rec.get("message") or {}).get("content")
+    return isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content)
+
+
+def last_incoming_index(records, acks=None, queued=False, after_reply=False, notice_frames=()):
+    """Index of the last incoming message (is_incoming), or None when the transcript has none. With `queued` true, a
+    queued_command attachment (queued_prompt) counts as incoming too: the message that reached the session while it ran.
+    With `after_reply` true, a queued notice or peer note (_is_notice, which reads `notice_frames`) counts only when it follows an
+    assistant's closing reply: one that arrives between two tool calls (the last main-session assistant or user record before it holds a tool call
+    or a tool result) joins the turn it arrives in and starts none. The owner's queued prompt always starts a turn. A user
+    message record starts a turn as before, except a Stop hook's feedback record, which starts none: the correction answers
+    the turn the hook refused.
 
     `acks` maps a sender id to the send targets that reach it. A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
     sends before it stay in the turn. The ack uses up that sender's targets, so only its first reply is an
     ack; a later message from it starts a turn."""
-    found, sent = None, set()
+    found, sent, between_calls = None, set(), False
     for i, rec in enumerate(records):
-        if is_incoming(rec):
+        queued_here = queued and queued_prompt(rec) is not None
+        if is_incoming(rec) or queued_here:
+            if after_reply and ((queued_here and between_calls and _is_notice(rec, notice_frames)) or is_stop_feedback(rec)):
+                continue
             reach = acks.get(peer_sender(rec), set()) if acks else set()
             if reach & sent:
                 sent -= reach
@@ -401,6 +710,12 @@ def last_incoming_index(records, acks=None):
         elif acks and not rec.get("isSidechain"):
             for use in tool_uses(rec):
                 sent |= send_targets(use)
+        if rec.get("isSidechain") or rec.get("type") == BLOB_TYPE:
+            continue
+        if rec.get("type") == "assistant":
+            between_calls = any(True for _ in tool_uses(rec))
+        elif rec.get("type") == "user":
+            between_calls = _holds_tool_result(rec)
     return found
 
 
@@ -423,11 +738,11 @@ def as_artifact_data(name, inp):
     a tool call. A claude-artifacts db_write (`slug` and `ops`, each op `{op, path, data, ifVersion}`) is the batch of those
     ops, each split into collection and doc_id from its `path` (`collection/doc_id`); an op `merge` reads as `update`, the
     write it does to an item's fields. A db_str_replace (`slug`, `path`,
-    `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc. The page's url comes from the slug, and the
+    `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc; a db_delete (`slug`, `path`) is a delete of that doc. The page's url comes from the slug, and the
     slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use. Any other
     call, a db_get included, and a call that already carries a url or an action, comes back as it is."""
     verb = tool_verb(name)
-    if (verb not in TOOL_WRITE_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
+    if (verb not in SHAPED_TOOL_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
             or "url" in inp or "action" in inp):
         return name, inp
     import layout  # lazy: only a db call needs it
@@ -441,8 +756,8 @@ def as_artifact_data(name, inp):
             if write.get("op") == "merge":  # the server's merge writes fields as an update does: readers know update
                 write["op"] = "update"
     else:
-        shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")}, action="str_replace",
-                      **_split_path(inp.get("path")))
+        shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")},
+                      action="str_replace" if verb == "str_replace" else "delete", **_split_path(inp.get("path")))
     return ARTIFACT_DATA[0], shaped
 
 
@@ -556,10 +871,11 @@ def undelivered_tool_use_ids(records):
     return undelivered
 
 
-def queued_tool_use_ids(records):
+def queued_tool_use_ids(records, failed=None):
     """The tool_use ids of desktop sends whose result carries the queued state and is no failure (by
-    `failed_tool_use_ids`). Only the result counts, never the send's input."""
-    failed = failed_tool_use_ids(records)
+    `failed_tool_use_ids`, which a caller that has it passes as `failed`). Only the result counts, never the send's
+    input."""
+    failed = failed_tool_use_ids(records) if failed is None else failed
     queued = set()
     for r in records:
         if r.get("type") != "user":

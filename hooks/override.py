@@ -36,6 +36,7 @@ writes, so a session cannot grant itself an override. It is valid only while now
   passes the gates below; none for any other prompt. The call fails closed. The rules:
     - The gates are the model ask's, one helper (_owner_ask): payload `source`, a notice start, pasted and notice blocks
       cut, a fired-task block, a promptSource `system` record, a cloud session's seed prompt.
+      Also session_wrote: text the session scheduled, a `claude -p` run, a child session's header (grants nothing; the first-word form too).
     - No judge call and no new grant for: no whole word `override` outside code spans (a pasted refusal line from
       offer() holds it only inside them), a NEGATIONS word or `off` within NEGATION_SPAN words of it, a `?`, two
       lengths, a decimal or compound length, or the whole word `opus` (the model ask owns it, and it takes no prompt that holds
@@ -108,10 +109,10 @@ deletes it sees no hold), at the next report or the owner's next typed prompt fo
 negate it keeps it. An old model-less file ends on `opus off` and its `until` only.
 A step grant also lifts that spawn, and nothing else: the owner's grant that triage writes on the lane's
 roadmap step (decision agent-model-cap). It lifts the model its `words` field names, Opus or Fable. take() reads it only
-on a spawn refusal that no held model lifted, from the local ref origin/roadmap in the call's cwd, never fetched: one git
-grep for the lane id, one git show per hit. The lane id is session_<x> for env CLAUDE_CODE_REMOTE_SESSION_ID=cse_<x>, else the
+on a spawn refusal that no held model lifted, from the local ref origin/<record branch> in the call's cwd, never fetched: one
+git cat-file --batch read of the step folder (lint/ruled_store.py step_records). The lane id is session_<x> for env CLAUDE_CODE_REMOTE_SESSION_ID=cse_<x>, else the
 payload's session id. Exactly one step must bind the lane, with status not done and a grant whose role
-is null or the spawn's role. A record that names the lane and cannot be read logs STEP_UNREAD.
+is null or the spawn's role. A record that names the lane and has the wrong shape, or a step file that is no JSON object when no record lifts, logs STEP_UNREAD.
 A file that is missing, unreadable or corrupt is no override. take() never raises into the guard: an
 error means no override, so the refusal stands.
 
@@ -123,7 +124,9 @@ override it was made for. The spent override file stays until a grant replaces i
 unreadable to a Windows racer mid-delete (CI, run 40303298492). grant() deletes markers older
 than CLAIM_KEEP.
 """
+import functools
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -132,11 +135,12 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 try:  # stdlib only: the one home of the machine-text tags, the model list and the config dir
-    from shared_names import MACHINE_TAGS, MODEL_FAMILIES, NOTICE_FRAMES, config_dir
+    from shared_names import DESKTOP_CHECKIN_TOOLS, MACHINE_TAGS, MODEL_FAMILIES, NOTICE_FRAMES, config_dir
     NOTICE_TAGS = MACHINE_TAGS + NOTICE_FRAMES
 except ImportError:  # a missing or stale helper: the keyword grants still run, the plain ask grants nothing
     NOTICE_TAGS = ()
     MODEL_FAMILIES = ()
+    DESKTOP_CHECKIN_TOOLS = ()
 
     def config_dir():  # a copy by need: an override file must stay readable while the helper lands late
         return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
@@ -194,6 +198,13 @@ BARE_NUMBER = re.compile(r"(\d+)(?![\w.,-])")
 FIRED_TASK = re.compile(r"<system-reminder>\s*This task fired at ")  # a fired scheduled task's block
 COMMAND_RECORDS = ("<local-command-caveat>", "<command-name>", "<command-message>", "<local-command-stdout>")
 SEED_READ_MAX = 1 << 20  # bytes of the transcript the seed check reads, from the top
+# Words the session or the harness wrote, never the owner (decision owner-override, The owner's words only). The header the
+# harness puts on a child session's first prompt (a bandaid: a text prefix, the one copy; the hook input and the transcript
+# hold no mark of it when the hook runs) and the loop wake-up's own frame.
+SESSION_TEXT_FRAME = re.compile(r"(?:(?:Background|Task) \(from the session that started this one\)|# Autonomous loop\b)")
+JUDGE_LABEL = "UserPromptSubmit"  # the label of the owner-word judges' judge-call lines (decision_watch.log_judge_call)
+SCHEDULED_MIN = 20  # characters: a shorter prompt is too short to be a check-in's text, so it is never matched to one
+UNATTENDED_ENV, UNATTENDED = "CLAUDE_CODE_SESSION_ATTENDED", "0"  # the harness sets it to 0 for a `claude -p` run: no owner types there
 DEFAULT_ASK_LENGTH = ("2", "h")
 HOLD_END_REPORT = "report"  # a hold's `end` value: it ends at the session's next report or the owner's next typed prompt
 SCOPE_CONTEXT_PROMPTS, SCOPE_CONTEXT_CHARS = 10, 2000  # the newest earlier prompts the scope read sees, and the cut of each
@@ -202,7 +213,7 @@ OPUS_RULE = "agent-model-cap"  # the one rule a held model lifts, and only its s
 # grant (OPUS_STANDING_ROLES in hooks/guard_agent_spawn.py). Explore is not in it: an Explore on Opus with no Audit: marker is
 # refused, and a model ask for explorers (MODEL_ROLES) or `override` lifts it (decision agent-model-cap).
 OPUS_ROLES = ("builder", "reviewer", "test-author", "record-writer", "claude-code-guide",
-              "general-purpose", "claude")
+              "general-purpose", "claude", "design-reviewer")
 # The roles a plain ask or its scope read can name: OPUS_ROLES less `claude`, which in prose addresses the assistant.
 ASK_ROLES = tuple(role for role in OPUS_ROLES if role != "claude")
 # The roles a model ask can name: ASK_ROLES and Explore, which has no Opus form of its own (an Explore on Opus is the
@@ -240,10 +251,14 @@ SERVICE_KIND, SERVICE_FOLDER = "service", "service"  # an in service file's kind
 # Names no in service grant may take: the rules and hooks that guard the session's own state or write and end the grants.
 # The pre-compact handoff family goes in by hook file and by rule id, so a grant for guard.py never lifts its rules.
 SERVICE_NEVER = ("load-brake", "guard-crash", "swlshiv_precompaction.py", "precompact_handoff.py", "reread_check.py", "local_time.py",
-                 "rm_prompt_answer.py", "compaction-audit", "handoff-checked-stamp", "handoff-item-desc",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
-                 "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread", "handoff-plan-unread")
+                 "rm_prompt_answer.py", "compaction-audit", "handoff-checked-stamp", "handoff-item-desc", "handoff-ruling-home",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
+                 "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread", "handoff-plan-unread",
+                 "agent-handoff-brief",
+                 "handoff-lost-ask")
 SERVICE_NAME = re.compile(r"[A-Za-z0-9][\w.-]*")  # a name that may be a file name under service/: no separator
 SERVICE_LINE = re.compile(r"in\s+service(?:\s+(off|here))?(?:\s+(\S+))?", re.I)  # `in service [off|here] [<name>]`
+BRAKE_MODES = ("light", "normal", "turbo")  # the load brake's modes (decision machine-load-brake, the modes): the one list
+BRAKE_LINE = re.compile(r"brake\s+(light|normal|turbo)(?:\s+([1-9]\d*)([mh]))?", re.I)  # `brake <mode> [<n>h|<n>m]`
 STEP_REF = "refs/remotes/origin/roadmap"  # the record branch as the lane last fetched it; never fetched here
 STEP_DIR = "roadmap/data/steps/"
 LANE_ENV, LANE_ENV_PREFIX, LANE_PREFIX = "CLAUDE_CODE_REMOTE_SESSION_ID", "cse_", "session_"
@@ -444,9 +459,7 @@ def _write_opus(session_id, path, at, length, role, said, model, end=None, log=T
     result = ("opus" if model == "opus" else "model", until, role, end, model)
     if not log:
         return result
-    detail = "%s until %s" % (", ".join(role) if isinstance(role, list) else role or "every role", ends)
-    if model != "opus":
-        detail = "model %s, %s" % (model, detail)
+    detail = "model %s, %s until %s" % (model, ", ".join(role) if isinstance(role, list) else role or "every role", ends)
     if end:
         detail += " (or the next report)"
     if said:
@@ -774,6 +787,48 @@ def _scoped_roles(scope_judge, text, context):
     return sorted({w.strip().lower() for w in named if isinstance(w, str)} & set(ASK_ROLES))
 
 
+def _logged(judge, session_id):
+    """`judge` (a call_judge function) bound to write its judge-call line for `session_id`. A judge that takes no `log_as`
+    (one a caller swapped in on call_judge) is returned as it is: its call writes no line."""
+    try:
+        takes = "log_as" in inspect.signature(judge).parameters
+    except (TypeError, ValueError):
+        takes = False
+    return functools.partial(judge, log_as=(JUDGE_LABEL, session_id)) if takes else judge
+
+
+def session_wrote(prompt, transcript):
+    """True when the prompt is words a session or the harness wrote, never the owner's typed turn: it grants nothing. The
+    prompt's own transcript record is not on disk when the hook runs (measured, Claude Code 2.1.345), and the payload holds
+    no source, so the record's isMeta, promptSource and wakeupSource cannot decide. What is on disk is the text the session
+    scheduled: the `prompt` of an earlier CronCreate or ScheduleWakeup call (DESKTOP_CHECKIN_TOOLS), which a fire hands back
+    unchanged. Three tests, the cheap ones first: (1) a `claude -p` run (env UNATTENDED_ENV is 0, outside a cloud lane, whose
+    env is unmeasured); (2) a child session's header or the loop frame (SESSION_TEXT_FRAME); (3) a prompt, whitespace
+    folded, at least SCHEDULED_MIN long, that equals one such `prompt`. Test 3 reads the transcript backward through
+    _records_backward, which parses only a line that names one of those tools, and stops at the first match: it reaches a
+    check-in set long before (a bound of the last MiB missed 9 of 100 in a count over 250 transcripts). Unknown (no path, an
+    unreadable file, no match) is False: the owner's words are not refused for a read that could not run."""
+    if not isinstance(prompt, str):
+        return False
+    if os.environ.get(UNATTENDED_ENV) == UNATTENDED and not os.environ.get(LANE_ENV):
+        return True
+    text = " ".join(_typed(prompt).split())
+    if SESSION_TEXT_FRAME.match(text):
+        return True
+    if len(text) < SCHEDULED_MIN or not DESKTOP_CHECKIN_TOOLS:
+        return False
+    named = re.compile(b"|".join(b'"' + re.escape(t.encode()) + b'"' for t in DESKTOP_CHECKIN_TOOLS))
+    for rec in _records_backward(transcript, only=named):
+        content = (rec.get("message") or {}).get("content") if rec.get("type") == "assistant" else None
+        for block in content if isinstance(content, list) else ():
+            sent = block.get("input") if isinstance(block, dict) and block.get("type") == "tool_use" \
+                and block.get("name") in DESKTOP_CHECKIN_TOOLS else None
+            said = sent.get("prompt") if isinstance(sent, dict) else None
+            if isinstance(said, str) and " ".join(said.split()) == text:
+                return True
+    return False
+
+
 def _owner_ask(prompt, source, transcript, wanted, strip_quotes=False):
     """The gates of the plain asks (grant_model_ask, grant_override_ask), the one home. Returns (text, found, seed) for a
     prompt that may go to a judge, else None. `text` is the prompt less its pasted and notice blocks. `found` is the
@@ -791,6 +846,8 @@ def _owner_ask(prompt, source, transcript, wanted, strip_quotes=False):
     if strip_quotes:
         text = _strip_quotes(text)
     if not wanted(text):
+        return None
+    if session_wrote(prompt, transcript):
         return None
     found = _tail_prompts(transcript)
     if _system_prompt_last(found, prompt):
@@ -873,7 +930,8 @@ def grant_model_ask(session_id, prompt, at, judge=None, transcript=None, source=
         return None  # a seed brief is the session that started this one speaking, never the owner's choice of a model
     try:
         if judge is None:
-            from call_judge import model_ask as judge
+            from call_judge import model_ask
+            judge = _logged(model_ask, session_id)
         family = judge(text)
     except Exception as exc:
         print("override: model ask clears the held model: %s" % " ".join(str(exc).split()), file=sys.stderr)
@@ -897,7 +955,8 @@ def grant_model_ask(session_id, prompt, at, judge=None, transcript=None, source=
         # scope read, and a kill must leave the every-role file. A valid answer then narrows it.
         _write_opus(session_id, path, at, length, None, said, family, end, log=False)
         if scope_judge is None:
-            from call_judge import opus_scope as scope_judge
+            from call_judge import opus_scope
+            scope_judge = _logged(opus_scope, session_id)
         try:
             roles = _scoped_roles(scope_judge, text, context)
         except BaseException:  # an interrupt or an exit during the read: log the every-role hold that stands
@@ -932,7 +991,7 @@ def grant(session_id, prompt, at, defer=True, transcript=None, source=None):
     the plain asks' gates (_owner_ask) refuse a notice, a fired task, an agent's `source`, and in a cloud session the
     seed brief, which its coordinator wrote. Only the line route reads the transcript."""
     typed = _typed(prompt)
-    got = _grant_first_word(session_id, typed, at, defer, source)
+    got = _grant_first_word(session_id, typed, at, defer, source, transcript)
     if got is None:
         got = _grant_end_word(session_id, typed)
         if got is not None:
@@ -949,7 +1008,7 @@ def grant(session_id, prompt, at, defer=True, transcript=None, source=None):
     return got
 
 
-def _grant_first_word(session_id, prompt, at, defer=True, source=None):
+def _grant_first_word(session_id, prompt, at, defer=True, source=None, transcript=None):
     """Write, replace or remove the session's override for one owner prompt. A `source` outside FIRST_WORD_SOURCES (an agent's,
     a loop or schedule wakeup's, a poll event's, the SDK's) grants nothing: the words are not the owner's, and this route reads
     no other gate. Returns (kind, until) for a
@@ -958,8 +1017,8 @@ def _grant_first_word(session_id, prompt, at, defer=True, source=None):
     with `defer` False for main's result."""
     said = PROMPT.match(prompt) if isinstance(prompt, str) else None
     path = _path(session_id)
-    if not said or path is None or source not in FIRST_WORD_SOURCES:
-        return None
+    if not said or path is None or source not in FIRST_WORD_SOURCES or session_wrote(prompt, transcript):
+        return None  # a check-in whose text starts with `override` is the session's own words (session_wrote)
     reason = " ".join(said.group(1).split())  # one log line: newlines and tabs fold to spaces
     word = WORD.fullmatch(reason)
     if not word and WORD.fullmatch(reason.split(" ")[0]):
@@ -1046,10 +1105,10 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
     keyword = first is not None
     form = _scoped_form(" ".join(first.group(1).split())) if first else None
     if form and form[3]:  # a hyphenated id grant() did not grant is no plain ask: no judge may widen it to a blanket grant
-        return _grant_first_word(session_id, prompt, at, defer=False, source=source)
+        return _grant_first_word(session_id, prompt, at, defer=False, source=source, transcript=transcript)
 
     def main():
-        return _grant_first_word(session_id, prompt, at, defer=False, source=source) if keyword else None
+        return _grant_first_word(session_id, prompt, at, defer=False, source=source, transcript=transcript) if keyword else None
 
     try:  # a gate that raises (a transcript read, an import) leaves main's result standing
         gated = _owner_ask(prompt, source, transcript, _override_wanted)
@@ -1061,7 +1120,8 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
         return main()
     try:
         if judge is None:
-            from call_judge import override_ask as judge
+            from call_judge import override_ask
+            judge = _logged(override_ask, session_id)
         said_yes = judge(gated[0]) is True
     except Exception as exc:
         print("override: plain ask grants nothing new: %s" % " ".join(str(exc).split()), file=sys.stderr)
@@ -1175,6 +1235,45 @@ def grant_service(session_id, prompt, at, transcript=None, source=None):
         return "service-refused", None, name, why
     _write_override(session_id if mode == "here" else None, _service_path(name), SERVICE_KIND, None, name.lower())
     return "service", None, name, mode == "here"
+
+
+def brake_mode_path():
+    """The brake mode file (decision machine-load-brake, the modes): <config dir>/state/brake-mode.json. The one home of the path:
+    grant_mode writes it and guard_load_brake.brake_mode reads it."""
+    return os.path.join(config_dir(), "state", "brake-mode.json")
+
+
+def grant_mode(session_id, prompt, at, transcript=None, source=None):
+    """The owner's brake mode words (decision machine-load-brake, the modes): `brake light`, `brake turbo 8h`, `brake turbo 30m`,
+    `brake normal`. Only an owner-typed prompt writes, as the whole prompt or a whole line of a prose prompt (_keyword_line),
+    through the gates of grant_service (_owner_ask), and a local or cloud seed brief writes nothing either (_seed_turn). An
+    agent's, a notice's, a system's, a loop's, a schedule's, a poll's and the SDK's words write nothing: the `source` gate is
+    OPUS_ASK_SOURCES. The file is {"mode", "until": an ISO time or null, "id": the session, "at"}; `brake normal` removes it. No
+    timer: the brake compares `until` when it reads the file. Returns ("brake", until, mode) for a mode, ("brake-off", None,
+    "normal") for `brake normal`, else None: not these words. Cost: a prompt with no whole line `brake ...` reads nothing."""
+    if not isinstance(prompt, str):
+        return None
+    typed = _typed(prompt)
+    try:
+        gated = _owner_ask(typed, source, transcript, lambda text: _keyword_line(text, BRAKE_LINE) is not None)
+        if gated is None or _seed_turn(gated[1], typed):
+            return None
+    except Exception as exc:  # a gate that cannot run writes nothing
+        print("override: brake mode writes nothing: %s" % " ".join(str(exc).split()), file=sys.stderr)
+        return None
+    mode, number, unit = BRAKE_LINE.fullmatch(_keyword_line(gated[0], BRAKE_LINE)).groups()
+    mode = mode.lower()
+    path = brake_mode_path()
+    if mode == "normal":
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        return "brake-off", None, "normal"
+    until = _length_end(at, number, unit) if number else None
+    _write(path, {"mode": mode, "until": until.astimezone(timezone.utc).isoformat() if until else None,
+                  "id": session_id if isinstance(session_id, str) else None, "at": at.astimezone(timezone.utc).isoformat()})
+    return "brake", until, mode
 
 
 def _sweep_claims(folder):
@@ -1475,47 +1574,48 @@ def _grant_family(grant):
 
 def _take_step(session_id, spawn_role, cwd, family="opus"):
     """STEP_LIFTED when the one step bound to this lane grants a spawn of spawn_role on the model `family`, STEP_UNREAD
-    when a record that names the lane cannot be read or has the wrong shape, else None. A grant lifts the model its words
-    name (_grant_family), Opus or Fable alike. Sets _step_read to the step the decision names."""
+    when a record that names the lane has the wrong shape, or a step file is no JSON object and no record lifts, else
+    None. A grant lifts the model its words name (_grant_family), Opus or Fable alike. Sets _step_read to the step
+    (or the unreadable file) the decision names."""
     global _step_read
     _step_read = None
     lane = _lane_id(session_id)
     if lane is None or not isinstance(cwd, str) or not cwd:
         return None
-    import git_reads  # lazy: only a spawn refusal that no held model lifted needs it
-    hits = git_reads._git(cwd, "grep", "-l", "-F", "-e", lane, STEP_REF, "--", STEP_DIR)
-    if hits is None or hits.returncode != 0:
-        return None  # no ref, no repository, no hit or a git error: no lift
+    from guard_core import lint_dir  # lazy: only a spawn refusal that no held model lifted needs the step reader
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.insert(0, lint)
+    import ruled_store  # lint/ruled_store.py, the one reader of the step folder
+    import ruling_home  # hooks/ruling_home.py, the one home of the git read timeout
+    records, state, bad = ruled_store.step_records(cwd, ruling_home.GIT_TIMEOUT)
+    if state != "ok":
+        return None  # no ref, no repository, no steps folder or a git error: no lift
     bound = []
-    for name in hits.stdout.splitlines():
-        if not name.strip():
-            continue
-        _step_read = name.rsplit("/", 1)[-1]
-        shown = git_reads._git(cwd, "show", name)
+    for slug in sorted(records):
+        step = records[slug]
+        if step.get("lane") != lane:
+            continue  # the id appears in another field or as part of a longer id
+        _step_read = slug + ".json"
         try:
-            if shown is None or shown.returncode != 0:
-                raise ValueError("unread")
-            step = json.loads(shown.stdout)
-            if not isinstance(step, dict):
-                raise ValueError("not a record")
-            if step.get("lane") != lane:
-                continue  # the id appears in another field or as part of a longer id
             grants = step.get("grants", [])
             if not isinstance(grants, list) or not isinstance(step.get("status"), str):
                 raise ValueError("record shape")
             roles = [(_grant_role(grant), _grant_family(grant)) for grant in grants]
         except (ValueError, KeyError, TypeError, AttributeError):
             return STEP_UNREAD
-        bound.append((str(step.get("id") or _step_read), step["status"], roles))
+        bound.append((str(step.get("id") or slug), step["status"], roles))
     _step_read = None
-    if len(bound) != 1:
-        return None  # no step or two steps bind the lane: no lift
-    step_id, status, roles = bound[0]
-    role = str(spawn_role).lower()
-    if status == "done" or not any((r is None or r == role) and held == family for r, held in roles):
-        return None
-    _step_read = step_id
-    return STEP_LIFTED
+    if len(bound) == 1:
+        step_id, status, roles = bound[0]
+        role = str(spawn_role).lower()
+        if status != "done" and any((r is None or r == role) and held == family for r, held in roles):
+            _step_read = step_id
+            return STEP_LIFTED
+    if bad:
+        _step_read = sorted(bad)[0]
+        return STEP_UNREAD  # a step file that is no JSON object may name the lane: refused, and logged as unread
+    return None  # no step or two steps bind the lane, or the grant lifts nothing here
 
 
 def step_read():

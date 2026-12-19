@@ -1,0 +1,1 @@
+- mod-version-bump-test-edits: The mod version bump check fires on test-only edits. Seen: 2026-12-12 x1

@@ -6,9 +6,9 @@ FAMILY = "brief-ids-in-roster"  # the role-word brief cases, and the decision re
 #    `Triage brief:`, `Batch runner brief:`) is read by the bare-id check, as a Grant or Lane brief is. The quote escape
 #    is unchanged.
 # 2. A send_message whose target session_id is not in the roster for the sender's repo is refused (rule
-#    target-id-in-roster). The roster is the record rows (the Standing sessions rows of CLAUDE.md on the roadmap ref),
-#    plus the ids the sender's own transcript shows from list_sessions, get_session and create_session results tagged
-#    with the sender's cs-repo. A lane's id on a lane notes line is no row, so it is not in the roster.
+#    target-id-in-roster). The roster is the live hat leases on origin (refs/remotes/origin/lease/<hat>), plus the ids
+#    the sender's own transcript shows from list_sessions, get_session and create_session results tagged with the
+#    sender's cs-repo. A CLAUDE.md hand row is no roster, and a lane's id on a lane notes line is no row either.
 # 3. The decision record holds the owner's words, the ruling's time, the SessionStart roster and the target check.
 #
 # The fixtures are section 43300's roster repos (roster_repo, ROSTER_REPO, ROSTER_FULL, ROSTER_EMPTY, ROSTER_UNREADABLE)
@@ -52,7 +52,7 @@ TGT_OTHER_TAG = "cs-repo:example-org/other-repo"  # a repo the sender is not in
 TGT_NEAR_LANE = ROSTER_LANE[:-1] + "8"  # the lane's id with its last character changed (ROSTER_LANE ends in 9)
 TGT_MESSAGE = "Status: PR 12 merged."  # no lane opener, so no brief rule reads it
 TGT_DIR = os.path.join(ROOT, "targetrec")
-TGT_RECORD_ROWS = (ROSTER_COORD, ROSTER_TRIAGE, ROSTER_RUNNER)  # the three record rows of ROSTER_REPO
+TGT_RECORD_ROWS = (ROSTER_COORD, ROSTER_TRIAGE, ROSTER_RUNNER)  # the three hat leases of ROSTER_REPO
 
 
 def tgt_path(name):
@@ -84,18 +84,22 @@ def tgt_create(tool_id, tags, sid, line=False):
 # so no reader depends on one form of session id. The uuids here are made up.
 ROSTER_LOCAL_ID = "local_6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a local standing session's roster row
 ROSTER_LOCAL_NEAR = "local_6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b37"  # that id with its last character changed
-ROSTER_LOCAL_LANE = "local_c04e7a19-2f6d-4b8e-9a31-5d7b2e8c4f60"  # a lane's local id, in no roster row
-ROSTER_ROW_LOCAL = ('- Batch runner, desktop (a standing session on this Mac): "batch runner 10 desktop", %s, since '
-                    '2026-11-20 09:00 CST.' % ROSTER_LOCAL_ID)
-ROSTER_LOCAL = os.path.join(ROOT, "roster-local")  # the roster with a local row beside the three cloud rows
+ROSTER_LOCAL_LANE = "local_c04e7a19-2f6d-4b8e-9a31-5d7b2e8c4f60"  # a lane's local id, in no roster source
+ROSTER_LOCAL_HOLDER = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # that desktop session's bare uuid, as a lease records it in holder:
+ROSTER_LOCAL_HAND = "local_0d9e8c7b-6a5f-4e3d-8c2b-1a0f9e8d7c6b"  # a local id on a CLAUDE.md hand row only: no lease names it
+ROSTER_ROW_LOCAL = ('- Consultant, desktop (a standing session on this Mac): "consultant desktop", %s, since '
+                    '2026-11-20 09:00 CST.' % ROSTER_LOCAL_HAND)
+ROSTER_LOCAL = os.path.join(ROOT, "roster-local")  # the roster with a desktop session's lease beside the three cloud leases
+LOCAL_LEASES = THREE_HATS + (("consultant", ROSTER_LOCAL_HOLDER, "consultant desktop", ROSTER_LOCAL_ID),)
 
 
 def build_local_roster():
     roster_repo(ROSTER_LOCAL, roster_claude_md([ROSTER_ROW_COORD, ROSTER_ROW_TRIAGE, ROSTER_ROW_RUNNER,
                                                 ROSTER_ROW_LOCAL]))
+    roster_leases(ROSTER_LOCAL, LOCAL_LEASES)
     text = roster_reads(ROSTER_LOCAL)
-    if text is None or ROSTER_LOCAL_ID not in text:
-        sys.exit("fixture setup failed in build_local_roster: %r does not hold its local row" % ROSTER_LOCAL)
+    if text is None or ROSTER_LOCAL_ID not in text or ROSTER_LOCAL_HAND in text:
+        sys.exit("fixture setup failed in build_local_roster: %r does not hold its local lease as its cases claim" % ROSTER_LOCAL)
 
 
 lazy_fixture([ROSTER_LOCAL], build_local_roster)
@@ -134,7 +138,7 @@ def tgt_send(name, expected, target, transcript=None, cwd=ROSTER_REPO, env=None,
         add(name, "allow", silent=True, **base)
 
 
-# Deny. The record rows are always in the roster, so a refusal with a record of rows prints them.
+# Deny. The three hat leases of ROSTER_REPO are always in the roster, so a refusal prints them.
 tgt_send("target-id-in-roster: a target one character off a record row is refused, and the refusal prints the rows",
          "deny", ROSTER_NEAR, carries=TGT_RECORD_ROWS, lacks=(ROSTER_NEAR,))
 tgt_send("target-id-in-roster: a target in no source is refused while the sender's transcript is readable", "deny",
@@ -145,16 +149,18 @@ tgt_send("target-id-in-roster: a lane id seen only on a list row tagged with ano
          ROSTER_LANE, transcript=tgt_path("list-other"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(ROSTER_LANE,))
 tgt_send("target-id-in-roster: a target one character off a listed id is refused", "deny", TGT_NEAR_LANE,
          transcript=tgt_path("list-same"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(TGT_NEAR_LANE,))
-# Full size: the five rows of the full roster are all printed, and a wrong id beside them is refused.
-tgt_send("target-id-in-roster: a wrong id beside the full roster's five rows is refused, and all five rows print", "deny",
+# Full size: the four hat leases of the full roster are all printed, and a wrong id beside them is refused.
+tgt_send("target-id-in-roster: a wrong id beside the full roster's four hat leases is refused, and all four print", "deny",
          ROSTER_WRONG, cwd=ROSTER_FULL, carries=tuple(FULL_IDS), lacks=(ROSTER_WRONG,))
 # Empty: the section holds only the template's placeholders, so a runner id names no row.
 tgt_send("target-id-in-roster: a runner id is refused against an empty roster that holds placeholders only", "deny",
          ROSTER_RUNNER, cwd=ROSTER_EMPTY)
 
-# Allow. A record row passes with no transcript; a lane seen in any of the three transcript results passes.
-tgt_send("target-id-in-roster: a target that is a record row is allowed", "allow", ROSTER_RUNNER)
-tgt_send("target-id-in-roster: the full roster's fifth row is allowed", "allow", ROSTER_ARBITER, cwd=ROSTER_FULL)
+# Allow. A hat lease holder passes with no transcript; a lane seen in any of the three transcript results passes.
+tgt_send("target-id-in-roster: a target that holds a hat lease is allowed", "allow", ROSTER_RUNNER)
+# The full roster's arbiter is a CLAUDE.md hand row with no lease, so it is no roster row and the target is refused.
+tgt_send("target-id-in-roster: the full roster's arbiter, a hand row with no lease, is refused", "deny", ROSTER_ARBITER,
+         cwd=ROSTER_FULL, carries=tuple(FULL_IDS), lacks=(ROSTER_ARBITER,))
 tgt_send("target-id-in-roster: a lane seen on a list row tagged with the sender's repo is allowed", "allow", ROSTER_LANE,
          transcript=tgt_path("list-same"), env=TGT_SELF_ENV)
 tgt_send("target-id-in-roster: a lane seen on a bare list row tagged with the sender's repo is allowed", "allow", ROSTER_LANE,
@@ -173,13 +179,16 @@ tgt_send("target-id-in-roster: a lane the sender created, tagged with another re
          ROSTER_LANE, transcript=tgt_path("create-other"), env=TGT_SELF_ENV)
 # Local ids. A local row that a roster names passes, as a cloud row does. A local id one character off a row, or in no
 # roster source, is refused, as an unlisted cloud id is.
-tgt_send("target-id-in-roster: a local id that a roster row names is allowed", "allow", ROSTER_LOCAL_ID, cwd=ROSTER_LOCAL)
-tgt_send("target-id-in-roster: a local id one character off a roster row is refused", "deny", ROSTER_LOCAL_NEAR,
+tgt_send("target-id-in-roster: a local id that a hat lease names is allowed", "allow", ROSTER_LOCAL_ID, cwd=ROSTER_LOCAL)
+# A local id on a CLAUDE.md hand row alone is no roster: no lease names it, so the target is refused.
+tgt_send("target-id-in-roster: a local id that only a hand row names is refused", "deny", ROSTER_LOCAL_HAND,
+         cwd=ROSTER_LOCAL, carries=TGT_RECORD_ROWS, lacks=(ROSTER_LOCAL_HAND,))
+tgt_send("target-id-in-roster: a local id one character off a hat lease is refused", "deny", ROSTER_LOCAL_NEAR,
          cwd=ROSTER_LOCAL, carries=TGT_RECORD_ROWS, lacks=(ROSTER_LOCAL_NEAR,))
 tgt_send("target-id-in-roster: a local id in no roster source is refused", "deny", ROSTER_LOCAL_LANE, cwd=ROSTER_LOCAL,
          carries=TGT_RECORD_ROWS, lacks=(ROSTER_LOCAL_LANE,))
 # The refusal of a cloud id against the mixed roster prints the local row too, so the listing holds every row.
-tgt_send("target-id-in-roster: a wrong cloud id against a roster with a local row is refused, and the refusal prints the local row",
+tgt_send("target-id-in-roster: a wrong cloud id against a roster with a local lease is refused, and the refusal prints the local lease",
          "deny", ROSTER_WRONG, cwd=ROSTER_LOCAL, carries=(ROSTER_LOCAL_ID,), lacks=(ROSTER_WRONG,))
 # A local lane the sender saw on a list row, or made with a Created session line, passes as a cloud lane does.
 tgt_send("target-id-in-roster: a local lane seen on a list row tagged with the sender's repo is allowed", "allow",
@@ -209,8 +218,9 @@ lazy_fixture([TGT_WRAP], build_tgt_wrap)
 
 
 def tgt_stderr_check():
-    """The roadmap ref is unreadable and the transcript is a folder: the send is allowed, and stderr holds one line
-    that says the roster is unknown. Unknown, never clear."""
+    """A roadmap ref and a lease ref are unreadable, and the transcript is a folder: the send is allowed, and stderr holds
+    one line that says the roster is unknown. Unknown, never clear. With no lease ref readable the roster is not empty,
+    it is unknown, so the fixture breaks the lease ref git reads (section 43300's ROSTER_UNREADABLE)."""
     stderr_file = os.path.join(TGT_WRAP_DIR, "unreadable.stderr")
     got, reason = decide({
         "raw": None, "tool": ROSTER_SEND, "cwd": ROSTER_UNREADABLE, "session": None, "env_path": None,

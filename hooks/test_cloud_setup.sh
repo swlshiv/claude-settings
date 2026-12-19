@@ -24,7 +24,6 @@ ORIGIN="https://github.com/swlshiv/claude-settings.git"
 RAW_REPO="https://raw.githubusercontent.com/swlshiv/claude-settings"  # the org repo cloud-setup.sh fetches from (its REPO)
 DEAD_RAW="http://127.0.0.1:9/raw"
 DEAD_PROXY="http://127.0.0.1:9"
-BASE_PATH="$PATH"
 ONLY="$*"
 
 PASS=0
@@ -44,6 +43,13 @@ fi
 mkdir -p "$RUN" || { echo "FAIL - run folder: the folder could not be made"; exit 1; }
 trap 'rm -rf "$RUN"' EXIT
 
+# Case h runs install.sh under the real uname, and install.sh writes the user PATH through reg.exe on Windows. The stub
+# goes first on PATH for every run here, and run_script passes its override, so no run reaches the real reg.exe.
+# shellcheck source=../testing/reg_stub.sh
+. "$REPO_ROOT/testing/reg_stub.sh"  # the one home of the reg.exe stub
+reg_stub_suite "$RUN/reg-stub"
+BASE_PATH="$PATH"  # after the stub, so run_script's env -i keeps it first
+
 # shellcheck source=../testing/tracked_tree.sh
 TRACKED_ROOT=$REPO_ROOT
 . "$TRACKED_ROOT/testing/tracked_tree.sh"  # copies what git lists, so no fixture lists files
@@ -51,9 +57,14 @@ TRACKED_ROOT=$REPO_ROOT
 
 # The checkout every case copies: the repo's tracked files, with origin set to the GitHub URL.
 MASTER="$RUN/master"
-if ! copy_tracked "$MASTER" .; then
-  echo "FAIL - fixture: tracked_tree.sh could not copy the repo"
-  exit 1
+# A copy with no .git (a red run's source export) has no git list, so it walks the tree, as test_install_src.sh does.
+# The extract runs after a cd: tar -C reads a drive letter such as C: as a host name on Windows.
+if [ -e "$REPO_ROOT/.git" ]; then
+  copy_tracked "$MASTER" . || { echo "FAIL - fixture: tracked_tree.sh could not copy the repo"; exit 1; }
+else
+  mkdir -p "$MASTER" && ( cd "$REPO_ROOT" && find . -path ./.git -prune -o -type f -print0 ) \
+    | tar -cf - --null -T - | ( cd "$MASTER" && tar -xf - ) \
+    || { echo "FAIL - fixture: the tree walk could not copy the repo"; exit 1; }
 fi
 git -C "$MASTER" init -q -b master
 git -C "$MASTER" remote add origin "$ORIGIN"
@@ -109,7 +120,7 @@ run_script() {
   rs_s=$3
   rs_extra=${4:-}
   rs_t0=$(date +%s)
-  ( cd "$rs_c/cwd" && env -i PATH="$rs_c/bin:$BASE_PATH" HOME="$rs_c/home" \
+  ( cd "$rs_c/cwd" && env -i "$REG_STUB_ENV" PATH="$rs_c/bin:$BASE_PATH" HOME="$rs_c/home" \
       CLAUDE_CONFIG_DIR="$rs_c/cfg" TMPDIR="$rs_c/tmp" GIT_CEILING_DIRECTORIES="$rs_c/cwd" \
       CLAUDE_SETTINGS_SEARCH_ROOTS="$rs_c/roots" CLAUDE_SETTINGS_RAW="$DEAD_RAW" \
       CLAUDE_SETTINGS_TEMP_ROOTS="$rs_c/no-such-temp-root" \
@@ -642,6 +653,31 @@ caseSweep() {
   fi
 }
 
+# ---- alias1: a checkout whose origin is a gh: alias names the repo only through insteadOf, and the setup finds it ----
+# local_install_sh reads the origin config value first. The alias does not match there, so it reads `remote get-url origin`,
+# which applies insteadOf. The checkout's install.sh exits 3, so the verdict shows that copy ran. The uname stub answers
+# only the gate that reads it, so the case runs on any host; the origin match is what it tests.
+caseAlias1() {
+  name="alias1: a checkout whose origin is a gh: alias (insteadOf) is found through get-url, and its install.sh runs"
+  c=$(new_case caseAlias1)
+  add_checkout "$c"
+  git -C "$c/roots/claude-settings" config remote.origin.url gh:swlshiv/claude-settings.git
+  git -C "$c/roots/claude-settings" config "url.https://github.com/.insteadOf" gh:
+  exiting_install "$c" 3
+  printf '#!/bin/sh\necho Linux\n' > "$c/bin/uname"
+  chmod +x "$c/bin/uname"
+  fake_curl "$c" fail
+  run_setup "$c" alias1
+  v=$(verdict_text "$c/out-alias1.txt")
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "exit $rc: $(brief "$c/out-alias1.txt")"
+  elif [ "$v" != "claude-settings setup: exit 3" ]; then
+    bad "$name" "the setup did not run the checkout's install.sh (want exit 3): $v"
+  else
+    ok "$name"
+  fi
+}
+
 run() {
   if [ -n "$ONLY" ]; then
     case " $ONLY " in *" $1 "*) ;; *) return 0 ;; esac
@@ -667,6 +703,7 @@ run caseVF1
 run caseVF2
 run caseVREF
 run caseSweep
+run caseAlias1
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -35,6 +35,7 @@ import layout  # noqa: E402  the waiting page and record branch readers (lint/la
 import shared_names  # noqa: E402  the one home of the tag names (hooks/shared_names.py), on the path build set
 import guard_merge  # noqa: E402  the guard's lane-form rule (_on_lane_form), which the ready-pull case reads (hooks/guard_merge.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
+import spot_check_pack  # noqa: E402  the one home of the last-run fields (lint/spot_check_pack.py LAST_RUN_FIELDS)
 
 # Made in setUpModule, not at import, so a helper that imports make_repo leaks no folder.
 RUN_FOLDER = None
@@ -106,6 +107,53 @@ def run_build_streams(*argv):
 def run_build(*argv):
     code, out, err = run_build_streams(*argv)
     return code, out + err
+
+
+PAGE_SENTINEL = "a page from an earlier build\n"  # seeded at --out: a refused --status-json build leaves it as it is
+KEPT_STATUS = "a status file from an earlier good build\n"  # seeded at --status-json: a build with no data leaves it as it is
+FILE_PARENT_WORDS = r"not a folder|is a file|regular file|not a directory"
+
+
+def run_status_build(*argv):
+    """(code, out, err, crash) of build.main(argv) for a --status-json case. A message on SystemExit is exit 1 with the
+    message on stderr, as the interpreter prints it. An exception the build lets out is `crash`, so a case can check what
+    the build wrote before it crashed."""
+    out, err = io.StringIO(), io.StringIO()
+    code, crash = 0, None
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            build.main(list(argv))
+        except SystemExit as e:
+            code = e.code
+        except Exception as e:
+            crash = "%s: %s" % (type(e).__name__, e)
+    if isinstance(code, str):
+        err.write(code + "\n")
+        code = 1
+    return (0 if code is None else code), out.getvalue(), err.getvalue(), crash
+
+
+def snapshot(path):
+    """What a path holds: its bytes, a folder's names, or nothing. A None path holds nothing a case can read."""
+    if path is None:
+        return ("no path",)
+    p = pathlib.Path(path)
+    if p.is_dir():
+        return ("folder", sorted(os.listdir(p)))
+    if p.is_file():
+        return ("file", p.read_bytes())
+    return ("absent",)
+
+
+def can_write_into(folder):
+    """True when this account can create a file in `folder`. The unwritable-parent row needs a folder it cannot write."""
+    probe = pathlib.Path(folder) / "probe"
+    try:
+        probe.write_text("x", encoding="utf-8")
+    except OSError:
+        return False
+    probe.unlink()
+    return True
 
 
 def fixture_env():
@@ -227,6 +275,7 @@ class Fixture(unittest.TestCase):
         self.repo = make_repo(self.tmp.name, steps=self.STEPS)
         self.data = self.repo / "roadmap" / "data"
         self.out = pathlib.Path(self.tmp.name) / "page.html"
+        self.status = pathlib.Path(self.tmp.name) / "status.json"
         self.live = pathlib.Path(self.tmp.name) / "live.json"
         # The one home of the GitHub read's environment and seam: no case reads a caller's token or the network.
         # A case that needs a read sets a token and serves pages through serve_pulls (UpkeepFixture).
@@ -261,6 +310,16 @@ class Fixture(unittest.TestCase):
         self.code = code
         self.assertIn(code, expect, out)
         return self.out.read_text(encoding="utf-8"), out
+
+    def status_from_main(self, *extra):
+        """(text, output) of a build from main that writes --status-json to self.status, with no --out. The build must take
+        the flag and write the file; both are checked before any content is read."""
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--status-json", str(self.status), *extra)
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertIn(code, (0, None), out)
+        self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+        return self.status.read_text(encoding="utf-8"), out
 
     def write_live(self, value):
         self.live.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
@@ -2682,6 +2741,64 @@ class UntouchedInLivePhase(UpkeepFixture):
                                  "the unreadable step is listed, and the fresh active step is not")
 
 
+class UntouchedRowByPhase(UpkeepFixture):
+    """The upkeep row `untouched 5 days in a live phase` stays one entry per step up to build.STALE_LIST_MAX steps. Over
+    that it prints one line per phase instead: the phase, its untouched count, and its oldest build.STALE_OLDEST steps
+    with their age in days. At most build.STALE_PHASES phases get a line; the rest fold into one `other phases` line.
+    The count in the summary is still every untouched step. The row never changes the exit code."""
+
+    ROW = "untouched 5 days in a live phase"
+
+    def commit_phases(self, phases, per_phase):
+        """Each phase holds one fresh doing step (so it is live) and per_phase todo steps, `<phase>-s<i>`, i days older
+        than 10 days. Returns the build output."""
+        order = 0
+        for ph in phases:
+            order += 1
+            self.write_step(ph + "-doing", dict(STEP, status="doing", phase=ph, note="Working.", updatedAt=iso_ago(5), order=order))
+            for i in range(per_phase):
+                order += 1
+                self.write_step("%s-s%02d" % (ph, i), dict(STEP, status="todo", phase=ph, note="Waits.",
+                                                           updatedAt=iso_ago((10 + i) * 24 * 60), order=order))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "steps")
+        return self.build_from_main()[1]
+
+    def row_lines(self, out):
+        """The row's own printed lines: its first line and the indented lines that follow it."""
+        lines = out.splitlines()
+        start = next(i for i, l in enumerate(lines) if l.startswith("  %s: " % self.ROW))
+        end = start + 1
+        while end < len(lines) and lines[end].startswith("    "):
+            end += 1
+        return lines[start:end]
+
+    def test_over_the_limit_the_row_groups_by_phase_with_the_oldest_steps(self):
+        out = self.commit_phases(["alpha", "beta"], build.STALE_LIST_MAX)  # 2 x limit steps, so over it
+        count, _ = self.row(out, self.ROW)
+        self.assertEqual(count, 2 * build.STALE_LIST_MAX, "the summary still counts every untouched step")
+        lines = self.row_lines(out)
+        self.assertEqual(len(lines), 3, "one head line and one line per phase:\n%s" % "\n".join(lines))
+        top = "alpha-s%02d (%dd)" % (build.STALE_LIST_MAX - 1, 10 + build.STALE_LIST_MAX - 1)
+        self.assertIn(top, lines[1], "a phase line names its oldest step with its age")
+        self.assertEqual(lines[1].count("-s"), build.STALE_OLDEST, "a phase line names only its oldest steps")
+        self.assertIn("alpha: %d" % build.STALE_LIST_MAX, lines[1])
+
+    def test_many_phases_fold_into_one_line_and_the_row_stays_short(self):
+        phases = ["p%02d" % i for i in range(build.STALE_PHASES + 3)]
+        out = self.commit_phases(phases, 2)  # over the limit by phase count: STALE_PHASES + 3 phases of 2
+        self.assertGreater(2 * len(phases), build.STALE_LIST_MAX)
+        lines = self.row_lines(out)
+        self.assertEqual(len(lines), 1 + build.STALE_PHASES + 1, "head, one line per shown phase, one other-phases line")
+        self.assertIn("other phases: 3 phases, 6 steps", lines[-1])
+
+    def test_at_or_under_the_limit_the_row_lists_each_step(self):
+        out = self.commit_phases(["alpha"], build.STALE_LIST_MAX)
+        _, detail = self.row(out, self.ROW)
+        self.assertEqual(len(self.entries(detail)), build.STALE_LIST_MAX)
+        self.assertEqual(len(self.row_lines(out)), 1)
+
+
 class LiveStatusPhase(UpkeepFixture):
     """A phase is live when it holds an open step whose status is in build.LIVE_STATUS (doing, and the legacy active).
     The two rows, `untouched 5 days in a live phase` (updatedAt STALE_DAYS old or more) and `no note in a live phase`
@@ -2755,15 +2872,16 @@ class LiveStatusPhase(UpkeepFixture):
         self.assertEqual(literal, [], "upkeep spells a status word itself, at these lines of its source; "
                                       "it must read the status constants in build")
 
-    def test_thirty_stale_steps_in_a_live_phase_are_all_listed(self):
+    def test_thirty_stale_steps_in_a_live_phase_are_all_counted_and_grouped(self):
+        # Re-pointed (owner approved the grouped row at 17:57 CST Dec 6, relayed by the coordinator in the backlog-health brief; the ruling is not yet filed in the ruled store): over build.STALE_LIST_MAX the row prints a phase
+        # line, not 30 ids. What the old case protected holds: no step drops out of the count, and the line says 30.
         self.commit_step("build-doing", status="doing", phase="build", note="Working.", updatedAt=iso_ago(5), order=1)
-        ids = sorted("ready-%02d" % i for i in range(30))
-        for n, sid in enumerate(ids, start=2):
+        for n, sid in enumerate(sorted("ready-%02d" % i for i in range(30)), start=2):
             self.commit_step(sid, status="ready", phase="build", note="Parked for a lane.",
                              updatedAt=self.ten_days_ago(), order=n)
-        (count, stale), _ = self.stale_and_empty()
-        self.assertEqual(count, 30, "all 30 stale ready steps in build are counted")
-        self.assertEqual(stale, ids, "the row lists all 30, with no cut-off for a long list")
+        _, out = self.build_from_main()
+        self.assertEqual(self.row(out, self.STALE)[0], 30, "all 30 stale ready steps in build are counted")
+        self.assertIn("    build: 30 (", out, "the phase line says 30")
 
     def test_folded_blocked_and_queued_steps_are_read_by_neither_row(self):
         self.commit_step("build-doing", status="doing", phase="build", note="Working.", updatedAt=iso_ago(5), order=1)
@@ -3072,6 +3190,41 @@ class NotesExpiryRow(UpkeepFixture):
 
     def test_a_checkout_with_no_note_folder_reads_empty(self):
         self.assertEqual(self.row(self.build_on("2026-12-18"), self.ROW), (0, ""))
+
+
+class DebtsRow(UpkeepFixture):
+    """The upkeep row `open debts`: the count of debt files in the checkout, and in its detail the slug that
+    `check_record_slugs.py --next-debt` names (highest Seen count, then oldest date, then slug). Never changes the exit code."""
+
+    ROW = "open debts"
+
+    def write_debts(self, **debts):
+        folder = self.repo / "docs" / "debts"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "README.md").write_text("# Debts\n", encoding="utf-8")  # not a debt
+        for slug, seen in debts.items():
+            slug = slug.replace("_", "-")
+            (folder / (slug + ".md")).write_text("# %s\n\n%s\n" % (slug, seen), encoding="utf-8")
+
+    def test_the_row_counts_the_debts_and_names_the_one_next_debt_names(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2", gamma="")
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW), (3, "next: beta"))
+        self.assertEqual(self.code, 0, "the row never changes the exit code")
+
+    def test_the_named_slug_is_the_next_debt_flag_s(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2")
+        flag = subprocess.run([sys.executable, str(HERE.parent.parent / "lint" / "check_record_slugs.py"), "--next-debt"],
+                              cwd=self.repo, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW)[1], "next: " + flag)
+
+    def test_the_row_reads_the_debt_folder_once(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2")
+        with mock.patch.object(build.check_record_slugs, "open_debts", wraps=build.check_record_slugs.open_debts) as reads:
+            self.assertEqual(build.debts_summary(str(self.repo)), (2, "next: beta"))
+        self.assertEqual(reads.call_count, 1, "one listing and one read per debt, as the row's cost says")
+
+    def test_a_checkout_with_no_debts_reads_empty(self):
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW), (0, ""))
 
 
 class RulingsWithNoStep(UpkeepFixture):
@@ -4999,6 +5152,150 @@ def baked(text, key):
     return json.JSONDecoder().raw_decode(text, at)[0]
 
 
+class SpotCheckRow(UpkeepFixture):
+    """The upkeep row `test spot check`: the weekly spot check of the added tests (lint/spot_check_pack.py). Its last-run file
+    is roadmap/data/meta/test-spot-check.json on the record branch: {"commit": the commit judged, "since": the commit the run
+    started from, "time": ISO UTC when the run judged it, "packCount": the packs the run wrote, "notChecked": the packs that
+    held no plant, "packs": [{"pack": id, "score": text, "trusted": bool}, ...]}.
+    Over 7 days old with every pack present and trusted: due, with the pack command for the commit judged. A pack untrusted,
+    or fewer packs than the run wrote: due, with the pack command from "since". A missing file: due, from the seed commit.
+    A cut-off file, or one that parses but lacks a field: unknown. Each row that reads a whole file ends with the pack tally,
+    "N packs, N checked, N not checked". The row shows only in a checkout that holds the plants file
+    (lint/spot_check_labelled.json). The clock is fake (P5)."""
+
+    ROW = "test spot check"
+    PLANTS = "lint/spot_check_labelled.json"
+    NOW = "2026-12-12T14:50:00Z"
+    OLD = "2026-12-04T14:50:00Z"  # 8 days before NOW: due
+    FRESH = "2026-12-06T14:50:00Z"  # 6 days before NOW: not due
+    COMMIT = "5bbe377cc4"
+    SINCE = "7f3a9c1e20"  # the commit the run started from
+
+    def setUp(self):
+        super().setUp()
+        clock = mock.patch.object(build, "datetime", fixed_clock(self.NOW))
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def plants_file(self):
+        """Commit the plants file on main. The row shows only in a checkout that holds it."""
+        self.on_main()
+        (self.repo / "lint").mkdir()
+        (self.repo / self.PLANTS).write_text("[]\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "plants")
+
+    def meta_file(self, stem, text):
+        """Commit `text` as roadmap/data/meta/<stem>.json on the record branch, raw, so a case can write bad JSON."""
+        git(self.repo, "checkout", "-q", "roadmap")
+        (self.data / "meta" / (stem + ".json")).write_text(text, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "meta " + stem)
+
+    def last_run(self, text):
+        """Commit `text` as the last-run file on the record branch, raw, so a case can write bad JSON."""
+        self.meta_file("test-spot-check", text)
+
+    def last_run_json(self, when, packs=(("p1", "found 2 of 2", True),), count=1, not_checked=0):
+        packs_list = [{"pack": p, "score": s, "trusted": t} for p, s, t in packs]
+        fields = dict(zip(spot_check_pack.LAST_RUN_FIELDS,
+                          (when, packs_list, self.COMMIT, self.SINCE, count, not_checked)))
+        return json.dumps(fields)
+
+    def test_last_run_eight_days_old_with_trusted_packs_is_due_with_the_pack_command(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)  # scope: the row is in the output before its text is read (P7)
+        self.assertEqual(count, 1, out)
+        self.assertIn("due", detail, "an eight-day-old last-run file is not due:\n" + out)
+        self.assertIn("lint/spot_check_pack.py --since %s" % self.COMMIT, detail,
+                      "the due row names no pack command:\n" + out)
+
+    def test_last_run_six_days_old_is_not_due(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.FRESH))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 0, out)
+        self.assertEqual(detail, "1 packs, 1 checked, 0 not checked", "the green row does not end with the pack tally:\n" + out)
+
+    def test_untrusted_pack_is_due_even_when_the_last_run_is_old(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD, packs=(("p1", "found 1 of 2", False),)))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (not trusted: p1; 1 packs, 1 checked, 0 not checked): "),
+                        "an untrusted pack row is not due with its tally:\n" + out)
+        self.assertIn("--since %s " % self.SINCE, detail, "an untrusted pack does not print the command from since:\n" + out)
+
+    def test_pack_missing_from_the_last_run_is_due(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD, packs=(("p1", "found 2 of 2", True),), count=2))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (the run wrote 2 packs, the last-run file holds 1): "),
+                        "a pack the run wrote is missing, and the row is not due:\n" + out)
+        self.assertIn("--since %s " % self.SINCE, detail, "fewer packs than the run wrote do not print the command from since:\n" + out)
+        self.assertNotIn(self.COMMIT, detail, "fewer packs than the run wrote print the commit judged:\n" + out)
+
+    def test_missing_last_run_is_due(self):
+        self.plants_file()
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (no last run"), "a missing last-run file is not due:\n" + out)
+        self.assertIn("--since 816aaff2d7 ", detail, "a missing last-run file does not print the command from the seed:\n" + out)
+
+    def test_malformed_last_run_does_not_stop_the_build_and_reads_unknown(self):
+        self.plants_file()
+        self.last_run('{"commit": "%s", "time": ' % self.COMMIT)  # cut off, as a half-written file is
+        self.on_main()
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+        self.assertIsNone(crash, "the build crashed on a malformed last-run file: %s" % crash)
+        self.assertEqual(code, 0, out + err)
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("unknown"), "a cut-off last-run file is not unknown:\n" + out)
+        self.assertIn("cut off", detail, "a cut-off last-run file reads unknown with no cause:\n" + out)
+        self.assertIn("--since 816aaff2d7 ", detail, "a cut-off last-run file does not print the command from the seed:\n" + out)
+
+    def test_a_cut_off_meta_file_other_than_the_last_run_stops_the_build(self):
+        self.meta_file("phases", '{"phases": [')  # cut off, as a half-written file is; the last-run file above still builds
+        self.on_main()
+        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+        self.assertTrue(crash is not None or code != 0, "the build finished on a cut-off phases.json:\n" + out + err)
+        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL, "the build wrote a page past a cut-off phases.json")
+
+    def test_last_run_that_parses_but_lacks_a_field_reads_unknown(self):
+        self.plants_file()
+        text = json.loads(self.last_run_json(self.OLD))
+        del text["time"]  # parses, and holds every other field
+        self.last_run(json.dumps(text))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("unknown"), "a last-run file without its time does not read unknown:\n" + out)
+
+    def test_the_due_row_prints_the_whole_command_from_origin_main(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD))
+        _, out = self.build_from_main()
+        _, detail = self.row(out, self.ROW)
+        self.assertIn('git fetch origin main && python3 lint/spot_check_pack.py --since %s --head origin/main --out "$(mktemp -d)/packs"'
+                      % self.COMMIT, detail,
+                      "the due row does not print the whole command from origin/main:\n" + out)
+
+    def test_no_plants_file_means_no_row(self):
+        """Control: a checkout without the plants file shows no spot-check row, even with a stale last-run file."""
+        self.last_run(self.last_run_json(self.OLD))
+        _, out = self.build_from_main()
+        self.assertNotIn(self.ROW, out, "a checkout with no plants file shows the row:\n" + out)
+
+
 class BlockOnly(Fixture):
     """--block writes only the roadmap data block, for the page writer to splice in
     (one-page notes, "Build constraints": the build never publishes and never writes ROADMAP_DB)."""
@@ -5040,6 +5337,8 @@ class BlockOnly(Fixture):
         got, want = baked(block, "window.ROADMAP_BUILD = "), build_info(page)
         got.pop("builtAt"), want.pop("builtAt")  # the build time differs between the two builds
         self.assertEqual(got, want)
+        status, _ = self.status_from_main()
+        self.assertEqual(json.loads(status), data, "--status-json wrote other data than render_block embeds")
 
     def test_no_record_branch_bakes_null_data_and_says_why(self):
         self.on_main()
@@ -5053,12 +5352,35 @@ class BlockOnly(Fixture):
         steps = next(p for p in baked(block, "window.ROADMAP_BUILD = ")["panels"] if p["name"] == "Steps")
         self.assertTrue(steps["read"].startswith("unknown"), steps)
         self.assertIn("no-such-branch", steps["read"])
+        # --status-json on the same missing record branch writes nothing: it never replaces a good status file with null.
+        self.on_main()
+        absent = pathlib.Path(self.tmp.name) / "absent-status.json"
+        self.status.write_text(KEPT_STATUS, encoding="utf-8")
+        ref = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "--verify", "--quiet", "no-such-branch"],
+                             capture_output=True)
+        self.assertNotEqual(ref.returncode, 0, "the fixture has a no-such-branch ref, so the record branch is not missing")
+        for label, path in (("a status file that is there", self.status), ("no status file", absent)):
+            with self.subTest(status=label):
+                before = snapshot(path)
+                code, out, err, crash = run_status_build("--repo", str(self.repo), "--record-branch", "no-such-branch",
+                                                         "--status-json", str(path))
+                self.assertIn("steps unknown", out + err, "the build did not reach the no-record-branch report:\n" + out + err)
+                self.assertIsNone(crash, "the build crashed: %s" % crash)
+                self.assertEqual(snapshot(path), before, "--status-json changed %s on a missing record branch" % label)
+                self.assertEqual(code, 1, "--status-json exited %s on a missing record branch, not 1:\n%s" % (code, out + err))
+                self.assertIn("no-such-branch", err, "the reason for the missing record branch is not on stderr:\n" + err)
 
     def test_on_the_record_branch_it_still_writes_only_the_out_file(self):
         code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out))
         self.assertIn(code, (0, None), out)
         self.assertTrue(self.out.exists())
         self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the page was written too")
+        with self.subTest(flag="--status-json"):
+            code, out = run_build("--repo", str(self.repo), "--status-json", str(self.status))
+            self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+            self.assertIn(code, (0, None), out)
+            self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+            self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "--status-json wrote the page too")
 
     def test_markup_in_the_data_cannot_end_the_block_early(self):
         # A closing script tag, comment openers, a lone quote and a second line, all in one note.
@@ -5069,6 +5391,102 @@ class BlockOnly(Fixture):
         self.assertEqual(block.count("</script>"), 1)
         self.assertEqual(block.count("<!--"), 2, "a comment opener from the data reached the block")
         self.assertEqual(baked(block, "window.ROADMAP_DATA = ")["steps"]["c1"]["note"], note)
+
+
+def unsorted_keys(text):
+    """The key lists, in file order, of each JSON object in `text` whose keys are not sorted. Canonical JSON sorts them."""
+    bad = []
+
+    def pairs_hook(pairs):
+        keys = [k for k, _ in pairs]
+        if keys != sorted(keys):
+            bad.append(keys)
+        return dict(pairs)
+
+    json.loads(text, object_pairs_hook=pairs_hook)
+    return bad
+
+
+class StatusJson(Fixture):
+    """--status-json PATH writes the data render_block embeds (window.ROADMAP_DATA) to PATH, as canonical JSON. The data and
+    the page rule are pinned in BlockOnly; these cases pin determinism, the bad PATHs that refuse before anything is written,
+    and the flag with --block."""
+
+    def test_two_runs_on_one_store_write_identical_bytes_in_sorted_key_order(self):
+        # Two clocks hours apart: a build time in the file would make the two runs write different bytes.
+        with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T10:00:00Z")):
+            first_text, _ = self.status_from_main()
+        first = self.status.read_bytes()
+        self.status.unlink()
+        with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T16:30:00Z")):
+            self.status_from_main()
+        self.assertEqual(self.status.read_bytes(), first, "two runs on one store wrote different bytes")
+        self.assertIn("c1", json.loads(first_text)["steps"], "the status file holds no steps, so the order check would pass")
+        self.assertEqual(unsorted_keys(first_text), [], "the status file does not sort its keys at every level")
+
+    def test_bad_status_path_refuses_before_anything_is_written(self):
+        # Five PATHs: a missing folder (the green control), a folder, a parent that is a regular file, an unwritable parent,
+        # and the empty PATH. Each runs from main with --out, so a page written before the PATH is judged shows as a change.
+        self.on_main()
+        base = pathlib.Path(self.tmp.name)
+        folder = base / "a-folder"
+        folder.mkdir()
+        parent_file = base / "a-file"
+        parent_file.write_text("in the way\n", encoding="utf-8")
+        locked = base / "locked"
+        locked.mkdir()
+        self.assertTrue(folder.is_dir(), "the fixture folder is not a folder")
+        self.assertTrue(parent_file.is_file(), "the fixture parent is not a regular file")
+        rows = [
+            ("missing folder", base / "no-such-folder" / "status.json", base / "no-such-folder", "no-such-folder", False),
+            ("PATH is a folder", folder, folder, "a-folder", False),
+            ("parent is a regular file", parent_file / "status.json", parent_file, "a-file", True),
+            ("unwritable parent", locked / "status.json", locked, "locked", False),
+            ("empty PATH", "", None, "the PATH is empty", False),
+        ]
+        locked.chmod(0o500)
+        try:
+            for label, arg, target, must_name, parent_is_file in rows:
+                with self.subTest(row=label):
+                    if label == "unwritable parent" and can_write_into(locked):
+                        self.skipTest("this account writes into a read-only folder, so the unwritable row cannot be made here")
+                    self.assert_refused(label, str(arg), target, must_name, parent_is_file)
+        finally:
+            locked.chmod(0o700)
+
+    def assert_refused(self, label, arg, target, must_name, parent_is_file):
+        """A bad --status-json PATH from main, with --out. In order: the page and the target are as they were, the build
+        did not crash, it exits non-zero, its message names `must_name`, and it prints no traceback or usage text. A parent
+        that is a file must say so, not say the folder does not exist (F5)."""
+        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+        before = snapshot(target)
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out), "--status-json", arg)
+        self.assertNotIn("unrecognized arguments", out + err, "the build does not take --status-json:\n" + out + err)
+        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL,
+                         "%s: the page was written before the PATH was refused" % label)
+        self.assertEqual(snapshot(target), before, "%s: the build changed the PATH it refused" % label)
+        self.assertIsNone(crash, "%s: the build crashed instead of refusing: %s" % (label, crash))
+        self.assertNotIn(code, (0, None), "%s: the build exited 0 for a PATH it cannot use:\n%s" % (label, out + err))
+        self.assertIn(must_name, err, "%s: the message does not name %s:\n%s" % (label, must_name, err))
+        self.assertNotIn("Traceback", out + err, "%s: the build printed a traceback" % label)
+        self.assertNotIn("usage:", err, "%s: the message is argparse's usage text, not the build's own" % label)
+        if parent_is_file:
+            self.assertNotIn("does not exist", err, "%s: the message says the folder does not exist, but the parent is a file" % label)
+            self.assertRegex(err, FILE_PARENT_WORDS, "%s: the message does not say the parent is a file:\n%s" % (label, err))
+        self.assertEqual(git(self.repo, "status", "--porcelain").strip(), "", "%s: the build wrote into the checkout" % label)
+
+    def test_block_and_status_json_together_each_give_their_output(self):
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out), "--status-json", str(self.status))
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertIn(code, (0, None), out)
+        self.assertTrue(self.out.exists(), "--block wrote no file:\n" + out)
+        self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+        block = self.out.read_text(encoding="utf-8")
+        data = baked(block, "window.ROADMAP_DATA = ")
+        self.assertEqual(data["steps"]["c1"], STEP, "the block holds no step, so the equality below would pass on two empties")
+        self.assertEqual(json.loads(self.status.read_text(encoding="utf-8")), data, "the two outputs carry different data")
+        self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the build wrote the page")
 
 
 class ForkRecord(Fixture):

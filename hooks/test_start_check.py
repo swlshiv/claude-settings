@@ -515,24 +515,44 @@ class StartupLoadBrake(unittest.TestCase):
         self.assertTrue(want, "scope: guard.load_full calls 4.9 GB free of 100 GB normal, so there is no text to expect")
         assert_flag_facts(self, context, want[0], LOAD_DECISION, "startup on a full disk")
 
-    def test_disk_full_line_is_the_smaller_of_five_percent_and_five_gb(self):
-        # The line for a 40 GB disk is 2 GB (five percent), not 5 GB.
+    def test_disk_full_line_is_the_smaller_of_fifteen_percent_and_five_gb(self):
+        # The owner's full line (19:34 CST Dec 13 2026): 15% of the disk or 5 GB, whichever is less. On a 40 GB disk 15% is 6 GB,
+        # so the line is 5 GB: 4.9 GB free is full, 5.5 GB free is not.
         case = new_case()
 
         def small(free):
             return {"memory_pct": 40.0, "disk_free_gb": free, "disk_total_gb": 40.0}
 
-        scope = run_hook(case, payload_text(case), {"reading": small(1.9)})
-        flag_of(self, scope, "scope: startup on a 40 GB disk with 1.9 GB free")
-        subject = run_hook(case, payload_text(case), {"reading": small(2.5)})
-        assert_silent(self, subject, "startup on a 40 GB disk with 2.5 GB free, above the 2 GB line")
+        scope = run_hook(case, payload_text(case), {"reading": small(4.9)})
+        flag_of(self, scope, "scope: startup on a 40 GB disk with 4.9 GB free")
+        subject = run_hook(case, payload_text(case), {"reading": small(5.5)})
+        assert_silent(self, subject, "startup on a 40 GB disk with 5.5 GB free, above the 5 GB line")
+
+    def test_disk_full_line_on_a_drive_under_33_gb_is_fifteen_percent(self):
+        # On a 30 GB disk 15% is 4.5 GB, the smaller term: 4.0 GB free is full, 4.8 GB free is not.
+        case = new_case()
+
+        def small(free):
+            return {"memory_pct": 40.0, "disk_free_gb": free, "disk_total_gb": 30.0}
+
+        scope = run_hook(case, payload_text(case), {"reading": small(4.0)})
+        flag_of(self, scope, "scope: startup on a 30 GB disk with 4.0 GB free")
+        subject = run_hook(case, payload_text(case), {"reading": small(4.8)})
+        assert_silent(self, subject, "startup on a 30 GB disk with 4.8 GB free, above the 4.5 GB line")
 
     def test_memory_exactly_at_the_full_line_is_not_full(self):
+        # The full point is memory over 90% (owner 16:41 CST Dec 10 2026, hooks/limits.json row memory-full).
         case = new_case()
-        scope = run_hook(case, payload_text(case), {"reading": dict(NORMAL, memory_pct=95.1)})
-        flag_of(self, scope, "scope: startup at 95.1% memory")
-        subject = run_hook(case, payload_text(case), {"reading": dict(NORMAL, memory_pct=95.0)})
-        assert_silent(self, subject, "startup at 95.0% memory, the full line itself")
+        scope = run_hook(case, payload_text(case), {"reading": dict(NORMAL, memory_pct=90.1)})
+        flag_of(self, scope, "scope: startup at 90.1% memory")
+        subject = run_hook(case, payload_text(case), {"reading": dict(NORMAL, memory_pct=90.0)})
+        assert_silent(self, subject, "startup at 90.0% memory, the full line itself")
+
+    def test_memory_just_under_the_full_line_is_silent(self):
+        """A startup at 89.9% memory is silent: the full point is over 90%, so 89.9% is busy at most, never full."""
+        case = new_case()
+        subject = run_hook(case, payload_text(case), {"reading": dict(NORMAL, memory_pct=89.9)})
+        assert_silent(self, subject, "startup at 89.9% memory, under the full point 90%")
 
     def test_busy_machine_is_not_braked_at_startup(self):
         case = new_case()
