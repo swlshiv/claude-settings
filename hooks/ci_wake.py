@@ -747,6 +747,8 @@ def no_workflows(cwd, repo):
     try:
         rc, out, err = gh_read(["workflow", "list", *(["-R", repo] if repo else []), "--json", "id"], cwd)
         return rc == 0 and (not out.strip() and not err.strip() or bool(out.strip()) and json.loads(out) == [])
+    except RateLimited:
+        raise   # the list was never read, so "no workflow" cannot be told: unknown names the rate limit
     except (Unknown, ValueError):
         return False
 
@@ -764,6 +766,8 @@ def adds_workflow(pr, repo, cwd):
     slug, tail = repo_route(repo)
     try:
         files = gh_json(["api", "--method", "GET", "repos/%s/pulls/%s/files" % (slug, pr["number"]), "-F", "per_page=100", *tail], cwd)
+    except RateLimited:
+        raise   # the file list was never read: unknown names the rate limit
     except (Unknown, NoPR):
         return True
     return not isinstance(files, list) or len(files) >= 100 or any(
@@ -820,11 +824,11 @@ def current_branch(cwd):
     return p.stdout.strip()
 
 
-def read_pr(selector, repo, cwd, merge=False, branch=""):
+def read_pr(selector, repo, cwd, merge=False, branch="", deadline=None):
     """The PR a `gh pr ready` selector names, by REST: `gh pr view` is GraphQL, which the cloud proxy (route
     graphql-gh-api-cloud) refuses. selector: a number, a PR url, a branch, or "" for the folder's branch. repo is
     [HOST/]OWNER/REPO, else gh fills {owner}/{repo} from the folder. branch: read the open PR of that head branch, whatever
-    the name looks like. NoPR when none is found."""
+    the name looks like. NoPR when none is found. deadline: where a rate-limited read stops waiting (gh_read), else the process's."""
     m = PR_URL.match(selector)
     if m:
         repo, selector = repo_of_url(selector), m.group(3)
@@ -833,13 +837,13 @@ def read_pr(selector, repo, cwd, merge=False, branch=""):
     if selector[:1] == "#" and selector[1:].isdigit():
         selector = selector[1:]   # `gh pr ready "#12"` names PR 12, as gh reads it
     if selector.isdigit():
-        return pr_fields(gh_json(["api", base + "/" + selector, *tail], cwd, gone="http 404"), merge)
+        return pr_fields(gh_json(["api", base + "/" + selector, *tail], cwd, gone="http 404", deadline=deadline), merge)
     head = branch or selector or current_branch(cwd)
     if ":" not in head:
         head = slug.split("/")[0] + ":" + head
     # Fields, not a query string: a `&` in an argument is a command separator to cmd.exe behind a .cmd
     # launcher. -F fills a {owner} placeholder inside its value; -f does not.
-    found = gh_json(["api", "-X", "GET", base, "-F", "head=" + head, "-f", "state=open", *tail], cwd)
+    found = gh_json(["api", "-X", "GET", base, "-F", "head=" + head, "-f", "state=open", *tail], cwd, deadline=deadline)
     if not found:
         raise NoPR()
     return pr_fields(found[0], merge)
@@ -854,7 +858,8 @@ def repo_of_url(url):
 def read_until(pr, done, repo, cwd, deadline, merge=False):
     """-> the PR once `done(pr)` holds, else None: the PR is no longer open, or READY_WINDOW seconds (never past the deadline)
     have passed. `pr` is the read that did not hold. It is read again by its number after each `pauses` gap, and once at the
-    window's end: at most 13 reads. A refused read raises Unknown, a rate-limited one waits (gh_read)."""
+    window's end: 13 reads when none is refused. A refused read raises Unknown. A rate-limited one waits (gh_read) only to the
+    window's end, and then raises RateLimited: the PR was never read, so the line is unknown, not silence."""
     end = min(deadline, time.monotonic() + READY_WINDOW)
     gaps = pauses()
     while not done(pr):
@@ -862,7 +867,7 @@ def read_until(pr, done, repo, cwd, deadline, merge=False):
         if pr["state"] != "OPEN" or left <= 0:
             return None
         time.sleep(min(next(gaps), left))
-        pr = read_pr(str(pr["number"]), repo, cwd, merge=merge) if merge else read_pr(str(pr["number"]), repo, cwd)
+        pr = read_pr(str(pr["number"]), repo, cwd, merge=merge, deadline=end)
     return pr
 
 
@@ -939,6 +944,8 @@ def queues(pr, repo, cwd):
     slug, tail = repo_route(repo)
     try:
         rules = gh_json(["api", "repos/%s/rules/branches/%s" % (slug, pr["baseRefName"]), *tail], cwd)
+    except RateLimited:
+        raise   # the rules were never read: unknown names the rate limit, not a silent end at the deadline
     except Unknown:
         return False   # a refused read leaves the watch as it was before queues: an open PR is silent, a merged one watches its push run
     return isinstance(rules, list) and any(isinstance(r, dict) and r.get("type") == "merge_queue" for r in rules)
