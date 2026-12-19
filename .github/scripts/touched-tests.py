@@ -945,7 +945,7 @@ LINUX_SHARDS = 3
 # 07:59: "you should for sure split that"). The split is balanced by recorded seconds, since a few class units there run many times
 # longer than the rest: each item, the longest first, goes to the shard with the least so far. A stale number only unbalances the
 # shards, and drops no test.
-WINDOWS_SHARDS = 4
+WINDOWS_SHARDS = 3
 SECONDS_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "suite-seconds.json")
 
 
