@@ -297,6 +297,7 @@ JOTTED_ITEMS = (
 )
 JOTTED_HANDOFF = "# Handoff\n- fb-0958-5 standing\n"
 PAGE_ITEM = "- fb-0958-7 [page] -> page:98"
+CLOSED_PAGE_ITEM = PAGE_ITEM + " [closed]"
 PAGE_FAIL_OPEN = "Feedback guard: page sends not checked"
 SEND = "mcp__claude-code-remote__send_message"
 REPO_ITEM = "- fb-0958-21 [repo] -> repo:acme/widgets"
@@ -4082,8 +4083,9 @@ def case_grant_without_a_home_blocks():
 
 
 def case_grant_with_a_home_passes():
-    """The three homes a grant may take: a ruling whose home passes, a page answer with its send, and a note
-    that says the grant word is no grant. Each passes today too."""
+    """The homes a grant may take: a ruling whose home passes, a page answer with its send, and a note that
+    says the grant word is no grant. Each passes today too. A closed [page] item with a page number is a home
+    as well, with no send: a closed page item is never checked (case_page_closed_item_is_never_checked). Red today."""
     p = homed(new_cfg(), "grant-ruling", ("- fb-0958-1 [ruling] -> decisions/a-ruling.md",), text=F47_TEXT)
     expect_silent("grant home: F47 with [ruling] -> decisions/a-ruling.md passes", p)
     p = homed(new_cfg(), "grant-note", ("- fb-0958-3 [note] -> not-a-grant",), text=F47_TEXT)
@@ -4091,6 +4093,15 @@ def case_grant_with_a_home_passes():
     p = page_run(new_cfg(), "grant-page", [(F47_TEXT, (PAGE_ITEM,))],
                  [owner_rec(F47_TEXT), send_rec("Ruling on page 98: approval")])
     expect_silent("grant home: F47 with [page] -> page:98 and its send passes", p)
+    mod = guard_module()
+    parsed = mod.item(CLOSED_PAGE_ITEM)
+    check("grant home scope: the closed page item parses as a jotted, closed [page] item with page:<digits>",
+          parsed is not None and parsed[2] and parsed[3] and mod.PAGE_HOME.fullmatch(mod.home_word(parsed[1])) is not None,
+          parsed)
+    for text in (F47_TEXT, "approved, merge PR 12"):
+        p = page_run(new_cfg(), "grant-closed-page", [(text, (CLOSED_PAGE_ITEM,))],
+                     [owner_rec(text), said_rec("Noted.")])
+        expect_silent("grant home: %r with a closed [page] -> page:98 and no send passes" % text[:30], p)
 
 
 def case_grant_root_home_passes():
