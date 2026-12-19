@@ -35,8 +35,8 @@ Decision ci-wait-reads-run-status, section "The CI wake-up":
   what closes the CI wait in the transcript. An unreadable workflow list writes no such line.
 - `merge N --confirm` on a merged PR watches the push run of the merge commit, not the PR head. The
   merge tool's verdict on that commit (merge/merge.py main_run_verdict, faked by VERDICT_LAUNCHER here)
-  decides the wake: exit 2 with the line `main run <sha9>: <outcome>` for the five outcomes that need a
-  person, exit 0 with no output for the other four. An unmerged PR on a base with no merge_queue rule reads
+  decides the wake: exit 2 with the line `main run <sha9>: <outcome>` for green and the five outcomes that need a
+  person, exit 0 with no output for no verdict, carried and superseded. An unmerged PR on a base with no merge_queue rule reads
   the PR once and the base's rules once, and starts no run watch. A merge that is not `--confirm` reads
   nothing. An open PR on a base with a merge_queue rule is watched on its merge_group run (the queue cases).
 
@@ -386,6 +386,10 @@ def rest(path, full, args, fx):
         reads = sum(1 for a in read_log(os.environ["GH_STUB_LOG"]) if strip_repo(a)[:2] == ["api", path])
         if hit.get("merged_at_read") and reads >= hit["merged_at_read"]:   # the queue merged it at that read
             hit = dict(hit, merge_commit_sha=hit["merged_commit"])
+        if hit.get("turns_ready_at_read") and reads >= hit["turns_ready_at_read"]:   # its author marks it ready at that read
+            hit = dict(hit, isDraft=False)
+        if hit.get("closes_at_read") and reads >= hit["closes_at_read"]:   # it is closed at that read
+            hit = dict(hit, state="CLOSED")
         sys.stdout.write(json.dumps(rest_pr(hit)) + "\n")
         return 0
     if len(parts) == 6 and parts[5] == "files":
@@ -711,8 +715,11 @@ def flip_pr(number, merged_at):
     return dict(pr(number), merged_at_read=merged_at, merged_commit=MERGE_SHA)
 
 
-def bash(command):
-    return {"tool_name": "Bash", "tool_input": {"command": command}}
+def bash(command, background=False):
+    tool_input = {"command": command}
+    if background:
+        tool_input["run_in_background"] = True   # the Bash call the harness runs in the background
+    return {"tool_name": "Bash", "tool_input": tool_input}
 
 
 def powershell(command):
@@ -3180,6 +3187,19 @@ class CostTests(unittest.TestCase):
         self.assertLess(self.mod.DEFAULT_DEADLINE, row,
                         "the watch budget %s s ends before the row timeout %s s" % (self.mod.DEFAULT_DEADLINE, row))
 
+    def test_a_background_ready_call_on_a_draft_reads_its_pr_no_more_than_the_schedule_allows(self):
+        """The cost of the background ready window (rule outcomes-mechanize-rules): a backgrounded `gh pr ready 12` on a PR
+        that stays draft reads the PR on the pauses schedule for READY_WINDOW_S. That is more than one read, and at most 13:
+        9 reads at 30 s from 0 to 240 s, then gaps of 60, 90, 120 and 120 s, the last clamped to the window's end. No read
+        falls after the window, and no run is read."""
+        code, emitted, clock, calls = main_on_fakes(bash("gh pr ready 12", background=True), lambda n: pr(12, draft=True))
+        reads = pr_read_times(calls)
+        self.assertEqual((code, emitted), (0, []))
+        self.assertGreater(len(reads), 1, "reads=%r" % reads)
+        self.assertLessEqual(len(reads), 13, "reads=%r" % reads)
+        self.assertTrue(all(t <= READY_WINDOW_S for t in reads), "reads=%r" % reads)
+        self.assertEqual([a for _, a in calls if a[:1] == ["run"]], [], "no run is read")
+
 
 def post_read_faults(calls, opt_in):
     """The gh api calls in calls that send a non-GET method, unless the case set api_writes_ok. A read that gh sends
@@ -3717,9 +3737,10 @@ def case_merge_watch_unreadable_merge_config_wakes_once_as_unknown_with_no_verdi
 
 def case_hung_pages_run_beside_green_checks_run_ends_green_and_reads_the_config_once():
     """A pages run of the merge commit that hangs (in progress, never completing) beside a green checks run. merge.ignoreChecks
-    names pages, so the watch leaves that run out of its wait and of its verdict: the checks run ends the watch green, silent,
-    exit 0, and not unknown at the deadline the hung run would reach. The verdict is asked three times (two still going), each
-    with pages ignored, and the merge config is read once for the watch, not once per verdict read."""
+    names pages, so the watch leaves that run out of its wait and of its verdict: the checks run ends the watch green, which
+    wakes once with the green verdict line (exit 2), and not unknown at the deadline the hung run would reach. The verdict is
+    asked three times (two still going), each with pages ignored, and the merge config is read once for the watch, not once
+    per verdict read."""
     green = merge_tool_outcome("RUN_GREEN")
     if green is None:
         check("merge tool loads for the green word", False, "guard_merge.merge_module() is None")
@@ -3730,7 +3751,7 @@ def case_hung_pages_run_beside_green_checks_run_ends_green_and_reads_the_config_
     env = verdict_env(green, merge_line(green), still_calls=2, still_line=still, fast=True)
     res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN, hung]), extra=dict(env, CI_WAKE_DEADLINE="8"),
                    launcher=VERDICT_LAUNCHER)
-    expect_silent("hung pages run beside a green checks run", res)
+    expect_main_run_wake("hung pages run beside a green checks run", res, green)
     check("hung pages run beside a green checks run: only the checks run is watched, the pages run never is",
           watched(res) == [str(PUSH_GREEN["databaseId"])], why(res))
     recs = verdict_records(env)
@@ -3744,31 +3765,33 @@ def case_hung_pages_run_beside_green_checks_run_ends_green_and_reads_the_config_
 
 def case_merge_confirm_watches_the_push_run_of_the_merge_commit():
     """`merge N --confirm` on a merged PR watches the push run of the merge commit, not the PR head: one REST read of
-    the PR, one status read of the push run, and the merge tool judges the merge commit's sha. A green push run ends the
-    watch silently, though its all-jobs-passed job is skipped on a push."""
+    the PR, one status read of the push run, and the merge tool judges the merge commit's sha. A green push run wakes once
+    with the green verdict line (exit 2), though its all-jobs-passed job is skipped on a push."""
     shapes = [(bash, MERGE_CMD), (bash, "~/.claude/bin/merge 4399 --confirm"), (powershell, MERGE_CMD)]
     for tool, command in shapes:
         label = "%s (%s tool)" % (command, "PowerShell" if tool is powershell else "Bash")
         env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
         res = run_hook(tool(command), fixture([MERGED_PR], [PUSH_GREEN]), extra=env, launcher=VERDICT_LAUNCHER)
         merge_watch_footprint(label, res, [str(PUSH_GREEN["databaseId"])])
-        expect_silent("%s: a green push run ends the watch silently" % label, res)
+        expect_main_run_wake("%s: a green push run wakes once with the green line" % label, res,
+                             merge_tool_outcome("RUN_GREEN"))
         calls = verdict_calls(env)
         check("%s: the merge tool judges the merge commit's sha, once" % label,
               len(calls) == 1 and MERGE_SHA in calls[0] and SHA not in calls[0], "calls=%r %s" % (calls, why(res)))
 
 
 def case_each_main_run_outcome_wakes_or_stays_silent():
-    """The merge tool's main-run outcomes, read by constant name, split into the five that wake a person and the four
-    that end silently. Every outcome sits in exactly one set. A wake is exit 2 with the verdict line first. A silent
-    outcome is exit 0 with no output."""
+    """The merge tool's main-run outcomes, read by constant name, split into the six that wake (green, and the five that
+    need a person) and the three that end silently (no verdict, carried, superseded). Every outcome sits in exactly one
+    set. A wake is exit 2 with the verdict line first. A silent outcome is exit 0 with no output."""
     import guard_merge
     merge = guard_merge.merge_module()
     if merge is None:
         check("merge tool loads for the outcome words", False, "guard_merge.merge_module() is None")
         return
-    wake = [merge_tool_outcome(n) for n in ("RUN_FIRST_RED", "RUN_NEW_BREAK", "RUN_UNKNOWN", "RUN_CLEARED", "RUN_DID_NOT_CLEAR")]
-    silent = [merge_tool_outcome(n) for n in ("RUN_GREEN", "RUN_NO_VERDICT", "RUN_CARRIED", "RUN_SUPERSEDED")]
+    wake = [merge_tool_outcome(n) for n in ("RUN_GREEN", "RUN_FIRST_RED", "RUN_NEW_BREAK", "RUN_UNKNOWN", "RUN_CLEARED",
+                                            "RUN_DID_NOT_CLEAR")]
+    silent = [merge_tool_outcome(n) for n in ("RUN_NO_VERDICT", "RUN_CARRIED", "RUN_SUPERSEDED")]
     outcomes = getattr(merge, "RUN_OUTCOMES", ())
     check("main-run outcomes: the wake and silent sets together are RUN_OUTCOMES, with no overlap",
           sorted(wake + silent) == sorted(outcomes) and not set(wake) & set(silent),
@@ -3976,17 +3999,18 @@ def case_queued_pr_closed_unmerged_wakes_with_the_eject_cause():
     check("queued PR, closed unmerged: the eject line does not name the decoy's job", "other-pr-unit" not in out, why(res))
 
 
-def case_queued_pr_already_merged_at_watch_start_stays_silent():
+def case_queued_pr_already_merged_at_watch_start_watches_main():
     """PR already merged when the watch starts, on a base with a merge_queue rule: the queue, or the `merge N --confirm`
-    that starts this watch, merged it before the first read. Nothing is left to wait for, so the watch says nothing:
-    exit 0, no output. The fake merge verdict is green. The case does not choose between silence with no merge-tool
-    call and silence after a green verdict, so either fix passes it."""
+    that starts this watch, merged it before the first read. The after-merge confirm starts the main watch: its push run
+    on main is judged, and a green verdict wakes once with the green line (exit 2). The fake merge verdict is green."""
     env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
     res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN], branch_rules=MERGE_QUEUE_RULES),
                    extra=env, launcher=VERDICT_LAUNCHER)
     check("queued PR, already merged at watch start: the PR is read first",
           len(pr_reads(res, 4399)) >= 1, why(res))
-    expect_silent("queued PR, already merged at watch start", res)
+    expect_main_run_wake("queued PR, already merged at watch start", res, merge_tool_outcome("RUN_GREEN"))
+    check("queued PR, already merged at watch start: the merge tool judges the merge commit's sha, once",
+          len(verdict_calls(env)) == 1 and MERGE_SHA in verdict_calls(env)[0], why(res))
     check("queued PR, already merged at watch start: no line says merged as",
           "merged as" not in "\n".join(res.lines), why(res))
 
@@ -4025,14 +4049,14 @@ def case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued(
 
 def case_failed_rules_read_stays_silent_for_an_open_pr_and_a_merged_pr_keeps_today_s_watch():
     """The base's rules read is refused with HTTP 502. An OPEN PR stays silent, as on main: no `unknown` wake. A MERGED PR
-    keeps today's watch: the merge tool judges its push run, and a green verdict stays silent."""
+    keeps today's watch: the merge tool judges its push run, and a green verdict wakes once with the green line (exit 2)."""
     env = verdict_env("unused", "unused")
     res = run_hook(bash(MERGE_CMD), fixture([pr(4399)], [], rules_error=True), extra=env, launcher=VERDICT_LAUNCHER)
     expect_silent("queued PR, failed rules read, PR open", res)
     env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
     res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN], rules_error=True),
                    extra=env, launcher=VERDICT_LAUNCHER)
-    expect_silent("merged PR, failed rules read, green push run", res)
+    expect_main_run_wake("merged PR, failed rules read, green push run", res, merge_tool_outcome("RUN_GREEN"))
     check("merged PR, failed rules read: the merge tool judges the push run, as today",
           len(verdict_calls(env)) == 1, why(res))
 
@@ -4090,6 +4114,160 @@ def case_one_watcher_per_merge_sha():
                      extra=verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN"))))
     check("merge watch after the holder was killed (its lock is released): status read of the push run",
           watched(after) == ["930"], why(after))
+
+
+# The background ready window and the rate-limit reads (decision ci-wait-reads-run-status). The values are written here,
+# not read from the hook: a name missing from the hook fails a case, not a crash.
+READY_WINDOW_S = 600
+RATE_PRIMARY = "gh: API rate limit exceeded for user ID 1234. (HTTP 403)"
+RATE_SECONDARY = "gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)"
+
+
+def pr_read_times(calls):
+    """The times of each REST read of PR 12 in a fake-gh call log, relative to the clock's start."""
+    return [t - T0 for t, a in calls if a[:1] == ["api"] and len(a) > 1 and a[1].endswith("/pulls/12")]
+
+
+def main_on_fakes(payload, pr_at, runs=(), budget=WATCH_BUDGET, rate_limited_reads=0):
+    """Run the hook's main() in process, as one hook call, on the fake clock and the fake gh. payload: the hook's stdin
+    without its cwd (a checkout with its workflows is given). pr_at(n): the PR that REST read n of PR 12 finds, n counting
+    every read from 1, the failed ones too. rate_limited_reads: the first that many reads of PR 12 fail with the primary
+    rate-limit text. runs: the fixture runs, as runs_gh reads them. budget: seconds from the clock's start to the deadline.
+    -> (exit code, the lines the hook emitted, clock, gh calls [(time, args)])."""
+    mod = ci_wake_module()
+    clock, calls, emitted, reads = FakeTime(), [], [], [0]
+
+    def route(args):
+        if args[:1] == ["workflow"]:
+            return 0, json.dumps([{"id": 1, "state": "active"}]) + "\n", ""   # no_workflows reads only that the list is not empty
+        if args[:1] == ["api"] and len(args) > 1 and args[1].endswith("/pulls/12"):
+            reads[0] += 1
+            if reads[0] <= rate_limited_reads:
+                return 1, "", RATE_PRIMARY
+            return 0, json.dumps(GH.rest_pr(pr_at(reads[0]))) + "\n", ""
+        return None
+
+    def fake_emit(lines):
+        got = [x for x in lines if x]
+        emitted.extend(got)
+        return 2 if got else 0
+
+    fake_gh = runs_gh(list(runs), clock, calls, routes=route)
+    fake_shutil = types.SimpleNamespace(which=lambda name, *a, **kw: None)
+    env = {"CI_WAKE_DEADLINE": str(budget), "CI_WAKE_LOCK_DIR": tempfile.mkdtemp(prefix="main-lock-", dir=TMP)}
+    text = json.dumps(dict(payload, cwd=checkout_folder(CHECKOUT_DEFINES)))
+    with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
+            mock.patch.object(mod, "shutil", fake_shutil), mock.patch.object(mod, "emit", fake_emit), \
+            mock.patch.object(sys, "stdin", io.StringIO(text)), mock.patch.dict(os.environ, env):
+        code = mod.main()
+    return code, emitted, clock, calls
+
+
+def case_watch_run_rate_limited_reads_keep_going_to_the_deadline():
+    """Every status read fails with the primary rate-limit text. A rate-limited read does not end the wait: the watch keeps
+    reading on the pauses schedule until a read works or the deadline passes. At the deadline it is Unknown, and its reason
+    names the rate limit. Reads stay 30 s or more apart, and none falls at or past the deadline."""
+    label = "watch_run, every status read rate limited (primary text)"
+    mod, raised, clock, calls, direct = watch_run_on_fakes([(1, "", RATE_PRIMARY)], 3600)
+    times, detail = read_times(calls), watch_detail(raised, clock, calls, direct)
+    check("%s: ends in Unknown, and the reason names the rate limit" % label,
+          isinstance(raised, mod.Unknown) and "rate limit" in str(raised), detail)
+    check("%s: keeps reading past the second read" % label, len(times) > 2, detail)
+    check("%s: the clock ends at the deadline, where the last pause ends" % label, clock.now == T0 + 3600, detail)
+    check("%s: reads stay 30 s or more apart" % label, spaced(times), detail)
+    check("%s: no read at or past the deadline" % label, all(t < T0 + 3600 for t in times), detail)
+
+
+def case_watch_run_secondary_rate_limit_then_a_good_read_completes():
+    """Three status reads fail with the secondary rate-limit text, then one reads completed. The wait does not end at the
+    first failure: the watch returns with no Unknown after four status reads of run 7 and no other gh call."""
+    label = "watch_run, three secondary rate-limit reads, then completed"
+    replies = [(1, "", RATE_SECONDARY)] * 3 + [status_reply("completed")]
+    mod, raised, clock, calls, direct = watch_run_on_fakes(replies, 3600)
+    detail = watch_detail(raised, clock, calls, direct)
+    check("%s: returns, no Unknown" % label, raised is None, detail)
+    check("%s: four status reads of run 7, and no other gh call" % label, only_polls(calls, 4), detail)
+
+
+def case_foreground_ready_rate_limited_pr_read_keeps_reading_then_green():
+    """A foreground `gh pr ready 12` whose first two PR reads fail with the primary rate limit. The watch keeps reading the
+    PR until a read works (the third, which reads ready), then watches the head: the line is green on sha7."""
+    code, emitted, clock, calls = main_on_fakes(bash("gh pr ready 12"), lambda n: pr(12, draft=(n < 3)), runs=[GREEN],
+                                                rate_limited_reads=2)
+    label = "gh pr ready 12, PR reads rate limited twice"
+    check("%s: exit 2, the green CI line on sha7" % label,
+          code == 2 and bool(emitted) and emitted[0].startswith("CI green on %s" % SHA7), "code=%r lines=%r" % (code, emitted))
+    check("%s: the PR is read three times" % label, len(pr_read_times(calls)) == 3,
+          "reads=%r" % pr_read_times(calls))
+
+
+def case_background_ready_on_a_draft_reads_the_pr_through_the_window_then_ends_silent():
+    """A backgrounded `gh pr ready 12` on a PR that stays draft: the watch re-reads the PR on the pauses schedule until the
+    READY_WINDOW_S window ends, then ends silent. It reads no run."""
+    label = "background gh pr ready 12, PR stays draft"
+    code, emitted, clock, calls = main_on_fakes(bash("gh pr ready 12", background=True), lambda n: pr(12, draft=True),
+                                                runs=[GREEN])
+    reads = pr_read_times(calls)
+    check("%s: exit 0, no output" % label, code == 0 and emitted == [], "code=%r lines=%r" % (code, emitted))
+    check("%s: the PR is read more than once in the window" % label, len(reads) > 1, "reads=%r" % reads)
+    check("%s: the watch ends at the window's end, %d s after its start" % (label, READY_WINDOW_S),
+          clock.now == T0 + READY_WINDOW_S, "ended at %r s" % (clock.now - T0))
+    check("%s: no PR read after the window" % label, all(t <= READY_WINDOW_S for t in reads), "reads=%r" % reads)
+    check("%s: no run is read" % label, not any(a[:1] == ["run"] for _, a in calls),
+          "calls=%r" % [a for _, a in calls])
+
+
+def case_background_ready_watches_the_head_once_the_pr_reads_ready():
+    """A backgrounded `gh pr ready 12` on a PR that reads draft at its first two reads: the watch re-reads the PR on the
+    pauses schedule until its third read, which reads ready, then watches the head. Run 901 is green, so the line is the
+    green CI line on sha7, and run 901 is the only run read."""
+    label = "background gh pr ready 12, PR ready at its third read"
+    res = run_hook(bash("gh pr ready 12", background=True), fixture([dict(pr(12, draft=True), turns_ready_at_read=3)], [GREEN]),
+                   launcher=FAST_SLEEP_LAUNCHER)
+    check("%s: exit 2, the green CI line on sha7" % label,
+          res.rc == 2 and not res.hung and first_line(res).startswith("CI green on %s" % SHA7), why(res))
+    check("%s: the PR is read three times" % label, len(pr_reads(res, 12)) == 3, why(res))
+    check("%s: run 901 is the only run watched" % label, watched(res) == [str(GREEN["databaseId"])], why(res))
+
+
+def case_background_ready_ends_silent_when_the_pr_closes():
+    """A backgrounded `gh pr ready 12` on a PR that is closed at its second read: the watch ends silent at that read, with
+    no run listed and no run watched."""
+    label = "background gh pr ready 12, PR closed at its second read"
+    res = run_hook(bash("gh pr ready 12", background=True), fixture([dict(pr(12, draft=True), closes_at_read=2)], [GREEN]),
+                   launcher=FAST_SLEEP_LAUNCHER)
+    expect_silent(label, res)
+    check("%s: the PR is read exactly twice" % label, len(pr_reads(res, 12)) == 2, why(res))
+    check("%s: no run is listed or watched" % label, count(res, "run", "list") == 0 and watched(res) == [], why(res))
+
+
+def case_background_merge_ready_watches_the_head_then_says_the_next_step():
+    """A backgrounded `merge 12 --ready` on a PR that reads draft at its first read and ready at its second: the watch
+    re-reads the PR on the pauses schedule, then watches the head. Green wakes with the CI line and the next step, `run merge
+    12 --confirm`."""
+    label = "background merge 12 --ready, PR ready at its second read"
+    res = run_hook(bash("merge 12 --ready", background=True), fixture([dict(pr(12, draft=True), turns_ready_at_read=2)], [GREEN]),
+                   launcher=FAST_SLEEP_LAUNCHER)
+    check("%s: exit 2, the green CI line on sha7 names the next step" % label,
+          res.rc == 2 and not res.hung and first_line(res).startswith("CI green on %s" % SHA7)
+          and "run merge 12 --confirm" in first_line(res), why(res))
+
+
+def case_background_merge_confirm_waits_for_the_merge_then_judges_main():
+    """A backgrounded `merge 4399 --confirm` on a base with no merge queue: the PR reads open at its first read and merged
+    at its second. The watch waits for MERGED inside the window, then runs the merge watch: the merge tool judges the merge
+    commit once, and a new break wakes with its verdict line."""
+    new = merge_tool_outcome("RUN_NEW_BREAK")
+    if new is None:
+        check("merge tool loads for the new break word", False, "guard_merge.merge_module() is None")
+        return
+    label = "background merge 4399 --confirm, PR merged at its second read"
+    env = verdict_env(new, merge_line(new), fast=True)
+    res = run_hook(bash(MERGE_CMD, background=True), fixture([flip_pr(4399, 2)], [PUSH_RED]), extra=env,
+                   launcher=VERDICT_LAUNCHER)
+    expect_main_run_wake(label, res, new)
+    check("%s: the merge tool judges the merge commit's sha, once" % label,
+          len(verdict_calls(env)) == 1 and MERGE_SHA in verdict_calls(env)[0], why(res))
 
 
 def main():
@@ -4367,7 +4545,7 @@ def main():
     case_queued_pr_still_queued_at_the_deadline_wakes_still_queued()
     case_queued_pr_with_no_group_run_gives_up_before_the_deadline()
     case_queued_pr_closed_unmerged_wakes_with_the_eject_cause()
-    case_queued_pr_already_merged_at_watch_start_stays_silent()
+    case_queued_pr_already_merged_at_watch_start_watches_main()
     case_queued_pr_watch_judges_the_newest_group_run_only()
     case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued()
     case_failed_rules_read_stays_silent_for_an_open_pr_and_a_merged_pr_keeps_today_s_watch()
@@ -4383,6 +4561,14 @@ def main():
     case_merge_watch_lists_follow_the_pauses_until_its_push_run_shows()
     case_merge_watch_takes_one_lock_file()
     case_the_still_going_line_is_the_merge_tools_wording()
+    case_watch_run_rate_limited_reads_keep_going_to_the_deadline()
+    case_watch_run_secondary_rate_limit_then_a_good_read_completes()
+    case_foreground_ready_rate_limited_pr_read_keeps_reading_then_green()
+    case_background_ready_on_a_draft_reads_the_pr_through_the_window_then_ends_silent()
+    case_background_ready_watches_the_head_once_the_pr_reads_ready()
+    case_background_ready_ends_silent_when_the_pr_closes()
+    case_background_merge_ready_watches_the_head_then_says_the_next_step()
+    case_background_merge_confirm_waits_for_the_merge_then_judges_main()
 
     if not cost_probe.run_class(CostTests):
         FAILS.append("CostTests")
