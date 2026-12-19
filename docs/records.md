@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit c46f21052441ea8fecd3e7aa616e5143c429da2c
+Built from commit ae36b92833ee20839f7941faed09e9798e4a08c9
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -869,7 +869,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `builtin-hook-survey` | Plan: which model-call hooks can move to the built-in prompt hook | [`docs/plans/builtin-hook-survey.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/builtin-hook-survey.md) |
 | `child-guard-promotion` | Plan: child guards go up or out | [`docs/plans/child-guard-promotion.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/child-guard-promotion.md) |
 | `claude-md-scope-audit` | Plan: Global CLAUDE.md scope audit | [`docs/plans/claude-md-scope-audit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/claude-md-scope-audit.md) |
-| `coordinator-duty-sheet` | Coordinator duty sheet: plan (owner chat, 11:03 CST Dec 10, 2026; to be filed) | [`docs/plans/coordinator-duty-sheet.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/coordinator-duty-sheet.md) |
+| `coordinator-duty-sheet` | Coordinator duty sheet: plan (owner chat, 11:03 CST Dec 10, 2026, unbacked; to be filed) | [`docs/plans/coordinator-duty-sheet.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/coordinator-duty-sheet.md) |
 | `coordinator-role` | Coordinator role: plan (approved 19:36 CST Dec 7, ruling own-1066-a-approve-coordinator-plan) | [`docs/plans/coordinator-role.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/coordinator-role.md) |
 | `debate-model-tiers` | Plan: which refuters run Opus | [`docs/plans/debate-model-tiers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/debate-model-tiers.md) |
 | `grant-reaches-lanes` | Plan: an owner grant typed in one session reaches the session it names | [`docs/plans/grant-reaches-lanes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/grant-reaches-lanes.md) |
