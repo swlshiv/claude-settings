@@ -2313,7 +2313,7 @@ jobs:
           python-version: "3.15"
 
       # The progress beat of hooks/test_guard.py (decision stall-watch), in a job of its own: not a shard of the guard suite
-      # (checks-guard) or of the guard mutation test. The hang stop ends a silent run; a slow run is not cut (decision hang-stop).
+      # (checks-guard) or of the guard mutation test. The hang stop ends a silent run; no step cap cuts a slow one (decision hang-stop).
       - name: Guard progress beat suite
         if: ${{ needs.scope.outputs.guard == 'true' && github.event_name != 'push' }}
         env:
