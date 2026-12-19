@@ -1,41 +1,43 @@
 {
  "added": "2026-12-17T13:47:34-06:00",
- "context": "Goal: a reviewer's guard probe returns a true verdict without weakening the cap-write refusal.\nProblem (rule): a cap string inside a quoted probe argument is read again as a script by the shared scanner, so the probe call is refused, and the guard itself gives no hint how to correct it, which needs your word because the scanner also guards the cap-write veto.\nBased on (notes): the lane's plan and refuter runs of 2026-12-16 on main 57dec1f4fd, relayed 13:4x CST Dec 17, count 4 shell refusals for the model-cap rule in 3 months and 1 true false alarm, and I did not re-run them.\nBased on (read): hooks/guard_frozen.py:956 on origin/main 75d3423d0a defines _words_of, which reads the text inside a quoted word again as a script.\nDeparts from: main — the scanner reads a quoted probe argument as a script and the refusal gives no hint; the second option skips that reading for the guard's own probe, and the third option changes only the refusal text.\nWaiting on: nothing stopped; the reviewer text already tells reviewers to feed the probe on stdin, and the lane builds nothing until your pick.\nEvidence: at 13:47 CST Dec 17 you typed in the lane's chat \"this semes best no? send a refute/lan on this as well please\" about making the refusal say how to correct the call; the lane reads that as your pick pending your review of its plan.",
+ "context": "Goal: a reviewer's or lane's guard probe never prompts you.\nProblem (rule): a cap string in a quoted probe command is read as a settings write, so every session with no agent id gets a permission prompt that a hint cannot prevent.\nBased on (notes): the lane's plan and refuter on main fb77aa92d0, relayed 13:5x CST Dec 19, report that the refuter's probe over standard input returns a prompt for the model cap rule, and I did not re-run it.\nBased on (notes): the same refuter read the Claude Code hooks documentation as saying a prompt's reason goes to you and not to Claude, and I did not read it.\nDeparts from: main — the guard reads the quoted command value of hooks/probe.py as a command; the second option reads it as text.\nWaiting on: nothing is built until your pick.\nEvidence: the second option loosens one of Claude's own guards, so if you pick it you would merge it yourself; for that reason I recommend the first, while the lane recommends the second.",
  "home": "step agent-model-cap-string-false-alarm",
  "id": "probe-quoted-cap-string",
  "kind": "decision",
  "n": 1193,
  "options": [
   {
-   "gain": "Nothing widens a veto that no override lifts.",
-   "how": "Nothing changes in the guard, and reviewers keep feeding the probe on stdin as their text now says.",
+   "gain": "No change to any guard.",
+   "how": "Nothing changes in the guard.",
    "id": "leave-scanner-text-fix-stands",
    "key": "a",
    "label": "Leave the scanner as it is; the reviewer text fix stands",
-   "lose": "The first quoted probe still gets refused and the reviewer must read the text."
+   "lose": "You are still prompted."
   },
   {
-   "gain": "Reviewers probe directly.",
-   "how": "The shared scanner stops reading the quoted command of the guard's own probe as a script.",
+   "gain": "No prompt from a probe.",
+   "how": "The guard reads the quoted command value of hooks/probe.py as text, not as a command.",
    "id": "scanner-skips-quoted-probe",
    "key": "b",
    "label": "Make the scanner treat a quoted command of the guard's own probe as plain text",
-   "lose": "The cap-write veto and the frozen-path and protected-path checks share that scanner, so a real write slipped inside a probe call could pass."
+   "lose": "A probe script edited to run its argument could hide a write, and it loosens a guard, so the merge is yours.",
+   "note": "Now recommended by the lane."
   },
   {
-   "gain": "The guard tells the agent how to correct itself, and the scanner stays as it is.",
-   "how": "When the guard refuses a probe call with quoted text, its reason says to feed the command on stdin as a here-doc, with the one-line recipe.",
+   "gain": "The scanner stays as it is.",
+   "how": "The scanner stays and the refusal names the standard input recipe.",
    "id": "refusal-names-the-recipe",
    "key": "c",
    "label": "Make the refusal say how to correct the call",
-   "lose": "A small change to the refusal text in the shared guard, with a test."
+   "lose": "You are still prompted, because the hint reaches you and not the agent.",
+   "note": "Now means: the hint cannot prevent the prompt, per the lane's refuter."
   }
  ],
  "owner": "local_93bbe58d-9852-427d-b9be-304d5a7659e5",
  "port": false,
  "rank": 98,
  "rankWhy": "Nothing is stopped; the reviewer text already works around it, so it sits low.",
- "recommended": "c",
+ "recommended": "a",
  "repo": "swlshiv/claude-settings",
  "short": "Quoted cap string in probe",
  "shown": [
@@ -56,6 +58,6 @@
   }
  ],
  "status": "open",
- "title": "How should the guard treat a quoted cap string in a reviewer's probe call?",
- "why": "It tells the agent how to correct itself and leaves the scanner, and the veto that shares it, untouched."
+ "title": "Stop a reviewer's guard probe from prompting you, and if so how?",
+ "why": "The only option that stops the prompt loosens a guard, and no measure says the prompts are frequent."
 }
