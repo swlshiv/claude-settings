@@ -947,10 +947,11 @@ def gs_unread_check(name, files, names):
 
 
 def gs_cost_check():
-    """A Sonnet spawn runs no git call that names the roadmap. GIT_TRACE makes each git process write its
-    argv, and the guard's git children inherit it. A control runs first, through the guard itself: a hard
-    reset in a linked worktree makes the guard read git state, so its trace must be written. Only then
-    does an empty roadmap trace on the Sonnet spawn mean something."""
+    """A Sonnet spawn runs no git call that names the roadmap or reads a git object (`cat-file`) on it: a
+    `cat-file --batch` takes its ref on stdin, so its argv alone names no roadmap. GIT_TRACE makes each git
+    process write its argv, and the guard's git children inherit it. A control runs first, through the guard
+    itself: a hard reset in a linked worktree makes the guard read git state, so its trace must be written.
+    Only then does an empty roadmap trace on the Sonnet spawn mean something."""
     repo = gs_repo("cost", dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant(None)])]))
     config, session = ov_config("grant-cost"), "gs-payload-cost"
     control, traced = os.path.join(ROOT, "grant", "control.trace"), os.path.join(ROOT, "grant", "cost.trace")
@@ -962,10 +963,11 @@ def gs_cost_check():
                       "allow", "agent-model-cap")
     if problem:
         return False, "the Sonnet spawn: " + problem
-    named = [line for line in gs_read(traced).splitlines() if "origin/roadmap" in line or "roadmap/data" in line]
+    named = [line for line in gs_read(traced).splitlines()
+             if "origin/roadmap" in line or "roadmap/data" in line or "cat-file" in line]
     if named:
-        return False, "a git call names the roadmap on a Sonnet spawn: %s" % named[0][:120]
-    return True, "a Sonnet spawn was allowed, and no git call the guard made named the roadmap"
+        return False, "a git call reads the roadmap on a Sonnet spawn: %s" % named[0][:120]
+    return True, "a Sonnet spawn was allowed, and no git call the guard made named or read the roadmap"
 
 
 def gs_runner_id_check():
