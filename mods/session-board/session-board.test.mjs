@@ -2832,9 +2832,9 @@ const checkRow = () => `Each open session checks every ${lib.HEARTBEAT_MS / 1000
 //     a header row `<repo> (<count>)`, one per repo, repos in name order;
 //     a session row holds the 4-character short id, the branch, the state word, and `active 5m ago` or `active unknown`;
 //       within a repo the rows run most recent activity first;
-//     `Filter: <the filter in words>` on a filtered preview;
-//     `<N> not matched` on a filtered preview, N the sessions the filter drops;
-//     a row with `<N>` and `no activity time` when an active: filter meets rows with no act (those rows are never matched).
+//     `Repo: `, `State: `, `Active within: ` and `Skip: ` rows on a filtered preview, one per kind;
+//     `<N> open sessions do not match.` (or `1 open session does not match.`), N the sessions the filter drops;
+//     `1 of them has no activity time.` when an active: filter meets rows with no act (those rows are never matched).
 //   In the list, a session row also ends `: <message state>` (queued, refused, may be queued, waiting, not reached).
 //   The re-pointed cases (extended) find a session's row by its short id, not by its repo name.
 // The four sessions the filter and activity cases read. A short id is the first four characters of the session id.
@@ -2847,9 +2847,8 @@ const FSESS = () => new Map([
 const s4 = id => id.slice(0, 4)
 const SHORT_IDS = [OTHER, ALT, THIRD, NOMOD]
 const headersOf = text => text.split('\n').map(l => /^\s*(\S+) \((\d+)\)\s*$/.exec(l)).filter(Boolean).map(m => [m[1], Number(m[2])])
-const sessionLines = text => text.split('\n').filter(l => !l.startsWith('Filter'))
+const sessionLines = text => text.split('\n').filter(l => !/^(Filter|Repo: |State: |Active within: |Skip: )/.test(l))
 const matchedIds = text => SHORT_IDS.filter(id => sessionLines(text).some(l => l.includes(s4(id)))).map(s4).sort()
-const notMatchedOf = text => { const m = /(\d+) not matched/.exec(text); return m ? Number(m[1]) : null }
 const rowOf = (text, id) => sessionLines(text).find(l => l.includes(s4(id))) ?? ''
 const filterPreview = async (filter, store = FSESS()) => (await icCmd(await icHost({ store }), `to ${filter} wifi cuts off soon`)).text
 const LONG_REPO = 'repository-' + 'x'.repeat(29) // 40 characters, the most an entry keeps
@@ -2891,6 +2890,7 @@ await test('intercom parse: an unknown filter word is refused, and the refusal n
   const why = (r.why ?? []).join('\n')
   assert.ok(why.includes('bogus'), `the refusal does not name bogus: ${why}`)
   for (const word of ['working', 'waiting', 'repo:', 'active:', 'skip:']) assert.ok(why.includes(word), `the refusal does not list ${word}: ${why}`)
+  assert.ok(r.why.includes('skip:<4-character id>'), `the refusal does not name the skip form: ${why}`)
 })
 
 await test('intercom parse: to with no token is refused', () => {
@@ -2898,6 +2898,7 @@ await test('intercom parse: to with no token is refused', () => {
     const r = lib.parseIntercom(args, NOW, 0)
     assert.ok(r && r.ok === false, `${JSON.stringify(args)}: a to with no token was not refused: ${JSON.stringify(r)}`)
   }
+  assert.ok(lib.parseIntercom('to', NOW, 0).why.includes('Add a filter after to.'), 'the to-alone refusal lacks Add a filter after to.')
 })
 
 await test('intercom parse: a filter-looking word after the token is text, and to in the middle of the text is text with no filter', () => {
@@ -2950,7 +2951,10 @@ await test('intercom refusals: a filter that matches no session says No session 
   const h = await icHost({ store: FSESS() })
   const r = await icCmd(h, 'to repo:nope wifi cuts off soon')
   assert.match(r.text, /No session matches/, `no No session matches row: ${JSON.stringify(r.text)}`)
+  assert.ok(r.text.split('\n').includes('Repo: nope'), `no Repo row on the zero match: ${JSON.stringify(r.text)}`)
   same(icDraft(h), undefined, 'a draft for a filter that matches no session')
+  const act = await icCmd(await icHost({ store: FSESS() }), 'to active:1m wifi cuts off soon')
+  assert.ok(act.text.split('\n').includes('1 of them has no activity time.'), `no no-activity count on the zero match: ${JSON.stringify(act.text)}`)
 })
 
 await test('intercom preview: the sessions group under a header row per repo with its count, repos in name order', async () => {
@@ -2960,9 +2964,10 @@ await test('intercom preview: the sessions group under a header row per repo wit
 
 await test('intercom preview: each session row holds its short id, branch, state and activity, and a session with no activity time reads active unknown', async () => {
   const text = (await icCmd(await icHost({ store: FSESS() }), 'wifi cuts off soon')).text
-  for (const [id, parts] of [[OTHER, ['main', 'working', 'active 10m ago']], [ALT, ['feat/x', 'waiting', 'active 5m ago']], [THIRD, ['main', 'waiting', 'active 5m ago']], [NOMOD, ['main', 'working', 'active unknown']]]) {
-    for (const p of parts) assert.ok(rowOf(text, id).includes(p), `the ${s4(id)} row lacks "${p}": ${JSON.stringify(rowOf(text, id))}`)
+  for (const [id, row] of [[OTHER, 'bbbb working active 10m ago main'], [ALT, 'ffff waiting active 5m ago feat/x'], [THIRD, 'eeee waiting active 5m ago main'], [NOMOD, 'cccc working active unknown main']]) {
+    same(rowOf(text, id).trim(), row, `the ${s4(id)} row`)
   }
+  same(rowOf(text, OTHER).indexOf('working'), rowOf(text, ALT).indexOf('waiting'), 'the state column does not line up')
 })
 
 await test('intercom preview: within a repo the rows run most recent activity first', async () => {
@@ -2982,16 +2987,17 @@ await test('intercom preview: a long repo name or branch keeps each row at 60 ch
   assert.match(rowOf(text, OTHER), /working/, `no state on the long-name row: ${JSON.stringify(rowOf(text, OTHER))}`)
   assert.match(rowOf(text, OTHER), /active 10m ago/, `no activity on the long-name row: ${JSON.stringify(rowOf(text, OTHER))}`)
   assert.match(rowOf(text, ALT), /active 5m ago/, `no activity on the long-branch row: ${JSON.stringify(rowOf(text, ALT))}`)
+  assert.ok(rowOf(text, ALT).endsWith('…'), `the long branch is not cut with … at the end of its row: ${JSON.stringify(rowOf(text, ALT))}`)
 })
 
 await test('intercom preview: a filtered preview names the filter in words', async () => {
-  const text = await filterPreview('repo:repo-b,waiting')
-  const row = text.split('\n').find(l => l.startsWith('Filter')) ?? ''
-  assert.ok(row.includes('repo-b') && row.includes('waiting'), `no Filter row naming the filter: ${JSON.stringify(text)}`)
+  const lines = (await filterPreview('repo:repo-b,waiting')).split('\n')
+  for (const row of ['Repo: repo-b', 'State: waiting']) assert.ok(lines.includes(row), `no row ${JSON.stringify(row)}: ${JSON.stringify(lines)}`)
 })
 
 await test('intercom preview: a filtered preview counts the sessions the filter does not match', async () => {
-  same(notMatchedOf(await filterPreview('repo:repo-b')), 2, 'sessions not matched by repo:repo-b (eeee and cccc)')
+  const lines = (await filterPreview('repo:repo-b')).split('\n')
+  assert.ok(lines.includes('2 open sessions do not match.'), `sessions not matched by repo:repo-b (eeee and cccc): ${JSON.stringify(lines)}`)
 })
 
 await test('intercom preview: each filter keeps the sessions it names, and kinds together keep only those that match both', async () => {
@@ -3012,7 +3018,7 @@ await test('intercom preview: each filter keeps the sessions it names, and kinds
 
 await test('intercom preview: an activity filter counts the sessions with no activity time, and a filter with no activity word counts none', async () => {
   const text = await filterPreview('active:1h')
-  assert.ok(text.split('\n').some(l => /no activity time/.test(l) && /\b1\b/.test(l)), `no row counting 1 session with no activity time: ${JSON.stringify(text)}`)
+  assert.ok(text.split('\n').includes('1 of them has no activity time.'), `no row counting 1 session with no activity time: ${JSON.stringify(text)}`)
   assert.doesNotMatch(await filterPreview('waiting'), /no activity time/, 'control: a filter with no activity word counts rows with no activity time')
 })
 
@@ -3553,7 +3559,8 @@ await test('intercom list: each session\'s state is queued, refused, waiting or 
   assert.doesNotMatch(text, /gets it/, 'the list promises delivery to a closed or sleeping session')
   assert.match(line(THIRD), /: refused$/, 'eeee state')
   assert.match(line(NOMOD), /: not reached$/, 'cccc state: due, no ack')
-  assert.match(line(ALT), /: waiting$/, 'ffff state: not yet due')
+  assert.match(line(ALT), /: not due yet$/, 'ffff message state: not yet due')
+  assert.match(line(ALT), / waiting /, 'ffff session state: the session is waiting')
   assert.match(text.split(/\n\s*\n/)[0], /local sessions only/i, 'the first block does not say local sessions only')
   assert.doesNotMatch(text, /delivered|sent to all/i, 'the list claims delivery')
 })
@@ -3768,7 +3775,129 @@ await test('intercom sweep: a day-old message goes at the board read only when e
   assert.match(icSent(r)[0] ?? '', /sent late, was due (\S+ )?\d\d:\d\d: late/, `the prompt: ${icSent(r)[0]}`)
 })
 
-await test('intercom text: <, quotes, //, and a newline reach the recipient exactly as typed', async () => {
+// ---- /intercom filters: the recipients across a /clear and a resume, the record version, the skip id, the preview and list wording.
+//   A filtered confirm stores the message as v 2; an unfiltered one stays v 1; readers take both.
+//   A /clear writes the new id's act as the time of the /clear.
+//   skip:<id4> must be exactly four characters, and one that two sessions share is refused and names each.
+//   A filtered preview due later says `Sessions that open later do not get it.`
+//   A closed session's list row reads `<id4> no longer open`, with no message state after it.
+//   The refusals: `Add a filter after to.`, `Write the filter with no spaces.`, `Use active:<N>m or active:<N>h, N above 0.`.
+const TWIN = 'bbbb1111-1111-2222-3333-444444444444' // shares OTHER's short id, bbbb
+const RESUMED = '10101010-2020-3030-4040-505050505050'
+
+await test('intercom recipients: a filtered message reaches a /clear of a listed session, and not a resume after that /clear before it is due', async () => {
+  const due = NOW + 60_000
+  const control = await icSeed({ filter: 'repo:repo-b', due })
+  await fire(control.r, 'session.end', { sessionId: OTHER, reason: 'clear' })
+  control.r.sid = NEW_ID
+  control.r.now = due
+  await tickBeat(control.r)
+  same(icSent(control.r).length, 1, 'the /clear of a listed session gets the filtered message once')
+  const h = await icSeed({ filter: 'repo:repo-b', due })
+  await fire(h.r, 'session.end', { sessionId: OTHER, reason: 'clear' })
+  h.r.sid = NEW_ID
+  await fire(h.r, 'session.end', { sessionId: NEW_ID, reason: 'resume' })
+  h.r.sid = RESUMED
+  h.r.now = due
+  await tickBeat(h.r)
+  same(icSent(h.r).length, 0, 'the resume after the /clear, before due, gets the filtered message')
+})
+
+await test('intercom confirm: a filtered message is stored as version 2, and an unfiltered one stays version 1', async () => {
+  const h = await icHost({ store: FSESS() })
+  await icCmd(h, 'to repo:repo-b wifi cuts off soon')
+  await icCmd(h, 'confirm')
+  same(msgOf(h.store)?.v, 2, 'version of a filtered message')
+  const plain = await icHost({ store: FSESS() })
+  await icCmd(plain, 'wifi cuts off soon')
+  await icCmd(plain, 'confirm')
+  same(msgOf(plain.store)?.v, 1, 'version of an unfiltered message')
+})
+
+await test('intercom delivery: a version 2 message reaches the session it lists, as a version 1 one does', async () => {
+  const { r } = await icSeed({ v: 2, filter: 'repo:repo-b' })
+  r.now = NOW
+  await tickBeat(r)
+  same(icSent(r).length, 1, 'prompts to the listed session for a version 2 message')
+})
+
+await test('intercom activity: a /clear writes the new id\'s act time as the time of the /clear, so active:30m still matches it', async () => {
+  const h = await start()
+  await fire(h, 'session.start', {})
+  h.now = NOW + 60_000
+  await fire(h, 'session.end', { sessionId: ID, reason: 'clear' })
+  h.sid = NEW_ID
+  await tickBeat(h)
+  same(h.store.get('sess:' + NEW_ID)?.act, NOW + 60_000, 'act of the entry after a /clear')
+})
+
+await test('intercom activity: a turn start sets the session working before the clock is read for its act time', async () => {
+  const h = await start()
+  await fire(h, 'session.start', {})
+  const clock = h.$.clock.now
+  let release
+  const held = new Promise(res => { release = res })
+  // Only the read the turn start makes (clockAt in register.mjs) waits; the beat's own reads run at once.
+  h.$.clock.now = async () => { if (/\bclockAt\b/.test(new Error().stack)) await held; return clock() }
+  const turn = fire(h, 'turn.start', { text: '', turnId: 't1' })
+  await tickBeat(h)
+  same(lib.readEntry(h.store.get('sess:' + ID))?.state, 'working', 'the entry written during the clock read')
+  release()
+  await turn
+})
+
+await test('intercom filter: a skip id that two sessions share is refused, names both, and writes no draft', async () => {
+  const store = FSESS()
+  store.set('sess:' + TWIN, raw({ repo: 'repo-e', branch: 'main', state: 'working', act: NOW - 60_000 }))
+  const h = await icHost({ store })
+  const text = (await icCmd(h, 'to skip:bbbb wifi cuts off soon')).text
+  assert.ok(text.startsWith('Nothing was saved.'), `not refused: ${JSON.stringify(text)}`)
+  assert.ok(text.split('\n').filter(l => /\bbbb\b/.test(l)).length >= 2, `the refusal does not name both sessions: ${JSON.stringify(text)}`)
+  same(icDraft(h), undefined, 'a draft written for a refused skip')
+})
+
+await test('intercom preview: a Skip row names each skipped session by its short id', async () => {
+  const text = await filterPreview('skip:bbbb,skip:cccc')
+  const row = text.split('\n').find(l => l.startsWith('Skip: '))
+  assert.ok(row, `no Skip row: ${JSON.stringify(text)}`)
+  assert.ok(row.includes('bbbb') && row.includes('cccc'), `the Skip row misses a short id: ${row}`)
+})
+
+await test('intercom preview: the match count reads 1 session matches: or 3 sessions match:, and the not-matched line reads 1 open session does not match.', async () => {
+  const one = (await filterPreview('repo:repo-c')).split('\n')
+  assert.ok(one.includes('1 session matches:'), `one matched: ${JSON.stringify(one)}`)
+  const three = (await filterPreview('repo:repo-b,repo:repo-c')).split('\n')
+  assert.ok(three.includes('3 sessions match:'), `three matched: ${JSON.stringify(three)}`)
+  assert.ok(three.includes('1 open session does not match.'), `one not matched: ${JSON.stringify(three)}`)
+  const two = (await filterPreview('repo:repo-b')).split('\n')
+  const at = two.indexOf('2 open sessions do not match.')
+  assert.ok(at > 0 && two[at - 1] === '', `no blank line above the two not-matched: ${JSON.stringify(two)}`)
+})
+
+await test('intercom preview: a filtered message due later says sessions that open later do not get it', async () => {
+  const text = (await icCmd(await icHost({ store: FSESS() }), 'in 30m to repo:repo-b wifi cuts off soon')).text
+  assert.ok(text.split('\n').includes('Sessions that open later do not get it.'), `no row: ${JSON.stringify(text)}`)
+  assert.doesNotMatch(text, /will get it|also get it/, 'a row says a session that opens later gets it')
+})
+
+await test('intercom parse: a space after a comma in the filter is refused with Write the filter with no spaces.', () => {
+  const r = lib.parseIntercom('to repo:repo-b, waiting wifi cuts off soon', NOW, 0)
+  assert.ok(r && r.ok === false && r.why.includes('Write the filter with no spaces.'), `a spaced filter: ${JSON.stringify(r)}`)
+})
+
+await test('intercom parse: active:0m is refused with Use active:<N>m or active:<N>h, N above 0.', () => {
+  const r = lib.parseIntercom('to active:0m wifi cuts off soon', NOW, 0)
+  assert.ok(r && r.ok === false && r.why.includes('Use active:<N>m or active:<N>h, N above 0.'), `active:0m: ${JSON.stringify(r)}`)
+})
+
+await test('intercom list: a closed session row reads its short id and no longer open, with no message state after it', async () => {
+  const store = new Map([['intercom:m1', { v: 1, from: ID, fromName: 'repo-a', at: NOW, due: NOW + 1_800_000, action: 'message', text: 'later', recipients: [OTHER] }]])
+  const h = await icHost({ store })
+  const text = (await icCmd(h, '')).text
+  assert.ok(text.split('\n').includes('    ' + s4(OTHER) + ' no longer open'), `the closed row: ${JSON.stringify(text)}`)
+})
+
+await test('intercom text: <, quotes, //, and a newline reach the recipient exactly as typed',async () => {
   const text = 'Wifi <down> "at 7" // not a comment\nsecond line'
   const { r, store } = await icSeed({ text })
   await tickBeat(r)
