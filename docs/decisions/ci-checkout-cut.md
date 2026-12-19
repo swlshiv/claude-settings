@@ -21,7 +21,7 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 - `checks-debt-retire`: `git archive` and `check_debt_retire.py` read `origin/$BASE_REF` and the PR head.
 - `mutation-report`: the action diffs the PR base.
 - `stable.yml` move job: `actions/stable-mover/run.sh` tests ancestry between the head, stable and main.
-- `lane-touched-tests.yml` keeps its own depth 50.
+- `lane-touched-tests.yml` keeps its own depth 50. Its `run` job fetches the history only when its file list holds `lint/test_scope_differential.py`, which refuses a shallow checkout.
 
 ## What was cut
 
