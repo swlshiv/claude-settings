@@ -154,7 +154,7 @@ These are gaps between a ruling and the code. They are not owner questions.
 
 - **First hang.** `hang-stop` reads a first hang as unknown, or as FAIL after an error line, and the step stays red (its HANG-line and exception bullets). Roadmap ruling R3, part 2, says a hang is "never red, never a merge refusal; retried once, then reported". Item 557, option a, makes a second hang red, which is narrower than "never red". Whether the retry is built is unknown from this record.
 - **Pushed-head wait.** The merge tool refuses a merge when the pushed-head wait ends (row in the table). Roadmap ruling R3, part 2, says a stop is never a merge refusal.
-- **Local bounds.** Roadmap ruling R3's 14:24 CST answer says local tools use the hang stop only, and its supersedes entry names the Retire, Python floor and mutation-run bounds as replaced. The Retire and Python floor bounds are removed (lane `drop-75-job-caps`). The mutation-run bounds are still in the code. Whether the hang stop covers them is unknown.
+- **Local bounds.** Roadmap ruling R3's 14:24 CST answer says local tools use the hang stop only, and its supersedes entry names the Retire, Python floor and mutation-run bounds as replaced. The Retire bound is deleted (row "Debt retire bound"). The Python floor bound is removed (lane `drop-75-job-caps`). The mutation-run bounds are still in the code. Whether the hang stop covers them is unknown.
 
 ## Unknown in this record
 
