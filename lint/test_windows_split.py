@@ -286,6 +286,7 @@ LINUX_SUITES = {
     "python3 merge/test_lane_lint.py": (LINUX_CODE, None),
     "python3 merge/test_merge_split_loader.py": (LINUX_CODE, None),
     "python3 merge/test_merge_lane_lint.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_queue.py": (LINUX_CODE, None),
     "python3 merge/test_idle_lanes.py": (LINUX_CODE, None),
     "python3 merge/test_lost_work.py": (LINUX_CODE, None),
     "python3 merge/test_ledger_out.py": (LINUX_CODE, None),
