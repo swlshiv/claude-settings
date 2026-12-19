@@ -121,9 +121,9 @@ failed git read prints UNKNOWN. The exit codes of `lint/check_silent_undo.py`:
   that could not run, so CI is red and a named `ci-job --step` run, the merge tool's ready row among them, reads
   `unknown`, never `fail` (`named_state` in `bin/ci-job`). A `--lint` run reads any nonzero exit of the step as FAIL.
 
-`actions/silent-undo/check.sh` exits 2 when it stands in no git checkout. A base it cannot fetch exits 1
-(case `unreadable-base-red` in `actions/silent-undo/test_action.sh`), so a named run of the action reads that one
-UNKNOWN as FAIL, never as clear.
+`actions/silent-undo/check.sh` exits 2 when it stands in no git checkout or cannot fetch the base
+(case `unreadable-base-red` in `actions/silent-undo/test_action.sh`), so a named run of the action reads
+`unknown`, never `fail`.
 
 `merge.py` refuses on unknown, because its merge cannot be taken back. The
 way out that does not depend on the check is the reason flag
