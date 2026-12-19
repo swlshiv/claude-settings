@@ -2864,6 +2864,37 @@ await test('brake pane lines: with the lines key unreadable, the typed refusal s
   }
 })
 
+await test('brake pane lines: a lines key that breaks after the draft opens makes Save refuse, and writes nothing', async () => {
+  const control = await brakeHost()
+  await pressKey(control, 'line-workflows', 'control: open the workflows line')
+  await pressKey(control, 'plus-workflows', 'control: plus on the workflows line')
+  await pressKey(control, 'save-lines', 'control: Save lines')
+  same(control.writes.filter(k => k === LEVELS_KEY).length, 1, 'control: Save did not write the lines key once')
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  h.store.set(LEVELS_KEY, THROWS) // the key breaks after the draft opened
+  const before = h.writes.length
+  await pressKey(h, 'save-lines', 'Save lines')
+  same(h.writes.slice(before), [], 'Save wrote the store with the lines key unreadable')
+  assert.match(await brakeTexts(h, 'the pane after Save'), /nothing saved/i, 'the pane does not say nothing saved')
+})
+
+await test('brake pane reset: with the lines key unreadable, Reset to defaults refuses, writes nothing, and the pane says nothing saved', async () => {
+  const seed = [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]]
+  const control = await brakeHost({ seed })
+  await measure(control, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  await pressKey(control, 'reset-lines', 'control: Reset to defaults')
+  same(control.writes.filter(k => k === LEVELS_KEY).length, 1, 'control: Reset to defaults did not write the lines key once')
+  const h = await brakeHost({ seed })
+  await measure(h, [win('seven_day', 40)])
+  h.store.set(LEVELS_KEY, THROWS)
+  const before = h.writes.length
+  await pressKey(h, 'reset-lines', 'Reset to defaults with the lines key unreadable')
+  same(h.writes.slice(before), [], 'Reset to defaults wrote the store with the lines key unreadable')
+  assert.match(await brakeTexts(h, 'the pane after Reset'), /nothing saved/i, 'the pane does not say nothing saved')
+})
+
 await test('brake pane lines: a Save press repeated from the tree drawn before the save writes nothing more, throws nothing, and the pane stays drawn', async () => {
   const h = await brakeHost()
   await pressKey(h, 'line-workflows', 'open the workflows line')
