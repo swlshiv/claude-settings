@@ -17,7 +17,8 @@ a list kept here. The cases pin that:
   (f) the scan reads each way a name is set on merge or on a part of it: a patch, patch.multiple, setattr, an assignment, and a
       patch string, with a literal name read through the module's string constants, and a patch whose owner one tuple conditional
       binds (each arm pairs its own owner and name);
-  (g) merge.py loads the prose judge family, the second family the decision names. Red until that family moves.
+  (g) merge.py loads the prose judge family, the second family the decision names;
+  (h) merge.py binds the main-run family, merge/merge_main_run.py, to the handle `_mr`, which the re-pointed patches read through.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -47,6 +48,8 @@ TEST_FILES = os.path.join(HERE, "test_*.py")
 NO_TREE = os.path.join(HERE, "no-such-tree")  # a path git cannot enter: a probe whose sh is not patched stops at once, with no read of a repo
 SHA = "a" * 40
 PROSE_JUDGE_FAMILY = "merge/merge_prose_judge.py"  # the second family the decision names: merge.py loads it once the prose judge moves
+MAIN_RUN_FAMILY = "merge/merge_main_run.py"  # the third family: the main-run verdict readers (decision merge-split-by-family)
+MAIN_RUN_HANDLE = "_mr"  # the handle merge.py binds that family to: `_mr = load_family("merge_main_run.py")`
 
 
 class Reached(Exception):
@@ -352,6 +355,13 @@ class FamilyFiles(unittest.TestCase):
     def test_merge_py_loads_the_prose_judge_family(self):
         self.assertIn(PROSE_JUDGE_FAMILY, merge_tool_copy.family_files(REPO),
                       "merge.py loads no %s with load_family, so the prose judge family has not moved out of merge/merge.py" % PROSE_JUDGE_FAMILY)
+
+    def test_merge_py_binds_the_main_run_family_to_the_mr_handle(self):
+        # The handle is the name the re-pointed patches read the family through (`merge._mr.<name>`), so the name is part of the claim.
+        bound = family_handles(parse(MERGE_PY)).get(MAIN_RUN_HANDLE)
+        self.assertEqual(bound, MAIN_RUN_FAMILY,
+                         "merge.py binds %s to %r, not to %s: the main-run verdict family has not moved out of merge/merge.py"
+                         % (MAIN_RUN_HANDLE, bound, MAIN_RUN_FAMILY))
 
 
 class FamilyLoadsFromSibling(unittest.TestCase):
