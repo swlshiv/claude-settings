@@ -847,6 +847,8 @@ GS_BAD = ("roadmap/data/steps/%s.json" % GS_STEP,  # a bound record cut short: i
           '{"id": "%s", "lane": "session_%s", "status": ' % (GS_STEP, GS_LANE))
 GS_UNRELATED = ("roadmap/data/steps/broken-unrelated.json",  # a record cut short that names no lane
                 '{"id": "broken-unrelated", "status": ')
+GS_CUT = ("roadmap/data/steps/step-b.json",  # a record cut short that binds this lane, under another slug than GS_STEP
+          '{"id": "step-b", "lane": "session_%s", "status": ' % GS_LANE)
 
 
 def gs_step(step_id, lane, status="in_progress", grants=()):
@@ -1061,6 +1063,10 @@ GS_CHECKS = (
      gs_unread_check("unread-log", [GS_BAD], [GS_STEP + ".json"])),
     ("step grant: an unparseable step that names no lane is logged as step-grant-unread, naming its file",
      gs_unread_check("unread-unrelated", [GS_UNRELATED], ["broken-unrelated.json"])),
+    # A cut-short step that binds this lane does not refuse a valid grant beside it: the good record lifts.
+    ("step grant: a cut-short step bound to this lane lifts beside a valid grant on the lane's step",
+     gs_verdict_check("cut-beside-grant", dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant("reviewer")]), GS_CUT]),
+                      OP_REVIEWER, "allow")),
     ("step grant: the runner's own lane id does not reach a case that sets none", gs_runner_id_check),
 )
 for _label, _check in GS_CHECKS:
