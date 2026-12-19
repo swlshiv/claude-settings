@@ -1834,7 +1834,6 @@ KEPT = {
     ("hooks/guard_merge.py", "<module>"): "_STEP_FILE, the pattern that matches a step file path in an edit; the shared-home item moves it",
     ("hooks/guard_merge.py", "_written_texts"): "matches a written step file path with _STEP_FILE; the shared-home item moves it",
     ("hooks/override.py", "<module>"): "STEP_REF and STEP_DIR, the constants the hooks read; the shared-home item makes them one source",
-    ("hooks/override.py", "_take_step"): "reads a step on STEP_REF by git grep; the shared-home item moves it",
     ("hooks/ruling_home.py", "_fast_refs"): "picks the ref that holds a step path; the shared-home item moves it",
     ("hooks/sendmessage_state.py", "<module>"): "RULINGS_PATH and the store refs that the session message lists; the callers item moves it",
     ("hooks/sendmessage_state.py", "read_rulings"): "lists the rulings on the store refs; the callers item moves it",
@@ -1849,8 +1848,6 @@ KEPT = {
     ("merge/merge.py", "<module>"): "RULED_STORE_PATH, the path of one ruling in the store; the callers item moves it",
     ("merge/merge.py", "express_refusal"): "reads one ruling file for --express; the callers item moves it",
     ("merge/merge.py", "fetch_store"): "fetches the store ref before a concept write; the session-start fetch item moves it",
-    ("merge/merge.py", "idle_lanes_after_merge"): "reads the live file on origin/roadmap after a merge; the callers item moves it",
-    ("merge/merge.py", "idle_lanes_to_check"): "reads origin/roadmap through the roadmap build; the callers item moves it",
     ("skills/project-ops/scripts/brief_from_step.py", "build"): "builds a brief from a step on STORE_REF; the callers item moves it",
     ("skills/project-ops/scripts/brief_from_step.py", "main"): "reads the store for a brief; the callers item moves it",
     ("skills/project-ops/scripts/brief_from_step.py", "read_step"): "reads one step file; the callers item moves it",
@@ -2264,7 +2261,7 @@ class StepReadersOneHome(unittest.TestCase):
         self.assertReplayFlags(*INCIDENTS[1])
 
     def test_a_second_reader_in_a_kept_file_is_flagged_under_its_own_function(self):
-        src = 'def _take_step():\n    return "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
+        src = 'STEP_DIR = "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
         hits, _ = scan({"hooks/override.py": src})
         self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/override.py", "_again")])
 
