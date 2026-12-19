@@ -33,6 +33,24 @@ class FlaggedCase(unittest.TestCase):
         self.assertEqual(sites('def f(tips):\n    return run(["git", "rev-list", *tips])\n'), ["*tips"])
 
 
+class ListArgumentCase(unittest.TestCase):
+    def test_a_spread_inside_a_list_passed_to_a_git_helper_is_flagged(self):
+        # Catches: the verb and the spread both inside one list argument, `_run_git(root, ["log", *heads])`, which a scan of the
+        # call's own arguments misses.
+        self.assertEqual(sites('def f(heads):\n    return _run_git(root, ["log", *heads])\n'), ["*heads"])
+
+    def test_a_concatenated_list_passed_to_a_git_helper_is_flagged(self):
+        self.assertEqual(sites('def f(heads):\n    return _git(root, ["rev-list"] + heads)\n'), ["+ heads"])
+
+    def test_a_path_list_after_dashes_inside_the_argv_list_is_not_flagged(self):
+        self.assertEqual(sites('def f(paths):\n    return run(["git", "log", "--", *paths])\n'), [])
+
+    def test_a_bounded_text_inside_a_string_does_not_clear_the_call(self):
+        # Catches: a `# bounded:` held by a string on the call's line standing in for a comment.
+        text = 'def f(heads):\n    return _git(root, "log", *heads, note="# bounded: this is only text")\n'
+        self.assertEqual(sites(text), ["*heads"])
+
+
 class AllowedCase(unittest.TestCase):
     def test_a_bounded_comment_with_a_reason_clears_the_call(self):
         text = 'def f(heads):\n    return _git(root, "log", *heads)  # bounded: heads is one range and one exclude\n'

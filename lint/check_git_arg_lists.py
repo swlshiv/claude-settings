@@ -15,9 +15,11 @@ ALL-CAPS constant. It reads the direct forms only: a list built in a name and pa
 `*_git`, and the folders actions/ and .github/scripts/ are not read. Exits 0 and prints nothing when clean; exits 1 and prints each site as `check_git_arg_lists: FAIL: path:line: ...`. A file it cannot parse is red.
 """
 import ast
+import io
 import os
 import re
 import sys
+import tokenize
 
 FOLDERS = ("hooks", "lint", "merge", "janitor", "bin")
 # The verbs that read a list of revisions and take it on `--stdin`. Other verbs (diff, grep, add) take paths, which `--stdin`
@@ -68,47 +70,66 @@ def _constant_list(node):
         isinstance(e, ast.Constant) or (isinstance(e, ast.Starred) and _constant_list(e.value)) for e in node.elts)
 
 
+def _items(call):
+    """The argument words of git call `call`, in order, as (kind, node): a plain argument, each element of a list literal passed as
+    an argument (the argv form), and, for a `+` chain led by a list literal, the elements of each literal operand and each other
+    operand as ("concat", node). A starred argument or element is ("star", value)."""
+    out = []
+    for arg in call.args:
+        if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Add) and isinstance(_leftmost(arg), (ast.List, ast.Tuple)):
+            for part in _concat_parts(arg):
+                if isinstance(part, (ast.List, ast.Tuple)):
+                    out += [("star", e.value) if isinstance(e, ast.Starred) else ("elt", e) for e in part.elts]
+                else:
+                    out.append(("concat", part))
+        elif isinstance(arg, (ast.List, ast.Tuple)):
+            out += [("star", e.value) if isinstance(e, ast.Starred) else ("elt", e) for e in arg.elts]
+        elif isinstance(arg, ast.Starred):
+            out.append(("star", arg.value))
+        else:
+            out.append(("elt", arg))
+    return out
+
+
 def _unbounded_parts(call, stack):
-    """The source of each argument of git call `call` that spreads or concatenates a list of unknown length."""
+    """The source of each word of git call `call` that spreads or concatenates a list of unknown length, before any `--`."""
     forwarder = _own_varargs(stack)
     found = []
-    after_dashes = False  # a list after `--` holds paths, which `--stdin` does not carry
-    for arg in call.args:
-        if isinstance(arg, ast.Constant) and arg.value == "--":
-            after_dashes = True
-        if after_dashes:
+    for kind, node in _items(call):
+        if kind == "elt" and isinstance(node, ast.Constant) and node.value == "--":
+            break  # a list after `--` holds paths, which `--stdin` does not carry
+        if kind == "elt" or _fixed(node) or (isinstance(node, ast.Name) and node.id == forwarder):
             continue
-        if isinstance(arg, ast.Starred):
-            if not (isinstance(arg.value, ast.Name) and arg.value.id == forwarder) and not _fixed(arg.value):
-                found.append("*" + ast.unparse(arg.value))
-        elif isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Add) and _starts_with_git(_leftmost(arg)):
-            for part in _concat_parts(arg)[1:]:
-                if not isinstance(part, (ast.List, ast.Tuple)):
-                    found.append("+ " + ast.unparse(part))
-        elif _starts_with_git(arg):
-            found += ["*" + ast.unparse(e.value) for e in arg.elts if isinstance(e, ast.Starred)
-                      and not (isinstance(e.value, ast.Name) and e.value.id == forwarder) and not _fixed(e.value)]
+        found.append(("*" if kind == "star" else "+ ") + ast.unparse(node))
     return found
+
+
+def _names_verb(call):
+    return any(kind == "elt" and isinstance(node, ast.Constant) and node.value in REV_VERBS for kind, node in _items(call))
+
+
+def _bounded_lines(text):
+    """The line numbers that carry a `# bounded: <why>` comment, read from the tokens, so a string holding the text is no comment."""
+    lines = set()
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type == tokenize.COMMENT and BOUNDED.search(token.string):
+            lines.add(token.start[0])
+    return lines
 
 
 def scan_source(text, path="<source>"):
     """The (line, source) of each unbounded git call in `text` with no `# bounded:` comment on its lines."""
     tree = ast.parse(text)
-    lines = text.splitlines()
+    bounded = _bounded_lines(text)
     sites = []
 
     def visit(node, stack):
         if isinstance(node, ast.Call):
-            names_verb = any(isinstance(a, ast.Constant) and a.value in REV_VERBS for a in node.args) or any(
-                isinstance(e, ast.Constant) and e.value in REV_VERBS
-                for a in node.args if isinstance(_leftmost(a), ast.List) for e in _leftmost(a).elts)
             git_call = _is_git_name(node.func) or any(_starts_with_git(_leftmost(a)) for a in node.args)
-            if git_call and names_verb:
+            if git_call and _names_verb(node):
                 parts = _unbounded_parts(node, stack)
-                if parts:
-                    span = lines[node.lineno - 1:getattr(node, "end_lineno", node.lineno)]
-                    if not any(BOUNDED.search(line) for line in span):
-                        sites.append((node.lineno, ", ".join(parts)))
+                if parts and not any(n in bounded for n in range(node.lineno, getattr(node, "end_lineno", node.lineno) + 1)):
+                    sites.append((node.lineno, ", ".join(parts)))
         for child in ast.iter_child_nodes(node):
             visit(child, stack + [node])
 
