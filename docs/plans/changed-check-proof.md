@@ -84,7 +84,9 @@ Gaps that remain: a changed helper a check imports (e.g. `lint/_clause.py`, `lin
 Departs from: today lane lint passes a check the lane changed by the lane's own copy, with no proof (merge/merge.py:4984-4990).
 
 ## Refuter verdict (opus, read the task and this plan only): revise
-- Missing premise that fails: a merge-time re-run of a red proof is a second proof layer, which rule `roles-each-layer-proves-once` and test-practices P10 say is not needed (the test-author's recorded red run is enough). The plan filed this as a risk; it is a clash with a standing rule and needs the owner's word.
+
+Refuter: refuter opus, 2026-12-07, revise (run a82291e317fdda34a)
+- Missing premise that fails: a merge-time re-run of a red run is a second proof layer, which rule `roles-each-layer-proves-once` and test-practices P10 say is not needed (the test-author's recorded red run is enough). The plan filed this as a risk; it is a clash with a standing rule and needs the owner's grant.
 - Simpler route: open choice 2b (extend `lint/check_red_run.py` to require a `Red-run:` trailer naming the changed check's suite). One home, no new check, no suite runs in CI; gives up re-running (self-reported) and the mutant route. The refuter says to lead with 2b, or argue why the re-run is worth the clash.
 - Count fixes: 4 checks name their suite without the `check_` prefix (check_layout, check_standin_signatures, check_suites_have_main, check_tests_set_config); the design's selector still finds them. Of the 5 checks not run as steps: ios_mockup, ledger, list_lines, tool_pins run only through their own suite steps; standin_signatures appears in no workflow. "How many checks have no red fixture" stays mostly unmeasured (tier 2 is a grep proxy; tier 3 measured for 1 of 33).
 - Missing case: a lane that adds a name its suite imports crashes the old copy at import, which is not a red, so ordinary tightenings fall to the mutant route (cost unmeasured).
