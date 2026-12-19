@@ -4073,13 +4073,25 @@ def case_chat_prose_and_no_waiting_page_pass():
 def case_grant_without_a_home_blocks():
     """F47, the owner's all-repos grant, sat in chat with no home. F31, a grant homed to the handoff, is the
     same gap: its standing id is in the handoff, so only the grant check can block it. A lone short message
-    needs no items today, so each row is red today."""
+    needs no items today, so each row is red today. A closed [page] item with no page number or a malformed one
+    is no home either. page_problem never checks a closed item, so the grant check is what refuses it. Green today."""
     for text in GRANT_WORDS + (F47_TEXT,):
         p = homed(new_cfg(), "grant-lone", (), text=text)
         expect_grant_block("grant home: %r with no item" % text[:30], p, text)
     p = homed(new_cfg(), "grant-standing", ("- fb-0958-2 [standing] -> handoff",),
               handoff_ids=("fb-0958-2",), text=F47_TEXT)
     expect_grant_block("grant home: F47 with [standing] -> handoff, id in the handoff (F31's form)", p, F47_TEXT)
+    mod = guard_module()
+    for home in ("[closed]", "page: [closed]", "page:abc [closed]", "page:98x [closed]", "handoff [closed]"):
+        line = "- fb-0958-7 [page] -> " + home
+        parsed = mod.item(line)
+        check("grant home scope: %r parses as a jotted, closed [page] item" % line,
+              parsed is not None and parsed[2] and parsed[3] and parsed[1].startswith("[page]"), parsed)
+        p = homed(new_cfg(), "grant-closed-bad", (line,), text=F47_TEXT)
+        expect_grant_block("grant home: F47 with a closed [page] -> %s is no home" % home, p, F47_TEXT)
+        reason = block_reason(p) or ""
+        check("grant home: F47 with a closed [page] -> %s is refused as having no home" % home,
+              "has no home" in reason, reason)
 
 
 def case_grant_with_a_home_passes():
