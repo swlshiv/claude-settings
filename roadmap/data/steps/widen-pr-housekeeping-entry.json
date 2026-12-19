@@ -1,12 +1,13 @@
 {
   "id": "widen-pr-housekeeping-entry",
   "title": "Widen the settings.json entry Owner PR Housekeeping to match the decision's cell",
-  "status": "blocked",
+  "status": "doing",
   "phase": "now",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-19T13:47:58-06:00",
+  "updatedAt": "2026-12-19T13:56:07-06:00",
   "why": "His words, 11:08 CST Dec 19 (relayed): \"the record cell is correct. widen.\" Ruling own-ready-mark-widen-to-cell.",
-  "note": "His own edit: a session does not widen its own permission entries. The cell Owner PR Housekeeping in docs/decisions/auto-mode-owner-acts.md allows a lane PR named ready after its last review, the batch's integration PR and a solo session's own PR; the settings.json entry allows the integration PR only (read on origin/main fb77aa92d0, line 110). The lane says it gives him the command in chat. Done when the entry on main matches the cell.",
-  "source": "message from the cutover-and-brake lane, Dec 19 2026 (relayed; settings.json read by triage)"
+  "note": "His own edit: a session does not widen its own permission entries. The cell Owner PR Housekeeping in docs/decisions/auto-mode-owner-acts.md allows a lane PR named ready after its last review, the batch's integration PR and a solo session's own PR; the settings.json entry allows the integration PR only (read on origin/main fb77aa92d0, line 110). The lane says it gives him the command in chat. Done when the entry on main matches the cell. Dec 19 (lane, relayed): he made the settings.json edit about 13:42 CST (commit 2e894c0bea on draft PR 5069), CI still running at 13:53, not merged.",
+  "source": "message from the cutover-and-brake lane, Dec 19 2026 (relayed; settings.json read by triage)",
+  "pr": 5069
 }
