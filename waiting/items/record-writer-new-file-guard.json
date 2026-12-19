@@ -1,9 +1,10 @@
 {
  "added": "2026-12-17T12:38:09-06:00",
- "context": "Goal: stop duplicate skill, agent and concept files without blocking note writing.\nProblem (rule): since pull request 5021 a record-writer can add any Markdown file with no check for an existing one, and a new check needs your pick.\nBased on (notes): the lane's plan and refuter report 3 new non-record files outside skill folders in 30 days, plus 30 concept pages; I did not re-run it.\nDeparts from: main — only the skills rows in CI catch a new capability file; each new option adds a duplicate check.\nWaiting on: nothing stopped; the lane builds after your pick.\nAlso say whether concept pages count as capability files; the lane recommends yes.",
+ "context": "Goal: stop duplicate skill, agent and concept files without blocking note writing.\nProblem (rule): since pull request 5021 a record-writer can add any Markdown file with no check for an existing one, and a new check needs your pick.\nBased on (notes): the lane's plan and refuter report 3 new non-record files outside skill folders in 30 days, plus 30 concept pages; I did not re-run it.\nDeparts from: main — only the skills rows in CI catch a new capability file; each new option adds a duplicate check.\nWaiting on: nothing stopped; the lane builds after your pick.\nAlso say whether concept pages count as capability files; the lane recommends yes.\nTick every option you want together.",
  "home": "step record-writer-prior-work-exempt",
  "id": "record-writer-new-file-guard",
  "kind": "decision",
+ "multi": true,
  "n": 1191,
  "options": [
   {
@@ -53,7 +54,9 @@
  "port": false,
  "rank": 96,
  "rankWhy": "Nothing is stopped; the lane builds only after your pick, so it sits low.",
- "recommended": "c",
+ "recommended": [
+  "c"
+ ],
  "repo": "swlshiv/claude-settings",
  "short": "New-file duplicate check",
  "shown": [
