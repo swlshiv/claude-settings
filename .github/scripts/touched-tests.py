@@ -140,6 +140,7 @@ FUZZED_MODULES = (
     "hooks/ci_wait_cap.py",
     "hooks/cut_list.py",
     "hooks/git_reads.py",
+    "hooks/lease.py",
     "hooks/local_time.py",
     "hooks/own_session.py",
     "hooks/reread_check.py",
