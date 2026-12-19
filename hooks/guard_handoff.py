@@ -147,7 +147,6 @@ import time
 
 import cut_list  # the one home of a cut list's total line
 import guard_core
-import guard_inject  # the prior-work block the allow path writes into a spawn's prompt
 import own_session  # the one home of an agent transcript's place
 import reread_check
 from guard_core import (
@@ -1216,6 +1215,7 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
         pass
     if allowed:
         try:
+            import guard_inject  # the prior-work block; imported here, so a failed import is the one line below
             guard_inject.inject(payload)
         except Exception as error:
             print("prior-work hits not added: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),

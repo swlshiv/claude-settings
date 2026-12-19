@@ -659,7 +659,8 @@ _LOAD_STEP_SECONDS = 0.25
 
 def _install_ids_differ():
     ids = {getattr(sys.modules.get(name), "INSTALL_ID", _PLACEHOLDER)
-           for name in ("guard_core",) + _FAMILY_MODULES}
+           for name in ("guard_core",) + _FAMILY_MODULES
+           if name != "guard_inject" or name in sys.modules}   # it alone may fail to load (see its import below)
     ids.add(globals().get("INSTALL_ID", _PLACEHOLDER))
     return len(ids) > 1
 
@@ -805,7 +806,13 @@ while True:
         # The family modules a move added (decision guard-split-by-family), loaded in _FAMILY_MODULES order. A
         # module with no rule yet is an empty file that holds its place in the list and the install stamp.
         _loading = "guard_inject"
-        import guard_inject  # noqa: F401  guard_handoff runs its inject on the allow path
+        try:
+            import guard_inject  # noqa: F401  guard_handoff runs its inject on the allow path
+        except Exception as exc:
+            # A missing module refuses, as any other does. One that is there and cannot load costs only its block, since it
+            # refuses nothing (decision guard-hooks-fail-closed: a crash does not refuse, a missing guard module does).
+            if isinstance(exc, ModuleNotFoundError) and exc.name == "guard_inject":
+                raise
         _loading = "guard_write"
         import guard_write  # noqa: F401  its names come in by the from-import below
         from guard_write import (
@@ -1439,7 +1446,7 @@ if __name__ == "__main__":
 # them on git_reads, and `guard.<name>` must read that one object, so git_reads is searched first.
 # Code below calls them through the module. Other files reach every shared name through this hook.
 def __getattr__(name):
-    for module in [git_reads, guard_core] + [sys.modules[family] for family in _FAMILY_MODULES]:
+    for module in [git_reads, guard_core] + [sys.modules[family] for family in _FAMILY_MODULES if family in sys.modules]:
         if hasattr(module, name):
             return getattr(module, name)
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
