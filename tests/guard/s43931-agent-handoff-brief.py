@@ -122,3 +122,10 @@ def ab_case_noted_row_for_unread_brief():
 
 LOG_FAMILY[AB_NOTED_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((AB_NOTED_LABEL, ab_case_noted_row_for_unread_brief),)
+
+# An agent whose brief names no handoff may write another session's handoff: this rule keys on the file's own session id,
+# so the write is not its to refuse. The handoff is whole, so the section rule passes it as well.
+AB_OTHER_HANDOFF = hs_handoff(HS_CFG, HS_OTHER)                 # another session's handoff, in the same config folder
+add("agent-handoff-brief: an agent writes another session handoff, and this rule does not refuse it",
+    "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT, silent=True,
+    transcript=AB_PLAIN_T, file_path=AB_OTHER_HANDOFF, content=hs_text())
