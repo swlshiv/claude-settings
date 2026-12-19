@@ -348,13 +348,17 @@ def output_file(base, job_id, idle):
     return path
 
 
+REMOTE_ENV = "CLAUDE_CODE_REMOTE"  # guard_core.is_cloud() reads this: exactly "true" in a cloud session
+
+
 def run_stop(transcript_path, base=None, stop_hook_active=False, quiet=None, stdin=None, nt=False,
-             module=None, now=None, path_first=None, long=None):
+             module=None, now=None, path_first=None, long=None, remote=None):
     """Run the Stop mode the way the Stop hook does. Return (rc, stdout, stderr). module, when
     given, is the script run in place of MODULE. now, when given, is the clock of this Stop (epoch
     seconds), so a case can run an earlier Stop than the others. path_first, when given, is a folder put
     first on PATH, so a stub of lsof or ps in it runs in place of the tool. long, when given, is
-    STALL_WATCH_LONG: the age in seconds at which a background agent blocks the Stop."""
+    STALL_WATCH_LONG: the age in seconds at which a background agent blocks the Stop. remote, when given,
+    sets CLAUDE_CODE_REMOTE to "true" (True) or removes it (False); left None, the caller's env stands."""
     mod = module or MODULE
     if not os.path.isfile(mod):
         raise Fail(f"{mod} is missing")
@@ -363,6 +367,11 @@ def run_stop(transcript_path, base=None, stop_hook_active=False, quiet=None, std
         env.pop("PYTHONPATH", None)  # a copy must not import its siblings from another checkout
     if path_first is not None:
         env["PATH"] = path_first + os.pathsep + env.get("PATH", "")
+    if remote is not None:
+        if remote:
+            env[REMOTE_ENV] = "true"
+        else:
+            env.pop(REMOTE_ENV, None)
     env["STALL_WATCH_NOW"] = str(NOW if now is None else now)
     if base is not None:
         env["STALL_WATCH_OUTPUT_BASE"] = base
@@ -1532,7 +1541,7 @@ def load_module(name="stall_watch_under_test"):
     return mod
 
 
-def stop_in_process(transcript_path, spies=None, patch=None):
+def stop_in_process(transcript_path, spies=None, patch=None, remote=None):
     """Run the Stop check in this process at NOW, with the default quiet and long ages and no output base: every
     STALL_WATCH_ variable the caller set is cleared for the run, as run_stop clears them from the subprocess. Return
     (rc, stdout, the paths os.stat was called with, the paths open was called with). The wrappers count
@@ -1540,7 +1549,9 @@ def stop_in_process(transcript_path, spies=None, patch=None):
 
     spies, when given, is a list that collects each process start, network call and write the check makes.
     Each such call raises, so none runs. A case reads the list after the run.
-    patch, when given, is {function name: stand-in}: each named function of the module is replaced for this run only."""
+    patch, when given, is {function name: stand-in}: each named function of the module is replaced for this run only.
+    remote, when given, sets CLAUDE_CODE_REMOTE for this run (True: "true"; False: unset), and the caller's value is
+    put back after it, as run_stop does for its subprocess."""
     mod = load_module("stall_watch_in_process")
     for name, stand_in in (patch or {}).items():
         setattr(mod, name, stand_in)
@@ -1567,7 +1578,7 @@ def stop_in_process(transcript_path, spies=None, patch=None):
         return real_os_open(path, flags, *args, **kwargs)
 
     seams = [k for k in os.environ if k.startswith("STALL_WATCH_")] + ["STALL_WATCH_NOW"]  # every seam, as run_stop strips them
-    saved = {k: os.environ.get(k) for k in seams}
+    saved = {k: os.environ.get(k) for k in seams + [REMOTE_ENV]}
     payload = {"session_id": "test-stall-watch-stop", "hook_event_name": "Stop", "cwd": SCRATCH,
                "transcript_path": transcript_path, "stop_hook_active": False}
     old_stdin = sys.stdin
@@ -1576,6 +1587,11 @@ def stop_in_process(transcript_path, spies=None, patch=None):
         for k in seams:
             os.environ.pop(k, None)
         os.environ["STALL_WATCH_NOW"] = str(NOW)
+        if remote is not None:
+            if remote:
+                os.environ[REMOTE_ENV] = "true"
+            else:
+                os.environ.pop(REMOTE_ENV, None)
         sys.stdin = io.StringIO(json.dumps(payload))
         os.stat, os.open, builtins.open, io.open = counted_stat, counted_os_open, counted_open, counted_open
         if spies is not None:
@@ -2225,12 +2241,12 @@ def A16_ready_pr_and_a_long_agent_give_one_block_naming_both():
     aid = agent_id(80)
     folder = new_dir()
     launch, spec = background_agent(folder, aid, agent_step("b1"), 10)
-    rc, out, err = run_stop(transcript(stamped(launch, 1860) + [ready()], agents=[spec], folder=folder))
+    rc, out, err = run_stop(transcript(stamped(launch, 1860) + [ready()], agents=[spec], folder=folder), remote=True)
     problems = expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
     problems += agent_block(out, aid)
     problems += block_problems(out, pr=CI_PR)
     folder = new_dir()
-    rc, out, err = run_stop(transcript([ready()], folder=folder))
+    rc, out, err = run_stop(transcript([ready()], folder=folder), remote=True)
     problems += expect(rc == 0, f"control: exit {rc}, want 0: {err.strip()[:200]}")
     problems += ["control: " + p for p in block_problems(out, pr=CI_PR)]
     return problems
@@ -3385,11 +3401,16 @@ def text_blocks(text):
     return {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}
 
 
-def ci_run(source, stop_hook_active=False, base=None, path_first=None):
+def ci_run(source, stop_hook_active=False, base=None, path_first=None, remote=True):
     """Run the Stop check on a transcript, given as a list of records or as a path. Return (problems, stdout).
-    path_first, when given, is a folder put first on PATH (gh_open_path, for a case whose check may read PR state)."""
+    path_first, when given, is a folder put first on PATH (gh_open_path, for a case whose check may read PR state).
+    remote is True by default: the run is a cloud session (CLAUDE_CODE_REMOTE "true"). A cloud session keeps the
+    demand a watched call opens (gh pr ready, a draft create, a push of a draft's branch), and a local or desktop
+    session does not, since the CI watcher covers that wait (decision ci-wait-reads-run-status). So the cases here
+    keep the bodies they had, and their blocks read as before. A case about a local or desktop session passes
+    remote=False."""
     path = source if isinstance(source, str) else transcript(source)
-    rc, out, err = run_stop(path, base, stop_hook_active=stop_hook_active, path_first=path_first)
+    rc, out, err = run_stop(path, base, stop_hook_active=stop_hook_active, path_first=path_first, remote=remote)
     return expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}"), out
 
 
@@ -3411,10 +3432,10 @@ def block_reason(out, problems):
     return body["reason"]
 
 
-def expect_block(source, pr=CI_PR, not_named=(), base=None, stop_hook_active=False):
+def expect_block(source, pr=CI_PR, not_named=(), base=None, stop_hook_active=False, remote=True):
     """The check prints one block that tells the session to set a send_later check-in and names pr. pr None: the
     wait names no PR number, so the reason is not checked for one. No number in not_named appears in the reason."""
-    problems, out = ci_run(source, stop_hook_active, base)
+    problems, out = ci_run(source, stop_hook_active, base, remote=remote)
     return problems + block_problems(out, pr, not_named)
 
 
@@ -3441,9 +3462,9 @@ def block_problems(out, pr=CI_PR, not_named=(), must_name="send_later"):
     return problems
 
 
-def expect_silent(source, stop_hook_active=False, base=None, path_first=None):
+def expect_silent(source, stop_hook_active=False, base=None, path_first=None, remote=True):
     """The check prints nothing."""
-    problems, out = ci_run(source, stop_hook_active, base, path_first)
+    problems, out = ci_run(source, stop_hook_active, base, path_first, remote=remote)
     return problems + expect(out.strip() == "", f"the CI check printed where it should be silent: {out[:200]!r}")
 
 
@@ -3787,7 +3808,7 @@ def CI46_open_wait_and_quiet_job_print_one_block_line():
     base = new_dir()
     output_file(base, "bci600", 600)
     problems = expect_block(moved("bci600") + [ready()], base=base)
-    rc, out, err = run_stop(transcript(moved("bci600")), base)
+    rc, out, err = run_stop(transcript(moved("bci600")), base, remote=True)
     ctl = expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
     ctl += listed_once(system_message(out, ctl), "bci600")
     return problems + ["control: " + p for p in ctl]
@@ -3799,7 +3820,7 @@ def CI47_closed_wait_and_quiet_job_print_the_system_message_only():
     This is the green control for CI46"""
     base = new_dir()
     output_file(base, "bci601", 600)
-    rc, out, err = run_stop(transcript(moved("bci601") + [ready(), prompt(GREEN)]), base)
+    rc, out, err = run_stop(transcript(moved("bci601") + [ready(), prompt(GREEN)]), base, remote=True)
     problems = expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
     msg = system_message(out, problems)
     problems += listed_once(msg, "bci601")
@@ -3916,14 +3937,14 @@ def unresolved_log_is_named_as_not_watched():
     return problems
 
 
-def reads_only_the_transcript(records):
+def reads_only_the_transcript(records, remote=True):
     """The problems with the CI check's cost on a transcript of records: it blocks, starts no process, opens no network,
     writes no file, and reads no file but the transcript. Scope first: the transcript was opened, and the check
-    blocked, so the calls counted below come from the check"""
+    blocked, so the calls counted below come from the check. remote as in ci_run (a cloud session by default)."""
     folder = new_dir()
     path = transcript(records, folder=folder)
     spies = []
-    rc, out, stats, opens = stop_in_process(path, spies)
+    rc, out, stats, opens = stop_in_process(path, spies, remote=remote)
     problems = expect(any(os.path.basename(p) == "session.jsonl" for p in opens),
                       f"scope: stop() did not open the session transcript: opens {opens}")
     problems += expect(rc == 0, f"exit {rc}, want 0")
@@ -4619,11 +4640,11 @@ def CI98_no_ci_wake_line_closes_the_wait_and_the_stop_starts_no_process():
         return problems
     spies = []
     rc, out, _, _ = stop_in_process(transcript([prompt("merge when green"), ready(command=command), prompt(wake.strip())]),
-                                    spies)
+                                    spies, remote=True)
     problems += expect(rc == 0, f"exit {rc}, want 0")
     problems += expect(out.strip() == "", f"subject: the wake line did not close the wait, the Stop blocked: {out[:200]!r}")
     problems += expect(spies == [], f"subject: the Stop made calls it must not make: {spies}")
-    _, out, _, _ = stop_in_process(transcript([prompt("merge when green"), ready(command=command)]))
+    _, out, _, _ = stop_in_process(transcript([prompt("merge when green"), ready(command=command)]), remote=True)
     return problems + ["control: " + p for p in block_problems(out)]
 
 
@@ -4647,7 +4668,7 @@ def CI99_no_ci_repo_wake_line_closes_the_wait_on_empty_or_empty_list_answers():
         if rc != 2 or wake.strip() == "":
             problems.append(f"{label}: ci_wake wrote no wake line (rc={rc}, stderr {wake[:200]!r})")
             continue
-        _, out, _, _ = stop_in_process(transcript([prompt("merge when green"), ready(command=command), prompt(wake.strip())]))
+        _, out, _, _ = stop_in_process(transcript([prompt("merge when green"), ready(command=command), prompt(wake.strip())]), remote=True)
         if out.strip():
             problems.append(f"{label}: subject: the wake line did not close the wait, the Stop blocked: {out[:200]!r}")
     return problems
@@ -4676,7 +4697,7 @@ def CI100_a_workflow_or_an_unreadable_answer_leaves_the_wait_open():
         records = [prompt("merge when green"), ready(command=command)]
         if wake.strip():
             records.append(prompt(wake.strip()))
-        _, out, _, _ = stop_in_process(transcript(records))
+        _, out, _, _ = stop_in_process(transcript(records), remote=True)
         problems += [f"{label}: control: {p}" for p in block_problems(out)]
     return problems
 
@@ -4688,10 +4709,10 @@ def CI101_a_none_line_closes_the_wait():
     line leaves the wait open, and the Stop blocks with the PR named"""
     command = "gh pr ready -R %s %s" % (NO_CI_REPO, CI_PR)
     line = "CI none on %s: no active workflow" % CI_SHA
-    _, out, _, _ = stop_in_process(transcript([prompt("merge when green"), ready(command=command), prompt(line)]))
+    _, out, _, _ = stop_in_process(transcript([prompt("merge when green"), ready(command=command), prompt(line)]), remote=True)
     problems = expect(out.strip() == "", f"subject: the none line did not close the wait, the Stop blocked: {out[:200]!r}")
     _, out, _, _ = stop_in_process(transcript([prompt("merge when green"), ready(command=command),
-                                               prompt("CI unknown on %s: no run yet" % CI_SHA)]))
+                                               prompt("CI unknown on %s: no run yet" % CI_SHA)]), remote=True)
     return problems + ["control: " + p for p in block_problems(out)]
 
 
@@ -5195,12 +5216,12 @@ def desktop_block(source, pr=CI_PR, not_named=(), watched=False):
     return problems + (covers_red_problems(out) if watched else uncovered_red_problems(out))
 
 
-def watched_block_problems(source, pr=CI_PR):
+def watched_block_problems(source, pr=CI_PR, remote=True):
     """The problems with the one block of a desktop wait that has a check-in and no Auto-fix on (the app's watch is
     off, or was never turned on). The block names pr and Auto-fix. It names no check-in tool, since one is set, and it
     does not say no check-in is set, which would be false here. A check-in does not turn Auto-fix on, so the block
     stays."""
-    run_problems, out = ci_run(source)
+    run_problems, out = ci_run(source, remote=remote)
     return run_problems + watched_out_problems(out, pr)
 
 
@@ -5265,7 +5286,7 @@ def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
         reads.append(str(number))
         return "merged"
 
-    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": merged})
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": merged}, remote=True)
     problems = expect('"block"' not in out, f"a block printed for a PR merged by hand: {out[:200]!r}")
     problems += expect(reads == [CI_PR], f"the PR state was read {reads!r}, want one read of PR {CI_PR}")
     problems += cancel_problems(out, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[call_id], says=["delete"])
@@ -5275,7 +5296,7 @@ def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
         bare_reads.append(str(number))
         return "open"
 
-    _, bare_out, _, _ = stop_in_process(transcript(desktop([ready()])), patch={"pr_state": still_open})
+    _, bare_out, _, _ = stop_in_process(transcript(desktop([ready()])), patch={"pr_state": still_open}, remote=True)
     problems += ["control, desktop with no check-in: " + p for p in desktop_remedy_problems(bare_out, pr=CI_PR)]
     problems += expect(bare_reads == [], f"a wait with no check-in read the PR state: {bare_reads!r}")
     return problems
@@ -5392,11 +5413,11 @@ def CI140_pr_closed_by_hand_prints_no_cancel_line():
     Control: a closed PR with no check-in starts no read, and its block prints"""
     recs, _ = cron_set(RET_A)
     reads = []
-    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("closed", reads)})
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("closed", reads)}, remote=True)
     problems = expect(out.strip() == "", f"a PR closed by hand printed output, want none: {out[:200]!r}")
     bare_reads = []
     _, bare_out, _, _ = stop_in_process(transcript([ready()]),
-                                        patch={"pr_state": state_reader("closed", bare_reads)})
+                                        patch={"pr_state": state_reader("closed", bare_reads)}, remote=True)
     problems += ["control, no check-in: " + p for p in block_problems(bare_out, pr=CI_PR)]
     return problems + expect(bare_reads == [], f"a wait with no check-in read the PR state: {bare_reads!r}")
 
@@ -5422,17 +5443,17 @@ def CI142_fired_checkin_prints_no_cancel_line_and_no_gh_read():
     problems = []
     recs, _ = cron_set(RET_A, fires_in=FIRED_AHEAD)
     reads = []
-    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("merged", reads)})
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("merged", reads)}, remote=True)
     problems += expect(out.strip() == "", f"a fired check-in printed output on a live wait, want none: {out[:200]!r}")
     problems += expect(reads == [], f"a fired check-in read the PR state on a live wait: {reads!r}")
     merged_reads = []
     _, out, _, _ = stop_in_process(transcript([ready()] + recs + [gh_merge()]),
-                                   patch={"pr_state": state_reader("merged", merged_reads)})
+                                   patch={"pr_state": state_reader("merged", merged_reads)}, remote=True)
     problems += expect(out.strip() == "", f"a merge closed a wait with a fired check-in and printed: {out[:200]!r}")
     problems += expect(merged_reads == [], f"a merge with a fired check-in read the PR state: {merged_reads!r}")
     recs, call_id = cron_set(RET_A)
     reads = []
-    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("merged", reads)})
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("merged", reads)}, remote=True)
     problems += ["control, unfired check-in: " + p
                  for p in cancel_problems(out, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[call_id], says=["delete"])]
     return problems + expect(reads == [CI_PR], f"control: the PR state was read {reads!r}, want one read of PR {CI_PR}")
@@ -5868,11 +5889,11 @@ def CI187_ready_checkin_then_running_read_of_the_same_pr_is_silent():
     silent. Scope first: the same records without the read are silent. Control: CI188, no check-in, blocks"""
     recs, _ = cron_set(RET_A)
     before = opened("gh", head=OWN_HEAD) + [ready()] + recs
-    _, out, _, _ = stop_in_process(transcript(before), patch={"pr_state": state_reader("open", [])})
+    _, out, _, _ = stop_in_process(transcript(before), patch={"pr_state": state_reader("open", [])}, remote=True)
     problems = expect(out.strip() == "",
                       f"scope: the check-in does not cover the ready wait, Stop printed: {out[:200]!r}")
     _, out, _, _ = stop_in_process(transcript(before + status_read("checks", CI_PR, "pending")),
-                                   patch={"pr_state": state_reader("open", [])})
+                                   patch={"pr_state": state_reader("open", [])}, remote=True)
     return problems + expect(out.strip() == "",
                              f"a pending read of PR {CI_PR}, which the open wait names, cleared its check-in: "
                              f"{out[:200]!r}")
@@ -5898,11 +5919,11 @@ def in_folder(records, folder):
     return records
 
 
-def ci_in_process(records):
+def ci_in_process(records, remote=True):
     """The Stop check's output on records, run in this process with pr_state stubbed. A numbered wait that holds an
     unfired check-in would read GitHub with gh api (pr_state), so a case with a check-in runs here, not as a
-    subprocess."""
-    _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader("open", [])})
+    subprocess. A cloud session by default, as ci_run (remote)."""
+    _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader("open", [])}, remote=remote)
     return out
 
 
@@ -6090,7 +6111,7 @@ def CI203_fired_checkin_on_a_pr_merged_or_closed_by_hand_prints_no_auto_fix_bloc
     problems = ["scope: " + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
     # Subject: pr_state reads the PR as merged, then as closed. The PR has no run to wait on, so Stop prints nothing.
     for state in ("merged", "closed"):
-        _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(state, [])})
+        _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(state, [])}, remote=True)
         problems += expect(out.strip() == "",
                            f"PR {CI_PR} is {state} by hand and its check-in has fired, Stop printed: {out[:200]!r}")
     return problems
