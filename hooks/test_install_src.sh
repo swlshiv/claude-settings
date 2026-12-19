@@ -4254,8 +4254,8 @@ refuse_wt3() {
 }
 
 # keep_sub1: a no-.git folder inside the main clone is not a linked worktree, so it is not refused. From a subfolder of
-# the main clone, git prints the git dir absolute and the common dir relative (../.git), so the two strings differ, and
-# is_linked_worktree reads the subfolder as linked.
+# the main clone, git prints the git dir absolute and the common dir relative (../.git), so the two strings differ.
+# abs_git_path resolves each to one absolute path, so they compare equal and is_linked_worktree reads the subfolder as not linked.
 keep_sub1() {
   name="keep_sub1: a no-.git subfolder of the main clone, run as the source folder, is not refused and still installs"
   co="$work/keep_sub1-main"; cfg="$work/keep_sub1-cfg"
@@ -4296,12 +4296,16 @@ refuse_wt5() {
   rm -rf "$rw_h"
 }
 
+# GIT_BLIND_SNIPPET: the git_shim snippet that fails the two rev-parse calls for the git dir (is_linked_worktree's) and
+# passes every other git call through. Its stderr is "fatal: simulated". Used by refuse_git_blind_run and keep_walk1.
+GIT_BLIND_SNIPPET='case "$*" in *"rev-parse"*"--git-dir"*|*"rev-parse"*"--git-common-dir"*) echo "fatal: simulated" >&2; exit 128;; esac'
+
 # refuse_git_blind_run NAME DIR: runs install.sh in DIR with a git shim that fails the two rev-parse calls for the git dir
 # (is_linked_worktree's) and passes every other git call through, so the run reaches that failure. Its stderr is
 # "fatal: simulated". Sets rw_out, rw_rc and rw_glog (the shim's call log). Reads rw_h and rw_cfg from refuse_fixture.
 refuse_git_blind_run() {
   rw_shim="$work/$1-bin"; rw_glog="$work/$1-git.log"
-  git_shim "$rw_shim" "$rw_glog" 'case "$*" in *"rev-parse"*"--git-dir"*|*"rev-parse"*"--git-common-dir"*) echo "fatal: simulated" >&2; exit 128;; esac'
+  git_shim "$rw_shim" "$rw_glog" "$GIT_BLIND_SNIPPET"
   rw_out=$(cd "$2" && env -i "$REG_STUB_ENV" PATH="$rw_shim:$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
   rw_rc=$?
 }
