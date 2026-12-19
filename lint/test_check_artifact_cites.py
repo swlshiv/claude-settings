@@ -168,6 +168,12 @@ class CiteTests(unittest.TestCase):
         self.steps({"c1.json": json.dumps({"title": "```", "note": URL, "more": "```"})})
         self.assertRed("roadmap/data/steps/c1.json", "a bare link between fence markers in a step was not refused")
 
+    def test_a_local_only_record_branch_scans_nothing(self):
+        self.steps({"c1.json": json.dumps({"note": URL})}, local_only=True)
+        self.assertTrue(self.ref_exists("refs/heads/roadmap"), "scope: the local record branch exists")  # scope: the fixture
+        self.assertFalse(self.ref_exists("refs/remotes/origin/roadmap"), "scope: origin holds no record branch")
+        self.assertGreen("a local record branch that origin does not hold was read: the check reads origin's steps only")
+
     def test_a_bare_link_in_a_brief_a_handoff_or_another_folder_is_green(self):
         self.decision("# Record\n\nSee " + URL + ".\n")  # scope control: the decision is read, so the greens below are not a skip
         self.put("briefs/b.md", "# Brief\n\nSee " + URL + ".\n")
