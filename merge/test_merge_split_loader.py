@@ -381,6 +381,13 @@ class FamilyFiles(unittest.TestCase):
         kept = sorted(set(QUEUE_MOVED) & merge_keeps(merge_tree, family_map(merge_tree)))
         self.assertEqual(kept, [], "merge.py still defines %s, so the queue family has not moved them out of merge/merge.py" % ", ".join(kept))
 
+    def test_queue_family_defines_each_moved_name(self):
+        # A moved name must be defined by the family, so a rename or a dropped name in the family is named here, not found by a caller later.
+        self.assertEqual(family_handles(parse(MERGE_PY)).get("_q"), QUEUE_FAMILY,
+                         "merge.py loads no queue family through _q, so no family defines the moved names")
+        missing = [name for name in QUEUE_MOVED if name not in top_defines(parse(os.path.join(REPO, QUEUE_FAMILY)))]
+        self.assertEqual(missing, [], "%s does not define %s" % (QUEUE_FAMILY, ", ".join(missing)))
+
 
 class FamilyLoadsFromSibling(unittest.TestCase):
     def test_import_merge_gives_each_family_name_from_its_file(self):
