@@ -1079,9 +1079,9 @@ class RecordSlugsTests(unittest.TestCase):
         self.put(NOTE % slug, text)
         self.commit_base()
 
-    def debt_text(self, slug):
-        """The text of docs/debts/<slug>.md in the tree, or None when that file is absent."""
-        path = os.path.join(self.tree, "docs", "debts", slug + ".md")
+    def debt_text(self, slug, folder="docs/debts"):
+        """The text of <folder>/<slug>.md in the tree, or None when that file is absent. A legacy repo keeps debts/."""
+        path = os.path.join(self.tree, *folder.split("/"), slug + ".md")
         if not os.path.isfile(path):
             return None
         with open(path, encoding="utf-8", newline="") as f:
@@ -1106,6 +1106,18 @@ class RecordSlugsTests(unittest.TestCase):
         self.assertFalse(self.note_exists("spin-cap"), out)  # the note file is deleted
         self.assertEqual(self.git_out("rev-parse", "HEAD"), head, out)  # the promote makes no commit
         self.assertEqual(self.git_out("diff", "--cached", "--name-only"), "", out)  # and stages nothing
+
+    def test_promote_in_a_legacy_repo_writes_the_debt_into_debts_and_keeps_two_sightings(self):
+        # A repo that is not rolled out keeps its debts in debts/, not docs/debts/ (lint/layout.json, legacy).
+        self.put(NOTE % "legacy-note", note_line("legacy-note", seen(0, 2)))
+        self.commit_base()
+        rc, out = self.lint("--promote", "legacy-note")
+        self.assertEqual(rc, 0, out)
+        debt = self.debt_text("legacy-note", "debts")
+        self.assertIsNotNone(debt, out)  # the debt is written where the legacy repo's debts are read
+        self.assertIsNone(self.debt_text("legacy-note"), out)  # and not under docs/debts/
+        self.assertRegex(debt, seen_re(2), debt)  # kept at x2: the note already holds two sightings
+        self.assertFalse(self.note_exists("legacy-note"), out)  # the note file is deleted
 
     def test_promote_of_a_slug_with_no_note_exits_1_and_names_it(self):
         self.base_note("other-note", note_line("other-note", seen(-1, 1)))
@@ -1218,6 +1230,7 @@ class RecordSlugsTests(unittest.TestCase):
         rc, out = self.lint()
         self.assertEqual(rc, 1, out)
         self.assertIn(promote_command("spin-cap"), out, out)
+        self.assertTrue(self.fail_line(out, "keep the debt:").endswith("keep the debt: docs/debts/spin-cap.md"), out)
 
     def test_history_bump_then_promote_on_a_branch_passes(self):
         self.base_note("spin-cap", note_line("spin-cap", seen(-1, 1)))
