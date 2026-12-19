@@ -1464,7 +1464,7 @@ jobs:
         run: python3 hooks/test_proc_env.py
 
       - name: Git reads env suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_git_reads.py ')) }}
         run: python3 hooks/test_git_reads.py
 
       - name: Kill guard unknown suite
