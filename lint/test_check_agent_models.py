@@ -1163,8 +1163,8 @@ class McpTools(unittest.TestCase):
 # table, so the check compares their copy with the row that names them. A row names its file in backticks in its first cell.
 JUDGE_ROW = "| %s (`%s`, judge) | %s, through `decision_watch.invoke_model` | %s |"
 JUDGE_FALLBACK_HOME = os.path.join("hooks", "guard_agent_spawn.py")
-# The four calls with no row, in the three files that make them: merge/merge.py holds the prose and where-else judges.
-FOUR_UNROWED = ("merge/merge.py", "lint/prove_route_judge.py", "bin/hook-cap-test")
+# The four calls with no row, in the three files that make them: merge/merge_prose_judge.py holds the prose and where-else judges.
+FOUR_UNROWED = ("merge/merge_prose_judge.py", "lint/prove_route_judge.py", "bin/hook-cap-test")
 CALL = "import decision_watch\n\n\ndef judge(prompt):\n    return decision_watch.invoke_model(prompt, shape={'ok': (True, False)}%s)\n"
 PROSE_FILE = "hooks/prose_judge.py"
 
@@ -1804,7 +1804,9 @@ class FourWithNoRow(unittest.TestCase):
             with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
                 text = handle.read()
             needle = "--model" if path.startswith("bin/") else "invoke_model("
-            self.assertTrue(names_line(out, path, line_of(text, needle)), "the real call in %s is not named: %r" % (path, out))
+            numbers = line_of(text, needle)
+            self.assertTrue(numbers, "%s holds no %s, so this case has no call to name: the judge moved, or its call changed" % (path, needle))
+            self.assertTrue(names_line(out, path, numbers), "the real call in %s is not named: %r" % (path, out))
 
 
 # ---- THE MODEL NAMES OUTSIDE THE TABLE. Decision agent-model-cap. Each
