@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The cloud-to-cloud route in the routing reference goes by `mail send`, the git mailbox, under the session-messages
-decision ("One route"): a cloud send_message leaves no copy, and "delivered" is not a read. The one wake the route names
-is a timed check-in (send_later). The doorbell is still open, so the route names none."""
+decision ("One route"): a cloud send_message leaves no copy, and "delivered" is not a read. The route names two wakes:
+the doorbell, a background `mail wait` that wakes an idle session, and a timed check-in (send_later)."""
 import os
 import re
 import unittest
@@ -35,10 +35,10 @@ class CloudRoute(unittest.TestCase):
         self.assertNotRegex(item, r"send_message",
                             "the cloud-to-cloud route names cloud send_message, which leaves no copy: %r" % item)
 
-    def test_cloud_to_cloud_names_the_check_in_and_the_open_doorbell(self):
+    def test_cloud_to_cloud_names_the_check_in_and_the_doorbell(self):
         item = self.cloud_item()
         self.assertIn("send_later", item, "the cloud-to-cloud route names no timed check-in (page item 484): %r" % item)
-        self.assertIn("doorbell", item.lower(), "the route does not say the doorbell is open: %r" % item)
+        self.assertIn("doorbell", item.lower(), "the route does not name the doorbell (a background mail wait): %r" % item)
 
     def test_the_address_is_found_without_the_device(self):
         item = self.cloud_item()
