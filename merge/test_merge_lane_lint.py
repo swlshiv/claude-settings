@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Lane lint cases of the merge tool (decision merge-split-by-family): the classes that run `merge --lane-lint`, or pass it to a
-refusal, moved out of merge/test_merge.py. Their bodies are unchanged.
+refusal, moved out of merge/test_merge.py.
 
 Run: python3 merge/test_merge_lane_lint.py
 One class: python3 merge/test_merge_lane_lint.py NoneLaneLint
