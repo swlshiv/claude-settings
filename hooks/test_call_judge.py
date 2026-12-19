@@ -1145,6 +1145,10 @@ CB_LETTER_BRIEF = ("Refute the plan for the change to the guard file before the 
                    "a) Ship it\nb) Hold it\nGive one verdict first.")
 CB_NUMBER_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which option holds:\n"
                    "1. Ship it\n2. Hold it\nGive one verdict first.")
+# A brief that lists the keyed options inside one line, as `a) Ship it or b) Hold it`: each key sits mid-line, so the label
+# holds only as written, with its key.
+CB_INLINE_KEYED_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which option holds: "
+                         "a) Ship it or b) Hold it. Give one verdict first.")
 # Two briefs whose Yes sits after a question mark, and after a full stop, each followed by a space: the label is set off there.
 CB_QUESTION_BRIEF = "Should we fix the typo? Yes or no."
 CB_STOP_BRIEF = "Fix the typo. Yes or no."
@@ -1256,6 +1260,10 @@ def case_question_box_consult_before_ask():
         ("no id cited, a finished refuter's brief lists the options a) Ship it and b) Hold it, and the box labels hold the keys",
          "allowed", good_box(options=CB_KEYED_OPTIONS),
          pw_transcript("cb-keyed", pw, before=cb_refuter_run("cb-r-keyed", CB_RUN, CB_REPORT, CB_LETTER_BRIEF)), PAGE_REPO),
+        ("no id cited, a finished refuter's brief lists the options a) Ship it or b) Hold it inside one line, and the box labels hold the keys",
+         "allowed", good_box(options=CB_KEYED_OPTIONS),
+         pw_transcript("cb-keyed-inline", pw, before=cb_refuter_run("cb-r-keyed-inline", CB_RUN, CB_REPORT, CB_INLINE_KEYED_BRIEF)),
+         PAGE_REPO),
         ("a delivered send to the consultant", "allowed", good_box(),
          pw_transcript("cb-consultant", pw, before=cb_consultant_sent()), cb_consult_repo()),
         ("a box with one option", "allowed", good_box(options=good_options()[:1]), pw_transcript("cb-one", pw), PAGE_REPO),
