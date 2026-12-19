@@ -16042,6 +16042,32 @@ class HoldsBaseCause(unittest.TestCase):
         self.assertIn("could not start", why, "the UNKNOWN text does not name a git that cannot start: " + why)
         self.assertNotIn("shallow", why, "the UNKNOWN text blames a shallow clone for a git that cannot start: " + why)
 
+    @contextlib.contextmanager
+    def merge_base_is(self, code):
+        """Each `git ... merge-base` the tool starts runs `code` in Python instead, with the hang stop at 1 s."""
+        class Stand(subprocess.Popen):
+            def __init__(proc, args, *a, **kw):
+                super().__init__([sys.executable, "-c", code] if "merge-base" in args else args, *a, **kw)
+        with unittest.mock.patch.object(subprocess, "Popen", Stand), unittest.mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "1"}):
+            yield
+
+    IDLE = "import time; time.sleep(20)"  # silent, no CPU, and exit 0 (an ancestor) if it is left to end
+    BUSY = "import time\nt = time.monotonic()\nwhile time.monotonic() - t < 5: pass"  # silent but working, past the window
+
+    def test_a_hung_ancestry_read_is_stopped_and_named_a_hang(self):
+        with self.merge_base_is(self.IDLE):
+            why, _ = merge.holds_base(self.source, "main", self.first)
+        self.assertIsNotNone(why, "a read that hung was left to end and read as holding the base")
+        self.assertIn("hang", why, "the UNKNOWN text does not name the hang: " + why)
+
+    def test_the_bare_ancestor_read_stops_a_hung_git_too(self):
+        with self.merge_base_is(self.IDLE):
+            self.assertIsNone(merge.ancestor(self.source, self.first, "main"), "a hung read gave an answer")
+
+    def test_a_busy_silent_read_past_the_window_is_not_stopped(self):  # control: CPU use is progress
+        with self.merge_base_is(self.BUSY):
+            self.assertIs(merge.ancestor(self.source, self.first, "main"), True)
+
     def test_a_shallow_clone_that_cuts_the_path_names_the_shallow_clone(self):  # control: green on the old code, the shallow probe answers
         where = os.path.join(self.t, "shallow")
         error = shallow_clone.make(self.source, where, self.first)
