@@ -1142,6 +1142,9 @@ CB_LETTER_BRIEF = ("Refute the plan for the change to the guard file before the 
                    "a) Ship it\nb) Hold it\nGive one verdict first.")
 CB_NUMBER_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which option holds:\n"
                    "1. Ship it\n2. Hold it\nGive one verdict first.")
+# Two briefs whose Yes sits after a question mark, and after a full stop, each followed by a space: the label is set off there.
+CB_QUESTION_BRIEF = "Should we fix the typo? Yes or no."
+CB_STOP_BRIEF = "Fix the typo. Yes or no."
 
 
 def cb_refuter_call(tool_id, prompt):
@@ -1237,6 +1240,12 @@ def case_question_box_consult_before_ask():
         ("a Yes/No box, and a finished refuter whose brief reads Yes or No", "allowed",
          good_box(options=CB_YES_NO), pw_transcript("cb-yes-or-no", pw,
                                                     before=cb_refuter_run("cb-r-yesno", CB_RUN, CB_REPORT, CB_YES_OR_NO_BRIEF)), PAGE_REPO),
+        ("a Yes/No box, and a finished refuter whose brief sets Yes off after a question mark", "allowed",
+         good_box(options=CB_YES_NO), pw_transcript("cb-question", pw,
+                                                    before=cb_refuter_run("cb-r-question", CB_RUN, CB_REPORT, CB_QUESTION_BRIEF)), PAGE_REPO),
+        ("a Yes/No box, and a finished refuter whose brief sets Yes off after a full stop", "allowed",
+         good_box(options=CB_YES_NO), pw_transcript("cb-stop", pw,
+                                                    before=cb_refuter_run("cb-r-stop", CB_RUN, CB_REPORT, CB_STOP_BRIEF)), PAGE_REPO),
         ("no id cited, and a finished refuter's brief lists the options a) Ship it and b) Hold it", "allowed", good_box(),
          pw_transcript("cb-letter", pw, before=cb_refuter_run("cb-r-letter", CB_RUN, CB_REPORT, CB_LETTER_BRIEF)), PAGE_REPO),
         ("no id cited, and a finished refuter's brief lists the options 1. Ship it and 2. Hold it", "allowed", good_box(),
