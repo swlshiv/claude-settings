@@ -64,7 +64,9 @@ def remove_loose_object(path):
 def git(repo, *args, text=None, env=None):
     """stdout of one git start in `repo`. A failure raises: a fixture that cannot be built is an error, not a case result."""
     # Bytes, not text mode: Windows text mode writes each LF as CRLF, and a blob or tree entry would keep the CR.
-    answer = _nowindow.run([VCS, "-C", repo, *IDENT, *args], input=None if text is None else text.encode("utf-8"),
+    # A bytes value goes in as it is, so a case can store a file that is not UTF-8.
+    data = text if isinstance(text, bytes) or text is None else text.encode("utf-8")
+    answer = _nowindow.run([VCS, "-C", repo, *IDENT, *args], input=data,
                            capture_output=True, env=env or ENV, timeout=60)
     if answer.returncode != 0:
         raise RuntimeError("fixture: %s %s failed: %s"
@@ -2487,11 +2489,12 @@ class StepRecordsTests(RepoCase):
         store = step_tree("good")
         store[STEP_FILE % "list"] = "[1, 2]\n"
         store[STEP_FILE % "broken"] = "{not json\n"
+        store[STEP_FILE % "bytes"] = b'{"note": "caf\xe9"}'  # not UTF-8: strict decoding names it bad, it is no record
         repo = self.make_repo("bad", store=store)
         self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "list"), "blob")
         records, state, bad = self.reader()(repo)
         self.assertEqual(state, "ok")
-        self.assertEqual(sorted(bad), ["broken.json", "list.json"])
+        self.assertEqual(sorted(bad), ["broken.json", "bytes.json", "list.json"])
         self.assertEqual(sorted(records), ["good"])
 
     def test_a_git_start_that_fails_reads_as_unreadable(self):
