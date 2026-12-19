@@ -1834,7 +1834,6 @@ KEPT = {
     ("hooks/guard_merge.py", "<module>"): "_STEP_FILE, the pattern that matches a step file path in an edit; the shared-home item moves it",
     ("hooks/guard_merge.py", "_written_texts"): "matches a written step file path with _STEP_FILE; the shared-home item moves it",
     ("hooks/override.py", "<module>"): "STEP_REF and STEP_DIR, the constants the hooks read; the shared-home item makes them one source",
-    ("hooks/override.py", "_take_step"): "reads a step on STEP_REF by git grep; the shared-home item moves it",
     ("hooks/ruling_home.py", "_fast_refs"): "picks the ref that holds a step path; the shared-home item moves it",
     ("hooks/sendmessage_state.py", "<module>"): "RULINGS_PATH and the store refs that the session message lists; the callers item moves it",
     ("hooks/sendmessage_state.py", "read_rulings"): "lists the rulings on the store refs; the callers item moves it",
@@ -2264,7 +2263,7 @@ class StepReadersOneHome(unittest.TestCase):
         self.assertReplayFlags(*INCIDENTS[1])
 
     def test_a_second_reader_in_a_kept_file_is_flagged_under_its_own_function(self):
-        src = 'def _take_step():\n    return "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
+        src = 'STEP_DIR = "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
         hits, _ = scan({"hooks/override.py": src})
         self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/override.py", "_again")])
 
