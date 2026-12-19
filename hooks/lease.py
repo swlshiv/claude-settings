@@ -110,6 +110,12 @@ def holder_id(env, payload_session_id=None):
     return env.get(LOCAL_ENV) or payload_session_id or None
 
 
+def host_local_id():
+    """The desktop host's id for this session (`local_<uuid>`, the id a send_message takes), or None when the env sets none or sets one of another shape. The one reader of HOST_ID_ENV. It reads os.environ only, so a fuzzed call has no argument to mistype."""
+    value = os.environ.get(HOST_ID_ENV, "")
+    return value if re.fullmatch(own_session._LOCAL_ID, value) else None
+
+
 def _git(repo, args, timeout, input=None):
     """One git child, through the no-window wrapper, with a time limit. -> (code, stdout, stderr). A start that fails or runs past `timeout` is Unknown."""
     if timeout <= 0:
@@ -389,8 +395,8 @@ def _taken_message(repo, remote, name, holder, roster, pid=None, child=None, top
         lines.append("roster: " + _line(roster))
     if topic:
         lines.append("topic: " + _line(topic))
-    host_id = os.environ.get(HOST_ID_ENV, "")
-    if re.fullmatch(own_session._LOCAL_ID, host_id):  # the holder line stays the bare uuid; this line is the id a send names
+    host_id = host_local_id()
+    if host_id:  # the holder line stays the bare uuid; this line is the id a send names
         lines.append("local: " + host_id)
     if pid is not None:  # an act's lease: it ends with the process that named it
         lines += ["pid: %d" % pid, "host: " + _host()]
