@@ -36,7 +36,8 @@ esac
 
 REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
-RAW="https://raw.githubusercontent.com/${REPO}/${REF}"
+RAW_BASE="https://raw.githubusercontent.com/${REPO}"
+RAW="${RAW_BASE}/${REF}"
 TARBALL="https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
@@ -97,9 +98,13 @@ checkout_at() {
   [ -n "$cand" ] || return 1
   top=$(git -C "$cand" rev-parse --show-toplevel 2>/dev/null) || return 1
   [ -n "$top" ] || return 1
-  # The config value, not `remote get-url`: get-url applies insteadOf, which rewrites the GitHub URL.
+  # The config value first, as written. An alias such as gh:owner/repo names the repo only through insteadOf, which
+  # `remote get-url` applies, so a raw value that does not match is read again that way.
   origin=$(git -C "$top" config --get remote.origin.url 2>/dev/null) || return 1
-  origin_matches_repo "$origin" || return 1
+  if ! origin_matches_repo "$origin"; then
+    origin=$(git -C "$top" remote get-url origin 2>/dev/null) || return 1
+    origin_matches_repo "$origin" || return 1
+  fi
   [ -f "$top/CLAUDE.md" ] || return 1
   [ -f "$top/settings.json" ] || return 1
   printf '%s' "$top"
@@ -107,27 +112,49 @@ checkout_at() {
 
 # True when DIR sits under a temp folder, or has a "scratchpad" component, by its physical path. A clone
 # there is a session's scratch copy: taking it as the source would point ~/.claude at a folder that is
-# swept away. CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces the production list when set; the
+# swept away. $TMPDIR is always tested, as one whole path: it may hold a space, so it stays out of the split
+# list. CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces only the fixed roots when set, never TMPDIR; the
 # scratchpad rule holds either way. Each root is tried as written and by its physical path (macOS /tmp is
 # a link to /private/tmp).
 under_temp() {
+  UT_SCRATCH=0
   ut_p=$(cd "$1" 2>/dev/null && pwd -P) || return 1
-  case "/$ut_p/" in */scratchpad/*) return 0 ;; esac
+  case "/$ut_p/" in */scratchpad/*) UT_SCRATCH=1; return 0 ;; esac
+  under_root_of "$ut_p" "${TMPDIR:-}" && return 0
   if [ -n "${CLAUDE_SETTINGS_TEMP_ROOTS:-}" ]; then
     ut_roots="$CLAUDE_SETTINGS_TEMP_ROOTS"
   else
-    ut_roots="${TMPDIR:-} /tmp /var/tmp /private/tmp /private/var/folders"
+    ut_roots="/tmp /var/tmp /private/tmp /private/var/folders"
   fi
   for ut_r in $ut_roots; do
-    ut_r="${ut_r%/}"
-    [ -n "$ut_r" ] || continue
-    ut_c=$(cd "$ut_r" 2>/dev/null && pwd -P) || ut_c=""
-    case "$ut_p" in "$ut_r"/*) return 0 ;; esac
-    if [ -n "$ut_c" ]; then
-      case "$ut_p" in "$ut_c"/*) return 0 ;; esac
-    fi
+    under_root_of "$ut_p" "$ut_r" && return 0
   done
   return 1
+}
+
+# under_root_of PHYS ROOT: true when the physical path PHYS sits under ROOT, as written or by ROOT's physical path.
+under_root_of() {
+  ur_r="${2%/}"
+  [ -n "$ur_r" ] || return 1
+  case "$1" in "$ur_r"/*) return 0 ;; esac
+  ur_c=$(cd "$ur_r" 2>/dev/null && pwd -P) || return 1
+  case "$1" in "$ur_c"/*) return 0 ;; esac
+  return 1
+}
+
+# skip_temp DIR: under_temp, for the source search. A scratchpad folder that holds a checkout of this repo is
+# skipped without a word otherwise, so the skip logs one line naming it, once per folder. A temp-root skip stays
+# silent: the search passes many folders there that are no checkout.
+SKIP_LOGGED=
+skip_temp() {
+  under_temp "$1" || return 1
+  if [ "$UT_SCRATCH" = 1 ]; then
+    case "$SKIP_LOGGED" in *"|$ut_p|"*) ;; *)
+      SKIP_LOGGED="$SKIP_LOGGED|$ut_p|"
+      checkout_at "$1" >/dev/null && log "skipped the checkout $1: it sits under a scratchpad folder, so it is a session's scratch copy and never the source"
+    ;; esac
+  fi
+  return 0
 }
 
 # The directory an existing ~/.claude/CLAUDE.md already points at, if any: parsed the
@@ -192,7 +219,7 @@ fi
 
 # Cloud: a clone under a temp folder is a scratch copy, so it is not the source; the search below goes on.
 if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/CLAUDE.md" ] && [ -f "$SCRIPT_DIR/settings.json" ] \
-   && { [ "$CLOUD" != 1 ] || ! under_temp "$SCRIPT_DIR"; }; then
+   && { [ "$CLOUD" != 1 ] || ! skip_temp "$SCRIPT_DIR"; }; then
   SRC="$SCRIPT_DIR"
 else
   # No file to locate ourselves by (e.g. piped: curl | bash). Look for an existing git
@@ -210,11 +237,11 @@ else
   PTR_DIR=$(pointer_dir) || PTR_DIR=""
   for cand in "$PTR_DIR" "${CLAUDE_PROJECT_DIR:-}" "$PWD"; do
     [ -n "$cand" ] || continue
-    under_temp "$cand" && continue
+    skip_temp "$cand" && continue
     t=$(checkout_at "$cand") || continue
     # Cloud: the live pin is never the source and never moved; its clone is the source instead.
     if [ "$CLOUD" = 1 ] && pin_clone=$(live_pin_clone "$t"); then
-      under_temp "$pin_clone" && continue
+      skip_temp "$pin_clone" && continue
       t=$(checkout_at "$pin_clone") || continue
     fi
     SRC="$t"; break
@@ -232,13 +259,13 @@ else
       [ -d "$root" ] || continue
       for child in "$root"/*; do
         [ -d "$child/.git" ] || continue
-        under_temp "$child" && continue
+        skip_temp "$child" && continue
         t=$(checkout_at "$child") && { SRC="$t"; break 2; }
       done
     done
   fi
   if [ -z "$SRC" ]; then
-    under_temp "$HOME/claude-settings" || { t=$(checkout_at "$HOME/claude-settings") && SRC="$t"; }
+    skip_temp "$HOME/claude-settings" || { t=$(checkout_at "$HOME/claude-settings") && SRC="$t"; }
   fi
 
   [ -n "$SRC" ] && log "found existing checkout of $REPO at $SRC; using it as source"
@@ -388,6 +415,16 @@ take_install_lock() {
   trap finish_install EXIT
   install_log_line start
 }
+
+# Cloud: sweep what a killed run left behind: its temp clone, or its old copy when the kill came between the swap moves of
+# clone_mirror. Older than 5 minutes is past the hook's 60 s cap, so no run still owns it; a newer one may belong to a
+# run in parallel. A rename keeps a folder's mtime, so clone_mirror touches its old copy at the move, and the old copy's
+# age counts from the swap, not from the clone it held. The sweep runs before the lock, because a killed run also leaves
+# its lock, and a run that waits on that lock would otherwise never sweep.
+if [ "$CLOUD" = 1 ]; then
+  find "$HOME" -maxdepth 1 \( -name 'claude-settings.clone.*' -o -name 'claude-settings.old.*' -o -name 'claude-settings-main.old.*' \) \
+    -mmin +5 -exec rm -rf {} + 2>/dev/null
+fi
 take_install_lock
 
 # Local install from a clone that has a branch named main: the links point at the pinned
@@ -428,15 +465,19 @@ fi
 # and a slow one at 40 s, because the hook that runs this script is killed at 60 s. All calls of a run share
 # one budget of 50 s from the script's start: a call gets the time left, up to 40 s, and fails at once when under 5 s
 # are left, so two slow calls in series (a fetch, then a mirror clone) never pass the cap.
+# cloud_left: sets CL_LEFT to the seconds left of the cloud run's 50 s budget (the hook that runs this script is killed at 60 s).
+cloud_left() { CL_LEFT=$((50 - ($(date +%s) - SCRIPT_T0))); }
+
 cloud_git() {
-  cg_left=$((50 - ($(date +%s) - SCRIPT_T0)))
+  cloud_left
+  cg_left=$CL_LEFT
   [ "$cg_left" -ge 5 ] || return 1
   cg_cap=40
   [ "$cg_left" -ge "$cg_cap" ] || cg_cap="$cg_left"
   if command -v timeout >/dev/null 2>&1; then
-    GIT_TERMINAL_PROMPT=0 timeout "$cg_cap" git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 "$@"
+    GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never timeout "$cg_cap" git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 "$@"
   else
-    GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 "$@"
+    GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 "$@"
   fi
 }
 
@@ -454,6 +495,55 @@ fetch_roadmap() {
   fi
 }
 
+# Origin has no $REF branch (stable): the rest of the run installs from main, with one WARN line naming $REF.
+# CLAUDE_SETTINGS_REF=main never reaches this, so the recovery path stays silent. A cloud run reaches it only through
+# read_origin_ref, so a failed fetch or clone of a branch origin never makes it fall back. The tarball path of a local
+# install has no git read to ask, so a missing tarball is its only sign.
+fall_back_to_main() {
+  log "WARN: origin has no $REF branch, so this install takes main"
+  REF=main
+  RAW="${RAW_BASE}/main"
+  TARBALL="https://github.com/${REPO}/archive/refs/heads/main.tar.gz"
+}
+
+# read_origin_ref: cloud only, and only when $REF is not main. One bounded `git ls-remote` of origin's $REF per run (the
+# pattern settings.json's refresh hook uses) tells a branch origin lacks from a read that failed. A fetch or clone that fails
+# says only that it failed. OR_TIP is the branch's tip, kept for the checks below, so none of them needs its own fetch. It
+# asks the origin of the checkout $SRC when that has one, the remote the fetches below would use; with no such checkout it
+# asks the GitHub URL, as clone_mirror does. A checkout with no origin remote counts as missing, as its fetch of $REF failed
+# before.
+# Missing: fall_back_to_main, once, so the rest of the run follows main. Failed: OR_STATE=failed, and each caller keeps what
+# it has and warns that origin could not be reached; no caller falls back on a failure.
+OR_STATE=
+OR_TIP=
+read_origin_ref() {
+  ro_out=
+  if [ -n "$SRC" ] && [ -e "$SRC/.git" ]; then
+    if [ -n "$(git -C "$SRC" config --get remote.origin.url 2>/dev/null)" ]; then
+      ro_out=$(cloud_git -C "$SRC" ls-remote --exit-code -q origin "refs/heads/$REF" 2>/dev/null)
+      ro_rc=$?
+    else
+      ro_rc=2   # a checkout with no origin remote has no $REF to read, as it had none to fetch
+    fi
+  else
+    ro_out=$(cloud_git ls-remote --exit-code -q "https://github.com/$REPO.git" "refs/heads/$REF" 2>/dev/null)
+    ro_rc=$?
+  fi
+  case $ro_rc in
+    0)
+      OR_STATE=present
+      OR_TIP=$(printf '%s\n' "$ro_out" | while read -r ro_sha ro_name; do
+        [ "$ro_name" = "refs/heads/$REF" ] && { printf '%s' "$ro_sha"; break; }
+      done)
+      [ -n "$OR_TIP" ] || OR_STATE=failed ;;
+    2) fall_back_to_main ;;
+    *) OR_STATE=failed ;;
+  esac
+}
+if [ "$CLOUD" = 1 ] && [ "$FROM_LIVE_PIN" != 1 ] && [ "$REF" != main ]; then
+  read_origin_ref
+fi
+
 # Resume: a clone this script made (marker set) follows the ref. A clone without the marker is a
 # person's own: this block never moves it, and the block below moves it only when clean and detached. The clone keeps its
 # main only when main holds a commit the fetched ref lacks, because moving main would drop that commit. Only this script
@@ -463,9 +553,15 @@ fetch_roadmap() {
 # depth-1 fetch after it only shortens the clone; main moves to the tip the check ran on, since origin may have moved
 # since. A clone the check cannot decide is kept with a WARN. The live pin skips it.
 # mirror_refresh DIR does the refresh; use_main_mirror below also calls it. A failed refresh keeps the clone at
-# its older main, with a WARN: older reviewed files are safer than a checkout's branch.
+# its older main, with a WARN: older reviewed files are safer than a checkout's branch. A $REF that origin lacks was
+# replaced by main before this runs (read_origin_ref), so the clone moves to main with that one WARN. A $REF whose read
+# failed keeps the clone without a fetch: a fetch would meet the same failure.
 mirror_refresh() {
   mr_dir="$1"
+  if [ "$OR_STATE" = failed ]; then
+    log "WARN: could not reach origin to read $REF, so the clone $mr_dir is kept as it is"
+    return
+  fi
   if ! cloud_git -C "$mr_dir" fetch -q --depth 1 origin "$REF"; then
     log "WARN: could not refresh the clone $mr_dir to $REF; keeping it as it is"
     return
@@ -511,30 +607,18 @@ if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ "$(git -C
   fetch_roadmap "$SRC" --depth 1   # the clone is shallow already; the roadmap branch shares no history with main
 fi
 
-# Origin has no $REF branch (stable): the rest of the run installs from main, with one WARN line naming $REF.
-# CLAUDE_SETTINGS_REF=main never reaches this, so the recovery path stays silent.
-fall_back_to_main() {
-  log "WARN: origin has no $REF branch, so this install takes main"
-  REF=main
-  RAW="https://raw.githubusercontent.com/${REPO}/main"
-  TARBALL="https://github.com/${REPO}/archive/refs/heads/main.tar.gz"
-}
-
 # clone_mirror DEST: clone $REF depth 1 into a sibling folder, then swap it in at DEST, so a failed clone leaves the old
 # copy. Marks DEST as a mirror this script made. Returns 1 and leaves DEST as it was on any failure, with the reason in
-# CLONE_MIRROR_WHY. The temp name is the same for every DEST, so one find sweeps a killed run's leftovers.
+# CLONE_MIRROR_WHY. The temp name is the same for every DEST, so one find (before the install lock, above) sweeps a
+# killed run's leftovers: the temp clone, and the old copy a run killed between the two swap moves leaves (<DEST>.old.<pid>,
+# for each DEST of this script).
 clone_mirror() {
   cm_dest="$1"
   clone_tmp="$HOME/claude-settings.clone.$$"
-  # A killed run leaves its temp clone behind. Older than 5 minutes is past the hook's 60 s cap, so
-  # no run still owns it; a newer one may belong to a run in parallel.
-  find "$HOME" -maxdepth 1 -name 'claude-settings.clone.*' -mmin +5 -exec rm -rf {} + 2>/dev/null
   rm -rf "$clone_tmp"
-  # An origin with no stable branch is cloned at main, and the rest of the run follows main (fall_back_to_main).
-  if { cloud_git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$clone_tmp" \
-       || { [ "$REF" != main ] && rm -rf "$clone_tmp" \
-            && cloud_git clone -q --depth 1 --branch main "https://github.com/$REPO.git" "$clone_tmp" \
-            && fall_back_to_main; }; } \
+  # An origin with no stable branch is cloned at main: read_origin_ref already moved the run to main. A failed clone of a
+  # branch that origin has is only a failed clone, so it never falls back.
+  if cloud_git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$clone_tmp" \
      && git -C "$clone_tmp" checkout -q -B main \
      && git -C "$clone_tmp" config claude-settings.cloudMirror true \
      && clone_sha=$(git -C "$clone_tmp" rev-parse main) \
@@ -542,7 +626,7 @@ clone_mirror() {
      && [ -f "$clone_tmp/CLAUDE.md" ] && [ -f "$clone_tmp/settings.json" ]; then
     old_copy="$cm_dest.old.$$"
     rm -rf "$old_copy"
-    if { [ ! -e "$cm_dest" ] || mv "$cm_dest" "$old_copy"; } && mv "$clone_tmp" "$cm_dest"; then
+    if { [ ! -e "$cm_dest" ] || { mv "$cm_dest" "$old_copy" && { touch "$old_copy" 2>/dev/null || :; }; }; } && mv "$clone_tmp" "$cm_dest"; then
       rm -rf "$old_copy"
       return 0
     fi
@@ -579,13 +663,81 @@ use_main_mirror() {
   fi
 }
 
+# Why a checkout is not left alone or moved: the three reads below set CHECKOUT_WHY and return 0 when they find a reason.
+# A read that fails counts as a reason, since a checkout whose state cannot be read is not known to be safe.
+# checkout_dirty DIR: a changed tracked file, an untracked file, or a status that fails. git status hides ignored files;
+# checkout_ignored_clash finds those.
+checkout_dirty() {
+  cd_out=$(git -C "$1" status --porcelain 2>/dev/null) || { CHECKOUT_WHY="its status could not be read"; return 0; }
+  [ -n "$cd_out" ] || return 1
+  CHECKOUT_WHY="it has uncommitted changes"
+}
+# checkout_in_operation DIR: a merge, rebase, bisect, cherry-pick or revert is unfinished. sequencer is the folder a multi-commit
+# cherry-pick or revert keeps between picks; git status reads it as that operation (wt_status_get_state calls
+# sequencer_get_last_command). git notes merge state (NOTES_MERGE_*) is not read by status and moves no checkout file, so it is not listed. A move resets HEAD and drops
+# what the operation holds. Each name is a file or folder under the git dir, read by `git rev-parse --git-path`, so a linked
+# worktree's own git dir is the one checked. The path is relative to DIR, as git prints it for -C.
+checkout_in_operation() {
+  for co_n in MERGE_HEAD rebase-merge rebase-apply BISECT_LOG CHERRY_PICK_HEAD REVERT_HEAD sequencer; do
+    if ! co_p=$(git -C "$1" rev-parse --git-path "$co_n" 2>/dev/null); then
+      CHECKOUT_WHY="its git state could not be read"; return 0
+    fi
+    case $co_p in /* | [A-Za-z]:*) ;; *) co_p="$1/$co_p" ;; esac
+    if [ -e "$co_p" ]; then CHECKOUT_WHY="it is in an unfinished git operation ($co_n)"; return 0; fi
+  done
+  return 1
+}
+# checkout_ignored_clash DIR TARGET: moving DIR from its HEAD to TARGET would overwrite an ignored file. git status hides an
+# ignored file and a checkout overwrites it, so a path TARGET adds (HEAD has none) where a file already sits is a clash. So is
+# a parent folder of such a path that sits there as a file or symlink HEAD does not track: git removes it to make the folder.
+# DIR is known clean before this runs, so such a file is an ignored one. The list is NUL-separated (-z), so a name with a
+# non-ASCII byte, a quote or a newline reads as it is. The list goes through a file, because bash holds no NUL in a variable.
+checkout_ignored_clash() {
+  if ! ic_f=$(mktemp 2>/dev/null) || ! git -C "$1" diff -z --name-only --no-renames --diff-filter=A HEAD "$2" >"$ic_f" 2>/dev/null; then
+    [ -z "${ic_f:-}" ] || rm -f "$ic_f"
+    CHECKOUT_WHY="the files $REF changes could not be listed"; return 0
+  fi
+  ic_n=0; ic_first=
+  while IFS= read -r -d '' ic_p; do
+    ic_hit=
+    # Each parent folder of the path, outermost first, then the path itself.
+    ic_walk=
+    ic_rest=$ic_p
+    while [ -z "$ic_hit" ]; do
+      case $ic_rest in
+        */*) ic_walk="$ic_walk${ic_rest%%/*}"; ic_rest=${ic_rest#*/}
+             if { [ -f "$1/$ic_walk" ] || [ -L "$1/$ic_walk" ]; } && ! git --literal-pathspecs -C "$1" ls-files --error-unmatch -- "$ic_walk" >/dev/null 2>&1; then
+               ic_hit=$ic_walk
+             fi
+             ic_walk="$ic_walk/" ;;
+        *) { [ -e "$1/$ic_p" ] || [ -L "$1/$ic_p" ]; } && ic_hit=$ic_p; break ;;
+      esac
+    done
+    if [ -n "$ic_hit" ]; then
+      ic_n=$((ic_n + 1))
+      [ -n "$ic_first" ] || ic_first=$ic_hit
+    fi
+  done <"$ic_f"
+  rm -f "$ic_f"
+  [ "$ic_n" -gt 0 ] || return 1
+  CHECKOUT_WHY="it holds the ignored file $ic_first"
+  [ "$ic_n" -eq 1 ] || CHECKOUT_WHY="$CHECKOUT_WHY and $((ic_n - 1)) more"
+  CHECKOUT_WHY="$CHECKOUT_WHY on a path $REF changes"
+}
+
 # Cloud, a session's own checkout (no marker): a cloud session starts it detached at its creation commit, so its
 # hooks, lint and merge allow rules would never follow main. A clean, detached checkout whose commit main already
 # holds moves to origin/$REF, so nothing is lost. A clean branch checkout at the tip of origin/$REF stays the source as it is.
 # Another branch, a dirty tree or a commit main lacks stays as it is and is
 # not the source: use_main_mirror takes the install's files from $REF, so no old branch's hooks go live.
-# When $REF cannot be fetched, the checkout stays the source as before, with a WARN.
-# The fetch is launch.py's refspec form, never --depth: a shallow fetch would make the session's full clone shallow.
+# The move waits for a checkout it can show is safe to move: a status that fails, an unfinished git operation and an
+# ignored file on a path the move changes each keep the checkout where it is. Those are WARNs, and the install takes
+# its files from the mirror.
+# When origin cannot be reached (OR_STATE=failed), the checkout stays the source as before, with a WARN.
+# A branch checkout is compared with the tip read_origin_ref kept, so it makes no fetch: a branch ahead of $REF goes
+# to the mirror at once. $REF=main has no such read, so a branch there still fetches, as the older record needs.
+# The detached move's fetch is launch.py's refspec form, never --depth: a shallow fetch would make the session's full
+# clone shallow.
 # The live pin skips it.
 if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ -e "$SRC/.git" ] \
    && [ "$(git -C "$SRC" config --get claude-settings.cloudMirror 2>/dev/null)" != true ]; then
@@ -595,21 +747,21 @@ if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ -e "$SRC/
   fetch_roadmap "$SRC"
   if git -C "$SRC" symbolic-ref -q HEAD >/dev/null 2>&1; then
     # A clean branch checkout at the tip of origin/$REF already holds $REF's files: it stays the source, untouched.
-    # The fetch runs only when the origin/$REF ref the checkout has is HEAD or an ancestor of it (a stale record still
-    # allows a checkout at the tip), so a branch that does not hold that ref pays no fetch before the mirror. A failed
-    # fetch keeps the checkout only when HEAD equals the older ref, with a WARN; no origin remote, no WARN.
     own_how=
     own_head=$(git -C "$SRC" rev-parse -q --verify HEAD 2>/dev/null)
     own_ref=$(git -C "$SRC" rev-parse -q --verify "refs/remotes/origin/$REF" 2>/dev/null)
-    # The checkout holds no origin/$REF and origin cannot give one (no stable branch, or no origin): the run follows main
-    # from here, as it did before stable existed, so a clean checkout at origin/main stays the source.
-    if [ -z "$own_ref" ] && [ "$REF" != main ] \
-       && ! cloud_git -C "$SRC" fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF" 2>/dev/null; then
-      fall_back_to_main
-    fi
-    own_ref=$(git -C "$SRC" rev-parse -q --verify "refs/remotes/origin/$REF" 2>/dev/null)
-    if [ -z "$(git -C "$SRC" status --porcelain 2>/dev/null)" ] && [ -n "$own_ref" ] \
-       && git -C "$SRC" merge-base --is-ancestor "$own_ref" "$own_head" 2>/dev/null; then
+    if [ "$REF" != main ]; then
+      if [ -n "$OR_TIP" ]; then
+        if [ "$own_head" = "$OR_TIP" ] && ! checkout_dirty "$SRC"; then own_how="the $REF tip"; fi
+      else
+        log "WARN: could not reach origin to read $REF, so the checkout $SRC is not compared with its tip"
+        if [ -n "$own_ref" ] && [ "$own_head" = "$own_ref" ] && ! checkout_dirty "$SRC"; then own_how="the last fetched $REF"; fi
+      fi
+    # $REF=main: the fetch runs only when the origin/main ref the checkout has is HEAD or an ancestor of it (a stale record
+    # still allows a checkout at the tip). A failed fetch keeps the checkout only when HEAD equals the older ref, with a
+    # WARN; no origin remote, no WARN.
+    elif [ -n "$own_ref" ] && ! checkout_dirty "$SRC" \
+         && git -C "$SRC" merge-base --is-ancestor "$own_ref" "$own_head" 2>/dev/null; then
       if [ -z "$(git -C "$SRC" config --get remote.origin.url 2>/dev/null)" ]; then
         [ "$own_head" != "$own_ref" ] || own_how="the last fetched $REF"
       elif cloud_git -C "$SRC" fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF" 2>/dev/null; then
@@ -625,13 +777,21 @@ if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ -e "$SRC/
       log "WARN: the checkout $SRC is on branch $(git -C "$SRC" symbolic-ref --short HEAD); left as is, not moved to $REF"
       own_not_source=1
     fi
-  elif [ -n "$(git -C "$SRC" status --porcelain 2>/dev/null)" ]; then
-    log "WARN: the checkout $SRC has uncommitted changes; left as is at $(git -C "$SRC" rev-parse --short HEAD), not moved to $REF"
+  elif checkout_dirty "$SRC"; then
+    log "WARN: the checkout $SRC is left as is at $(git -C "$SRC" rev-parse --short HEAD), not moved to $REF: $CHECKOUT_WHY"
     own_not_source=1
+  elif checkout_in_operation "$SRC"; then
+    log "WARN: the checkout $SRC is left as is at $(git -C "$SRC" rev-parse --short HEAD), not moved to $REF: $CHECKOUT_WHY"
+    own_not_source=1
+  elif [ "$OR_STATE" = failed ]; then
+    log "WARN: could not reach origin to read $REF; $SRC is left as is at $(git -C "$SRC" rev-parse --short HEAD); the install takes its files from it, which may not be $REF"
   elif ! cloud_git -C "$SRC" fetch -q origin "+refs/heads/$REF:refs/remotes/origin/$REF"; then
     log "WARN: could not fetch $REF into $SRC; left as is at $(git -C "$SRC" rev-parse --short HEAD); the install takes its files from it, which may not be $REF"
   elif ! git -C "$SRC" merge-base --is-ancestor HEAD "refs/remotes/origin/$REF"; then
     log "WARN: the checkout $SRC is at $(git -C "$SRC" rev-parse --short HEAD), a commit $REF does not hold; left as is"
+    own_not_source=1
+  elif checkout_ignored_clash "$SRC" "refs/remotes/origin/$REF"; then
+    log "WARN: the checkout $SRC is left as is at $(git -C "$SRC" rev-parse --short HEAD), not moved to $REF: $CHECKOUT_WHY"
     own_not_source=1
   elif git -C "$SRC" checkout -q --detach "refs/remotes/origin/$REF"; then
     log "moved the checkout $SRC to $REF at $(git -C "$SRC" rev-parse --short HEAD)"
@@ -655,14 +815,34 @@ if [ "$CLOUD" = 1 ] && [ -z "$SRC" ] && [ ! -e "$HOME/claude-settings/.git" ]; t
   fi
 fi
 
+# tarball_get FILE: fetch $TARBALL into FILE. A cloud run gives curl the time left of its budget, so a fetch that never
+# answers ends before the hook's cap; under 5 s left, it fails at once, as cloud_git does. That refusal fails with
+# its own WARN and sets TARBALL_NO_BUDGET: no other ref would fit the budget either, so the caller keeps $REF and does
+# not fall back to main. (A flag, because curl's own exit codes use the small numbers.)
+tarball_get() {
+  if [ "$CLOUD" = 1 ]; then
+    cloud_left
+    [ "$CL_LEFT" -ge 5 ] || { log "WARN: under 5 s of the install budget left, so the tarball is not fetched"; TARBALL_NO_BUDGET=1; return 1; }
+    curl -fsSL --max-time "$CL_LEFT" "$TARBALL" -o "$1"
+  else
+    curl -fsSL "$TARBALL" -o "$1"
+  fi
+}
+
+# TARBALL_LIST: the files (one path per line, first folder stripped) of the tarball this run extracted; empty when the
+# run extracted none. The record of what the last tarball put in $SRC is read and rewritten below.
+TARBALL_LIST=
+TARBALL_NO_BUDGET=
 if [ -z "$SRC" ]; then
   SRC="$HOME/claude-settings"
   mkdir -p "$SRC"
   tmp="$SRC/.tarball.tmp.tar.gz"
-  if { curl -fsSL "$TARBALL" -o "$tmp" \
-       || { [ "$REF" != main ] && fall_back_to_main && curl -fsSL "$TARBALL" -o "$tmp"; }; } \
+  if { tarball_get "$tmp" \
+       || { [ "$CLOUD" != 1 ] && [ -z "$TARBALL_NO_BUDGET" ] && [ "$REF" != main ] && fall_back_to_main && tarball_get "$tmp"; }; } \
+     && tar_names=$(tar -tzf "$tmp") \
      && tar -xzf "$tmp" --strip-components=1 -C "$SRC"; then
     rm -f "$tmp"
+    TARBALL_LIST=$(printf '%s\n' "$tar_names" | sed -n 's|^[^/]*/\(.*[^/]\)$|\1|p')
   else
     rm -f "$tmp"
     log "WARN: could not fetch $TARBALL; keeping existing $SRC if present"
@@ -673,6 +853,34 @@ if [ -z "$SRC" ]; then
 fi
 
 mkdir -p "$CLAUDE_DIR"
+
+# ---- tarball copy: a file the last tarball install put in $SRC and this tarball no longer ships is removed --------
+# Extracting over $SRC adds and replaces files and never removes one, so a file main dropped would stay in $SRC, count as
+# shipped, and keep its landed copy. $CLAUDE_DIR/backups/tarball-files.txt lists what the last tarball install extracted.
+# Only a file on that list and not on this tarball's list is removed, so a file that was in $SRC before the first tarball
+# install (an old copy's own) is never touched. No list yet (the first run of this version) removes nothing.
+TARBALL_RECORD="$CLAUDE_DIR/backups/tarball-files.txt"
+if [ -n "$TARBALL_LIST" ]; then
+  if mkdir -p "$CLAUDE_DIR/backups" && printf '%s\n' "$TARBALL_LIST" > "$TARBALL_RECORD.cs-new"; then
+    if [ -f "$TARBALL_RECORD" ]; then
+      grep -vxF -f "$TARBALL_RECORD.cs-new" "$TARBALL_RECORD" | while IFS= read -r gone_f; do
+        case "$gone_f" in ""|/*|../*|*/../*|*/..) continue ;; esac
+        if [ -f "$SRC/$gone_f" ] && [ ! -L "$SRC/$gone_f" ]; then
+          if rm -f "$SRC/$gone_f"; then
+            log "removed $SRC/$gone_f (the tarball no longer ships it)"
+          else
+            log "WARN: could not remove $SRC/$gone_f (the tarball no longer ships it); it stays on the record"
+            printf '%s\n' "$gone_f" >> "$TARBALL_RECORD.cs-new"
+          fi
+        fi
+      done
+    fi
+    mv -f "$TARBALL_RECORD.cs-new" "$TARBALL_RECORD" || { rm -f "$TARBALL_RECORD.cs-new"; log "WARN: could not write $TARBALL_RECORD"; }
+  else
+    rm -f "$TARBALL_RECORD.cs-new"
+    log "WARN: could not write $TARBALL_RECORD, so a file the tarball drops later stays in $SRC"
+  fi
+fi
 
 # ---- install manifest: what an install landed, so a later one removes what main stopped shipping ------
 # $CLAUDE_DIR/backups/install-manifest.txt holds one line per landed entry, outside every landed folder
@@ -1462,7 +1670,11 @@ FIRES_JQ='def fires($s): (.matcher // "") as $m
 # A file that cannot be written fails the stage: a generation with no settings.json never goes live.
 cloud_settings() {
   cs_out="$1"
-  HOOK_CMD='i=$(cat); curl -fsSL '"${RAW}"'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud'
+  # The URL is this run's $REF as the default; CLAUDE_SETTINGS_REF in the hook's environment replaces it when the hook runs,
+  # so the recovery needs no new install. A fetch that fails prints one WARN naming the URL and the recovery, and runs nothing,
+  # where a bare `curl | bash` runs an empty script in silence.
+  # shellcheck disable=SC2016 # the $ are the hook's own, expanded when it runs
+  HOOK_CMD='i=$(cat); u='"${RAW}"'/install.sh; [ -z "${CLAUDE_SETTINGS_REF:-}" ] || u='"${RAW_BASE}"'/$CLAUDE_SETTINGS_REF/install.sh; s=$(curl -fsSL "$u") || { echo "claude-settings: WARN: could not fetch $u, so this session start refreshed nothing; to install main instead, set CLAUDE_SETTINGS_REF=main"; exit 0; }; printf "%s\n" "$s" | CS_HOOK_INPUT="$i" bash -s -- --cloud'
   SRC_SHA=$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null) || SRC_SHA="no git"
   if command -v jq >/dev/null 2>&1; then
     # merge/cloud_allow.json: the `merge --confirm` and `merge --role` allow rules only a cloud session gets (a local settings.json is a copy of the repo's, which holds only read-only merge modes and no --confirm or --role rule).
