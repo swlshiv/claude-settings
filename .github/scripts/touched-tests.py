@@ -55,7 +55,7 @@ Each selected test then lands in one of these places, each printed with its reas
   HEAVY           the batch shards it in its own jobs; running it per lane push is a cost blow-up. An edited one runs narrowed on
                   Linux and Windows, as the next four paragraphs say. macOS keeps the skip for each.
                   A touched HEAVY .py suite is read with `ast` first, and the job exits 1 when it uses a POSIX_ONLY name outside a guard
-                  that excludes Windows, on a line the change adds (see posix_offences). A HEAVY suite that no draft leg runs on Windows gets no other Windows read.
+                  that excludes Windows, on a line the change adds (see posix_offences). In the draft run, a HEAVY suite that no Windows leg runs gets no other Windows read.
                   An edited merge/test_merge.py: the Linux and Windows legs list a unit `merge/test_merge.py::<Class>` for each
                   class the change reaches (reached_test_classes in hooks/mutate_guard.py) and run `merge/test_merge.py <Class>`. A leading
                   MERGE_SHARD word on the job's line is dropped, since the class names are the narrowing.
