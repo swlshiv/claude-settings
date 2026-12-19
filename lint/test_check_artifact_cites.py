@@ -190,6 +190,22 @@ class CiteTests(unittest.TestCase):
         self.assertEqual(done.returncode, 2, "git cannot start, and the check exited %d, not 2 (unknown): %s" % (done.returncode, out))
         self.assertIn("check_artifact_cites: unknown:", out)
 
+    def test_a_root_that_is_no_git_repository_exits_two_as_unknown(self):
+        """A --root with no git repository cannot be read: the check exits 2 as unknown, never 0 with no step scanned. The
+        shared reader answers "absent" for no repository (its own case pins that answer), so this caller adds the check."""
+        plain = tempfile.mkdtemp(prefix="plain_", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, plain, True)
+        os.makedirs(os.path.join(plain, "docs", "decisions"))  # empty: no record read can find a link
+        os.makedirs(os.path.join(plain, ".claude"))
+        with open(os.path.join(plain, *EXTRAS.split("/")), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(REGISTRY))
+        self.assertNotEqual(subprocess.run(["git", "-C", plain, "rev-parse", "--git-dir"], capture_output=True).returncode, 0,
+                            "scope: the folder is inside a git repository")  # scope: the fixture
+        done = subprocess.run([sys.executable, SCRIPT, "--root", plain], capture_output=True, text=True, timeout=60)
+        out = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 2, "a folder that is no git repository exited %d, not 2 (unknown): %s" % (done.returncode, out))
+        self.assertIn("check_artifact_cites: unknown:", out)
+
     def test_a_layout_error_exits_two_as_unknown(self):
         registry = dict(REGISTRY)
         registry["record-branch"] = "roadmap fork"  # a space: the layout reads no branch name from it
