@@ -7771,9 +7771,9 @@ const textShown = (page, sel) => page.evaluate((s) => {
 // The short screens under the owner's pick at 13:56 CST Dec 19 (inbox fb-1356-9, "a) Keep the floor"). With the Ask sheet shut and an ask receipt showing, the bar
 // takes at most its floor (barCap), the Send row is whole, the ask receipt's first line is whole and the newest send receipt's headline shows. The newest
 // Undo may be cut at these sizes, so it is not asked; it stays reachable by scrolling inside its box. Each size, order and send receipt count is its own
-// case, so a red names its state and its share. The side-by-side sizes (640 by 300, 667 by 300 and 667 by 280) are not listed: with two or three send
-// receipts their newest headline is cut today.
-const SHORT_FLOOR_SIZES = [[568, 320], [320, 300], [360, 300]];
+// case, so a red names its state and its share. The side-by-side sizes (640 by 300, 667 by 300 and 667 by 280) are in the grid too: beside two or three
+// send receipts their newest headline shows at the same floor, so they are asked the same way.
+const SHORT_FLOOR_SIZES = [[568, 320], [320, 300], [360, 300], [640, 300], [667, 300], [667, 280]];
 for (const [width, height] of SHORT_FLOOR_SIZES) for (const askFirst of [true, false]) for (const sends of [1, 2, 3]) {
   const order = askFirst ? "an ask sent first" : "an ask sent last";
   test(`ask receipt: with ${order} and ${SENDS_LABEL(sends)}, at ${width} by ${height} the bar is within its floor, the Send row is whole, the ask receipt's first line is whole, and the newest send receipt's headline shows`, async (t) => {
@@ -7786,6 +7786,36 @@ for (const [width, height] of SHORT_FLOOR_SIZES) for (const askFirst of [true, f
     assert.ok(line >= 0.99, `with ${order} and ${SENDS_LABEL(sends)}, the ask receipt's first line is ${pctOf(line)} in view at ${width} by ${height} (99% or more needed)`);
     const head = await textShown(page, "#sentIn > .sent-one:last-child .sent-line b");
     assert.ok(head >= 0.9, `with ${order} and ${SENDS_LABEL(sends)}, the newest send receipt's headline is ${pctOf(head)} in view at ${width} by ${height} (90% or more needed)`);
+  });
+}
+
+// The ask receipt's Undo, at rest beside two or three send receipts at the three short sizes: a tap at the centre of the part of it that a reader sees
+// reaches the Undo. The part is the button's box cut by the viewport and by each scrolling box around it. The bar is read at rest, after the frames
+// settle; its size is asked by the grid above.
+const UNDO_TAP_SIZES = [[568, 320], [320, 300], [360, 300]];
+for (const [width, height] of UNDO_TAP_SIZES) for (const askFirst of [true, false]) for (const sends of [2, 3]) {
+  const order = askFirst ? "an ask sent first" : "an ask sent last";
+  test(`ask receipt: with ${order} and ${SENDS_LABEL(sends)}, at ${width} by ${height} a tap at the centre of the ask receipt's Undo's visible part reaches the Undo`, async (t) => {
+    const page = await askAndSendReceipts(t, width, height, null, { sends, askFirst }); if (!page) return;
+    assert.equal(await page.locator("#sent .sent-one").count(), sends, `${SENDS_LABEL(sends)} were expected beside the ask receipt at ${width} by ${height}`);
+    await need(page.locator("#askRcpt #askUndo"), `with ${order} and ${SENDS_LABEL(sends)} at ${width} by ${height} no ask receipt Undo is showing, so the tap is not tested`);
+    await waitFrames(page);
+    const tap = await page.evaluate(() => {
+      const b = document.querySelector("#askRcpt #askUndo"), r = b.getBoundingClientRect();
+      let v = { left: Math.max(r.left, 0), top: Math.max(r.top, 0), right: Math.min(r.right, innerWidth), bottom: Math.min(r.bottom, innerHeight) };
+      for (let a = b.parentElement; a; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+        const ar = a.getBoundingClientRect();
+        v = { left: Math.max(v.left, ar.left), top: Math.max(v.top, ar.top), right: Math.min(v.right, ar.right), bottom: Math.min(v.bottom, ar.bottom) };
+      }
+      const area = Math.max(0, v.right - v.left) * Math.max(0, v.bottom - v.top);
+      const x = (v.left + v.right) / 2, y = (v.top + v.bottom) / 2;
+      const hit = area > 0 ? document.elementFromPoint(x, y) : null;
+      return { share: r.width * r.height ? area / (r.width * r.height) : 0, x, y, hit: !!hit && (hit === b || b.contains(hit)), what: hit ? (hit.id ? "#" + hit.id : hit.tagName.toLowerCase()) : "nothing" };
+    });
+    assert.ok(tap.share > 0, `with ${order} and ${SENDS_LABEL(sends)}, the ask receipt's Undo has no visible part at ${width} by ${height}`);
+    assert.ok(tap.hit, `with ${order} and ${SENDS_LABEL(sends)}, a tap at the centre of the ask receipt's Undo's visible part (${Math.round(tap.x)}, ${Math.round(tap.y)}) at ${width} by ${height} lands on ${tap.what}, not on the Undo`);
   });
 }
 
