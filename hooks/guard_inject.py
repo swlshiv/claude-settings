@@ -3,9 +3,10 @@
 
 This family refuses nothing. guard_handoff.audit_flag_clear_after_allow calls `inject(payload)` once judge() has let a call
 through, and prints the rewrite it leaves in guard_core.CALL_INPUT. The words searched are those of the session's own
-`bin/item-search --prior-work` run that backs the brief, never words picked from the brief.
+`bin/item-search --prior-work` run that backed the brief's Prior work line, never words picked from the brief: the spawn
+check (guard_merge._run_gap) leaves them in guard_core.CALL_BACKING_WORDS, so no transcript is read twice.
 
-Cost, only on an Agent or Task spawn of a role that must name prior work: one backward read of the transcript. A cold run
+Cost, only on a backed Agent or Task spawn of a role that must name prior work, in a git repo: a cold run
 starts one process (bin/item-search, which starts its own) and writes one cache file and one lock file, which it removes.
 A run in the last ten minutes with the same words starts no process and reads one file.
 """
@@ -18,8 +19,7 @@ import time
 
 import cut_list
 import guard_core
-from guard_merge import _brief_text, prior_work_lines, spawn_role_of
-from guard_shared_tree import session_id_of
+from guard_merge import spawn_role_of
 
 MARK = "Prior-work hits, run by the guard (the spawner did not write this):"
 STOP = "If a hit covers your task, stop and report it instead of building."
@@ -41,26 +41,6 @@ def _search_claims():
         sys.path.insert(0, lint)
     import search_claims
     return search_claims
-
-
-def _backing_words(payload, prompt):
-    """The words of the newest --prior-work run of this session (or of its agents) that backs the brief, as the spawn rule
-    judges a named line (search_claims.prior_run_backs); () when there is none or the transcript cannot be read."""
-    transcript = payload.get("transcript_path")
-    if not isinstance(transcript, str) or not os.path.isfile(transcript):
-        return ()
-    search_claims = _search_claims()
-    brief = _brief_text(prompt)
-    named = " ".join(held for kind, held in prior_work_lines(prompt) if kind == "named")
-    runs = []
-    try:
-        if not search_claims.prior_run_in_session(
-                transcript, lambda found: search_claims.prior_run_backs(found[-1:], [brief], named),
-                session_id_of(payload), runs):
-            return ()
-    except OSError:
-        return ()
-    return runs[-1].literal
 
 
 def _report(out):
@@ -135,12 +115,16 @@ def _remove(path):
         return False
 
 
-def _cache_folder(cwd):
-    """The cache folder in the git folder of `cwd`, made when absent; None with no git folder or one that cannot be written."""
-    search_claims = _search_claims()
-    git = search_claims._git_dir(search_claims._repo_of(cwd))
-    if not git:
+def _git_folder(cwd):
+    """The git folder of the repo that holds `cwd`, or None when it names no repo. No process."""
+    if not isinstance(cwd, str) or not cwd:
         return None
+    search_claims = _search_claims()
+    return search_claims._git_dir(search_claims._repo_of(cwd))
+
+
+def _cache_folder(git):
+    """The cache folder in the git folder `git`, made when absent; None when it cannot be written."""
     folder = os.path.join(git, CACHE_FOLDER)
     try:
         os.makedirs(folder, exist_ok=True)
@@ -174,12 +158,12 @@ def _write_cache(folder, path, out):
         _remove(temp)
 
 
-def _search(words, cwd):
+def _search(words, cwd, git):
     """The output of a search of `words`, from the cache or from one run, or None when none finished. Spawns with the same
     words run it once: the first holds `<key>.lock`, and the others wait for its cache file."""
     import hashlib
     timeout = _timeout()
-    folder = _cache_folder(cwd)
+    folder = _cache_folder(git)
     if not folder:
         return _run_search(words, cwd, timeout)
     key = hashlib.sha1(" ".join(sorted(words)).encode("utf-8")).hexdigest()
@@ -213,8 +197,8 @@ def _search(words, cwd):
 
 def inject(payload) -> None:
     """Leave in guard_core.CALL_INPUT the spawn's prompt with the block after it, when `payload` is a spawn that must name
-    prior work and a run of this session backs its brief. A prompt that already holds the block's first line gets no second
-    one. A payload with no cwd names no repo, so no search runs. A search that does not finish still adds a block that says so."""
+    prior work and a run of this session backed it. A prompt that already holds the block's first line gets no second
+    one. A cwd in no git repo gets no search. A search that does not finish still adds a block that says so."""
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
     tool_input = payload.get("tool_input")
     if payload.get("tool_name") not in SPAWN_TOOLS or not isinstance(tool_input, dict):
@@ -228,13 +212,14 @@ def inject(payload) -> None:
     from blind_brief import is_blind  # the one home of the blind tag
     if is_blind(prompt, role):
         return
-    cwd = payload.get("cwd")
-    if not isinstance(cwd, str) or not cwd:
-        return
-    words = _backing_words(payload, prompt)
+    words = tuple(guard_core.CALL_BACKING_WORDS)
     if not words:
         return
-    out = _search(words, cwd)
+    cwd = payload.get("cwd")
+    git = _git_folder(cwd)
+    if not git:
+        return
+    out = _search(words, cwd, git)
     report = _report(out) if out is not None else None
     searched = " ".join(words)
     block = [MARK, "words searched: " + searched] + (report or [NOT_FINISHED % searched]) + [STOP]

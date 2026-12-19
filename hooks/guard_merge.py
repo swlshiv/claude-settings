@@ -4548,7 +4548,14 @@ def _run_gap(transcript, make_gap, session=""):
     if not isinstance(transcript, str) or not os.path.isfile(transcript):
         return None
 
-    return _guarded(lambda sc: sc.prior_gap_in_transcript(transcript, lambda runs: make_gap(sc, runs), session))
+    def read(sc):
+        def gap(runs):
+            sentence = make_gap(sc, runs)
+            if sentence is None and runs:   # the last run read is the one that backs: hooks/guard_inject.py searches its words
+                guard_core.CALL_BACKING_WORDS[:] = getattr(runs[-1], "literal", ())
+            return sentence
+        return sc.prior_gap_in_transcript(transcript, gap, session)
+    return _guarded(read)
 
 
 def _none_gap(held, transcript, test_author, session="", brief=""):

@@ -2411,6 +2411,8 @@ CALL_CONTEXT: list = []
 # The tool_input fields to replace on a call that rules allow. guard_handoff.audit_flag_clear_after_allow prints them as
 # one updatedInput, in the same object as the lines above, with no permissionDecision.
 CALL_INPUT: dict = {}
+# The words of the --prior-work run that backed this call's Prior work line, left by guard_merge._run_gap for guard_inject.
+CALL_BACKING_WORDS: list = []
 
 
 def lift_notice() -> str:
