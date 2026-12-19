@@ -147,6 +147,7 @@ import time
 
 import cut_list  # the one home of a cut list's total line
 import guard_core
+import guard_inject  # the prior-work block the allow path writes into a spawn's prompt
 import own_session  # the one home of an agent transcript's place
 import reread_check
 from guard_core import (
@@ -1197,13 +1198,15 @@ def scratchpad_command_words(tokens):
 AUDIT_SPAWN_PASSED: list = []
 
 
-def audit_flag_clear_after_allow(payload) -> None:
+def audit_flag_clear_after_allow(payload, allowed=True) -> None:
     """Two acts once judge() returned, or main() failed open on a crash in it, so no rule refused the call (a refusal,
     an ask or an override lift all end judge() in sys.exit). When the call was the Audit: spawn, mark the audit flag
     sent: the hold keeps the session until the audit agent ends (audit_hold_judge). A bare `git show` of a
     pointed plan counts as its read here, so a refused one counts for nothing (reread_check.note_plan_show). Then
     print the write's warnings (HANDOFF_WARNINGS) as one systemMessage, with the rules' context lines
-    (guard_core.CALL_CONTEXT) in the same JSON object.
+    (guard_core.CALL_CONTEXT) and the input rewrite (guard_core.CALL_INPUT) in the same JSON object.
+    When judge() let the call through (`allowed`), it first runs guard_inject.inject, which may fill CALL_INPUT; an error
+    there is one stderr line and no rewrite.
     The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
@@ -1211,13 +1214,25 @@ def audit_flag_clear_after_allow(payload) -> None:
         reread_check.note_plan_show(payload)
     except Exception:
         pass
+    if allowed:
+        try:
+            guard_inject.inject(payload)
+        except Exception as error:
+            print("prior-work hits not added: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+                  file=sys.stderr)
     out = {}
     if HANDOFF_WARNINGS:
         out["systemMessage"] = "Handoff: " + " ".join(HANDOFF_WARNINGS)
         del HANDOFF_WARNINGS[:]
+    specific = {}
     if guard_core.CALL_CONTEXT:
-        out["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "additionalContext": " ".join(guard_core.CALL_CONTEXT)}
+        specific["additionalContext"] = " ".join(guard_core.CALL_CONTEXT)
         del guard_core.CALL_CONTEXT[:]
+    if guard_core.CALL_INPUT:
+        specific["updatedInput"] = dict(payload.get("tool_input") or {}, **guard_core.CALL_INPUT)
+        guard_core.CALL_INPUT.clear()
+    if specific:
+        out["hookSpecificOutput"] = dict(specific, hookEventName="PreToolUse")
     if out:
         try:
             print(json.dumps(out))

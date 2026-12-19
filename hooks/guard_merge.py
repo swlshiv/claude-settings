@@ -4606,6 +4606,11 @@ def _prior_work_verdict(text, what, transcript, test_author, session=""):
             (PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON) + " Missing: " + none_gaps[0] + ".")
 
 
+def spawn_role_of(tool_input) -> str:
+    """The role word of a spawn's subagent_type: lower case, less a plugin prefix (`my-plugin:reviewer`); "" for the default."""
+    return str(tool_input.get("subagent_type") or "").strip().lower().rsplit(":", 1)[-1]
+
+
 def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session=""):
     """Return (matched, reason) when an Agent or Task spawn (or one Workflow agent() call, shaped as one) to any role but an exempt one names no prior work or rests a
     none on no search (rule spawn-searches-existing-builds), else None. `exempt_roles` is guard_core.PRIOR_WORK_EXEMPT_ROLES,
@@ -4614,7 +4619,7 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", ses
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
     if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict):
         return None
-    role = str(tool_input.get("subagent_type") or "").strip().lower().rsplit(":", 1)[-1]  # plugin prefix: my-plugin:reviewer
+    role = spawn_role_of(tool_input)
     if role in exempt_roles:
         return None
     try:

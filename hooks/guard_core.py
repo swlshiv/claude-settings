@@ -2408,6 +2408,9 @@ _service_lifts: list = []  # the names an in service grant lifted in this call (
 # the call. A hook prints one JSON object: guard_handoff.audit_flag_clear_after_allow prints the lines on the allow path, and
 # a lift in refuse() carries them in its own line. A refusal drops them.
 CALL_CONTEXT: list = []
+# The tool_input fields to replace on a call that rules allow. guard_handoff.audit_flag_clear_after_allow prints them as
+# one updatedInput, in the same object as the lines above, with no permissionDecision.
+CALL_INPUT: dict = {}
 
 
 def lift_notice() -> str:

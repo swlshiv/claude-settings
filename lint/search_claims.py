@@ -56,10 +56,11 @@ from _transcript import result_text, tool_results, tool_uses
 # `hits` is the tuple of paths of the hit lines an item-search printed. `capped` says it printed `(N more hits not shown)`, or a
 # --prior-work run printed `showing K of N`: the tool shows at most SHOWN_MAX (PRIOR_HITS_MAX) lines, so `hits` may leave out a hit.
 # `closest` is the step id a --prior-work run's last line names as its closest step (`(closest: <id>)`), else None.
+# `literal` is the words a --prior-work run searched, in the order its command gave them.
 # `cut` is set only on the mark of a --prior-work run that a pipe cut: the filter text after the `|`. The mark is no search:
 # it has no words, roots, stores or sources, so it backs nothing, and a refusal quotes it.
-Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut closest",
-                    defaults=(None, False, None, None, None, (), (), False, None, None))
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut closest literal",
+                    defaults=(None, False, None, None, None, (), (), False, None, None, ()))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
@@ -546,6 +547,13 @@ def _cut_run(pipe):
     return Search(frozenset(), False, False, False, cut=pipe)
 
 
+def query_words(args):
+    """The words a search of `args` matches on: runs of letters and digits in lower case, less the stop words unless they are
+    all there is."""
+    words = re.findall(r"[a-z0-9]+", " ".join(args).lower())
+    return [w for w in words if w not in STOP_WORDS] or words
+
+
 def _item_searches(command, text):
     """The Search of each item-search call in a shell `command` whose output is `text`. The printed last line of each call
     gives its count and its stores: a store that is the open sheet (or the ledger folder) covers the sheet. The calls and
@@ -594,6 +602,8 @@ def _item_searches(command, text):
             continue
         labels = tuple(w.strip() for w in stores.split(", "))
         run = {"sources": (int(source[0]), int(source[1])), "unknown": unknown} if prior and source else {}
+        if run:
+            run["literal"] = tuple(query_words(words))
         found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
                             roots_of(words_of(" ".join(words), True)), int(count) == 0, labels, hits=hits, capped=capped,
                             closest=closest if prior else None, **run))
@@ -1607,8 +1617,7 @@ def main(argv):
             pass
     prior = PRIOR_FLAG in argv
     extra, rest = _split_in([a for a in argv if a != PRIOR_FLAG])
-    words = re.findall(r"[a-z0-9]+", " ".join(rest).lower())
-    words = [w for w in words if w not in STOP_WORDS] or words
+    words = query_words(rest)
     if not words:
         print("usage: item-search [--prior-work] [--in <path>]... <words...>", file=sys.stderr)
         return 2
