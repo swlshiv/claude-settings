@@ -872,6 +872,20 @@ class CiPendingCase(Fixture):
         self.git("revert", "--no-edit", sha)
         self.assertClean()
 
+    def test_pending_commit_reverted_on_a_branch_is_not_judged_at_a_merge_where_main_changes_its_file(self):
+        """A ci-pending test commit on a branch, then a plain revert of it, while main changes the same test file. HEAD is the
+        merge of the two, as CI checks out. The branch's side adds nothing to that file, so the pending commit is not judged
+        and `--base` exits 0. The control is test_reverted_pending_commit_is_not_judged, which has no merge and no main change."""
+        rel = self.new_test_path()
+        self.base({rel: TEST_TEXT})
+        self.git("checkout", "-q", "-b", "pr")
+        sha = self.commit("add an assert", {rel: TEST_TEXT + "    assert widget() == 2\n"}, red="Red-run: ci-pending: " + rel)
+        self.git("revert", "--no-edit", sha)
+        self.git("checkout", "-q", "main")
+        self.commit("add an assert from main", {rel: TEST_TEXT + "    assert widget() == 3\n"}, red=GOOD)
+        self.merge("pr")  # HEAD holds main's change to the file; the branch's side is the same as the base on it
+        self.assertClean()
+
     def assertPendingJudged(self, sha, rc, out):
         """The pending commit sha is still judged: the check exits 1 and names it as pending by its short sha."""
         self.assertEqual(rc, 1, "the pending commit is not judged, want exit 1:\n" + out)
