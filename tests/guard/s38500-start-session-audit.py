@@ -913,6 +913,97 @@ def audit_proposal_tab_before_id():
     return proposal_expect("proposal-h-tab", None, "Queued.\t" + AUDIT_PROPOSAL_ID, True, ("names no model",) + AUDIT_STOP_LINE)
 
 
+def audit_proposal_own_model_silent():
+    # A start that carries proposal_id and names a model is judged on that model laid over the proposal's keys. This proposal
+    # names no model, so the start's own model is the one the card runs on, and the start is silent. The flagging twin runs
+    # first: the same start with no model is flagged, which shows the pairing reached the proposal.
+    folder = audit_folder("proposal-i-own-model")
+    path = proposal_setup(folder, None, AUDIT_PROPOSAL_TEXT)
+    if proposal_pairing(path) != (True, None):
+        return False, "the scope: the task id does not pair with a start_session call that names no model"
+    stdout, reason = proposal_start(folder, path)
+    ok, note = proposal_judged(stdout, reason, True, ("names no model",) + AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the flagging twin, the start with no model: " + note
+    start = {"proposal_id": AUDIT_PROPOSAL_ID, "model": "claude-sonnet-5-5"}
+    stdout, reason = proposal_start(folder, path, start=start)
+    ok, note = proposal_judged(stdout, reason, False)
+    if not ok:
+        return False, "the start that names sonnet, over a proposal that names none: " + note
+    return True, ("a start that names a model is judged on it over a proposal that names none: silent for sonnet, flagged "
+                  "for the same start with no model")
+
+
+def audit_proposal_carrier_not_read_flagged():
+    # A start call that carries proposal_id is no proposal, even when its result names the id. The transcript holds the real
+    # proposal (no model), then a later start that carries proposal_id and names sonnet, whose result names the id too. The
+    # reader skips that later start and reads the proposal, so the start is flagged for its missing model. Read as the
+    # proposal, the later start would name sonnet and the start would pass.
+    folder = audit_folder("proposal-j-carrier")
+    carrier_text = "Running task %s as %s." % (AUDIT_PROPOSAL_ID, AUDIT_SESSION_ID)
+    path = proposal_calls_setup(folder, [
+        (AUDIT_PROPOSAL_USE, proposal_input(None, "x"), AUDIT_PROPOSAL_TEXT),
+        ("toolu_carrier_abcd", {"proposal_id": AUDIT_PROPOSAL_ID, "model": "claude-sonnet-5-5"}, carrier_text)])
+    if proposal_pairing(path) != (True, None):
+        return False, "the scope: the task id does not pair with the proposal, which names no model"
+    stdout, reason = proposal_start(folder, path)
+    return proposal_judged(stdout, reason, True, ("names no model",) + AUDIT_STOP_LINE)
+
+
+def proposal_later_calls(count):
+    """`count` later start_session calls, each with no proposal_id and a result that names no task id: the calls that follow
+    a proposal in the caller's transcript and that the reader counts."""
+    return [("toolu_later_%03d" % n, {"initiation": "user_asked", "prompt": "x"}, "session started") for n in range(count)]
+
+
+def audit_proposal_read_bound_silent():
+    # The reader counts start_session calls back from the start and stops at START_CALLS_READ. A proposal with more later start
+    # calls than that bound is unread, so the start that carries only proposal_id is silent, though the proposal names no
+    # model. The twin has a few fewer later calls, so the proposal is read and its start is flagged for that missing model.
+    import start_check
+    bound = start_check.START_CALLS_READ
+    if bound < 4:
+        return False, "the scope: START_CALLS_READ is %d, too small for a twin with fewer later calls" % bound
+    first = (AUDIT_PROPOSAL_USE, proposal_input(None, "x"), AUDIT_PROPOSAL_TEXT)
+    folder = audit_folder("proposal-k-bound-twin")
+    path = proposal_calls_setup(folder, [first] + proposal_later_calls(bound - 3))
+    if proposal_pairing(path) != (True, None):
+        return False, "the scope: the task id does not pair with the proposal, which names no model"
+    stdout, reason = proposal_start(folder, path)
+    ok, note = proposal_judged(stdout, reason, True, ("names no model",) + AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the twin, with fewer later start calls than START_CALLS_READ: " + note
+    folder = audit_folder("proposal-k-bound")
+    path = proposal_calls_setup(folder, [first] + proposal_later_calls(bound + 1))
+    if proposal_pairing(path) != (True, None):
+        return False, "the scope: the task id does not pair with the proposal, which names no model"
+    stdout, reason = proposal_start(folder, path)
+    ok, note = proposal_judged(stdout, reason, False)
+    if not ok:
+        return False, "the proposal with more later start calls than START_CALLS_READ: " + note
+    return True, ("a proposal with more later start calls than START_CALLS_READ is unread, so its start is silent; the same "
+                  "proposal with fewer later calls is read, and its start is flagged")
+
+
+def audit_proposal_unread_prompt_flagged():
+    # With no proposal in the transcript, the start's own keys judge it, and a prompt counts among them: a start that carries a
+    # prompt and no model names no model. The silent twin is the same start with no prompt, and it runs first.
+    folder = audit_folder("proposal-g-prompt")
+    path = proposal_calls_setup(folder, [])
+    if proposal_pairing(path, AUDIT_PROPOSAL_ID)[0]:
+        return False, "the scope: the transcript holds a proposal for task_abcd1234"
+    stdout, reason = proposal_start(folder, path, start={"proposal_id": AUDIT_PROPOSAL_ID})
+    ok, note = proposal_judged(stdout, reason, False)
+    if not ok:
+        return False, "the twin, with no prompt and no model: " + note
+    stdout, reason = proposal_start(folder, path, start={"proposal_id": AUDIT_PROPOSAL_ID, "prompt": "x"})
+    ok, note = proposal_judged(stdout, reason, True, ("names no model", AUDIT_PROPOSAL_ID + ",") + AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the start with a prompt and no model: " + note
+    return True, ("with no proposal in the transcript, a start with a prompt and no model is flagged, and a start with neither "
+                  "is silent")
+
+
 for _label, _check in (
         ("the one PostToolUse command is wired, once", audit_wired_once),
         ("a haiku start is silent on a read handoff, and flagged with the stop line on an unread one", audit_haiku_silent),
@@ -982,6 +1073,14 @@ for _label, _check in (
         ("proposal start: a newline before the task id still pairs it, so the start is flagged for naming no model, and silent "
          "for sonnet", audit_proposal_newline_before_id),
         ("proposal start: a tab before the task id still pairs it, so the start is flagged for naming no model",
-         audit_proposal_tab_before_id)):
+         audit_proposal_tab_before_id),
+        ("proposal start: a start that names a model is judged on it over a proposal that names none, so it is silent",
+         audit_proposal_own_model_silent),
+        ("proposal start: a start call that carries proposal_id is no proposal, so the earlier proposal is read and flagged",
+         audit_proposal_carrier_not_read_flagged),
+        ("proposal start: more later start calls than START_CALLS_READ leave the proposal unread, so its start is silent",
+         audit_proposal_read_bound_silent),
+        ("proposal start: with no proposal in the transcript, a start with a prompt and no model is flagged",
+         audit_proposal_unread_prompt_flagged)):
     LOG_CHECKS_EXTRA.append(("start-session: " + _label, _check))
     FIXTURELESS_CHECKS.add(_check)
