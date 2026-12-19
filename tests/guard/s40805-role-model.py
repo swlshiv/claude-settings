@@ -1,10 +1,13 @@
 # section 40805
 FAMILY = "role-model"
 ROLE_MODEL_RULE = "agent-role-model"
-ROLE_REMEDY = "drop the model field, or name the role's model"
+ROLE_REMEDY = "drop the model field"
 ROLE_DEFAULT_REMEDY = "name the role's model (sonnet)"
 # A refusal for this rule names its remedy and no other target: not the table, not the agents folder.
 ROLE_LACKS = ("docs/decisions", "agent-model-cap.md", "agents/")
+# A refusal for a role with a row says to drop the model field, which the spawn hook fills. It names no model to set or
+# spawn with. Only a spawn with no row and no record keeps the naming remedy (ROLE_DEFAULT_REMEDY).
+ROLE_NAMING = ("Spawn it with model", "name the role's model", "set model ")
 # A reviewer's refusal also names the `Round N of 3` marker and the rounds that allow it. Those rounds are read from
 # the guard under test (ROLE_REVIEWER_FREE_ROUNDS), never copied here. A refusal for any other role names neither.
 ROUND_MARKER = "Round N of 3"
@@ -145,7 +148,7 @@ def role_spawn(config, spawn, tool="Agent", env=None):
 
 
 def role_model_refuse(name, role, model, prompt, tool="Agent", config=ROLE_REAL_CFG, carries=(ROLE_REMEDY,),
-                      lacks=ROLE_LACKS, env=None):
+                      lacks=ROLE_LACKS + ROLE_NAMING, env=None):
     add(name, "deny", ROLE_MODEL_RULE, tool=tool, config=config, env=env, carries=carries, lacks=lacks,
         **role_input(role, model, prompt))
 
@@ -542,13 +545,15 @@ def workflow_opus_override_check():
 # ---- D: no model. A call that names no model gets its row's model (section L, the fill), so the default env decides only a
 # spawn with no row: a spawn with no role has none, and is refused whatever the default is.
 role_model_refuse("role-model: a spawn with no role and no model is denied when the default is unset",
-          None, None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
+          None, None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), lacks=ROLE_LACKS,
+          env=UNSET_DEFAULT)
 role_model_allow("role-model: test-author with no model is allowed when the default is unset (its file pins haiku)",
            "test-author", None, "Write the failing cases.", env=UNSET_DEFAULT)
 role_model_allow("role-model: a spawn with no role and no model is allowed when an agent file pins the role and no row names it",
            None, None, "Find the file.", config=ROLE_NO_ROW_PIN_CFG, env=UNSET_DEFAULT)
 role_model_refuse("role-model: a spawn with no role and no model is denied when no row names the role and no agent file pins it",
-          None, None, "Find the file.", config=ROLE_NO_ROW_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
+          None, None, "Find the file.", config=ROLE_NO_ROW_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), lacks=ROLE_LACKS,
+          env=UNSET_DEFAULT)
 
 # ---- E: a decision file that cannot be read fails open. The spawn passes, and the rule never denies.
 role_model_allow("role-model: a missing decision file fails open for test-author on sonnet",
@@ -1249,7 +1254,8 @@ workflow_allow("role-model: fix check: Workflow reviewer on sonnet with the mark
 # A fix verifier runs Sonnet, set per spawn, so Haiku is refused. The step-up judges it before the role row, and its
 # refusal names Sonnet and not Opus.
 add("role-model: fix verifier: reviewer on haiku with the marker is denied under roles-third-round-steps-up, names Sonnet",
-    "deny", "roles-third-round-steps-up", tool="Agent", config=ROLE_REAL_CFG, carries=(FIX_VERIFIER_REASON,), lacks=("Opus",),
+    "deny", "roles-third-round-steps-up", tool="Agent", config=ROLE_REAL_CFG, carries=(FIX_VERIFIER_REASON,),
+    lacks=("Opus", "Spawn it with model"),
     **role_input("reviewer", "haiku", FIX_MARKER + ". Re-run the cases."))
 role_model_refuse("role-model: fix check: reviewer on sonnet with no marker is denied, and its remedy names the marker",
                   "reviewer", "sonnet", "Check the diff for typos.",
@@ -1327,7 +1333,7 @@ ROLE_ONE_SONNET_CFG = role_config("onesonnet", role_table(
     "onesonnet", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 1 | sonnet | xhigh |\n"))
 GUARD_LINE_YES = "Guard or check: yes"  # a literal brief line: the guard reads no such line as a lift, or as a remedy
 GUARD_LINE_NO = "Guard or check: no"
-GUARD_STEP_UP_SONNET = "Reviewer round 1 runs on Sonnet. Spawn it with model sonnet."
+GUARD_STEP_UP_SONNET = "Reviewer round 1 runs on Sonnet."
 
 
 def one_row_allow(name, role, model, prompt, tool="Agent", env=None):
@@ -1360,7 +1366,7 @@ role_model_allow("role-model: fix check reviewer on sonnet is allowed (the fix v
                  "reviewer", "sonnet", "Fix check. Confirm the fix to the named finding.\n" + GUARD_LINE_YES)
 # A Haiku reviewer on the first round is refused at the step-up, whatever its guard line says. The Opus spawn is refused under agent-model-cap.
 add("role-model: reviewer on haiku on round 1 is denied at the step-up (its 1 row is sonnet)",
-    "deny", STEP_UP, tool="Agent", config=ROLE_ONE_SONNET_CFG, carries=(GUARD_STEP_UP_SONNET,),
+    "deny", STEP_UP, tool="Agent", config=ROLE_ONE_SONNET_CFG, carries=(GUARD_STEP_UP_SONNET,), lacks=("Spawn it with model",),
     **role_input("reviewer", "haiku", "Check the diff for typos.\n" + GUARD_LINE_YES))
 add("role-model: round 1 reviewer with a blank model is denied at the step-up (its 1 row is sonnet)",
     "deny", STEP_UP, tool="Agent", config=ROLE_ONE_SONNET_CFG, env=UNSET_DEFAULT,

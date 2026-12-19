@@ -139,11 +139,13 @@ add("floor step-up: builder Round 1 of 3 on opus is denied under agent-model-cap
 # verifier on Haiku or with no model runs Haiku); a false refusal (a builder, or a marker not on line one, is refused).
 FIX_VERIFIER = "Fix check"
 FIX_BRIEF = FIX_VERIFIER + ". Re-check the diff."
-FIX_VERIFIER_REASON = "Reviewer fix verifier runs on Sonnet. Spawn it with model sonnet."
+FIX_VERIFIER_REASON = "Reviewer fix verifier runs on Sonnet."
+# A step-up says the model its row runs on. It never tells the session to spawn with a model, the spawn hook fills it.
+FIX_VERIFIER_LACKS = ("Opus", "Spawn it with model")
 add("floor step-up: reviewer fix verifier with no model is denied, and names Sonnet", "deny", STEP_UP,
-    tool="Agent", prompt=FIX_BRIEF, subagent_type="reviewer", carries=(FIX_VERIFIER_REASON,), lacks=("Opus",))
+    tool="Agent", prompt=FIX_BRIEF, subagent_type="reviewer", carries=(FIX_VERIFIER_REASON,), lacks=FIX_VERIFIER_LACKS)
 add("floor step-up: reviewer fix verifier on haiku is denied, and names Sonnet", "deny", STEP_UP,
-    tool="Agent", prompt=FIX_BRIEF, model="haiku", subagent_type="reviewer", carries=(FIX_VERIFIER_REASON,), lacks=("Opus",))
+    tool="Agent", prompt=FIX_BRIEF, model="haiku", subagent_type="reviewer", carries=(FIX_VERIFIER_REASON,), lacks=FIX_VERIFIER_LACKS)
 add("floor step-up: reviewer fix verifier on sonnet is allowed", "allow",
     tool="Agent", prompt=FIX_BRIEF, model="sonnet", subagent_type="reviewer")
 # Opus is not a step-up grant for a fix verifier: the Opus ceiling refuses it under its own rule, as it does today.
@@ -163,7 +165,7 @@ add("floor step-up: reviewer with prose ahead of the fix verifier on line one, o
 ROUND_TWO_FIX = "Round 2 of 3 (fix check). Re-check the diff."
 add("floor step-up: reviewer Round 2 of 3 fix verifier with no model is denied, with the round-2 reason", "deny",
     STEP_UP, tool="Agent", prompt=ROUND_TWO_FIX, subagent_type="reviewer",
-    carries=("Reviewer round 2 runs on Sonnet.",))
+    carries=("Reviewer round 2 runs on Sonnet.",), lacks=("Spawn it with model",))
 add("floor step-up: reviewer Round 2 of 3 fix verifier on haiku is denied", "deny", STEP_UP,
     tool="Agent", prompt=ROUND_TWO_FIX, model="haiku", subagent_type="reviewer")
 add("floor step-up: reviewer Round 2 of 3 fix verifier on sonnet is allowed", "allow",
@@ -173,15 +175,15 @@ add("floor step-up: reviewer Round 2 of 3 fix verifier on sonnet is allowed", "a
 # model, on a fix verifier or a later-round brief runs Haiku); a false refusal (a padded Sonnet model, or a builder
 # spelled `Builder`, is refused).
 add("floor step-up: reviewer spelled Reviewer, fix verifier with no model is denied, and names Sonnet", "deny", STEP_UP,
-    tool="Agent", prompt=FIX_BRIEF, subagent_type="Reviewer", carries=(FIX_VERIFIER_REASON,), lacks=("Opus",))
+    tool="Agent", prompt=FIX_BRIEF, subagent_type="Reviewer", carries=(FIX_VERIFIER_REASON,), lacks=FIX_VERIFIER_LACKS)
 add("floor step-up: reviewer spelled with surrounding spaces, fix verifier with no model is denied, and names Sonnet",
     "deny", STEP_UP, tool="Agent", prompt=FIX_BRIEF, subagent_type=" reviewer ", carries=(FIX_VERIFIER_REASON,),
-    lacks=("Opus",))
+    lacks=FIX_VERIFIER_LACKS)
 add("floor step-up: reviewer spelled Reviewer, Round 2 of 3 with no model is denied, with the round-2 reason", "deny",
     STEP_UP, tool="Agent", prompt="Round 2 of 3. Re-check the diff.", subagent_type="Reviewer",
-    carries=("Reviewer round 2 runs on Sonnet.",))
+    carries=("Reviewer round 2 runs on Sonnet.",), lacks=("Spawn it with model",))
 add("floor step-up: reviewer fix verifier with a blank model is denied, and names Sonnet", "deny", STEP_UP,
-    tool="Agent", prompt=FIX_BRIEF, model="  ", subagent_type="reviewer", carries=(FIX_VERIFIER_REASON,), lacks=("Opus",))
+    tool="Agent", prompt=FIX_BRIEF, model="  ", subagent_type="reviewer", carries=(FIX_VERIFIER_REASON,), lacks=FIX_VERIFIER_LACKS)
 add("floor step-up: reviewer spelled Reviewer, fix verifier on sonnet is allowed", "allow",
     tool="Agent", prompt=FIX_BRIEF, model="sonnet", subagent_type="Reviewer")
 add("floor step-up: reviewer spelled with surrounding spaces, fix verifier on sonnet is allowed", "allow",
@@ -326,7 +328,7 @@ add("floor step-up: builder with the guard marker and no model is allowed (not a
     tool="Agent", prompt=GUARD_BRIEF, subagent_type="builder")
 add("floor step-up: reviewer with Round 2 of 3 and the guard marker, no model, keeps the round-2 reason", "deny", STEP_UP,
     tool="Agent", prompt="Round 2 of 3. Re-check the diff.\n" + GUARD_LINE, subagent_type="reviewer",
-    carries=("Reviewer round 2 runs on Sonnet.",), lacks=(GUARD_REASON,))
+    carries=("Reviewer round 2 runs on Sonnet.",), lacks=(GUARD_REASON, "Spawn it with model"))
 
 # ---- Rule 9, the Opus ceiling (decision agent-model-cap). An Agent or Task spawn that sets model opus is
 # refused under `agent-model-cap`, unless a standing grant covers it: Plan, the designer, the design reviewer, and an
