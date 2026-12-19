@@ -1,0 +1,1 @@
+- install-exits-0-after-error: after a tarball install, install.sh:851 logs `ERROR: ... missing, aborting` and then runs `exit 0`, so a missing CLAUDE.md or settings.json ends the install with success. Seen: 2026-12-17 x1

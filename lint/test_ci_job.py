@@ -927,7 +927,7 @@ class StepSelect(Job):
                          "Later reads a cheaper check failed, but the only failure was the suite First: " + out)
         self.assertEqual(rc, 1, out)
 
-    RETIRED, SPLIT = "Retired names, one word per meaning", "Windows split guard"  # the two lint test files the ready pass names
+    RETIRED, SPLIT = "Retired names, one word per meaning", "Windows split suite"  # the two lint test files the ready pass names
     RETIRED_RAN, SPLIT_RAN = "retired-ran.txt", "split-ran.txt"  # the file each of them writes when it starts
 
     def write_test_file(self, rel, ran, code):
@@ -2059,6 +2059,37 @@ class SuiteSteps(Job):
         rc, lines, out = self.run_job(self.UNDO, args=self.LINT)
         self.assertEqual((rc, by_step(lines)), (0, {"Undo suite": "PASS"}),
                          "--lint must still run a suite that opens a file listed in REPORT_TARGETS\n" + out)
+
+    def test_a_family_file_gets_the_suite_of_the_module_that_loads_it(self):
+        # merge/merge.py loads merge/merge_lane_lint.py by path (load_family, decision merge-split-by-family), and the lane lint
+        # suite imports merge. No import names the family file, so the selector must read the load to pick that suite.
+        # The family file also takes each suite its loader takes (merge/test_merge.py imports merge, and merge.py takes it), so a
+        # change to the family runs what a change to merge.py runs, and the lane lint suite on top.
+        # Named failure: --tests-for names no suite for the family file, so a change to lane lint runs no lane lint suite.
+        self.make_repo({"merge/merge.py": 'def load_family(name):\n    return name\n_ll = load_family("merge_lane_lint.py")\n',
+                        "merge/merge_lane_lint.py": "X = 1\n",
+                        "merge/test_lane_lint.py": "import merge\n",
+                        "merge/test_merge.py": "import merge\n",
+                        "merge/test_no_import.py": "X = 2\n"}, {})
+        loader = subprocess.run([sys.executable, self.MUTATE_GUARD, "--tests-for", "merge/merge.py"],
+                                cwd=self.root, capture_output=True, text=True, env=ENV)
+        self.assertIn("merge/test_merge.py", loader.stdout.split(),
+                      "the fixture: --tests-for names no suite for merge/merge.py that imports merge\n" + loader.stdout + loader.stderr)
+        done = subprocess.run([sys.executable, self.MUTATE_GUARD, "--tests-for", "merge/merge_lane_lint.py"],
+                              cwd=self.root, capture_output=True, text=True, env=ENV)
+        self.assertIn("merge/test_lane_lint.py", done.stdout.split(),
+                      "the fixture: --tests-for names no suite that loads merge/merge_lane_lint.py through merge.py\n"
+                      + done.stdout + done.stderr)
+        self.assertIn("merge/test_merge.py", done.stdout.split(),
+                      "a family file takes the suites of its loader too: --tests-for merge/merge_lane_lint.py omits merge/test_merge.py, "
+                      "which merge/merge.py takes, so a change to the family skips a suite a change to the loader runs\n"
+                      + done.stdout + done.stderr)
+        self.assertEqual(set(done.stdout.split()), set(loader.stdout.split()) | {"merge/test_lane_lint.py"},
+                         "--tests-for merge/merge_lane_lint.py must name the loader's suites and the lane lint suite, and no other\n"
+                         + done.stdout + done.stderr)
+        self.assertLessEqual(set(loader.stdout.split()), set(done.stdout.split()),
+                             "--tests-for merge/merge_lane_lint.py must name every suite --tests-for merge/merge.py names\n"
+                             + done.stdout + done.stderr)
 
     PREP_WIRING = step("Wiring suite", "echo prep\npython3 hooks/test_wiring.py")
     WIRING_WITH_ARG = step("Wiring suite", "python3 hooks/test_wiring.py -v")
@@ -5700,7 +5731,7 @@ class ScopeLint(Job):
     INSTALL_STEP = checks_step("install.sh checkout-detection suite (shard 1 of 3)", job="checks-install-checkout")  # gated on code
     STALE_STEP = checks_step("Waiting page staleness fixture suite", job="checks-rest")  # gated on code and records_only_skip
     PARK_STEP = checks_step("Waiting page park relay prose suite", job="checks-rest")  # gated on code, doc_skills or doc_other
-    NODE_STEP = step("Scanner trap lint", "node lint/test_scanner_traps.mjs",  # the real run line; the gate is this fixture's
+    NODE_STEP = step("Scanner trap suite", "node lint/test_scanner_traps.mjs",  # the real run line; the gate is this fixture's
                      **{"if": "${{ needs.scope.outputs.code == 'true' }}"})
     PICKED_SUITE = ("skills/waiting-page/test_picked.py",  # opens hooks/bridge.py by a path constant, so the selector picks it for that change
                     "import os\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
@@ -6061,7 +6092,7 @@ class LintListedSuites(Job):
     NODE_STEP = step("Listed scanner suite", "node lint/test_listed.mjs", **{"if": CODE_IF})
     BASH_STEP = step("Listed shell suite", "bash lint/test_listed.sh", **{"if": CODE_IF})
     OTHER_STEP = step("Other scanner suite", "node lint/test_listed.mjs", **{"if": CODE_IF})  # a step of job other
-    REAL_LISTED = ("Opt-in CI template fixture suites", "checks-rest:Scanner trap lint", "checks-rest:Record stamp engine fixture suite",
+    REAL_LISTED = ("Opt-in CI template fixture suites", "checks-2:Scanner trap suite", "checks-rest:Record stamp engine fixture suite",
                    "checks-rest:Record stamp action fixture suite", "shell-macos:Shell syntax check, install.sh")  # the repo's own list must name these
 
     def job_call(self, *steps, **keys):
@@ -6555,10 +6586,12 @@ class CarryUnmappedDelta(unittest.TestCase):
         return mod.carry_delta_read(root, a_head, a_tree, b_tree)["picked"]
 
     # Named failure: an unmapped delta carries the selector's suite, because an output an unmapped path does not set reads as a flag off:
-    # the skip outputs (UNMAPPED_FLAGS), pr_full (false on a draft pull request), and suites (a list, or `all`, which is not `true`).
+    # the skip outputs (UNMAPPED_FLAGS), pr_full (false on a draft pull request), suites (a list, or `all`, which is not `true`), and
+    # install_pr (false on any path the install suite does not read).
     def test_an_unmapped_delta_with_the_skip_outputs_set_carries_no_suite(self):
         for label, flags in (("the skip outputs", UNMAPPED_FLAGS), ("pr_full false", {**UNMAPPED_FLAGS, "pr_full": "false"}),
-                             ("suites all", {**UNMAPPED_FLAGS, "suites": "all"})):
+                             ("suites all", {**UNMAPPED_FLAGS, "suites": "all"}),
+                             ("install_pr false", {**UNMAPPED_FLAGS, "install_pr": "false"})):
             with self.subTest(label):
                 picked = self.carried(flags)
                 self.assertIsNone(picked, f"an unmapped delta with {label} carries {sorted(picked or ())}: that output is not in SCOPE_APART")

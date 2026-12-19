@@ -34,8 +34,8 @@ answer gh at merge.sh (the seam RateLimitWait.replies patches), so Host.gh and i
 answers gh with the fake gh on PATH (test_merge.FAKE_GH_PR), so the subprocess call runs too.
 
 Cost pin (CostHost, the real merge.Host with each gh call answered here, so every call that reaches gh is counted): one open-pulls read
-per sweep. Per non-draft PR under a pinned requiredChecks list: one run list (memoized per head) and two checks page reads (check runs,
-statuses). Under "none": the run list only, and no checks read. Per drafted PR: one `gh pr ready --undo` and one comment POST. A draft PR
+per sweep. Per non-draft PR under a pinned requiredChecks list: one `GET actions/runs` read (memoized per head) and two checks page reads (check runs,
+statuses). Under "none": the actions/runs read only, and no checks read. Per drafted PR: one `gh pr ready --undo` and one comment POST. A draft PR
 is read for nothing. No file is written, and no timer is started.
 Not pinned here: the required-names read (the ruleset, then the classic protection) that a non-list requiredChecks makes once per base, since
 the pin names a list; a second page of check runs or statuses (each case answers one page); the gh retries of a network fault; and the
@@ -76,7 +76,7 @@ def ago(seconds):
 
 
 def run(name, conclusion, status="completed", age=3 * HOUR, event="pull_request"):
-    """One workflow run as `gh run list --json ...,createdAt` answers it."""
+    """One workflow run in the shape Host.runs returns: databaseId, workflowDatabaseId, createdAt. CostHost maps them back to REST names."""
     rid = next(RUN_IDS)
     return {"name": name, "status": status, "conclusion": conclusion, "event": event, "createdAt": ago(age),
             "databaseId": rid, "workflowDatabaseId": rid}
@@ -182,11 +182,24 @@ class IdleHost(tm.FakeHost):
         return True, ""
 
 
+def rest_run(r, sha):
+    """One run of IdleHost's shape as GET actions/runs answers it: REST's names, the head_sha, and a null conclusion while the run is going."""
+    # copy-of: merge/test_merge.py: the idle sweep's tests are a separate suite and import no helper from the 36k-line merge suite; both answer the same REST row
+    return {"id": r["databaseId"], "workflow_id": r["workflowDatabaseId"], "name": r["name"], "status": r["status"],
+            "conclusion": r["conclusion"], "event": r["event"], "created_at": r["createdAt"], "head_sha": sha}
+
+
+def gh_ok(body):
+    """A 200 reply as `gh api -i` prints it: the header block, then the JSON body."""
+    return "HTTP/2.0 200 OK\nContent-Type: application/json\n\n" + json.dumps(body)
+
+
 class CostHost(merge.Host):
     """The real merge.Host for the cost pin. Its one home of GitHub calls, gh (merge.Host.gh), is answered here, so every call that reaches
-    it is one GitHub call, and `calls` keeps each one's route: ("run list", sha), ("GET", rel), ("POST", rel), ("pr ready --undo", n).
+    it is one GitHub call, and `calls` keeps each one's route: ("GET actions/runs", sha), ("GET", rel), ("POST", rel), ("pr ready --undo", n).
     Every read is one page (no Link header), so each read is one call. The judgment, the paging and the draft and comment calls are merge.Host's
-    own code; only the answers are scripted. pulls: {number: REST row}. runs_by_sha: {sha: runs}. check_rows: {sha: check-run rows}."""
+    own code; only the answers are scripted. pulls: {number: REST row}. runs_by_sha: {sha: runs in IdleHost's shape}, answered as the REST
+    rows of that head. check_rows: {sha: check-run rows}."""
 
     def __init__(self, required, pulls, runs_by_sha, check_rows, cwd):
         super().__init__(required=required, base="main", minute=60, now=lambda: tm.FAKE_NOW, pause=lambda s: None, repo=tm.FAKE_REPO, cwd=cwd)
@@ -197,15 +210,15 @@ class CostHost(merge.Host):
         return tm.FAKE_NOW
 
     def gh(self, args, cwd=None, idempotent=False, landed=None):
-        if args[:2] == ["run", "list"]:
-            sha = args[args.index("--commit") + 1]
-            self.calls.append(("run list", sha))
-            return 0, json.dumps(self.runs_by_sha.get(sha, []))
         if args[:2] == ["pr", "ready"]:
             self.calls.append(("pr ready --undo", int(args[2])))
             return 0, ""
         if args[0] == "api":
             method, rel = args[args.index("-X") + 1], re.sub(r"^repos/[^/]+/[^/]+/?", "", args[1])
+            if method == "GET" and rel == "actions/runs":
+                sha = next((a.split("=", 1)[1] for a in args if a.startswith("head_sha=")), None)
+                self.calls.append(("GET actions/runs", sha))
+                return 0, gh_ok({"workflow_runs": [rest_run(r, sha) for r in self.runs_by_sha.get(sha, [])]})
             self.calls.append((method, rel))
             m = re.fullmatch(r"commits/([0-9a-f]+)/(check-runs|status)", rel)
             if method == "GET" and rel == "pulls":
@@ -218,7 +231,7 @@ class CostHost(merge.Host):
                 body = {"id": 1}
             else:
                 raise AssertionError("the sweep made a GitHub call the cost pin does not expect: %s %s" % (method, rel))
-            return 0, "HTTP/2.0 200 OK\nContent-Type: application/json\n\n" + json.dumps(body)
+            return 0, gh_ok(body)
         raise AssertionError("the sweep ran a gh call the cost pin does not expect: %s" % (args,))
 
 
@@ -323,7 +336,7 @@ class IdleSweep(tm.Env):
     def test_failed_runs_read_leaves_that_pr_alone_and_says_unknown_while_the_rest_is_swept(self):
         self.pr(7, [red(age=3 * HOUR)])
         self.pr(8, [red(age=3 * HOUR)])
-        self.host.runs_fail[sha_of(7)] = "gh run list failed: HTTP 502"
+        self.host.runs_fail[sha_of(7)] = "GET actions/runs failed: HTTP 502"
         rc, text = self.sweep()
         self.assert_sweep_ran(rc, text)
         self.assertEqual(self.host.drafts, [8], "PR #8, whose runs read, was not drafted, or PR #7 was: " + text)
@@ -385,7 +398,7 @@ class IdleSweep(tm.Env):
         calls = host.calls
         self.assertEqual(calls.count(("GET", "pulls")), 1, "the sweep did not read the open list once: %s" % calls)
         for sha in (sha7, sha8):
-            self.assertEqual(calls.count(("run list", sha)), 1, "head %s was not read through the run list once: %s" % (sha, calls))
+            self.assertEqual(calls.count(("GET actions/runs", sha)), 1, "head %s was not read through GET actions/runs once: %s" % (sha, calls))
             self.assertEqual(calls.count(("GET", "commits/%s/check-runs" % sha)), 1, "head %s did not read its check runs once: %s" % (sha, calls))
             self.assertEqual(calls.count(("GET", "commits/%s/status" % sha)), 1, "head %s did not read its statuses once: %s" % (sha, calls))
         self.assertEqual([c for c in calls if sha9 in str(c)], [], "the draft PR #9 was read, and a draft costs nothing: %s" % calls)
@@ -403,10 +416,10 @@ class IdleSweep(tm.Env):
         calls = host.calls
         self.assertEqual(calls.count(("GET", "pulls")), 1, "the sweep did not read the open list once: %s" % calls)
         for sha in (sha7, sha8):
-            self.assertEqual(calls.count(("run list", sha)), 1, "head %s was not read through the run list once under none: %s" % (sha, calls))
+            self.assertEqual(calls.count(("GET actions/runs", sha)), 1, "head %s was not read through GET actions/runs once under none: %s" % (sha, calls))
         self.assertEqual([c for c in calls if c[0] == "GET" and c[1].startswith("commits/")], [], "a checks page was read under none, which reads no check: %s" % calls)
         self.assertEqual(calls.count(("pr ready --undo", 7)), 0, "under none the red PR #7 was drafted, though none reads no check: " + text)
-        self.assertEqual(len(calls), 3, "the sweep made %d GitHub calls under none, and the cost pin names 3 (1 open list, 1 run list per non-draft PR): %s" % (len(calls), calls))
+        self.assertEqual(len(calls), 3, "the sweep made %d GitHub calls under none, and the cost pin names 3 (1 open list, 1 actions/runs read per non-draft PR): %s" % (len(calls), calls))
 
     def test_second_sweep_posts_no_second_comment(self):
         self.pr(7, [red(age=3 * HOUR)])
@@ -587,7 +600,7 @@ class GitHubDateSweep(tm.Env):
             os.environ.pop("GH_REPO", None)
             rc, text = self.run_merge_once("--draft-idle", host=host)
         calls = tm.GhHalf.calls(self)
-        self.assertIn("run list", calls, "the red head's runs were not read, so PR #7 was not judged: " + text)  # scope first
+        self.assertIn(tm.HEAD_RUNS_READ + self.head("feat"), calls, "the red head's runs were not read, so PR #7 was not judged: " + text)  # scope first
         self.assertEqual(host.server_now(), DATE_EPOCH, f"GitHub's clock is not the Date header of the replies: server_now() is {host.server_now()!r}: " + text)
         self.assertRegex(text, r"\bkept 1\b", "PR #7 was not kept, though its newest run is 30 min old by GitHub's clock: " + text)
         self.assertNotIn("pr ready", calls, "PR #7 was drafted, which counts its age from the local clock 3 h ahead: " + text)

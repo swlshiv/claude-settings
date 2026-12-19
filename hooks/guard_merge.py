@@ -42,8 +42,7 @@ from guard_push_delete import (
 # quoted message and a heredoc body name an act and perform none.
 #
 # 1. merge-checks: a merge made outside the merge tool is
-#    refused while the head has a check or a workflow run pending or red, or when that read could not run, or while another ready PR on the
-#    base has CI running and its head does not hold this one (`Host.batch_running`).
+#    refused while the head has a check or a workflow run pending or red, or when that read could not run.
 #    The merge tool (merge/merge.py) runs its own `gh pr merge` as a subprocess, so no hook
 #    sees it; it has already read the head green. The read below is the tool's own `Host.head_read`, one home.
 # 2. cite-by-id (CLAUDE.md `git-cite-by-id`): a commit message or PR body that cites a record by
@@ -254,19 +253,13 @@ def merge_check(selector, repo: str, where: str):
         return "unknown", pinned.reason()
     host = module.Host(required=pinned or "protection", repo=repo or None, cwd=where or None)
     # No ignore list: this head counts every check, so an ignored red check on it still refuses.
-    # The other ready pull requests on the base may not have CI running (decision no-merge-during-batch-ci), but an ignored check or run never counts.
-    try:
-        host.batch_brake = ignored_checks(module, where)
-    except module.Stop as e:
-        return "unknown", str(e)
     return host.head_read(selector, nothing_is_green=not has_workflows(where))
 
 
 MERGE_CHECK_REASON = (
     "Rule (Git): this head is not settled: %s. A merge waits for every check and workflow run on "
-    "the head, required or not, and a read that could not run counts as not settled. "
-    "It also waits while another ready pull request on the base has CI running, unless that head holds this one "
-    "(decision no-merge-during-batch-ci). "
+    "the head, required or not, and a read that could not run counts as not settled "
+    "(rule git-never-merge-failing-ci, never merge failing CI). "
     "Remedy: run the merge tool, `merge <pr> --confirm`, which waits on the required checks, then "
     "merges the head it waited on."
 )
@@ -327,8 +320,7 @@ class UnknownPin:
 
 
 def pinned_required(where: str):
-    """The repo's pinned `merge.requiredChecks`: the string "none", another of the merge tool's PINNED_STRINGS ("first-proof"), or a non-empty list of names; else None,
-    and the batch read takes the names from the branch protection. Any other string is an UnknownPin, which merge_check refuses as unknown. "none" is the merge tool's value for a repo
+    """The repo's pinned `merge.requiredChecks`: the string "none", another of the merge tool's PINNED_STRINGS ("first-proof"), or a non-empty list of names; else None. Any other string is an UnknownPin, which merge_check refuses as unknown. "none" is the merge tool's value for a repo
     that requires no check (decision private-repos-no-ci), so a head with no check and no run reads green here too: it is read with no load of the tool.
     "first-proof" is its value for a repo whose CI is live: the merge tool's own head_read then needs the rollup (decision merge-needs-current-base).
     That string is the merge tool's constant, never a copy: with the tool unloadable it is not pinned, and merge_check reads that as unknown."""
@@ -349,16 +341,6 @@ def pinned_required(where: str):
 def runs_no_ci(where: str) -> bool:
     """True when the repo pins merge.requiredChecks "none": no CI run exists, so a push has no run to cancel. "first-proof" is no such pin: CI is live, and a ready branch still merges on the first proof of its head, so a push moves the head under that proof. Reads no merge tool: "none" is the one string pinned_required returns before a load."""
     return pinned_required(where) == "none"
-
-
-def ignored_checks(module, where: str):
-    """The repo's `merge.ignoreChecks` as {name: reason}: the checks and runs another ready pull request may have
-    running without holding a merge. {} with no such list. A bad entry raises the merge tool's Stop."""
-    for config in _merge_configs(where) if where else ():
-        merge = config["merge"]
-        if isinstance(merge, dict) and "ignoreChecks" in merge:
-            return module.ignore_checks(config)
-    return {}
 
 
 BARE_MERGE_REASON = (
@@ -2302,7 +2284,7 @@ def _commit_red_run(args, bodies, check_red_run, top, read_adds):
 def _chain_safe(segment):
     """True when the segment cannot change the tree a later commit reads: a git add, a git read,
     `true`, `false`, `cd` (the root already resolves through a cd), `mkdir` (git tracks no empty folder) or a plain
-    `VAR=value`. A commit is judged on its own, so
+    `VAR=value`, or an `echo` or `printf` with no redirect and no substitution. A commit is judged on its own, so
     the caller never asks about one."""
     call = git_call_of(segment)
     if call is not None:
@@ -2313,6 +2295,8 @@ def _chain_safe(segment):
     index = resolve_command(tokens) if tokens else None
     if index is not None and basename(tokens[index]) == "mkdir":
         return not set(segment) & set("`(")   # a substitution in its operands could run anything
+    if index is not None and basename(tokens[index]) in ("echo", "printf"):
+        return not set(segment) & set("`(<>&")   # a redirect writes a file, a substitution or a `&` runs a command: each can change the tree
     return index is not None and basename(tokens[index]) in ("true", "false", "cd")
 
 
@@ -3368,6 +3352,7 @@ def create_pr_link_hit(tool: str, tool_input, where: str):
 
 # ---- the record branch's one writer: only the triage session pushes to it (rule roadmap-one-writer)
 RECORD_WRITER_TIER = "triage"
+# copy-of: lint/layout.py: the fallback for when layout.py cannot be imported
 DEFAULT_RECORD_BRANCH = "roadmap"
 RECORD_DECISION_CITE = "(decision session-tiers, the triage session is the only writer of the record branch)"  # glossary-ok: session-tiers is the decision's file name
 RECORD_CITE = (
@@ -4411,8 +4396,10 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 # names something, and a none (`none found for <words>`), pass only when the session's transcript (or its agents') shows a
 # `bin/item-search --prior-work` run (lint/search_claims.py, prior_run_backs) whose words share two roots with the brief (a
 # none: with its own words, and a root with each term) and whose `sources searched: N/N` read in full. A run with a source
-# unknown backs a named line that names that source. A run counts only when its record is of the call's session (the
-# payload's session_id, else the id the transcript's head holds) and no older than the transcript's first timestamp. A
+# unknown backs a named line that names that source. A none stands on a run that showed every hit (no `showing K of N` line),
+# and, when that run's last line names a closest step (`... for <words> (closest: <id>)`), the none names that id:
+# `none found for <words> (closest: <id>, unrelated because ...)`. A line that names work needs no closest id. A run counts
+# only when its record is of the call's session (the payload's session_id, else the id the transcript's head holds) and no older than the transcript's first timestamp. A
 # test-author's none is the exception: it needs an item-search of a test suite with 0 hits. An unreadable or missing
 # transcript lets the spawn through, as a hook timeout does (decision guard-hooks-fail-closed). A line inside a ``` fence is a
 # quoted example and does not count. The marker
@@ -4440,7 +4427,9 @@ PRIOR_WORK_NONE_REASON = (
     "`bin/item-search --prior-work <words>` in this session with the words of the line and of the brief: the run must share two roots with each term of the none (every root of a term that holds fewer) and with the brief. It reads the every-state pull-request "
     "listing (`gh pr list --state all --search \"<words>\"`), the branches (`git branch -a`, as `git for-each-ref`), the "
     "commit messages (`git log --all --grep \"<words>\"`) and the stores in one run. Read its `sources searched: N/N` "
-    "line (N/N is a full read), then write the line as `Prior work: none found for <words>`. A bare `none found` does not "
+    "line (N/N is a full read). The run must show every hit: a run that printed `showing K of N` backs no none, so add words until it does. If the "
+    "last line of the run reads `(closest: <id>)`, write the line as `Prior work: none found for <words> (closest: <id>, unrelated because <why>)`; "
+    "else write it as `Prior work: none found for <words>`. A bare `none found` does not "
     "count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
 PRIOR_WORK_NONE_TEST_REASON = (
@@ -4468,8 +4457,30 @@ _PRIOR_WORK_NOTHING = re.compile(r"(?:|n/?a|-+|\u2013|\u2014|tbd|tba|todo|\?+)$"
 _PRIOR_WORK_NONE = re.compile(r"none(?:\s+found\b|\s*[.!]?$)", re.IGNORECASE)
 
 
-# A parenthesised qualifier (`n/a (new area)`, `none (checked open PRs)`) adds no name, so a line's kind is read without it.
-_PRIOR_WORK_QUALIFIER = re.compile(r"(?<=[^ (])[ ]*[(][^()]*(?:[)]|$)")  # follows a word: `(#3560)` alone names the number
+def cut_prior_work_qualifiers(text: str) -> str:
+    """`text` with each parenthesised qualifier (`n/a (new area)`, `none (checked open PRs)`) cut to one space, as it adds no
+    name. A qualifier follows a word, so `(#3560)` alone names the number and stays. It ends at its balancing `)`, so a
+    parenthesis inside it (`(closest: a, unrelated because b (not c))`) stays in the cut; an unclosed one runs to the end.
+    The one home of this cut: lint/search_claims.py `none_claim` calls it."""
+    out, i = [], 0
+    while i < len(text):
+        start = i
+        while start < len(text) and text[start] == " ":
+            start += 1
+        follows_word = i > 0 and text[i - 1] not in " ("
+        if start < len(text) and text[start] == "(" and follows_word:
+            depth = 0
+            while start < len(text):
+                depth += (text[start] == "(") - (text[start] == ")")
+                start += 1
+                if depth == 0:
+                    break
+            out.append(" ")
+            i = start
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
 
 
 def prior_work_lines(text) -> list:
@@ -4487,7 +4498,7 @@ def prior_work_lines(text) -> list:
         if not found:
             continue
         held = _PLACEHOLDER.sub("", found.group("text") or "").strip(" \t|,;")
-        bare = _PRIOR_WORK_QUALIFIER.sub(" ", held).strip(" \t|,;")
+        bare = cut_prior_work_qualifiers(held).strip(" \t|,;")
         pieces = [piece.strip(" \t*_`.").lower() for piece in re.split(r"[|,;]", bare)]
         if all(_PRIOR_WORK_NOTHING.match(piece) for piece in pieces):
             lines.append(("empty", held))
@@ -4537,12 +4548,7 @@ def _run_gap(transcript, make_gap, session=""):
     if not isinstance(transcript, str) or not os.path.isfile(transcript):
         return None
 
-    def read(sc):
-        runs = []
-        if sc.prior_run_in_session(transcript, lambda found: make_gap(sc, found) is None, session, runs):
-            return None
-        return make_gap(sc, runs)
-    return _guarded(read)
+    return _guarded(lambda sc: sc.prior_gap_in_transcript(transcript, lambda runs: make_gap(sc, runs), session))
 
 
 def _none_gap(held, transcript, test_author, session="", brief=""):

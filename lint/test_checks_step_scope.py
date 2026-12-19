@@ -187,7 +187,7 @@ NO_MD = [
 
 # The audit's NAMES-ONLY steps: each names a file, or copies only hooks/ and lint/ files, which already set `code`.
 NAMES_ONLY = [
-    'Windows split guard',
+    'Windows split suite',
     'Hook stub check',
     'Cut list check',
 ]
@@ -230,7 +230,7 @@ MUST_STAY_UNSCOPED = [
     'Mutation replay fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Mutation CI report fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Record stamp engine fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
-    'Scanner trap lint',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
+    'Scanner trap suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Record stamp action fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
 ]
 
@@ -473,7 +473,7 @@ MAIN_STEPS = [
     'Debt notes union merge fixture suite',
     'Job runner fixture suite (bin/ci-job)',
     'Rule mechanization audit',
-    'Windows split guard',
+    'Windows split suite',
     'all-jobs-passed job list check',
     'all-jobs-passed job list fixture suite',
     'Scope detector fixture suite',
@@ -519,6 +519,7 @@ MAIN_STEPS = [
     'Mutant anchor census',
     'Mutant anchor census fixture suite',
     'Red-run trailer',
+    'Kept growth suite',
     'Plan refuter line',
     'Map check',
     'Layout fixture suite',
@@ -574,12 +575,12 @@ MAIN_STEPS = [
     'Python 3.9 floor fixture suite',
     'No-window spawn check',
     'PowerShell syntax check, install.ps1',
-    'Pointer encoding test, install.test.ps1',
+    'Install thin start suite',
     'STE lint',
     'STE lint action fixture suite',
     'Playwright setup action suite',
     'Record stamp engine fixture suite',
-    'Scanner trap lint',
+    'Scanner trap suite',
     'Record stamp action fixture suite',
     'Stable workflow move job suite',
     'Opt-in CI template fixture suites',
@@ -992,10 +993,7 @@ class StepNames(ChecksStepBase):
 # ready-list name (merge.readyChecks) or a guard family, and other pins read that name.
 CHECK_WORDS = ("check", "checks")
 SUITE_WORDS = ("suite", "suites")
-SUITE_NAME_EXCEPTIONS = {
-    ("checks", "Windows split guard"): "the guard's own test file; the name is the ready-list name of that guard",
-    ("checks-rest", "Scanner trap lint"): "a node test file named for the lint it runs; the name is a ready-list name",
-}
+SUITE_NAME_EXCEPTIONS = {}
 
 
 def all_job_steps():
@@ -1957,8 +1955,8 @@ class MutateVerdictCache(unittest.TestCase):
 # with its reason, keyed by (job, step name) so a step of the same name in another job is not skipped. A quick check is a lint-family
 # step that is none of: a setup or install step, a mutation test, a step that runs only after a failure, or a test suite. The first
 # three are read from the step's uses:, run: and if:. A step that runs a test file is a suite only when its name ends in suite or
-# suites: a whole-tree check can live in a test file (lint/test_no_window_spawn.py), and its name says check. A test-file step whose
-# name says neither is reported, so no step is skipped in silence.
+# suites. A test-file step named check reads as a quick check here, and StepNameSaysWhatItRuns refuses it in checks.yml. A test-file
+# step whose name says neither is reported, so no step is skipped in silence.
 READY_LIST_SKIPS = {
     ("scope", "Detect which jobs and suites this change needs"): "CI's scope step: its flags come from the run's own base and green-head "
                                                                  "context (EVENT, BASE_SHA, GREEN_HEAD), and the ready pass runs ci-scope.sh itself",
@@ -1967,13 +1965,8 @@ READY_LIST_SKIPS = {
     ("checks-debt-retire", "Debt retire check"): "needs the guard shards' results from the CI run (DEBT_RETIRE_SHARD_PROVEN) and the "
                                                  "pull request's base and head from its event",
     ("checks-rest", "PowerShell syntax check, install.ps1"): "needs pwsh, which this Mac does not have",
-    ("checks-rest", "Pointer encoding test, install.test.ps1"): "a PowerShell test that needs pwsh, which this Mac does not have",
     ("checks-windows", "Report the Windows environment"): "prints the Windows runner's own environment (its ps and python); no Mac lane "
                                                           "reproduces it",
-    ("pointer-windows", "Pointer encoding test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
-                                                                          "Windows PowerShell 5.1",
-    ("pointer-windows", "Install no-gap test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
-                                                                       "Windows PowerShell 5.1",
     ("pointer-windows", "Install set test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
                                                                     "Windows PowerShell 5.1",
     ("pointer-windows", "Memory monitor test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
@@ -1988,6 +1981,12 @@ READY_LIST_SKIPS = {
     ("checks-windows", "Mod and map-skill tests"): "a test suite with an install step, about 62 s here; CI runs it on the ready pull request",
     ("checks-windows-rest-2", "Unknown-read contract (guard + session_start)"): "its command is bare python, written for the Windows runner, "
                                                                                  "which this Mac lacks; the checks job runs the same script as python3",
+    ("checks-install-checkout", "Case verdicts (shard 1 of 3)"): "prints the install suite's per-case lines from its log; the suite step "
+                                                                 "above decides the verdict, and this step fails on CI when the log is lost",
+    ("checks-install-checkout-2", "Case verdicts (shard 2 of 3)"): "prints the install suite's per-case lines from its log; the suite step "
+                                                                   "above decides the verdict, and this step fails on CI when the log is lost",
+    ("checks-install-checkout-3", "Case verdicts (shard 3 of 3)"): "prints the install suite's per-case lines from its log; the suite step "
+                                                                   "above decides the verdict, and this step fails on CI when the log is lost",
 }
 SETUP_USES = ("actions/checkout", "actions/setup-", "actions/cache/")  # setup, and the CI cache steps that keep state between runs
 INSTALL_PART = re.compile(r"(?:npm|pnpm|yarn)\s+(?:ci|install)\b|(?:pip3?|pipx)\s+install\b")  # matched at the start of one command

@@ -35,10 +35,10 @@ Contract, from decision guard-hooks-fail-closed:
   guard_core goes to guard.log. Every name other
   files reach through `guard` still resolves.
 - The install stamp (decision install-hooks-whole): guard.py and each guard_*.py in hooks/ hold exactly one
-  line equal to the placeholder that install.sh and install.ps1 stamp. A line that drifted would install
+  line equal to the placeholder that install.sh stamps. A line that drifted would install
   unstamped, and the guard would then deny every call.
-- The SessionStart clone refresh runs merge/install_from_main.sh. That helper runs install.sh in the pin on
-  Linux and Darwin, and install.ps1 under a MINGW, MSYS or CYGWIN uname, so install.sh never runs there.
+- The SessionStart clone refresh runs merge/install_from_main.sh. That helper runs install.sh in the pin on every
+  platform, Windows included (decision install-sh-stays-off-windows). The refresh cases stub uname to each platform's value.
 - Wrapper starts: the stall_watch PreToolUse wrapper exits on MSYSTEM MINGW*, and reads uname only when MSYSTEM
   is unset, so a Windows shell that sets MSYSTEM starts no uname process. The ci_wake PostToolUse wrapper runs
   python on each call shape its triggers() accepts, and on no plain Bash call. The cut is on the bash path:
@@ -731,21 +731,15 @@ def guard_sentinel_case():
 
 
 def stamp_lines_case():
-    """The stampers (install.sh, install.ps1) swap one whole placeholder line in guard.py and each guard_*.py for the
-    install id. A file whose line drifts installs unstamped: the installer exits 0 and the guard then denies every call.
-    The placeholder is read from install.sh and install.ps1, never copied here. Each hooks/guard*.py holds exactly one."""
+    """install.sh swaps one whole placeholder line in guard.py and each guard_*.py for the install id. A file whose line
+    drifts installs unstamped: the installer exits 0 and the guard then denies every call. The placeholder is read from
+    install.sh, never copied here. Each hooks/guard*.py holds exactly one."""
     root = os.path.dirname(HERE)
-    found = {}
-    for name, pattern in (("install.sh", r"^STAMP_PLACEHOLDER='([^'\n]*)'\r?$"),
-                          ("install.ps1", r"^\$StampPlaceholder = '([^'\n]*)'\r?$")):
-        with open(os.path.join(root, name), encoding="utf-8") as f:
-            m = re.search(pattern, f.read(), re.M)
-        if not m or not m.group(1):
-            return False, "%s names no placeholder text" % name
-        found[name] = m.group(1)
-    if len(set(found.values())) != 1:
-        return False, "the stampers disagree: %r" % found
-    want = found["install.sh"]
+    with open(os.path.join(root, "install.sh"), encoding="utf-8") as f:
+        m = re.search(r"^STAMP_PLACEHOLDER='([^'\n]*)'\r?$", f.read(), re.M)
+    if not m or not m.group(1):
+        return False, "install.sh names no placeholder text"
+    want = m.group(1)
     files = sorted(n for n in os.listdir(HERE) if re.fullmatch(r"guard(_\w+)?\.py", n))
     if "guard.py" not in files or "guard_core.py" not in files:
         return False, "the guard files were not found in %s" % HERE
@@ -800,10 +794,10 @@ def agent_start_control():
 
 
 def refresh_case(uname_value, runs):
-    """The helper runs install.sh in the pin on Linux and Darwin. Under MINGW, MSYS or CYGWIN it runs install.ps1,
-    and install.sh must not run there: it takes 80 to 90 s at each start. The helper runs in a throwaway clone on
-    main, with stub uname, powershell.exe and cygpath. The clone's install.sh writes a marker file next to itself,
-    so the marker shows that install.sh ran in the pin."""
+    """The helper runs install.sh in the pin on every platform (decision install-sh-stays-off-windows), so each uname
+    value must run it. The helper runs in a throwaway clone on main, with stub uname, powershell.exe and cygpath. The
+    clone's install.sh writes a marker file next to itself, so the marker shows that install.sh ran in the pin. A
+    dispatch to install.ps1 would reach the powershell.exe stub and write no marker."""
     def check():
         with tempfile.TemporaryDirectory() as root:
             clone, cfg, tools = (os.path.join(root, n) for n in ("clone", "cfg", "tools"))
@@ -1287,9 +1281,7 @@ def build_cases():
     cases.append(("install stamp: each hooks/guard*.py holds exactly one placeholder line, as the stampers write it",
                   stamp_lines_case))
     cases.append(("refresh hook: the SessionStart entry runs install_from_main.sh, not install.sh", wiring_case))
-    for u in WINDOWS_UNAMES:
-        cases.append(("refresh hook: uname %s does not run install.sh" % u, refresh_case(u, False)))
-    for u in OTHER_UNAMES:
+    for u in WINDOWS_UNAMES + OTHER_UNAMES:
         cases.append(("refresh hook: uname %s runs install.sh" % u, refresh_case(u, True)))
     cases.extend(wrapper_start_cases())
     return cases
