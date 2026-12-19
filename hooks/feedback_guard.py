@@ -30,7 +30,8 @@ a turn end in these cases:
     however many items. When the cwd is in no git repo, or the layout cannot be read, these homes
     pass unchecked and a systemMessage says so;
   - an open page item (`[page] -> page:<n>`: the owner answers waiting-page item n; checked in
-    every block that holds one, burst or not; a `[closed]` one is never checked) has a home that is not
+    every block that holds one, burst or not; a `[closed]` one needs no send, and only a grant reads it, see
+    chat-grant-needs-home) has a home that is not
     `page:<digits>`, or the session's transcript shows no send after the owner's message: a send tool (SEND_TOOLS)
     naming n as a whole token, or an ArtifactData set, update or batch whose input has
     key n equal to the item number under collection `items` (Pages; lint/_transcript.py reads the
@@ -108,14 +109,19 @@ a turn end in these cases:
     go-ahead, "permission to", "permissions to"; whole words, any case; a bare "permission" is none)
     and an act or scope word (ACT: merge, push, delete, deploy, release, publish, always, standing,
     "from now on", and all, any or every right before repo, repos, PR, PRs, branch or branches) needs one real item line of these: a `[ruling]` item
-    (its home gets the check above), an open `[page]` item (its send gets the check above), or
-    `[note] -> not-a-grant`. Lines inside the message's fence are text, never items. For a block
+    (its home gets the check above), an open `[page]` item (its send gets the check above), a closed
+    `[page]` item whose number passes the page-filed-check below (no send check; a number that cannot be checked,
+    as in a repo with no waiting page, is no home), `[note] -> not-a-grant`, or an open `[note] -> once:<act>`
+    with no standing word in the message. Lines inside the message's fence are text, never items. For a block
     with a grant, a ruling home may also be `settings.json` or `.claude/CLAUDE.md` at the repo root
     (GRANT_ROOT_HOMES), if some branch tracks it. A lone short message counts. A block's first line that
     starts `Grant:` and holds a Central time (such as 19:53 CST) is the owner's record of a grant, and is
     not read for grant words; every other line is. Risk kind: named
     incident. F47 (an all-repos grant left in chat) and F31 (a grant homed to the handoff), same
-    audit. Cost: two regexes on text already in memory, and one match on the first line;
+    audit. Cost: two regexes on text already in memory, and one match on the first line. A grant block whose only
+    home is a closed page item also reads its filing, at every Stop: the one copy grep, the history read (two
+    starts) for each distinct owner time whose tip lacks the number, both cached and shared with the page check, and
+    the transcript;
   - page-form-to-template (roadmap step page-feedback-to-template; ruling c164: a waiting-page comment is never
     answered with a thread reply, the item is rewritten). In the claude-settings repo (layout.repo_name equals
     shared_names.SETTINGS_REPO) and in the page writer's session (the transcript's newest meta/page get names the
@@ -995,13 +1001,6 @@ class Homes:
         self._history[since] = _batch_items(blobs.stdout)
         return self._history[since]
 
-    def touched_since(self, since, n):
-        """True when a commit on the waiting copy's branch after `since` touched the file of item n: an export deletes a
-        closed item, so the tip no longer holds it and that delete is its filing (history_items). True too when git
-        cannot answer, as filed_numbers stands the check down on an unreadable copy."""
-        items = self.history_items(since)
-        return items is None or str(int(n)) in {v for v in map(_item_n, items) if v is not None}
-
     def homes_line(self):
         """`ruling -> <homes>; task -> <homes>; question -> answered; ...` for every kind in KINDS. The file homes
         come from kind_homes; when the layout or the repo cannot be read, such a kind names "a tracked file"."""
@@ -1296,11 +1295,34 @@ def _held_send_answered(pages, homes, text, k, n, stamp):
             and _page_answered(pages, homes, text, k, n, stamp))
 
 
+def filing_state(n, text, k, stamp, pages, homes):
+    """The page filing check of item n for the k-th block with this text. True: a read-back of the waiting page returns it
+    (Pages.read_back), else the waiting copy holds it (Homes.filed_numbers), else a commit on the copy's branch after the
+    owner's message touched its file, as an export that deletes a closed item does (Homes.history_items). False: none
+    does. None: it cannot be checked (no repo or transcript to read, no waiting page, or a copy or history that cannot be
+    read)."""
+    if homes is None or pages is None:
+        return None
+    if homes.reads_page_url(pages.read_back(text, k, n, stamp)):
+        return True
+    numbers, _, _ = homes.filed_numbers()
+    if numbers is None:
+        return None
+    if str(int(n)) in numbers:
+        return True
+    since = pages.owner_time(text, k, stamp)
+    if since is None:
+        return False
+    items = homes.history_items(since)
+    if items is None:
+        return None
+    return str(int(n)) in map(_item_n, items)
+
+
 def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
     """None when the page item's home is page:<n>, the send is proved and n is filed, a queued send is cleared by the
-    page's answer (_page_answered), or the check stood down. The send check decides first; the filing check runs only for a proved send. n is filed when a read-back of
-    the waiting page returns it (Pages.read_back), else when the waiting copy holds it (Homes.filed_numbers), else when a
-    commit on the copy's branch after the owner's message touched its file (Homes.touched_since)."""
+    page's answer (_page_answered), or the check stood down. The send check decides first; the filing check
+    (filing_state) runs only for a proved send, and passes when it cannot be checked."""
     m = PAGE_HOME.fullmatch(home_word(rest))
     if m is None:
         return "%s [page] has a malformed page home: it needs `page:<digits>`" % item_id
@@ -1309,14 +1331,9 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
     if state is None:
         return None
     if state:
-        if homes is None or homes.reads_page_url(pages.read_back(text, k, n, stamp)):
+        if filing_state(n, text, k, stamp, pages, homes) is not False:
             return None
-        numbers, branch, folder = homes.filed_numbers()
-        if numbers is None or str(int(n)) in numbers:
-            return None
-        since = pages.owner_time(text, k, stamp)
-        if since is not None and homes.touched_since(since, n):
-            return None
+        _, branch, folder = homes.filed_numbers()
         return ("%s [page] page:%s: the waiting copy at origin/%s, as of the last fetch, holds no item with n %s,"
                 " and the transcript shows no read-back of it; ask the page writer to export the waiting copy"
                 " into folder `%s` on that branch and push it, then run `git fetch origin %s` (this hook fetches"
@@ -1472,11 +1489,13 @@ def once_home(it, text):
             and len(word) > len(ONCE_HOME) and STANDING.search(unfenced(text)) is None)
 
 
-def grant_problem(b, text, items):
+def grant_problem(b, text, items, k=1, pages=None, homes=None):
     """The reason for a message that grants and has no home for it, else None. A home is a [ruling] item
     (its own check judges the path), an open [page] item (its own check judges the send), a
-    `[note] -> not-a-grant` item, or an open `[note] -> once:<act>` item when the message holds no standing
-    word. `items` holds item() of each item line of the block."""
+    `[note] -> not-a-grant` item, an open `[note] -> once:<act>` item when the message holds no standing
+    word, or a closed [page] item `page:<n>` whose number passes the page filing check (filing_state; no send
+    check, and a check that cannot be made is no home). `items` holds item() of each item line of the block,
+    the k-th with this text."""
     if not is_grant(text, skip_grant_line=True):
         return None
     for it in items:
@@ -1484,6 +1503,12 @@ def grant_problem(b, text, items):
             continue
         if it[1].startswith("[ruling]") or (it[1].startswith("[page]") and not it[3]) or (
                 it[1].startswith("[note]") and home_word(it[1]) == NOT_A_GRANT) or once_home(it, text):
+            return None
+    for it in items:  # after the homes above, which read no git
+        if it is None or not (it[2] and it[3] and it[1].startswith("[page]")):
+            continue
+        m = PAGE_HOME.fullmatch(home_word(it[1]))
+        if m and filing_state(m.group(1), text, k, b["stamp"], pages, homes):
             return None
     head = text.split("\n")[0][:40]
     barred = any(it is not None and it[2] and it[1].startswith("[note]") and home_word(it[1]).startswith(ONCE_HOME)
@@ -1552,7 +1577,7 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
             out.append(no_items_problem(b, inbox, homes.homes_line() if homes is not None else ""))
         grant = is_grant(text)
         for found in (answer_problem(b, text, seen[text], homes, pages),
-                      grant_problem(b, text, [item(ln) for ln in b["items"]]),
+                      grant_problem(b, text, [item(ln) for ln in b["items"]], seen[text], pages, homes),
                       page_form_problem(text, [item(ln) for ln in b["items"]], homes, pages, session)):
             if found:
                 out.append(found)

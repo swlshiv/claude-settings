@@ -154,15 +154,16 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   A message with a grant word (approval, approve, approved, grant, granted, authorize, authorized,
   authorised, go ahead, go-ahead, "permission to", "permissions to"; whole words, any case) and an act
   or scope word (merge, push, delete, deploy, release, publish, always, standing, "from now on", and
-  all, any or every right before repo, repos, PR, PRs, branch or branches), fenced text left out, needs one of four
+  all, any or every right before repo, repos, PR, PRs, branch or branches), fenced text left out, needs one of five
   homes: a `ruling` item whose home passes, an open `page` item with its send, a `note` item `-> not-a-grant`, or an
   open `note` item `-> once:<act>` for a one-shot approval. A once: home is barred when the message holds a standing
   word (the guard's STANDING list, such as "whenever", "going forward", "each time", "until withdrawn", "any open").
+  A closed `page` item homes a grant only when it passes the filing check (owner, 14:58 CST Dec 19, 2026: "Add filing check"; duty-sheet Q5 (a) "approved", Dec 17).
   A grant's ruling home may also be `settings.json` or `.claude/CLAUDE.md` at the repo root, if some
   branch tracks it. A plain ruling there still blocks. A lone short message counts. Risk kind: named
   incident. F47 (an all-repos grant left in chat) and F31 (a grant homed to the handoff), in the
   owner-feedback audit (claude-settings draft PR #1008, `docs/plans/owner-feedback-audit.md`). Landed
-  2026-11-02. Cost: two regexes on text in memory.
+  2026-11-02. Cost: two regexes on text in memory; a closed `page` item that is the only home adds the Page filing reads.
 - **The guard.** A Stop check refuses to end a turn in four base cases, and in the Pages, grant and
   closed-note cases below. A burst's message has no item and no spare item. An
   item has no kind or home. A ruling or task, open or closed, names a home that is not a file under its
@@ -190,8 +191,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   `hooks/test_feedback_inbox.py`; the absolute-home, two-root and timeout bounds are in `HomeReadTests`).
   A step path's fast read uses the record-branch ref only. Reading main too on the fast path was declined: it saves only a slow-path read (cost only, same verdict).
 - **Pages.** `page` (the owner's ruling answers waiting-page item n): the home is `page:<n>`. The guard
-  checks each open one, in every block that holds one, burst or not. A `[closed]` one is never checked.
-  It blocks until the transcript shows a send after the owner's message. The send is a send_message or
+  checks each open one, in every block that holds one, burst or not. A `[closed]` one needs no send.
+  An open one blocks until the transcript shows a send after the owner's message. The send is a send_message or
   SendMessage naming n, or an ArtifactData write (set, update or batch) whose input has `n` equal to the
   item number in collection `items` (rule `questions-go-to-owner`). The k-th block with text T anchors to
   the k-th owner record with text T. An owner record is a user record, or a queued message (an owner
