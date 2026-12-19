@@ -91,14 +91,14 @@ def proposal_input(payload, proposal_id):
     backward, so a result is seen before its call, and only as far as start_check.START_CALLS_READ start_session calls."""
     import override
     import start_check
-    # The id counts only as a whole token: task_ab is not found inside task_abcd.
-    token = b"(?<![A-Za-z0-9_])" + re.escape(proposal_id.encode("utf-8")) + b"(?![A-Za-z0-9_])"
-    only = re.compile(token + b"|" + start_check.START_TOOL_SUFFIX.encode("ascii"))
-    named = re.compile(token.decode("utf-8"))
+    # The line filter is a plain substring (cheap). The whole-token test (task_ab is not found inside task_abcd) runs on
+    # the result's decoded text, since JSON escapes (\n, \t, \uXXXX) would hide a token that follows such a character.
+    only = re.compile(re.escape(proposal_id.encode("utf-8")) + b"|" + start_check.START_TOOL_SUFFIX.encode("ascii"))
+    named = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(proposal_id) + r"(?![A-Za-z0-9_])")
     answered, seen = set(), 0
     for record in override._records_backward(payload.get("transcript_path"), only=only):
         for item in start_check.content_items(record):
-            if item.get("type") == "tool_result" and named.search(json.dumps(item)):
+            if item.get("type") == "tool_result" and named.search(response_text(item.get("content"))):
                 answered.add(item.get("tool_use_id"))
             elif item.get("type") == "tool_use" and str(item.get("name", "")).endswith(start_check.START_TOOL_SUFFIX):
                 seen += 1
