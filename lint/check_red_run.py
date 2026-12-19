@@ -197,6 +197,12 @@ def listed_long_files(root, rev="HEAD"):
         return None
 
 
+def ci_resolves(sha, later_messages):
+    """True when a message of `later_messages` holds a `ci` line (`CI_RED`) of N 1 or more whose sha is a prefix of `sha`: the run that resolves a pending commit."""
+    cited = (CI_RED.match(line) for later in later_messages for line in later.splitlines())
+    return any(found and int(found.group(1)) >= 1 and sha.lower().startswith(found.group(2).lower()) for found in cited)
+
+
 def ci_pending_gaps(rows, listed=None):
     """One FAIL line per commit of `rows` (the rows `commits` read, oldest first) that adds test lines with a `Red-run: ci-pending` trailer and
     no real red run of its own, when no later row's message holds a `ci` line (`CI_RED`) of N 1 or more whose sha is a prefix of that commit's sha.
@@ -213,8 +219,7 @@ def ci_pending_gaps(rows, listed=None):
         if listed is not None and any(found.group(1).strip().removeprefix("./") not in listed for found in pending):
             fails.append("check_red_run: FAIL: %s %s: %s" % (sha[:7], subject, PENDING_UNLISTED))
             continue
-        cited = (CI_RED.match(line) for _s, _p, _t, later, _x in rows[at + 1:] for line in later.splitlines())
-        if not any(found and int(found.group(1)) >= 1 and sha.lower().startswith(found.group(2).lower()) for found in cited):
+        if not ci_resolves(sha, [later for _s, _p, _t, later, _x in rows[at + 1:]]):
             fails.append("check_red_run: FAIL: %s %s: %s" % (sha[:7], subject, PENDING_FAIL))
     return fails
 
@@ -475,8 +480,8 @@ def case_gaps(root, rows, head="HEAD"):
 
 def _check_rows(root, base, head, is_test_rel):
     """The non-merge commits of base..head that add, modify or rename a lint/check_*.py file, oldest first, as (sha, parent,
-    subject, message, check stems), and the message of every non-merge commit of the range, which the Red-run lines are read
-    from. A rename reads as a delete and an add, so the new path is the changed one. A deletion is not a change. Raises
+    subject, message, check stems), and the (sha, message) of every non-merge commit of the range, oldest first, which the
+    Red-run lines are read from. A rename reads as a delete and an add, so the new path is the changed one. A deletion is not a change. Raises
     Unknown when git cannot read the range."""
     if base.startswith("-") or head.startswith("-"):
         raise Unknown("a revision starts with a dash: %s..%s" % (base, head))
@@ -488,7 +493,7 @@ def _check_rows(root, base, head, is_test_rel):
             continue
         header, *entries = chunk.split("\0")
         sha, parents, message = header.lstrip("\n").split(FIELD, 2)
-        messages.append(message)
+        messages.append((sha, message))
         tokens = [entry.strip("\n") for entry in entries if entry.strip("\n")]
         stems = []
         for status, path in zip(tokens[::2], tokens[1::2]):  # -z lists a status and a path as two fields
@@ -528,7 +533,7 @@ def _comment_only_commit(root, parent, sha, stems):
 def changed_check_gaps(root, base, head="HEAD"):
     """(fails, observes) from the commits of base..head that add, modify or rename a lint/check_*.py file (the CLI only: `gaps`
     and `judge` never read it). A check passes when any commit of the range carries a real Red-run line (a red run of 1 or more
-    failures) that names its suite, or, failing that, when its commit has its own `Red-run: none:` line and its diff to every
+    failures) that names its suite (a `Red-run: ci-pending` line counts when a later ci line resolves its commit, `ci_resolves`), or, failing that, when its commit has its own `Red-run: none:` line and its diff to every
     check file the commit changes is comment-only (`comment_only.comment_only`; a docstring is code). The suite is the file the
     commit's own tree holds, never the disk. A fail is one line per check that neither way passes. An observe is a check whose
     commit tree holds no suite, or a read that cannot run. Judges nothing
@@ -540,7 +545,11 @@ def changed_check_gaps(root, base, head="HEAD"):
         rows, messages = _check_rows(root, base, head, guard.is_test_rel)
         if not rows or not rollout_landed(root, head, CHANGED_CHECK_ROLLOUT):  # no changed check: no marker grep, so a range without one costs no extra start
             return fails, observes
-        range_red = [line for message in messages for line in red_run_lines(message, real_only=True)]  # `Red-run: none` names no run of the suite
+        range_red = [line for _sha, message in messages for line in red_run_lines(message, real_only=True)]  # `Red-run: none` names no run of the suite
+        for at, (sha, message) in enumerate(messages):  # a pending line counts once a later ci line resolves its commit
+            pending = [line for line in message.splitlines() if PENDING.match(line.rstrip())]
+            if pending and ci_resolves(sha, [later for _s, later in messages[at + 1:]]):
+                range_red += pending
         for sha, parent, subject, message, stems in rows:
             if parent is None or REVERT.search(message) or not rollout_landed(root, parent, CHANGED_CHECK_ROLLOUT):
                 continue

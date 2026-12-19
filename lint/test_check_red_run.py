@@ -77,6 +77,10 @@ NAMES_BOTH = "Red-run: python3 lint/test_gizmo.py lint/test_doodad.py -> 2 faile
 NONE_NAMES_GIZMO = "Red-run: none: tidies the test_gizmo fixtures"
 NONE_PLAIN = "Red-run: none: tidies the check"
 ZERO_NAMES_GIZMO = "Red-run: python3 lint/test_gizmo.py -> 0 failed on abc1234"  # zero failures: not a valid red run
+PENDING_GIZMO = "Red-run: ci-pending: lint/test_gizmo.py"  # the pending route for the gizmo suite, by path
+PENDING_GIZMO_BARE = "Red-run: ci-pending: test_gizmo.py"  # the same suite, by file name
+PENDING_DOODAD = "Red-run: ci-pending: lint/test_doodad.py"  # a pending line for another suite
+PENDING_GIZMO_EXTRA = "Red-run: ci-pending: lint/test_gizmo_extra.py"  # a longer name that holds test_gizmo as a prefix
 # Runs lint/check_red_run.py by path. A `fail` run makes the git call named by argv[2] exit 128, a read git cannot
 # finish. A `count` run counts that call's starts. A grep counts only when it names the check file: that is a Verified read.
 # A watch of `any` counts every git start, so a Case read's cost is the starts it adds.
@@ -188,6 +192,10 @@ class Fixture(unittest.TestCase):
     def merge(self, branch):
         self.git("merge", "-q", "--no-ff", "-m", "Merge " + branch, branch)
         return self.git("rev-parse", "HEAD")
+
+    def ci_line(self, run, failed, sha):
+        """A later commit, with no files, whose Red-run line says the CI run `run` failed `failed` tests on `sha`. The one home of the ci line."""
+        return self.commit("record the draft run", {}, red="Red-run: ci %s -> %d failed on %s" % (run, failed, sha))
 
     def lint(self, args=None, env=None, script=None, cwd=None):
         """Run the check in the fixture repo: the copy by default, or `script` by path from `cwd`.
@@ -804,10 +812,6 @@ class CiPendingCase(Fixture):
         rel = self.new_test_path()
         sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel, extra=extra)
         return sha, rel
-
-    def ci_line(self, run, failed, sha):
-        """A later commit, with no files, whose Red-run line says the CI run `run` failed `failed` tests on `sha`."""
-        return self.commit("record the draft run", {}, red="Red-run: ci %s -> %d failed on %s" % (run, failed, sha))
 
     def assertClean(self):
         rc, out = self.lint()
@@ -1717,6 +1721,65 @@ class ChangedCheckCase(Fixture):
         self.assertEqual(rc, 1, "the CLI does not judge the changed check:\n" + out)
         self.assertNamesSuite(out, sha, "add check_gizmo", GIZMO_SUITE)
         self.assertEqual(load_check_module().gaps(self.tree, self.base_sha), [], "gaps() lists the changed check, which the push guard reads")
+
+    def pending_chain(self, pending_red, pending_files, check_files=None, base_files=None, same=False, ci_failed=3, cites="pending"):
+        """A fresh fixture repo on a base that holds the changed-check marker and `base_files`. The test-author commit adds
+        `pending_files` with `pending_red`; the check commit adds `check_files` (lint/check_gizmo.py by default). `same` puts
+        `pending_files` on the check commit instead, one commit for both. When `ci_failed` is set, a later commit with no files
+        holds a ci line that cites the pending commit's sha, or the base's when `cites` is "base". Returns (check sha, pending sha)."""
+        self.setUp()
+        self.base(base_files, check_text=CHANGED_ROLLOUT_CHECK)
+        check_files = {GIZMO_PATH: GIZMO_TEXT} if check_files is None else check_files
+        if same:
+            pending = check = self.commit("add check_gizmo", {**check_files, **pending_files}, red=pending_red)
+        else:
+            pending = self.commit("add test_gizmo", pending_files, red=pending_red)
+            check = self.commit("add check_gizmo", check_files)
+        if ci_failed is not None:
+            self.ci_line(4321, ci_failed, pending[:7] if cites == "pending" else self.base_sha[:7])
+        return check, pending
+
+    def changed_fails(self):
+        """The changed-check read's FAIL lines for the fixture's range, read in process: the read alone, so the ci-pending FAIL that
+        `ci_pending_gaps` prints is left out."""
+        fails, _observes = load_check_module().changed_check_gaps(self.tree, self.base_sha)
+        return fails
+
+    def test_pending_suite_line_resolved_by_a_later_ci_run_passes_the_changed_check(self):
+        """A `Red-run: ci-pending` line that names the check's suite passes the changed-check read once a later commit's ci line
+        cites the pending commit's sha with N 1 or more. The rows: the pending commit apart from the check commit, naming the suite
+        by path and then by file name, and the check and its suite in one commit. Main FAILs every row: no real Red-run line names the suite."""
+        for cause, pending_red, same in (
+            ("the pending commit is apart from the check and names the suite by path", PENDING_GIZMO, False),
+            ("the pending commit is apart from the check and names the suite by file name", PENDING_GIZMO_BARE, False),
+            ("the check and its suite are one commit that names the suite by path", PENDING_GIZMO, True),
+        ):
+            with self.subTest(cause=cause):
+                check, pending = self.pending_chain(pending_red, {GIZMO_SUITE: TEST_TEXT}, same=same)
+                self.assertTrue(self.has_file(check, GIZMO_SUITE), "scope: the check commit's tree holds the suite")
+                self.assertIn(pending_red, self.git("show", "-s", "--format=%B", pending), "scope: the pending line is in the pending commit")
+                fails = self.changed_fails()
+                self.assertEqual(self.fail_lines("\n".join(fails), check), [],
+                                 cause + ": the changed-check read FAILs a check whose suite a later ci run resolved:\n" + "\n".join(fails))
+
+    def test_pending_suite_line_no_ci_run_resolves_still_fails_the_changed_check(self):
+        """A pending line passes the changed-check read only with a resolving ci line. The rows with no such line keep the check's
+        FAIL, which names its suite: no ci line, a ci line that cites another commit, a ci line with 0 failures, and a pending line
+        that names another suite, or a longer name that holds the suite's name as a prefix. Main FAILs every row, so each row pins it."""
+        for cause, pending_red, pending_files, base_files, kwargs in (
+            ("no ci line resolves the pending commit", PENDING_GIZMO, {GIZMO_SUITE: TEST_TEXT}, None, {"ci_failed": None}),
+            ("a ci line cites the base commit, not the pending one", PENDING_GIZMO, {GIZMO_SUITE: TEST_TEXT}, None, {"cites": "base"}),
+            ("a ci line says 0 failures", PENDING_GIZMO, {GIZMO_SUITE: TEST_TEXT}, None, {"ci_failed": 0}),
+            ("the pending line names test_doodad, another suite", PENDING_DOODAD, {DOODAD_SUITE: TEST_TEXT},
+             {GIZMO_SUITE: TEST_TEXT}, {}),
+            ("the pending line names test_gizmo_extra, a longer name", PENDING_GIZMO_EXTRA, {"lint/test_gizmo_extra.py": TEST_TEXT},
+             {GIZMO_SUITE: TEST_TEXT}, {}),
+        ):
+            with self.subTest(cause=cause):
+                check, pending = self.pending_chain(pending_red, pending_files, base_files=base_files, **kwargs)
+                self.assertTrue(self.has_file(check, GIZMO_SUITE), "scope: the check commit's tree holds the suite")
+                self.assertIn(pending_red, self.git("show", "-s", "--format=%B", pending), "scope: the pending line is in the pending commit")
+                self.assertNamesSuite("\n".join(self.changed_fails()), check, "add check_gizmo", GIZMO_SUITE)
 
 
 class CaseNewCaptureCase(unittest.TestCase):
