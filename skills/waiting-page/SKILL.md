@@ -42,7 +42,7 @@ The URL is the link of the `waiting-page` role entry in the `artifacts` key of t
 - `unknown` is not an error. Ask in the reply while anything runs, else in the terminal question
   box, and say in one line that the repo has no waiting page.
 - Never guess a URL, and never use the page of another repo.
-- A session-start line `waiting page <url> is behind main's page.html` or `waiting page <url>: freshness unknown, no page-built stamp` means the page is not proven current. The writer republishes the page first, as its first act (see "Keep the page on main's code" in `reference/republish.md`). A lane that reads the line tells the writer and republishes nothing.
+- A session-start line `waiting page <url> is behind main's page.html` or `waiting page <url>: freshness unknown, no page-built stamp` means the page is not proven current. The line names the link that `layout.waiting_page` returns for this session, and the stamp it reads is one per repo, so the line says nothing of another account's page. The writer republishes the page first, as its first act (see "Keep the page on main's code" in `reference/republish.md`). A lane that reads the line tells the writer and republishes nothing.
 
 ## Print the page link
 
