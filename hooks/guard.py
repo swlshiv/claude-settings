@@ -616,10 +616,10 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_agent_tree_scratch", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
-                   "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start", "guard_gh_token_print")
+                   "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start")
 # guard.py and each guard_*.py the installer copies carry `INSTALL_ID = "<id>"`, one value per install
 # run, stamped at copy time in place of the whole commented placeholder line below. A file with no such line is a placeholder
 # (the repo copy, or an old file from before the stamp). A set of all placeholders matches, which is the
@@ -803,6 +803,8 @@ while True:
         from guard_browser import BROWSER_KEYCHAIN_REASON, BROWSER_SCRIPT_EXTENSIONS, command_hit as browser_command_hit, write_hit as browser_write_hit
         # The family modules a move added (decision guard-split-by-family), loaded in _FAMILY_MODULES order. A
         # module with no rule yet is an empty file that holds its place in the list and the install stamp.
+        _loading = "guard_gh_token_print"
+        import guard_gh_token_print  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_write"
         import guard_write  # noqa: F401  its names come in by the from-import below
         from guard_write import (
@@ -1349,8 +1351,6 @@ while True:
         from guard_review_policy import (
             record_branch_of,
         )
-        _loading = "guard_gh_token_print"
-        import guard_gh_token_print  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_lane_start"
         import guard_lane_start  # noqa: F401  its names come in by the from-import below
         from guard_lane_start import (

@@ -143,8 +143,10 @@ def hook_written_line():
     env_file = os.path.join(folder, "env.txt")
     with open(env_file, "w"):
         pass
+    # PYTHONPATH and LOADER_PROBE_LOG carry the compile probe of test_guard_beat.py: a hook child that kept them
+    # would count as a guard start, and the loader count would see the hook's own compile.
     env = {key: value for key, value in os.environ.items()
-           if key.upper() not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDE_GH_LOGIN")}
+           if key.upper() not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDE_GH_LOGIN", "PYTHONPATH", "LOADER_PROBE_LOG")}
     path_key = next((key for key in env if key.upper() == "PATH"), "PATH")
     env[path_key] = bin_dir + os.pathsep + env.get(path_key, "")
     env["CLAUDE_ENV_FILE"] = env_file
