@@ -6138,7 +6138,7 @@ def CI205_refused_auto_fix_with_no_checkin_prints_nothing():
 
 @case
 def CI206_desktop_draft_or_read_wait_with_its_own_checkin_asks_no_auto_fix():
-    """CI206. debt stall-autofix-unpinned, case (a): a desktop draft wait (a draft this session opened) and a desktop read wait
+    """CI206. decision `ci-wait-reads-run-status`, case (a): a desktop draft wait (a draft this session opened) and a desktop read wait
     (a pending checks read of an opened PR), each with its own CronCreate check-in and no ready wait parked, print no Auto-fix
     block. Per arm. Scope: the same wait with no check-in blocks for CI_PR. Subject: with the check-in, the Stop prints nothing.
     The check-in arm runs in process (ci_in_process), so no live gh read runs."""
