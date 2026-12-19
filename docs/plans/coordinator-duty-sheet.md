@@ -1,8 +1,8 @@
-# Coordinator duty sheet: plan (owner chat, 11:03 CST Dec 10, 2026; to be filed)
+# Coordinator duty sheet: plan (owner chat, 11:03 CST Dec 10, 2026, unbacked; to be filed)
 
-Written 2026-12-11 19:37 CST. Revised 2026-12-11 20:07 CST. Lane: coordinator-duty-sheet. Read from origin/main: `docs/plans/coordinator-role.md`, `docs/decisions/session-tiers.md` (Coordinator, Delegation duties, Archive), the Coordinator bullet in `skills/project-ops/templates/operating-model.md`, and `skills/project-ops/templates/brief-coordinator.md`.
+Written 2026-12-11 19:37 CST. Revised 2026-12-17 00:05 CST. Lane: coordinator-duty-sheet. Read from origin/main: `docs/plans/coordinator-role.md`, `docs/decisions/session-tiers.md` (Coordinator, Delegation duties, Archive), the Coordinator bullet in `skills/project-ops/templates/operating-model.md`, and `skills/project-ops/templates/brief-coordinator.md`.
 
-Approval: the owner approved this sheet as a second PR at 11:03 CST Dec 10, 2026, in owner chat. A search of origin/main and origin/roadmap found no record of it. It is to be filed.
+Approval, unbacked: the owner approved this sheet as a second PR at 11:03 CST Dec 10, 2026, in owner chat. A search of origin/main and origin/roadmap found no record of it. It is to be filed.
 
 Input: the Coordinator session's eight gripes, numbered 1 to 8. Its counts are its own and unaudited. Two gaps from the owner, sent at 19:49 CST Dec 11 and relayed by the Coordinator, are numbered 9 and 10. An Explore audit at origin/main e0973199f0 read them. Its counts are the audit's, and some lines were read by head, not grep.
 
@@ -50,10 +50,10 @@ Each gripe or gap gets one decision. FITS ROLE TEXT means the sentence goes in t
 1. After draft PR 4658 merges, add two sentences to the Coordinator bullet (gripe 1's silent-turn sentence and gripe 7's one-send sentence) and the gap 9 sentence. Add gap 9's check item to `brief-coordinator.md`'s Done-check. Check: `git diff origin/main --stat` lists only those two files, and each sentence sits where this step says.
 2. After confirming that draft PR 4658 leaves `skills/project-ops/templates/brief.md` alone, add the limit to line 50 of that file: "send your parent only the hand-in, a question, a landing or a breakage". Check: the diff of `brief.md` changes line 50 only, and line 50 still hands the green head and branch to the Coordinator.
 3. Notes for gripes 2, 3 and 5 are filed in this round: `handoff-cap-ids-no-home`, `compaction-hold-refuses-sends` and `desktop-duplicate-lane-check`. Check: `lint/check_record_slugs.py` passes.
-4. The follow-up steps `compaction-hold-refuses-sends` (gripe 3) and `desktop-duplicate-lane-check` (gripe 5) are on the record branch, both todo, no builder. They are treated as asked under rule `parallelism-keep-going`. Each guard fix starts with a red test on its defect (`test-practices` P2 and P12). Gripe 3's fix waits for open question 3. Gripe 1's follow-up is step 1.
+4. The follow-up steps `compaction-hold-refuses-sends` (gripe 3) and `desktop-duplicate-lane-check` (gripe 5) are on the record branch, both todo, no builder. They are treated as asked under rule `parallelism-keep-going`. Each guard fix starts with a red test on its defect (`test-practices` P2 and P12). Open question 3 is ruled (keep the hold), so this plan names no gripe 3 fix. Triage decides the step's fate. Gripe 1's follow-up is step 1.
 5. Gripe 6, the Desktop start helper, is a builder's code step in `bin/lane-start`. It is named here, not built. No step is filed for it by this plan.
 6. Gripe 2's guard is not treated as asked. Its required parts are unmeasured here, so a measure comes first, then a step.
-7. Gap 9's grant-home guard waits for open question 5. Gap 10's sends guard waits for open question 6. Neither has a step or a note.
+7. Gap 9's grant-home guard is granted (open question 5) and a separate lane builds it. Gap 10's sends guard waits for open question 6. Neither has a step or a note.
 8. The lane-session finding below needs a second probe before any note.
 
 ## Lane-session finding (not a gripe)
@@ -67,7 +67,7 @@ Each gripe or gap gets one decision. FITS ROLE TEXT means the sentence goes in t
 
 - This plan's step is `coordinator-duty-sheet`. On the record branch, head bfb8b64ebf (read 20:03 CST), its status is doing. The commit that adds this revision carries `Step: coordinator-duty-sheet`.
 - Follow-up steps, both todo, no builder, on the same record branch: `compaction-hold-refuses-sends` (gripe 3) and `desktop-duplicate-lane-check` (gripe 5). Their source line names the Coordinator's relay of 19:54 CST Dec 11.
-- Gaps 9 and 10 have no step. Each guard waits for its open question.
+- Gaps 9 and 10 have no step. Gap 9's guard is granted and built by a separate lane. Gap 10's guard waits for open question 6.
 
 ## Not in this plan
 
@@ -80,9 +80,9 @@ Each gripe or gap gets one decision. FITS ROLE TEXT means the sentence goes in t
 
 1. Sheet or bullet sentences. (a) Bullet sentences (recommended): the Coordinator bullet is the one home, and its new sentences are the only role text change. (b) A separate pointer checklist at `skills/project-ops/templates/coordinator-duty-sheet.md`, beside `brief-coordinator.md`, that points to the bullet for each duty. Recommendation: (a).
 2. Withdrawn. Whether a lane may start a lane is already answered on main (Coordinator bullet line 10; decision `lanes-start-as-agents`, line 14). Rule `building-port-keeps-behaviour` says a question the record answers is not asked.
-3. The compaction-audit hold (gripe 3). (a) Keep the hold as is. (b) Sends and merges pass, and lane starts stay held. (c) Only sends pass. Recommendation: (b), as the wish asks. The reach of the hold is the owner's ruling.
+3. The compaction-audit hold (gripe 3). Ruled: owner, 2026-12-16 23:13 CST: keep the hold as is, option (a).
 4. Withdrawn. Gap 9's grant-home guard is open question 5, not a second question.
-5. Whether to grant the closed-`[page]`-as-grant-home guard change (gap 9). (a) Grant it: a closed `[page]` item counts as a grant home. That opens a safety hole, so it needs a net-value review and the owner's grant. (b) Not now: `[page]` lines stay open, and the Coordinator closes its `[task]` and `[standing]` lines (and `[ruling]` lines once their records are on main). Recommendation: (b), not now.
+5. The closed-`[page]`-as-grant-home guard change (gap 9). Granted, option (a): owner, 2026-12-16 23:50-23:59 CST (exact minute not recorded): "approved". The change opens a safety hole and needs a net-value review. A separate lane builds it; this plan does not.
 6. Whether to grant a sends guard for standing sessions (gap 10). (a) Grant it: a guard on sends to standing sessions. That reverses the owner's loosening (`hooks/sendmessage_state.py`, lines 19 to 23), so it needs the owner's grant. (b) No: role text first, starting with the line 50 limit in step 2. Recommendation: (b), no.
 
 Refuter: refuter opus, 2026-12-11, HOLDS WITH CHANGES twice (first: gripe 1 premise, one home; second: gap 9 kinds, gap 10 clashes with brief.md:50)

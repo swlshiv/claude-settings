@@ -3701,8 +3701,8 @@ ARCHIVE_READ_REASON = (
     "records have landed. {remedy} (decision session-tiers, a lane closes only after its records pull request has landed)"  # glossary-ok: session-tiers is the decision's file name
 )
 ARCHIVE_SELF_REASON = (
-    "the archive names the session as self, and the guard cannot resolve self to this session's own id (a local session has "
-    "no remote session id for it to read), so it cannot read the own session's record. Pass the session's explicit id as "
+    "the archive names the session as self, and the guard cannot resolve self to this session's own id (the environment "
+    "names neither a remote session id nor the desktop host's local session id), so it cannot read the own session's record. Pass the session's explicit id as "
     "session_id instead of self: run get_session on that id in one message, then archive it in the next message. " + ARCHIVE_CITE
 )
 ARCHIVE_NO_PR_REASON = (
@@ -4055,10 +4055,12 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
         return None
     target = tool_input.get("session_id") if isinstance(tool_input, dict) else None
     if tool == ARCHIVE_DESKTOP_TOOL and target == ARCHIVE_SELF:
-        # The desktop tool's "self" is the calling session: resolve it as every other own-session read does, else refuse.
+        # The desktop tool's "self" is the calling session: a cloud session by its remote session id, else a desktop
+        # session by the host's local id (lease.host_local_id), else refuse.
         try:
-            from override import remote_session_id
-            target = remote_session_id()
+            from override import LANE_ENV, remote_session_id
+            # A cloud id that is set but malformed gives no id; it never falls through to the host's id (as lease.holder_id).
+            target = remote_session_id() if os.environ.get(LANE_ENV) else lease.host_local_id()
         except Exception:
             target = None
         if not target:
@@ -4592,6 +4594,13 @@ def _named_gap(held, brief, transcript, session=""):
     return _run_gap(transcript, lambda sc, runs: sc.prior_run_gap(runs, [words], held), session)
 
 
+def ready_command(brief) -> str:
+    """A sentence with the exact command to run, its words read from the brief by search_claims.brief_key_words (the one home of
+    the stop-word and root reader). Empty when the reader cannot load or the brief holds no word that names work."""
+    words = _guarded(lambda sc: sc.brief_key_words(_brief_text(brief)))
+    return " Ready command: `bin/item-search --prior-work %s`." % " ".join(words) if words else ""
+
+
 def _prior_work_verdict(text, what, transcript, test_author, session=""):
     """(matched, reason) when the Prior work line(s) of `text` do not stand, else None. `what` names the call in the
     matched text. A line that names something, and a none, stand on a --prior-work run in the transcript (_named_gap,
@@ -4603,14 +4612,15 @@ def _prior_work_verdict(text, what, transcript, test_author, session=""):
         return None
     nones = [held for kind, held in lines if kind == "none"]
     if named and not nones:
-        return what + " whose Prior work line rests on no --prior-work run", PRIOR_WORK_RUN_REASON + " Missing: " + named_gaps[0] + "."
+        return what + " whose Prior work line rests on no --prior-work run", PRIOR_WORK_RUN_REASON + " Missing: " + named_gaps[0] + "." + ready_command(text)
     if not nones:
-        return what + " with no Prior work line that names anything", PRIOR_WORK_REASON
+        return what + " with no Prior work line that names anything", PRIOR_WORK_REASON + ready_command(text)
     none_gaps = [_none_gap(held, transcript, test_author, session, _brief_text(text)) for held in nones]
     if any(gap is None for gap in none_gaps):
         return None
     return (what + " whose none found rests on no search",
-            (PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON) + " Missing: " + none_gaps[0] + ".")
+            (PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON) + " Missing: " + none_gaps[0] + "."
+            + (ready_command(text) if not test_author else ""))
 
 
 def spawn_role_of(tool_input) -> str:
