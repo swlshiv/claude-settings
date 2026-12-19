@@ -3170,6 +3170,16 @@ await test('intercom origin: a plugin, peer, coordinator, schedule or continuati
   const control = await icHost()
   await icCmd(control, 'wifi cuts off soon')
   assert.ok(icDraft(control), 'control: the person\'s draft was not written')
+  // A filtered draft from another origin writes nothing either. The store holds a session the filter matches, so a gate
+  // that let the draft through would write it. Checked first: it is the claim this pin adds.
+  const filtered = await icHost({ store: FSESS() })
+  await icCmd(filtered, 'to repo:repo-b wifi cuts off soon')
+  assert.ok(icDraft(filtered), 'control: the person\'s filtered draft was not written')
+  for (const kind of KINDS) {
+    const h = await icHost({ store: FSESS() })
+    await icCmd(h, 'to repo:repo-b wifi cuts off soon', { kind, name: 'other-plugin' })
+    same(icDraft(h), undefined, `origin ${kind}: a filtered draft written`)
+  }
   for (const kind of KINDS) {
     const h = await icHost()
     const r = await icCmd(h, 'wifi cuts off soon', { kind, name: 'other-plugin' })
@@ -3708,21 +3718,24 @@ await test('intercom output: no reply says a message is refused or was sent in t
 })
 
 await test('intercom cost: a beat that delivers starts no process, adds no timer, and reads exactly one key list and one get per intercom key', async () => {
-  const { r, store } = await icSeed()
-  const control = await icHost({ sid: NOMOD, repoRoot: '/home/u/repo-x', store: new Map() }) // a beat with no intercom key
-  const cr = countStore(r)
-  const cc = countStore(control)
-  const before = { r: runs(r), c: runs(control) }
-  await tickBeat(r)
-  await tickBeat(control)
-  same(icSent(r).length, 1, 'prompts to the due recipient in the beat measured')
-  same(runs(r) - before.r, runs(control) - before.c, 'processes started by the beat, against a beat with no intercom key')
-  same(r.beats.length, 1, 'timers registered')
-  same(cr.keys, 1, 'store key lists in the delivering beat')
-  const gets = [...cr.gets].filter(([k]) => k.startsWith('intercom:')).map(([, c]) => c)
-  assert.ok(gets.every(c => c <= 1), `gets per intercom key: ${gets}`)
-  const sets = [...cr.sets].filter(([k]) => k.startsWith('ack:')).map(([, c]) => c)
-  assert.ok(sets.every(c => c <= 2), `writes per ack: ${sets}`)
+  // Unfiltered and filtered: a filter on the message adds no key list and no timer to the beat.
+  for (const filter of ['', 'repo:repo-b']) {
+    const tag = filter || 'unfiltered'
+    const { r } = await icSeed({ filter })
+    const control = await icHost({ sid: NOMOD, repoRoot: '/home/u/repo-x', store: new Map() }) // a beat with no intercom key
+    const cr = countStore(r)
+    const before = { r: runs(r), c: runs(control) }
+    await tickBeat(r)
+    await tickBeat(control)
+    same(icSent(r).length, 1, `${tag}: prompts to the due recipient in the beat measured`)
+    same(runs(r) - before.r, runs(control) - before.c, `${tag}: processes started by the beat, against a beat with no intercom key`)
+    same(r.beats.length, 1, `${tag}: timers registered`)
+    same(cr.keys, 1, `${tag}: store key lists in the delivering beat`)
+    const gets = [...cr.gets].filter(([k]) => k.startsWith('intercom:')).map(([, c]) => c)
+    assert.ok(gets.every(c => c <= 1), `${tag}: gets per intercom key: ${gets}`)
+    const sets = [...cr.sets].filter(([k]) => k.startsWith('ack:')).map(([, c]) => c)
+    assert.ok(sets.every(c => c <= 2), `${tag}: writes per ack: ${sets}`)
+  }
 })
 
 await test('intercom cost: a beat with no intercom message lists the store keys once', async () => {
