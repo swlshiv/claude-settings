@@ -245,6 +245,11 @@ TOTAL_PREFIX = "merge: #7 prose judge total"  # opens the judge's last report li
 TOTAL_LINE = re.compile(r"^merge: #7 prose judge total: (\d+) stale, (\d+) unbacked, (\d+) unknown, (\d+) not judged$")
 
 
+def flag_posts(posted):
+    """The (n, body) pairs of `posted` whose body opens with the judge flags marker. Other steps of a merge post comments too."""
+    return [(n, body) for n, body in posted if body.startswith("<!-- merge-flags -->")]
+
+
 def prose_report(out):
     """The prose judge's report lines, in print order: each line that opens `merge: #7 prose judge`. Other steps print no such line."""
     return [line for line in out.splitlines() if line.startswith("merge: #7 prose judge")]
@@ -385,6 +390,31 @@ class ProseJudgeFixture(tm.Env):
         for name, have, want in zip(names, map(int, found.groups()), (stale, unbacked, unknown, not_judged)):
             if want is not None:
                 self.assertEqual(have, want, "the total line counts %d %s, want %d: %r\n%s" % (have, name, want, lines[-1], out))
+
+    def flags_post_raises(self, exc):
+        """The merge with a stale verdict, and host.post_comment raising `exc` on the judge flags comment alone: any other post goes through.
+        -> (rc, out, tries), where tries holds the pull request number of each flags post the merge tried."""
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        real, tries = self.host.post_comment, []
+
+        def post(n, body):
+            if flag_posts([(n, body)]):
+                tries.append(n)
+                raise exc
+            return real(n, body)
+        with unittest.mock.patch.object(self.host, "post_comment", post):
+            stub, rc, out = self.judge(verdict_for(3, "stale"))
+        return rc, out, tries
+
+    def assert_flags_post_failure_kept_merge(self, rc, out, tries):
+        """A failed judge flags post: the total line printed, the post tried once on #7, one `merge: #7 judge flags not saved` line, the exit
+        code as it was, and the merge landed."""
+        self.assert_total(out, stale=1)
+        self.assertEqual(tries, [7], "the judge flags comment was tried on %s, want once on #7: the merge did not try the post\n%s" % (tries, out))
+        saved = [line for line in out.splitlines() if line.startswith("merge: #7 judge flags not saved")]
+        self.assertEqual(len(saved), 1, "lines that open `merge: #7 judge flags not saved`: %d, want 1 for one failed post\n%s" % (len(saved), out))
+        self.assertEqual(rc, 0, "a failed judge flags post changed the exit code: %r\n%s" % (rc, out))
+        self.assertTrue(getattr(self.host, "merged", False), "the merge did not land after the judge flags post failed\n%s" % out)
 
     def real_judge(self, reply=None, claude=None, isolation=None):
         """The merge through the real invoke_model and its parse. Each `claude` start is answered in this process: by `claude(args)` when
@@ -726,6 +756,38 @@ class ProseJudge(ProseJudgeFixture):
         self.assertFalse([line for line in out.splitlines() if "%s:3" % PROSE in line], "the report names %s:3, which the model held" % PROSE)
         self.assertEqual(prose_unknown_lines(out), [], "a held line added an UNKNOWN line: the merge has no unjudged line")
         self.assertEqual([line for line in out.splitlines() if line.startswith(TOTAL_PREFIX)], [], "a merge with no stale, unbacked or unknown line printed a total line")
+        self.assertEqual(flag_posts(self.host.posted), [], "a merge with no stale, unbacked or unknown line posted a judge flags comment")
+
+    def test_a_stale_verdict_posts_one_judge_flags_comment_on_the_merged_pull_request(self):
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        stub, rc, out = self.judge(verdict_for(3, "stale"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
+        self.assert_total(out, stale=1)
+        posts = flag_posts(self.host.posted)
+        self.assertEqual(len(posts), 1, "judge flags comments posted: %d, want 1 for a merge whose judge reported a stale line\n%s" % (len(posts), out))
+        self.assertEqual(posts[0][0], 7, "the judge flags comment went to #%d, want the merged #7" % posts[0][0])
+        self.assertEqual(posts[0][1].splitlines(), ["<!-- merge-flags -->"] + prose_report(out),
+                         "the comment body is not the marker line and then the report's lines\n%s" % out)
+
+    def test_an_unknown_judge_line_posts_one_judge_flags_comment_on_the_merged_pull_request(self):
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        stub, rc, out = self.judge(timed_out)
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
+        self.assert_unknown_count(out, 1, [(1, "timed out")])
+        self.assert_total(out, not_judged=1)
+        posts = flag_posts(self.host.posted)
+        self.assertEqual(len(posts), 1, "judge flags comments posted: %d, want 1 for a merge whose judge left a line UNKNOWN\n%s" % (len(posts), out))
+        self.assertEqual(posts[0][1].splitlines(), ["<!-- merge-flags -->"] + prose_report(out),
+                         "the comment body is not the marker line and then the report's lines\n%s" % out)
+
+    def test_a_judge_flags_post_that_stop_refuses_prints_one_not_saved_line_and_keeps_the_merge(self):
+        self.assert_flags_post_failure_kept_merge(*self.flags_post_raises(merge.Stop("gh refused the comment")))
+
+    def test_a_judge_flags_post_that_times_out_prints_one_not_saved_line_and_keeps_the_merge(self):
+        self.assert_flags_post_failure_kept_merge(*self.flags_post_raises(subprocess.TimeoutExpired(["gh", "api"], 30)))
+
+    def test_a_judge_flags_post_that_raises_oserror_prints_one_not_saved_line_and_keeps_the_merge(self):
+        self.assert_flags_post_failure_kept_merge(*self.flags_post_raises(OSError("gh could not be run")))
 
     def test_a_stale_verdict_never_refuses_the_merge(self):
         self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
