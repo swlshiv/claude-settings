@@ -1,0 +1,1 @@
+- phrase-open-eg-label: On branch consult-before-ask (head f324a57008, not on main, not merged), hooks/question_form.py `_PHRASE_OPEN` accepts "?" or "." plus a space before a label, so the label `No` is backed by "We ran e.g. No. Then we stopped." (probed: `folded_in` returns True). Finding F12, a nit from a fix verifier on PR 5020, flagged this.
