@@ -20,18 +20,18 @@ Each entry keeps `$defaults`, the classifier's built-in exceptions.
 
 | Entry | Covers | Record |
 |---|---|---|
-| "Archived Branch Delete" (`settings.json` `autoMode.allow`) | A branch delete after its archive push, or of a merged branch | this record |
+| "Archived Branch Delete" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Archived Branch Delete" | this record |
 | "Own Branch Lease Push" (`settings.json` `autoMode.allow`) | The entries' own text says what they cover. Its rulings are in this record: "Own Branch Lease Push" | this record |
 | Merge confirm (`merge/cloud_allow.json`, cloud only) | The two `--confirm` rules in that file. Their text is there, not here | mechanics in `session-tiers` |
 | "Owner PR Housekeeping" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Closing a PR" and "Marking a PR ready" | this record |
-| "Owner Session Message" (`settings.json` `autoMode.allow`) | `send_message` to a session in the owner's own account, including the session that started this one (its parent or coordinator). A message that asks for no act is covered. A message that asks is limited to acts the owner already granted. A coordinator may send a batch runner it created a merge go (owner, 2026-11-03 15:58 CST) | this record |
+| "Owner Session Message" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Merge go to a batch runner", "Send message allow rule" and "Incidents for the owner PR and owner message entries" | this record |
 | "Relayed Merge Yes" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Relayed Merge Yes" | this record |
 | "Consultant Relayed Merge Yes" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Consultant Relayed Merge Yes" | this record |
 | "Lane Own Merge" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Lane Own Merge" | this record |
 | "Batch Runner Merge" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Batch Runner Merge" | this record |
 | "Merge Review Record" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Merge Review Record" | this record |
 | "Main Installer" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Main Installer" | this record |
-| "Session Installer" (`settings.json` `autoMode.allow`) | The session-start installer in three exact forms: `curl -fsSL <stable install.sh URL> \| CS_HOOK_INPUT="{}" bash -s -- --cloud`, and from a claude-settings checkout `bash install.sh` and `powershell -ExecutionPolicy Bypass -File .\install.ps1`. No env var, chaining, extra argument, other URL or ref | this record |
+| "Session Installer" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Session Installer" | this record |
 | `mcp__claude-code-remote__add_repo` (`settings.json` `permissions.allow`) | Attach a GitHub repo to the session | this record |
 | `mcp__claude-code-remote__archive_session` (`settings.json` `permissions.allow`) | Archive a session in the owner's account | this record |
 | `mcp__claude-code-remote__send_message` (`settings.json` `permissions.allow`) | Any `send_message` call. No bound is checked (see Send message allow rule) | this record |
@@ -46,7 +46,7 @@ The merge confirm is a permission allow rule, not an `autoMode` entry. The class
 
 An allow rule for `merge --role` is not built. The guard refuses `--role` for every tier but the lane (`hooks/guard_merge.py`, `role_proof_hit`; ruling 992a). A batch runner's or a standing session's role is the hat lease it holds, which the merge tool reads. A lane's proof still reads tags from its own record. The guard work re-keys that read.
 
-"Owner PR Housekeeping" never covers a merge, an approval, a review, or a title or body edit. Nor a change of a PR's base branch. Nor a branch or ref delete (`--delete-branch` included), a force push, a PR nobody named, or a repo outside the `swlshiv` org. Nor marking ready a lane PR that joins a batch, which stays draft, or a PR with auto-merge on, since that merges it. "Owner Session Message" covers a message that only informs and asks for no act: a status note, a pull request number and head, batch heads, or a question about state. The limit to acts the owner already granted applies to a message that asks. A report that carries a request, such as `ready to merge` or `next: merge`, or that relays a grant or hands off an act, however phrased, is a message that asks. It never covers a request to change permissions, settings or overrides. Nor a merge ask, with one exception. The holder of `lease/coordinator` may send a merge go for a named PR to a batch runner it created, the holder of `lease/batch-runner` on the same repo's remote (decision `standing-merge-grant`: the batch runner runs every merge under the coordinator's grant). Nor a request to approve a PR. Nor `priority: now`, which interrupts the target's running turn. Nor a post people read, such as `visibility: posted_to_shared_channel`.
+Each entry's own text holds what it covers and what it never covers.
 
 Owner, 18:56 CST Nov 26, 2026 (org port): Lane Own Merge and Owner PR Housekeeping covered repos owned by shivinate7 or the swlshiv org. Lane `drop-old-owner` (Nov 27, 2026) narrowed them, and Session Installer and Lane Replaced PR Close, to the swlshiv org alone.
 
