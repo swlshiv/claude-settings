@@ -169,6 +169,22 @@ if [ -n "$files" ]; then
       skills/plain-english-map/*.md) on="$on $W $X mods " ;;
       # Docs: nothing runs on them but the lints in `checks`. (hooks/*.md, the precompact prompt, matches hooks/* above.)
       *.md) ;;
+      # The lane touched-tests runner and its timing list: the guard suite reads them (GUARD_READ_FILES, hooks/mutate_guard.py).
+      .github/scripts/touched-tests.py|.github/scripts/suite-seconds.json) on="$on code guard " ;;
+      # tests/guard reads the workflow; merge/test_merge.py reads the guard inputs list.
+      .github/workflows/lane-touched-tests.yml|.github/guard-inputs.txt) on="$on $M code guard " ;;
+      # Readers in the Linux jobs only: actions/push-skip/test_action.sh and lint/test_cancel_on_close.py.
+      .github/scripts/nightly-skip.py|.github/workflows/cancel-on-close.yml) on="$on code " ;;
+      # hooks/test_nowindow.py names it.
+      .github/scripts/cancel_closed_pr_runs.py) on="$on $R $Z code " ;;
+      # The hooks suites and tests/guard import it.
+      tests/lift_line.py) on="$on $W $R $Z $X code guard " ;;
+      # Its own suites, in skills/project-ops/tests/.
+      skills/project-ops/*) on="$on code " ;;
+      # The page suites run in the browser jobs (shoot), and tests/guard copies page files.
+      skills/waiting-page/*) on="$on code shoot guard " ;;
+      # actions/ste-lint/test_action.py runs the shim.
+      bin/ste-changed|bin/ste-changed.cmd) on="$on code " ;;
       *) on="$on $ALL " ;;
     esac
     # The sim-test suite runs bin/sim-lease, which loads hooks/guard_load_brake.py and so some hooks modules (the closure
