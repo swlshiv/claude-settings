@@ -12,9 +12,9 @@ or comment left open in operating-model.md is named as a problem.
     python3 lint/check_project_ops_roles.py
 
 Exits 0 and prints nothing when clean. Exits 1 and prints one line per problem, naming the role, or one
-line naming the record when its role list has commas and no final "and" (a stray period cut it).
-Exits 2, naming the path, when the record, operating-model.md, the templates folder or the
-sentence cannot be read, or the sentence gives no roles.
+line naming the record when it reads but is wrong: no sentence, a sentence that gives no roles, or a
+role list with commas and no final "and" (a stray period cut it).
+Exits 2, naming the path, when the record, operating-model.md or the templates folder cannot be read.
 """
 import os
 import re
@@ -83,7 +83,7 @@ def main():
         return 1
     if not roles:
         print("check_project_ops_roles: %s has no session roles sentence that names roles" % RECORD)
-        return 2
+        return 1
     problems = []
     lines = list(live_lines(model, problems))
     problems[:] = ["%s: %s" % (MODEL, problem) for problem in problems]
