@@ -1742,7 +1742,7 @@ ALWAYS_ON_SUITE_STEPS = {
 }
 # The Python suite steps that name no suites term either, each with its reason. A loop-read step: the selector reads a test file's imports
 # and reads (hooks/mutate_guard.py), so it cannot follow the runner files that lint/test_zero_case_runs.py takes from a list in a loop; a
-# term would skip the step on a queue run that changes one of them. A whole-tree step: it compares the whole tree against its base commit,
+# term would skip the step on a queue run that changes one of them. A whole-tree CI step: it compares the whole tree against its base commit,
 # so it must run on every run that is not records-only. Each name must be a suite step of a split job that runs only Python test files.
 LOOP_READ_SUITE_STEPS = {
     "Zero-case runs suite": "its runner files come from the RUNNERS list in a loop, which the selector cannot follow: it runs on every run that is not records-only",
@@ -1825,6 +1825,7 @@ class ScopeDifferentialStep(unittest.TestCase):
     NAME = "Scope differential suite"
     JOB = "checks-3"
     IF = "!cancelled() && needs.scope.outputs.records_only_skip != 'true'"
+    BASE_CHAIN = "github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha"
 
     def step(self):
         text = read_repo(WORKFLOW)
@@ -1837,9 +1838,9 @@ class ScopeDifferentialStep(unittest.TestCase):
         self.assertEqual(got, self.IF, "the step's if: must be exactly the records-only skip, with no scope flag: %r" % got)
 
     def test_the_step_takes_its_base_from_the_pull_request_base_sha(self):
-        base = ws.step_env(self.step()).get("SCOPE_DIFF_BASE")
+        base = unwrap(ws.step_env(self.step()).get("SCOPE_DIFF_BASE"))
         self.assertIsNotNone(base, "the step has no SCOPE_DIFF_BASE env, so the differential has no base to compare against")
-        self.assertIn("github.event.pull_request.base.sha", base, "the step's SCOPE_DIFF_BASE does not take the pull request's base: %r" % base)
+        self.assertEqual(base, self.BASE_CHAIN, "the step's SCOPE_DIFF_BASE must take the pull request's base, then the merge group's, then this commit, in that order: %r" % base)
 
 
 class HangStopWrap(unittest.TestCase):
