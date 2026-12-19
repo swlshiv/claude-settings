@@ -1,8 +1,8 @@
 # Concept: merging
 
-Built from commit b0ea9529d5ae1f5fc08babdd3cd893f2476b019d
+Built from commit cba00eae8d2002b642f249e0a8d3ef86ae983258
 
-Merging covers how a pull request reaches main: who may merge, the merge tool's gates and mechanics, ready and draft, holds, red main, and branch cleanup. This page is split: its sibling, batches, covers how lanes are batched and combined until the cutover. Review-record content, guard command shapes, role powers, and CI jobs and installs are covered on other pages. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
+Merging covers how a pull request reaches main: who may merge, the merge tool's gates and mechanics, ready and draft, holds, red main, and branch cleanup. This page is split: its sibling, batches, covers how lanes are batched and combined when the situation calls for a batch. Review-record content, guard command shapes, role powers, and CI jobs and installs are covered on other pages. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
 ## Members
 
@@ -112,7 +112,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 <!-- concept-rulings:begin -->
 Built from store commit 2900d142eadf0948ea84ae53dd10e3edecee10c6
 
-Built from records commit b0ea9529d5ae1f5fc08babdd3cd893f2476b019d
+Built from records commit cba00eae8d2002b642f249e0a8d3ef86ae983258
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -190,7 +190,7 @@ Built from records commit b0ea9529d5ae1f5fc08babdd3cd893f2476b019d
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 29, 2026-11-12T14:17:00-06:00, store text: 14:17 CST item 622 b, picked by the retrospective on his 14:13 CST instruction: merges resume when the revert merges (his 09:46 CST answer). Home: decision no-merge-onto-red-main. — store ow-29-q-max-past-rates-a
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 2, 2026-11-12T09:44:00-06:00, store text: Q2, 09:44 CST: a lane moves its PR from draft to ready by judgment: once, after its last review and lane lint — store ow-02-r42-part-2-the-mer
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 1, 2026-11-12T09:42:00-06:00, store text: Q1, 09:42 CST: option a. All repos, the child repos too, switch to per-lane merge together; each child repo — store ow-01-r42-part-2-the-mer
-- record, 2026-11-12: Degen and home switch to per-lane merge now; other child repos switch together, ruling text: `` Owner ruling Q1 a (the cutover), 2026-11-12 09:42 CST, relayed by the coordinator at 09:50 CST: the per-lane merge target of R42 part 2 (`docs/plans/restart-pla… `` — all-repos-switch-together, no step
+- record, 2026-12-16: Every child repo uses per-lane merge, ruling text: `Owner, 2026-12-16 21:01 CST, typed in chat: "the cutover shouldn't be at thing get rid of it all repos should be good ... its super stale get rid of it please".` — all-repos-switch-together, no step
 - record, 2026-10-30: Which acts auto mode allows with no ask, ruling text: `Owner, 2026-10-30 16:24 CDT, relayed by the coordinator session: the auto-mode classifier keeps refusing the coordinator's routine acts, which the owner always …` — auto-mode-owner-acts, no step
 - record, 2026-11-23: A bare merge in a merge-tool repo is denied, ruling text: `` Orchestrator call (lane bare-gh-merge-ask), changed by the owner's sort of 2026-11-23 11:07 CST (decision `guards-never-ask`). `` — bare-merge-asks, no step
 - record, no date: A merge config change that needs new tool code lands in two pull requests, ruling text: `A pull request may change the merge config alone when the merge tool on the stable branch already reads each value and key it adds.` — config-lands-after-its-reader, no step
