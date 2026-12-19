@@ -423,22 +423,25 @@ def case_finding_without_reason_is_still_a_note():
 
 
 # --------------------------------------------------------------------------- case 4
-# Model error, timeout, or non-JSON: fail open. Exit 0, nothing on stdout, one stderr line.
+# Model error, timeout, or non-JSON: fail open. Exit 0, the shared alert on stdout, one stderr line.
 # The non-zero exit fake writes two stderr lines, so a hook that echoes raw stderr fails here.
+# The alert names the judge and its outcome: `timeout` for a timeout, `error` for the other three (decision judge-fail-alert,
+# owner 23:32 CST Dec 16, 2026).
 
 FAIL_OPEN = (
-    ("non-zero exit", "error"),
-    ("timeout", "timeout"),
-    ("non-JSON envelope", "nonjson_envelope"),
-    ("answer with no JSON", "nojson_answer"),
+    ("non-zero exit", "error", "error"),
+    ("timeout", "timeout", "timeout"),
+    ("non-JSON envelope", "nonjson_envelope", "error"),
+    ("answer with no JSON", "nojson_answer", "error"),
 )
 
 
 def case_model_failure_fails_open():
-    for label, scenario in FAIL_OPEN:
+    for label, scenario, outcome in FAIL_OPEN:
         run = run_hook(MARK, scenario=scenario)
         check("fail open, %s: exit 0" % label, run.code == 0, run.code)
-        check("fail open, %s: nothing on stdout" % label, run.out.strip() == "", run.out)
+        check("fail open, %s: the shared alert on stdout, naming reply judge %s" % (label, outcome),
+              "Judge call failed: reply judge %s" % outcome in run.out, run.out)
         lines = [line for line in run.err.splitlines() if line.strip()]
         check("fail open, %s: exactly one stderr line" % label, len(lines) == 1, run.err)
         check("fail open, %s: claude was called once" % label, len(run.calls) == 1, len(run.calls))
@@ -798,7 +801,8 @@ def case_failed_new_rules_call_prints_nothing_and_exits_zero():
         check("failed call, %s: Stop 2 makes its one call, for the new rules" % label, new_rules_only(run),
               run.calls)
         check("failed call, %s: exit 0" % label, run.code == 0, run.code)
-        check("failed call, %s: nothing printed on stdout" % label, run.out.strip() == "", run.out)
+        check("failed call, %s: the shared alert on stdout, naming reply judge %s" % (label, label),
+              "Judge call failed: reply judge %s" % label in run.out, run.out)
 
 
 def case_new_rules_are_judged_rules_and_counted():

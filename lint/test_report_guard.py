@@ -7646,7 +7646,8 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertEqual(len(self.model_calls()), 1)
         self.reset_calls()
         out, _ = self.stop(self.decided, RELAY + "\n> " + UNVETTED, model_fail=True, to_writer=True)
-        self.assertEqual(out, {}, out)
+        self.assertEqual(set(out), {"systemMessage"}, out)
+        self.assertIn("Judge call failed: report guard past-ruling check error", out["systemMessage"], out)
         self.assertEqual(len(self.model_calls()), 1)
 
     def test_question_keys_refuse_two_questions_with_the_same_keys(self):
@@ -7748,7 +7749,8 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         for reply in beside:
             self.reset_calls()
             out, _ = self.stop(self.decided, reply, model_fail=True)
-            self.assertEqual(out, {}, reply)
+            self.assertEqual(set(out), {"systemMessage"}, reply)
+            self.assertIn("Judge call failed: report guard past-ruling check error", out["systemMessage"], reply)
 
     def test_a_second_stop_after_a_peer_message_makes_no_call_for_an_old_question(self):
         # The question was asked on the first Stop. A plain reply after a peer message must not ask it again.

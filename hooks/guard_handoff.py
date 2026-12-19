@@ -1218,6 +1218,7 @@ def audit_flag_clear_after_allow(payload) -> None:
     if guard_core.CALL_CONTEXT:
         out["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "additionalContext": " ".join(guard_core.CALL_CONTEXT)}
         del guard_core.CALL_CONTEXT[:]
+    out = guard_core.with_judge_alert(out)  # a lost-ask judge that timed out or failed: its alert joins the one object
     if out:
         try:
             print(json.dumps(out))

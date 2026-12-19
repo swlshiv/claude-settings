@@ -488,14 +488,15 @@ def case_busy_receiver_never_starts_a_holding_reader():
 
 def case_model_failures_fail_open_with_no_deny():
     # The wording judge is the only model call a send makes. A failure of it fails open, and no busy call runs.
+    # A failed wording call prints the shared alert (decision judge-fail-alert, owner 23:32 CST Dec 16, 2026).
     r = run_hook(hook_input(), rows=[row(SID_A, PEER, "busy")], model_fail=True)
-    check("busy receiver + model exits non-zero: exit 0, no deny, wording failed-open line, no busy call",
-          r.code == 0 and r.out == "" and "failed open" in r.err and len(r.wording_calls) == 1
-          and not r.model_calls, detail(r))
+    check("busy receiver + model exits non-zero: exit 0, no deny, wording failed-open line, no busy call, shared alert",
+          r.code == 0 and "Judge call failed: sendmessage wording judge error" in r.out and "failed open" in r.err
+          and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
     r = run_hook(hook_input(), rows=[row(SID_A, PEER, "busy")], wording='{"verdict": "FLAG"}')
-    check("busy receiver + off-shape wording answer: exit 0, no deny, failed-open line, no busy call",
-          r.code == 0 and r.out == "" and "failed open" in r.err and len(r.wording_calls) == 1
-          and not r.model_calls, detail(r))
+    check("busy receiver + off-shape wording answer: exit 0, no deny, failed-open line, no busy call, shared alert",
+          r.code == 0 and "Judge call failed: sendmessage wording judge error" in r.out and "failed open" in r.err
+          and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
 
 
 def case_model_row_names_the_call():

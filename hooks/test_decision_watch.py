@@ -1488,6 +1488,15 @@ def case_token_t5_failure_error_omits_token():
         check("%s: error string omits %s" % (label, leak), leak not in (error or ""),
               "found in error string")
 
+    # The CLI's own failure text: exit 1 with empty stderr, the cause in stdout's envelope. The reason names that result
+    # text with the token replaced, and the token value never appears in it.
+    with scratch_config("t5-envelope") as cfg:
+        _token_file(cfg, FAKE_TOKEN + "\n")
+        verdict, error = _run_invoke({}, returncode=1, stdout=_cli_envelope("API Error: key %s is not scoped" % FAKE_TOKEN))
+    check("token_t5(envelope): the reason names the result text with the token replaced", "[token]" in (error or ""), error)
+    check("token_t5(envelope): error string omits the token", FAKE_TOKEN not in (error or ""),
+          "token found in error string")
+
 
 # T5, prose. A reply with no JSON gives the code-written REPLY_UNREADABLE_ERROR as its whole error. The token sits at character
 # 110 of the reply, and none of the reply reaches the error, so no part of the token can leak through it.
@@ -2797,6 +2806,83 @@ class CostTests(unittest.TestCase):
                          "one judge call lists the temp root %d times; the sweep makes one listing" % len(listed))
 
 
+# --------------------------------------------------------------------------- CLI failure text
+# A failed `claude -p` call can exit with empty stderr, and its cause sits in stdout's JSON envelope: the `result` text and
+# `api_error_status`. The reason names both. The secret scrub covers the text (case_token_t5_failure_error_omits_token).
+
+CLI_CAUSE = "not scoped to a workspace"
+CLI_RESULT = "API Error: This API key is not scoped to a workspace. Contact your admin."
+CLI_STATUS = 400  # kept out of CLI_RESULT, so a reason that names it has read the envelope's own field
+
+
+def _cli_envelope(result, status=CLI_STATUS, is_error=True):
+    """The envelope `claude -p --output-format json` prints for a call that failed in the API."""
+    return json.dumps({"type": "result", "is_error": is_error, "result": result, "api_error_status": status})
+
+
+def case_cli_failure_names_its_result_text():
+    with scratch_config("cli-exit1"):
+        verdict, error = _run_invoke({}, returncode=1, stdout=_cli_envelope(CLI_RESULT))
+    check("cli_exit1: no verdict", verdict is None, verdict)
+    check("cli_exit1: the reason names the result text", CLI_CAUSE in (error or ""), error)
+    check("cli_exit1: the reason names the api status", str(CLI_STATUS) in (error or ""), error)
+
+
+def case_cli_is_error_envelope_on_exit_zero():
+    # An envelope with is_error true is a failed call even at exit 0: its reason names the result text, and its result
+    # is never read as a verdict.
+    with scratch_config("cli-exit0"):
+        failed = _run_invoke({}, returncode=0, stdout=_cli_envelope(CLI_RESULT))
+        allowed = _run_invoke({}, returncode=0, stdout=_cli_envelope(ALLOW_JSON))
+    check("cli_exit0: the reason names the result text", CLI_CAUSE in (failed[1] or ""), failed)
+    check("cli_exit0: an is_error result that reads as ALLOW is no verdict", allowed[0] is None, allowed)
+
+
+def case_cli_failure_reason_stays_sane_without_json():
+    # The reason is one line that names the exit code. It holds none of stdout: a fix that copied stdout would show a
+    # traceback here, or the reply's words when the envelope is not an error.
+    trace = "Traceback (most recent call last):\n  File \"cli.py\", line 3, in main\nValueError: upstream closed\n"
+    with scratch_config("cli-nonjson"):
+        _verdict, error = _run_invoke({}, returncode=1, stdout=trace)
+    check("cli_nonjson: the reason is one line", bool(error) and "\n" not in error, repr(error))
+    check("cli_nonjson: the reason names exit code 1", "exited 1" in (error or ""), repr(error))
+    check("cli_nonjson: the reason holds no traceback", "Traceback" not in (error or ""), repr(error))
+    reply = "The diff drops the guard, so the hook should flag it."
+    with scratch_config("cli-prose"):
+        _verdict, error = _run_invoke({}, returncode=1, stdout=_cli_envelope(reply, is_error=False))
+    check("cli_prose: the reason holds none of the reply's words", "should flag it" not in (error or ""), repr(error))
+
+
+def case_cli_failure_names_its_cause_in_the_alert():
+    # The shared alert (judge_alert) is the line every judge hook prints on a failed call. It keeps the judge and outcome
+    # pair that test_judge_fail_alert reads, and names the cause too.
+    repo = make_repo("cli_failure_alert")
+    write(os.path.join(repo, "CLAUDE.md"), "# Rules\n\nAlways X.\n")
+    commit_all(repo)
+    write(os.path.join(repo, "CLAUDE.md"), "# Rules\n\nAlways Y.\n")
+    path = write_transcript(repo, [human_record("edit claude.md", T0), assistant_record(text="Done.")])
+    hook = {"transcript_path": path, "cwd": repo}
+    cli = _cli_envelope(CLI_RESULT)
+    real_run = dw._nowindow.run  # git reads go through it too: only the model call gets the failed envelope
+
+    def model_only(argv, **kwargs):
+        if "--output-format" not in argv:
+            return real_run(argv, **kwargs)
+        return _FakeCompletedProcess(1, cli, "")
+
+    del dw.JUDGE_FAILURES[:]
+    try:
+        with scratch_config("cli-alert"), mock.patch.object(dw._nowindow, "run", model_only):
+            message = dw.run(hook, model_call=dw.invoke_model)
+        alert = dw.judge_alert()
+        printed = dw.with_judge_alert({"systemMessage": message}).get("systemMessage", "")
+    finally:
+        del dw.JUDGE_FAILURES[:]
+    check("cli_alert: the printed systemMessage names the judge and its outcome",
+          dw.JUDGE_ALERT_HEAD in printed and "decision watch error" in printed, printed)
+    check("cli_alert: the shared alert names the cause", CLI_CAUSE in alert, alert)
+
+
 def main():
     case_flag_unapproved()
     case_flag_deleted_protected_file()
@@ -2828,6 +2914,10 @@ def main():
     case_token_t5_prose_reply_error_is_the_constant()
     case_token_encodings_read_as_the_bare_token()
     case_token_t10_undecodable_file_is_an_error()
+    case_cli_failure_names_its_result_text()
+    case_cli_is_error_envelope_on_exit_zero()
+    case_cli_failure_reason_stays_sane_without_json()
+    case_cli_failure_names_its_cause_in_the_alert()
     case_hook_key_falls_through_on_a_limit_error()
     case_hook_key_other_failures_are_not_retried()
     case_hook_key_limit_phrases_fall_through()

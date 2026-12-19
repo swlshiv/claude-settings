@@ -6,6 +6,7 @@ A capability has one home. Read this page before you build a helper, and remold 
 
 - starting a child process with no console window — `hooks/_nowindow.py:run`
 - the model call of a judge hook — `hooks/decision_watch.py:invoke_model`
+- the alert a failed judge call adds to a hook's one stdout object — `hooks/decision_watch.py:with_judge_alert`
 - reading a JSON value by a dotted path, with a fan-out over a list — `lint/rule_audit.py:_walk`
 - listing the copies of claude-settings skills in a child repo — `lint/find_copies.py:find_skill_copies`
 - loading the typescript package for the map skill — `skills/plain-english-map/scripts/lib/lazy-typescript.mjs:load`

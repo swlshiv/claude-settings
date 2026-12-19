@@ -2426,6 +2426,17 @@ def lift_notice() -> str:
 COMPLY_TAIL = "If this refusal looks wrong for your task, comply anyway and say so in your report."
 
 
+def with_judge_alert(out):
+    """`out`, a hook's one stdout object, with the shared judge failure alert in its systemMessage when a judge call of this process
+    failed (decision_watch.with_judge_alert, the one home). decision_watch is read only when it is already loaded: a hook that made
+    no judge call pays no import, and a hook that made one has loaded it. Any failure here returns `out` as it came."""
+    try:
+        home = sys.modules.get("decision_watch")
+        return home.with_judge_alert(out) if home else out
+    except Exception:
+        return out
+
+
 def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn_role=None, on_lift=None,
            continue_on_lift: bool = False, spawn_model=None):
     """Print a deny (an ask only for the agent-model cap write) and exit, unless an owner override lifts it (decision
@@ -2460,8 +2471,8 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
                     return True  # a later refusal of this call carries the notice, so stdout holds one object
                 # Claude never sees the stderr of a hook that exits 0, so the lift goes on stdout as one context line with
                 # no permissionDecision. Compact separators keep it short; it grows by one rule name for each rule lifted in the call.
-                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                                         "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT)}},
+                print(json.dumps(with_judge_alert({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                                                          "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT)}}),
                                  separators=(",", ":")))
                 sys.exit(0)
     record(tool, decision, rule, matched)
@@ -2479,13 +2490,13 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
         pass
     if comply:
         reason = reason.rstrip() + " " + comply
-    print(json.dumps({
+    print(json.dumps(with_judge_alert({
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": decision,
             "permissionDecisionReason": rule + ": " + reason,
         }
-    }))
+    })))
     sys.exit(0)
 
 
