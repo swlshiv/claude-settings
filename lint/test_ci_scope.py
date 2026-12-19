@@ -2602,14 +2602,16 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
 
     def test_an_unreadable_selector_exit_gives_all(self):
         # Named failure: the selector exits 2 (its git diff or tracked-file read failed), and the script writes no picks: the run must
-        # then run every suite. The control stub exits 0 with no picks, so the run is not `all` for that reason alone.
-        stub = "import sys\nsys.exit(2)\n"
-        script = successor_tree("exit2", stub)
-        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=script)
-        self.assertSuitesAll(got)
+        # then run every suite, on a queue run and on a draft pull request alike. The control stub exits 0 with no picks, so the run is
+        # not `all` for that reason alone.
+        script = successor_tree("exit2", "import sys\nsys.exit(2)\n")
         quiet = successor_tree("exit0", "import sys\nsys.exit(0)\n")
-        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=quiet)
-        self.assertNotEqual(self.suites_of(got), "all", "control: a selector that exits 0 with no picks gives no `all` by itself")
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            with self.subTest(event=event):
+                got = run(["decisions/some-record.md"], event=event, base="auto", script=script, **mode)
+                self.assertSuitesAll(got)
+                got = run(["decisions/some-record.md"], event=event, base="auto", script=quiet, **mode)
+                self.assertNotEqual(self.suites_of(got), "all", "control: a selector that exits 0 with no picks gives no `all` by itself")
 
     def test_a_selector_past_its_time_limit_gives_all(self):
         # Named failure: a selector that hangs holds the queue run until the job's timeout. The script caps it at CI_SCOPE_SELECTOR_LIMIT
