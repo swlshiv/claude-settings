@@ -31,13 +31,14 @@ list with stderr output reads unknown, and the watch runs. It prints nothing and
 foreground ready call on a draft or when another watcher already holds every PR it would watch. Any error exits 2 with an unknown
 line, never 1. It lists runs, and reads a run's status and jobs (one `gh` child per poll; API requests per poll unmeasured), 30 s apart for the first 4 minutes, then at
 gaps that grow to 120 s (`pauses`). One extra list comes at once after the first judged run, to catch a
-run that shows late (debt ci-wake-lists-runs-once). It never loops on a red run.
+run that shows late (debt ci-wake-lists-runs-once). It never loops on a red run. Cost: no more status reads than that
+schedule, plus one job-log read per watch, made only for a red wake (the first failed job's log).
 
 Background ready. A Bash or PowerShell call with `run_in_background: true` runs this hook at launch, when the PR may
 still read draft. For `gh pr ready <N>` and `merge <N> --ready` the watch then takes the PR's lock first (a second launch
 does not poll too), and reads the PR again on the `pauses` schedule (`read_until`) until it reads ready, then watches its head
-as above. It ends silent when the PR closes, or when READY_WINDOW (600 s) has passed: at most 13 PR reads, the last at the
-window's end. A foreground ready call on a draft stays silent at once. A backgrounded `merge <N> --confirm` on a base with
+as above. It ends silent when the PR closes, or when READY_WINDOW (600 s) has passed: 13 PR reads when none is refused (18 at
+most when a rate limit starts mid-window, which ends the window as unknown), the last at the window's end. A foreground ready call on a draft stays silent at once. A backgrounded `merge <N> --confirm` on a base with
 no merge queue waits the same way for MERGED, under its own lock, then runs the merge watch.
 
 Rate limit. Every gh read of the watch goes through `gh_read`. A read that GitHub refuses with a primary or secondary rate limit
@@ -46,8 +47,9 @@ works or the deadline passes, and then the line is unknown and names the rate li
 keeps its one retry (`watch_run`). The job-log read of a red wake is the one gh read that does not wait: the red line stands,
 and a refused log is one `log unread` line. A log read that gh refuses for terminal escape sequences, naming
 `--allow-escape-sequences`, is read once more with that flag (ESCAPE_FLAG; never sent up front, since an older gh rejects it);
-the colour codes are stripped after the read. Cost: while a rate limit lasts, at most one more read per `pauses` gap, up to the deadline. Cost: no more status reads than that
-schedule, plus one job-log read per watch, made only for a red wake (the first failed job's log).
+the colour codes are stripped after the read. Cost: while a rate limit lasts, at most one more read per `pauses` gap, up to the deadline.
+gh is started through `_nowindow.resolve_program`, so a read goes through the App shim ~/.claude/bin/gh and spends the App
+login's limit (see `gh`).
 
 Draft watch. Three calls start the same watch on an open draft PR (`draft_calls`, `mcp_draft_calls`): a `git push` whose
 output shows a ref moved (`stall_watch.pushed_refs`, stdout and stderr), a `gh pr create --draft` whose stdout names the PR's
