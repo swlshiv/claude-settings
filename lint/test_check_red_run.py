@@ -882,9 +882,11 @@ class CiPendingCase(Fixture):
         sha = self.commit("add an assert", {rel: TEST_TEXT + "    assert widget() == 2\n"}, red="Red-run: ci-pending: " + rel)
         self.git("revert", "--no-edit", sha)
         self.git("checkout", "-q", "main")
-        self.commit("add an assert from main", {rel: TEST_TEXT + "    assert widget() == 3\n"}, red=GOOD)
+        main_sha = self.commit("add an assert from main", {rel: TEST_TEXT + "    assert widget() == 3\n"}, red=GOOD)
         self.merge("pr")  # HEAD holds main's change to the file; the branch's side is the same as the base on it
-        self.assertClean()
+        rc, out = self.lint(["--base", main_sha])  # CI passes main's tip as --base, which is newer than the fixture base
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Traceback", out, out)
 
     def assertPendingJudged(self, sha, rc, out):
         """The pending commit sha is still judged: the check exits 1 and names it as pending by its short sha."""
