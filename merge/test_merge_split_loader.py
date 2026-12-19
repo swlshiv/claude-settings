@@ -6,7 +6,7 @@ Run: python3 merge/test_merge_split_loader.py
 A family moves from merge/merge.py into a flat sibling merge/merge_<family>.py. merge.py loads the sibling with load_family, binds
 each name the family defines (`name = <handle>.name`), and the family reads merge.py's names through a view. Each case reads the
 files with ast: merge.py's load_family calls name the family files and its rebinds, and the rest is derived from those files, never
-a list kept here. The cases pin that:
+a list kept here, except the audit move set (case h): no file holds it until the audit family moves. The cases pin that:
   (a) each family file exists, and each name merge.py rebinds from it is defined in it (identity);
   (b) two copies of merge.py loaded by path each keep their own family module, and that module reads its own copy's names;
   (c) no family file imports merge;
@@ -17,7 +17,9 @@ a list kept here. The cases pin that:
   (f) the scan reads each way a name is set on merge or on a part of it: a patch, patch.multiple, setattr, an assignment, and a
       patch string, with a literal name read through the module's string constants, and a patch whose owner one tuple conditional
       binds (each arm pairs its own owner and name);
-  (g) merge.py loads the prose judge family, the second family the decision names. Red until that family moves.
+  (g) merge.py loads each later family the decision names: the prose judge family and the audit family. Red until each one moves.
+  (h) the audit family's handle `_ap` names its file; its file defines the 19 names of the audit move set, and merge.py rebinds each
+      of them from the handle. Red until the audit family moves.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -47,6 +49,15 @@ TEST_FILES = os.path.join(HERE, "test_*.py")
 NO_TREE = os.path.join(HERE, "no-such-tree")  # a path git cannot enter: a probe whose sh is not patched stops at once, with no read of a repo
 SHA = "a" * 40
 PROSE_JUDGE_FAMILY = "merge/merge_prose_judge.py"  # the second family the decision names: merge.py loads it once the prose judge moves
+AUDIT_FAMILY = "merge/merge_audit_prs.py"  # the third family the decision names: the audit and status-label code, which merge.py loads as _ap
+AUDIT_HANDLE = "_ap"
+# The 19 names the audit family moves (decision merge-split-by-family). Nothing on the base derives them before that file exists, so
+# case (h) pins them: the file defines each one, and merge.py rebinds each one from the handle.
+AUDIT_MOVE_SET = (
+    "TYPE_LABELS", "TYPE_DOCS", "TYPE_SCREENS", "TYPE_PLUMBING", "pr_types", "apply_label_diff", "sync_type_labels",
+    "REPLACED_SINCE", "STATUS_SINCE", "STATUS_LABEL_CITE", "STATUS_WRITE_OPEN", "STATUS_WRITE_HELD", "audit_pulls",
+    "audit_type_labels", "STATUS_WHY", "pr_status", "status_of", "audit_status_labels", "audit_prs",
+)
 
 
 class Reached(Exception):
@@ -349,9 +360,28 @@ class FamilyFiles(unittest.TestCase):
             with self.subTest(file=rel):
                 self.assertTrue(os.path.isfile(os.path.join(REPO, rel)), "merge.py loads %s, which is not a file" % rel)
 
-    def test_merge_py_loads_the_prose_judge_family(self):
-        self.assertIn(PROSE_JUDGE_FAMILY, merge_tool_copy.family_files(REPO),
-                      "merge.py loads no %s with load_family, so the prose judge family has not moved out of merge/merge.py" % PROSE_JUDGE_FAMILY)
+    def test_merge_py_loads_each_later_family(self):
+        loaded = merge_tool_copy.family_files(REPO)
+        for rel in (PROSE_JUDGE_FAMILY, AUDIT_FAMILY):
+            with self.subTest(file=rel):
+                self.assertIn(rel, loaded, "merge.py loads no %s with load_family, so that family has not moved out of merge/merge.py" % rel)
+
+
+class AuditFamilyMoveSet(unittest.TestCase):
+    def test_audit_family_file_defines_the_move_set(self):
+        path = os.path.join(REPO, AUDIT_FAMILY)
+        self.assertTrue(os.path.isfile(path), "%s is not a file: the audit and status-label names have not moved out of merge/merge.py" % AUDIT_FAMILY)
+        missing = [name for name in AUDIT_MOVE_SET if name not in top_binds(parse(path))]
+        self.assertEqual(missing, [], "%s does not define these moved names" % AUDIT_FAMILY)
+
+    def test_merge_py_binds_the_audit_handle_to_its_family_file(self):
+        handles = family_handles(parse(MERGE_PY))
+        self.assertEqual(handles.get(AUDIT_HANDLE), AUDIT_FAMILY, "merge.py does not bind %s to %s with load_family" % (AUDIT_HANDLE, AUDIT_FAMILY))
+
+    def test_merge_py_rebinds_each_moved_name_from_the_audit_handle(self):
+        rebinds = set(rebound(parse(MERGE_PY), AUDIT_HANDLE))
+        missing = [name for name in AUDIT_MOVE_SET if name not in rebinds]
+        self.assertEqual(missing, [], "merge.py does not rebind these moved names from %s" % AUDIT_HANDLE)
 
 
 class FamilyLoadsFromSibling(unittest.TestCase):
