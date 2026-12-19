@@ -872,6 +872,21 @@ class CiPendingCase(Fixture):
         self.git("revert", "--no-edit", sha)
         self.assertClean()
 
+    def assertPendingJudged(self, sha, rc, out):
+        """The pending commit sha is still judged: the check exits 1 and names it as pending by its short sha."""
+        self.assertEqual(rc, 1, "the pending commit is not judged, want exit 1:\n" + out)
+        self.assertIn(self.PENDING_FAIL, out, out)
+        self.assertIn(sha[:7], out, out)
+
+    def test_revert_of_the_revert_restoring_the_tests_keeps_the_pending_commit_judged(self):
+        """A ci-pending test commit, a plain revert of it, then a revert of that revert, which brings the test file back. The
+        file at head is the pending commit's own, so the pending commit is still judged."""
+        sha, _rel = self.pending_commit()
+        self.git("revert", "--no-edit", sha)
+        self.git("revert", "--no-edit", "HEAD")
+        rc, out = self.lint()
+        self.assertPendingJudged(sha, rc, out)
+
     def test_pending_line_beside_a_real_red_is_not_pending(self):
         """A commit with a real red run and a ci-pending line has run its tests, so nothing is pending and the check is clean."""
         self.base()
