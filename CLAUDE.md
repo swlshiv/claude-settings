@@ -32,7 +32,7 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 
 **Git, if this repo uses pull requests.**
 
-- Move main only by pull request. You may merge your own PR in any repo of mine, with the merge tool, under every merge check (decision `standing-merge-grant`). Any other merge needs a repo grant, or my words that name the act.<!-- rule:git-main-only-by-pr -->
+- Move main only by pull request. You may merge any PR in any repo of mine, with the merge tool, under every merge check (decision `standing-merge-grant`). Any other merge needs a repo grant, or my words that name the act.<!-- rule:git-main-only-by-pr -->
 - Never merge a PR whose own run is red.<!-- rule:git-never-merge-failing-ci -->
 - In a cloud session, a `gh` pr, issue or `gh api` write is refused (read hooks/guard.py): write through the GitHub MCP tools or the merge tool.<!-- rule:gh-write-cloud -->
 - A PR may merge onto a red main. When a merge first turns main red, rerun its failed jobs. If the rerun is red too, the red becomes the top lane: a revert of the breaking merge, or a fix. A failed read stays UNKNOWN and refuses. `stable` moves only on green (decision `no-merge-onto-red-main`).<!-- rule:git-red-main-reverts -->
