@@ -170,6 +170,27 @@ def merge_keeps(merge_tree, families):
     return top_binds(merge_tree) - rebinds
 
 
+def served_by_getattr(merge_tree):
+    """-> the names merge.py's module __getattr__ answers: the strings it tests `name` against, and the keys of each top-level dict it tests
+    `name` in (LOCK_LIMIT_ROWS). A family may read one of these through its view, as it reads a name merge.py binds."""
+    getter = next((n for n in module_scope(merge_tree) if isinstance(n, ast.FunctionDef) and n.name == "__getattr__"), None)
+    if getter is None:
+        return set()
+    dicts = {}
+    for stmt in module_scope(merge_tree):
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name) and isinstance(stmt.value, ast.Dict):
+            dicts[stmt.targets[0].id] = [k.value for k in stmt.value.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+    served = set()
+    for node in ast.walk(getter):
+        if isinstance(node, ast.Compare) and isinstance(node.left, ast.Name) and node.left.id == "name":
+            for op, comp in zip(node.ops, node.comparators):
+                if isinstance(op, ast.Eq) and isinstance(comp, ast.Constant) and isinstance(comp.value, str):
+                    served.add(comp.value)
+                elif isinstance(op, ast.In) and isinstance(comp, ast.Name):
+                    served.update(dicts.get(comp.id, []))
+    return served
+
+
 def family_reads(tree):
     """-> the names a module binds at its own top level and reads (a Name Load anywhere in it): what it reads through its own global."""
     return {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} & top_binds(tree)
@@ -518,6 +539,20 @@ class FamilyBindsNoKeptName(unittest.TestCase):
         path = sibling_text_file("def lane_head_and_base(root, head, base):\n    return root\n")
         keeps = merge_keeps(parse(MERGE_PY), family_map(parse(MERGE_PY)))
         self.assertNotIn("lane_head_and_base", top_binds(parse(path)) & keeps, "a name the family moves is read as one merge.py keeps")
+
+
+class FamilyViewReads(unittest.TestCase):
+    def test_each_view_read_a_family_makes_names_a_name_merge_py_gives(self):
+        # A family reads merge's names as _m.<name>. An attribute read fails only on the line that runs, so the read is checked here, on each
+        # family file, against the names merge.py binds or its module __getattr__ serves.
+        merge_tree = parse(MERGE_PY)
+        gives = top_binds(merge_tree) | served_by_getattr(merge_tree)
+        for rel, tree in family_map(merge_tree).values():
+            with self.subTest(file=rel):
+                reads = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "_m"}
+                self.assertTrue(reads, "%s reads no _m.<name>, so the scan reached no view read" % rel)
+                unbound = sorted(reads - gives)
+                self.assertEqual(unbound, [], "%s reads _m.<name> that merge.py neither binds nor serves: %s" % (rel, ", ".join(unbound)))
 
 
 class NoTestPatchReachesNothing(unittest.TestCase):
