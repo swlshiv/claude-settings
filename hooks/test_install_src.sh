@@ -4268,6 +4268,58 @@ keep_sub1() {
   rm -rf "$h"
 }
 
+# walk_git_above DIR: prints the first folder above DIR that holds a .git and returns 0. Returns 1 when none is above it.
+walk_git_above() {
+  wga_d=$(dirname "$1")
+  while :; do
+    [ -e "$wga_d/.git" ] && { printf '%s\n' "$wga_d"; return 0; }
+    [ "$wga_d" = / ] && return 1
+    wga_d=$(dirname "$wga_d")
+  done
+}
+
+# dirname_walk_shim DIR LOG: a dirname for one run, in DIR, that logs each call to LOG as "IN -> OUT". It runs the real
+# dirname, except that a result of / comes out as //, and an input of // gives //. A walk up from a one-level path then
+# reaches //, and the real dirname keeps it there. under_git_repo returns at /, so that walk never ends.
+dirname_walk_shim() {
+  dws_real=$(command -v dirname)
+  mkdir -p "$1"
+  cat > "$1/dirname" <<EOF
+#!/bin/sh
+d=\$("$dws_real" "\$1") || exit \$?
+case "\$1" in //) d=// ;; esac
+case "\$d" in /) d=// ;; esac
+printf '%s -> %s\n' "\$1" "\$d" >> "$2"
+printf '%s\n' "\$d"
+EOF
+  chmod +x "$1/dirname"
+}
+
+# keep_walk1: a plain folder with git failing still installs when its walk up reaches //, a fixed point of dirname that is
+# not /. under_git_repo must stop at the fixed point. A walk that never stops hangs, so the run is bounded by timeout.
+keep_walk1() {
+  name="keep_walk1: a plain folder with git failing installs, and its walk up to a dirname fixed point ends, not spins"
+  if ! command -v timeout >/dev/null 2>&1; then skip "$name" "timeout(1) not found: without a bound, the walk that never ends would hang the run"; return; fi
+  if g=$(walk_git_above "$work/keep_walk1-release"); then skip "$name" "a .git sits above the run folder at $g, so the walk stops there and never reaches the fixed point"; return; fi
+  dir="$work/keep_walk1-release"; cfg="$work/keep_walk1-cfg"; shim="$work/keep_walk1-bin"
+  dlog="$work/keep_walk1-dirname.log"; glog="$work/keep_walk1-git.log"
+  h=$(new_home)
+  make_checkout "$dir" "# keep_walk1 release"
+  rm -rf "$dir/.git"
+  cp "$INSTALL_SH" "$dir/install.sh"
+  git_shim "$shim" "$glog" "$GIT_BLIND_SNIPPET"
+  dirname_walk_shim "$shim" "$dlog"
+  out=$(cd "$dir" && env -i "$REG_STUB_ENV" PATH="$shim:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" timeout -k 5 60 bash ./install.sh 2>&1)
+  rc=$?
+  why=""
+  grep -q 'rev-parse.*--git-dir' "$glog" 2>/dev/null || why="$why the git shim saw no rev-parse --git-dir call, so git did not fail;"
+  grep -q ' -> //$' "$dlog" 2>/dev/null || why="$why the dirname shim never returned //, so no walk reached the fixed point;"
+  if [ "$rc" = 124 ]; then why="$why install.sh did not end within 60 s (rc 124): the walk up from the folder never stopped at the fixed point;"
+  elif [ "$rc" -ne 0 ]; then why="$why install.sh exited $rc, want 0: $out;"; fi
+  if [ -n "$why" ]; then bad "$name" "$why"; else keep_check "$name" "$rc" "$out" "$cfg" "$h" "$dir"; fi
+  rm -rf "$h"
+}
+
 # refuse_wt4: a linked worktree whose path has a space in it refuses. Every path the check builds from SRC must survive
 # the space unsplit.
 refuse_wt4() {
@@ -10047,6 +10099,7 @@ run refuse_pin2
 run refuse_pin3
 run keep_wt1
 run keep_plain1
+run keep_walk1
 run pinned_wt1
 run pinoff1
 run pinoff2
