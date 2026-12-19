@@ -289,7 +289,6 @@ LINUX_SUITES = {
     "python3 lint/test_check_project_ops_roles.py": (None, None),
     "python3 lint/test_no_window_spawn.py": (None, None),
     "python3 lint/check_no_window_spawn.py": (None, None),
-    "pwsh -NoProfile -File install.test.ps1": (LINUX_CODE, None),
     "python3 janitor/test_session_end_sweep.py": (LINUX_CODE, None),
     "python3 janitor/test_install_launchd.py": (LINUX_CODE, None),
     "python3 janitor/test_install_schtasks.py": (LINUX_CODE, None),
@@ -1529,6 +1528,8 @@ def job_env_problems(text, jobs):
 
 INSTALL_CMD = "sh hooks/test_install_src.sh"
 INSTALL_SHARD_VAR = "INSTALL_SRC_SHARD"
+# The log the suite's Case verdicts step reads. An install shard step may name it beside its shard value; the value is read from the step.
+INSTALL_LOG_VAR = "VERDICT_LOG"
 # A suite whose shards are steps of one job, not jobs: (command, shard variable, shard count, job). Each shard is one step of that job,
 # with the suite's own `if:` and env: its variable's i/n value and nothing else.
 SILENT_UNDO_CMD = "python3 lint/test_check_silent_undo.py"
@@ -1555,6 +1556,12 @@ def in_job_shard_problems(text, cmd, var, n, job):
     return problems
 
 
+def install_shard_env(st, value):
+    """The env an install shard step wants: its INSTALL_SRC_SHARD value, and VERDICT_LOG when the step names it. The log's value is read
+    from the step, so no copy of the path is kept here. Every other key stays unwanted: pin_problems reports it."""
+    return {INSTALL_SHARD_VAR: value, **{k: v for k, v in step_env(st).items() if k == INSTALL_LOG_VAR}}
+
+
 def install_shard_problems(text):
     """The install.sh checkout-detection suite runs once in each INSTALL_JOBS shard, each step with its INSTALL_SRC_SHARD=i/n value and
     the Linux code `if:`. Named failure: a case that runs in two shards, or in none, because a shard value is missing or repeated.
@@ -1567,7 +1574,7 @@ def install_shard_problems(text):
     else:
         for job, st in homes:
             value = f"{INSTALL_JOBS.index(job) + 1}/{len(INSTALL_JOBS)}"
-            problems += pin_problems(job, st, INSTALL_CMD, LINUX_CODE, None, {INSTALL_SHARD_VAR: value}, keep_running=True)
+            problems += pin_problems(job, st, INSTALL_CMD, LINUX_CODE, None, install_shard_env(st, value), keep_running=True)
     for cmd, var, n, job in IN_JOB_SHARDS:
         problems += in_job_shard_problems(text, cmd, var, n, job)
     return problems
@@ -2391,6 +2398,13 @@ class SplitJobs(unittest.TestCase):
         self.assertEqual(install_shard_problems(self.text), [])
         linux_conditioned = [n for n in SPEC_JOBS if n in LINUX_SPLIT]
         self.assertEqual(condition_problems(self.text, linux_conditioned), [], "a Linux split job's run step does not carry the records-only condition the spec gives it")
+
+    def test_an_install_shard_step_takes_verdict_log_and_no_other_extra_key(self):
+        # Named failure: the install shard pin takes every env key a shard step sets, so a stray key beside INSTALL_SRC_SHARD passes.
+        anchor = "          INSTALL_SRC_SHARD: 1/3\n"
+        self.assertEqual(self.text.count(anchor), 1, "checks.yml does not hold the install shard 1 step's INSTALL_SRC_SHARD line once")
+        problems = install_shard_problems(self.text.replace(anchor, anchor + "          STRAY_KEY: \"1\"\n", 1))
+        self.assertTrue(any("STRAY_KEY" in p for p in problems), f"a stray env key beside INSTALL_SRC_SHARD passes the install shard pin: {problems}")
 
     def test_the_guard_outcome_suite_is_pinned_in_the_linux_split(self):
         # Named failure: the guard outcome suite has no LINUX_SUITES row, so the `if:` of its checks.yml step is not pinned.

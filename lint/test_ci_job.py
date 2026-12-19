@@ -6092,7 +6092,7 @@ class LintListedSuites(Job):
     NODE_STEP = step("Listed scanner suite", "node lint/test_listed.mjs", **{"if": CODE_IF})
     BASH_STEP = step("Listed shell suite", "bash lint/test_listed.sh", **{"if": CODE_IF})
     OTHER_STEP = step("Other scanner suite", "node lint/test_listed.mjs", **{"if": CODE_IF})  # a step of job other
-    REAL_LISTED = ("Opt-in CI template fixture suites", "checks-rest:Scanner trap suite", "checks-rest:Record stamp engine fixture suite",
+    REAL_LISTED = ("Opt-in CI template fixture suites", "checks-2:Scanner trap suite", "checks-rest:Record stamp engine fixture suite",
                    "checks-rest:Record stamp action fixture suite", "shell-macos:Shell syntax check, install.sh")  # the repo's own list must name these
 
     def job_call(self, *steps, **keys):
@@ -6586,10 +6586,12 @@ class CarryUnmappedDelta(unittest.TestCase):
         return mod.carry_delta_read(root, a_head, a_tree, b_tree)["picked"]
 
     # Named failure: an unmapped delta carries the selector's suite, because an output an unmapped path does not set reads as a flag off:
-    # the skip outputs (UNMAPPED_FLAGS), pr_full (false on a draft pull request), and suites (a list, or `all`, which is not `true`).
+    # the skip outputs (UNMAPPED_FLAGS), pr_full (false on a draft pull request), suites (a list, or `all`, which is not `true`), and
+    # install_pr (false on any path the install suite does not read).
     def test_an_unmapped_delta_with_the_skip_outputs_set_carries_no_suite(self):
         for label, flags in (("the skip outputs", UNMAPPED_FLAGS), ("pr_full false", {**UNMAPPED_FLAGS, "pr_full": "false"}),
-                             ("suites all", {**UNMAPPED_FLAGS, "suites": "all"})):
+                             ("suites all", {**UNMAPPED_FLAGS, "suites": "all"}),
+                             ("install_pr false", {**UNMAPPED_FLAGS, "install_pr": "false"})):
             with self.subTest(label):
                 picked = self.carried(flags)
                 self.assertIsNone(picked, f"an unmapped delta with {label} carries {sorted(picked or ())}: that output is not in SCOPE_APART")
