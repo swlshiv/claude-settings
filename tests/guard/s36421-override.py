@@ -1006,6 +1006,8 @@ GS_CHECKS = (
                       OP_REVIEWER, "allow")),
     ("step grant: a lane named in another field of a step does not lift an Opus spawn",
      gs_verdict_check("noted-field", dict([gs_noted_step("zz9y8x")]), OP_REVIEWER, "deny")),
+    ("step grant: control for a lane named in another field, the same step with this lane's own field is allowed",
+     gs_verdict_check("ctl-noted-field", dict([gs_noted_step(GS_LANE)]), OP_REVIEWER, "allow")),
     ("step grant: a grant on another lane's step does not lift this lane's Opus spawn",
      gs_verdict_check("other-step", dict([gs_step(GS_STEP, GS_LANE),
                                           gs_step("step-b", "zz9y8x", grants=[gs_grant(None)])]),
