@@ -32,13 +32,8 @@ def setUpModule():
     tm.install_model_guard()  # the test base of test_merge: a lane lint that reaches the prose judge's model call must not start `claude -p`
 
 
-class ModelGuard(unittest.TestCase):
-    def test_the_model_stub_and_the_claude_guard_are_in_place(self):
-        # Without setUpModule, decision_watch.invoke_model is the real function, and it starts `claude -p` through _nowindow.run.
-        # The identity asserts read names only, so a red run starts no program.
-        self.assertIs(tm.decision_watch.invoke_model, tm.base_model_stub,
-                      "decision_watch.invoke_model is not the test base's stub, so a lane lint could start claude -p")
-        self.assertIs(tm.decision_watch._nowindow.run, tm.guarded_run, "decision_watch._nowindow.run is not the claude guard")
+class ModelGuard(tm.ModelGuard):
+    """Inherits the test base's model guard case (test_merge.py), so this file's setUpModule is checked by it."""
 
 
 class NoneLaneLint(ScopedRepo, tm.CloudSession):
