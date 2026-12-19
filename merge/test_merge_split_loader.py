@@ -18,6 +18,7 @@ a list kept here. The cases pin that:
       patch string, with a literal name read through the module's string constants, and a patch whose owner one tuple conditional
       binds (each arm pairs its own owner and name);
   (g) merge.py loads the prose judge family, the second family the decision names. Red until that family moves.
+  (h) merge.py loads the queue family through its handle `_q`. Red until that family moves.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -47,6 +48,9 @@ TEST_FILES = os.path.join(HERE, "test_*.py")
 NO_TREE = os.path.join(HERE, "no-such-tree")  # a path git cannot enter: a probe whose sh is not patched stops at once, with no read of a repo
 SHA = "a" * 40
 PROSE_JUDGE_FAMILY = "merge/merge_prose_judge.py"  # the second family the decision names: merge.py loads it once the prose judge moves
+QUEUE_FAMILY = "merge/merge_queue.py"  # the queue and enqueue family (decision merge-split-by-family)
+QUEUE_MOVED = ("queue_hint", "take_out_refusal", "take_out", "queue_section_clash", "queue_clash", "enqueue_step", "queue_merged",
+               "QUEUED_LINE", "AUTO_MERGE_LINE", "AUTO_MERGE_CALL")  # the names that family takes from merge.py: the move set is the claim kept here
 
 
 class Reached(Exception):
@@ -349,9 +353,15 @@ class FamilyFiles(unittest.TestCase):
             with self.subTest(file=rel):
                 self.assertTrue(os.path.isfile(os.path.join(REPO, rel)), "merge.py loads %s, which is not a file" % rel)
 
-    def test_merge_py_loads_the_prose_judge_family(self):
-        self.assertIn(PROSE_JUDGE_FAMILY, merge_tool_copy.family_files(REPO),
-                      "merge.py loads no %s with load_family, so the prose judge family has not moved out of merge/merge.py" % PROSE_JUDGE_FAMILY)
+    def test_merge_py_loads_each_moved_family(self):
+        # Rows: (family file, the handle merge.py binds it to, or None where this case does not pin the handle).
+        for rel, handle in ((PROSE_JUDGE_FAMILY, None), (QUEUE_FAMILY, "_q")):
+            with self.subTest(file=rel):
+                self.assertIn(rel, merge_tool_copy.family_files(REPO),
+                              "merge.py loads no %s with load_family, so that family has not moved out of merge/merge.py" % rel)
+                if handle:
+                    self.assertEqual(family_handles(parse(MERGE_PY)).get(handle), rel,
+                                     "merge.py does not bind %s to %s through load_family" % (handle, rel))
 
 
 class FamilyLoadsFromSibling(unittest.TestCase):
