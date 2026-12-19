@@ -92,7 +92,7 @@ Basis kinds used in the table:
 | Audit silence window | `hooks/reread_check.py` `AUDIT_SILENCE_SECONDS` | OWNER: ruling of 20:20 CST Dec 9, 2026 (`precompact-handoff` item 21). Row `audit-silence-seconds` in `hooks/limits.json` | Silence of this length on the audit agent's transcript pauses the session until the owner acts. It never releases the session. Open question F is answered. |
 | Idle pull request age | `merge/idle_prs.py` `IDLE_SECONDS`; its constant `RULING` names the owner ruling it cites | OWNER: ruling R6, TYPED (Rulings) | Ruling R6 sets the idle bound for a red non-draft PR. The row names the ruling; no value is copied. |
 | Draft idle bound | `janitor/sweep.py` `DRAFT_IDLE_SECONDS`, the timeout of its `merge --draft-idle` run | NONE: flagged. Its comment states a bound, not a basis | No basis found. Open question G. |
-| Debt retire bound | `lint/check_debt_retire.py` `TIMEOUT` | NONE. R3's 14:24 CST answer: local tools use the silence stop only (Rulings) | R3's supersedes entry names this bound as replaced. Still in the code on main. Whether the silence stop covers it: unknown. Build item. |
+| Debt retire bound | the 1800 s wall per suite in `lint/check_debt_retire.py`, deleted | OWNER, 10:53 CST Dec 18, 2026: "Delete the 30 minute limit if we've solved how to find the hang for this with a shared method." The shared method is `bin/verdict`'s hang stop | Gone. `run_span` runs each Retire suite under `bin/verdict` with `VERDICT_HANG_SECONDS` (default `_nowindow.HANG_SECONDS_DEFAULT`); a silent, idle suite reads unknown (decision `debt-close-runs-retire`). |
 | Python floor bound | `lint/check_python_floor.py` `TIMEOUT` | NONE. As the row above | R3's supersedes entry names this bound as replaced. Still in the code on main. Build item. |
 | Mutation-run bound, guard | `hooks/mutate_guard.py` `run_suite`, inline `timeout=` | NONE. As the row above | R3's supersedes entry names the mutation-run bounds as replaced. Still in the code on main. Found by a follow-up grep. Build item. |
 | Mutation-run bound, sweep | `janitor/mutate_sweep.py` `run_suite`, inline `timeout=` | NONE. As the row above | As the row above. Found by a follow-up grep. Build item. |
@@ -147,7 +147,7 @@ These are gaps between a ruling and the code. They are not owner questions.
 
 - **First hang.** `hang-stop` reads a first hang as unknown, or as FAIL after an error line, and the step stays red (its HANG-line and exception bullets). Roadmap ruling R3, part 2, says a hang is "never red, never a merge refusal; retried once, then reported". Item 557, option a, makes a second hang red, which is narrower than "never red". Whether the retry is built is unknown from this record.
 - **Pushed-head wait.** The merge tool refuses a merge when the pushed-head wait ends (row in the table). Roadmap ruling R3, part 2, says a stop is never a merge refusal.
-- **Local bounds.** Roadmap ruling R3's 14:24 CST answer says local tools use the silence stop only, and its supersedes entry names the Retire, Python floor and mutation-run bounds as replaced. Those bounds are still in the code on main. Whether the silence stop covers them is unknown.
+- **Local bounds.** Roadmap ruling R3's 14:24 CST answer says local tools use the hang stop only, and its supersedes entry names the Retire, Python floor and mutation-run bounds as replaced. The Retire bound is deleted (row "Debt retire bound"). The Python floor and mutation-run bounds are still in the code on main. Whether the hang stop covers them is unknown.
 
 ## Unknown in this record
 
