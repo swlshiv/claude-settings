@@ -6267,10 +6267,11 @@ def CI209_local_ready_is_silent_until_a_verdict_then_demands_again():
 
 @case
 def CI210_local_wait_opened_only_by_a_running_read_still_blocks():
-    """CI210. a local session whose open wait comes only from a read that showed checks running (a pending gh pr checks
-    of this PR, after a create whose check-in covers that create) is not a watched call, so the Stop still blocks and
-    names the PR. Local session (remote False). Control: a local ready with no read is silent"""
-    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    """CI210. a local session whose open wait comes only from a read that showed checks running: this session created its
+    PR ready (gh pr create with no --draft, which no watched call opens), then a pending gh pr checks of this PR. The read
+    opens a wait no watch covers, so the Stop still blocks and names the PR. Local session (remote False). Control: a
+    local ready with no read is silent"""
+    run = opened("gh", head=OWN_HEAD, draft=False, check_in=False) + status_read("checks", CI_PR, "pending")
     return expect_block(run, remote=False) + ["control, local ready: " + p
                                               for p in expect_silent([ready()], remote=False)]
 
