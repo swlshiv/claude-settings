@@ -86,10 +86,11 @@ def git_time(iso):
     return "%d +0000" % int(datetime.fromisoformat(iso).timestamp())
 
 
-def point_ref(repo, ref, files, scratch, parents=(), when=None, message=None):
+def point_ref(repo, ref, files, scratch, parents=(), when=None, message=None, gitlinks=None):
     """Points `ref` at a new commit whose whole tree is `files` ({path: text}). `parents` (shas) make the commit a child
     of those, the first one its first parent; `when` (an ISO time with a zone) sets its committer date; `message` sets
-    its message, which a trailer can ride on. Returns it."""
+    its message, which a trailer can ride on. `gitlinks` ({path: sha}) adds a submodule entry (mode 160000) at each path,
+    whose commit need not be in the repo. Returns it."""
     index = os.path.join(scratch, "index-" + ref.replace("/", "_"))
     if os.path.exists(index):
         os.remove(index)
@@ -97,6 +98,8 @@ def point_ref(repo, ref, files, scratch, parents=(), when=None, message=None):
     for path, text in sorted(files.items()):
         blob = git(repo, "hash-object", "-w", "--stdin", text=text, env=env)
         git(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, path), env=env)
+    for path, sha in sorted((gitlinks or {}).items()):
+        git(repo, "update-index", "--add", "--cacheinfo", "160000,%s,%s" % (sha, path), env=env)
     tree = git(repo, "write-tree", env=env)
     args = ["commit-tree", tree, "-m", message or "fixture for " + ref]
     for parent in parents:
@@ -219,17 +222,18 @@ class RepoCase(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="ruled_store_", dir=run_folder())
         self.addCleanup(shutil.rmtree, self.root, True)
 
-    def make_repo(self, name, store=None, main=None, when=None, record_branch=None):
+    def make_repo(self, name, store=None, main=None, when=None, record_branch=None, gitlinks=None):
         """A repo under this case's folder. `store` and `main` are {path: text} trees, pointed at origin/roadmap
         and origin/main. A tree left as None gives a repo with no such ref. `when` dates the store commit.
-        `record_branch` writes the layout extras key of that name, the fork record branch lint/layout.py reads."""
+        `record_branch` writes the layout extras key of that name, the fork record branch lint/layout.py reads.
+        `gitlinks` ({path: sha}) adds submodule entries to the store tree (see point_ref)."""
         repo = fixture.init_repo(os.path.join(self.root, name))
         if record_branch is not None:
             os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
             with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
                 json.dump({"kinds": {}, "record-branch": record_branch}, handle)
         if store is not None:
-            fixture.point_ref(repo, fixture.STORE_REF, store, self.root, when=when)
+            fixture.point_ref(repo, fixture.STORE_REF, store, self.root, when=when, gitlinks=gitlinks)
         if main is not None:
             fixture.point_ref(repo, fixture.MAIN_REF, main, self.root)
         return repo
@@ -2514,6 +2518,14 @@ class StepRecordsTests(RepoCase):
         self.assertEqual(state, "ok")
         self.assertEqual(bad, ["deep.json"])
         self.assertEqual(sorted(records), ["good"])
+
+    def test_a_submodule_entry_at_a_step_path_is_skipped_and_the_read_is_ok(self):
+        """A submodule (a gitlink, mode 160000) at a step path is no blob. The read skips it, as the old ls-tree blob
+        filter did, and reads the other step with state ok. Its commit is not in the repo, as for a submodule not fetched."""
+        repo = self.make_repo("gitlink", store=step_tree("good"), gitlinks={STEP_FILE % "sub": "ab" * 20})
+        listed = fixture.git(repo, "ls-tree", STORE_REF, STEP_FILE % "sub")
+        self.assertTrue(listed.startswith("160000 commit "), "scope: the step path is no gitlink: %r" % (listed,))
+        self.assertEqual(self.reader()(repo), ({"good": {"note": "n-good", "why": "w-good"}}, "ok", []))
 
     def test_a_git_start_that_fails_reads_as_unreadable(self):
         repo = self.make_repo("refused", store=step_tree("alpha"))
