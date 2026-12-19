@@ -106,7 +106,8 @@ MERGE_OUT = "sources searched: 9/9\nnone (total: 0)\nsources searched: 9/9\n0 hi
 BRIEF_MERGE = "Round 1 of 3. Merge the queue.\nPrior work: #3300 (open) | branch merge-queue-fix"
 NOT_FINISHED = "search not finished: run bin/item-search --prior-work prune stale yourself"
 # Characters that Python's splitlines and the guard's text reads take as line breaks.
-FORGE_SEPARATORS = ("\u2028", "\u2029", "\r", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85")
+# copy-of: lint/test_check_comment_narration.py: the same eight characters as its NON_BREAKS; \r is added below
+FORGE_SEPARATORS = ("\u2028", "\u2029", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85") + ("\r",)
 OPEN_TAG = re.compile(r'^<([A-Za-z][\w-]*) nonce="([0-9A-Fa-f]+)" untrusted="true">$')   # hooks/own_session.py's wrapper
 # A meta-path finder that refuses guard_inject on every import: the import error the guard must survive.
 BROKEN_IMPORT = ("import importlib.abc, sys\n"
@@ -184,6 +185,11 @@ def spawn(transcript, repo, prompt, role="builder", model="sonnet", tool="Agent"
         tool_input["subagent_type"] = role
     if model is not None:
         tool_input["model"] = model
+    return hook_payload(tool, tool_input, transcript, repo)
+
+
+def hook_payload(tool, tool_input, transcript, repo):
+    """The PreToolUse payload for one call of `tool` in `repo`, its transcript at `transcript`."""
     # copy-of: hooks/test_rm_prompt_answer.py: the hook payload's keys come from Claude Code, outside this repo
     return {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
             "session_id": SESSION, "transcript_path": transcript, "cwd": repo}
@@ -191,8 +197,7 @@ def spawn(transcript, repo, prompt, role="builder", model="sonnet", tool="Agent"
 
 def bash(repo, transcript, command):
     """A PreToolUse payload for one Bash call in `repo`, its transcript at `transcript`."""
-    return {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
-            "session_id": SESSION, "transcript_path": transcript, "cwd": repo}
+    return hook_payload("Bash", {"command": command}, transcript, repo)
 
 
 class Case:
@@ -250,12 +255,14 @@ class Case:
     def worktree(self):
         """A second checkout of this case's repo, a linked worktree in a folder of its own. The repo first gets one commit,
         since a worktree checks out a commit. Returns the worktree's folder."""
-        identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
-        subprocess.run(["git", "-C", self.repo] + identity + ["commit", "--allow-empty", "-q", "-m", "init"],
-                       check=True, capture_output=True)
+        self.git("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-q", "-m", "init")
         path = os.path.join(self.folder, "worktree")
-        subprocess.run(["git", "-C", self.repo, "worktree", "add", "-q", "--detach", path], check=True, capture_output=True)
+        self.git("worktree", "add", "-q", "--detach", path)
         return path
+
+    def git(self, *args):
+        """Runs git in this case's repo with `args`; a failed run raises."""
+        return subprocess.run(["git", "-C", self.repo, *args], check=True, capture_output=True)
 
     def limits_pre(self, budget):
         """Driver code that makes the child's search budget `budget` seconds. It reads a copy of hooks/limits.json whose
