@@ -887,6 +887,15 @@ class CiPendingCase(Fixture):
         rc, out = self.lint()
         self.assertPendingJudged(sha, rc, out)
 
+    def test_partial_revert_naming_the_original_keeps_the_pending_commit_judged(self):
+        """A ci-pending test commit, then a commit that removes one of its lines and carries a revert line naming it. The file
+        at head differs from the parent's, so the pending commit is still judged."""
+        sha, rel = self.pending_commit()
+        self.commit("Partially revert add widget tests", {rel: "def test_widget():\n"},
+                    extra=("This reverts commit %s." % sha,))
+        rc, out = self.lint()
+        self.assertPendingJudged(sha, rc, out)
+
     def test_pending_line_beside_a_real_red_is_not_pending(self):
         """A commit with a real red run and a ci-pending line has run its tests, so nothing is pending and the check is clean."""
         self.base()
