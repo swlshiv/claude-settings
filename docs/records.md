@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 4deecd831c8d208d781c7ea61b19fc7474778641
+Built from commit 57b47fdf06f96958b74ff20f0282f0b5f84ee81d
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -723,6 +723,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `queue-claim-dup-record-number` | Under a merge queue, two queued runs can claim the same record number. | [`docs/debts/queue-claim-dup-record-number.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-claim-dup-record-number.md) |
 | `queue-era-speech-stale` | While the merge queue is on, only a green run of the live head counts as a merge proof. | [`docs/debts/queue-era-speech-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-era-speech-stale.md) |
 | `re-post-after-failed-round-3` | After a failed round 3, a re-post of rounds 1 to 3 on a moved head is taken as a valid record. | [`docs/debts/re-post-after-failed-round-3.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/re-post-after-failed-round-3.md) |
+| `reached-suite-red-in-queue` | A draft run on Linux and Windows skips a test that the change reaches and does not edit, so its red shows first in the merge queue, which drops the pull request. | [`docs/debts/reached-suite-red-in-queue.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reached-suite-red-in-queue.md) |
 | `read-only-guard-refuses-setup` | The read-only shell guard refuses a reviewer's setup command. | [`docs/debts/read-only-guard-refuses-setup.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/read-only-guard-refuses-setup.md) |
 | `readonly-write-paren-redirect` | A read-only agent's shell call (a reviewer or Explore, for example) is refused though it writes nothing when a `)` follows a descriptor duplicate, as in `x=$(git status 2>&1)`, `out=$(python3 -c "print(1)" 2>&1)`, `(ls 2>&1)` and `(cd /tmp && ls >&2)`. | [`docs/debts/readonly-write-paren-redirect.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/readonly-write-paren-redirect.md) |
 | `ready-ancestor-timeout-unknown` | PR 4955 took the 10 s cap off the ancestry read and made `holds_base` name the true cause (a timeout, git could not start, git's own exit code with its `fatal:` line, or a shallow clone). | [`docs/debts/ready-ancestor-timeout-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-ancestor-timeout-unknown.md) |
