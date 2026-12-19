@@ -6155,6 +6155,24 @@ def CI206_desktop_draft_or_read_wait_with_its_own_checkin_asks_no_auto_fix():
     return problems
 
 
+@case
+def CI207_bare_ready_refused_for_another_pr_still_blocks():
+    """CI207. A bare `gh pr ready` names no PR number, so the app's refusal of Auto-fix for another PR (OTHER_REF) is not
+    known to be for this wait's PR: with no check-in, the Stop still blocks and names (this branch). CI205 keeps the
+    numbered wait silent for a refusal of its own PR. Scope: the bare wait with no set_monitor blocks and names
+    (this branch), as CI202 pins. Subject: the same wait after the app refused OTHER_URL."""
+    bare = ready(command="gh pr ready")
+    scope_run, scope_out = ci_run(desktop_wait(ready_rec=bare))
+    problems = ["scope: " + p for p in scope_run + names_problems(scope_out, THIS_BRANCH)]
+    refused = app_call("set_monitor", {"url": OTHER_URL, "auto_fix": True, "address_comments": True},
+                       unavailable_text(OTHER_REF), is_error=True)
+    run_problems, out = ci_run(desktop_wait(*refused, ready_rec=bare))
+    problems += ["refused for another PR: " + p for p in run_problems]
+    if out.strip() == "":
+        return problems + ["refused for another PR: the Stop printed nothing, want the block that names (this branch)"]
+    return problems + ["refused for another PR: " + p for p in names_problems(out, THIS_BRANCH)]
+
+
 def paused_job(job_id, command):
     """A Bash call started with run_in_background that runs `command`, and its result."""
     cid = "toolu_" + job_id
