@@ -555,9 +555,11 @@ class FixtureFailureClasses(unittest.TestCase):
             if rel == SCRIPT else text)
         verdict = differential(base, head, ["bin/ci-job"])
         self.assertIn(("bin/ci-job", "code"), verdict.narrowings)
+        self.assertIn(("bin/ci-job", "install_pr"), verdict.narrowings)
         self.assertEqual([p for p in verdict.problems if p.startswith("F1 ")],
-                         ["F1 undeclared narrowing: bin/ci-job drops code (base true, head not true) and no Scope-narrow trailer names it"],
-                         "one undeclared narrowing, named by path and flag")
+                         ["F1 undeclared narrowing: bin/ci-job drops code (base true, head not true) and no Scope-narrow trailer names it",
+                          "F1 undeclared narrowing: bin/ci-job drops install_pr (base true, head not true) and no Scope-narrow trailer names it"],
+                         "one undeclared narrowing per dropped flag: install_pr is set from code, so dropping code drops both")
 
     def test_identical_scripts_are_the_green_control(self):
         base, head = fixture_sides("green", FIXTURE_FILES)
@@ -582,11 +584,12 @@ class FixtureFailureClasses(unittest.TestCase):
             "f3-missing", FIXTURE_FILES,
             mutate=lambda rel, text: replace_once(text, 'bin/ci-job) on="$on code " ;;', 'bin/ci-job) on="$on " ;;')
             if rel == SCRIPT else text)
-        trailers, _ = parse_trailers("Scope-narrow: bin/ci-job -code reads: checks-3/No such step\n")
+        trailers, _ = parse_trailers("Scope-narrow: bin/ci-job -code,-install_pr reads: checks-3/No such step\n")
         verdict = differential(base, head, ["bin/ci-job"], trailers)
         self.assertEqual([p for p in verdict.problems if p.startswith("F1 ")], [], "the trailer covers the narrowing")
         self.assertEqual([p for p in verdict.problems if p.startswith("F3 the trailer")],
-                         ["F3 the trailer for bin/ci-job -code names step checks-3/No such step, which the head checks.yml lacks"])
+                         ["F3 the trailer for bin/ci-job -code names step checks-3/No such step, which the head checks.yml lacks",
+                          "F3 the trailer for bin/ci-job -install_pr names step checks-3/No such step, which the head checks.yml lacks"])
 
     def test_a_declared_narrowing_whose_step_is_not_gated_is_f3(self):
         base, head = fixture_sides(
