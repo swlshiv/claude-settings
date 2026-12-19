@@ -3374,6 +3374,33 @@ def case_failed_job_log_unread_still_wakes_with_one_line():
               bool(d) and not any("e2e-only-marker" in x for x in d), "details=%r" % d)
 
 
+def case_refused_job_log_naming_the_escape_flag_is_read_once_more_with_it():
+    """A job-log read that gh refuses for terminal escape sequences, the refusal naming --allow-escape-sequences, is read once
+    more with that flag, and the failing lines of the retried read show. The first read never sends the flag, since an older
+    gh rejects it as unknown. In process, on a fake gh that refuses until the flag is given. The other refusals are read once:
+    case 3's refused row."""
+    label = "job log refused for escape sequences"
+    refusal = "gh: the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway"
+    mod = load_module()
+    calls = []
+
+    def fake_gh(args, cwd, timeout=None):
+        calls.append(list(args))
+        if "--allow-escape-sequences" in args:
+            return 0, LOG_UNIT, ""
+        return 1, "", refusal
+
+    runs = [{"name": "checks", "status": "completed", "conclusion": "failure", "jobs": [job_row("unit", "failure", 1002)]}]
+    with mock.patch.object(mod, "gh", fake_gh):
+        lines = mod.detail_lines(runs, None, "o/r")
+    check("%s: the first read sends no flag" % label,
+          len(calls) >= 1 and "--allow-escape-sequences" not in calls[0], "calls=%r" % calls)
+    check("%s: read once more with the flag" % label,
+          len(calls) == 2 and "--allow-escape-sequences" in calls[1], "calls=%r" % calls)
+    check("%s: the failing lines of the retried read show" % label,
+          any("test_unit.py::test_one" in x for x in lines), "lines=%r" % lines[:2])
+
+
 def case_green_and_cancelled_wakes_read_no_job_log():
     """case 4, controls: a green run and a cancelled run wake as today, with one line and no job-log read. Only a failed
     job is a trigger for the log read."""
@@ -4566,6 +4593,7 @@ def main():
     case_failed_job_wakes_a_run_still_going()
     case_failed_job_wake_carries_the_first_red_jobs_failing_lines()
     case_failed_job_log_unread_still_wakes_with_one_line()
+    case_refused_job_log_naming_the_escape_flag_is_read_once_more_with_it()
     case_green_and_cancelled_wakes_read_no_job_log()
     case_one_job_log_read_per_watch_with_two_red_jobs()
     case_failed_job_wakes_once_and_exits()
