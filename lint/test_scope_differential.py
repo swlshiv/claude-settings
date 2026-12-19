@@ -14,13 +14,15 @@ What a difference means.
 - Each non-flag output (NON_FLAG_OUTPUTS) must be equal on both sides (F6).
 - A run that exits non-zero or writes no output on the head fails (F4). An unreadable base fails, and never skips (F5).
 
-Limits. In SCOPE_FILES mode `suites` is always `all` (the script sets it only for a diff), so a change to the suite selector shows as no
-difference here. Non-flag checks see only what that mode writes. A queue group of several pull requests puts all their trailers in one
-range, so one pull request's trailer can cover another's narrowing: the trailer is read from the whole range, not from one commit.
+Limits. In SCOPE_FILES mode `suites` is always `all` (the script sets it only for a diff), and the guard-inputs pass and the records-only
+skip do not run, so this differential cannot see their flags. DiffModeLeg covers them: it runs both scripts on a commit range, with the event
+and the env each branch reads. Non-flag checks see only what that mode writes. A queue group of several pull requests puts all their trailers
+in one range, so one pull request's trailer can cover another's narrowing: the trailer is read from the whole range, not from one commit.
 
-Skip rule. The differential skips, and says why, when the scope inputs match on both sides: the script, the four files it reads (SCOPE_INPUTS),
-the selector it runs for F3, and this file. A skipped case still counts as a case (zero-cases-fail). The list is a named copy of what the
-script reads; ScopeInputs.test_skip_list_names_each_file_the_script_reads keeps it equal.
+Skip rule. The differential skips, and says why, when the scope inputs match on both sides: the script, the files it reads (SKIP_LIST), the
+selector it runs for F3, and this file. A skipped case still counts as a case (zero-cases-fail). DiffModeLeg never skips: its green control
+(base and head the same) must be a real run. The list is a named copy of what the script reads; ScopeInputs.test_skip_list_names_each_file_the_script_reads
+keeps it equal.
 
 Run folders: every fixture is made under the run folder of lint/_test_temp.py, which the teardown removes. No fixture is committed.
 """
@@ -31,7 +33,6 @@ import functools
 import os
 import posixpath
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -46,22 +47,28 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import tree_export  # noqa: E402  the one home of a commit's export, and the name of its manifest (hooks/tree_export.py)
 import workflow_steps as ws  # noqa: E402  the one home of the workflow step parser (lint/workflow_steps.py)
+import test_ci_scope as scope  # noqa: E402  the one home of a scope run: scope.run makes the commits, the gh stub and the rules fixtures
+import test_green_head as green_reader  # noqa: E402  the one home of a checks run as the runs read lists it (checks_run)
 
 SCRIPT = ".github/scripts/ci-scope.sh"
 WORKFLOW = ".github/workflows/checks.yml"
 GUARD_INPUTS = ".github/guard-inputs.txt"
 SELECTOR = "hooks/mutate_guard.py"
 THIS_FILE = "lint/test_scope_differential.py"
+# The draft run's draft_proven read runs this file (`bash "$(dirname "$0")/green-head.sh"`, the queued_ready branch).
+GREEN_HEAD = ".github/scripts/green-head.sh"
+# The records-only skip runs this file on a delta with code files (`python3 "$(dirname "$0")/../../lint/comment_only.py"`).
+COMMENT_ONLY = "lint/comment_only.py"
 # The files the script reads in SCOPE_FILES mode (guard-inputs.txt is read only by a diff run, and the skip rule keeps it anyway).
 SCOPE_INPUTS = ("hooks/guard-set.txt", "landed-dirs.txt", "lint/layout.json", GUARD_INPUTS)
-# The skip list: the script, its inputs, the selector F3 runs, and this file. A change to any of them runs the differential.
-SKIP_LIST = (SCRIPT,) + SCOPE_INPUTS + (SELECTOR, THIS_FILE)
+# The skip list: the script, the files it runs, its inputs, the selector F3 runs, and this file. A change to any of them runs the differential.
+SKIP_LIST = (SCRIPT, GREEN_HEAD, COMMENT_ONLY) + SCOPE_INPUTS + (SELECTOR, THIS_FILE)
 # Names the script reads or names that the skip list leaves out, each with its reason (ScopeInputs.test_skip_list_names_each_file_the_script_reads).
 NOT_TAKEN = {
-    "lint/comment_only.py": "read only with GREEN_HEAD set, which no SCOPE_FILES run sets",
     "hooks/precompact_handoff.py": "named in a comparison (`$f != hooks/precompact_handoff.py`), never read",
 }
-NON_FLAG_OUTPUTS = ("suites", "pr_full", "draft_unqueued", "queued_ready", "draft_proven", "records_only_skip", "skip_comment_delta",
+# Outputs that are not flags: each must be equal on both sides. `suites` is compared as a list (compare_outputs), not here.
+NON_FLAG_OUTPUTS = ("pr_full", "draft_unqueued", "queued_ready", "draft_proven", "records_only_skip", "skip_comment_delta",
                     "records_only_short_run", "mutation_report")
 # The paths the sample case runs: real paths of each arm family the script's case table names. No flag is written here.
 SAMPLE_PATHS = ("bin/ci-job", "bin/verdict", "bin/sim-test", "hooks/guard.py", "hooks/guard-set.txt", "hooks/mutate_shared.py",
@@ -77,9 +84,11 @@ RUN_DIR = None
 def setUpModule():
     global RUN_DIR
     RUN_DIR = _test_temp.run_folder()
+    scope.setUpModule()  # test_ci_scope.run makes its scratch repos under its own run folder (the precedent: test_all_jobs_passed)
 
 
 def tearDownModule():
+    scope.tearDownModule()
     _test_temp.rmtree_quiet(RUN_DIR)
 
 
@@ -315,6 +324,39 @@ def proof_problems(head_dir, path, flag, trailer, steps, globs):
     return out
 
 
+def narrowing_problem(where, flag):
+    """The F1 cause of a flag the base sets and the head does not, when no Scope-narrow trailer names it."""
+    return "F1 undeclared narrowing: %s drops %s (base true, head not true) and no Scope-narrow trailer names it" % (where, flag)
+
+
+def compare_outputs(where, base, head):
+    """-> (problems, narrowings, widenings) for one input: `base` and `head` are the two scripts' output dicts on it, and `where` names it.
+    A flag the base sets and the head does not is a narrowing; a flag only the head sets is a widening. `suites` is a list of suites, or
+    `all`: a suite the base picks and the head drops is a problem that no trailer declares (the list is not a flag), and a suite only the
+    head picks is a widening. Each other non-flag output must be equal on both sides (F6)."""
+    problems, narrowings, widenings = [], [], []
+    base_suites, head_suites = base.get("suites", ""), head.get("suites", "")
+    base_all, head_all = base_suites.strip() == "all", head_suites.strip() == "all"
+    base_set, head_set = set(base_suites.split()), set(head_suites.split())
+    if base_all and not head_all:
+        problems.append("F1 suites narrowed on %s: the base runs all suites, the head picks %r" % (where, head_suites))
+    elif not base_all and not head_all and base_set - head_set:
+        problems.append("F1 suites narrowed on %s: the head drops %s" % (where, " ".join(sorted(base_set - head_set))))
+    if (head_all and not base_all) or (not base_all and not head_all and head_set - base_set):
+        widenings.append((where, "suites"))
+    for name in sorted((set(base) | set(head)) - {"suites"}):
+        if name in NON_FLAG_OUTPUTS:
+            if base.get(name) != head.get(name):
+                problems.append("F6 non-flag output %s changed on %s: base %r, head %r" % (name, where, base.get(name), head.get(name)))
+            continue
+        was, now = base.get(name) == "true", head.get(name) == "true"
+        if was and not now:
+            narrowings.append((where, name))
+        elif now and not was:
+            widenings.append((where, name))
+    return problems, narrowings, widenings
+
+
 class Verdict(collections.namedtuple("Verdict", "problems narrowings widenings runs")):
     """problems: one message per cause; narrowings and widenings: (path, flag) pairs; runs: how many script runs the check made."""
 
@@ -331,28 +373,21 @@ def differential(base_dir, head_dir, paths, trailers=(), malformed=()):
             raise AssertionError("F5 the base script fails on %s (exit %d, outputs %s): the oracle is unread, so the result is unknown%s"
                                  % (path, rc, "none" if not outs else "present", " — " + err[-200:] if err else ""))
     for path in paths:
-        base_rc, outs, _ = base[path]
         rc, houts, err = head[path]
         if rc != 0 or not houts:
             problems.append("F4 the head script exits %d on %s and writes %s" % (rc, path, "no output" if not houts else "output"))
             continue
-        for name in sorted(set(outs) | set(houts)):
-            if name in NON_FLAG_OUTPUTS:
-                if outs.get(name) != houts.get(name):
-                    problems.append("F6 non-flag output %s changed on %s: base %r, head %r" % (name, path, outs.get(name), houts.get(name)))
-                continue
-            was, now = outs.get(name) == "true", houts.get(name) == "true"
-            if was and not now:
-                narrowings.append((path, name))
-            elif now and not was:
-                widenings.append((path, name))
+        found, narrowed, widened = compare_outputs(path, base[path][1], houts)
+        problems.extend(found)
+        narrowings.extend(narrowed)
+        widenings.extend(widened)
     steps = head_steps(head_dir)
     globs = guard_input_globs(head_dir)
     proven = {}
     for path, flag in narrowings:
         covering = [t for t in trailers if covers(t, path, flag)]
         if not covering:
-            problems.append("F1 undeclared narrowing: %s drops %s (base true, head not true) and no Scope-narrow trailer names it" % (path, flag))
+            problems.append(narrowing_problem(path, flag))
         for trailer in covering:
             key = (path, flag, trailer.line)
             if key not in proven:
@@ -431,7 +466,7 @@ def replace_once(text, old, new):
     return text.replace(old, new)
 
 
-FIXTURE_FILES = (SCRIPT, WORKFLOW, SELECTOR) + SCOPE_INPUTS
+FIXTURE_FILES = (SCRIPT, WORKFLOW, SELECTOR, GREEN_HEAD, COMMENT_ONLY) + SCOPE_INPUTS
 
 
 # ---- the cases -------------------------------------------------------------------------------------------------------------------
@@ -462,6 +497,34 @@ class ScopeInputs(unittest.TestCase):
         self.assertEqual(script_reads(text), {"lint/layout.json"},
                          "an apostrophe in a comment is no open quote, and a path named in a comment is no read")
 
+    def test_scanner_reads_a_script_named_in_a_substitution_in_quotes(self):
+        text = '[ -n "$(HEAD_SHA="${PR_HEAD:-}" bash "$(dirname "$0")/green-head.sh")" ] && cat landed-dirs.txt\n'
+        self.assertEqual(script_reads(text), {".github/scripts/green-head.sh", "landed-dirs.txt"},
+                         "a `$(` inside double quotes is code: the script it runs is read, and so is the read after the test")
+
+    def test_scanner_reads_a_path_named_in_a_substitution_in_quotes(self):
+        self.assertEqual(script_reads('x="$(cat lint/layout.json)"\n'), {"lint/layout.json"},
+                         "the path a substitution reads is read even when the substitution sits in double quotes")
+
+    def test_scanner_keeps_a_hash_in_a_quote_that_spans_lines_as_text(self):
+        text = "python3 -c '# step one\nprint(1)'; cat lint/layout.json\n"
+        self.assertEqual(script_reads(text), {"lint/layout.json"},
+                         "a `#` inside a quote is text, so the quote closes on its own line and the read after it is seen")
+
+    def test_scanner_keeps_an_apostrophe_inside_double_quotes_as_text(self):
+        self.assertEqual(script_reads('echo "it\'s the layout"; cat lint/layout.json\n'), {"lint/layout.json"},
+                         "an apostrophe inside double quotes is text, not the start of a quote")
+
+    def test_scanner_reads_through_nested_quotes(self):
+        self.assertEqual(script_reads('echo "$(cat lint/layout.json "a \'b\' c")"; cat landed-dirs.txt\n'),
+                         {"lint/layout.json", "landed-dirs.txt"},
+                         "the quotes inside a substitution in double quotes close in turn: the read inside and the read after are seen")
+
+    def test_scanner_fails_on_a_quote_it_cannot_close(self):
+        with self.assertRaises(AssertionError) as caught:
+            script_reads("echo don't; cat landed-dirs.txt\n")
+        self.assertTrue(str(caught.exception).startswith("the scanner cannot tokenize the script"), str(caught.exception))
+
     def test_identical_scope_inputs_skip(self):
         base = make_fixture(new_folder("skip-same-base"))
         head = make_fixture(new_folder("skip-same-head"))
@@ -491,58 +554,95 @@ class ScopeInputs(unittest.TestCase):
 
 
 def script_reads(text):
-    """The repo paths a shell script names as words it may read or run, from its code (comments and quoted text are skipped).
-    A word that ends in `)` and has no `$(` is a case pattern, so it is left out; a `$(dirname ...)/` prefix makes the word relative
-    to .github/scripts, and a bare word is relative to the repo root (the script's working directory)."""
-    lex = shlex.shlex(_strip_comments(text), posix=True)
-    lex.whitespace_split = True
-    lex.commenters = ""
-    try:
-        words = list(lex)
-    except ValueError as caught:
-        raise AssertionError("the scanner cannot tokenize the script: an unbalanced quote remains after comment blanking (%s)" % caught)
+    """The repo paths a shell script names as words it may read or run, from its code. Comments are skipped, quoted text is text (a
+    quote may span lines), and a `$(...)` is code even inside double quotes: its words are read as code of their own. A word that a
+    top-level `)` closes (a case pattern) is left out; a `$(dirname ...)/` prefix makes the word relative to .github/scripts, and a bare
+    word is relative to the repo root (the script's working directory)."""
+    words = []
+    _code(text, 0, False, words)
     found = set()
-    for word in words:
+    for word, closed_by_paren in words:
+        if closed_by_paren and "$(" not in word:
+            continue
         prefix = re.search(r"\$\(dirname[^)]*\)/", word)
         rest = word[prefix.end():] if prefix else word
-        if rest.endswith(")") and "$(" not in word:
-            continue
-        rest = re.sub(r"\)+$", "", rest)
         if not re.fullmatch(r"[A-Za-z0-9_./-]+\.(?:txt|json|py|sh)", rest):
             continue
         found.add(posixpath.normpath(posixpath.join(".github/scripts" if prefix else ".", rest)))
     return found
 
 
-def _strip_comments(text):
-    """Blank each comment of a shell script: a `#` that starts a word outside quotes, to the end of its line. Quotes are tracked across
-    lines, so a multi-line quoted argument (a python snippet) keeps its `#`."""
-    out, i, n, quote = [], 0, len(text), None
+def _unclosed(where):
+    return AssertionError("the scanner cannot tokenize the script: a quote or `$(` is not closed (at character %d)" % where)
+
+
+def _code(text, i, nested, words):
+    """Read shell code from text[i] into `words`, as (word text, closed_by_paren) pairs. With `nested` (inside a `$(`), stop after the `)`
+    that closes it and return the index after it; otherwise read to the end of text and return len(text)."""
+    word, n = [], len(text)
+
+    def flush(closed_by_paren=False):
+        if word:
+            words.append(("".join(word), closed_by_paren))
+            del word[:]
+
     while i < n:
         c = text[i]
-        if quote == "'":
-            out.append(c)
-            quote = None if c == "'" else quote
-            i += 1
-            continue
         if c == "\\" and i + 1 < n:
-            out.append(text[i:i + 2])
+            word.append(text[i:i + 2])
             i += 2
-            continue
-        if quote == '"':
-            out.append(c)
-            quote = None if c == '"' else quote
+        elif c == "'":
+            end = text.find("'", i + 1)
+            if end < 0:
+                raise _unclosed(i)
+            word.append(text[i + 1:end])
+            i = end + 1
+        elif c == '"':
+            i = _double(text, i + 1, word, words)
+        elif text.startswith("$(", i):
+            start = i
+            i = _code(text, i + 2, True, words)
+            word.append(text[start:i])  # the substitution's own text stays in its word; its words are read above
+        elif c == ")" and nested:
+            flush()
+            return i + 1
+        elif c == ")":
+            flush(closed_by_paren=True)
             i += 1
-            continue
-        if c in "'\"":
-            quote = c
-        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
+        elif c == "#" and not word and (i == 0 or text[i - 1] in " \t\n;&()"):
             end = text.find("\n", i)
             i = n if end < 0 else end
-            continue
-        out.append(c)
-        i += 1
-    return "".join(out)
+        elif c in " \t\n;&(":
+            flush()
+            i += 1
+        else:
+            word.append(c)
+            i += 1
+    if nested:
+        raise _unclosed(i)
+    flush()
+    return i
+
+
+def _double(text, i, word, words):
+    """Read a double-quoted string from text[i] (after its opening quote) into `word`, quote marks left out. A `$(` inside it is code.
+    -> the index after the closing quote."""
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "\\" and i + 1 < n:
+            word.append(text[i:i + 2])
+            i += 2
+        elif c == '"':
+            return i + 1
+        elif text.startswith("$(", i):
+            start = i
+            i = _code(text, i + 2, True, words)
+            word.append(text[start:i])
+        else:
+            word.append(c)
+            i += 1
+    raise _unclosed(i)
 
 
 class FixtureFailureClasses(unittest.TestCase):
@@ -711,6 +811,122 @@ class RealHistory(unittest.TestCase):
         base, head, paths, trailers, malformed, label = real_sides("history")
         verdict = differential(base, head, sorted(set(paths) | set(probe_paths(paths))), trailers, malformed)
         self.assertEqual(verdict.problems, [], "\n".join(verdict.problems[:20]))
+
+
+
+
+# ---- diff mode: both scripts on a commit range ------------------------------------------------------------------------------------------
+
+LEG_TIMEOUT = 300  # seconds for one scope.run; a merge queue run's selector can take tens of seconds on a loaded machine
+PROBE_DOC = "docs/design/" + PROBE_NAME + ".md"  # a new file under a landed dir (landed-dirs.txt): the landed rule's added name
+
+
+def side_inputs(folder):
+    """The scope inputs one side's tree holds, in the form scope.run takes them: landed-dirs.txt's lines, guard-inputs.txt's text (None when
+    the side has none) and hooks/guard-set.txt's lines (False when the side has no such file). The side's script reads them from the scratch
+    repo that scope.run makes, so each side's run gets the inputs of its own tree."""
+    def text(rel):
+        raw = read_side(folder, rel)
+        return None if raw is None else raw.decode("utf-8")
+    landed = text("landed-dirs.txt") or ""
+    guard_set = text("hooks/guard-set.txt")
+    return {"landed": landed.splitlines(), "guard_inputs": text(GUARD_INPUTS),
+            "guard_set": False if guard_set is None else guard_set.splitlines()}
+
+
+@functools.lru_cache(maxsize=None)
+def leg_sides():
+    """(base_dir, head_dir) of real_sides, once per run. Never skipped: the leg's green control (base and head alike) must be a real run."""
+    base_dir, head_dir, _, _, _, _ = real_sides("diff-leg")
+    return base_dir, head_dir
+
+
+def leg_outputs(scenario):
+    """-> (base outputs, head outputs): both scripts run by scope.run on the scenario's commits. Each side's script runs from its own tree (its
+    selector and its scope inputs); the commits, the environment and the gh stub are the same for both."""
+    base_dir, head_dir = leg_sides()
+    return tuple(scope.run(script=os.path.join(folder, *SCRIPT.split("/")), timeout=LEG_TIMEOUT, **side_inputs(folder), **scenario)
+                 for folder in (base_dir, head_dir))
+
+
+class DiffModeLeg(unittest.TestCase):
+    """Both scripts on a commit range, with the event and env each branch reads. SCOPE_FILES mode never reaches these branches: `suites` stays
+    `all` there, the guard-inputs pass and the records-only skip do not run, and HEAD...HEAD never fires the landed-dirs rule. A difference
+    fails with the flag or output it changed (compare_outputs). Each case names its scenario; the base outputs are asserted first, so a
+    case that stops reaching its branch fails as it is, not as a pass."""
+
+    def assert_no_difference(self, base, head, where):
+        problems, narrowings, _ = compare_outputs(where, base, head)
+        problems += [narrowing_problem(path, flag) for path, flag in narrowings]
+        self.assertEqual(problems, [], "\n".join(problems))
+
+    def test_a_merge_queue_run_keeps_the_suites_it_picks(self):
+        # F1: the selector's list is what the run runs; a head that picks no suite runs fewer than the base.
+        base, head = leg_outputs(dict(event="merge_group", paths=["lint/test_ci_scope.py"], existing=["lint/test_ci_scope.py"],
+                                      selector_limit=300))
+        self.assertNotEqual(base["suites"].strip(), "all", "the base picks suites on a merge queue run: %r" % base["suites"])
+        self.assertIn("lint/test_ci_scope.py", base["suites"].split(), "the base's pick names the test file it changed")
+        self.assert_no_difference(base, head, "merge_group lint/test_ci_scope.py")
+
+    def test_a_records_only_push_skips_its_suites(self):
+        # F3: the records-only skip is computed only off SCOPE_FILES, after a green head; a head that loses it runs more, and one that
+        # gains it skips a delta it should not.
+        base, head = leg_outputs(dict(paths=["docs/records.md"], green=["bin/ci-job"]))
+        self.assertEqual(base["records_only_skip"], "true", "the base skips a records-only delta after a green head")
+        self.assert_no_difference(base, head, "records-only delta after a green head")
+
+    def test_a_records_only_skip_refuses_a_code_path_in_the_delta(self):
+        # F3: a delta with a path that is not records or comment-only keeps every flag on.
+        base, head = leg_outputs(dict(paths=["docs/records.md", "bin/ci-job"], contents={"bin/ci-job": "changed again\n"},
+                                      green=["bin/ci-job"], green_contents={"bin/ci-job": "changed\n"}))
+        self.assertEqual(base["records_only_skip"], "false", "the base keeps the run for a code path in the delta")
+        self.assert_no_difference(base, head, "delta with bin/ci-job after a green head")
+
+    def test_a_draft_on_a_base_with_no_queue_is_unqueued(self):
+        # F3: a draft on an unqueued base is the one run before nothing, so draft_unqueued is true.
+        base, head = leg_outputs(dict(paths=["README.md"], draft=True, rules=scope.PLAIN_RULES))
+        self.assertEqual(base["draft_unqueued"], "true", "the base marks a draft on an unqueued base unqueued")
+        self.assert_no_difference(base, head, "draft on a base with no queue")
+
+    def test_a_draft_on_a_queued_base_is_not_unqueued(self):
+        # F3: on a queued base the draft run is the one before the queue, so draft_unqueued stays false.
+        base, head = leg_outputs(dict(paths=["README.md"], draft=True, rules=scope.QUEUE_RULES))
+        self.assertEqual(base["draft_unqueued"], "false", "the base leaves a draft on a queued base for the queue")
+        self.assert_no_difference(base, head, "draft on a queued base")
+
+    def test_a_ready_run_on_a_queued_base_with_an_earlier_green_run_is_proven(self):
+        # F3: queued_ready and draft_proven are set only on a ready run of a queued base; draft_proven needs the earlier run of this head.
+        base, head = leg_outputs(dict(paths=["README.md"], pr_action="ready_for_review", rules=scope.QUEUE_RULES,
+                                      runs=[green_reader.checks_run(8, "HEAD")],
+                                      jobs={"8": {"scope": "success", "all-jobs-passed": "success"}}))
+        self.assertEqual((base["queued_ready"], base["draft_proven"]), ("true", "true"), "the base proves the draft: %r" % base)
+        self.assert_no_difference(base, head, "ready run, queued base, green earlier run")
+
+    def test_a_ready_run_on_a_queued_base_without_an_earlier_green_run_is_not_proven(self):
+        # F3: with no readable earlier run, draft_proven is false and the lint jobs run.
+        base, head = leg_outputs(dict(paths=["README.md"], pr_action="ready_for_review", rules=scope.QUEUE_RULES))
+        self.assertEqual((base["queued_ready"], base["draft_proven"]), ("true", "false"), "no earlier run: %r" % base)
+        self.assert_no_difference(base, head, "ready run, queued base, no earlier run")
+
+    def test_a_guard_input_path_keeps_the_windows_guard(self):
+        # F2: an agents/*.md path is a guard input, so the guard-inputs pass turns windows_guard on.
+        base, head = leg_outputs(dict(paths=["agents/builder.md"], existing=["agents/builder.md"]))
+        self.assertEqual(base["windows_guard"], "true", "the base's guard-inputs pass turns windows_guard on for agents/builder.md")
+        self.assert_no_difference(base, head, "agents/builder.md")
+
+    def test_a_new_file_under_a_landed_dir_turns_on_its_arms(self):
+        # F2: the landed-dirs rule (diff mode, the non-SCOPE_FILES read) turns code, guard and windows_guard on for a new landed file.
+        base, head = leg_outputs(dict(paths=[PROBE_DOC]))
+        self.assertEqual([base[name] for name in ("code", "guard", "windows_guard")], ["true"] * 3,
+                         "the base turns the arms on for a new file under docs/design")
+        self.assert_no_difference(base, head, PROBE_DOC + " (diff mode)")
+
+    def test_a_scope_files_run_turns_on_the_arms_of_a_new_landed_file(self):
+        # F2: the same rule in SCOPE_FILES mode, read over the real range (the branch that runs with a SCOPE_FILES list).
+        base, head = leg_outputs(dict(paths=[PROBE_DOC], scope_files=[PROBE_DOC]))
+        self.assertEqual([base[name] for name in ("code", "guard", "windows_guard")], ["true"] * 3,
+                         "the base turns the arms on for a new landed file named in SCOPE_FILES")
+        self.assert_no_difference(base, head, PROBE_DOC + " (SCOPE_FILES)")
 
 
 if __name__ == "__main__":
