@@ -319,9 +319,9 @@ def run_config_report(hook, env=None):
 
 # The one home of the landing-turn drive: one human message, one Bash call (a git write unless the
 # caller names another command), then the reply, run through main() as the Stop hook.
-def landed_run(folder, reply, command="git commit -m x", cwd=None):
+def landed_run(folder, reply, command="git commit -m x", cwd=None, extra=()):
     records = [human("do the task"), tool_use_msg("Bash", {"command": command}), tool_result_msg(),
-               assistant_text(reply)]
+               *extra, assistant_text(reply)]
     path = write_transcript(records, folder)
     hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False}
     if cwd is not None:  # the repo the hook reads its waiting page from (the Pick guard)
@@ -957,8 +957,8 @@ class PlainFormTests(unittest.TestCase):
         self.bare = os.path.join(self.tmp.name, "bare")
         os.makedirs(os.path.join(self.bare, ".git"))
 
-    def verdict(self, reply, cwd=None):
-        run = landed_run(self.tmp.name, reply, cwd=cwd)
+    def verdict(self, reply, cwd=None, extra=()):
+        run = landed_run(self.tmp.name, reply, cwd=cwd, extra=extra)
         self.assertEqual(run.returncode, 0)
         return json.loads(run.stdout) if run.stdout.strip() else None
 
@@ -976,9 +976,9 @@ class PlainFormTests(unittest.TestCase):
     def assert_allowed(self, reply, cwd=None):
         self.assertIsNone(self.verdict(reply, cwd), "a false block for: " + reply)
 
-    def assert_no_block(self, reply, cwd=None):
+    def assert_no_block(self, reply, cwd=None, extra=()):
         # A systemMessage note is no block. Only a decision stops the reply.
-        out = self.verdict(reply, cwd) or {}
+        out = self.verdict(reply, cwd, extra) or {}
         self.assertNotIn("decision", out, "a block for: %s: %s" % (reply, out.get("reason")))
 
     def test_pf_red_sample_trips_all_three(self):
@@ -1053,16 +1053,18 @@ class PlainFormTests(unittest.TestCase):
 
     def test_pf_allowed_contradiction_with_a_question(self):
         # A contradiction with an Input Needed question passes with no block at all. The run names a repo with no
-        # waiting page, so the Pick guard can only note the question, never block it.
+        # waiting page, so the Pick guard can only note the question, never block it. The pick cites a finished refuter
+        # run (rule consult-before-ask), so the consult rule passes it too.
         rows = [
             "Which row stands, the ask or the deny?",
-            "Pick one:\n" + "".join("> %s\n" % line for line in PICK_FORM_LINES) +
+            "Pick one:\n" + "".join("> %s\n" % line for line in CITED_FORM_LINES) +
             "> A: ask (my pick)\n> B: deny\n> Departs from: main keeps both rows as written — the owner "
             "picks which one stands",
         ]
         for needed in rows:
             with self.subTest(needed=needed):
-                self.assert_no_block(self.report("Contradiction: the two rows disagree.", needed), self.bare)
+                self.assert_no_block(self.report("Contradiction: the two rows disagree.", needed), self.bare,
+                                     extra=refuter_run_records())
 
     def test_pf_allowed_no_contradiction_words(self):
         self.assert_allowed(self.report("none"))
@@ -4275,6 +4277,7 @@ PICK_FORM_LINES = ["Goal: the stamp check runs in the lint job",
 # CITED_BASED is the Based on line that cites tcj's finished run; refuter_run_records() is that run's records for a turn.
 PICK_BASED = PICK_FORM_LINES[2]
 CITED_BASED = "Based on (assumed): refuter run (Refuter: %s) read the pick" % tcj.CB_RUN
+CITED_FORM_LINES = [line.replace(PICK_BASED, CITED_BASED) for line in PICK_FORM_LINES]  # the form lines, the Based on line cited
 
 
 def refuter_run_records():
@@ -4550,9 +4553,10 @@ class PickGuardTests(unittest.TestCase):
     def test_pk_green_wait_without_a_waiting_page_is_not_blocked(self):
         # Catches: a repo with no waiting page (no extras file, or one with no waiting-page key) blocked on
         # the wait. Such a pick is not blocked; the hook says it was not sent (spec v2, "No page").
+        # The pick cites a finished refuter run (rule consult-before-ask), so only the wait is in question.
         reply = ("> **Done** OTHER read the code\n"
                  "> **Input Needed** Two ways. After 5 minutes unanswered it goes to the waiting page.\n"
-                 + "".join("> %s\n" % line for line in PICK_FORM_LINES)
+                 + "".join("> %s\n" % line for line in CITED_FORM_LINES)
                  + "> A (my pick): fold the guard\n> B: add a second hook\n> " + self.DEPARTS_LINE + "\n"
                  "> **Next** wait")
         bare = os.path.join(self.tmp.name, "bare")
@@ -4564,7 +4568,7 @@ class PickGuardTests(unittest.TestCase):
             json.dump({"kinds": {}}, f)
         for repo in (bare, nokey):
             with self.subTest(repo=repo):
-                out = self.verdict(reply, repo=repo)
+                out = self.verdict(reply, extra=refuter_run_records(), repo=repo)
                 self.assertIsNotNone(out, "the unsent pick was not reported")
                 self.assertNotEqual(out.get("decision"), "block", out)
                 self.assertIn("no waiting page", out.get("systemMessage", ""))
@@ -5010,6 +5014,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                ["A (my pick): fold the guard", "B: add a second hook", DEPARTS])
     LINKED = PICK + [PAGE]
     CITED = [line.replace(PICK_BASED, CITED_BASED) for line in PICK]  # PICK, its Based on line citing a finished refuter run
+    CITED_PROMISE = [line.replace(PICK_BASED, CITED_BASED) for line in PROMISE]  # PROMISE, cited the same way
     QUESTION = ["Close q_max #969 as replaced by #1010?"]
     NO_KEY = object()  # make_repo's writer default: the extras file holds no "page-writer" key
 
@@ -5231,13 +5236,14 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
 
     def test_qm_green_no_page_is_not_blocked_and_says_so(self):
         # Catches: a repo with no waiting page (or no repo) blocked, or the pick left unreported.
+        # Each pick cites a finished refuter run (rule consult-before-ask), so only the no-page route is in question.
         bare = self.make_repo("bare", page=False)
         loose = os.path.join(self.run_dir, "loose")
         os.makedirs(loose)
-        for label, body, repo in (("pick", self.PICK, bare), ("promise", self.PROMISE, bare),
-                                  ("no repo", self.PICK, loose)):
+        for label, body, repo in (("pick", self.CITED, bare), ("promise", self.CITED_PROMISE, bare),
+                                  ("no repo", self.CITED, loose)):
             with self.subTest(case=label):
-                out = self.stop([human("decide"), assistant_text(self.reply(body))], repo=repo)
+                out = self.stop([human("decide"), *refuter_run_records(), assistant_text(self.reply(body))], repo=repo)
                 self.assertIsNotNone(out, "the unsent pick was not reported")
                 self.assertNotEqual(out.get("decision"), "block", out)
                 self.assertIn("pick not sent", out.get("systemMessage", ""))
@@ -5501,7 +5507,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
             with self.subTest(key=value):
                 repo = self.make_repo("na_key_%d" % index, writer=value)
                 self.assertEqual(self.extras_key(repo), value, "scope: the repo's extras file does not hold the key as set")
-                out = self.stop([human("decide"), assistant_text(self.reply(self.PICK))], repo=repo)
+                out = self.stop([human("decide"), *refuter_run_records(), assistant_text(self.reply(self.CITED))], repo=repo)
                 self.assertNotEqual((out or {}).get("decision"), "block",
                                     "a question with no send was blocked under the N/A page writer key %r: %s" % (value, out))
 
@@ -5510,7 +5516,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         # writer the check asks for no send and no item, and prints one note that says so.
         repo = self.make_repo("na_note", writer="none")
         self.assertEqual(self.extras_key(repo), "none", "scope: the repo's extras file does not hold the key as set")
-        out = self.stop([human("decide"), assistant_text(self.reply(self.PICK))], repo=repo)
+        out = self.stop([human("decide"), *refuter_run_records(), assistant_text(self.reply(self.CITED))], repo=repo)
         self.assertIsNotNone(out, "no note printed: a question under the none page-writer key left no trace")
         self.assertNotEqual(out.get("decision"), "block", out)
         note = out.get("systemMessage", "")
