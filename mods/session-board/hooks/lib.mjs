@@ -580,7 +580,7 @@ export function brakeReadout(windows, now, lines, custom) {
 }
 
 // The pane's status lines for a level (null with no reading): "All is well." when no line is crossed, else the crossed lines,
-// highest first. The top line shows all its effects, a line under it its first. The load mode never enters it.
+// highest first. The top line shows all its effects, a line under it its first. The brake mode never enters it.
 export function brakeSummary(level, lines) {
   if (typeof level !== 'number') return []
   const rows = brakeRows(lines)

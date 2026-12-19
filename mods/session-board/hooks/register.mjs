@@ -369,9 +369,10 @@ async function windDown($) {
 
 // The lines in force, read from the store at each reading: one bounded store read, no process, no timer. A value that is
 // missing, bad or out of order, or a read that fails, gives the defaults, so the brake never turns off.
-async function readLines($) {
+// With strict set, a failed read throws instead: a pane press must never build or save lines from the defaults it fell back to.
+async function readLines($, strict = false) {
   let raw = null
-  try { raw = await bounded($, $.store.get(BRAKE_LEVELS_KEY)) } catch { raw = null }
+  try { raw = await bounded($, $.store.get(BRAKE_LEVELS_KEY)) } catch (err) { if (strict) throw err }
   const { lines, custom } = brakeLines(raw)
   brake = { lines, custom, rows: brakeRows(lines) }
 }
@@ -1023,7 +1024,7 @@ async function openBrakePane($) {
     const opened = await $.ui.open({ id: BRAKE_PANE, title: 'Brake' })
     brakeOpen = !!(opened && opened.isPlaced) // a host that places no pane never sends its close
     $.ui.invalidate('ui.render')
-  } catch { brakeOpen = false }
+  } catch (err) { brakeOpen = false; note($, 'brake pane not opened: ' + (err && err.message)) }
 }
 
 // Each press ends in a redraw. A press never throws: a failure is its answer beside the control.
@@ -1032,9 +1033,14 @@ async function brakePress($, field, work) {
   $.ui.invalidate('ui.render')
 }
 
+// The failure a press shows when the saved lines cannot be read: a draft built from the defaults could save them over the person's lines.
+const unreadable = err => `Not done, nothing saved. The saved lines could not be read (${clean(err && err.message, 60)}).`
+
 const openLine = ($, i) => brakePress($, 'lines', async () => {
-  if (!usageWindows.length) await readLines($) // no reading has read the saved lines yet, and the draft starts from them
-  brakeDraft = { lines: brakeDraft ? brakeDraft.lines : brake.lines.slice(), sel: i }
+  if (!brakeDraft) {
+    try { await readLines($, true) } catch (err) { return unreadable(err) } // the draft starts from the lines in force, read now
+    brakeDraft = { lines: brake.lines.slice(), sel: i }
+  } else brakeDraft.sel = i
 })
 
 // One percent per press. A move that breaks the order, or leaves 1 to 100, changes nothing and says which line stops it.
@@ -1048,10 +1054,14 @@ const stepLine = ($, i, dir) => brakePress($, 'lines', async () => {
   return ''
 })
 
-const saveLines = ($, lines) => brakePress($, 'lines', async () => {
+// pick is read inside the press, so a press from a tree drawn before the draft closed finds no draft and writes nothing.
+const saveLines = ($, pick) => brakePress($, 'lines', async () => {
+  const lines = pick()
+  if (!lines) return brakeNote.lines
+  try { await readLines($, true) } catch (err) { return unreadable(err) }
   if (!(await linesSave($, lines))) return 'Not saved. The lines must be five ascending numbers from 1 to 100.'
   brakeDraft = null
-  return 'Saved. New lines reach every session on this machine at its next reading.'
+  return 'Saved. The lines reach every session at its next reading.'
 })
 
 const cancelLines = $ => brakePress($, 'lines', async () => { brakeDraft = null })
@@ -1109,7 +1119,7 @@ async function brakePaneTree($, Box, Text, Button) {
     ...(brakeDraft && brakeDraft.sel === i ? { variant: 'primary' } : {}),
     onPress: () => openLine($, i),
   })))
-  const reset = brake.custom ? [Button({ key: 'reset-lines', label: 'Reset to defaults', onPress: () => saveLines($, BRAKE_DEFAULT_LINES.slice()) })] : []
+  const reset = brake.custom ? [Button({ key: 'reset-lines', label: 'Reset to defaults', onPress: () => saveLines($, () => BRAKE_DEFAULT_LINES.slice()) })] : []
   const edit = brakeDraft ? (() => {
     const i = brakeDraft.sel
     const r = rows[i]
@@ -1118,8 +1128,8 @@ async function brakePaneTree($, Box, Text, Button) {
       box({ gap: 'xs' }, Button({ key: 'minus-' + r.word, label: '-', onPress: () => stepLine($, i, -1) }), text(`${lines[i]}%`, { bold: true }), Button({ key: 'plus-' + r.word, label: '+', onPress: () => stepLine($, i, 1) })),
       brakeNote.lines ? text(brakeNote.lines, { color: 'error' }) : null,
       ...r.effects.map(f => text(f, { dimColor: true })),
-      box({ gap: 'xs', flexWrap: 'wrap' }, Button({ key: 'save-lines', label: 'Save lines', variant: 'primary', onPress: () => saveLines($, brakeDraft.lines.slice()) }), Button({ key: 'cancel-lines', label: 'Cancel', onPress: () => cancelLines($) }), ...reset),
-      text('Not saved yet. New lines reach every session on this machine at its next reading.', { dimColor: true }))
+      box({ gap: 'xs', flexWrap: 'wrap' }, Button({ key: 'save-lines', label: 'Save lines', variant: 'primary', onPress: () => saveLines($, () => brakeDraft && brakeDraft.lines.slice()) }), Button({ key: 'cancel-lines', label: 'Cancel', onPress: () => cancelLines($) }), ...reset),
+      text('Not saved yet. Saved lines reach every session at its next reading.', { dimColor: true }))
   })() : null
   const lineBlock = box({ flexDirection: 'column', gap: 'xs' },
     text(`Lines (${brake.custom ? 'saved with /brake' : 'default'})`, { bold: true }),
