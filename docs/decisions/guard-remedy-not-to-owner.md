@@ -134,7 +134,7 @@ Text: two inline facts in `recovered_problem`. The two line forms below live her
   - `Handoff gave: <facts the handoff supplied that the summary did not>`, or `Handoff gave: none`.
 - If a Recovered item names no source, end it with git, page or digest. Items split on ";" outside parentheses. An item that starts with "none" or "nothing" needs no source.
 
-### Consult guard (any reply with a pick asked through the question box)
+### Consult guard (any reply with a pick)
 
 Text: `CONSULT_FACT` and `CONSULT_REMEDY` in `hooks/guard_search_claim.py`, in the owner line. Rule `consult-before-ask` (a question with options reaches the owner after a refuter run or a send to the consultant read it; decision `plan-refuter`).
 

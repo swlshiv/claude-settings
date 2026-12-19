@@ -4105,15 +4105,15 @@ def _without_option_key(line) -> str:
 def folded_in(text, label) -> bool:
     """True when the folded `label` stands in the folded `text` as a phrase: whole words, set off before and after by the
     text's start or end, a mark (`: , ; ( " ' / -`, or `?` or `.` and a space, before, `, ; . : ) ( " ' / ? ! -` after, each line's end counting as one) or
-    `or`, `and`, `vs`; an option key (`a)`, `1.`) at a line start is no part of the line. The one comparison of an option against a brief: `Yes` is not found in `the yes path`, nor `No` in
-    `no rollback`, nor `No` in `know`."""
-    want = _fold(label)
-    if not want:
-        return False
+    `or`, `and`, `vs`; an option key (`a)`, `1.`) at a line start is no part of the line, or of the label. A keyed label also
+    stands as written, for a list inside one line. The one comparison of an option against a brief: `Yes` is not found in
+    `the yes path`, nor `No` in `no rollback`, nor `No` in `know`."""
+    wants = {_fold(label), _fold(_without_option_key(str(label)))} - {""}
     flat = " ; ".join(_fold(_without_option_key(line)) for line in str(text).splitlines() if line.strip())
-    for found in re.finditer(r"(?<!\w)%s(?!\w)" % re.escape(want), flat):
-        if _PHRASE_OPEN.search(flat[:found.start()]) and _PHRASE_CLOSE.search(flat[found.end():]):
-            return True
+    for want in wants:
+        for found in re.finditer(r"(?<!\w)%s(?!\w)" % re.escape(want), flat):
+            if _PHRASE_OPEN.search(flat[:found.start()]) and _PHRASE_CLOSE.search(flat[found.end():]):
+                return True
     return False
 
 

@@ -42,15 +42,15 @@ owner only when the session holds one of these:
   The id must be a finished refuter run of the session; a background run counts once it has finished. A refuter whose brief only
   points at a file passes when its id is cited.
 - With no id cited: a finished refuter run whose whole brief holds every option label as a phrase, compared folded.
-  A label stands as a phrase when it is set off by punctuation, a line end, `or`, `and`, `vs`, or an option key (`a)`, `1.`) at a line start: `Yes` is not in "the yes path".
+  A label stands as a phrase when it is set off by punctuation, a line end, `or`, `and`, `vs`, or an option key (`a)`, `1.`) at a line start: `Yes` is not in "the yes path". A label's own option key is no part of it.
 - A delivered send to the consultant's lease id (`own_session.lease_send_id`), which backs every question of the call.
 
 Exempt: a question with the line `Owner-only: meaning` (what he means) or `Owner-only: test` (a test only he can
 run). The reason comes from that list, in `question_form.CONSULT_EXEMPT_REASONS`; a grant is no reason, and free text does
 not pass. A write of a waiting-page item is exempt: a session relays it, and the page writer vets it (decision
-`shared-savings-every-surface`). A Stop check judges a pick only when its turn holds the session's own box call and no relay:
-a send to the page writer or the parent, or a write of the page's items. A report pick that was never asked, with no box call
-in its turn, is left to the Pick guard.
+`shared-savings-every-surface`). The reply is an ask: a Stop check judges every Input Needed pick, with a box call in its
+turn or none, in a repo with a waiting page or with none. It skips a pick its turn relays: a send to the page writer or
+the parent, or a write of the page's items.
 
 The refusal tells the session to spawn a refuter, or send to the consultant, with the question, its options and its lean,
 word for word, to read the report, to cite the refuter's agent id on a `Refuter:` line, and to ask again.
@@ -61,8 +61,8 @@ reader of the evidence. The question's own lines (cite, exempt line, option labe
 A missing or unreadable transcript allows, with one stderr line: unknown is not clear.
 
 Cost. No new process, file, log or timer. At most one transcript read per AskUserQuestion call, or per Stop whose Input
-Needed holds a pick asked through the box. `git for-each-ref` (at most one local read of the consultant lease) starts only when no
-refuter run backs the question.
+Needed holds a pick. Only when no refuter run backs the question: at most one local read each of the consultant lease and the
+triage lease (`git for-each-ref`), and, in a turn with a send, one read of the session's own record for its parent id.
 
 Known gaps. The exempt line is declared by the session; no code checks that the question is the owner's alone. A cited
 id passes whatever its run's brief held, so a refuter that read another question backs this one: the same weakness as the plan

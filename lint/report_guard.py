@@ -2489,19 +2489,19 @@ def based_source_problem(records, text):
 
 
 def consult_problem(records, turn, text, hook):
-    """The refusal text when this turn asks a pick through the question box and the session holds no consult for it (rule
-    `consult-before-ask`), else ''. A consult is a refuter run that the pick cites by agent id or whose brief holds its options,
-    or a delivered send to the consultant (hooks/guard_search_claim.py consult_gap, the one reader, shared with the box). It
-    judges only a turn that holds the session's own AskUserQuestion call and no relay: a send to the page writer or the parent, or
-    a write of the waiting page's items, hands the question to another session; a send to any other session does not, and an unsent pick is left to the Pick guard. A pick that declares
-    `Owner-only: meaning` or `Owner-only: test` passes. Cost: one regex read of the item; the records are read only for such a
-    pick, and the lease reads (one local git start each) only when no refuter run backs it."""
+    """The refusal text when Input Needed asks a pick and the session holds no consult for it (rule `consult-before-ask`),
+    else ''. The reply is an ask, with a question box in the turn or none, in a repo with a waiting page or with none. A
+    consult is a refuter run that the pick cites by agent id or whose brief holds its options, or a delivered send to the
+    consultant (hooks/guard_search_claim.py consult_gap, the one reader, shared with the box). A turn that relays the pick
+    is not judged: a send to the page writer or the parent, or a write of the waiting page's items, hands the question to
+    another session; a send to any other session does not. A pick that declares `Owner-only: meaning` or `Owner-only: test`
+    passes. Cost: one regex read of the item; the records are read only for such a pick. Only when no refuter run backs it:
+    the lease reads (one local git start each), and, for a turn that sent something, one read of the session's own record
+    for a lane's parent id."""
     section = reply_input_needed(text)
     if not section.strip() or not reply_offers_a_pick(section):
         return ""
     uses, sends = _turn_acts(records, turn, {})
-    if not any(u.get("name") == ASK_TOOL for u in uses):
-        return ""
     root = repo_root(hook.get("cwd"))
     writes = [u for u in uses if str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(u.get("input"), dict)
               and items_write(u["input"], tool_verb(u.get("name")))]
@@ -2517,8 +2517,12 @@ def consult_problem(records, turn, text, hook):
     units = [(q, question_form.reply_option_texts(q)) for q in question_form.reply_questions(section) if reply_offers_a_pick(q)]
     if not guard_search_claim.consult_gap(records, units):  # a refuter run backs it: no git read
         return ""
-    if any(sends) and root:  # a send to the lease or key writer is a relay too
-        relay = {_triage_send_id(root), layout.page_writer_key(root)} - {None, ""}
+    if any(sends):  # a send to a lane's parent id, or to the lease or key writer, is a relay too
+        from override import remote_session_id
+        own_id = remote_session_id()
+        _, parent = _own_lane_read(hook.get("transcript_path"), own_id) if own_id else (False, None)
+        writers = {_triage_send_id(root), layout.page_writer_key(root)} if root else set()
+        relay = (writers | {parent}) - {None, ""}
         if any(t & relay for t in sends):
             return ""
     if not guard_search_claim.consult_gap(records, units, root or ""):  # the consultant's lease: one local git read
