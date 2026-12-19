@@ -1,0 +1,1 @@
+- stub-npm-duplicate: hooks/test_install_src.sh has two stubs of npm and npx, stub_npm (line 1890) and npm_stub_bin (line 6974). Fold one into the other. The stub_npm comment (lines 1888-1889) says a cloud install runs npm ci and npx playwright install, but install.sh:1765 skips both when CLOUD=1. Seen: 2026-12-17 x1

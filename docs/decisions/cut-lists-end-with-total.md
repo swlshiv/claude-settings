@@ -23,7 +23,7 @@ Mistake: a cut list with no total was read as the whole list (12 Dec 2026). A se
 
 Harm: the owner was told five findings when there were 20. Each tool that cuts a list this way can do the same.
 
-Risk kind: incident, per `building-guard-needs-incident`: the five of 20 findings above.
+Risk kind: incident, per `building-guard-needs-mistake-or-grant`: the five of 20 findings above.
 
 ## Named limits
 

@@ -5,6 +5,7 @@ Messaging covers messages between sessions and relays. It says how words travel 
 ## Members
 
 - record: session-messages
+- record: intercom
 - record: sendmessage-session-id-refused
 - record: brief-ids-in-roster
 - record: trust-error-docs-silent
