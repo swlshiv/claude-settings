@@ -3161,11 +3161,9 @@ class ScopedRepo:
 
     @staticmethod
     def turned_on(flags):
-        """The job and suite flags that are on. Not mutation_report (it is set only for a batch branch), not the lint_* flags: merge
-        counts no lint as a job, since every merge runs the lints anyway (ci-job checks --lint), and not the doc_* flags, which a prose
-        change sets and the express check lets through. Not pr_full either."""
-        # pr_full is inverse: true means a full run, so it reads on for every normal PR. It is not a scope a PR turns on.
-        return sorted(k for k, v in flags.items() if k not in ("mutation_report", "pr_full") and not k.startswith(("lint_", "doc_")) and v != "false")
+        """The job and suite flags that are on, counted by merge.flags_on. mutation_report is set only for a batch branch, and pr_full
+        is inverse (true means a full run, so it reads on for every normal PR): both are skipped."""
+        return merge.flags_on(flags, "mutation_report", "pr_full")
 
     @staticmethod
     def lints_on(flags):
