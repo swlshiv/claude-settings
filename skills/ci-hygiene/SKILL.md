@@ -68,11 +68,11 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    only the `ste-lint` and `zizmor` pins. Other claude-settings pins can drift unseen.
    Other pins keep full-SHA pinning, except `all-jobs-passed`, which pins `@stable`. Which bot, if
 any, bumps them is set per repo.
-8. **Batch lanes.** Degen and home switch to the per-lane flow on stable now (ruling `own-degen-home-switch-now`, degen and home switch now). Every repo except degen and home waits for the drain, and the batch rules below stay live there until the cutover (decision `all-repos-switch-together`).
+8. **Batch lanes.** Every repo runs the per-lane flow (decision `all-repos-switch-together`). The batch rules below apply when the situation calls for a batch.
 
-   Per-lane flow (in use in degen and home; target, not live elsewhere): each PR merges alone through the merge tool, on its own green run and the review its risk needs, or joins a batch by the situation (rule `git-integration-branch-merge`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). Joining a batch after the cutover is decided by the batch verdict, not a count: `combine_train.batch_verdict` folds a backlog when k lane lints cost more minutes than one batch lint plus the clash rate times one rebuild, on measures read from the closed integration PRs, and any unknown measure goes alone (decision `session-tiers`, 'Merge alone or combine', design item 2; owner 15:27 CST Nov 25: no fixed count triggers a batch). Each lane PR goes ready after its last review, and again after any return to draft. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup or a local lane-lint PASS or the green rollup of the head under this tool's own heal commits (decision `merge-needs-current-base`; decision `draft-until-reviewed`, owner ruling 2026-11-20 13:06 CST). Lint first by default where the lint is likely to finish before CI (decision `draft-until-reviewed`, ruling Q2, when a lane PR goes ready; owner, 12:44 CST Dec 1, 2026: "correct"); the lint waits on the load brake (decision `machine-load-brake`). After a merge, main's run skips when a passing PR run proved the tree (rule `roles-each-layer-proves-once`). A breaking merge is one after which main's newest finished run is red. Its revert PR is an ordinary lane PR, with no flag on a known red (decision `no-merge-onto-red-main`). A PR may merge onto a red main (owner ruling Q5 v, 2026-11-20 10:42 CST): the red becomes the top lane, by revert or fix: its first act is a rerun of the failed jobs, then the revert-or-fix lane if the rerun stays red (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026), and the merge tool prints main's red checks and failing tests on each merge. A revert merged with its tree proven reads main green, so the red line stops (owner ruling `own-823-b-revert-merge-lifts-red`, 2026-11-14 15:04 CST).
+   Per-lane flow: each PR merges alone through the merge tool, on its own green run and the review its risk needs, or joins a batch by the situation (rule `git-integration-branch-merge`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). Joining a batch is decided by the batch verdict, not a count: `combine_train.batch_verdict` folds a backlog when k lane lints cost more minutes than one batch lint plus the clash rate times one rebuild, on measures read from the closed integration PRs, and any unknown measure goes alone (decision `session-tiers`, 'Merge alone or combine', design item 2; owner 15:27 CST Nov 25: no fixed count triggers a batch). Each lane PR goes ready after its last review, and again after any return to draft. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup or a local lane-lint PASS or the green rollup of the head under this tool's own heal commits (decision `merge-needs-current-base`; decision `draft-until-reviewed`, owner ruling 2026-11-20 13:06 CST). Lint first by default where the lint is likely to finish before CI (decision `draft-until-reviewed`, ruling Q2, when a lane PR goes ready; owner, 12:44 CST Dec 1, 2026: "correct"); the lint waits on the load brake (decision `machine-load-brake`). After a merge, main's run skips when a passing PR run proved the tree (rule `roles-each-layer-proves-once`). A breaking merge is one after which main's newest finished run is red. Its revert PR is an ordinary lane PR, with no flag on a known red (decision `no-merge-onto-red-main`). A PR may merge onto a red main (owner ruling Q5 v, 2026-11-20 10:42 CST): the red becomes the top lane, by revert or fix: its first act is a rerun of the failed jobs, then the revert-or-fix lane if the rerun stays red (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026), and the merge tool prints main's red checks and failing tests on each merge. A revert merged with its tree proven reads main green, so the red line stops (owner ruling `own-823-b-revert-merge-lifts-red`, 2026-11-14 15:04 CST).
 
-   Until the cutover, every repo except degen and home combines lanes into one integration branch and one integration PR when the situation calls for it (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). A batch runs one
+   Every repo combines lanes into one integration branch and one integration PR when the situation calls for it (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). A batch runs one
    CI run (rule `git-integration-branch-merge`, one CI run per batch). Only the integration PR goes
    ready. Each lane PR stays a draft until the integration PR merges. A lane runs
    `~/.claude/bin/merge --lane-lint <pr>` before it hands off, and the batch runner runs it again on
@@ -92,10 +92,8 @@ any, bumps them is set per repo.
    mark the integration PR ready, with no rebuild between. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or a batch-head lane-lint PASS
    (decision `draft-until-reviewed`). A draft run skips every job, so never rebuild a draft batch
    only to close it. The
-   next batch builds and runs on top of the one in CI. While its head holds the running batch's head,
-   the running batch may merge (decision `no-merge-during-batch-ci`, the contains rule). A drop
-   changes the running batch's head, so the brake refuses that merge until the next batch is built
-   on the new head.
+   next batch builds and runs on top of the one in CI. A drop
+   changes the running batch's head, so the next batch is built on the new head before the running batch merges.
    A PR that merges alone uses `merge <pr> --confirm`, which takes one PR, with no batch to build, freeze, blame or stack.
    Never push to a ready PR while its CI run can still go green. A late lane joins the next batch.
    Once a job is red, push the lane drop or the lane fix at once. The push cancels the old run, and
@@ -127,8 +125,7 @@ any, bumps them is set per repo.
    `batch-freeze-lane-set`). Fix the dropped lane in its own lane. It joins the next batch after its fix. A lane that failed
    round 3 (rule `roles-review-cap-three`, three review rounds) is the exception. Drop it. Its part that works lands in its own
    pull request, and the rest goes in a new lane that starts at round 1 (decision `hold-unsafe-after-round-3`). Nothing waits for the owner.
-   Until the cutover, no merge to main while a batch's run is in progress. The owner is included. Decision
-   `no-merge-during-batch-ci` (no merge while a batch runs) holds the rule. A merge needs a green
+   Another ready PR's run holds no merge. A merge needs a green
    run, or a lane-lint PASS on a pending one, and a clean merge with the base tip (decision
    `merge-needs-current-base`). The head need not hold the tip.
    Ready express lanes share one express batch, ahead of every other lane (decision `express-batch`).
@@ -180,7 +177,7 @@ any, bumps them is set per repo.
    the head and main's tip, a conflict still stops it, and its PASS names the head the branch holds (owner,
    23:31 CST Nov 28, 2026, question 20, option 20a, "approved"; decision `merge-needs-current-base`). The
    `--ready` step merges main into no head: a clean head is kept and the green draft run stands (owner, 21:53 CST Dec 7, 2026, extending pick 1072 a; decision `merge-needs-current-base`).
-   Until the cutover, every repo except degen and home batches across sessions too (`git-integration-branch-merge`).
+   Batches across sessions follow the same situation rule, in every repo (`git-integration-branch-merge`).
 9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`. A push starts no
    notice. Where the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route
    pr-ready-mcp-cloud). Never mark before `--ready` has run. After the draft run of the pushed head shows, mark ready, then run `merge <pr> --confirm`. The tool's printed hint gives those last two steps (decision `records-index-at-merge`). The same CI-wake notice is meant to follow (decision `ci-wait-reads-run-status`; unmeasured in cloud), so

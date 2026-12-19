@@ -1,0 +1,1 @@
+- gh-shim-app-404-not-resent: merge.py APP_REFUSED matches 401, 403 and 429 only, so the merge tool does not send an App read again after a 404 and a private repo outside the installation reads as missing there; the shim's SHIM_REFUSED adds 404 and sends it again as the owner (decision gh-api-budget). Seen: 2026-12-17 x1
