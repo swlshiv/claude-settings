@@ -73,9 +73,10 @@ class CiteTests(unittest.TestCase):
     def decision(self, text):
         self.put("docs/decisions/x.md", text)
 
-    def steps(self, files, origin=False):
-        """The record branch: one commit on `roadmap` whose roadmap/data/steps holds each {name: text}. With origin,
-        the commit lives on a bare origin only, the state a fetch leaves: no local ref."""
+    def steps(self, files, local_only=False):
+        """The record branch: one commit whose roadmap/data/steps holds each {name: text}. By default the commit lives on a
+        bare origin only, the state a fetch leaves: no local ref, and origin's ref is the one the check reads. With
+        local_only, the commit is a local branch alone, which the check must not read."""
         env = dict(os.environ, GIT_INDEX_FILE=os.path.join(self.root, ".git", "record-index"))
         self.git("read-tree", "--empty", env=env)
         for name, text in files.items():
@@ -84,15 +85,16 @@ class CiteTests(unittest.TestCase):
         tree = self.git("write-tree", env=env).strip()
         commit = self.git("commit-tree", tree, "-m", "record", env=env).strip()
         self.git("update-ref", "refs/heads/roadmap", commit)
-        if origin:
-            bare = tempfile.mkdtemp(prefix="origin-", dir=RUN_FOLDER)
-            self.addCleanup(tracked_tree.rm_tree, bare)
-            subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)
-            self.git("remote", "add", "origin", bare)
-            self.git("push", "-q", "origin", "roadmap")
-            self.git("update-ref", "-d", "refs/heads/roadmap")
-            self.assertTrue(self.ref_exists("refs/remotes/origin/roadmap"), "the fixture lost origin's record ref")  # scope: the fixture
-            self.assertFalse(self.ref_exists("refs/heads/roadmap"), "the fixture kept the local record ref")
+        if local_only:
+            return
+        bare = tempfile.mkdtemp(prefix="origin-", dir=RUN_FOLDER)
+        self.addCleanup(tracked_tree.rm_tree, bare)
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)
+        self.git("remote", "add", "origin", bare)
+        self.git("push", "-q", "origin", "roadmap")
+        self.git("update-ref", "-d", "refs/heads/roadmap")
+        self.assertTrue(self.ref_exists("refs/remotes/origin/roadmap"), "the fixture lost origin's record ref")  # scope: the fixture
+        self.assertFalse(self.ref_exists("refs/heads/roadmap"), "the fixture kept the local record ref")
 
     def ref_exists(self, ref):
         return subprocess.run(["git", "-C", self.root, "rev-parse", "--verify", "-q", ref], capture_output=True).returncode == 0
@@ -153,10 +155,6 @@ class CiteTests(unittest.TestCase):
     def test_a_bare_link_in_a_roadmap_step_is_red(self):
         self.steps({"c1.json": json.dumps({"title": "Step", "note": "See " + URL + "."})})
         self.assertRed("roadmap/data/steps/c1.json", "a bare link in a roadmap step was not refused")
-
-    def test_a_bare_link_in_a_step_on_origin_only_is_red(self):
-        self.steps({"c1.json": json.dumps({"note": URL})}, origin=True)
-        self.assertRed("roadmap/data/steps/c1.json", "a bare link in a step on origin only was not refused")
 
     def test_a_bare_link_escaped_in_step_json_is_red(self):
         self.steps({"c1.json": '{"note": "\\u0068ttps://claude.ai/artifact/' + REGISTERED + '"}\n'})
