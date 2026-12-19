@@ -1020,8 +1020,8 @@ async function linesSave($, lines) {
 // Bare /brake: the pane opens beside the text reply. A host with no pane (claude -p) opens nothing and the reply stands alone.
 async function openBrakePane($) {
   try {
-    brakeOpen = true
-    await $.ui.open({ id: BRAKE_PANE, title: 'Brake' })
+    const opened = await $.ui.open({ id: BRAKE_PANE, title: 'Brake' })
+    brakeOpen = !!(opened && opened.isPlaced) // a host that places no pane never sends its close
     $.ui.invalidate('ui.render')
   } catch { brakeOpen = false }
 }
