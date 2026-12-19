@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 8dacf5328790c360a871651f125ab17507f158e8
+Built from commit 731b6191dfb19ac9e635a8a36faec951cd9c8664
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -618,6 +618,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `install-worktree-check-gaps` | Two refusal shapes have no test. | [`docs/debts/install-worktree-check-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-worktree-check-gaps.md) |
 | `install-writes-in-place` | CLAUDE.md pointer, settings.json, skills folder, log and marker are written in place; non-guard hooks import guard modules with no reload. | [`docs/debts/install-writes-in-place.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-writes-in-place.md) |
 | `intercom-resume-gets-message` | An unfiltered `/intercom` message reaches a conversation that was resumed in a process that loaded at or before the due time. | [`docs/debts/intercom-resume-gets-message.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/intercom-resume-gets-message.md) |
+| `item-search-long-query-miss` | `bin/item-search --prior-work` counts a hit only when one line holds every query word, and its closest list is short. | [`docs/debts/item-search-long-query-miss.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/item-search-long-query-miss.md) |
 | `jobs-over-80pct-of-cap` | In the window of 2026-11-05 (decision `ci-job-caps`, each job's cap leaves its slowest run under 80%), nine jobs had a green run past 80% of the cap. | [`docs/debts/jobs-over-80pct-of-cap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/jobs-over-80pct-of-cap.md) |
 | `js-layout-reader` | The map skill reads the debts folder from `lint/layout.json` in JS. | [`docs/debts/js-layout-reader.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/js-layout-reader.md) |
 | `judge-dash-order-passes` | When the judge names no listed id, its reason is replaced by code-written text only if the answer marks item 8: an `item` of 8, `"8"` or 8.0, or, with no `item` from 1 to 8, a reason that opens with `8.`, `8:`, `8)` or `Item 8`. | [`docs/debts/judge-dash-order-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/judge-dash-order-passes.md) |
