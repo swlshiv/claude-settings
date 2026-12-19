@@ -27,10 +27,10 @@ NO_HITS = "no hits for these words"
 NOT_FINISHED = "search not finished: run bin/item-search --prior-work %s yourself"
 CLOSEST_PREFIXES = ("closest step: ", "closest record: ")
 SHOWN_HITS = 10
-TIMEOUT_SECONDS = 90.0      # one search, and the wait for another spawn's search of the same words
-CACHE_SECONDS = 600
-LOCK_STALE_SECONDS = 120    # above the timeout, so a lock this old has no live holder
-WAIT_STEP_SECONDS = 0.1
+TIMEOUT_SECONDS = 90.0      # time-pinned-ok: a hang guard on one search and on the wait for it; a spawn passes past it
+CACHE_SECONDS = 600         # time-pinned-ok: only how old a hit list a spawn may read; it stops and refuses nothing
+LOCK_STALE_SECONDS = 120    # time-pinned-ok: frees a lock a killed hook left; above the timeout, so it has no live holder
+WAIT_STEP_SECONDS = 0.1     # time-pinned-ok: only how often a waiting spawn looks for the other's result
 CACHE_FOLDER = "prior-work-hits"   # in the git folder of the payload's cwd
 
 
