@@ -2799,7 +2799,7 @@ await test('brake pane mode: an attended session draws the three mode Buttons; a
   const tree = await brakeTree(h)
   assert.ok(tree, 'cloud: the brake pane is not drawn')
   same(MODE_KEYS.filter(k => buttons(tree).some(b => b.props.key === k)), [], 'a cloud session draws mode Buttons')
-  assert.match(paneTexts(tree).map(String).join('\n'), /cloud/i, 'a cloud session draws no switch and does not say why')
+  assert.match(paneTexts(tree).map(String).join('\n'), /^A cloud session always reads normal\./m, 'a cloud session does not say A cloud session always reads normal.')
 })
 
 await test('brake pane mode: a press in a session that is not attended writes no mode file and says why beside the switch', async () => {
@@ -2860,7 +2860,7 @@ await test('brake pane lines: with the lines key unreadable, the typed refusal s
     await pressKey(h, 'plus-workflows', `${name}: plus on the workflows line`, true)
     await pressKey(h, 'save-lines', `${name}: Save lines`, true)
     same(h.writes.slice(before), [], `${name}: the typed refusal or a press wrote the store`)
-    assert.match(await brakeTexts(h, `${name}: the pane after the presses`), /nothing saved/i, `${name}: the pane does not say nothing saved`)
+    assert.match(await brakeTexts(h, `${name}: the pane after the presses`), /^Nothing saved\. The saved lines could not be read/m, `${name}: the pane does not say Nothing saved. The saved lines could not be read`)
   }
 })
 
@@ -2924,6 +2924,21 @@ await test('brake pane reset: with saved lines that differ from the defaults, Re
   same(h.store.get(LEVELS_KEY).levels, [82, 85, 88, 92, 96], 'Reset to defaults did not write the default lines')
 })
 
+await test('brake pane reset: a Reset press repeated from the tree drawn before the reset writes nothing more, throws nothing, and the pane stays drawn', async () => {
+  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(h, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  const stale = buttons(await brakeTree(h)).find(n => n.props.key === 'reset-lines')
+  assert.ok(stale, 'scope: the saved lines draw no Reset to defaults button')
+  await pressKey(h, 'reset-lines', 'Reset to defaults')
+  same(h.store.get(LEVELS_KEY).levels, [82, 85, 88, 92, 96], 'scope: the first Reset did not write the default lines')
+  const before = h.writes.length
+  let threw = null
+  try { await stale.props.onPress(); await settle() } catch (e) { threw = e }
+  assert.equal(threw, null, `a repeated Reset press threw: ${threw && threw.message}`)
+  same(h.writes.slice(before), [], 'a repeated Reset press wrote the store')
+  assert.ok(await brakeTree(h), 'a repeated Reset press left the pane undrawn')
+})
+
 await test('brake pane bar: one row of six zones at the lines in force, and one marker at the reading, for each reading', async () => {
   const rows = [
     ['default lines at 0%', null, 0],
@@ -2962,6 +2977,148 @@ await test('brake pane bar with no reading: the six zones are inactive, no marke
   same(childrenOf(row).map(c => c.props.backgroundColor), Array(6).fill('inactive'), 'no reading: the zone colours')
   same(markersOf(tree), [], 'no reading: a marker is drawn')
   assert.match(paneTexts(tree).map(String).join('\n'), /no reading yet/i, 'no reading: the pane does not say No reading yet')
+})
+
+// The brake pane's layout and copy: the order of its blocks, the dimming of its status lines, the load section's note, the window
+// headings, the tick labels and the editor's copy. Each case reads the tree the pane draws.
+const paneNodes = tree => kids(tree).filter(n => n.name === 'Text')
+const paneTextOf = (tree, want) => paneNodes(tree).find(n => String(n.props.children) === want)
+const paneTextStarting = (tree, prefix) => paneNodes(tree).find(n => String(n.props.children).startsWith(prefix))
+const paneTextsStarting = (tree, prefix) => paneNodes(tree).map(n => String(n.props.children)).filter(t => t.startsWith(prefix))
+const setsCount = tree => paneNodes(tree).filter(n => String(n.props.children).includes('(this one sets the level)')).length
+const editorOf = tree => kids(tree).find(n => n.name === 'Box' && n.props.borderStyle === 'round')
+const tickLabel = (tree, key) => { const b = buttons(tree).find(n => n.props.key === key); return b && b.props.label }
+
+await test('brake pane order: the usage bar, then the line ticks, then the status lines, then the load brake', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 89)]) // a reading that crosses a line draws the status lines
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const bar = zoneRowOf(tree)
+  const head = lib.brakeSummary(89, lib.BRAKE_DEFAULT_LINES)[0]
+  assert.ok(bar && paneTextOf(tree, head), `scope: no usage bar, or no "${head}" line`)
+  const seq = kids(tree).flatMap(n => (n === bar ? ['bar']
+    : n.name === 'Button' && String(n.props.key).startsWith('line-') ? ['ticks']
+      : n.name === 'Text' && n.props.children === head ? ['status']
+        : n.name === 'Button' && MODE_KEYS.includes(n.props.key) ? ['load'] : []))
+  same(seq.filter((k, i) => k !== seq[i - 1]), ['bar', 'ticks', 'status', 'load'], 'the blocks in document order')
+})
+
+await test('brake pane status: the top crossed line, its effects and the Next line are not dimmed, and a secondary line is', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 89)])
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const crossed = lib.brakeRows(lib.BRAKE_DEFAULT_LINES).filter(r => r.at <= 89)
+  const top = crossed[crossed.length - 1]
+  const second = crossed[crossed.length - 2]
+  const secondNode = paneTextStarting(tree, `${second.at}% ${second.word}: `)
+  assert.ok(secondNode, 'scope: no secondary status line')
+  assert.equal(!!secondNode.props.dimColor, true, 'control: the secondary status line is not dimmed')
+  const topNodes = [paneTextOf(tree, `${top.at}% ${top.word}`), ...top.effects.map(e => paneTextOf(tree, e)), paneTextStarting(tree, 'Next: ')]
+  assert.ok(topNodes.every(Boolean), 'scope: the top crossed line, one of its effects or the Next line is not drawn')
+  same(topNodes.filter(n => n.props.dimColor).map(n => n.props.children), [], 'the top crossed line, its effects and the Next line are dimmed')
+})
+
+await test('brake pane load: No load reading yet. is drawn under the mode switch', async () => {
+  const h = await attendedBrake()
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const switchAt = kids(tree).reduce((at, n, i) => (n.name === 'Button' && MODE_KEYS.includes(n.props.key) ? i : at), -1)
+  assert.ok(switchAt >= 0, 'scope: no mode switch')
+  const noteAt = kids(tree).findIndex(n => n.name === 'Text' && n.props.children === 'No load reading yet.')
+  assert.ok(noteAt >= 0, 'the load section has no No load reading yet. line')
+  assert.ok(noteAt > switchAt, 'No load reading yet. is not under the mode switch')
+})
+
+await test('brake pane mode: Mode in force is drawn only when the mode has an end time', async () => {
+  const timed = await attendedBrake()
+  await brakeCmd(timed, 'load turbo 8h')
+  assert.match(await brakeTexts(timed, 'control: the timed turbo mode'), /^Mode in force: turbo, until /m, 'control: a timed mode does not say Mode in force')
+  const h = await attendedBrake()
+  await pressKey(h, 'mode-turbo', 'the turbo press with no end time')
+  assert.doesNotMatch(await brakeTexts(h, 'the pane after the turbo press'), /Mode in force/, 'a mode with no end time repeats the pressed switch in Mode in force')
+})
+
+await test('brake pane window heading: each window reads Five-hour window or Seven-day window, with its percent', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('five_hour', 89), win('seven_day', 40)])
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const five = paneNodes(tree).find(n => /^Five-hour window/.test(String(n.props.children)))
+  const seven = paneNodes(tree).find(n => /^Seven-day window/.test(String(n.props.children)))
+  assert.ok(five && seven, 'the window headings do not read Five-hour window and Seven-day window')
+  assert.match(String(five.props.children), /89%/, 'the Five-hour window heading has no percent')
+  assert.match(String(seven.props.children), /40%/, 'the Seven-day window heading has no percent')
+})
+
+await test('brake pane window heading: a window that has reset shows no percent', async () => {
+  const h = await brakeHost()
+  await measure(h, [{ kind: 'seven_day', percentUsed: 77, resetsAt: new Date(NOW - 60000).toISOString() }, win('five_hour', 40)])
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  assert.ok(paneTextOf(tree, 'That window has reset, so it sets no level.'), 'scope: the reset window does not say it has reset')
+  const heading = paneNodes(tree).find(n => /^seven-day window/i.test(String(n.props.children)))
+  assert.ok(heading, 'scope: no heading for the seven-day window')
+  assert.doesNotMatch(String(heading.props.children), /%/, 'the reset window heading shows its stale percent')
+})
+
+await test('brake pane window heading: a tie says (this one sets the level) once, as a single top window does', async () => {
+  const control = await brakeHost()
+  await measure(control, [win('five_hour', 89), win('seven_day', 40)])
+  same(setsCount(await brakeTree(control)), 1, 'control: one window sets the level and says so once')
+  const h = await brakeHost()
+  await measure(h, [win('five_hour', 89), win('seven_day', 89)])
+  same(setsCount(await brakeTree(h)), 1, 'a tie says (this one sets the level) on each window')
+})
+
+await test('brake pane ticks: each tick is its number alone, and the open editor titles its line with the word', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 84)])
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const editor = editorOf(tree)
+  assert.ok(editor && kids(editor).some(n => n.name === 'Text' && n.props.children === 'workflows'), 'scope: the open editor does not title its line workflows')
+  same([tickLabel(tree, 'line-workflows'), tickLabel(tree, 'line-sessions')], ['● 82', '○ 85'], 'the tick labels at 84%')
+})
+
+await test('brake pane editor: Not saved yet. is absent when a line opens, and shows after a change', async () => {
+  const control = await brakeHost()
+  await pressKey(control, 'line-workflows', 'control: open the workflows line')
+  await pressKey(control, 'plus-workflows', 'control: plus on the workflows line')
+  assert.ok(paneTextStarting(await brakeTree(control), 'Not saved yet.'), 'control: a change does not show Not saved yet.')
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  same(paneTextsStarting(await brakeTree(h), 'Not saved yet.'), [], 'Not saved yet. is drawn the moment a line opens')
+})
+
+await test('brake pane editor: the copy says every session on this machine', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  same(paneTextsStarting(await brakeTree(h), 'Not saved yet.'), ['Not saved yet. Saved lines reach every session on this machine at its next reading.'], 'the editor copy after a change')
+})
+
+await test('brake pane editor: Reset to defaults sits under the editor box, not inside it', async () => {
+  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(h, [win('seven_day', 40)]) // a reading loads the saved lines, so Reset to defaults is drawn
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  const editor = editorOf(tree)
+  const reset = buttons(tree).find(n => n.props.key === 'reset-lines')
+  assert.ok(editor && reset, 'scope: the open editor or the Reset to defaults button is not drawn')
+  assert.ok(!kids(editor).includes(reset), 'Reset to defaults is inside the editor box')
+  assert.ok(kids(tree).indexOf(reset) > kids(tree).indexOf(editor), 'Reset to defaults is not drawn under the editor box')
+})
+
+await test('brake pane status: at the last row the Next line says only the typed override lifts it', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 96)])
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'scope: the brake pane is not drawn')
+  same(paneTextsStarting(tree, 'Next: '), ['Next: none. This is the last line, and only your typed override lifts it.'], 'the Next line at the last row')
 })
 
 // ---- /intercom: one typed message to every local session, now or at a time (route A: the shared store, local sessions only).
