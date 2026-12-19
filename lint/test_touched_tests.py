@@ -2593,13 +2593,12 @@ class SectionFilter(unittest.TestCase):
                          f"the setdefault registration is not credited to its file: {run.stdout}")
 
 
-class JanitorSweepSelection(SelectorBase):
-    """janitor/test_sweep.py is HEAVY, so macOS keeps its skip. An edit to it runs as a plain entry on Linux and on Windows (owner
-    ruling, about 15:20 CST Dec 13, 2026): the Linux entry carries no env, so the file runs whole on that leg."""
+class PlainHeavyEntry:
+    """A mixin: an edited suite of PLAIN_HEAVY runs whole on Linux and on Windows, as a plain entry, and macOS keeps its HEAVY skip. The
+    lane's read skips it as HEAVY: merge/merge_lane_lint.py run_touched_tests gates each touched test on reason(test, HEAVY). A subclass
+    names its TEST, and the cases read the selector's own lists for it."""
 
-    TEST = "janitor/test_sweep.py"
-
-    def test_an_edited_sweep_test_runs_as_a_plain_entry_on_linux_and_windows(self):
+    def test_an_edited_plain_heavy_suite_runs_as_a_plain_entry_on_linux_and_windows(self):
         outputs, stdout = self.run_outputs({self.TEST: "old\n"}, {self.TEST: "new\n"})
         windows, macos = self.os_lists(outputs)
         self.assertIn(self.TEST, windows, f"an edited {self.TEST} is not on the Windows list: {stdout}")
@@ -2609,6 +2608,54 @@ class JanitorSweepSelection(SelectorBase):
         self.assertEqual(len(entries), 1, f"an edited {self.TEST} has {len(entries)} Linux entries, not one: {outputs.get('matrix')}")
         self.assertEqual(self.json_value(entries[0].get("env", "{}"), "env"), {},
                          f"the Linux entry for {self.TEST} carries an env, so it is not a plain entry: {entries[0]}")
+
+    def test_the_lane_read_skips_an_edited_plain_heavy_suite_as_heavy(self):
+        mod = self.selector_module()
+        why = mod.reason(self.TEST, mod.HEAVY)  # the lane's gate, as run_touched_tests reads it
+        self.assertTrue(why and HEAVY_KEY.search(why), f"the lane read does not skip {self.TEST} as heavy: its reason is {why!r}")
+
+
+class JanitorSweepSelection(PlainHeavyEntry, SelectorBase):
+    """janitor/test_sweep.py is HEAVY and PLAIN_HEAVY, so the lane skips it and a Windows and Linux run lists it whole."""
+
+    TEST = "janitor/test_sweep.py"
+
+
+class ShardedFamilySelection(PlainHeavyEntry, SelectorBase):
+    """merge/test_merge_prose_judge.py is a MERGE_SHARD suite of checks.yml, so it is HEAVY and PLAIN_HEAVY (MergeShardSuitePins reads that)."""
+
+    TEST = "merge/test_merge_prose_judge.py"
+
+
+class MergeShardSuitePins(SelectorBase):
+    """A suite that a checks.yml step runs with MERGE_SHARD is HEAVY, and is CLASS_UNIT_SUITE or PLAIN_HEAVY. The steps are read from
+    checks.yml and the lists from the selector, so a sharded family file added later with no entry goes red here."""
+
+    STEP_START = re.compile(r"^      - ", re.MULTILINE)  # a step of a job: six spaces, then a dash, as checks.yml writes each one
+    SHARD_WORD = re.compile(r"MERGE_SHARD[:=]")  # the step's env key, or a word a run line leads with
+    SUITE = re.compile(r"[\w./-]+\.(?:py|sh|ps1|mjs|js)\b")
+
+    def sharded_suites(self):
+        """The suites a checks.yml step runs with MERGE_SHARD, sorted. The case fails by name when the scan finds none, so it never passes empty."""
+        with open(os.path.join(REPO_ROOT, *CI_PATH.split("/")), encoding="utf-8") as f:
+            steps = self.STEP_START.split(f.read())[1:]
+        suites = set()
+        for step in steps:
+            if self.SHARD_WORD.search(step):
+                suites.update(self.SUITE.findall(step))
+        self.assertTrue(suites, f"no step of {CI_PATH} runs a suite with MERGE_SHARD, so the pins below probe nothing")
+        return sorted(suites)
+
+    def test_every_sharded_suite_is_heavy(self):
+        heavy = list(self.selector_module().HEAVY)
+        missing = [s for s in self.sharded_suites() if not covers(heavy, s)]
+        self.assertEqual(missing, [], f"{CI_PATH} runs these suites with MERGE_SHARD, and the selector's HEAVY does not name them: {missing}")
+
+    def test_every_sharded_suite_is_class_units_or_plain_heavy(self):
+        mod = self.selector_module()
+        whole = list(mod.PLAIN_HEAVY)
+        missing = [s for s in self.sharded_suites() if s != mod.CLASS_UNIT_SUITE and not covers(whole, s)]
+        self.assertEqual(missing, [], f"these MERGE_SHARD suites are neither CLASS_UNIT_SUITE nor in PLAIN_HEAVY: {missing}")
 
 
 class MutateEntrySelection(SelectorBase):
