@@ -194,8 +194,10 @@ under_git_repo() {
   ugr=$(cd "$1" 2>/dev/null && pwd -P) || return 1
   while :; do
     [ -e "$ugr/.git" ] && return 0
-    [ "$ugr" = / ] && return 1
-    ugr=$(dirname "$ugr")
+    # dirname returns its input at the top (/, C:/, //), so stop on a fixed point, whatever the platform's root looks like.
+    ugr_up=$(dirname "$ugr")
+    [ "$ugr_up" = "$ugr" ] && return 1
+    ugr=$ugr_up
   done
 }
 
@@ -366,7 +368,7 @@ under_lock_token() {
 wt_rc=1
 [ -n "$SRC" ] && { is_linked_worktree "$SRC"; wt_rc=$?; }
 if [ "$wt_rc" = 2 ]; then
-  refuse "git cannot read the repo at or above $SRC, so it cannot be told from a linked git worktree${wt_git_err:+ (git said: $wt_git_err)}; fix that and run the installer again."
+  refuse "git cannot read the repo at or above $SRC, so it cannot be told from a linked git worktree${wt_git_err:+ (git said: $wt_git_err)}; fix that, or move the copy out of that repo, and run the installer again."
 fi
 if [ "$wt_rc" = 0 ]; then
   m=$(clone_of "$SRC")
