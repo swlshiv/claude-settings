@@ -121,10 +121,10 @@ Stop: stall_watch.py --stop
   claude-code-remote server (checkin_tool); another MCP server's create_trigger is none.
   A watched wait needs no check-in in a local or desktop session (owner, 15:06 CST Dec 19, 2026, changing the Dec 8 ruling):
   hooks/ci_wake.py wakes the session on every verdict of a run that a watched call opened, a ready call or a draft create or
-  push (the wait's kind 'ready' or 'draft'). The Stop prints nothing for it, and in a desktop session with no Auto-fix on it
+  push (the wait's kind 'ready' or 'draft', or 'watchedread': a running read that replaced its own PR's draft wait). The Stop prints nothing for it, and in a desktop session with no Auto-fix on it
   asks for Auto-fix instead (CI_REMEDY_DESKTOP_AUTOFIX), with no check-in needed first. The block above stays for a cloud
-  session (guard_core.is_cloud), for a wait a CI unknown or red line reopened (wait[5]), and for a wait that only a running
-  read opened (kind 'read'). A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the
+  session (guard_core.is_cloud), for a wait a CI unknown or red line reopened (wait[5]), and for a wait that a running
+  read opened with no draft wait of its PR open before it (kind 'read'). A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the
   waited PR gets the block in those cases too, for the green check-in: Auto-fix wakes on failures, conflicts and comments, and
   green comes from that check-in (CI_REMEDY_DESKTOP_WATCHED). The Stop reads the transcript only, never a process or the network.
   open_ci_wait reads as a cloud session.
@@ -1870,7 +1870,8 @@ def scan_ci_wait(transcript, cloud=True):
     The first is the PR of a CI wait that is open with no check-in, as a string ('' when the call named none), or
     None. The newest ready call opens a wait. A draft PR this session opened opens one too, on its create and on each push
     that moves its branch ('draft'), unless the open wait has no check-in and is a ready wait or another PR's. A running
-    read of its PR turns a draft wait into a read wait. A green, cancelled or none verdict closes it; an unknown verdict
+    read of its PR turns a draft wait into a read wait, which the watcher covers when it replaced that PR's own draft wait
+    (kind 'watchedread') and does not cover otherwise (kind 'read'). A green, cancelled or none verdict closes it; an unknown verdict
     leaves it open. A merge or close closes a numbered wait only when it names that PR, or is a gh pr merge
     or close that names no PR at all; it closes a wait whose ready call named no number (bare, a branch or
     a $var) when it names any PR or none. An undo (gh pr ready --undo, or MCP draft true) closes the wait on
@@ -1879,8 +1880,8 @@ def scan_ci_wait(transcript, cloud=True):
     covers it, unless its result was an error. A ready call that a PreToolUse hook refused
     never marked anything: it opens no wait and leaves the wait it found. One streamed read, records in file order.
     A wait whose PR the desktop app has on Auto-fix (app_watches) is a wait with no check-in: Auto-fix wakes the
-    session on red, conflicts and comments, not on green. For a covered wait (a local or desktop session, kind 'ready' or
-    'draft', no CI unknown or red line since) the CI watcher wakes it on green, so it is no open wait (cloud False only).
+    session on red, conflicts and comments, not on green. For a covered wait (a local or desktop session, kind 'ready',
+    'draft' or 'watchedread', no CI unknown or red line since) the CI watcher wakes it on green, so it is no open wait (cloud False only).
 
     A merge that took effect in the current turn (since the last user prompt) hands the check-ins its wait held to
     cancels, when their result gave a fire time, minus those a CronDelete cancelled. A close or a return to draft
@@ -1888,7 +1889,7 @@ def scan_ci_wait(transcript, cloud=True):
     call, so the real merge still finds it. A call that failed (an error or a refused call) hands over nothing. A wait
     that names no number takes only the check-ins whose own text names the merged PR, since another PR's merge says
     nothing about the PR a check-in waits on. The caller drops the fired ones: it holds the clock."""
-    wait = None  # [pr, ids of the check-ins since the anchor, repo, what opened it: 'ready', 'read' or 'draft', folder, true once a CI unknown or red line was read]
+    wait = None  # [pr, ids of the check-ins since the anchor, repo, what opened it: 'ready', 'read', 'watchedread' (a read that replaced its own PR's draft wait) or 'draft', folder, true once a CI unknown or red line was read]
     last = None  # the wait a verdict or a dry run closed: a real merge after it still finds it
     marks = []  # [call id, the wait before that ready call] for each ready call not yet answered
     kinds = {}  # check-in call id -> its tool
@@ -1974,14 +1975,17 @@ def scan_ci_wait(transcript, cloud=True):
                         elif act and act[0] == "open":
                             # A running read is a draft wait's newer anchor: a check-in before it does not cover it.
                             if wait is None or (wait[3] == "draft" and (wait[1] or wait[0] == act[1])):
+                                # A read of the PR whose draft wait the watcher covers keeps that cover, and a CI unknown or red line it read.
+                                kept = wait is not None and wait[3] == "draft" and wait[0] == act[1]
+                                kind, ended = ("watchedread", wait[5]) if kept else ("read", False)
                                 replaced(wait or last)
                                 marks = []
-                                wait, last = [act[1], set(entry[1]), act[2], "read", folder, False], None
+                                wait, last = [act[1], set(entry[1]), act[2], kind, folder, ended], None
                             elif not wait[0].isdigit() and wait[3] == "ready" and prs.names_wait(act[1], wait, folder):
                                 wait[0], wait[2] = act[1], wait[2] or act[2]  # the read shows which PR the wait is on
                             # An open wait is kept: a read of its PR keeps its anchor and check-ins, and a read of another
                             # PR neither closes nor replaces it, since a wait ends only at its own closer.
-                        elif act and wait is not None and wait[0] == act[1] and wait[3] == "read":
+                        elif act and wait is not None and wait[0] == act[1] and wait[3] in ("read", "watchedread"):
                             wait, last = None, wait  # the run the read opened ended: a completed read closes it as a green verdict does
                     continue
                 if ev[0] == "appresult":
@@ -2050,8 +2054,9 @@ def scan_ci_wait(transcript, cloud=True):
                                    if c in held(wait) and placed[c][0] not in gone])
     open_pr = wait[0] if wait and not wait[1] else None
     # The CI watcher (hooks/ci_wake.py) wakes a local or desktop session on every verdict of a run that a watched call opened: a
-    # ready call (kind 'ready') or a draft create or push (kind 'draft'). That wait needs no check-in. A running read (kind 'read')
-    # is no watched call. A CI unknown or red line ends the cover (wait[5]). A cloud session keeps the demand. Nothing here
+    # ready call (kind 'ready') or a draft create or push (kind 'draft'). That wait needs no check-in. A running read that replaced its
+    # own PR's draft wait keeps that cover (kind 'watchedread'). Any other running read (kind 'read') is no watched call: no watched call
+    # for its PR came before it, or a green verdict closed that wait first, and a rerun starts no watch. A CI unknown or red line ends the cover (wait[5]). A cloud session keeps the demand. Nothing here
     # reads more than the transcript.
     covered = not cloud and bool(wait) and wait[3] != "read" and not wait[5]
     if covered:
