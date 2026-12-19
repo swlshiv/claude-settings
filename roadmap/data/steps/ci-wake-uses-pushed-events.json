@@ -1,0 +1,12 @@
+{
+ "id": "ci-wake-uses-pushed-events",
+ "title": "CI wakes use GitHub's pushed events, with polling as backup",
+ "status": "blocked",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T16:27:53-06:00",
+ "why": "Sessions should wake within seconds of a run finishing without using up GitHub's request limit.",
+ "note": "Waits on his pick (page item 1198, asked in the lane's chat 15:4x CST Dec 19). Lane: local_4adf4464-815b-4683-b070-cd24c4600fb7 (GitHub Actions wake on green). The lane reports 4 of 4 finished runs on open PRs and 1 merge arrived through gh event listen within 3 seconds; a run finishing after the merge sent nothing. Three wake gap fixes go ahead either way (draft PR 5098).",
+ "source": "Lane report, Dec 19."
+}
