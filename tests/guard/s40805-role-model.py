@@ -112,6 +112,13 @@ ROLE_RULES_POINTER = role_table("rules", ROLE_TABLE_RULES)
 # The repository's builder pins sonnet, so a case that needs a builder with no model pin reads this fixture folder.
 ROLE_UNPINNED_POINTER = role_table("unpinned", ROLE_TABLE_RULES, agents=("builder",))
 ROLE_UNPINNED_CFG = role_config("unpinned", ROLE_UNPINNED_POINTER)
+# A role with no row, and an agent file that pins its model: the spawn fill has no row to fill from, so the pin answers.
+# The default role's pin is the only difference from the folder beside it, which has no agent file that pins it.
+ROLE_NO_ROW_PIN_CFG = role_config("norowpin", role_table(
+    "norowpin", ROLE_TABLE_TEST_AUTHOR_HAIKU,
+    files={"general-purpose.md": "---\nname: general-purpose\nmodel: haiku\n---\n# general-purpose\n"}))
+ROLE_NO_ROW_UNPINNED_CFG = role_config("norowunpinned", role_table(
+    "norowunpinned", ROLE_TABLE_TEST_AUTHOR_HAIKU, agents=("reviewer",)))
 
 
 def role_input(role, model, prompt):
@@ -538,6 +545,10 @@ role_model_refuse("role-model: a spawn with no role and no model is denied when 
           None, None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
 role_model_allow("role-model: test-author with no model is allowed when the default is unset (its file pins haiku)",
            "test-author", None, "Write the failing cases.", env=UNSET_DEFAULT)
+role_model_allow("role-model: a spawn with no role and no model is allowed when an agent file pins the role and no row names it",
+           None, None, "Find the file.", config=ROLE_NO_ROW_PIN_CFG, env=UNSET_DEFAULT)
+role_model_refuse("role-model: a spawn with no role and no model is denied when no row names the role and no agent file pins it",
+          None, None, "Find the file.", config=ROLE_NO_ROW_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
 
 # ---- E: a decision file that cannot be read fails open. The spawn passes, and the rule never denies.
 role_model_allow("role-model: a missing decision file fails open for test-author on sonnet",
