@@ -82,7 +82,7 @@ from _test_standin import program_named, write_standin  # noqa: E402  the one ho
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
-from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, drop_condition, eval_value, unwrap, yaml_scalar  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, of the debt job's name, and of the if: reader
+from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, SUITES_TERM, drop_condition, drop_suites_term, eval_value, unwrap, yaml_scalar  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, of the debt job's name, and of the if: reader
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
 from pin_note import ENV as PIN_NOTE_ENV  # noqa: E402  the one home of the pin note's variable (hooks/pin_note.py)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
@@ -678,28 +678,41 @@ class DiskStopStep(Job):
         self.assertEqual(rc, 1, "a DISK-shaped line with exit 1 beside a FAIL line does not exit 1: " + out)
 
 
-def checks_hooks_ifs():
-    """The `if:` text of each step of the checks-hooks job, read from checks.yml: the one read the samplers below share."""
+def checks_hooks_if(name):
+    """The `if:` of the checks-hooks step called `name`, read from checks.yml: the one read the samplers below share. A sampler names its
+    step, so a step added to the job cannot change which one it samples."""
     with open(CHECKS, encoding="utf-8") as f:
         steps = step_blocks(job_block(f.read(), "checks-hooks"))
-    return [step_key(st, "if") or "" for st in steps]
+    named = [st for st in steps if step_key(st, "name") == name]
+    assert len(named) == 1, "scope: checks-hooks has %d steps named %r, want one" % (len(named), name)
+    return step_key(named[0], "if") or ""
+
+
+# The Linux suite step the samplers below read: a code-only step (its if: is the code flag, the records-only skip and a suites term).
+CODE_ONLY_SAMPLE = "Config watch fixture suite"
+# The doc suite step the `||` sampler reads: its if: is the code arm with its suites term, or the doc flag, and the records-only skip.
+DOC_OR_SAMPLE = "SendMessage state fixture suite"
 
 
 def checks_hooks_condition():
-    """The `if:` of the first checks-hooks step that holds both `records_only_skip != 'true'` and `needs.scope.outputs.code == 'true'`,
-    read from checks.yml so the case runs the form CI writes, never a copy of it. A Linux suite step obeys its scope flag on
-    every event, so this form has no `||` with the event."""
-    conds = [c for c in checks_hooks_ifs() if "records_only_skip != 'true'" in c and "needs.scope.outputs.code == 'true'" in c]
-    assert conds, "scope: checks-hooks has no step whose if: holds both records_only_skip != 'true' and needs.scope.outputs.code == 'true'"
-    return conds[0]
+    """The `if:` of the checks-hooks step CODE_ONLY_SAMPLE, read from checks.yml so the case runs the form CI writes, never a copy of it.
+    A Linux suite step obeys its scope flag on every event, so this form has no `||` with the event."""
+    cond = checks_hooks_if(CODE_ONLY_SAMPLE)
+    assert "records_only_skip != 'true'" in cond and "needs.scope.outputs.code == 'true'" in cond, "scope: %s is no code-only step: %s" % (CODE_ONLY_SAMPLE, cond)
+    return cond
+
+
+def wiring_suite_condition():
+    """The `if:` of the picked suite step of a sibling job, hooks/test_wiring.py: the records-only gate of checks-hooks (checks_hooks_condition)
+    with the suites term that names this step's own suite, as CI writes each suite step. sibling_repo's suites output names that suite too."""
+    return "${{ %s && %s }}" % (drop_suites_term(unwrap(checks_hooks_condition())), suites_term("hooks/test_wiring.py"))
 
 
 def checks_hooks_or_condition():
-    """The `if:` of the first checks-hooks step that holds `||` and names no github.event_name, read from checks.yml the same way, with
-    its records-only skip taken off: the case samples the scope disjunction the step gates on. The skip must be there to come off."""
-    conds = [c for c in checks_hooks_ifs() if "||" in c and "github.event_name" not in c]
-    assert conds, "scope: checks-hooks has no step whose if: holds || and no github.event_name"
-    expr = unwrap(conds[0])
+    """The `if:` of the checks-hooks step DOC_OR_SAMPLE, read from checks.yml the same way, with its records-only skip taken off: the case
+    samples the scope disjunction the step gates on. Its code arm carries the step's suites term, which the case reads as a suites value."""
+    expr = unwrap(checks_hooks_if(DOC_OR_SAMPLE))
+    assert "||" in expr and "github.event_name" not in expr, "scope: %s holds no || over scope flags: %s" % (DOC_OR_SAMPLE, expr)
     assert RECORDS_ONLY_CONDITION in expr and drop_condition(expr) != expr, "scope: the sampled checks-hooks || step has no records-only skip: " + expr
     return "${{ %s }}" % drop_condition(expr)
 
@@ -796,12 +809,14 @@ class Conditions(Job):
 
     def test_a_checks_hooks_or_step_runs_when_only_its_second_arm_holds(self):  # the real if: of a checks-hooks step with ||
         cond = checks_hooks_or_condition()
-        names = re.findall(r"needs\.scope\.outputs\.([\w-]+) == 'true'", cond)
-        self.assertTrue(len(names) >= 2 and cond.count("needs.scope.outputs.") == len(names),
-                        "scope: the sampled checks-hooks if: is not an || of scope flags == 'true': " + cond)
+        flat = re.sub(" && " + SUITES_TERM, "", cond)  # the suites term reads the suites output, not a scope flag: the flags are read without it
+        names = re.findall(r"needs\.scope\.outputs\.([\w-]+) == 'true'", flat)
+        self.assertTrue(len(names) >= 2 and flat.count("needs.scope.outputs.") == len(names),
+                        "scope: the sampled checks-hooks if: is not an || of scope flags == 'true' (its suites term aside): " + cond)
         flags = {name: "false" for name in names}
         flags[names[-1]] = "true"  # only the last arm holds: the scope script gives every flag the sampled if: reads
         script = "".join('echo "%s=%s" >> "$GITHUB_OUTPUT"\n' % kv for kv in flags.items())
+        script += 'echo "suites= hooks/test_other.py " >> "$GITHUB_OUTPUT"\n'  # the suites term reads this value; the step is no suite it lists
         rc, lines, out = self.scope_lint(script, step("hooks gate", "python3 %s sample" % ScopeLint.PROBE, **{"if": cond}))
         self.assertNotIn("UNKNOWN scope", out, "scope: the scope script gave no value for a flag the sampled if: reads\n" + out)
         self.assertEqual(by_step(lines).get("hooks gate"), "PASS",
@@ -2256,12 +2271,13 @@ class SuiteSteps(Job):
     def sibling_repo(self, code=0, records_only_skip=None, lint_jobs=None, extra=None):
         """The repo of the sibling-pass cases: the diff holds only hooks/bridge.py, which the counted suite hooks/test_wiring.py
         opens, so the selector picks that suite and LINT_STEP runs and passes. The suite exits `code`. `records_only_skip`,
-        when given ("true" or "false"), adds the scope script of ScopeLint.SCOPE to the base: it gives code=true and that
-        flag, so a step gated on them reads the flag's value, not the no-flags default. `lint_jobs`, when given, is the base's
-        merge.lintJobs (the lint family). `extra` adds more base files, path -> text."""
+        when given ("true" or "false"), adds the scope script of ScopeLint.SCOPE to the base: it gives code=true, that flag, and
+        suites=all, the value the script writes on a pull request, so a step gated on them reads the value, not the no-flags default. `lint_jobs`,
+        when given, is the base's merge.lintJobs (the lint family). `extra` adds more base files, path -> text."""
         base = {"hooks/bridge.py": "V = 1\n", "hooks/test_wiring.py": self.counted(suite_text(("bridge.py",), code=code))}
         if records_only_skip is not None:
-            base[ScopeLint.SCOPE] = 'echo "code=true" >> "$GITHUB_OUTPUT"\necho "records_only_skip=%s" >> "$GITHUB_OUTPUT"\n' % records_only_skip
+            base[ScopeLint.SCOPE] = ('echo "code=true" >> "$GITHUB_OUTPUT"\necho "records_only_skip=%s" >> "$GITHUB_OUTPUT"\n'
+                                     'echo "suites=all" >> "$GITHUB_OUTPUT"\n') % records_only_skip
         if lint_jobs is not None:
             base[".github/stamp.json"] = merge_config_text({"lintJobs": lint_jobs})
         base.update(extra or {})
@@ -2389,7 +2405,7 @@ class SuiteSteps(Job):
 
     def test_a_sibling_jobs_picked_suite_step_gated_on_records_only_skip_not_true_runs_when_the_flag_is_false(self):
         self.sibling_repo(records_only_skip="false")
-        gated = step("Wiring suite", "python3 hooks/test_wiring.py", **{"if": checks_hooks_condition()})
+        gated = step("Wiring suite", "python3 hooks/test_wiring.py", **{"if": wiring_suite_condition()})
         rc, lines, out = self.run_job(self.DOCS, self.LINT_STEP, job="checks", other=[gated], args=self.LINT)
         self.assertNotIn("UNKNOWN scope", out, "scope: the fixture's script gave no flag the step reads\n" + out)
         self.assertEqual(by_step(lines).get("Wiring suite"), "PASS",
@@ -2398,7 +2414,7 @@ class SuiteSteps(Job):
 
     def test_a_sibling_jobs_picked_suite_step_gated_on_records_only_skip_not_true_is_skipped_when_the_flag_is_true(self):
         self.sibling_repo(records_only_skip="true")
-        gated = step("Wiring suite", "python3 hooks/test_wiring.py", **{"if": checks_hooks_condition()})
+        gated = step("Wiring suite", "python3 hooks/test_wiring.py", **{"if": wiring_suite_condition()})
         rc, lines, out = self.run_job(self.DOCS, self.LINT_STEP, job="checks", other=[gated], args=self.LINT)
         self.assertNotIn("UNKNOWN scope", out, "scope: the fixture's script gave no flag the step reads\n" + out)
         self.assertEqual(by_step(lines).get("Wiring suite"), "skipped",
@@ -5505,7 +5521,8 @@ class ScopeLint(Job):
         """Each flag the workflow reads is computed, so no flag defaults to true. A docs-only diff and an empty one (the
         script sets every flag on) are both checked: each probe step runs or skips as the script's value says."""
         with open(CHECKS, encoding="utf-8") as f:
-            names = sorted(set(re.findall(r"needs\.scope\.outputs\.([\w-]+)", f.read())))
+            # `suites` is the padded list of suites, not a boolean flag: SuitesTermCondition reads its term instead.
+            names = sorted(set(re.findall(r"needs\.scope\.outputs\.([\w-]+)", f.read())) - {"suites"})
         self.commit_base(self.real_script())
         for label, files in (("docs-only", {"docs/notes/x.md": "a note\n"}), ("empty", {})):
             self.lane(files, name="lane-" + label)
