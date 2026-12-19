@@ -8,7 +8,7 @@ import {
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
   BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
   accountReading, readSaved, resumeMessage, isPersonPrompt,
-  INTERCOM_CHECK_ROW, intercomDue, filterWords, intercomLine, intercomList, intercomMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft,
+  INTERCOM_CHECK_ROW, intercomDue, filterRows, intercomLine, intercomList, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
   cpuLines, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
@@ -73,11 +73,14 @@ export function register(on) {
         if (e.reason === 'clear' && isSessionId(e.sessionId)) cleared.add(e.sessionId)
         // A resume puts another conversation in this process: its own count, read once its id binds.
         // A /clear goes on with the same work: the count carries to the new id.
-        if (e.reason === 'resume') { started = 0; startedLoad = true }
+        // Another conversation is not the one a message was listed for, so the cleared ids no longer lead to it.
+        if (e.reason === 'resume') { started = 0; startedLoad = true; cleared.clear() }
         startedFor = ''
         startedOwner = ''
         lastDetail = ''
         tracker.reset()
+        // A /clear is activity: without a time the new session reads active unknown until its first turn.
+        if (e.reason === 'clear') tracker.touch(await clockAt($))
         await setRepo($)
         $.clock.after(1500, () => { void (async () => { await refreshGit($); await tick($) })() })
       } else {
@@ -93,7 +96,8 @@ export function register(on) {
     const result = await next(e)
     if (!e.agentId) {
       gen++
-      tracker.turnStart(await clockAt($))
+      tracker.turnStart() // working first: the clock read below can wait, and a beat in between must not write waiting
+      tracker.touch(await clockAt($))
       // All run on their own; the hook waits at most GRACE_MS.
       await soon($, Promise.all([loadReadings($), flush($, false)]))
     }
@@ -114,7 +118,7 @@ export function register(on) {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     try {
-      if (!e.agentId) tracker.turnComplete({ ...e, at: await clockAt($) })
+      if (!e.agentId) { tracker.turnComplete(e); tracker.touch(await clockAt($)) }
       await soon($, refreshAll($, !e.agentId))
     } catch (err) { note($, 'turn end failed: ' + (err && err.message)) }
     return result
@@ -455,16 +459,19 @@ async function intercomRecipients($, id, now) {
     .sort((a, b) => (a.repo < b.repo ? -1 : a.repo > b.repo ? 1 : a.id < b.id ? -1 : 1))
 }
 
-// The recipients of a draft: every one for no filter, else those the filter keeps. A filter that no longer parses keeps none.
+// The recipients of a draft: every one for no filter, else those the filter keeps. `refuse` is set when the filter cannot run:
+// it no longer parses, a skip id names two sessions, or it keeps none.
 async function intercomTargets($, id, now, filter) {
   const all = await intercomRecipients($, id, now)
-  if (!filter) return { to: all, words: '', dropped: 0, noAct: 0 }
+  if (!filter) return { to: all }
   const f = parseFilter(filter)
-  if (!f.ok) return { to: [], words: '', dropped: all.length, noAct: 0 }
+  if (!f.ok) return { to: [], refuse: ['Nothing was saved.', ...f.why] }
+  const clash = skipClash(f, all, now)
+  if (clash.length) return { to: [], refuse: ['Nothing was saved.', ...clash] }
   const m = intercomMatch(f, all, now)
-  return { to: m.kept, words: filterWords(f), dropped: m.dropped, noAct: m.noAct }
+  const rows = filterRows(f, all)
+  return { to: m.kept, rows, dropped: m.dropped, noAct: m.noAct, refuse: m.kept.length ? null : intercomNoMatch(rows, m.dropped, m.noAct, false).split('\n') }
 }
-const NO_MATCH = ['Nothing was saved.', 'No session matches.']
 
 const ownName = (now, id) => tracker.entry(now).repo || 'session ' + id.slice(0, 8)
 
@@ -492,15 +499,15 @@ async function intercomCommand($, e) {
     if (attended !== '1') return intercomText(['Nothing was saved.', attended === '0' ? 'Nobody is at this session.' : 'Could not tell if anyone is at this session.', 'The draft stays.'])
     const draft = readIntercomDraft(await bounded($, $.store.get(draftKey)))
     if (!draft) return intercomText(['Nothing was saved.', 'There is no draft to confirm.', '', 'To write one, type:', '/intercom <text>'])
-    const { to } = await intercomTargets($, id, now, draft.filter)
-    if (draft.filter && !to.length) return intercomText([...NO_MATCH, 'The draft stays.'])
+    const { to, refuse } = await intercomTargets($, id, now, draft.filter)
+    if (refuse) return intercomText([...refuse, '', 'The draft stays.'])
     const msgId = now.toString(36) + '-' + id.slice(0, 8)
     // The draft goes first, so a confirm never leaves both a draft and a message. A throw may still follow a write that landed:
     // read the key back before saying nothing was saved.
     await bounded($, $.store.delete(draftKey))
     let warn = ''
     try {
-      await bounded($, $.store.set('intercom:' + msgId, { v: 1, from: id, fromName: ownName(now, id), at: now, due: draft.due, action: draft.action, text: draft.text, filter: draft.filter, recipients: to.map(r => r.id) }))
+      await bounded($, $.store.set('intercom:' + msgId, { v: draft.filter ? 2 : 1, from: id, fromName: ownName(now, id), at: now, due: draft.due, action: draft.action, text: draft.text, filter: draft.filter, recipients: to.map(r => r.id) }))
     } catch (err) {
       let saved = null
       let unknown = false
@@ -524,11 +531,12 @@ async function intercomCommand($, e) {
   }
   const parsed = parseIntercom(args, now, offset)
   if (!parsed.ok) return intercomText(['Nothing was saved.', ...parsed.why])
-  const draft = { v: 1, at: now, due: parsed.due, action: parsed.action, text: parsed.text, filter: parsed.filter }
-  const { to, words, dropped, noAct } = await intercomTargets($, id, now, parsed.filter)
-  if (parsed.filter && !to.length) return intercomText(NO_MATCH)
+  // A filtered draft is version 2, so a reader from before filters ignores it rather than sending it to every session.
+  const draft = { v: parsed.filter ? 2 : 1, at: now, due: parsed.due, action: parsed.action, text: parsed.text, filter: parsed.filter }
+  const { to, rows, dropped, noAct, refuse } = await intercomTargets($, id, now, parsed.filter)
+  if (refuse) return intercomText(refuse)
   await bounded($, $.store.set(draftKey, draft))
-  return intercomPreview(draft, { from: ownName(now, id), to, filter: words, dropped, noAct }, offset)
+  return intercomPreview(draft, { from: ownName(now, id), to, rows, dropped, noAct }, offset)
 }
 
 // Each message with the state of each listed session, newest first.
