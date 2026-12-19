@@ -9,6 +9,7 @@ the module's functions or runs its CLI. RULED_STORE_UNDER_TEST overrides the mod
 hooks/test_session_start.py and hooks/test_question_form.py import this file as `fixture` for the same helpers.
 """
 import ast
+import contextlib
 import errno
 import hashlib
 import importlib.util
@@ -17,11 +18,13 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -214,10 +217,15 @@ class RepoCase(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="ruled_store_", dir=run_folder())
         self.addCleanup(shutil.rmtree, self.root, True)
 
-    def make_repo(self, name, store=None, main=None, when=None):
+    def make_repo(self, name, store=None, main=None, when=None, record_branch=None):
         """A repo under this case's folder. `store` and `main` are {path: text} trees, pointed at origin/roadmap
-        and origin/main. A tree left as None gives a repo with no such ref. `when` dates the store commit."""
+        and origin/main. A tree left as None gives a repo with no such ref. `when` dates the store commit.
+        `record_branch` writes the layout extras key of that name, the fork record branch lint/layout.py reads."""
         repo = fixture.init_repo(os.path.join(self.root, name))
+        if record_branch is not None:
+            os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
+            with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+                json.dump({"kinds": {}, "record-branch": record_branch}, handle)
         if store is not None:
             fixture.point_ref(repo, fixture.STORE_REF, store, self.root, when=when)
         if main is not None:
@@ -1820,7 +1828,6 @@ KEPT = {
     ("hooks/feedback_guard.py", "Homes.closed_problem"): "checks a step home through STEP_PATH; the shared-home item moves it",
     ("hooks/feedback_guard.py", "Homes.problem"): "checks a step home through STEP_PATH; the shared-home item moves it",
     ("hooks/feedback_guard.py", "Homes.step_names_template"): "names a step file through STEP_PATH; the shared-home item moves it",
-    ("hooks/feedback_guard.py", "roadmap_candidates"): "git grep of the step folder on STEP_REF; the shared-home item moves it",
     ("hooks/guard_handoff.py", "<module>"): "RULING_ROADMAP_FILES and RULING_ROADMAP_PREFIXES, a second spelling of the step folder list; the shared-home item moves it to lint/ruled_store.py",
     ("hooks/guard_handoff.py", "handoff_item_desc_lines"): "builds step file paths for a handoff check; the shared-home item moves it",
     ("hooks/guard_handoff.py", "handoff_ruling_hit"): "reads the step and ruling folders through those two constants, a second spelling of the step folder list; the shared-home item moves it to lint/ruled_store.py",
@@ -1828,7 +1835,6 @@ KEPT = {
     ("hooks/guard_merge.py", "_written_texts"): "matches a written step file path with _STEP_FILE; the shared-home item moves it",
     ("hooks/override.py", "<module>"): "STEP_REF and STEP_DIR, the constants the hooks read; the shared-home item makes them one source",
     ("hooks/override.py", "_take_step"): "reads a step on STEP_REF by git grep; the shared-home item moves it",
-    ("hooks/question_form.py", "_read_steps"): "the reader from incident e4ff6cd98c; the shared-home item moves it",
     ("hooks/ruling_home.py", "_fast_refs"): "picks the ref that holds a step path; the shared-home item moves it",
     ("hooks/sendmessage_state.py", "<module>"): "RULINGS_PATH and the store refs that the session message lists; the callers item moves it",
     ("hooks/sendmessage_state.py", "read_rulings"): "lists the rulings on the store refs; the callers item moves it",
@@ -2258,9 +2264,9 @@ class StepReadersOneHome(unittest.TestCase):
         self.assertReplayFlags(*INCIDENTS[1])
 
     def test_a_second_reader_in_a_kept_file_is_flagged_under_its_own_function(self):
-        src = 'def _read_steps():\n    return "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
-        hits, _ = scan({"hooks/question_form.py": src})
-        self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/question_form.py", "_again")])
+        src = 'def _take_step():\n    return "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
+        hits, _ = scan({"hooks/override.py": src})
+        self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/override.py", "_again")])
 
     def test_a_reader_through_build_load_with_a_bare_origin_roadmap_is_flagged(self):
         src = 'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/roadmap"))\n'
@@ -2377,6 +2383,284 @@ class StepReadersOneHome(unittest.TestCase):
                 want = [("hooks/x.py", function)] if function else []
                 self.assertEqual(sorted(hits), want, ("the scan misses a read spelled by a plus or adjacent literals in %s: %s"
                                                       if function else "the scan flags a control, %s: %s") % (label, hits))
+
+STEP_FOLDER = "roadmap/data/steps"  # the record branch's folder of step files, one JSON object each
+STEP_FILE = STEP_FOLDER + "/%s.json"
+
+
+def step_tree(*slugs):
+    """{path: text} for a steps folder holding one valid step per slug: its note is "n-<slug>", its why "w-<slug>"."""
+    return {STEP_FILE % slug: json.dumps({"note": "n-" + slug, "why": "w-" + slug}) for slug in slugs}
+
+
+@contextlib.contextmanager
+def git_starts_recorded():
+    """Yields the argv of each git start that ruled_store makes through _nowindow in the block. Each start still runs."""
+    starts = []
+    real_popen, real_run = ruled_store._nowindow.Popen, ruled_store._nowindow.run
+
+    def popen(argv, *args, **kwargs):
+        starts.append(list(argv))
+        return real_popen(argv, *args, **kwargs)
+
+    def run(argv, *args, **kwargs):
+        starts.append(list(argv))
+        return real_run(argv, *args, **kwargs)
+
+    with mock.patch.object(ruled_store._nowindow, "Popen", new=popen), \
+            mock.patch.object(ruled_store._nowindow, "run", new=run):
+        yield starts
+
+
+class TimeoutSpy:
+    """Wraps one Popen object. Each communicate and wait records the timeout it was given, by keyword or position, so a
+    case can check the timeout reached the git process; every other attribute is the wrapped object's."""
+
+    def __init__(self, proc):
+        self.proc = proc
+        self.timeouts = []
+
+    def __getattr__(self, name):
+        return getattr(self.proc, name)
+
+    def communicate(self, *args, **kwargs):
+        self.timeouts.append(kwargs.get("timeout", args[1] if len(args) > 1 else None))
+        return self.proc.communicate(*args, **kwargs)
+
+    def wait(self, *args, **kwargs):
+        self.timeouts.append(kwargs.get("timeout", args[0] if args else None))
+        return self.proc.wait(*args, **kwargs)
+
+
+class StepRecordsTests(RepoCase):
+    """step_records in lint/ruled_store.py, the one reader of the step folder: (records, state, bad). Cost: each case
+    starts git through _nowindow in its own repo under this run's folder; the spy cases start it once more at most.
+    Writes only into that folder, which teardown removes. Adds no timer."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "step_records", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no step_records, the one reader of the step folder")
+        return fn
+
+    def test_reads_each_step_file_on_the_record_branch(self):
+        repo = self.make_repo("ok", store=step_tree("alpha", "beta"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        self.assertEqual(self.reader()(repo), ({"alpha": {"note": "n-alpha", "why": "w-alpha"},
+                                                "beta": {"note": "n-beta", "why": "w-beta"}}, "ok", []))
+
+    def test_a_steps_folder_with_no_step_file_reads_as_ok_with_no_records(self):
+        repo = self.make_repo("empty", store={STEP_FOLDER + "/README.txt": "no steps yet\n"})
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FOLDER), "tree")
+        self.assertEqual(self.reader()(repo), ({}, "ok", []))
+
+    def test_a_folder_that_is_no_repository_reads_as_absent(self):
+        folder = os.path.join(self.root, "plain")
+        os.makedirs(folder)
+        self.assertFalse(os.path.exists(os.path.join(folder, ".git")), "scope: the folder holds no .git entry")
+        self.assertEqual(self.reader()(folder), ({}, "absent", []))
+
+    def test_a_missing_default_ref_reads_as_absent_though_a_local_roadmap_branch_holds_steps(self):
+        repo = self.make_repo("no-default")
+        fixture.point_ref(repo, "refs/heads/roadmap", step_tree("local"), self.root)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", "refs/heads/roadmap:" + STEP_FILE % "local"), "blob")
+        self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/"), "",
+                         "scope: the repo holds no origin ref")
+        self.assertEqual(self.reader()(repo), ({}, "absent", []))
+
+    def test_a_missing_fork_ref_reads_as_absent_and_never_falls_back_to_the_default_ref(self):
+        repo = self.make_repo("no-fork", store=step_tree("old"), record_branch="roadmap-fork")
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "old"), "blob")
+        self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/roadmap-fork"), "",
+                         "scope: the fork ref is missing")
+        self.assertEqual(self.reader()(repo), ({}, "absent", []))
+
+    def test_a_ref_with_no_steps_folder_reads_as_absent(self):
+        repo = self.make_repo("no-steps", store=fixture.ruling_files({"alpha": entry("alpha")}))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + RULINGS_DIR), "tree")
+        self.assertEqual(self.reader()(repo), ({}, "absent", []))
+
+    def test_the_fork_ref_is_read_when_the_extras_name_it(self):
+        repo = self.make_repo("fork", store=step_tree("old"), record_branch="roadmap-fork")
+        fixture.point_ref(repo, "refs/remotes/origin/roadmap-fork", step_tree("fork-only"), self.root)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", "refs/remotes/origin/roadmap-fork:" + STEP_FILE % "fork-only"),
+                         "blob")
+        records, state, bad = self.reader()(repo)
+        self.assertEqual((sorted(records), state, bad), (["fork-only"], "ok", []))
+
+    def test_a_step_file_that_is_no_json_object_is_named_in_bad_and_left_out_of_records(self):
+        store = step_tree("good")
+        store[STEP_FILE % "list"] = "[1, 2]\n"
+        store[STEP_FILE % "broken"] = "{not json\n"
+        repo = self.make_repo("bad", store=store)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "list"), "blob")
+        records, state, bad = self.reader()(repo)
+        self.assertEqual(state, "ok")
+        self.assertEqual(sorted(bad), ["broken.json", "list.json"])
+        self.assertEqual(sorted(records), ["good"])
+
+    def test_a_git_start_that_fails_reads_as_unreadable(self):
+        repo = self.make_repo("refused", store=step_tree("alpha"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        with mock.patch.object(ruled_store._nowindow, "Popen", side_effect=OSError("no git")), \
+                mock.patch.object(ruled_store._nowindow, "run", side_effect=OSError("no git")):
+            records, state, bad = self.reader()(repo)
+        self.assertTrue(state.startswith("unreadable: "), "the state of a failed git start: %r" % state)
+        self.assertEqual((records, bad), ({}, []))
+
+    def test_one_git_start_reads_every_step(self):
+        repo = self.make_repo("one-start", store=step_tree("alpha", "beta", "gamma"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "gamma"), "blob")
+        with git_starts_recorded() as starts:
+            records, state, bad = self.reader()(repo)
+        self.assertEqual((sorted(records), state), (["alpha", "beta", "gamma"], "ok"))
+        self.assertEqual(len(starts), 1, "git starts: %r" % starts)
+        self.assertIn("cat-file", starts[0])
+
+    def test_a_record_branch_key_that_is_no_branch_name_reads_as_unreadable_with_no_git_start(self):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        repo = self.make_repo("bad-key", store=step_tree("alpha"), record_branch="roadmap fork")
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob",
+                         "scope: the default ref holds a step, so a read that ignores the key would say ok")
+        with self.assertRaises(layout.BranchNameError, msg="scope: layout.record_branch must reject the key"):
+            layout.record_branch(repo)
+        with git_starts_recorded() as starts:
+            records, state, bad = self.reader()(repo)
+        self.assertTrue(state.startswith("unreadable"), "the state of a rejected record-branch key: %r" % state)
+        self.assertEqual((records, bad), ({}, []))
+        self.assertEqual(starts, [], "git starts for a rejected record-branch key: %r" % starts)
+
+    def test_a_git_that_stalls_before_its_header_is_cut_off_by_the_timeout(self):
+        """timeout bounds the whole read, not only the last communicate and the early-exit wait. A git that prints
+        nothing before its tree header, here a child that sleeps 5 s, ends at the timeout of 1 s as "unreadable: git
+        timed out" and leaves no child running. Without that bound the read waits out the sleep and answers "unreadable:
+        git gave no tree", so the state names the timer. No clock is read: the answer is the state."""
+        reader = self.reader()
+        repo = self.make_repo("stalled", store=step_tree("alpha"))
+        started, box = [], {}
+        real_popen = ruled_store._nowindow.Popen
+
+        def stalled(argv, *args, **kwargs):
+            # The stub git: a child that prints nothing and sleeps, in place of a git that stalls before its header.
+            proc = real_popen([sys.executable, "-c", "import time; time.sleep(5)"], *args, **kwargs)
+            started.append((argv, proc))
+            return proc
+
+        worker = threading.Thread(target=lambda: box.update(out=reader(repo, timeout=1)), daemon=True)
+        try:
+            with mock.patch.object(ruled_store._nowindow, "Popen", new=stalled):
+                worker.start()
+                worker.join(30)  # a hang guard, well above the stub's 5 s sleep; the state below is the answer
+            self.assertTrue(started, "scope: step_records started no git process")
+            self.assertIn("cat-file", started[0][0], "scope: the stalled start is the step read: %r" % (started[0][0],))
+            self.assertFalse(worker.is_alive(), "step_records still blocked 30 s after timeout=1, on the header line")
+            _records, state, _bad = box["out"]
+            self.assertEqual(state, "unreadable: git timed out", "the state of a stalled read with timeout=1")
+            self.assertEqual([proc.pid for _argv, proc in started if proc.poll() is None], [],
+                             "child processes still running after the read")
+        finally:
+            for _argv, proc in started:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+            worker.join(5)
+
+    def test_a_grandchild_that_holds_the_pipes_does_not_hold_the_read_past_its_timeout(self):
+        """timeout ends the whole read when a child of git holds git's stdout and stderr open. The timer ends git and
+        every process below it, so the read answers "unreadable: git timed out" at the timeout, and the grandchild is
+        gone when the call returns. The stub git starts that grandchild, which inherits the pipes and blocks on a pipe
+        this test holds, then blocks on the grandchild. No clock is read: the answer is the state and the thread's join."""
+        if os.name == "nt":
+            self.skipTest("POSIX only: the stub passes a pipe to its grandchild with pass_fds, which has no Windows form")
+        reader = self.reader()
+        repo = self.make_repo("pipe-holder", store=step_tree("alpha"))
+        stub = (
+            "import os, subprocess, sys\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()'], stdin=int(sys.argv[1]))\n"
+            "os.write(int(sys.argv[2]), str(child.pid).encode() + b'\\n')\n"
+            "child.wait()\n"
+        )
+        hold_read, hold_write = os.pipe()  # the grandchild's stdin; only this test holds hold_write, so the grandchild blocks on it
+        ready_read, ready_write = os.pipe()  # the stub writes its grandchild's pid here, once the grandchild holds the pipes
+        started, holders, box = [], [], {}
+        real_popen = ruled_store._nowindow.Popen
+
+        def stalled(argv, *args, **kwargs):
+            proc = real_popen([sys.executable, "-c", stub, str(hold_read), str(ready_write)], *args,
+                              pass_fds=(hold_read, ready_write), **kwargs)
+            started.append(proc)
+            # The timer starts after this call returns, so it starts only once the grandchild holds the pipes.
+            holders.extend(int(pid) for pid in os.read(ready_read, 32).split())
+            return proc
+
+        def read():
+            try:
+                box["out"] = reader(repo, timeout=1)
+            except Exception as exc:  # a raise fails the case by name, not as an unhandled error in the thread
+                box["raised"] = exc
+
+        worker = threading.Thread(target=read, daemon=True)
+        try:
+            with mock.patch.object(ruled_store._nowindow, "Popen", new=stalled):
+                worker.start()
+                worker.join(10)  # a hang cap, far above timeout=1: only a read that never returns reaches it
+            self.assertTrue(started and holders, "scope: the stub git did not start its grandchild")
+            self.assertFalse(worker.is_alive(), "step_records still blocked 10 s after timeout=1: the timer ended git, "
+                                                "and the grandchild that holds git's pipes outlived it")
+            self.assertNotIn("raised", box, "step_records raised: %r" % (box.get("raised"),))
+            _records, state, _bad = box["out"]
+            self.assertTrue(state.startswith("unreadable"), "the state of a read whose git timed out: %r" % (state,))
+        finally:
+            os.close(hold_write)  # the grandchild reads EOF here and exits
+            for pid in holders:
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGKILL)  # reap the grandchild, whatever the read did
+            for proc in started:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+            os.close(ready_write)  # with the stub ended, this is the last write end: a read still waiting for a pid ends
+            worker.join(10)
+            os.close(ready_read)
+            os.close(hold_read)
+
+    def test_an_extras_file_that_is_no_utf8_reads_as_unreadable_not_a_raise(self):
+        """layout.record_branch reads the extras file as UTF-8. A file that is not UTF-8 raises UnicodeDecodeError, which
+        is no LayoutError, so step_records must answer with an "unreadable" state and not raise."""
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        reader = self.reader()
+        repo = self.make_repo("bad-utf8", store=step_tree("alpha"))
+        extras = os.path.join(repo, ".claude", "layout-extras.json")
+        os.makedirs(os.path.dirname(extras), exist_ok=True)
+        with open(extras, "wb") as handle:
+            handle.write(b'{"kinds": {}, "record-branch": "\xff\xfe"}')
+        with self.assertRaises(UnicodeDecodeError, msg="scope: layout.record_branch must raise on this file"):
+            layout.record_branch(repo)
+        try:
+            records, state, bad = reader(repo)
+        except Exception as exc:  # the red: a failed assert that names the raise, not a crash
+            self.fail("step_records raised %s on a non-UTF-8 extras file: %s" % (type(exc).__name__, exc))
+        self.assertTrue(state.startswith("unreadable"), "state of a non-UTF-8 extras file: %r" % state)
+        self.assertEqual((records, bad), ({}, []))
+
+    def test_the_timeout_given_reaches_the_git_process(self):
+        repo = self.make_repo("timeout", store=step_tree("alpha"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        spies = []
+        real_popen = ruled_store._nowindow.Popen
+
+        def popen(argv, *args, **kwargs):
+            spy = TimeoutSpy(real_popen(argv, *args, **kwargs))
+            spies.append(spy)
+            return spy
+
+        with mock.patch.object(ruled_store._nowindow, "Popen", new=popen):
+            records, state, bad = self.reader()(repo, timeout=7)
+        self.assertEqual(state, "ok")
+        timed = [t for spy in spies for t in spy.timeouts if t is not None]
+        self.assertTrue(timed, "no communicate or wait of the git process took a timeout")
+        self.assertEqual(set(timed), {7}, "timeouts given to the git process: %r" % timed)
+
 
 def tearDownModule():
     for folder in _RUN:
