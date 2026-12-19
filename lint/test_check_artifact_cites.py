@@ -226,8 +226,8 @@ class CiteTests(unittest.TestCase):
         self.put(EXTRAS, "{not json")
         self.decision("# Record\n\nNo link here.\n")
         code, out = self.run_check()
-        self.assertEqual(code, 1, "an unreadable registry passed. Output:\n" + out)
-        self.assertTrue(self.flagged(out), "an unreadable registry printed no FAIL line. Output:\n" + out)
+        self.assertEqual(code, 2, "an unreadable registry exited %d, not 2 (unknown). Output:\n%s" % (code, out))
+        self.assertIn("check_artifact_cites: unknown:", out, "an unreadable registry printed no unknown line. Output:\n" + out)
 
 
 if __name__ == "__main__":
