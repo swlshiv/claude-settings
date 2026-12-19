@@ -516,18 +516,24 @@ export function modeInForce(text, now) {
     return end > now ? { mode, until: end } : normal
   } catch { return normal }
 }
-// The Mac CPU rows of hooks/limits.json under `mode`, the only platform with any. '' when the text does not hold them.
-export function cpuLines(text, mode) {
+// The Mac CPU rows of hooks/limits.json under `mode`, the only platform with any: { busy, full } in load per CPU, or null when
+// the text does not hold them.
+export function cpuLimits(text, mode) {
   try {
     const rows = JSON.parse(text).rows
     const value = base => rows.find(r => r.id === `${base}-darwin` && r.platform === 'darwin')?.value
     const busy = value('load-per-cpu')
     const full = value('load-per-cpu-full')
-    if (typeof busy !== 'number' || typeof full !== 'number') return ''
+    if (typeof busy !== 'number' || typeof full !== 'number') return null
     const factor = mode === 'normal' ? 1 : value(`load-per-cpu-${mode}-factor`) ?? 1
     const at = v => Number((v * factor).toFixed(2))
-    return ` CPU lines on a Mac: busy at ${at(busy)}, full at ${at(full)} load per CPU.`
-  } catch { return '' }
+    return { busy: at(busy), full: at(full) }
+  } catch { return null }
+}
+// The same limits as one sentence, '' when there are none.
+export function cpuLines(text, mode) {
+  const l = cpuLimits(text, mode)
+  return l ? ` CPU lines on a Mac: busy at ${l.busy}, full at ${l.full} load per CPU.` : ''
 }
 
 export const shortTime = ms => new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZoneName: 'short' })
@@ -577,6 +583,24 @@ export function brakeReadout(windows, now, lines, custom) {
   ].join('\n')
 }
 
+export const BRAKE_KEEPS_LINE = 'A line keeps every line under it in force.'
+
+// The pane's status lines for a level (null with no reading): "All is well." when no line is crossed, else the crossed lines,
+// highest first. The top line shows all its effects, a line under it its first. The brake mode never enters it.
+export function brakeSummary(level, lines) {
+  if (typeof level !== 'number') return []
+  const rows = brakeRows(lines)
+  const on = rows.filter(r => level >= r.at).reverse()
+  if (!on.length) return ['All is well.']
+  const next = rows.find(r => level < r.at)
+  return [
+    `In force at ${Number(level.toFixed(1))}%`,
+    ...on.flatMap((r, i) => (i ? [`${r.at}% ${r.word}: ${r.effects[0]}`] : [`${r.at}% ${r.word}`, ...r.effects])),
+    ...(on.length > 1 ? [BRAKE_KEEPS_LINE] : []),
+    next ? `Next: ${next.at}% ${next.word}.` : 'Next: none. This is the last line.',
+  ]
+}
+
 // Whether the shell runs this line as more than one command. One pass over quotes and comments: outside quotes a
 // ; | & ` $( or line break chains, and so does a redirect to a file (< or >), except a fd duplicate (>&2, 2>&1). Single
 // quotes hide everything; double quotes hide all but $( and a backtick; a # that opens a word starts a comment, which
@@ -606,7 +630,7 @@ export function chainsCommands(line) {
   return false
 }
 
-const hasReset = (w, now) => Date.parse(w.resetsAt) <= now
+export const hasReset = (w, now) => Date.parse(w.resetsAt) <= now
 // { level, name } of the windows still running at `now`: the highest percent and that window's name. A window whose reset
 // time has passed sets none, since its reading is from before the refill. level is null with none running.
 export function brakeLevelAt(windows, now) {
