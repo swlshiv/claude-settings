@@ -16058,7 +16058,7 @@ class HoldsBaseCause(unittest.TestCase):
         with self.merge_base_is(self.IDLE):
             why, _ = merge.holds_base(self.source, "main", self.first)
         self.assertIsNotNone(why, "a read that hung was left to end and read as holding the base")
-        self.assertIn("hang", why, "the UNKNOWN text does not name the hang: " + why)
+        self.assertIn(merge._nowindow.HANG_WORDS, why, "the UNKNOWN text does not name the hang: " + why)
 
     def test_the_bare_ancestor_read_stops_a_hung_git_too(self):
         with self.merge_base_is(self.IDLE):
