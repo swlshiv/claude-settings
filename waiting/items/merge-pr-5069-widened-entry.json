@@ -1,6 +1,6 @@
 {
  "added": "2026-12-19T14:28:26-06:00",
- "context": "Goal: the permission entry and its decision record allow the same ready marks.\nProblem (rule): pull request 5069 holds your widened entry and its ruling, and it loosens one of Claude's permission checks, so the merge is yours.\nBased on (measured): on 2026-12-19 pull request 5069 reads open and draft at 2e894c0bea, with 3 checks passed and 27 skipped, and it changes settings.json, the decision record and one note.\nDeparts from: main — the entry allows a ready mark for one more case.\nWaiting on: your merge; no session merges a pull request that loosens Claude's own permission check.",
+ "context": "Goal: the permission entry and its decision record allow the same ready marks.\nProblem (rule): pull request 5069 holds your widened entry and its ruling, and it loosens one of Claude's permission checks, so the merge is yours.\nBased on (measured): on 2026-12-19 pull request 5069 reads open and draft at 2e894c0bea, with 3 checks passed and 27 skipped, and it changes settings.json, the decision record and one note.\nDeparts from: main — the entry allows a ready mark for one more case.\nWaiting on: your merge; no session merges a pull request that loosens Claude's own permission check.\nSince Dec 19 15:12 CST: you queued it yourself; it waits in the merge queue.",
  "home": "step widen-pr-housekeeping-entry",
  "id": "merge-pr-5069-widened-entry",
  "kind": "decision",

@@ -1,7 +1,7 @@
 {
  "added": "2026-12-19T13:48:55-06:00",
- "context": "Goal: keep only pull request ledger rules that can act.\nProblem (rule): the ledger decision says an integration pull request with the batch label reads as a batch run and goes red after 24 hours, but nothing ever sets that label.\nBased on (measured): on 2026-12-19 the label batch does not exist in claude-settings (GitHub returned not found), and merge/merge.py on main fb77aa92d0 only reads it.\nDeparts from: decision pr-ledger and the merge tool — the first option removes the batch label rule and the batch run act.\nWaiting on: nothing stopped; the lane changes nothing until your pick.",
- "home": "step widen-pr-housekeeping-entry",
+ "context": "Goal: keep only pull request ledger rules that can act.\nProblem (rule): the ledger decision says an integration pull request with the batch label reads as a batch run and goes red after 24 hours, but nothing ever sets that label.\nBased on (measured): on 2026-12-19 the label batch does not exist in claude-settings (GitHub returned not found), and merge/merge.py on main fb77aa92d0 only reads it.\nDeparts from: decision pr-ledger and the merge tool — the first option removes the batch label rule and the batch run act.\nWaiting on: nothing stopped; the lane changes nothing until your pick.\nSince Dec 19 15:17 CST: you asked whether the batching sessions should take this on. They hold the wider batch rules; the pick is still yours.",
+ "home": "step batch-label-setter",
  "id": "batch-label-rule",
  "kind": "decision",
  "n": 1194,

@@ -1,6 +1,6 @@
 {
  "added": "2026-12-17T12:38:09-06:00",
- "context": "Goal: a new skill or agent file written by a record-writer agent is checked, without false alarms on the ordinary notes and decisions it writes.\nProblem (rule): you told the lane to build a check on a record-writer's new files if its refuter agrees, but the refuter agrees only to an inverted version that refuses new files in a few named homes, so it needs your yes before the lane builds a new guard.\nBased on (notes): the lane's count, relayed 12:3x CST Dec 17 and from local transcripts only, is 1,536 record-writer spawns and 101 new files outside decisions, debts and notes, only 2 of them skills or concept pages; I did not re-run it.\nBased on (notes): the open draft pull request 5021 already exempts record-writer from the prior-work check, on your 08:54 CST Dec 17 pick of option a, and I did not read its diff.\nDeparts from: main — no check reads a record-writer's new files at write time; the inverted option refuses a new file only in skills, agents, output styles, rules and concept pages, or a new CLAUDE.md, AGENTS.md or SKILL.md, and leaves edits to existing files open.\nWaiting on: nothing stopped; the lane builds the guard only after pull request 5021 merges and your yes.\nSince Dec 19 15:08 CST: you ruled out keeping the gap and asked for more options; the lane is planning them.",
+ "context": "Goal: stop duplicate skill, agent and concept files without blocking note writing.\nProblem (rule): since pull request 5021 a record-writer can add any Markdown file with no check for an existing one, and a new check needs your pick.\nBased on (notes): the lane's plan and refuter report 3 new non-record files outside skill folders in 30 days, plus 30 concept pages; I did not re-run it.\nDeparts from: main — only the skills rows in CI catch a new capability file; each new option adds a duplicate check.\nWaiting on: nothing stopped; the lane builds after your pick.\nAlso say whether concept pages count as capability files; the lane recommends yes.",
  "home": "step record-writer-prior-work-exempt",
  "id": "record-writer-new-file-guard",
  "kind": "decision",
@@ -12,7 +12,8 @@
    "id": "build-inverted-c",
    "key": "a",
    "label": "Build the inverted check, as its own pull request after 5021 merges",
-   "lose": "A new guard to maintain, and edits to existing CLAUDE.md or skill files stay unchecked."
+   "lose": "A new guard to maintain, and edits to existing CLAUDE.md or skill files stay unchecked.",
+   "note": "Now means: the same write-time refusal; a builder writes the file instead."
   },
   {
    "gain": "Nothing new to maintain.",
@@ -20,16 +21,41 @@
    "id": "keep-gap-recorded",
    "key": "b",
    "label": "Keep the gap recorded and build nothing",
-   "lose": "A record-writer can still add a new skill or agent file with no check."
+   "lose": "A record-writer can still add a new skill or agent file with no check.",
+   "note": "You ruled this out at 15:08 CST Dec 19."
+  },
+  {
+   "gain": "It covers every writer, not only record-writer.",
+   "how": "A pull request that adds a skill, agent file or concept page goes red unless its Prior work line answers each search hit.",
+   "id": "pull-request-time-check",
+   "key": "c",
+   "label": "Check at the pull request",
+   "lose": "A duplicate is found only after the file is written."
+  },
+  {
+   "gain": "No new refusal and no red run.",
+   "how": "The hits appear in its start text and nothing is refused.",
+   "id": "show-hits-at-spawn",
+   "key": "d",
+   "label": "Show search hits to the record-writer when it starts",
+   "lose": "The agent can ignore the hits, and it waits on the prior-work-hits lane."
+  },
+  {
+   "gain": "No new refusal and no red run.",
+   "how": "Triage reads the list of likely duplicates and nothing is refused.",
+   "id": "widen-duplicate-list",
+   "key": "e",
+   "label": "Add these files to the planned duplicate list",
+   "lose": "A duplicate is seen only after it lands, and someone has to act on the list."
   }
  ],
  "owner": "local_c1f9d1e7-71ee-48a6-88be-e219db9e4a28",
  "port": false,
  "rank": 96,
- "rankWhy": "Nothing is stopped; the lane builds only after its open pull request merges, so it sits low.",
- "recommended": "a",
+ "rankWhy": "Nothing is stopped; the lane builds only after your pick, so it sits low.",
+ "recommended": "c",
  "repo": "swlshiv/claude-settings",
- "short": "Record-writer new-file guard",
+ "short": "New-file duplicate check",
  "shown": [
   {
    "id": "build-inverted-c",
@@ -40,9 +66,24 @@
    "id": "keep-gap-recorded",
    "key": "b",
    "label": "Keep the gap recorded and build nothing"
+  },
+  {
+   "id": "pull-request-time-check",
+   "key": "c",
+   "label": "Check at the pull request"
+  },
+  {
+   "id": "show-hits-at-spawn",
+   "key": "d",
+   "label": "Show search hits to the record-writer when it starts"
+  },
+  {
+   "id": "widen-duplicate-list",
+   "key": "e",
+   "label": "Add these files to the planned duplicate list"
   }
  ],
  "status": "open",
- "title": "Build the inverted check that refuses a record-writer's new file in skills, agents and rules, or keep the gap recorded?",
- "why": "It is the lane's lean: the gap closes at a measured cost of 2 refused files in 101."
+ "title": "How should a record-writer's new skill or concept file be checked for duplicates?",
+ "why": "It is the lane's pick after its refute round: it covers every writer."
 }
