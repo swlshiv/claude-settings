@@ -31,6 +31,12 @@ printf() {
   return "$ss_rc"
 }
 input=$(cat 2>/dev/null)
+# An agent's compact SessionStart carries its agent_id and its parent's session_id. The orders and the records below
+# are the parent's, so an agent gets none: the exit needs a non-empty agent_id and source compact, and an agent's startup still
+# prints. Case tests on the text: no process.
+case $input in *'"agent_id":"'[!\"]* | *'"agent_id": "'[!\"]*)
+  case $input in *'"source":"compact"'* | *'"source": "compact"'*) exit 0 ;; esac ;;
+esac
 cwd=$(printf '%s' "$input" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
 [ -n "$cwd" ] || cwd=$(pwd)
 session_id=$(printf '%s' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
@@ -94,12 +100,15 @@ WD_PS
   return "$fetch_rc"
 }
 
-# bounded_git <dir> <outfile> <git args...>: bounded_run for git.
+# bounded_git <dir> <outfile> <git args...>: bounded_run for git. The two variables stop a credential prompt from
+# waiting with no window: GIT_TERMINAL_PROMPT=0 covers git's own prompt, GCM_INTERACTIVE=never Git Credential Manager's
+# (probe 15:19 CST Dec 17, GCM 2.9.0: the first alone waited until a 25 s kill, both failed in 1 s). `env` sets them for
+# the git child only, so the hook's own environment stays as it was, and a caller's values are overridden.
 bounded_git() {
   git_dir_arg="$1"
   git_out_arg="$2"
   shift 2
-  bounded_run "$git_dir_arg" "$git_out_arg" /dev/null git "$@"
+  bounded_run "$git_dir_arg" "$git_out_arg" /dev/null env GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git "$@"
 }
 
 # bounded_fetch <dir> [<store>]: one quiet, bounded `git fetch` in <dir> that names refs and never prunes or fetches all of

@@ -40,6 +40,9 @@ PR_FULL_CLAUSE = f" && {PR_FULL_CONDITION}"
 # The one job the daily keeps on a proven head (mutation-report: the queue never runs its steps, so it proves nothing for it) ends its if in this form instead: a pull request, a push and a
 # merge group read the same as the plain clause, since github.event_name is not schedule there.
 PR_FULL_DAILY_CLAUSE = f" && ({PR_FULL_CONDITION} || github.event_name == 'schedule')"
+# The three install.sh checkout-detection jobs (checks-install-checkout, -2, -3) end their if in this form: on a queued base a ready pull request whose diff sets the `code` flag runs them
+# (scope's install_pr, ci-scope.sh). A pull request that sets no install_pr, a push and a merge group read the same as the plain clause.
+PR_FULL_INSTALL_CLAUSE = f" && ({PR_FULL_CONDITION} || needs.scope.outputs.install_pr == 'true')"
 # The clause each lint family job and the debt retire job carry last in their job-level if: none starts on the run of marking a draft ready once the draft run of that head is proven (scope's
 # draft_proven, written only on a queued base), since that run counts. Unproven, they run and decide. check.sh passes those skips on the same output. The other readers judge an if without it (without_ready).
 READY_CLAUSE = " && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true')"
@@ -115,7 +118,7 @@ class AllSucceeded(dict):
 def reads_pr_full(expr):
     """True when a job-level if ends in the fast-PR condition, alone or as the last `&&` term."""
     inner = unwrap(expr) or ""
-    return inner == PR_FULL_CONDITION or inner.endswith(PR_FULL_CLAUSE) or inner.endswith(PR_FULL_DAILY_CLAUSE)
+    return inner == PR_FULL_CONDITION or inner.endswith(PR_FULL_CLAUSE) or inner.endswith(PR_FULL_DAILY_CLAUSE) or inner.endswith(PR_FULL_INSTALL_CLAUSE)
 
 
 def queue_proof_jobs(text):
@@ -140,7 +143,7 @@ def without_pr_full(expr):
     """`expr`, a job-level if (with its `${{ }}` when it has one), with the fast-PR clause taken off its end: `${{ E && PR_FULL }}` gives
     `${{ E }}`. An if without the clause comes back as it is."""
     inner = unwrap(expr)
-    clause = next((c for c in (PR_FULL_CLAUSE, PR_FULL_DAILY_CLAUSE) if inner is not None and inner.endswith(c)), None)
+    clause = next((c for c in (PR_FULL_CLAUSE, PR_FULL_DAILY_CLAUSE, PR_FULL_INSTALL_CLAUSE) if inner is not None and inner.endswith(c)), None)
     if clause is None:
         return expr
     rest = inner[:-len(clause)]

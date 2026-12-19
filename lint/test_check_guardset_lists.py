@@ -2,8 +2,8 @@
 """Fixture suite for lint/check_guardset_lists.py, and the pin that job checks runs it.
 
 The guard set is one list, the manifest hooks/guard-set.txt: one file name per line, sorted, in the form of
-landed-dirs.txt. install.sh, install.ps1 (its PowerShell set loop and the post-merge hook it writes) and ci-scope.sh
-read it at run time and hold no list of their own. hooks/test_install_src.sh checks the manifest names each flat
+landed-dirs.txt. install.sh and ci-scope.sh read it at run time and hold no list of their own. hooks/test_install_src.sh
+checks the manifest names each flat
 module a guard file imports (guardset4, guardset7, guardset8), but only job checks-install-checkout runs that file.
 Lane lint runs job checks alone, so a short manifest can pass lane lint while the install checkout job goes red.
 
@@ -37,10 +37,10 @@ MANIFEST_NAME = "guard-set.txt"  # how a failure names it
 SAMPLE = ("shared_names.py git_reads.py question_form.py own_session.py precompact_handoff.py merge_options.py "
           "override.py _nowindow.py proc_env.py reread_check.py").split()
 SORT_A, SORT_B = "zz_sort_a.py", "zz_sort_b.py"  # two hooks files for the order cases: each is a real file, so no other cause fails
-INSTALL_SH, INSTALL_PS1 = "install.sh", "install.ps1"
+INSTALL_SH = "install.sh"
 CI_SCOPE = os.path.join(".github", "scripts", "ci-scope.sh")
 FIXTURE_DIRS = ("hooks", "lint", "testing", os.path.join(".github", "scripts"))
-FIXTURE_FILES = ("install.sh", "install.ps1", "landed-dirs.txt")
+FIXTURE_FILES = ("install.sh", "landed-dirs.txt")
 TIMEOUT = 300  # hang guard: the guard-set cases run in about 5 s
 SUITE = os.path.join("hooks", "test_install_src.sh")
 HANG_SUITE = "#!/bin/sh\nexec sleep 60\n"  # runs 60 s, so a cap of 1 s always ends it first
@@ -165,32 +165,6 @@ def append_lines(*lines):
     return lambda text: text + ("" if text.endswith("\n") else "\n") + "".join(l + "\n" for l in lines)
 
 
-def in_hook_here_string(line):
-    """An `edits` change for install.ps1: the line first inside the here-string that holds the post-merge hook."""
-    def change(text):
-        marker = '    $hook = @"\n'
-        if text.count(marker) != 1:
-            raise AssertionError("install.ps1 holds the hook's here-string opener %d times, want once" % text.count(marker))
-        return text.replace(marker, marker + line + "\n")
-    return change
-
-
-def without_manifest_name(outside_here_string):
-    """An `edits` change for install.ps1 that makes each `guard-set.txt` in the text outside the post-merge hook's here-string
-    (`outside_here_string`), or inside it, a name no file has. The other part is left as it is."""
-    def change(text):
-        opener, closer = '    $hook = @"\n', '\n"@\n'
-        if text.count(opener) != 1 or text.count(closer) != 1:
-            raise AssertionError("install.ps1 does not hold the hook's here-string once")
-        head, rest = text.split(opener)
-        body, tail = rest.split(closer)
-        gone = lambda part: part.replace("guard-set.txt", "guard-set.gone")
-        if outside_here_string:
-            return gone(head) + opener + body + closer + gone(tail)
-        return head + opener + gone(body) + closer + tail
-    return change
-
-
 def setUpModule():
     global RUN
     RUN = _test_temp.run_folder()
@@ -307,10 +281,10 @@ class ManifestForm(Base):
 
 
 class OneListScan(Base):
-    """The list lives in the manifest alone. A line of install.sh, install.ps1 or ci-scope.sh that names eight or more files of it is a
+    """The list lives in the manifest alone. A line of install.sh or ci-scope.sh that names eight or more files of it is a
     copy that drifts (the copies it replaces had already drifted: ci-scope.sh lacked lease.py, the comments lacked answered_claims.py).
-    The scan reads text, never the language: it counts a name after a `#` inside a quoted string, in a comment, after a lone quote, and
-    inside the here-string that holds the post-merge hook. ci-scope.sh's shoot arm names members for the page export suite's own
+    The scan reads text, never the language: it counts a name after a `#` inside a quoted string, in a comment, and after a lone
+    quote. ci-scope.sh's shoot arm names members for the page export suite's own
     import list, which lint/test_ci_scope.py walks, so a line that sets the shoot flag is no copy."""
     NAMES = " ".join(SAMPLE)
 
@@ -331,15 +305,6 @@ class OneListScan(Base):
             with self.subTest(context=label):
                 self.copy_in(label, INSTALL_SH, append_lines(*lines), INSTALL_SH)
 
-    def test_a_list_in_install_ps1_exits_one_and_names_it(self):
-        contexts = (
-            ("a PowerShell line", append_lines("$SampleCopy = '%s'" % self.NAMES)),
-            ("a line inside the hook's here-string", in_hook_here_string(": %s" % self.NAMES)),
-        )
-        for label, change in contexts:
-            with self.subTest(context=label):
-                self.copy_in(label, INSTALL_PS1, change, INSTALL_PS1)
-
     def test_a_list_in_ci_scope_exits_one_and_names_it(self):
         self.copy_in("a case arm", CI_SCOPE, append_lines('      hooks/zz.py|%s) on="$on code " ;;' % "|".join("hooks/" + n for n in SAMPLE)),
                      "ci-scope.sh")
@@ -351,11 +316,9 @@ class OneListScan(Base):
 
 
 class ManifestReaders(Base):
-    """install.sh, and install.ps1 in its PowerShell set loop and in the hook it writes, each name the manifest in a line that is no
-    comment. Without it the file holds no list and reads none, so a guard set lands empty. install.sh's reads are run by
-    hooks/test_install_src.sh (guardset10 to guardset14); this check is the one that job checks runs. PowerShell cannot run here, so
-    the text is what job checks reads. The reader must take LF and CRLF line ends and run on Windows PowerShell 5.1: the helper that
-    reads landed-dirs.txt (Get-LandedDirs, Get-Content) is the form."""
+    """install.sh names the manifest in a line that is no comment. Without it the file holds no list and reads none, so a guard
+    set lands empty. install.sh's reads are run by hooks/test_install_src.sh (guardset10 to guardset14); this check is the one
+    that job checks runs."""
 
     def refuses(self, name, rel, change, why):
         _, command = self.locate()
@@ -366,14 +329,6 @@ class ManifestReaders(Base):
     def test_install_sh_that_never_names_the_manifest_exits_one_and_names_it(self):
         self.refuses("sh-no-reader", INSTALL_SH, lambda text: text.replace(MANIFEST_NAME, "guard-set.gone"),
                      "install.sh never names %s" % MANIFEST_NAME)
-
-    def test_install_ps1_that_never_names_the_manifest_in_powershell_exits_one_and_names_it(self):
-        self.refuses("ps1-no-reader", INSTALL_PS1, without_manifest_name(outside_here_string=True),
-                     "install.ps1 names %s only inside the hook's here-string" % MANIFEST_NAME)
-
-    def test_install_ps1_hook_that_never_names_the_manifest_exits_one_and_names_it(self):
-        self.refuses("hook-no-reader", INSTALL_PS1, without_manifest_name(outside_here_string=False),
-                     "install.ps1's post-merge hook never names %s" % MANIFEST_NAME)
 
 
 class RunFolderSweep(unittest.TestCase):

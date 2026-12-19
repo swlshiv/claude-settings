@@ -182,7 +182,7 @@ class CostPinTests(unittest.TestCase):
         text = self.decide("plain.md",
                            "- **Cost:** Each run calls `actions/runs` once. It names `merge-checks` only. "
                            "It reads `hooks/test_guard.py`, `lint/test_x.mjs`, `lint/test_ios_ship.sh` "
-                           "and `install.test.ps1`. It also reads `state/real.json` once.\n")
+                           "and `install-thin-start.test.ps1`. It also reads `state/real.json` once.\n")
         self.assert_found([row("plain.md", text, "- **Cost:**", "state/real.json")])
 
     def test_prefixed_and_bare_tokens_are_files(self):
