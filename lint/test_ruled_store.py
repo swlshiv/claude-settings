@@ -2717,6 +2717,24 @@ class StepTextsTests(RepoCase):
         self.assertEqual(texts, {STEP_FILE % "legacy": '{"note": "caf\ufffd"}'},
                          "a non-UTF-8 step was not decoded with replacement characters: %r" % (texts,))
 
+    def test_a_step_nested_past_the_parser_stack_comes_back_as_its_raw_text(self):
+        """step_texts parses nothing, so a file nested past the parser's stack guard comes back as its text, under its git
+        path, with state ok and no raise: the view a check scans as text."""
+        deep = "[" * DEEP + "]" * DEEP
+        store = step_tree("good")
+        store[STEP_FILE % "deep"] = deep
+        repo = self.make_repo("deep-text", store=store)
+        try:
+            texts, state = self.reader()(repo)
+        except Exception as exc:  # the red: a failed assert that names the raise, not a crash
+            self.fail("step_texts raised %s on a step nested %d levels deep: %s" % (type(exc).__name__, DEEP, exc))
+        self.assertEqual(state, "ok")
+        self.assertEqual(sorted(texts), [STEP_FILE % "deep", STEP_FILE % "good"])
+        self.assertTrue(texts[STEP_FILE % "deep"] == deep,
+                        "step_texts did not return the deep step's text as it is: %d characters back, %d sent"
+                        % (len(texts[STEP_FILE % "deep"]), len(deep)))
+        self.assertEqual(texts[STEP_FILE % "good"], store[STEP_FILE % "good"])
+
     def test_a_missing_ref_folder_or_repo_reads_as_absent(self):
         plain = os.path.join(self.root, "plain")
         os.makedirs(plain)
