@@ -1,0 +1,1 @@
+- clash-misses-cross-pr-cites: `cross_measure` in `merge/merge.py` reads no record cites. In the wide scopes it skips a pair whose changed paths do not meet (`paths_meet`), and otherwise runs `git merge-tree` on the two heads. So a PR that cites a record another open PR deletes is not flagged. Example PRs: 5039 and 5040. Seen: 2026-12-18 x1
