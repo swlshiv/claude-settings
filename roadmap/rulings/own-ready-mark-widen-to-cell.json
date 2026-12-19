@@ -1,0 +1,11 @@
+{
+  "id": "own-ready-mark-widen-to-cell",
+  "at": "2026-12-19T11:08:00-06:00",
+  "title": "Widen the Owner PR Housekeeping entry to match the record cell",
+  "ruling": "Owner, 11:08 CST Dec 19, typed in the cutover-and-brake lane's chat (relayed by that lane): \"the record cell is correct. widen.\" The lane reads it as: the table cell Owner PR Housekeeping in decision auto-mode-owner-acts is right, and the settings.json autoMode.allow entry of the same name is widened to match it. That edit is his to make; the lane says it is giving him the command in chat. On origin/main fb77aa92d0 the entry (settings.json line 110) still allows a ready mark only for an integration pull request (read by triage).",
+  "quote": "the record cell is correct. widen.",
+  "source": "Message from the cutover-and-brake lane to triage, Dec 19 2026, quoting the owner (relayed; the reading is the lane's).",
+  "status": "open",
+  "supersedes_none": "answers the lane's ready-mark question before it reached the page; no earlier ruling covers this entry",
+  "step": "widen-pr-housekeeping-entry"
+}

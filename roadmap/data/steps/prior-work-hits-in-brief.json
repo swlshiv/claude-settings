@@ -1,0 +1,12 @@
+{
+  "id": "prior-work-hits-in-brief",
+  "title": "The guard puts prior-work hits into a build spawn's prompt",
+  "status": "doing",
+  "phase": "now",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-19T13:47:58-06:00",
+  "why": "His words \"build c\", 12:53 CST Dec 17 (relayed; ruling own-prior-work-hits-build-c). Decision spawn-searches-existing-builds.",
+  "note": "Lane local_c78dc623-721e-4782-89e3-4471237f50d0, branch worktree-prior-work-hits-c, no PR yet, test-author starting (13:38 CST Dec 19, relayed). Overlap: the paused model-fill lane (branch model-fill-tests) also rewrites the Agent call's input and only one hook rewrite applies, so both go through one seam in hooks/guard.py (planned guard_core.CALL_INPUT). Kin step agent-model-drift-guard.",
+  "source": "message from the lane, 13:38 CST Dec 19 2026 (relayed)"
+}

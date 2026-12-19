@@ -1,0 +1,11 @@
+{
+  "id": "own-compaction-hold-leave-as-is",
+  "at": "2026-12-16T23:13:00-06:00",
+  "title": "Leave the compaction hold as it is",
+  "ruling": "Owner, 23:13 CST Dec 16 (relayed by lane coordinator-role, message Dec 19), on the duty-sheet question Q3: \"leave compaction hold as is\". So step compaction-hold-refuses-sends is moot.",
+  "quote": "leave compaction hold as is",
+  "source": "Message from lane coordinator-role to triage, Dec 19 2026, quoting the owner (relayed).",
+  "status": "open",
+  "supersedes_none": "no earlier ruling covers the compaction hold on sends",
+  "step": "compaction-hold-refuses-sends"
+}
