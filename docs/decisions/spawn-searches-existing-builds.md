@@ -46,8 +46,8 @@ Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by
 - Rewrite. `inject` in `hooks/guard_inject.py` fills `guard_core.CALL_INPUT`. `audit_flag_clear_after_allow` in `hooks/guard_handoff.py` prints `updatedInput` in the same JSON object as any context lines. It adds no `permissionDecision`. An error in `inject` prints one stderr line and no rewrite.
 - Cache and lock. The cache is `<git folder>/prior-work-hits/<key>.json`. The key is a sha1 of the sorted words. A file older than 600 seconds is ignored. A write removes old files from that folder. The first spawn with a set of words takes `<key>.lock`. Others with the same words wait while it is held, up to 90 seconds, then read its file, or run the search themselves when the first left none. A lock older than 120 seconds is taken over. Different words do not wait. A failed or timed-out search writes no file.
 - Cost per spawn.
-  - Backed, no fresh cache: one `bin/item-search --prior-work` process tree, which the guard starts. It runs at most 5 processes with no saved index, and 2 with the saved index (step `prior-work-search-depth`, decision `shared-savings-every-surface`). One cache file is written. One lock file is made and removed. Measured Dec 17, 2026: one search took 9 s. Two others took 23 s to 31 s.
-  - Backed, cache under 10 minutes old: one file read. No process.
+  - Backed, no fresh cache: the guard starts at most one `bin/item-search --prior-work` process tree. The tree runs at most 5 processes with no saved index, and 2 with the saved index (step `prior-work-search-depth`, decision `shared-savings-every-surface`). The search writes at most one cache file. It makes at most one lock file and removes it. Measured Dec 17, 2026: one search took 9 s. Two others took 23 s to 31 s.
+  - Backed, cache under 10 minutes old: it reads at most one file and starts no process.
   - Any other spawn: nothing.
 - No block when:
   - `judge()` refused the call, or an override lifted it. Both end the run before the allow path.
