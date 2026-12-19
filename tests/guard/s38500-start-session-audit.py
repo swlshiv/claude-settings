@@ -671,10 +671,23 @@ def proposal_setup(folder, model, text, prompt="x"):
     return proposal_calls_setup(folder, [(AUDIT_PROPOSAL_USE, proposal_input(model, prompt), text)])
 
 
+def result_strings(value):
+    """Every string in a JSON value, decoded: a result's text as the model reads it, so a newline or tab is one character."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from result_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from result_strings(item)
+
+
 def proposal_pairing(path, proposal_id=AUDIT_PROPOSAL_ID):
     """(found, model): whether a result that names `proposal_id` as a whole word answers a start_session call in the transcript
     at `path` (a tool_use_id match), and the model that call names, None when it names none. A start call that carries
-    proposal_id is no proposal, so it never pairs. The whole word keeps task_ab from naming task_abcd."""
+    proposal_id is no proposal, so it never pairs. The whole word keeps task_ab from naming task_abcd. The word is matched in
+    the decoded text, so a newline or tab right before the id still leaves it a whole word."""
     with open(path, encoding="utf-8") as handle:
         records = [json.loads(line) for line in handle if line.strip()]
     named_id = re.compile(r"\b%s\b" % re.escape(proposal_id))
@@ -683,7 +696,7 @@ def proposal_pairing(path, proposal_id=AUDIT_PROPOSAL_ID):
         for item in (record.get("message") or {}).get("content") or []:
             if item.get("type") == "tool_use" and item.get("name") == AUDIT_TOOL and "proposal_id" not in item["input"]:
                 calls[item.get("id")] = item["input"]
-            elif item.get("type") == "tool_result" and named_id.search(json.dumps(item)):
+            elif item.get("type") == "tool_result" and any(named_id.search(text) for text in result_strings(item)):
                 named.add(item.get("tool_use_id"))
     for call_id in named:
         if call_id in calls:
@@ -881,6 +894,25 @@ def audit_proposal_unread_model_key():
     return True, "a blank model is flagged when the proposal is unread, and a start with no model key is silent"
 
 
+def audit_proposal_newline_before_id():
+    # A newline right before the task id leaves the id a whole word in the text the model reads, so the transcript holds the
+    # proposal. The proposal names no model, so the start is flagged. The twin is the same result with the proposal naming
+    # sonnet, which is silent.
+    text = "Queued.\n" + AUDIT_PROPOSAL_ID
+    ok, note = proposal_expect("proposal-h-newline", None, text, True, ("names no model",) + AUDIT_STOP_LINE)
+    if not ok:
+        return False, "the newline before the id, with the proposal naming no model: " + note
+    ok, note = proposal_expect("proposal-h-newline-sonnet", "claude-sonnet-5-5", text, False)
+    if not ok:
+        return False, "the twin, the newline before the id, with the proposal naming sonnet: " + note
+    return True, "a newline before the task id still pairs the proposal: flagged when it names no model, silent for sonnet"
+
+
+def audit_proposal_tab_before_id():
+    # A tab right before the task id is a whole-word boundary too, so the proposal that names no model is flagged.
+    return proposal_expect("proposal-h-tab", None, "Queued.\t" + AUDIT_PROPOSAL_ID, True, ("names no model",) + AUDIT_STOP_LINE)
+
+
 for _label, _check in (
         ("the one PostToolUse command is wired, once", audit_wired_once),
         ("a haiku start is silent on a read handoff, and flagged with the stop line on an unread one", audit_haiku_silent),
@@ -946,6 +978,10 @@ for _label, _check in (
         ("proposal start: with no proposal in the transcript, a lane start that names Opus with no owner grant is flagged",
          audit_proposal_unread_opus_flagged),
         ("proposal start: with no proposal in the transcript, a blank model is flagged, and no model key is silent",
-         audit_proposal_unread_model_key)):
+         audit_proposal_unread_model_key),
+        ("proposal start: a newline before the task id still pairs it, so the start is flagged for naming no model, and silent "
+         "for sonnet", audit_proposal_newline_before_id),
+        ("proposal start: a tab before the task id still pairs it, so the start is flagged for naming no model",
+         audit_proposal_tab_before_id)):
     LOG_CHECKS_EXTRA.append(("start-session: " + _label, _check))
     FIXTURELESS_CHECKS.add(_check)
