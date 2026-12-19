@@ -1,0 +1,13 @@
+{
+  "id": "ready-rows-lockstep",
+  "title": "Ready rows run in step with the draft run, placed per run by load",
+  "status": "done",
+  "phase": "now",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-19T14:02:36-06:00",
+  "pr": 4961,
+  "why": "Lane ready-rows-lockstep (local_59821ddf), relayed Dec 19; no step carried its name, so triage files one as done.",
+  "note": "DONE. PR 4941 (ready rows in lockstep with the draft run, placed per run by load) and PR 4961 (the merge tool retires a ready check by its own job, so a moved step goes ready) both read merged on GitHub. Leftovers: draft PR 5072 files debt reached-suite-red-in-queue and three notes from the 4961 review; the lane merges it.",
+  "source": "message from lane ready-rows-lockstep, Dec 19 2026 (relayed; PRs read on GitHub)"
+}
