@@ -2769,13 +2769,16 @@ const childrenOf = n => [n.props.children].flat(Infinity).filter(c => c && typeo
 const brakeTree = (h, bodyColumns = 80) => chain(h, 'ui.render', { surface: 'terminal', component: 'Pane', requestId: BRAKE_PANE, bodyColumns }, async () => null)
 const brakeTexts = async (h, why) => { const t = await brakeTree(h); assert.ok(t, `${why}: the brake pane is not drawn`); return paneTexts(t).map(String).join('\n') }
 // One press, as the host makes it: the Button by key, pressed, then its work settled. why names the step in a failure.
-async function pressKey(h, key, why) {
+// optional: a Button the pane does not draw is no press, and the call returns false.
+async function pressKey(h, key, why, optional = false) {
   const tree = await brakeTree(h)
   assert.ok(tree, `${why}: the brake pane is not drawn (no ui.render handler for ${BRAKE_PANE})`)
   const b = buttons(tree).find(n => n.props.key === key)
+  if (optional && !b) return false
   assert.ok(b, `${why}: the brake pane has no button ${key}`)
   await b.props.onPress()
   await settle()
+  return true
 }
 // The one zone row: a Box whose six children are Boxes with a whole-percent width.
 const zoneRowOf = tree => kids(tree).find(n => n.name === 'Box' && childrenOf(n).length === 6 && childrenOf(n).every(c => c.name === 'Box' && widthOf(c.props.width) !== null))
@@ -2844,6 +2847,37 @@ await test('brake pane lines: a stepper press that breaks the order is refused, 
     assert.match(texts, /not moved/i, `${dir}: the pane does not say the line was not moved`)
     assert.match(texts, reason, `${dir}: the reason does not name the line the wind-down cannot pass`)
   }
+})
+
+await test('brake pane lines: with the lines key unreadable, the typed refusal stands, and a press on a line or Save lines writes nothing and the pane says nothing saved', async () => {
+  for (const [name, reading] of [['no reading', false], ['a reading', true]]) {
+    const h = await brakeHost({ seed: [[LEVELS_KEY, THROWS]] })
+    if (reading) await measure(h, [win('seven_day', 40)]) // with a reading, a press takes the lines in force, read at the reading
+    const before = h.writes.length
+    const typed = (await brakeCmd(h, 'usage workflows 83')).text
+    assert.ok(typed.startsWith('brake: failed, nothing saved'), `${name}: the typed refusal changed: ${JSON.stringify(typed.slice(0, 80))}`)
+    await pressKey(h, 'line-workflows', `${name}: open the workflows line`)
+    await pressKey(h, 'plus-workflows', `${name}: plus on the workflows line`, true)
+    await pressKey(h, 'save-lines', `${name}: Save lines`, true)
+    same(h.writes.slice(before), [], `${name}: the typed refusal or a press wrote the store`)
+    assert.match(await brakeTexts(h, `${name}: the pane after the presses`), /nothing saved/i, `${name}: the pane does not say nothing saved`)
+  }
+})
+
+await test('brake pane lines: a Save press repeated from the tree drawn before the save writes nothing more, throws nothing, and the pane stays drawn', async () => {
+  const h = await brakeHost()
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  const stale = buttons(await brakeTree(h)).find(n => n.props.key === 'save-lines')
+  assert.ok(stale, 'scope: the open editor has no Save lines button')
+  await pressKey(h, 'save-lines', 'Save lines')
+  same(h.writes.filter(k => k === LEVELS_KEY).length, 1, 'scope: the first Save did not write the lines key once')
+  const before = h.writes.length
+  let threw = null
+  try { await stale.props.onPress(); await settle() } catch (e) { threw = e }
+  assert.equal(threw, null, `a repeated Save press threw: ${threw && threw.message}`)
+  same(h.writes.slice(before), [], 'a repeated Save press wrote the store')
+  assert.ok(await brakeTree(h), 'a repeated Save press left the pane undrawn')
 })
 
 await test('brake pane reset: with saved lines that differ from the defaults, Reset to defaults writes the default lines once', async () => {
