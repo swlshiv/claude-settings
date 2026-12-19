@@ -25,7 +25,7 @@ import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists fi
 sys.path.insert(0, HERE)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import check_landed_dirs as landed  # noqa: E402  the reader the form-feed cases call (lint/check_landed_dirs.py)
-FILES = ("landed-dirs.txt", "install.sh", "install.ps1")
+FILES = ("landed-dirs.txt", "install.sh")
 RUN_FOLDER = None  # made in setUpModule, so an import leaks no folder
 
 

@@ -1,0 +1,1 @@
+- hook-key-env-in-merge-tests: `merge/test_merge.py` never clears `HOOK_API_KEY`, and `_run_model` reads it through `_hook_keys` (`hooks/decision_watch.py`). A machine with that variable set sends the real-judge cases down the key route. The `claude` starts are answered in process, so no call leaves the machine. Seen: 2026-12-17 x1

@@ -19,6 +19,7 @@ NOBODY COMMITS A GENERATED JOB FILE: it names an absolute path on one machine.
 Neither installer changes a scheduler job. Loading a machine-wide daily job is a separate act, on
 the owner's own word.
 """
+import argparse
 import os
 import sys
 
@@ -36,10 +37,25 @@ def sweep_command(repo_root: str):
     return [sys.executable, os.path.join(repo_root, "janitor", "sweep.py"), "--confirm"]
 
 
+def int_in_range(low: int, high: int):
+    """An argparse `type` that takes a whole number from LOW to HIGH and refuses any other, so the
+    error names the range and no job file is written."""
+    def parse(text):
+        try:
+            value = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError("%r is not a whole number from %d to %d" % (text, low, high))
+        if not low <= value <= high:
+            raise argparse.ArgumentTypeError("%d is out of range: use %d-%d" % (value, low, high))
+        return value
+    return parse
+
+
 def add_common_args(parser):
     """The flags both installers take. Each installer adds its own testing-only output folder flag."""
-    parser.add_argument("--hour", type=int, default=DEFAULT_HOUR, help="local hour, 0-23 (default %d)" % DEFAULT_HOUR)
-    parser.add_argument("--minute", type=int, default=DEFAULT_MINUTE,
+    parser.add_argument("--hour", type=int_in_range(0, 23), default=DEFAULT_HOUR,
+                        help="local hour, 0-23 (default %d)" % DEFAULT_HOUR)
+    parser.add_argument("--minute", type=int_in_range(0, 59), default=DEFAULT_MINUTE,
                         help="local minute, 0-59 (default %d)" % DEFAULT_MINUTE)
     parser.add_argument("--repo-root", default=None,
                         help="testing only: the checkout to treat as this installer's own")
