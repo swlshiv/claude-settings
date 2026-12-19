@@ -54,6 +54,19 @@ STEP_FLAGS = ["code", "guard", "sweep", "mods", "shoot"]
 # directly by the arm for actions/playwright-setup and .github/shoot (the paths checks-guard installs from).
 DERIVED_FLAGS = ["checks_windows_sweep", "checks_guard"]
 ALL = JOB_FLAGS + STEP_FLAGS
+# install_pr is not in ALL: a draft, a push and a merge group set it false, so the exact-set cases derive it with with_install_pr.
+INSTALL_PR = "install_pr"
+
+
+def with_install_pr(want, event="pull_request", draft=False):
+    """-> the sorted flag names in `want`, with install_pr added where ci-scope.sh sets it: on a ready pull_request whose `code` flag is in
+    `want`. Derived from `code`, so no exact-set case lists install_pr by hand; each case compares against it, so a wrong value still fails."""
+    names = set(want)
+    if event == "pull_request" and not draft and "code" in names:
+        names.add(INSTALL_PR)
+    return sorted(names)
+
+
 BASH = shutil.which("bash")
 # This module's run folder (test-temp-standard). run() makes its scratch repos under it; the module teardown removes it.
 RUN_DIR = None
@@ -1044,10 +1057,11 @@ class Scope(FlagAsserts, unittest.TestCase):
         # janitor/mutate_sweep.py imports it and sweep gates the Janitor sweep mutation test (checks.yml, the sweep fixture steps).
         # No shell-macos suite reads it, so shell_macos stays off. Named failure: the hooks/* arm drops checks_windows and sweep.
         # pr_full is the fast-PR flag: true on a base with no merge queue (run()'s default rules), so it is in the set too.
+        # install_pr is on too: the diff sets code on a ready pull_request, and with_install_pr derives it from code.
         got = run(["hooks/mutate_shared.py"], existing=["hooks/mutate_shared.py"])
         want = {"checks_guard", "checks_macos", "checks_windows", "checks_windows_rest", "checks_windows_rest_2",
                 "checks_windows_sweep", "code", "guard", "lint_comment_narration", "lint_red_run", "pr_full", "sweep", "windows_guard"}
-        self.assertEqual({k for k in got if got[k] == "true"}, want,
+        self.assertEqual({k for k in got if got[k] == "true"}, set(with_install_pr(want)),
                          "hooks/mutate_shared.py flags are not origin/main's less shell_macos")
 
     # Named failure: a file the suite reaches sets `shoot` off, so a pull request that changes only that file skips the suite.
@@ -2962,13 +2976,14 @@ class WindowsGuardShards(unittest.TestCase):
     # The gate adds outputs and changes no other: each sample diff keeps the flags the pre-gate script set. The records-only short run
     # (RecordsOnlyShortRun) and the fast-PR flag are those outputs, so neither is a test flag and both stay out of the set. The fast-PR
     # flag is asserted on its own: these samples run on a base with no merge queue (run()'s default rules), so it reads "true".
+    # install_pr is the other flag this PR adds: with_install_pr derives it from `code`, the ready pull_request rule the script runs.
     def test_every_other_flag_keeps_its_value_for_the_sample_diffs(self):
         for paths, kw, want in SNAPSHOT_DIFFS:
             with self.subTest(paths=paths, kw=kw):
                 got = run(paths, **kw)
                 self.assertEqual(got.get(PR_FULL), "true", f"the fast-PR flag is not true off a queue base for {paths}: {got}")
                 have = sorted(n for n, v in got.items() if v == "true" and n not in ("windows_guard", split.SHORT_RUN_OUTPUT, PR_FULL))
-                self.assertEqual(have, sorted(want), f"a flag changed for {paths}: {got}")
+                self.assertEqual(have, with_install_pr(want), f"a flag changed for {paths}: {got}")
 
 
 # The merge and rest shards read the flags below. Each named path sets the merge or the rest flag, the one whose shard runs the suite
@@ -3484,9 +3499,6 @@ class ReadyRunOnTheQueue(unittest.TestCase):
         expr = self.jobs["ci-done"]["if"]
         self.assertTrue(split.eval_with(expr, "pull_request", flags, default="false", draft=False, action="ready_for_review"),
                         f"ci-done skips the ready run on a queued base: if {expr}, flags {flags}")
-
-
-INSTALL_PR = "install_pr"
 
 
 @unittest.skipUnless(BASH, "bash not on PATH")
