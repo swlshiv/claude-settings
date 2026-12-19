@@ -33,9 +33,8 @@ LANE_SOURCE_URL = "https://github.com/swlshiv/claude-settings"
 LANE_GRANT = "Grant: B is good, 13:19 CST Nov 10"
 LANE_PROMPT = LANE_GRANT + "\nDo the task in the brief file."
 LANE_EFFORT_FIELD = "high"
-# A lane start's title opens with `Lane <branch slug>:` (rule lane-title-slug). Every lane start case carries it, so a
-# case that expects another rule names only its own cause.
-LANE_TITLE = "Lane lane-title-slug: do the task in the brief file"
+# A title is a free label that no rule judges (decision agent-model-cap, The lane title). Every lane start case carries one.
+LANE_TITLE = "do the task in the brief file"
 
 
 def _build_origins(origins):
