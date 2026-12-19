@@ -1,0 +1,12 @@
+{
+  "id": "auto-mode-rows-match-entries",
+  "title": "Three auto-mode table rows are worded more widely than their settings entries",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-19T14:28:26-06:00",
+  "why": "Cutover-and-brake lane, relayed Dec 19. Note docs/notes/allow-rows-restate-entries.md comes with PR 5069.",
+  "note": "Waits on his pick (page item 1197): point the rows Archived Branch Delete, Owner Session Message and Session Installer of decision auto-mode-owner-acts at their entries, or widen the entries by his own hand.",
+  "source": "message from the cutover-and-brake lane, 14:27 CST Dec 19 2026 (relayed)"
+}
