@@ -443,30 +443,35 @@ def promoted_debt(slug, note, date):
             % (slug.replace("-", " "), text.strip(), gap, gap, date, max(seen[1] if seen else 1, 2)))
 
 
+def debt_path(root, slug):
+    """The path from `root` of the debt file of `slug`: in the first folder of debt_dirs that holds it, else in the first
+    that exists, else in the first one."""
+    dirs = list(dict.fromkeys(debt_dirs(root)))
+    held = [d for d in dirs if os.path.isfile(os.path.join(root, *d.split("/"), slug + ".md"))]
+    home = (held or [d for d in dirs if os.path.isdir(os.path.join(root, *d.split("/")))] or dirs)[0]
+    return home + "/" + slug + ".md"
+
+
 def promote(root, slug, date):
-    """Writes the debt file of the note `slug` of the checkout `root`, or raises the Seen count of the one it has, then
-    deletes the note. A new debt goes in the first folder of debt_dirs that exists, else the first one. Returns the debt's
-    path from `root`. Writes no git state. Raises Unknown when `slug` names no note, or names a file of the debt folder
-    that is no debt."""
+    """Writes the debt file of the note `slug` of the checkout `root` at debt_path, or raises the Seen count of the one it
+    has, then deletes the note. Returns the debt's path from `root`. Writes no git state. Raises Unknown when `slug` names
+    no note, or names a file of the debt folder that is no debt."""
     def there(rel):
         return os.path.join(root, *rel.split("/"))
     folder = note_dir(root)
     note = there(folder + slug + ".md")
     if not SLUG.fullmatch(slug) or not os.path.isfile(note):
         raise Unknown("no note file %s%s.md" % (folder, slug))
-    dirs = list(dict.fromkeys(debt_dirs(root)))
-    held = [d for d in dirs if os.path.isfile(there(d + "/" + slug + ".md"))]
-    home = (held or [d for d in dirs if os.path.isdir(there(d))] or dirs)[0]
-    rel = home + "/" + slug + ".md"
+    rel = debt_path(root, slug)
     if not debt_file(root)(rel) or slug == "readme":  # "readme" is README.md on a filesystem that ignores case
         raise Unknown("%s is not a debt file, so give the note another slug" % rel)
-    if held:
+    if os.path.isfile(there(rel)):
         with open(there(rel), encoding="utf-8", errors="surrogateescape", newline="") as handle:
             text = raised_debt(handle.read(), date)
     else:
         with open(note, encoding="utf-8", errors="replace") as handle:  # universal newlines: a CRLF end is not text
             text = promoted_debt(slug, note_text(handle.read().split("\n")), date)
-        os.makedirs(there(home), exist_ok=True)
+        os.makedirs(os.path.dirname(there(rel)), exist_ok=True)
     with open(there(rel), "w", encoding="utf-8", errors="surrogateescape", newline="") as handle:
         handle.write(text)
     os.remove(note)
@@ -662,9 +667,10 @@ def main(args):
     for kind, f, why in seen:
         print("check_record_slugs: FAIL: %s %s: %s" % (kind, why, f))
     for f in unpromoted:
+        slug = os.path.basename(f)[:-3]
         print("check_record_slugs: FAIL: a commit raised a note to two or more sightings, so it is a debt: run %s "
               "--promote %s (restore the note first if it is gone) and keep the debt: %s"
-              % (SCRIPT, os.path.basename(f)[:-3], f))
+              % (SCRIPT, slug, debt_path(ROOT, slug)))
     for f, how in feel:
         print("check_record_slugs: FAIL: feel-fix debt %s with no device check: %s"
               % ("deleted" if how == "deleted" else "lost its Feel line", f))
