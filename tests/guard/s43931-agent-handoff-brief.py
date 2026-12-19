@@ -43,6 +43,7 @@ def _build_ab():
     ab_brief_transcript(AB_NAMED_T, AB_BRIEF_NAMED)
     ab_brief_transcript(AB_PLAIN_T, AB_BRIEF_PLAIN)
     ab_brief_transcript(AB_SPAWN_T, AB_BRIEF_PLAIN, own=False)
+    ab_brief_transcript(AB_SID_T, AB_BRIEF_SID)
     write(AB_HANDOFF, hs_text())                # on disk, so an Edit of it is an edit of the handoff
     for agent, brief in ((AB_WF_AGENT, AB_BRIEF_PLAIN), (AB_WF_OK_AGENT, AB_BRIEF_NAMED)):
         run = os.path.join(AB_DIR, "wf", "session", "subagents", "workflows", "run1", "agent-%s.jsonl" % agent)
@@ -129,3 +130,11 @@ AB_OTHER_HANDOFF = hs_handoff(HS_CFG, HS_OTHER)                 # another sessio
 add("agent-handoff-brief: an agent writes another session handoff, and this rule does not refuse it",
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT, silent=True,
     transcript=AB_PLAIN_T, file_path=AB_OTHER_HANDOFF, content=hs_text())
+
+# A brief that names the session id but not its `<id>.md` file does not name this session's handoff, so the judge refuses
+# the agent's write. The row is the one the regex's `\.md` decides: dropping it allows the write.
+AB_SID_T = os.path.join(AB_DIR, "sid-only", "session.jsonl")   # the parent transcript whose spawn names the session id, not its .md file
+AB_BRIEF_SID = "Prior work: none. Rewrite the handoff of session %s whole, keeping every section." % HS_SID
+add("agent-handoff-brief: an agent whose brief names its session id without the .md file is refused, naming the handoff",
+    "deny", AB_RULE, tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT,
+    transcript=AB_SID_T, carries=(AB_HANDOFF,), file_path=AB_HANDOFF, content=hs_text())
