@@ -4479,7 +4479,7 @@ class PickGuardTests(unittest.TestCase):
     def test_cb_red_reply_only_pick_with_no_page_blocks_on_consult(self):
         # Catches: a two-option pick written only in the reply, in a repo with no waiting page, with no refuter run and no
         # consultant send, passing because the consult rule judged only a turn with a box. The reply is an ask with no box
-        # too; the box route is the row above. Old report (f324a57008): None, the Pick guard's note alone.
+        # too; the box route is the row above. Without the consult check, the Pick guard's note alone passes it.
         out = self.verdict(self.PICK, repo=self.no_page_repo())
         self.assertIsNotNone(out, "an unbacked reply-only pick in a repo with no waiting page passed")
         self.assertEqual(out.get("decision"), "block", out)
