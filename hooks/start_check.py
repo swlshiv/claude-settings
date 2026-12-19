@@ -187,15 +187,20 @@ def content_items(record):
     return [item for item in content if isinstance(item, dict)] if isinstance(content, list) else []
 
 
+def start_call_names():
+    """The tool names of a call that starts a session: start_session, and the start-lane mod's, whose tool_use holds the
+    same `prompt` and `model`."""
+    from shared_names import START_LANE_TOOL
+    return (START_TOOL, START_LANE_TOOL)
+
+
 def find_start_call(caller_transcript, started_id, prompt):
     """The caller's start_session tool_use item whose trimmed `prompt` is contained in `prompt` (the started session's first
     prompt, which the host wraps in its own text), or None. Read back from the end of the caller's
     transcript, at most START_CALLS_READ calls. Of calls with the same prompt, one whose result names the started id wins;
     with none such (the result is not written yet) the latest is taken."""
     import override
-    from shared_names import START_LANE_TOOL
-    # A start through the start-lane mod is a start call too: its tool_use holds the same `prompt` and `model`.
-    names = (START_TOOL, START_LANE_TOOL)
+    names = start_call_names()
     only = re.compile(re.escape(started_id.encode("utf-8")) + b"|" + b"|".join(re.escape(x.encode("ascii")) for x in names))
     results, first, seen = set(), None, 0
     for record in override._records_backward(caller_transcript, only=only):
