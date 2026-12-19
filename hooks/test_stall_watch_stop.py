@@ -3937,10 +3937,11 @@ def unresolved_log_is_named_as_not_watched():
     return problems
 
 
-def reads_only_the_transcript(records, remote=True):
-    """The problems with the CI check's cost on a transcript of records: it blocks, starts no process, opens no network,
-    writes no file, and reads no file but the transcript. Scope first: the transcript was opened, and the check
-    blocked, so the calls counted below come from the check. remote as in ci_run (a cloud session by default)."""
+def reads_only_the_transcript(records, remote=True, silent=False):
+    """The problems with the CI check's cost on a transcript of records: it blocks (or, with silent, prints nothing),
+    starts no process, opens no network, writes no file, and reads no file but the transcript. Scope first: the
+    transcript was opened, and the check ran, so the calls counted below come from the check. remote as in ci_run (a
+    cloud session by default)."""
     folder = new_dir()
     path = transcript(records, folder=folder)
     spies = []
@@ -3948,7 +3949,9 @@ def reads_only_the_transcript(records, remote=True):
     problems = expect(any(os.path.basename(p) == "session.jsonl" for p in opens),
                       f"scope: stop() did not open the session transcript: opens {opens}")
     problems += expect(rc == 0, f"exit {rc}, want 0")
-    if out.strip() == "":
+    if silent:
+        problems += expect(out.strip() == "", f"the CI check printed where it should be silent: {out[:200]!r}")
+    elif out.strip() == "":
         problems.append("no CI block printed, so the cost is not measured on the check")
     else:
         block_reason(out, problems)
@@ -6203,6 +6206,84 @@ def S30_leading_pause_is_quiet_time_at_stop():
         else:
             problems += expect(msg == "", f"{label}: listed as quiet, want no listing: {msg!r}")
     return problems
+
+
+@case
+def CI205_local_draft_create_is_silent_and_cloud_still_blocks():
+    """CI205. a local session that opens a draft PR with no check-in (gh pr create --draft, or the GitHub
+    create_pull_request with draft true) starts a watched wait, which the CI watcher covers, so the Stop prints nothing.
+    Local session (remote False). Control: the same transcript in a cloud session blocks, naming the PR"""
+    problems = []
+    for label, route in (("gh", "gh"), ("MCP create_pull_request", "mcp")):
+        run = opened(route, head=OWN_HEAD, check_in=False)
+        problems += ["%s: %s" % (label, p) for p in expect_silent(run, remote=False)]
+        problems += ["%s, cloud control: %s" % (label, p) for p in expect_block(run)]
+    return problems
+
+
+@case
+def CI206_local_push_of_a_draft_branch_is_silent_and_cloud_still_blocks():
+    """CI206. a local session that opens a draft PR with no check-in, then pushes its branch: the push moves the draft's
+    branch, a watched call, and the CI watcher covers the wait, so the Stop prints nothing. Local session (remote
+    False). Control: the same transcript in a cloud session blocks, naming the PR"""
+    run = opened("gh", head=OWN_HEAD, check_in=False) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    return expect_silent(run, remote=False) + ["cloud control: " + p for p in expect_block(run)]
+
+
+@case
+def CI207_desktop_auto_fix_on_silences_a_draft_create_and_a_push():
+    """CI207. a desktop session whose app turns Auto-fix on for this PR (set_monitor, no error) covers the wait a
+    draft create opens and the wait a push of its branch keeps, with no check-in: the Stop prints nothing. Desktop
+    session (remote False). Control: the same create and push with no set_monitor get the Auto-fix ask (autofix_ask)"""
+    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    moves = [prompt("merge when green")] + opened("gh", head=OWN_HEAD, check_in=False) \
+        + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    problems = expect_silent(desktop(moves + app_call("set_monitor", inp, monitor_text(PR_REF))), remote=False)
+    return problems + ["control, no set_monitor: " + p for p in autofix_ask(desktop(moves), pr=CI_PR)]
+
+
+@case
+def CI208_silent_wait_reads_only_the_transcript():
+    """CI208. cost: a Stop that prints nothing for a watched wait starts no process, opens no network, writes no file,
+    and reads no file but the transcript, as CI48 holds for a block. Two runs: a local ready with no check-in, and a
+    desktop ready with Auto-fix on"""
+    problems = reads_only_the_transcript([prompt("merge when green"), ready()], remote=False, silent=True)
+    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    watched = desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF)))
+    return problems + ["desktop, Auto-fix on: " + p
+                       for p in reads_only_the_transcript(watched, remote=False, silent=True)]
+
+
+@case
+def CI209_local_ready_is_silent_until_a_verdict_then_demands_again():
+    """CI209. a local ready wait prints nothing, and a CI unknown line (still running) or a red verdict ends that: the
+    wait is open again and blocks, and the reason names the PR. Local session (remote False). Control: a local ready
+    then a green verdict is silent"""
+    problems = expect_silent([ready()], remote=False)
+    problems += ["after unknown: " + p for p in expect_block([ready(), prompt(UNKNOWN)], remote=False)]
+    problems += ["after red: " + p for p in expect_block([ready(), prompt(RED)], remote=False)]
+    return problems + ["control, green: " + p for p in expect_silent([ready(), prompt(GREEN)], remote=False)]
+
+
+@case
+def CI210_local_wait_opened_only_by_a_running_read_still_blocks():
+    """CI210. a local session whose open wait comes only from a read that showed checks running (a pending gh pr checks
+    of this PR, after a create whose check-in covers that create) is not a watched call, so the Stop still blocks and
+    names the PR. Local session (remote False). Control: a local ready with no read is silent"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    return expect_block(run, remote=False) + ["control, local ready: " + p
+                                              for p in expect_silent([ready()], remote=False)]
+
+
+@case
+def CI211_cloud_desktop_wait_keeps_the_timer_block():
+    """CI211. a cloud session (CLAUDE_CODE_REMOTE true) with a desktop ready wait and no watcher call keeps the timer
+    block of decision ci-wait-reads-run-status: the reason names CronCreate and ScheduleWakeup and says recurring is
+    false (desktop_remedy_problems). The Auto-fix ask is for a local or desktop run only, so it must not print here"""
+    run_problems, out = ci_run(desktop_wait())
+    ask = load_module().CI_REMEDY_DESKTOP_AUTOFIX % CI_PR
+    problems = run_problems + desktop_remedy_problems(out) + uncovered_red_problems(out)
+    return problems + expect(ask not in out, f"a cloud session printed the Auto-fix ask, want the timer block: {out[:200]!r}")
 
 
 if __name__ == "__main__":
