@@ -1837,8 +1837,6 @@ KEPT = {
     ("hooks/ruling_home.py", "_fast_refs"): "picks the ref that holds a step path; the shared-home item moves it",
     ("hooks/sendmessage_state.py", "<module>"): "RULINGS_PATH and the store refs that the session message lists; the callers item moves it",
     ("hooks/sendmessage_state.py", "read_rulings"): "lists the rulings on the store refs; the callers item moves it",
-    ("lint/check_artifact_cites.py", "<module>"): "STEP_FOLDER, the record branch's step folder; the callers item moves it",
-    ("lint/check_artifact_cites.py", "step_files"): "lists the step files of the record branch; the callers item moves it",
     ("lint/hook_catalog.py", "_run_concepts"): "names the store ref in a message; the read is ruled_store's; stays",
     ("lint/hook_catalog.py", "render_concept"): "names the store ref in a message; the read is ruled_store's; stays",
     ("lint/search_claims.py", "<module>"): "ROADMAP_REFS and ROADMAP_STEPS, the record branch a prior-work search reads; the callers item moves it",
