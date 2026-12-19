@@ -375,6 +375,12 @@ class FamilyFiles(unittest.TestCase):
                     self.assertEqual(family_handles(parse(MERGE_PY)).get(handle), rel,
                                      "merge.py does not bind %s to %s through load_family" % (handle, rel))
 
+    def test_merge_py_keeps_none_of_the_queue_names(self):
+        # merge_keeps: the names merge.py binds itself, that no family handle rebinds. A moved name merge.py still defines is a split name.
+        merge_tree = parse(MERGE_PY)
+        kept = sorted(set(QUEUE_MOVED) & merge_keeps(merge_tree, family_map(merge_tree)))
+        self.assertEqual(kept, [], "merge.py still defines %s, so the queue family has not moved them out of merge/merge.py" % ", ".join(kept))
+
 
 class FamilyLoadsFromSibling(unittest.TestCase):
     def test_import_merge_gives_each_family_name_from_its_file(self):
