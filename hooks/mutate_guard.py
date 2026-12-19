@@ -4340,6 +4340,9 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_impeccable.py": ["impeccable"],
     # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
     "hooks/guard_simulator.py": ["simulator"],
+    # hooks/guard_inject.py holds the prior-work block the guard writes into a spawn's prompt (rule spawn-searches-existing-builds,
+    # option C). Its cases are in hooks/test_guard_inject.py, so this family names no case in hooks/test_guard.py's CASES.
+    "hooks/guard_inject.py": ["prior-work-inject"],
     # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet these family sections.
     # copy-of: hooks/test_guard.py: keys of FAMILIES, not importable (its cases run on import); test_mutate_ci checks each key
     "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-ruling-home", "handoff-plan-unread",

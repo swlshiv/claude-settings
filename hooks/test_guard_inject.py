@@ -1,0 +1,692 @@
+#!/usr/bin/env python3
+"""Cases for the prior-work hits the guard writes into a build spawn's prompt (rule spawn-searches-existing-builds,
+plan option C). Standard library only. Run from the repository root:
+
+    python3 hooks/test_guard_inject.py
+
+Each case runs hooks/guard.py as a child process on a PreToolUse payload for an Agent spawn (or a Workflow call).
+The payload's transcript holds one backing `bin/item-search --prior-work` call and its result. The search tool is a
+stub that the child reaches through CLAUDE_PRIOR_HITS_TOOL: it logs each start to a count file and prints the output
+its case gives it. No case runs the real search. A child reads its config from an isolated folder
+(lint/_test_temp.py isolated_config), so nothing lands in the real ~/.claude. Each case works in a git repo of its
+own, so the guard's cache lands in that repo's git folder.
+
+The timeout case sets CLAUDE_PRIOR_HITS_TIMEOUT, a seam the guard must read so a hang ends in seconds. The other
+cases never set it.
+"""
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "lint"))
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
+from case_runner_test import Skip, run_cases  # noqa: E402  the one case runner (hooks/case_runner_test.py)
+
+RUN_FOLDER = _test_temp.run_folder()
+GUARD = os.path.join(HERE, "guard.py")
+TAG = "CLAUDE_CODE_SESSION_ID"
+AGENT = "CLAUDE_AGENT_ID"
+SESSION = "prior-work-inject-session"
+TS = "2026-12-17T12:00:00Z"
+MARK = "Prior-work hits, run by the guard (the spawner did not write this):"
+STOP = "If a hit covers your task, stop and report it instead of building."
+HOLD_CAP = 60  # seconds a parallel case waits for its own release before it gives up: a hang guard, far above a run
+DRIVER = ("import runpy, sys\n"
+          "sys.path.insert(0, %r)\n"
+          "%s\n"
+          "runpy.run_path(%r, run_name='__main__')\n")
+SEED_CONTEXT = "import guard_core\nguard_core.CALL_CONTEXT.append('seeded context line')"
+BROKEN_INJECT = ("try:\n"
+                 "    import guard_inject\n"
+                 "except ImportError:\n"
+                 "    pass\n"
+                 "else:\n"
+                 "    def _boom(payload):\n"
+                 "        raise RuntimeError('injected test error')\n"
+                 "    guard_inject.inject = _boom")
+STUB = r'''#!%(python)s
+# Test stub for the guard's prior-work search tool (hooks/test_guard_inject.py). It logs its argv, holds until the
+# release file exists (or CAP seconds pass), prints the case's output, and exits with the case's code.
+import json
+import os
+import sys
+import time
+
+COUNT = %(count)r
+OUT = %(out)r
+CODE = %(code)r
+RELEASE = %(release)r
+CAP = %(cap)r
+with open(COUNT, "a", encoding="utf-8") as handle:
+    handle.write(json.dumps(sys.argv[1:]) + "\n")
+deadline = time.time() + CAP
+while RELEASE and not os.path.exists(RELEASE) and time.time() < deadline:
+    time.sleep(0.05)
+with open(OUT, encoding="utf-8") as handle:
+    sys.stdout.write(handle.read())
+sys.exit(CODE)
+'''
+RUN_CMD = "bin/item-search --prior-work prune stale"
+RUN_OUT = ("sources searched: 9/9\n"
+           "docs/decisions/feed.md:1: Prune the stale feed.\n"
+           "total: 1\n"
+           "sources searched: 9/9\n"
+           "1 hits in docs/decisions for prune stale\n")
+BRIEF = "Round 1 of 3. Prune the stale feed.\nPrior work: #3285 (open) | branch lane-step-dup"
+OUT_ZERO = ("sources searched: 9/9\n"
+            "none (total: 0)\n"
+            "sources searched: 9/9\n"
+            "0 hits in docs/decisions for prune stale\n")
+OUT_CLOSEST = ("sources searched: 9/9\n"
+               "none (total: 0)\n"
+               "closest step: cite-resolver-one-home: the resolver checks that each cited path, slug or PR exists\n"
+               "closest record: docs/decisions/check-before-add.md: one home for each capability\n"
+               "sources searched: 9/9\n"
+               "0 hits in docs/decisions for prune stale (closest: cite-resolver-one-home)\n")
+OUT_UNKNOWN = ("sources searched: 8/9\n"
+               "unknown: pull requests (gh not logged in)\n"
+               "none (total: 0)\n"
+               "sources searched: 8/9\n"
+               "0 hits in docs/decisions for prune stale\n")
+OUT_MANY = ("sources searched: 9/9\n"
+            + "".join("docs/decisions/feed-%02d.md:1: prune stale note %d\n" % (n, n) for n in range(1, 25))
+            + "total: 24\n"
+            "sources searched: 9/9\n"
+            "24 hits in docs/decisions for prune stale\n")
+MERGE_CMD = "bin/item-search --prior-work merge queue"
+MERGE_OUT = "sources searched: 9/9\nnone (total: 0)\nsources searched: 9/9\n0 hits in docs/decisions for merge queue\n"
+BRIEF_MERGE = "Round 1 of 3. Merge the queue.\nPrior work: #3300 (open) | branch merge-queue-fix"
+
+
+def record(kind, message):
+    """One transcript record of this session, stamped with the fixed session id and time."""
+    return {"type": kind, "sessionId": SESSION, "timestamp": TS, "message": message}
+
+
+def run_pair(tool_id, command, result):
+    """A Bash call and its result, as two transcript records."""
+    return [record("assistant", {"role": "assistant", "content": [
+                {"type": "tool_use", "id": tool_id, "name": "Bash", "input": {"command": command}}]}),
+            record("user", {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": tool_id, "content": result}]})]
+
+
+def agent_pair(tool_id, prompt):
+    """An Agent spawn the session made, with its prompt as the transcript holds it, and its result."""
+    return [record("assistant", {"role": "assistant", "content": [
+                {"type": "tool_use", "id": tool_id, "name": "Agent", "input": {"prompt": prompt}}]}),
+            record("user", {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": tool_id, "content": "done"}]})]
+
+
+BACKING = run_pair("toolu_run1", RUN_CMD, RUN_OUT)
+CASES = []
+
+
+def case(fn):
+    CASES.append(fn)
+    return fn
+
+
+def expect(ok, msg):
+    return [] if ok else [msg]
+
+
+def hook_of(stdout):
+    """The hookSpecificOutput of the guard's last stdout line, or {} when it printed none or no JSON object."""
+    lines = [line for line in stdout.splitlines() if line.strip()]
+    if not lines:
+        return {}
+    try:
+        return json.loads(lines[-1]).get("hookSpecificOutput") or {}
+    except (ValueError, AttributeError):
+        return {}
+
+
+def denied(hook):
+    return hook.get("permissionDecision") == "deny"
+
+
+def block_of(prompt):
+    """The block the guard appended to `prompt`, from its marker line on; "" when the prompt has no block after a blank line."""
+    head, found, tail = prompt.partition("\n\n" + MARK)
+    return (MARK + tail) if found else ""
+
+
+def block_lines(prompt):
+    return block_of(prompt).splitlines()
+
+
+def spawn(transcript, repo, prompt, role="builder", model="sonnet", tool="Agent"):
+    """A PreToolUse payload for one spawn in `repo`, its transcript at `transcript`."""
+    tool_input = {"prompt": prompt, "description": "build the prune feed"}
+    if role is not None:
+        tool_input["subagent_type"] = role
+    if model is not None:
+        tool_input["model"] = model
+    # copy-of: hooks/test_rm_prompt_answer.py: the hook payload's keys come from Claude Code, outside this repo
+    return {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
+            "session_id": SESSION, "transcript_path": transcript, "cwd": repo}
+
+
+class Case:
+    """One case's folder under the run folder: a git repo, transcripts, a stub tool, and the guard children it starts.
+    Entering it isolates the child's config (lint/_test_temp.py isolated_config); leaving it ends any child still running."""
+
+    def __init__(self):
+        if sys.platform == "win32":
+            raise Skip("the stub search tool is a POSIX script with a shebang line")
+        self.folder = tempfile.mkdtemp(prefix="case-", dir=RUN_FOLDER)
+        self.repo = os.path.join(self.folder, "repo")
+        os.makedirs(self.repo)
+        subprocess.run(["git", "init", "-q", self.repo], check=True, capture_output=True)
+        self.count = os.path.join(self.folder, "starts.txt")
+        self.release = os.path.join(self.folder, "release")
+        self.tool = os.path.join(self.folder, "prior_hits_tool.py")
+        self.children = []
+        self.serial = 0
+        self._config = None
+
+    def __enter__(self):
+        self._config = _test_temp.isolated_config(RUN_FOLDER)
+        self.config = self._config.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        for child in self.children:
+            if child["proc"].poll() is None:
+                child["proc"].kill()
+                child["proc"].wait()
+        self._config.__exit__(*exc)
+        return False
+
+    def stub(self, out="", code=0, hold=False, cap=30):
+        """Write the stub tool with this output and exit code. `hold` makes it wait for self.release (or `cap` seconds)."""
+        out_path = os.path.join(self.folder, "out-%d.txt" % len(self.children))
+        with open(out_path, "w", encoding="utf-8") as handle:
+            handle.write(out)
+        source = STUB % {"python": sys.executable, "count": self.count, "out": out_path, "code": code,
+                         "release": self.release if hold else "", "cap": cap}
+        with open(self.tool, "w", encoding="utf-8") as handle:
+            handle.write(source)
+        os.chmod(self.tool, 0o755)
+        return self.tool
+
+    def transcript(self, records, name="session.jsonl"):
+        """A session transcript file holding `records` (each a list of records, in order)."""
+        path = os.path.join(self.folder, name)
+        flat = [item for part in records for item in part]
+        with open(path, "w", encoding="utf-8") as handle:
+            for item in flat:
+                handle.write(json.dumps(item) + "\n")
+        return path
+
+    def starts(self):
+        """The argv of each stub start, in order; [] when the stub never ran."""
+        if not os.path.exists(self.count):
+            return []
+        with open(self.count, encoding="utf-8") as handle:
+            return [json.loads(line) for line in handle if line.strip()]
+
+    def start(self, payload, pre="", **env):
+        """Start a guard child on `payload` in this case's repo, and return its handle. Its stdin, stdout and stderr are files."""
+        self.serial += 1
+        base = os.path.join(self.folder, "child-%d" % self.serial)
+        with open(base + ".in", "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload))
+        child_env = {k: v for k, v in os.environ.items()
+                     if not k.startswith(("GUARD_", "MUTATE_ONLY")) and k not in (TAG, AGENT)}
+        child_env["CLAUDE_GUARD_ROOT_PID"] = str(os.getpid())
+        child_env["CLAUDE_PRIOR_HITS_TOOL"] = self.tool
+        child_env.update(env)
+        driver = DRIVER % (os.path.abspath(HERE), pre, os.path.abspath(GUARD))
+        with open(base + ".in", encoding="utf-8") as stdin, open(base + ".out", "w", encoding="utf-8") as out, \
+                open(base + ".err", "w", encoding="utf-8") as err:
+            proc = subprocess.Popen([sys.executable, "-c", driver], stdin=stdin, stdout=out, stderr=err,
+                                    env=child_env, cwd=self.repo)
+        child = {"proc": proc, "base": base}
+        self.children.append(child)
+        return child
+
+    def collect(self, child, cap=120):
+        """(stdout, stderr) of a started child once it ends; the child is killed if it outlives `cap` seconds."""
+        try:
+            child["proc"].wait(timeout=cap)
+        except subprocess.TimeoutExpired:
+            child["proc"].kill()
+            child["proc"].wait()
+        with open(child["base"] + ".out", encoding="utf-8") as handle:
+            out = handle.read()
+        with open(child["base"] + ".err", encoding="utf-8") as handle:
+            err = handle.read()
+        return out, err
+
+    def run(self, payload, pre="", **env):
+        """Start a child on `payload`, wait for it, and return (stdout, stderr)."""
+        return self.collect(self.start(payload, pre, **env))
+
+
+def release(case_):
+    """Let the held stub finish: its release file exists."""
+    with open(case_.release, "w", encoding="utf-8"):
+        pass
+
+
+def wait_for(predicate, cap, procs=()):
+    """True when predicate() holds within `cap` seconds. It stops early, False, when every proc in `procs` has ended."""
+    deadline = time.time() + cap
+    while time.time() < deadline:
+        if predicate():
+            return True
+        if procs and all(p["proc"].poll() is not None for p in procs):
+            return predicate()
+        time.sleep(0.05)
+    return predicate()
+
+
+@case
+def prompt_kept_and_block_appended_after_a_blank_line():
+    """I1. A builder spawn whose backing run names the search: the guard rewrites its prompt to keep the brief, then a
+    blank line, then the block, which opens with the marker line"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        payload = spawn(c.transcript([BACKING]), c.repo, BRIEF)
+        out, _ = c.run(payload)
+        hook = hook_of(out)
+        if not isinstance(hook.get("updatedInput"), dict):
+            return ["no updatedInput: the guard did not rewrite the spawn's prompt (stdout %r)" % out[:200]]
+        prompt = hook["updatedInput"].get("prompt")
+        if not isinstance(prompt, str):
+            return ["updatedInput has no prompt string: %r" % (hook["updatedInput"],)]
+        return expect(prompt.startswith(BRIEF + "\n\n" + MARK),
+                      "prompt does not hold the brief then a blank line then the marker line: %r" % prompt[:200])
+
+
+@case
+def block_names_the_run_words_and_ends_with_the_stop_sentence():
+    """I2. The block's second line names the words searched, its third line the sources, and its last line is the sentence
+    that tells the spawn to stop and report a hit"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
+        hook = hook_of(out)
+        if not isinstance(hook.get("updatedInput"), dict):
+            return ["no updatedInput: the guard did not rewrite the spawn's prompt"]
+        lines = block_lines(hook["updatedInput"].get("prompt", ""))
+        problems = expect(len(lines) > 2 and lines[1] == "words searched: prune stale",
+                          "second block line is not 'words searched: prune stale': %r" % lines[1:2])
+        problems += expect(len(lines) > 2 and lines[2] == "sources searched: 9/9",
+                           "third block line is not 'sources searched: 9/9': %r" % lines[2:3])
+        return problems + expect(bool(lines) and lines[-1] == STOP,
+                                 "last block line is not the stop sentence: %r" % lines[-1:])
+
+
+@case
+def search_runs_the_backing_run_words_and_no_brief_word():
+    """I3. The guard's search is the backing run's words, `prune stale`, and no word that only the brief holds"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
+        starts = c.starts()
+        if not starts:
+            return ["the guard started no search for a spawn whose run backs its line"]
+        argv = starts[0]
+        if "--prior-work" not in argv:
+            return ["the search has no --prior-work flag: %r" % (argv,)]
+        words = argv[argv.index("--prior-work") + 1:]
+        return expect(words == ["prune", "stale"],
+                      "the search words are %r, want the backing run's ['prune', 'stale']" % (words,))
+
+
+@case
+def other_tool_input_fields_unchanged_and_no_permission_decision():
+    """I4. The rewrite keeps subagent_type, model and description as the spawner sent them, and sets no permissionDecision,
+    so the call still takes the permission path"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
+        hook = hook_of(out)
+        if not isinstance(hook.get("updatedInput"), dict):
+            return ["no updatedInput: the guard did not rewrite the spawn's prompt"]
+        updated = hook["updatedInput"]
+        problems = expect(updated.get("subagent_type") == "builder" and updated.get("model") == "sonnet"
+                          and updated.get("description") == "build the prune feed",
+                          "subagent_type, model or description changed: %r" % {k: v for k, v in updated.items() if k != "prompt"})
+        return problems + expect("permissionDecision" not in hook,
+                                 "the rewrite object sets permissionDecision %r: an allow skips the prompt"
+                                 % hook.get("permissionDecision"))
+
+
+@case
+def zero_hits_says_no_hits_for_these_words():
+    """I5. A run that finds nothing: the block says `no hits for these words`, and never `nothing exists` or `none found`"""
+    with Case() as c:
+        c.stub(OUT_ZERO)
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
+        hook = hook_of(out)
+        if not isinstance(hook.get("updatedInput"), dict):
+            return ["no updatedInput: the guard did not rewrite the spawn's prompt"]
+        block = block_of(hook["updatedInput"].get("prompt", ""))
+        problems = expect("no hits for these words" in block, "zero-hit block lacks 'no hits for these words': %r" % block[:300])
+        for banned in ("nothing exists", "none found"):
+            problems += expect(banned not in block.lower(),
+                               "zero-hit block says %r, which claims more than a search shows" % banned)
+        return problems
+
+
+@case
+def zero_hits_block_carries_the_closest_lines():
+    """I6. A zero-hit run that printed closest lines: the block carries the closest step and record lines"""
+    with Case() as c:
+        c.stub(OUT_CLOSEST)
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
+        hook = hook_of(out)
+        if not isinstance(hook.get("updatedInput"), dict):
+            return ["no updatedInput: the guard did not rewrite the spawn's prompt"]
+        block = block_of(hook["updatedInput"].get("prompt", ""))
+        problems = expect("closest step: cite-resolver-one-home:" in block,
+                          "block lacks the closest step line the run printed: %r" % block[:300])
+        return problems + expect("closest record: docs/decisions/check-before-add.md:" in block,
+                                 "block lacks the closest record line the run printed")
+
+
+@case
+def unknown_source_is_printed_and_the_spawn_passes():
+    """I7. A source the run could not read: the block prints `unknown: pull requests`, and the spawn is not denied"""
+    with Case() as c:
+        c.stub(OUT_UNKNOWN)
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
+        hook = hook_of(out)
+        reason = hook.get("permissionDecisionReason", "")
+        problems = expect(not denied(hook), "the spawn is denied because a source was unknown: %r" % reason[:200])
+        if not isinstance(hook.get("updatedInput"), dict):
+            return problems + ["no updatedInput: the guard did not rewrite the spawn's prompt"]
+        block = block_lines(hook["updatedInput"].get("prompt", ""))
+        return problems + expect(any(line.startswith("unknown: pull requests") for line in block),
+                                 "block has no 'unknown: pull requests' line: %r" % block[:8])
+
+
+@case
+def incomplete_list_line_names_the_source():
+    """I8. A run that read fewer sources than it has (N<M): the block says `list incomplete: pull requests was not read`"""
+    with Case() as c:
+        c.stub(OUT_UNKNOWN)
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
+        hook = hook_of(out)
+        if not isinstance(hook.get("updatedInput"), dict):
+            return ["no updatedInput: the guard did not rewrite the spawn's prompt"]
+        block = block_lines(hook["updatedInput"].get("prompt", ""))
+        return expect("list incomplete: pull requests was not read" in block,
+                      "block has no 'list incomplete: pull requests was not read' line: %r" % block[:8])
+
+
+@case
+def many_hits_print_ten_and_a_showing_line():
+    """I9. A run with 24 hits: the block prints ten hit lines and then `showing 10 of 24`"""
+    with Case() as c:
+        c.stub(OUT_MANY)
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
+        hook = hook_of(out)
+        if not isinstance(hook.get("updatedInput"), dict):
+            return ["no updatedInput: the guard did not rewrite the spawn's prompt"]
+        block = block_lines(hook["updatedInput"].get("prompt", ""))
+        hit_lines = [line for line in block if line.startswith("docs/decisions/feed-")]
+        problems = expect(len(hit_lines) == 10, "block prints %d hit lines, want 10" % len(hit_lines))
+        return problems + expect("showing 10 of 24" in block, "block has no 'showing 10 of 24' line: %r" % block[-3:])
+
+
+@case
+def failed_run_says_search_not_finished_and_the_spawn_passes():
+    """I10. A search that exits with an error: the block says `search not finished: run bin/item-search --prior-work
+    prune stale yourself`, and the spawn is not denied"""
+    with Case() as c:
+        c.stub("", code=1)
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
+        hook = hook_of(out)
+        problems = expect(not denied(hook), "the spawn is denied because the search failed")
+        if not isinstance(hook.get("updatedInput"), dict):
+            return problems + ["no updatedInput: the guard did not write the search-not-finished line"]
+        block = block_lines(hook["updatedInput"].get("prompt", ""))
+        return problems + expect("search not finished: run bin/item-search --prior-work prune stale yourself" in block,
+                                 "block has no 'search not finished' line: %r" % block[:8])
+
+
+@case
+def timed_out_search_says_search_not_finished_and_the_spawn_passes():
+    """I11. A search that outlives the guard's timeout (the seam CLAUDE_PRIOR_HITS_TIMEOUT, 3 seconds here): the block says
+    `search not finished`, and the spawn is not denied"""
+    with Case() as c:
+        c.stub("", hold=True, cap=40)
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF), CLAUDE_PRIOR_HITS_TIMEOUT="3")
+        hook = hook_of(out)
+        problems = expect(not denied(hook), "the spawn is denied because the search timed out")
+        if not isinstance(hook.get("updatedInput"), dict):
+            return problems + ["no updatedInput: the guard did not write the search-not-finished line on a timeout"]
+        block = block_lines(hook["updatedInput"].get("prompt", ""))
+        return problems + expect("search not finished: run bin/item-search --prior-work prune stale yourself" in block,
+                                 "block has no 'search not finished' line after a timeout: %r" % block[:8])
+
+
+@case
+def same_words_run_the_search_once_across_two_spawns():
+    """I12. Two spawns with the same words at once: the search starts once, and both spawns get the block"""
+    with Case() as c:
+        c.stub(RUN_OUT, hold=True)
+        first = c.transcript([BACKING], "first.jsonl")
+        second = c.transcript([BACKING], "second.jsonl")
+        a = c.start(spawn(first, c.repo, BRIEF))
+        if not wait_for(lambda: len(c.starts()) >= 1, HOLD_CAP, [a]):
+            c.collect(a)
+            return ["the first spawn ran no search, so the guard runs no stub for a backed spawn"]
+        b = c.start(spawn(second, c.repo, BRIEF))
+        if wait_for(lambda: len(c.starts()) >= 2, 3, [a, b]):
+            release(c)
+            c.collect(a)
+            c.collect(b)
+            return ["the second spawn with the same words started a second search while the first held it"]
+        release(c)
+        out_a, _ = c.collect(a)
+        out_b, _ = c.collect(b)
+        problems = expect(len(c.starts()) == 1, "the search started %d times, want once" % len(c.starts()))
+        for name, out in (("first", out_a), ("second", out_b)):
+            block = block_of(hook_of(out).get("updatedInput", {}).get("prompt", ""))
+            problems += expect(block.startswith(MARK), "the %s spawn got no block" % name)
+        return problems
+
+
+@case
+def different_words_are_not_serialised():
+    """I13. Two spawns with different words at once: both searches run while neither has ended"""
+    with Case() as c:
+        c.stub(RUN_OUT, hold=True)
+        first = c.transcript([BACKING], "first.jsonl")
+        second = c.transcript([run_pair("toolu_run2", MERGE_CMD, MERGE_OUT)], "second.jsonl")
+        a = c.start(spawn(first, c.repo, BRIEF))
+        if not wait_for(lambda: len(c.starts()) >= 1, HOLD_CAP, [a]):
+            c.collect(a)
+            return ["the first spawn ran no search, so the guard runs no stub for a backed spawn"]
+        b = c.start(spawn(second, c.repo, BRIEF_MERGE))
+        both = wait_for(lambda: len(c.starts()) >= 2, HOLD_CAP, [a, b])
+        release(c)
+        out_a, _ = c.collect(a)
+        out_b, _ = c.collect(b)
+        if not both:
+            return ["the second spawn with other words waited for the first search: the searches are serialised"]
+        argvs = sorted(json.dumps(argv) for argv in c.starts())
+        return expect(argvs == sorted([json.dumps(["--prior-work", "prune", "stale"]),
+                                       json.dumps(["--prior-work", "merge", "queue"])]),
+                      "the two searches ran with argv %r" % c.starts())
+
+
+@case
+def cache_older_than_ten_minutes_is_ignored():
+    """I14. A cached result more than ten minutes old is not read: the second spawn runs the search again"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        payload = spawn(c.transcript([BACKING]), c.repo, BRIEF)
+        c.run(payload)
+        if len(c.starts()) != 1:
+            return ["the first spawn started %d searches, want 1" % len(c.starts())]
+        cached = glob.glob(os.path.join(c.repo, ".git", "prior-work-hits", "*.json"))
+        if not cached:
+            return ["the first run wrote no cache file under .git/prior-work-hits"]
+        old = time.time() - 11 * 60
+        for path in cached:
+            os.utime(path, (old, old))
+        c.run(payload)
+        return expect(len(c.starts()) == 2,
+                      "the spawn after an 11-minute-old cache started %d searches in all, want 2" % len(c.starts()))
+
+
+@case
+def cold_run_writes_one_cache_file_and_no_lock():
+    """I15. A cold run: one search start, one cache file, and no lock file left behind"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF))
+        if len(c.starts()) != 1:
+            return ["the cold run started %d searches, want 1" % len(c.starts())]
+        folder = os.path.join(c.repo, ".git", "prior-work-hits")
+        cached = glob.glob(os.path.join(folder, "*.json"))
+        locks = glob.glob(os.path.join(folder, "*.lock"))
+        return expect(len(cached) == 1, "the cold run left %d cache files, want 1" % len(cached)) \
+            + expect(not locks, "the cold run left a lock file behind: %r" % locks)
+
+
+@case
+def warm_run_starts_no_search():
+    """I16. A run with a fresh cache: the second spawn starts no search and gets the block from the cache"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        payload = spawn(c.transcript([BACKING]), c.repo, BRIEF)
+        c.run(payload)
+        if len(c.starts()) != 1:
+            return ["the first spawn started %d searches, want 1" % len(c.starts())]
+        out, _ = c.run(payload)
+        block = block_of(hook_of(out).get("updatedInput", {}).get("prompt", ""))
+        return expect(len(c.starts()) == 1, "the warm spawn started a search: %d starts in all" % len(c.starts())) \
+            + expect(block.startswith(MARK), "the warm spawn got no block from the cache")
+
+
+@case
+def one_json_object_when_call_context_also_exists():
+    """I17. A call with a context line already queued: the guard prints one JSON object that holds both the rewrite and
+    the context line"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF), pre=SEED_CONTEXT)
+        lines = [line for line in out.splitlines() if line.strip()]
+        if len(lines) != 1:
+            return ["stdout has %d non-blank lines, want one JSON object" % len(lines)]
+        hook = hook_of(out)
+        problems = expect(isinstance(hook.get("updatedInput"), dict), "the one object holds no updatedInput rewrite")
+        return problems + expect("seeded context line" in str(hook.get("additionalContext", "")),
+                                 "the one object lost the queued context line: %r" % hook.get("additionalContext"))
+
+
+@case
+def inject_error_prints_no_rewrite_and_one_stderr_line():
+    """I18. An error inside the inject step: the spawn still goes through with no rewrite, and the guard prints one
+    stderr line about it"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        out, err = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF), pre=BROKEN_INJECT)
+        hook = hook_of(out)
+        problems = expect(not denied(hook), "the spawn is denied because the inject step raised")
+        problems += expect("updatedInput" not in hook, "the inject error still rewrote the prompt")
+        lines = [line for line in err.splitlines() if line.strip()]
+        return problems + expect(len(lines) == 1,
+                                 "the inject error printed %d stderr lines, want exactly one: %r" % (len(lines), lines[:3]))
+
+
+@case
+def exempt_role_spawn_gets_no_rewrite_and_no_search():
+    """C1. Control: a reviewer, on the exempt list, gets no rewrite and starts no search"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, "Read the diff for bugs.", role="reviewer"))
+        hook = hook_of(out)
+        return expect(not denied(hook), "the exempt reviewer spawn is denied") \
+            + expect("updatedInput" not in hook, "the exempt reviewer spawn was rewritten") \
+            + expect(c.starts() == [], "the exempt reviewer spawn started a search: %r" % c.starts())
+
+
+@case
+def blind_spawn_gets_no_rewrite_and_no_search():
+    """C2. Control: a blind builder (its brief opens with the Blind tag) gets no rewrite and starts no search"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        prompt = "Blind: fresh read of the copy with no prior context.\nRound 1 of 3. Prune the stale feed."
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, prompt))
+        hook = hook_of(out)
+        return expect(not denied(hook), "the blind spawn is denied") \
+            + expect("updatedInput" not in hook, "the blind spawn was rewritten") \
+            + expect(c.starts() == [], "the blind spawn started a search: %r" % c.starts())
+
+
+@case
+def workflow_call_gets_no_rewrite():
+    """C3. Control: a Workflow call that runs an agent() spawn gets no rewrite and starts no search"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        script = "agent({prompt: 'Round 1 of 3. Prune the stale feed.', agentType: 'builder'})"
+        payload = spawn(c.transcript([BACKING]), c.repo, None, tool="Workflow")
+        payload["tool_input"] = {"script": script}
+        out, _ = c.run(payload)
+        hook = hook_of(out)
+        return expect("updatedInput" not in hook, "the Workflow call was rewritten") \
+            + expect(c.starts() == [], "the Workflow call started a search: %r" % c.starts())
+
+
+@case
+def marker_present_gets_no_second_block():
+    """C4. Control: a prompt that already holds the marker line gets no second block and starts no search"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        prompt = BRIEF + "\n\n" + MARK + "\nwords searched: prune stale\nsources searched: 9/9"
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, prompt))
+        hook = hook_of(out)
+        return expect(not denied(hook), "the spawn with a marker is denied") \
+            + expect("updatedInput" not in hook, "the spawn with a marker was rewritten again") \
+            + expect(c.starts() == [], "the spawn with a marker started a search: %r" % c.starts())
+
+
+@case
+def no_backing_run_is_refused_and_gets_no_rewrite():
+    """C5. Control: a named line with no backing run is refused by the existing rule, and the guard adds no rewrite"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        out, _ = c.run(spawn(c.transcript([]), c.repo, BRIEF))
+        hook = hook_of(out)
+        return expect(denied(hook), "a named line with no run is not refused") \
+            + expect("updatedInput" not in hook, "a refused spawn got a rewrite") \
+            + expect(c.starts() == [], "a spawn with no backing run started a search: %r" % c.starts())
+
+
+@case
+def block_backs_no_later_line():
+    """C6. Control: a block the guard wrote into an earlier spawn, copied into the transcript, backs no later spawn's
+    `none found` line: the later spawn is refused"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        earlier = BRIEF + "\n\n" + MARK + "\nwords searched: prune stale\nsources searched: 9/9\n" + STOP
+        transcript = c.transcript([agent_pair("toolu_agent1", earlier)])
+        out, _ = c.run(spawn(transcript, c.repo, "Round 2 of 3. Prune the stale feed.\nPrior work: none found for prune stale"))
+        hook = hook_of(out)
+        return expect(denied(hook), "a later none backed only by the block was not refused") \
+            + expect("updatedInput" not in hook, "the later spawn was rewritten")
+
+
+if __name__ == "__main__":
+    # A word after the file name runs the cases whose function name holds it, e.g. `python3 hooks/test_guard_inject.py cache`.
+    words = sys.argv[1:]
+    code = run_cases([fn for fn in CASES if not words or any(word in fn.__name__ for word in words)])
+    shutil.rmtree(RUN_FOLDER, ignore_errors=True)   # test-temp-standard: teardown removes the run folder
+    sys.exit(code)
