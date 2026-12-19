@@ -348,7 +348,7 @@ import gh_app  # noqa: E402  the one home of the GitHub App code (hooks/gh_app.p
 from gh_app import APP_TOKEN_FLOOR, net_method  # noqa: E402,F401
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
-from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels read it
+from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402,F401  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels in merge/merge_audit_prs.py read it
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
 import pin_files  # noqa: E402,F401  the one home of the files the ste-lint pin hashes (hooks/pin_files.py); read by merge/merge_lane_lint.py as _m.pin_files
 
