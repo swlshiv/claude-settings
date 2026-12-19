@@ -1,5 +1,6 @@
 {
  "added": "2026-12-19T16:27:53-06:00",
+ "closed": "2026-12-19T16:44:02-06:00",
  "context": "Goal: sessions wake within seconds of a run finishing, without using up GitHub's request limit.\nProblem (goal): you approved testing a GitHub comment as the wake, and this is a different GitHub feature, so it needs your word.\nBased on (notes): the lane reports 4 of 4 finished runs on open pull requests and 1 merge arrived within 3 seconds; a run that finished after the merge sent no event. I did not re-run it.\nDeparts from: main — it polls GitHub every 30 to 120 seconds; pushed events would trigger the check instead.\nWaiting on: nothing stopped; the three wake gap fixes go ahead either way.",
  "home": "step ci-wake-uses-pushed-events",
  "id": "ci-wake-events-or-polling",
@@ -28,6 +29,8 @@
  "rank": 95,
  "rankWhy": "Nothing is stopped.",
  "recommended": "a",
+ "replied": "2026-12-19T16:44:02-06:00",
+ "reply": "Closed without your pick. The lane took it itself after a refuter, because it can be undone: keep polling, and read through the GitHub App login, in PR 5098.",
  "repo": "swlshiv/claude-settings",
  "short": "CI wake events",
  "shown": [
@@ -42,7 +45,7 @@
    "label": "Keep polling"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should CI wakes use GitHub's pushed events or keep polling?",
  "why": "It is the lane's pick: wakes arrive in seconds and use far fewer requests."
 }

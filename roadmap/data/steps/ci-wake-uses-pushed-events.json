@@ -5,8 +5,8 @@
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-19T16:27:53-06:00",
+ "updatedAt": "2026-12-19T16:44:02-06:00",
  "why": "Sessions should wake within seconds of a run finishing without using up GitHub's request limit.",
- "note": "Waits on his pick (page item 1198, asked in the lane's chat 15:4x CST Dec 19). Lane: local_4adf4464-815b-4683-b070-cd24c4600fb7 (GitHub Actions wake on green). The lane reports 4 of 4 finished runs on open PRs and 1 merge arrived through gh event listen within 3 seconds; a run finishing after the merge sent nothing. Three wake gap fixes go ahead either way (draft PR 5098).",
+ "note": "Held, not started (lane, Dec 19 16:4x CST). The lane took the pick after a refuter (verdict: revise): keep polling and send the CI wake hook's reads through the GitHub App login (15,000 an hour, not the owner's 5,000), in PR 5098. Reopen if green wakes are still late or missing after PR 5098, or if he asks for wakes within seconds; events would then serve green only, with polling kept for an early red.",
  "source": "Lane report, Dec 19."
 }
