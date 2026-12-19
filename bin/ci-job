@@ -120,7 +120,8 @@
 # --step NAME (repeatable) runs only the steps with those names, of any kind, each as a plain run (never with --lint, which
 # picks steps by kind: that pair is a usage error, exit 2). Every other step is left out and prints nothing. A name no step
 # of the job has prints one `unknown` line, and when any name is missing no step runs: exit 2. A named step that does not
-# run (a false if:, a remote action) is also one `unknown` line, never a pass. A named local `uses:` action ($/actions/<name>)
+# run (a false if:, a remote action) is also one `unknown` line, never a pass, and so is a named step that exits 2, the repo's
+# code for a read that could not run (named_state). A named local `uses:` action ($/actions/<name>)
 # runs as it does under --lint (its one line, its steps in place, PR_BODY and the base read as there). The merge's ready checks
 # run its declared merge.readyChecks this way. Exit codes as below.
 # --cheap-first (only with --step; else a usage error, exit 2) runs the named steps that are no suite first, then the named suite steps. A suite step is one whose
@@ -835,10 +836,16 @@ def local_ready(step, top, base):
     return (steps, None) if steps is not None else (None, ("unknown", why))
 
 
+def named_state(state, detail):
+    """The state of a step a --step run names: a FAIL whose verdict line reads rc=2 is unknown, since exit 2 is a read that could not run
+    (lint/compliance_probes.py), never a finding. The one home, for a run: step (main) and a local action's step (local_action)."""
+    return "unknown" if state == "FAIL" and re.search(r"\brc=2\b", detail) else state
+
+
 def local_action(name, step, ctx, log, dry, ready, named=False):
     """(state, the action's line, True when a step ran or would run). ready: local_ready()'s result for the step.
     state: FAIL, unknown, PASS, skipped, or would run (--plan). FAIL beats unknown, and the first FAIL ends the action, as in CI.
-    named: a --step run (merge's ready checks), not --lint. A probe that exits 2 reads unknown there, since a probe's exit 2 is a read that could not run (lint/compliance_probes.py),
+    named: a --step run (merge's ready checks), not --lint. A probe that exits 2 reads unknown there (named_state),
     and each step that is not a pass adds its own output to the line, one indented line each, so the caller names the gap and its fix without opening the log."""
     top, base, values, _ = ctx
     steps, held = ready
@@ -856,8 +863,7 @@ def local_action(name, step, ctx, log, dry, ready, named=False):
             else:
                 start = os.path.getsize(log) if os.path.exists(log) else 0
                 state, detail = run_step(sname, st, False, detail, shell, {**env, "GITHUB_WORKSPACE": top}, cwd, ctx, log)
-                if named and state == "FAIL" and re.search(r"\brc=2\b", detail):
-                    state = "unknown"
+                state = named_state(state, detail) if named else state
                 if named and state in ("FAIL", "unknown"):
                     shown.extend("  " + ln.rstrip() for ln in log_text(log, start).splitlines() if ln.strip() and not ln.startswith("=== verdict run"))
                 cached = detail.startswith(CACHE_MARK)  # still counts as started; its part of the line says so
@@ -2018,6 +2024,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
             else:
                 state, first = run_step(name, step, install, detail, shell, env, cwd, ctx, log, kind[n - 1] == "suite",
                                         carry_suites(step) if kind[n - 1] == "suite" else ())
+            state = named_state(state, first) if wanted and not lint else state
             tally["FAIL" if state == "FAIL" else "unknown"] += state not in ("PASS", "SKIP")
             blocker = blocker or (name if install and state == "unknown" else None)
             state, first = unmarked(state, first)  # a cached or carried pass reads PASS (cached) or PASS (carried), and counts as PASS above

@@ -12,7 +12,7 @@ if [ -z "${BASE_REF:-}" ]; then
   echo "silent-undo: no pull request base, skipped"
   exit 0
 fi
-root="$(git rev-parse --show-toplevel)" || { echo "silent-undo: UNKNOWN, not a git checkout"; exit 1; }
+root="$(git rev-parse --show-toplevel)" || { echo "silent-undo: UNKNOWN, not a git checkout"; exit 2; }
 if ! git rev-parse --verify -q "refs/remotes/origin/$BASE_REF" > /dev/null; then
   git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" ||
     { echo "silent-undo: UNKNOWN, cannot fetch base $BASE_REF"; exit 1; }

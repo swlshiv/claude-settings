@@ -259,7 +259,7 @@
                           unknown that --lint-unknown-ok lifts, logged. Cost: one check-runs read per call.
                           Before any step: a lint worktree that lacks lint/check_python_floor.py or .github/workflows/checks.yml, which the head's
                           own tree holds, reads UNKNOWN (exit 1, as every lane-lint refusal) and names the file; no step runs and --lint-unknown-ok never lifts it. Cost:
-                          one `git ls-tree` of the head.
+                          two `git ls-tree` reads, one of the head and one of the merge commit.
                           Replaced PRs: a hand-in that is not an integration PR is refused while its body names an open replaced PR (a
                           `Replaces #N` or `Carries #N` line); no override lifts it. On a batch integration PR, a PASS closes no lane and
                           posts no pointer on one, and the merge of the integration PR then posts a pointer comment on each open lane its freeze
