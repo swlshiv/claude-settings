@@ -40,6 +40,7 @@ Departs from: `docs/decisions/guard-split-by-family.md`. It gave "installers cop
 
 - Built: the first family, `lane_lint`, merged on main in PR 4948 (the lane_lint family move): `merge/merge_lane_lint.py`, with its tests in `merge/test_merge_lane_lint.py` (classes `NoneLaneLint` and `RepoDirFlag`).
 - On branch `merge-split-prose-judge`, not on main: the second family, the prose judge and the where-else judge, in `merge/merge_prose_judge.py`.
+- On branch `merge-split-lost-work`, not on main: the third family, the lost-work rows, the ledger and the review tally, in `merge/merge_lost_work.py`. Its tests stay in their files.
 - The owner asked for the split. The flat layout is the lane's pick, not an owner ruling.
 - Next: the rest of `merge/merge.py` and `merge/test_merge.py`, one PR per family.
 
