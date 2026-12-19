@@ -986,6 +986,14 @@ def gs_runner_id_check():
     return (not problem), (problem or "refused: the runner's own lane id did not reach the case")
 
 
+def gs_noted_step(lane):
+    """One step whose notes name this lane's id in a field other than `lane`, with a grant for every role. `lane` is the
+    bare id gs_step takes, so the record's own lane field is the one the reader binds on."""
+    body = {"id": "step-c", "title": "Step step-c", "status": "in_progress", "lane": "session_" + lane,
+            "notes": "Handed on from session_%s before the handoff." % GS_LANE, "grants": [gs_grant(None)]}
+    return "roadmap/data/steps/step-c.json", json.dumps(body, indent=2) + "\n"
+
+
 # Each refusal case below has a control: the same fixture with its one defect repaired, which must be allowed.
 # A control that is refused would mean the reader never ran, so the refusal case would pass for the wrong reason.
 GS_CHECKS = (
@@ -996,6 +1004,8 @@ GS_CHECKS = (
     ("step grant: control for no grant, the step with a reviewer grant is allowed",
      gs_verdict_check("ctl-no-grant", dict([gs_step(GS_STEP, GS_LANE, grants=[gs_grant("reviewer")])]),
                       OP_REVIEWER, "allow")),
+    ("step grant: a lane named in another field of a step does not lift an Opus spawn",
+     gs_verdict_check("noted-field", dict([gs_noted_step("zz9y8x")]), OP_REVIEWER, "deny")),
     ("step grant: a grant on another lane's step does not lift this lane's Opus spawn",
      gs_verdict_check("other-step", dict([gs_step(GS_STEP, GS_LANE),
                                           gs_step("step-b", "zz9y8x", grants=[gs_grant(None)])]),
