@@ -8,7 +8,7 @@ import {
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
   BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
   accountReading, readSaved, resumeMessage, isPersonPrompt,
-  INTERCOM_CHECK_ROW, intercomDue, intercomLine, intercomList, intercomPreview, intercomText, isFresh, parseIntercom, readIntercom, readIntercomDraft,
+  INTERCOM_CHECK_ROW, LATER_FILTERED, intercomDue, filterRows, intercomLine, intercomList, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
   cpuLines, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
@@ -73,11 +73,14 @@ export function register(on) {
         if (e.reason === 'clear' && isSessionId(e.sessionId)) cleared.add(e.sessionId)
         // A resume puts another conversation in this process: its own count, read once its id binds.
         // A /clear goes on with the same work: the count carries to the new id.
-        if (e.reason === 'resume') { started = 0; startedLoad = true }
+        // Another conversation is not the one a message was listed for, so the cleared ids no longer lead to it.
+        if (e.reason === 'resume') { started = 0; startedLoad = true; cleared.clear() }
         startedFor = ''
         startedOwner = ''
         lastDetail = ''
         tracker.reset()
+        // A /clear is activity: without a time the new session reads active unknown until its first turn.
+        if (e.reason === 'clear') tracker.touch(await clockAt($))
         await setRepo($)
         $.clock.after(1500, () => { void (async () => { await refreshGit($); await tick($) })() })
       } else {
@@ -93,7 +96,8 @@ export function register(on) {
     const result = await next(e)
     if (!e.agentId) {
       gen++
-      tracker.turnStart()
+      tracker.turnStart() // working first: the clock read below can wait, and a beat in between must not write waiting
+      tracker.touch(await clockAt($))
       // All run on their own; the hook waits at most GRACE_MS.
       await soon($, Promise.all([loadReadings($), flush($, false)]))
     }
@@ -114,7 +118,7 @@ export function register(on) {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     try {
-      if (!e.agentId) tracker.turnComplete(e)
+      if (!e.agentId) { tracker.turnComplete(e); tracker.touch(await clockAt($)) }
       await soon($, refreshAll($, !e.agentId))
     } catch (err) { note($, 'turn end failed: ' + (err && err.message)) }
     return result
@@ -299,7 +303,7 @@ export function register(on) {
   })
 
   // /intercom: one typed message for every other local session. A draft shows who gets it and the words; only /intercom
-  // confirm, typed in an attended session, writes the message (intercom:<msgId>). Nothing is sent from here: each session's own
+  // confirm, typed in an attended session, writes the message (intercom:<msgId>, or intercomf:<msgId> when it has a filter). Nothing is sent from here: each session's own
   // beat reads the message and prompts itself (deliverIntercom). The origin check and the attended flag do not prove that a
   // person typed the command, as for /brake.
   on('command.run', { command: 'intercom' }, async ($, e) => {
@@ -438,17 +442,42 @@ async function requestResume($, ids) {
   } catch (err) { note($, 'resume request not saved: ' + (err && err.message)) }
 }
 
+// The host's clock, or null when it fails: a turn event must not break on it, and the entry then keeps its last activity time.
+async function clockAt($) {
+  try { return await $.clock.now() } catch { return null }
+}
+
 // The host's clock offset from UTC in minutes, at `now`.
 const clockOffset = now => -new Date(now).getTimezoneOffset()
 
-// The sessions a message would reach now: fresh entries but this session's own, by name.
+// The sessions a message would reach now: fresh entries but this session's own, by repo name.
 async function intercomRecipients($, id, now) {
   const { entries } = await readEntries($)
   return [...entries]
     .filter(([k, en]) => k !== id && isFresh(en, now))
-    .map(([k, en]) => ({ id: k, name: en.repo || k.slice(0, 8) }))
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : 1))
+    .map(([k, en]) => ({ id: k, repo: en.repo || k.slice(0, 8), branch: en.branch, state: en.state, act: en.act }))
+    .sort((a, b) => (a.repo < b.repo ? -1 : a.repo > b.repo ? 1 : a.id < b.id ? -1 : 1))
 }
+
+// The recipients of a draft: every one for no filter, else those the filter keeps. `refuse` is set when the filter cannot run:
+// it no longer parses, a skip id names two sessions, or it keeps none.
+async function intercomTargets($, id, now, filter) {
+  const all = await intercomRecipients($, id, now)
+  if (!filter) return { to: all }
+  const f = parseFilter(filter)
+  if (!f.ok) return { to: [], refuse: ['Nothing was saved.', ...f.why] }
+  const clash = skipClash(f, all, now)
+  if (clash.length) return { to: [], refuse: ['Nothing was saved.', ...clash] }
+  const m = intercomMatch(f, all, now)
+  const rows = filterRows(f, all)
+  return { to: m.kept, rows, dropped: m.dropped, noAct: m.noAct, missing: m.missing, refuse: m.kept.length ? null : intercomNoMatch(rows, m.dropped, m.noAct, false, m.missing).split('\n') }
+}
+
+// A filtered message lives under intercomf: with its acks under ackf:, keys a mod from before filters never scans: it reads only
+// intercom: and ack:, and would delete or send a filtered message to every session.
+const icKey = (filtered, msgId) => (filtered ? 'intercomf:' : 'intercom:') + msgId
+const isIcKey = k => k.startsWith('intercom:') || k.startsWith('intercomf:')
+const icParts = k => (k.startsWith('intercomf:') ? { id: k.slice(10), ack: 'ackf:' } : { id: k.slice(9), ack: 'ack:' })
 
 const ownName = (now, id) => tracker.entry(now).repo || 'session ' + id.slice(0, 8)
 
@@ -476,29 +505,31 @@ async function intercomCommand($, e) {
     if (attended !== '1') return intercomText(['Nothing was saved.', attended === '0' ? 'Nobody is at this session.' : 'Could not tell if anyone is at this session.', 'The draft stays.'])
     const draft = readIntercomDraft(await bounded($, $.store.get(draftKey)))
     if (!draft) return intercomText(['Nothing was saved.', 'There is no draft to confirm.', '', 'To write one, type:', '/intercom <text>'])
-    const to = await intercomRecipients($, id, now)
+    const { to, refuse } = await intercomTargets($, id, now, draft.filter)
+    if (refuse) return intercomText([...refuse, '', 'The draft stays.', '', 'To drop it, type:', '/intercom cancel'])
     const msgId = now.toString(36) + '-' + id.slice(0, 8)
     // The draft goes first, so a confirm never leaves both a draft and a message. A throw may still follow a write that landed:
     // read the key back before saying nothing was saved.
     await bounded($, $.store.delete(draftKey))
     let warn = ''
+    const msgKey = icKey(!!draft.filter, msgId)
     try {
-      await bounded($, $.store.set('intercom:' + msgId, { v: 1, from: id, fromName: ownName(now, id), at: now, due: draft.due, action: draft.action, text: draft.text, recipients: to.map(r => r.id) }))
+      await bounded($, $.store.set(msgKey, { v: draft.filter ? 2 : 1, from: id, fromName: ownName(now, id), at: now, due: draft.due, action: draft.action, text: draft.text, filter: draft.filter, recipients: to.map(r => r.id) }))
     } catch (err) {
       let saved = null
       let unknown = false
-      try { saved = await bounded($, $.store.get('intercom:' + msgId)) } catch { unknown = true }
+      try { saved = await bounded($, $.store.get(msgKey)) } catch { unknown = true }
       if (unknown) return intercomText(['Could not tell if it was saved.', 'The draft is gone.', 'If it is not listed, write it again.', '', 'To check, type:', '/intercom'])
       if (!saved) return intercomText(['The write failed. Nothing was saved.', 'Error: ' + clean(err && err.message, 53), 'The draft is gone. Write it again.'])
       warn = 'The write reported an error, but the message was saved.'
     }
     return intercomText([
       'Intercom saved.',
-      to.length ? `${to.length} session${to.length === 1 ? ' is' : 's are'} open now.` : 'No other session is open now.',
-      ...(draft.due > now ? ['Sessions open at the due time also get it.'] : to.length ? [] : ['Nobody will get it.']),
+      to.length ? (draft.filter ? `${to.length} session${to.length === 1 ? ' matches' : 's match'}.` : `${to.length} session${to.length === 1 ? ' is' : 's are'} open now.`) : 'No other session is open now.',
+      ...(draft.filter ? (draft.due > now ? [LATER_FILTERED] : []) : draft.due > now ? ['Sessions open at the due time also get it.'] : to.length ? [] : ['Nobody will get it.']),
       `Due ${intercomDue(draft.due, now, offset)}.`,
       ...(warn ? [warn] : []),
-      ...(to.length || draft.due > now ? [INTERCOM_CHECK_ROW] : []),
+      ...(to.length || (draft.due > now && !draft.filter) ? [INTERCOM_CHECK_ROW] : []),
       'It reaches local sessions only.',
       '',
       'To see each session, type:',
@@ -507,20 +538,24 @@ async function intercomCommand($, e) {
   }
   const parsed = parseIntercom(args, now, offset)
   if (!parsed.ok) return intercomText(['Nothing was saved.', ...parsed.why])
-  const draft = { v: 1, at: now, due: parsed.due, action: parsed.action, text: parsed.text }
+  // A filtered draft is version 2, so a reader from before filters ignores it rather than sending it to every session.
+  const draft = { v: parsed.filter ? 2 : 1, at: now, due: parsed.due, action: parsed.action, text: parsed.text, filter: parsed.filter }
+  const { to, rows, dropped, noAct, missing, refuse } = await intercomTargets($, id, now, parsed.filter)
+  if (refuse) return intercomText(refuse)
   await bounded($, $.store.set(draftKey, draft))
-  return intercomPreview(draft, { from: ownName(now, id), to: (await intercomRecipients($, id, now)).map(r => r.name) }, offset)
+  return intercomPreview(draft, { from: ownName(now, id), to, rows, dropped, noAct, missing }, offset)
 }
 
 // Each message with the state of each listed session, newest first.
 async function intercomShow($, now, offset) {
   const all = new Set((await bounded($, $.store.keys())).filter(k => typeof k === 'string'))
   const items = []
-  for (const k of [...all].filter(k => k.startsWith('intercom:')).slice(-MAX_KEYS)) {
+  for (const k of [...all].filter(isIcKey).slice(-MAX_KEYS)) {
     const msg = readIntercom(await bounded($, $.store.get(k)))
     if (!msg) continue
     // A session reached by its load time is on no list, but its ack names it.
-    const prefix = `ack:${k.slice(9)}:`
+    const { id: mid, ack } = icParts(k)
+    const prefix = `${ack}${mid}:`
     const extra = [...all].filter(a => a.startsWith(prefix)).map(a => a.slice(prefix.length)).filter(r => !msg.recipients.includes(r))
     msg.recipients = [...msg.recipients, ...extra]
     const acks = new Map()
@@ -528,11 +563,13 @@ async function intercomShow($, now, offset) {
     items.push({ msg, acks })
   }
   items.sort((a, b) => b.msg.at - a.msg.at)
-  const names = new Map()
+  const info = new Map()
   for (const r of new Set(items.flatMap(i => i.msg.recipients))) {
-    if (all.has('sess:' + r)) names.set(r, readEntry(await bounded($, $.store.get('sess:' + r)))?.repo)
+    if (!all.has('sess:' + r)) continue
+    const en = readEntry(await bounded($, $.store.get('sess:' + r)))
+    if (en) info.set(r, { repo: en.repo || r.slice(0, 8), branch: en.branch, state: en.state, act: en.act })
   }
-  return intercomList(items, r => names.get(r) || r.slice(0, 8), now, offset)
+  return intercomList(items, r => info.get(r) ?? null, now, offset)
 }
 
 // On each beat: a due message that lists this session goes to it as one prompt. The ack is written first, so a beat that finds
@@ -546,7 +583,7 @@ async function deliverIntercom($) {
     const id = await ident($)
     if (ended || !isSessionId(id) || id === staleId) return
     const keys = (await bounded($, $.store.keys())).filter(k => typeof k === 'string')
-    const msgKeys = keys.filter(k => k.startsWith('intercom:')).slice(-MAX_KEYS)
+    const msgKeys = keys.filter(isIcKey).slice(-MAX_KEYS)
     if (!msgKeys.length) return
     const have = new Set(keys)
     const now = await $.clock.now()
@@ -558,9 +595,11 @@ async function deliverIntercom($) {
       if (msg.from === id || retired.has(msg.from)) continue
       // A listed session, or one whose mod loaded by the due time. A /clear keeps the process, so it keeps both. An ack under an
       // id this process left behind means the message already came, so the new id gets none.
-      const took = [...retired].some(r => have.has(`ack:${k.slice(9)}:${r}`))
-      const listed = msg.recipients.find(r => r === id || cleared.has(r)) ?? (loadedAt !== null && loadedAt <= msg.due && !took ? id : null)
-      if (listed && !have.has(`ack:${k.slice(9)}:${listed}`)) due.push({ ack: `ack:${k.slice(9)}:${listed}`, msg })
+      const { id: mid, ack: ackPrefix } = icParts(k)
+      const took = [...retired].some(r => have.has(`${ackPrefix}${mid}:${r}`))
+      // A filtered message reaches only its frozen list: a session the filter never saw is not one it chose.
+      const listed = msg.recipients.find(r => r === id || cleared.has(r)) ?? (!msg.filter && loadedAt !== null && loadedAt <= msg.due && !took ? id : null)
+      if (listed && !have.has(`${ackPrefix}${mid}:${listed}`)) due.push({ ack: `${ackPrefix}${mid}:${listed}`, msg })
     }
     if (!due.length || have.has('stopped:' + id)) return
     await readLines($) // the saved lines, as resume reads them
@@ -674,7 +713,7 @@ async function startUp($) {
   await $.command.register({ name: 'board', description: 'Show every session on this machine: state, update-ready, agents', argumentHint: '[text]' })
   await $.command.register({ name: 'brake', description: 'Show both brakes, set the usage lines, or switch the load brake', argumentHint: '[usage [<word> <n> | a b c d e]] | [load [light|turbo|normal] [8h|30m]]' })
   await $.command.register({ name: 'safe-stop', description: 'Reach a stopping point and write this session\'s handoff', argumentHint: '[plan]' })
-  await $.command.register({ name: 'intercom', description: 'Tell every other local session something, now or at a time', argumentHint: '[at 7am | in 30m] [wind down] <text> | confirm | cancel' })
+  await $.command.register({ name: 'intercom', description: 'Tell every other local session something, now or at a time', argumentHint: '[at 7am | in 30m] [to repo:a,waiting,active:30m,skip:a3f1] [wind down] <text> | confirm | cancel' })
   await setRepo($)
   if (beat) beat.cancel()
   beat = $.clock.every(HEARTBEAT_MS, () => { void tick($) })
@@ -864,15 +903,16 @@ async function readEntries($) {
 // The keys of intercom messages that are a day past their later of sent and due time and have nothing left to send (every listed
 // session has acked, or has no session entry left), their acks, and acks whose message is gone. A day alone drops no message.
 async function deadIntercom($, all, now, live) {
-  const msgKeys = all.filter(k => typeof k === 'string' && k.startsWith('intercom:'))
-  const ids = new Set(msgKeys.map(k => k.slice(9)))
-  const dead = all.filter(k => typeof k === 'string' && k.startsWith('ack:') && !ids.has(k.split(':')[1]))
+  const msgKeys = all.filter(k => typeof k === 'string' && isIcKey(k))
+  const have = new Set(msgKeys)
+  const dead = all.filter(k => typeof k === 'string' && /^ackf?:/.test(k) && !have.has((k.startsWith('ackf:') ? 'intercomf:' : 'intercom:') + k.split(':')[1]))
   await Promise.all(msgKeys.slice(-MAX_KEYS).map(async k => {
     try {
       const msg = readIntercom(await $.store.get(k))
       if (msg && now - Math.max(msg.at, msg.due) <= GC_MS) return
-      if (msg && !msg.recipients.every(id => !live.has(id) || all.includes(`ack:${k.slice(9)}:${id}`))) return
-      dead.push(k, ...all.filter(a => typeof a === 'string' && a.startsWith('ack:' + k.slice(9) + ':')))
+      const { id: mid, ack } = icParts(k)
+      if (msg && !msg.recipients.every(id => !live.has(id) || all.includes(`${ack}${mid}:${id}`))) return
+      dead.push(k, ...all.filter(a => typeof a === 'string' && a.startsWith(`${ack}${mid}:`)))
     } catch { /* one bad key waits for the next sweep */ }
   }))
   return dead
