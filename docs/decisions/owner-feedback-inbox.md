@@ -155,8 +155,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   authorised, go ahead, go-ahead, "permission to", "permissions to"; whole words, any case) and an act
   or scope word (merge, push, delete, deploy, release, publish, always, standing, "from now on", and
   all, any or every right before repo, repos, PR, PRs, branch or branches), fenced text left out, needs one of five
-  homes: a `ruling` item whose home passes, an open `page` item with its send, a `note` item `-> not-a-grant`, or an
-  open `note` item `-> once:<act>` for a one-shot approval. A once: home is barred when the message holds a standing
+  homes: a `ruling` item whose home passes, an open `page` item with its send, a `note` item `-> not-a-grant`, an
+  open `note` item `-> once:<act>` for a one-shot approval, or a closed `page` item that is filed. A once: home is barred when the message holds a standing
   word (the guard's STANDING list, such as "whenever", "going forward", "each time", "until withdrawn", "any open").
   A closed `page` item homes a grant only when it passes the filing check (owner, 14:58 CST Dec 19, 2026: "Add filing check"; duty-sheet Q5 (a) "approved", Dec 17).
   A grant's ruling home may also be `settings.json` or `.claude/CLAUDE.md` at the repo root, if some

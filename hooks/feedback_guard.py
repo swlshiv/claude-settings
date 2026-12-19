@@ -103,7 +103,8 @@ a turn end in these cases:
     answer "143 b" never reached the page writer) and F43 ("99 a (done)", same shape), in the
     owner-feedback audit. Cost: one git rev-parse per such block, and a transcript read, inside the
     Stop process. No file written. The transcript is read only for such a block in a repo with a
-    waiting page, or for an open page item or an open answered question. The cost case proves it;
+    waiting page, for an open page item or an open answered question, or for a grant block whose only home is a
+    closed page item. The cost case proves it;
   - chat-grant-needs-home. An owner block whose text, fenced text left out, holds a grant word
     (GRANT: approval, approve, approved, grant, granted, authorize, authorized, authorised, go ahead,
     go-ahead, "permission to", "permissions to"; whole words, any case; a bare "permission" is none)
@@ -1034,7 +1035,7 @@ class Homes:
 class Pages:
     """Checks that each page item's number was sent to the page writer, and each repo item's name to
     that repo's triage session, after the owner's message. The transcript loads once, on the first
-    open page or repo item. `skip` maps each label (page, repo) to the reasons its blocks stood down,
+    check that reads it. `skip` maps each label (page, repo) to the reasons its blocks stood down,
     for the systemMessage line. An unreadable transcript stands down every block; a block with no
     owner record stands down alone."""
 
