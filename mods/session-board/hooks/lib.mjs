@@ -579,6 +579,8 @@ export function brakeReadout(windows, now, lines, custom) {
   ].join('\n')
 }
 
+export const BRAKE_KEEPS_LINE = 'A line keeps every line under it in force.'
+
 // The pane's status lines for a level (null with no reading): "All is well." when no line is crossed, else the crossed lines,
 // highest first. The top line shows all its effects, a line under it its first. The brake mode never enters it.
 export function brakeSummary(level, lines) {
@@ -590,7 +592,7 @@ export function brakeSummary(level, lines) {
   return [
     `In force at ${Number(level.toFixed(1))}%`,
     ...on.flatMap((r, i) => (i ? [`${r.at}% ${r.word}: ${r.effects[0]}`] : [`${r.at}% ${r.word}`, ...r.effects])),
-    ...(on.length > 1 ? ['A line keeps every line under it in force.'] : []),
+    ...(on.length > 1 ? [BRAKE_KEEPS_LINE] : []),
     next ? `Next: ${next.at}% ${next.word}.` : 'Next: none. This is the last line.',
   ]
 }

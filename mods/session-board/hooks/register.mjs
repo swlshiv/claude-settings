@@ -9,7 +9,7 @@ import {
   BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
   accountReading, readSaved, resumeMessage, isPersonPrompt,
   INTERCOM_CHECK_ROW, intercomDue, intercomLine, intercomList, intercomPreview, intercomText, isFresh, parseIntercom, readIntercom, readIntercomDraft,
-  BRAKE_MODES, brakeSummary, cpuLimits, cpuLines, hasReset, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
+  BRAKE_KEEPS_LINE, BRAKE_MODES, brakeSummary, cpuLimits, cpuLines, hasReset, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
 
@@ -1060,7 +1060,7 @@ const openLine = ($, i) => brakePress($, 'lines', async () => {
 
 // One percent per press. A move that breaks the order, or leaves 1 to 100, changes nothing and says which line stops it.
 const stepLine = ($, i, dir) => brakePress($, 'lines', async () => {
-  if (!brakeDraft) return ''
+  if (!brakeDraft) return KEEP
   const d = brakeDraft.lines
   const n = d[i] + dir
   if (i > 0 ? n <= d[i - 1] : n < 1) return refusal(`Not moved. This line must stay ${i > 0 ? `above ${d[i - 1]}, the ${BRAKE_LEVELS[i - 1].word} line` : 'at 1 or more'}.`)
@@ -1077,10 +1077,14 @@ const saveLines = ($, pick) => brakePress($, 'lines', async () => {
   try { await readLines($, true) } catch (err) { return unreadable(err) }
   if (!(await linesSave($, lines))) return refusal('Not saved. The lines must be five ascending numbers from 1 to 100.')
   brakeDraft = null
-  return 'Saved. The lines reach every session at its next reading.'
+  return 'Saved. The lines reach every session on this machine at its next reading.'
 })
 
-const cancelLines = $ => brakePress($, 'lines', async () => { brakeDraft = null })
+const cancelLines = $ => brakePress($, 'lines', async () => {
+  if (!brakeDraft) return KEEP
+  brakeDraft = null
+  return ''
+})
 
 const pressMode = ($, mode) => brakePress($, 'mode', async () => {
   const r = await tryWriteMode($, parseLoad(mode))
@@ -1135,7 +1139,7 @@ async function brakePaneTree($, Box, Text, Button) {
   const top = crossed.length ? crossed[crossed.length - 1] : null
   const status = summary.map((s, i) => {
     const last = i === summary.length - 1
-    const dim = !!top && i >= 2 + top.effects.length && !last
+    const dim = !!top && i >= 2 + top.effects.length && !last && s !== BRAKE_KEEPS_LINE
     // The pane adds what the text read-out leaves out: at the last line only the typed override lifts the brake.
     const shown = top && last && s.startsWith('Next: none') ? s.replace(/\.$/, ', and only your typed override lifts it.') : s
     return text(shown, { bold: i === 0, dimColor: dim })
@@ -1167,7 +1171,7 @@ async function brakePaneTree($, Box, Text, Button) {
     ticks,
     edit,
     reset,
-    !edit && brakeNote.lines ? text(brakeNote.lines, { dimColor: !brakeNote.refused }) : null,
+    !edit && brakeNote.lines ? text(brakeNote.lines, brakeNote.refused ? { color: 'error' } : { dimColor: true }) : null,
     edit ? null : text('Press a line to move it. /brake usage <word> <n> also sets one.', { dimColor: true }))
 
   const cloud = (await $.env.get('CLAUDE_CODE_REMOTE')) === 'true'
