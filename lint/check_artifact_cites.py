@@ -22,7 +22,7 @@ yet moved, because lanes never write the roadmap.
 
 Exit 0: no FAIL. Exit 1: a FAIL line for each find. Exit 2: a read that could not run (git did not start or
 failed, or the layout or the registry cannot be read), as `check_artifact_cites: unknown: ...`; never a pass. Cost:
-one pass over the record files, and one git process for the steps, bounded by `ruled_store.GIT_TIMEOUT`; no network.
+one pass over the record files, and two git processes for the steps (a repository test, then the read), bounded by `ruled_store.GIT_TIMEOUT`; no network.
 """
 import argparse
 import json
