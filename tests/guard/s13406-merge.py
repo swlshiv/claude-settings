@@ -288,6 +288,9 @@ for _value in ("TRUE", "1"):
 # fake `gh` it runs against; MERGECFG lets a mutant copy of the guard find the merge tool.
 
 GREEN_ON = GHMAIN + os.pathsep + PY_PATH
+# A refusal names this head only. A merge is judged on its own head, so a refusal that named another ready pull request, or a
+# batch-CI hold, would point the reader at a hold that does not exist. The two strings below must stay absent from refusals.
+OWN_HEAD_REFUSAL = ("another ready pull request", "no-merge-during-batch-ci")
 for _fake, _word, _label in (
     (GHPEND, "pending", "a pending check"),
     (GHRED, "settled: red", "a failed check"),
@@ -297,7 +300,7 @@ for _fake, _word, _label in (
     (GHPAGE2, "settled: red", "a failed check run on the second page"),
 ):
     sh("merge-checks: %s denies" % _label, "gh pr merge 12 --squash", "deny", "merge-checks",
-       carries=_word, cwd=NOGIT, env_path=_fake + os.pathsep + PY_PATH, config=MERGECFG)
+       carries=_word, lacks=OWN_HEAD_REFUSAL, cwd=NOGIT, env_path=_fake + os.pathsep + PY_PATH, config=MERGECFG)
 sh("merge-checks: match-head-commit is no proof the head settled",
    "gh pr merge 12 --squash --match-head-commit abc1234", "deny", "merge-checks",
    carries="pending", cwd=NOGIT, env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
@@ -383,50 +386,51 @@ for _name, _url in (
 add("merge-checks: the app's auto-merge switch with a parsed url is read as its pull request in a green checkout, and allows",
     "allow", silent=True, tool=APP_AUTO_MERGE_TOOL, cwd=CURREPO, url=APP_PR_URL, enabled=True, method="squash",
     env_path=GHMAIN + os.pathsep + PY_PATH + os.pathsep + GIT_PATH)
-# Another ready pull request on the base, with a required check pending, refuses a merge, by `gh pr merge` and by the
-# host's merge tool. The merged pull request is 1, the other is 2 (its head is pr-two-head).
+# Another ready pull request on the base holds no merge, whatever its CI: a merge outside the merge tool is judged on its own
+# head alone, and no other pull request's checks, runs or head are read. The
+# merged pull request is 1, the other is 2 (its head is pr-two-head). Each case below was refused while the other pull
+# request's CI ran; the own-head refusals stay in section 5b.
 BATCH_ON = GHBATCH + os.pathsep + PY_PATH
 
-sh("merge-batch: gh pr merge is refused while another ready pr has a required check pending",
-   "gh pr merge 1 --squash", "deny", "merge-checks", carries="#2", cwd=NOGIT, env_path=BATCH_ON, config=MERGECFG)
-add("merge-batch: the merge tool of the host is refused while another ready pr has a required check pending", "deny", "merge-checks",
-    carries="#2", tool="mcp__github__merge_pull_request", cwd=NOGIT, pullNumber=1, repo="x", owner="y",
+sh("merge-other-pr-ci: gh pr merge is allowed while another ready pr has a required check pending",
+   "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=BATCH_ON, config=MERGECFG)
+add("merge-other-pr-ci: the merge tool of the host is allowed while another ready pr has a required check pending", "allow",
+    tool="mcp__github__merge_pull_request", cwd=NOGIT, pullNumber=1, repo="x", owner="y",
     env_path=BATCH_ON, config=MERGECFG)
-sh("merge-batch: gh pr merge is allowed when the other ready pr's required check has passed",
+sh("merge-other-pr-ci: gh pr merge is allowed when the other ready pr's required check has passed",
    "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=GHBATCHDONE + os.pathsep + PY_PATH)
-sh("merge-batch: gh pr merge is allowed when the other ready pr's required check has failed",
+sh("merge-other-pr-ci: gh pr merge is allowed when the other ready pr's required check has failed",
    "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=GHBATCHRED + os.pathsep + PY_PATH)
-add("merge-batch: the merge tool of the host is allowed when the other ready pr's required check has passed", "allow",
+add("merge-other-pr-ci: the merge tool of the host is allowed when the other ready pr's required check has passed", "allow",
     tool="mcp__github__merge_pull_request", cwd=NOGIT, pullNumber=1, repo="x", owner="y",
     env_path=GHBATCHDONE + os.pathsep + PY_PATH)
-sh("merge-batch: gh pr merge is allowed while another ready pr that holds this head has a required check pending",
+sh("merge-other-pr-ci: gh pr merge is allowed while another ready pr that holds this head has a required check pending",
    "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=GHBATCHCONTAIN + os.pathsep + PY_PATH)
 
-sh("merge-batch: gh pr merge is refused while another ready pr that does not hold this head has a required check pending",
-   "gh pr merge 1 --squash", "deny", "merge-checks", carries="#2", cwd=NOGIT, env_path=GHBATCHDIVERGED + os.pathsep + PY_PATH)
-sh("merge-batch: gh pr merge is refused while another ready pr holds this head but this head is behind main",
-   "gh pr merge 1 --squash", "deny", "merge-checks", carries="#2", cwd=NOGIT, env_path=GHBATCHBEHIND + os.pathsep + PY_PATH)
-# The guard's required names. A pinned merge.requiredChecks list is the list, with no protection read (STAMPREPO pins `checks`).
-# With no branch protection (a 404) every pending check on the other ready pull request counts. A protection read that fails any
-# other way is unknown, and a merge with an unknown read is denied.
-sh("merge-batch: with no branch protection a pending check on the other ready pr refuses gh pr merge",
-   "gh pr merge 1 --squash", "deny", "merge-checks", carries="#2", cwd=NOGIT, env_path=GHNOPROT + os.pathsep + PY_PATH)
-sh("merge-batch: with no branch protection a passed check on the other ready pr allows gh pr merge",
+sh("merge-other-pr-ci: gh pr merge is allowed while another ready pr that does not hold this head has a required check pending",
+   "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=GHBATCHDIVERGED + os.pathsep + PY_PATH)
+sh("merge-other-pr-ci: gh pr merge is allowed while another ready pr holds this head but this head is behind main",
+   "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=GHBATCHBEHIND + os.pathsep + PY_PATH)
+# The guard reads no branch protection, so a protection read that would fail does not refuse a merge whose own head is green.
+# A pending check on the other ready pull request, with no protection (a 404) or a failed protection read, holds nothing.
+sh("merge-other-pr-ci: with no branch protection a pending check on the other ready pr does not refuse gh pr merge",
+   "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=GHNOPROT + os.pathsep + PY_PATH)
+sh("merge-other-pr-ci: with no branch protection a passed check on the other ready pr allows gh pr merge",
    "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=GHNOPROTDONE + os.pathsep + PY_PATH)
 
-sh("merge-batch: a protection read that fails with a server error is unknown, and denies gh pr merge",
-   "gh pr merge 1 --squash", "deny", "merge-checks", carries="unknown", cwd=NOGIT, env_path=GHPROT500 + os.pathsep + PY_PATH)
-sh("merge-batch: a protection read that fails on the network is unknown, and denies gh pr merge",
-   "gh pr merge 1 --squash", "deny", "merge-checks", carries="unknown", cwd=NOGIT, env_path=GHPROTNET + os.pathsep + PY_PATH)
-# A running workflow on another ready pull request holds the merge before its required check reports: scope runs first and checks needs it.
-sh("merge-batch: gh pr merge is refused while another ready pr's workflow runs, before its required check reports",
-   "gh pr merge 1 --squash", "deny", "merge-checks", carries=("#2", "ci-checks"), cwd=NOGIT, env_path=GHRUNBLOCK + os.pathsep + PY_PATH)
-add("merge-batch: the merge tool of the host is refused while another ready pr's workflow runs", "deny", "merge-checks",
-    carries=("#2", "ci-checks"), tool="mcp__github__merge_pull_request", cwd=NOGIT, pullNumber=1, repo="x", owner="y",
+sh("merge-other-pr-ci: a protection read that fails with a server error does not refuse gh pr merge of a green head",
+   "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=GHPROT500 + os.pathsep + PY_PATH)
+sh("merge-other-pr-ci: a protection read that fails on the network does not refuse gh pr merge of a green head",
+   "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=GHPROTNET + os.pathsep + PY_PATH)
+# A running workflow on another ready pull request, before its required check reports, holds nothing either.
+sh("merge-other-pr-ci: gh pr merge is allowed while another ready pr's workflow runs, before its required check reports",
+   "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=GHRUNBLOCK + os.pathsep + PY_PATH)
+add("merge-other-pr-ci: the merge tool of the host is allowed while another ready pr's workflow runs", "allow",
+    tool="mcp__github__merge_pull_request", cwd=NOGIT, pullNumber=1, repo="x", owner="y",
     env_path=GHRUNBLOCK + os.pathsep + PY_PATH)
-sh("merge-batch: gh pr merge is refused while another ready pr's workflow is queued with no check rows",
-   "gh pr merge 1 --squash", "deny", "merge-checks", carries=("#2", "ci-checks"), cwd=NOGIT, env_path=GHRUNNONE + os.pathsep + PY_PATH)
-sh("merge-batch: gh pr merge is allowed when the other ready pr's workflow has finished",
+sh("merge-other-pr-ci: gh pr merge is allowed while another ready pr's workflow is queued with no check rows",
+   "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=GHRUNNONE + os.pathsep + PY_PATH)
+sh("merge-other-pr-ci: gh pr merge is allowed when the other ready pr's workflow has finished",
    "gh pr merge 1 --squash", "allow", silent=True, cwd=NOGIT, env_path=GHRUNDONE + os.pathsep + PY_PATH)
 NEED_ON = GHNEED + os.pathsep + PY_PATH
 sh("merge-checks: the pull request and repo of the call are the ones read",
@@ -580,11 +584,11 @@ def _build_stamp_repos():
 lazy_fixture([STAMPREPO, STAMPNONE, STAMPNOBLOCK, STAMPBAD, STAMPDIR, STAMPLIST, STAMPLINK, STAMPIGNORE, STAMPNOCHECK, FIRST_PROOF_REPO,
               STAMPUNKNOWN, STAMPPROTECT],
              _build_stamp_repos)
-add("merge-batch: the merge tool of the host is allowed past an ignored running workflow on another ready pr", "allow",
+add("merge-other-pr-ci: the merge tool of the host is allowed past a running workflow on another ready pr that merge.ignoreChecks names", "allow",
     tool="mcp__github__merge_pull_request", cwd=STAMPIGNORE, pullNumber=1, repo="x", owner="y",
     env_path=GHRUNIGNORED + os.pathsep + PY_PATH)
-# A pinned merge.requiredChecks list is the required list: STAMPREPO pins `checks`, the protection says `gate`, so only the pin counts.
-add("merge-batch: a pinned merge.requiredChecks list is the required list, so a pending `gate` check on pr 2 does not block", "allow",
+# The guard reads no other pull request's checks, so the pending `gate` check that the protection names on pr 2 holds nothing.
+add("merge-other-pr-ci: a pending `gate` check on pr 2 does not block a merge of pr 1 under a pinned merge.requiredChecks list", "allow",
     tool="mcp__github__merge_pull_request", cwd=STAMPREPO, pullNumber=1, repo="x", owner="y", env_path=GHPINNED + os.pathsep + PY_PATH)
 # A pinned requiredChecks "none" names no required check, so a head with no check and no run reads green here too
 # (decision private-repos-no-ci, merge.requiredChecks "none" for a repo that requires no check). The workflows folder

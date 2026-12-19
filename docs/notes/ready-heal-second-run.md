@@ -1,0 +1,1 @@
+- ready-heal-second-run: a ready head may already hold its page. If the base gains a record during the wait, the page conflicts. prove() then heals and pushes a merge commit after green, so CI runs twice. Decision: records-index-at-merge Fix: none — harmless, and how rare it is is unmeasured. Seen: 2026-12-17 x1
