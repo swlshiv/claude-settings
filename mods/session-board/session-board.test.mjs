@@ -3852,7 +3852,7 @@ await test('intercom filter: a skip id that two sessions share is refused, names
   const h = await icHost({ store })
   const text = (await icCmd(h, 'to skip:bbbb wifi cuts off soon')).text
   assert.ok(text.startsWith('Nothing was saved.'), `not refused: ${JSON.stringify(text)}`)
-  assert.ok(text.split('\n').filter(l => /\bbbb\b/.test(l)).length >= 2, `the refusal does not name both sessions: ${JSON.stringify(text)}`)
+  assert.ok(text.split('\n').filter(l => /\bbbbb\b/.test(l)).length >= 2, `the refusal does not name both sessions: ${JSON.stringify(text)}`)
   same(icDraft(h), undefined, 'a draft written for a refused skip')
 })
 
