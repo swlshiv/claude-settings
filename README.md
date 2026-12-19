@@ -36,7 +36,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `.gitattributes`, `.gitignore` | The line-ending rules, and the files that git leaves out. |
 | `.ste-lint-exclude` | The pathspecs that the STE lint leaves out, such as pinned third-party prose. |
 | `renovate.json` | The Renovate config that updates pinned versions. |
-| `install.sh`, `install.ps1` | The installers. The `install*.test.ps1` files test them. |
+| `install.sh`, `install.ps1` | The installer, and its Windows start: `install.ps1` runs `install.sh` under Git Bash. |
 
 ## Quick start
 
@@ -145,13 +145,14 @@ threads is not measured.
 * `/status` shows the `shiv-stylisms` output style.
 * In a cloud session, ask Claude to run `echo $CLAUDE_CODE_SUBAGENT_MODEL`. Expect `sonnet`. If
   it prints nothing, set the variable as an environment variable, as above.
-* On Windows in copy mode, check `~\.claude\claude-settings-install.log` for a dated line from
-  the last run.
-  The line reads `settings.json=<mode> agents/lint=<mode>`. `settings.json` is `file` (written in place) or `kept`; agents/lint is `symlink`, `copy`, or `kept`.
-  `kept` means that a replace failed (a file lock, say) and nothing was copied, so the old files
-  stay in place. `copy+failed` (agents/lint only) means that some files were copied and at least
-  one replace failed; that file keeps its old copy. The run prints why. Run `install.ps1` again
-  after you close the lock.
+* On Windows, check `~\.claude\claude-settings-install.log` for the last run. Each run writes a
+  time-stamped `install.sh: start` line and an `install.sh: end exit=<code>` line, each with the
+  run's `id` and `pid`. `exit=0` means the run exited without error; any other code means it failed.
+  A run that stops for a reason writes `install.sh: refused: <why>`, and that line names the
+  reason. A session-start refresh writes `install_from_main.sh:` lines to the same log.
+  The run's own output, not this log, says whether it made links or copies. A copy run prints
+  `no symlink right here (Developer Mode or an administrator is needed), so this run lands copies`.
+  If a refusal names the lock, another install holds it: run `install.ps1` again when that install ends.
 
 ## How a change reaches you
 

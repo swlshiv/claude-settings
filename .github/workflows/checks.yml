@@ -1669,10 +1669,6 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile('install.ps1', [ref]$null, [ref]$e)
           if ($e) { $e; exit 1 }
 
-      - name: Pointer encoding test, install.test.ps1
-        if: ${{ needs.scope.outputs.code == 'true' }}
-        run: pwsh -NoProfile -File install.test.ps1
-
       - name: Install thin start suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: pwsh -NoProfile -File install-thin-start.test.ps1
@@ -2479,8 +2475,7 @@ jobs:
         with:
           job: checks-waiting-page  # glossary-ok: the job's existing id
 
-  # Windows PowerShell 5.1 is the only shell where Set-Content -Encoding UTF8 writes a BOM.
-  # On pwsh 7 the pointer test cannot go red on that defect, so it also runs here.
+  # Windows PowerShell 5.1 runs the thin start and the PowerShell suites that need it.
   pointer-windows:
     runs-on: windows-latest
     needs: scope
@@ -2497,11 +2492,6 @@ jobs:
         if: ${{ needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group') }}
         with:
           persist-credentials: false
-
-      - name: Pointer encoding test, Windows PowerShell 5.1
-        if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
-        shell: powershell
-        run: powershell -NoProfile -File install.test.ps1
 
       - name: Install set test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
