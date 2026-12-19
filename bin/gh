@@ -2,10 +2,11 @@
 # claude-settings-gh-shim
 # gh shim, ahead of the real gh on PATH (install.sh puts ~/.claude/bin first). Line 2 is the marker: the
 # search for the real gh skips every file whose line 2 is this line, so two copies never call each other.
-# Exec the real gh at once, with no python, when CLAUDECODE is unset, GH_TOKEN, GITHUB_TOKEN or CLAUDE_GH_OWNER is
-# set, the subcommand is not `api`, `run` or `pr diff`, or no App folder holds an app.json. Else hooks/gh_app.py
+# Exec the real gh at once, with no python, when CLAUDECODE is unset, CLAUDE_GH_OWNER is set, GH_TOKEN or GITHUB_TOKEN is
+# set and CLAUDE_GH_SESSION_LOGIN is not, the subcommand is not `api`, `run` or `pr diff`, or no App folder holds an app.json. Else hooks/gh_app.py
 # decides: a REST read of a repo that an App lists runs with that App's installation token, any other call
-# runs as it came (decision gh-api-budget). install.ps1 does not land this file.
+# runs as it came (decision gh-api-budget). install.sh and install.ps1 land this file (install.ps1 skips only bin/rm). On
+# Windows only Git Bash reaches it: PowerShell and cmd run gh.exe and pass over a file with no extension.
 
 # Sets REAL to the first gh on PATH that is not a copy of this shim. No fork, no grep. Empty when none.
 find_real() {
@@ -32,7 +33,10 @@ if [ -z "$REAL" ]; then
   exit 127
 fi
 [ -n "${CLAUDECODE:-}" ] || exec "$REAL" "$@"
-[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${CLAUDE_GH_OWNER:-}" ] || exec "$REAL" "$@"
+[ -z "${CLAUDE_GH_OWNER:-}" ] || exec "$REAL" "$@"
+# A token in the env is the caller's own, so the shim steps aside, unless CLAUDE_GH_SESSION_LOGIN is set: the session hook sets it only when
+# the hook itself set GH_TOKEN, and then the call is judged as if no token were set (an owner call still runs the real gh with the env as it is).
+[ -n "${CLAUDE_GH_SESSION_LOGIN:-}" ] || [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] || exec "$REAL" "$@"
 
 case ${1-} in
   api|run) ;;
@@ -47,8 +51,6 @@ for _f in "${CLAUDE_GH_APPS_DIR:-${HOME:-}/.config/claude-gh-apps}"/*/app.json; 
 done
 [ -n "$_have" ] || exec "$REAL" "$@"
 
-case $(uname -s 2>/dev/null) in MINGW*|MSYS*|CYGWIN*) exec "$REAL" "$@" ;; esac
-
 # Python as the hook launchers in settings.json find it: python3, then python, never a WindowsApps (Store alias) path.
 PY=
 for _p in python3 python; do
@@ -59,15 +61,24 @@ for _p in python3 python; do
 done
 [ -n "$PY" ] || exec "$REAL" "$@"
 
-# gh_app.main never returns: it execs the real gh, or exits with its status. A helper that cannot load runs the real gh.
+# Git Bash rewrites an argument like /repos/o/r to a Windows path when it starts a native program (Python here), and gh_app.REPO_ROUTE
+# would miss it. MSYS2_ARG_CONV_EXCL leaves only arguments that start with /repos/ alone: MSYS_NO_PATHCONV=1 would leave a path
+# argument such as --input /tmp/body.json unconverted too, and the real gh could not read it. Set only here, so the pass-through exec
+# above is as before. Inert on POSIX.
+MSYS2_ARG_CONV_EXCL="${MSYS2_ARG_CONV_EXCL:+$MSYS2_ARG_CONV_EXCL;}/repos/"
+export MSYS2_ARG_CONV_EXCL
+
+# gh_app.main never returns: it exits with the real gh's status. A helper that cannot load runs the real gh.
 exec "$PY" -I -c '
-import os, sys
+import os, subprocess, sys
 real, args = sys.argv[2], sys.argv[3:]
 try:
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[1]))), "hooks"))
     import gh_app
 except Exception as e:
     sys.stderr.write("gh shim: cannot judge this call (%s); running the real gh\n" % e)
+    if os.name == "nt":
+        sys.exit(subprocess.call([real, *args]))  # os.execv on Windows returns before the child ends
     os.execv(real, [real, *args])
 gh_app.main(real, args)
 ' "$0" "$REAL" "$@"

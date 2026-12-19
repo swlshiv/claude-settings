@@ -40,5 +40,4 @@ Proof: `hooks/test_refresh_whole.py` pins these claims. A failed copy and a fail
 
 Kind: process
 Home: install.sh
-Home: install.ps1
 Home: hooks/guard.py

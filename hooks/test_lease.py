@@ -3239,6 +3239,28 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertTrue(self.is_free(), "the lease was not given back when its killed act ended")
 
 
+class LeaseGitEnvTest(LeaseBase):
+    def test_a_lease_git_read_sets_gcm_interactive_never_as_well_as_a_prompt_off(self):
+        """The git child that a lease read starts gets GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never. A prompt switched
+        off alone does not stop Git Credential Manager on Windows (a probe waited to its 25 s timeout), so a read needs both.
+        The child start is patched, so no git runs and no network is used."""
+        self.need()
+        patch = mock.patch.dict(os.environ)
+        patch.start()
+        self.addCleanup(patch.stop)
+        os.environ.pop("GCM_INTERACTIVE", None)
+        os.environ.pop("GIT_TERMINAL_PROMPT", None)
+        done = subprocess.CompletedProcess(["git"], 0, stdout="", stderr="")
+        with mock.patch.object(lease._nowindow, "run", return_value=done) as run:
+            lease._git(HERE, ["ls-remote", "--heads", "origin"], 5)
+        self.assertTrue(run.called, "scope: the lease read started no git child")
+        env = run.call_args.kwargs.get("env") or {}
+        self.assertEqual(env.get("GIT_TERMINAL_PROMPT"), "0", "scope: the lease read's git child has no prompt switched off")
+        self.assertEqual(env.get("GCM_INTERACTIVE"), "never",
+                         "the lease read's git child can still open a Git Credential Manager window: GCM_INTERACTIVE is %r"
+                         % env.get("GCM_INTERACTIVE"))
+
+
 if __name__ == "__main__":
     argv = sys.argv[1:]
     if "--stand-in" in argv:

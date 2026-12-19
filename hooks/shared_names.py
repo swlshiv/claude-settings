@@ -165,6 +165,15 @@ SETTINGS_REPO = SETTINGS_ORG + "/claude-settings"
 # them here, so an old checkout's origin still names one. lint/children.py reads it as this repo (refused as a child);
 # no matcher accepts it.
 PRE_MOVE_SETTINGS_REPOS = (GH_DEFAULT_LOGIN + "/claude-settings",)
+# The three sentences that define "widening" (decision uniform-over-variants), the one home for the reply judge's prompt and
+# the call judge's widening rule. Each judge carries it verbatim, so the two cannot drift apart. The sentences that tell a
+# judge how to mark or label a widening stay in each judge: they differ by design.
+WIDENING_DEFINITION = (
+    "Widening means a shared tool is made so that the differing form of a repo other than " + SETTINGS_REPO + " passes. "
+    "Never flag a change to the shared tool that every repo gets alike, with no repo named as its reason. "
+    "Also never flag a change that names only " + SETTINGS_REPO + ", the tool's home, as where it applies, "
+    "unless it lets the differing form of a repo other than " + SETTINGS_REPO + " pass."
+)
 TEMPLATE_DIR = "skills/waiting-page"
 
 # The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
