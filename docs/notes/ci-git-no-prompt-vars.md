@@ -1,0 +1,1 @@
+- ci-git-no-prompt-vars: bin/ci-job:281 (`git fetch --unshallow`) and bin/merge:28 (`git clone`) set neither GIT_TERMINAL_PROMPT nor GCM_INTERACTIVE, so a credential prompt in either call is not turned off (unmeasured). Seen: 2026-12-17 x1

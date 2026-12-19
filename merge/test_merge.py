@@ -51,6 +51,7 @@ import ruled_store  # noqa: E402,F401  the one reader of the ruling store (lint/
 sys.path.append(os.path.join(os.path.dirname(HERE), "hooks"))  # append: no hook module shadows one this suite imports
 import guard as hook_guard  # noqa: E402  is_test_rel, the one home of what a test path is (hooks/guard.py)
 import guard_merge as merge_guard  # noqa: E402  _ready_stood_shas, the merge guard's reader of a ready line (hooks/guard_merge.py)
+from shared_names import GH_FALLBACK_LOGIN  # noqa: E402  the owner's fallback gh login (hooks/shared_names.py): a lane-lint PASS it posts counts
 CITE_HOMES = audit.cite_homes()  # read live from the repo when this run starts
 
 def printed(out, marker):
@@ -4886,11 +4887,12 @@ def label_call(a):  # a case sets S label_calls: each call's argv, and its calle
     seeded = list((S.get("auth_tokens") or {}).values())
     tok = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     label = "none" if not tok else "owner" if tok in seeded else "other"
+    login = next((k for k, v in (S.get("auth_tokens") or {}).items() if tok and v == tok), None)  # the seeded login whose token the call carries, else None
     body_has = None
     if "--input" in a:
         try: body_has = any(t in open(a[a.index("--input") + 1], encoding="utf-8").read() for t in seeded)
         except OSError: body_has = None
-    open(os.path.join(d, "labels.log"), "a").write(json.dumps({"argv": a, "label": label, "input_has_token": body_has}) + "\n")
+    open(os.path.join(d, "labels.log"), "a").write(json.dumps({"argv": a, "label": label, "login": login, "input_has_token": body_has}) + "\n")
 def git(*c):  # subprocess is imported here, not at the top: most calls never start git, and the import is a measurable part of a start (a Windows .cmd shim pays it per call)
     import subprocess
     return subprocess.run(["git", *c], capture_output=True, text=True, cwd=S["other"]).stdout.strip()  # the "other" clone shares origin with the test's checkout, and gh runs wherever the caller does
@@ -5180,6 +5182,8 @@ try:
             answer_list(cur["check_runs"], "check_runs", {"total_count": len(cur["check_runs"])})
         answer_list(cur["statuses"], "statuses", {"state": combined_state(cur["statuses"]), "sha": sha, "total_count": len(cur["statuses"])})
 
+    elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and os.environ.get("GH_TOKEN") and os.environ["GH_TOKEN"] in [(S.get("auth_tokens") or {}).get(l) for l in S.get("post_not_found_logins", [])]:  # a case's login whose token GitHub answers 404 Not Found to on a comment post: no comment kept
+        raise Refused(api_error(404, "Not Found"))
     elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and S.get("post_rejects_token") and os.environ.get("GH_TOKEN"):  # a case's rejected token: a post that carries GH_TOKEN gets GitHub's 401 and keeps no comment; a post with none goes through
         raise Refused(api_error(401, "Bad credentials"))
     elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and refused(S.get("post_fail"), rel.split("/")[1]):  # a case's failed post: the text gh prints, and no comment kept
@@ -7457,6 +7461,9 @@ class GhHalf(Env):
 
     def test_a_lint_pass_by_another_member_does_not_count_as_proof(self):
         self.assert_lint_by_does_not_count(OTHER_MEMBER)
+
+    def test_a_lint_pass_by_the_fallback_login_as_a_member_counts_as_proof(self):
+        self.assert_lint_by_counts(FALLBACK_MEMBER)
 
 # Run ids on one head: a concurrency-cancelled run, the newer run of the same workflow, and a run of another workflow.
 OLD_RUN, NEW_RUN, CI_RUN = 41368432206, 41368432483, 41368432300
@@ -10776,19 +10783,12 @@ class DebtRetire(Env):
         self.assertEqual(events.count(("check", "debt")), 0, f"confirm ran a debt check, which ruling R2 removed from confirm (run order: {events})")
         self.assertGreaterEqual(events.count(("check", "undo")), 2, "the undo check ran fewer than twice, so the case misses the call inside prove")
 
-    def test_confirm_of_a_ready_pr_runs_no_debt_check_and_extends_no_lock_for_one(self):
-        """The Retire run runs in CI, so confirm runs no debt check and extends the lock for none. The
-        debt-check length is patched to a value no undo extension uses, so an extension that carries it is a debt check's."""
-        sentinel = 7777
-        patch = unittest.mock.patch.object(merge, "debt_check_lock_seconds", lambda: sentinel, create=True)  # create: the name may go once no caller remains
-        patch.start()
-        self.addCleanup(patch.stop)
+    def test_confirm_of_a_ready_pr_runs_no_debt_check(self):
+        """The Retire run runs in CI, so confirm runs no debt check."""
         events = []
         rc, out = self.confirm_closed_debt_under_spies(events)
         self.assertEqual(rc, 0, out)
         self.assert_claimed_and_undo_checked_twice(events, out)
-        self.assertNotIn(sentinel, [wait for what, wait in events if what == "extend"],
-                         f"confirm extended the lock by {sentinel} s, the debt-check length, before a check (run order: {events})")
 
     def test_confirm_extends_the_lock_for_3600_s_before_each_undo_check(self):
         events = []
@@ -12302,6 +12302,69 @@ class GitLockReadExhaustion(unittest.TestCase):
         self.assertEqual(len(calls), 1, calls)
         self.assertEqual(pauses, [])
 
+class UnattendedGitEnv(unittest.TestCase):
+    """merge.py's git calls (sh() and git()) start git with GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never, so a
+    credential prompt cannot wait with no window. Probe 15:19 CST Dec 17 on Windows: with GIT_TERMINAL_PROMPT=0 alone a
+    Git Credential Manager prompt waited until a 25 s kill; with GCM_INTERACTIVE=never it failed in 1 s."""
+    WANT = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+
+    def child_env(self, call):
+        """The env the one child process `call` starts got, with _nowindow.run replaced by a recorder. A call that passes no
+        env gets os.environ, so the two variables are removed from it for the run: the runner's own copies cannot pass."""
+        seen = []
+
+        def record(argv, **kw):
+            env = kw.get("env")
+            seen.append(dict(os.environ) if env is None else dict(env))
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+        with unittest.mock.patch.dict(os.environ), unittest.mock.patch.object(merge._nowindow, "run", record):
+            for name in self.WANT:
+                os.environ.pop(name, None)
+            call()
+        self.assertEqual(len(seen), 1, "the call started %d children, not one" % len(seen))
+        return seen[0]
+
+    def assert_both(self, env):
+        wrong = {name: env.get(name) for name, value in self.WANT.items() if env.get(name) != value}
+        self.assertEqual(wrong, {}, "the git child ran without its unattended-git variables (name: value it got): %r" % wrong)
+
+    def test_the_git_helper_gives_its_git_child_both_variables(self):
+        self.assert_both(self.child_env(lambda: merge.git(".", "ls-remote", "origin")))
+
+    def test_sh_with_no_env_gives_a_git_child_both_variables(self):
+        self.assert_both(self.child_env(lambda: merge.sh(["git", "ls-remote", "origin"])))
+
+    def test_sh_with_a_caller_env_gives_a_git_child_both_variables(self):
+        env = {"PATH": os.environ.get("PATH", "")}
+        self.assert_both(self.child_env(lambda: merge.sh(["git", "fetch", "origin"], env=env)))
+
+    def test_sh_raw_and_live_stderr_give_a_git_child_both_variables(self):
+        for label, kw in (("raw", {"raw": True}), ("live_stderr", {"live_stderr": True})):
+            with self.subTest(branch=label):
+                self.assert_both(self.child_env(lambda: merge.sh(["git", "fetch", "origin"], **kw)))
+
+    def test_control_the_recorder_sees_both_variables_a_caller_passes(self):
+        # Control, green on the old code: a caller's env that holds both reaches the child, so the recorder is not what
+        # fails the cases above.
+        env = dict(self.WANT, PATH=os.environ.get("PATH", ""))
+        self.assert_both(self.child_env(lambda: merge.sh(["git", "fetch", "origin"], env=env)))
+
+    def test_a_caller_value_for_either_variable_is_overridden_and_the_other_keys_stay(self):
+        # The forced values replace a caller's, as the hook's bounded_git and janitor/sweep.py do: a stray
+        # GCM_INTERACTIVE=always or GIT_TERMINAL_PROMPT=1 must not reach the git child, and the caller's other keys must.
+        env = {"PATH": os.environ.get("PATH", ""), "GIT_TERMINAL_PROMPT": "1", "GCM_INTERACTIVE": "always", "CALLER_KEEPS": "kept"}
+        seen = self.child_env(lambda: merge.sh(["git", "fetch", "origin"], env=env))
+        self.assert_both(seen)
+        self.assertEqual(seen.get("CALLER_KEEPS"), "kept", "the caller's own key did not reach the git child: %r" % seen.get("CALLER_KEEPS"))
+
+    def test_a_git_named_by_path_or_exe_gets_both_variables(self):
+        # The program forms stamp_git passes: a git found by its full path, or named git.exe. The gate reads the basename,
+        # so a path does not stop the variables; a gate of `args[0] == "git"` would, and this case turns red.
+        for label, program in (("path", os.path.join("some", "dir", "git")), ("exe", "git.exe")):
+            with self.subTest(form=label):
+                self.assert_both(self.child_env(lambda p=program: merge.sh([p, "ls-remote", "origin"])))
+
 @windows_slice
 class ResolveProgram(unittest.TestCase):
     """resolve_program (merge.py): bash never resolves under System32; a bare name finds its .cmd shim."""
@@ -13035,6 +13098,7 @@ QUEUE_RENUMBERED_TO = "tests/guard/s43885-hook-timeout-row.py"  # QueueClash: SE
 QUEUE_RENUMBER_HEAD = "tests/guard/s43885-queue-head.py"  # QueueClash: the head's section file, number 43885, the number the renamed file takes
 QUEUE_EDIT_HEAD = "tests/guard/s43880-queue-edit-head.py"  # QueueClash: the head's section file, number 43880, the number SECTION_ON_MAIN holds on main
 QUEUE_NEXT_SECTION = "tests/guard/s43883-queue-next.py"  # QueueClash: a section file the head adds beside a file it shares with an entry ahead, number 43883
+QUEUE_HEAD_TOP = "tests/guard/s43900-queue-head-top.py"  # QueueClash: a section file the head adds above main and every entry ahead, so the free number must clear it
 SECTION_TOP_ON_MAIN = "tests/guard/s43895-main-top.py"  # QueueClash: a section file main holds above every entry ahead, so the free number must clear it
 SECTION_BODY = "".join('FAMILY_%d = "body line %d of a section file"\n' % (i, i) for i in range(12))  # QueueClash: git pairs a renamed file with its old path only when it has a body, so a renumbered section file reads as a rename
 
@@ -13083,6 +13147,16 @@ class QueueClash(RecordsEnv):
         in the cases that use it is the section read's, not a moved base's."""
         self.main_moves(files)
         head_takes_base(self)
+
+    def free_number_fixture(self, head_files):
+        """main holds 43880 and 43895, the highest number of all. Entry #9 adds 43882 under another name, and entry #10 adds 43890, both ahead of the head.
+        The head takes main's base and adds `head_files` ({path: text}). -> (entry #9's head, entry #10's head)."""
+        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY, SECTION_TOP_ON_MAIN: section_text(43895)})
+        clash = self.queue_entry("queued-s", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        high = self.queue_entry("queued-h", {QUEUE_HIGH_SECTION: section_text(43890)})
+        self.on("feat", head_files)
+        self.host.queue_ahead = [(9, clash), (10, high)]
+        return clash, high
 
     def test_a_conflict_with_an_entry_ahead_refuses_and_enqueues_nothing(self):
         # The head and the entry ahead both add clash.txt with other text, so the queue would drop the head as UNMERGEABLE.
@@ -13213,11 +13287,7 @@ class QueueClash(RecordsEnv):
         # main holds 43880 and 43895, the highest number of all. Entry #9 takes 43882, the number the head takes. Entry #10 adds 43890 as its own file.
         # The free number is one above the highest of main, the head and both entries: 43896. Reading the entries alone names 43891, so the case
         # fails if the free number leaves main's sections out.
-        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY, SECTION_TOP_ON_MAIN: section_text(43895)})
-        clash = self.queue_entry("queued-s", {QUEUE_ENTRY_SECTION: section_text(43882)})
-        high = self.queue_entry("queued-h", {QUEUE_HIGH_SECTION: section_text(43890)})
-        self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
-        self.host.queue_ahead = [(9, clash), (10, high)]
+        clash, _ = self.free_number_fixture({QUEUE_HEAD_SECTION: section_text(43882)})
         head = self.head()
         self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
         self.assertIn(SECTION_TOP_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43895, so the free number is not above main")
@@ -13226,6 +13296,18 @@ class QueueClash(RecordsEnv):
         self.assertNotEqual(rc, 0, "a head adding section 43882, which entry #9 adds, was not refused:\n" + out)
         self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
         self.assertRegex(out, r"(?i)next free number is 43896\b", "the refusal does not name 43896, one above the highest section of main (43895), the head and both entries ahead:\n" + out)
+
+    def test_the_free_number_clears_a_section_the_head_adds_above_main_and_every_entry(self):
+        # The head adds 43900, above main's 43895 and entry #10's 43890, beside 43882, the number entry #9 holds. The free number is 43901. The case above
+        # holds the head's file below main, so it cannot tell a free number that reads the head's added files from one that does not.
+        clash, _ = self.free_number_fixture({QUEUE_HEAD_SECTION: section_text(43882), QUEUE_HEAD_TOP: section_text(43900)})
+        head = self.head()
+        self.assertIn(QUEUE_HEAD_TOP, self.tree_names(head), "fixture: the head does not hold section 43900")
+        self.assert_clean(head, clash)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head adding section 43882, which entry #9 adds, was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertRegex(out, r"(?i)next free number is 43901\b", "the refusal does not name 43901, one above the head's own section 43900:\n" + out)
 
     def test_the_heads_own_entry_ahead_is_not_read_for_its_section_numbers(self):
         # The queue holds an older entry of this pull request, number 7, that adds section 43882 under another name. queue_clash leaves out an entry
@@ -13256,6 +13338,27 @@ class QueueClash(RecordsEnv):
         rc, out = self.run_merge("7", "--confirm", "--head", head)
         self.assertEqual(rc, 0, "a head holding an entry ahead's section file, byte for byte, was refused:\n" + out)
         self.assertEqual(self.host.enqueued, [(7, head)], "the head did not enqueue behind an entry ahead that holds the same section file:\n" + out)
+
+    def test_a_head_holding_an_entry_aheads_section_file_refuses_a_second_file_with_its_number(self):
+        # The head holds entry #9's section file, the same path and bytes, and adds a second section file with the same number, 43882, under another name.
+        # The head's own tree holds 43882 twice, and git merges the two clean. queue_section_clash skips an entry file only against the head file at the same path, so the
+        # second file is compared with #9's file. The refusal must name both files and #9.
+        entry = self.queue_entry("queued-dup", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        self.on("feat", {QUEUE_ENTRY_SECTION: section_text(43882), QUEUE_HEAD_SECTION: section_text(43882)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertFalse([p for p in self.tree_names("origin/main") if p.startswith("tests/guard/")], "fixture: main holds a guard section file, so section_clash on main could be the cause")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        lines = sh(self.co, "git", "diff", "--name-status", "origin/main...%s" % head, "--", "tests/guard").splitlines()
+        self.assertEqual(lines, ["A\t%s" % QUEUE_ENTRY_SECTION, "A\t%s" % QUEUE_HEAD_SECTION], "fixture: the head does not add both section files: %s" % lines)
+        self.assert_clean(head, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head holding entry #9's section file and adding a second file with its number 43882 was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertIn("#9", out, "the refusal does not name the entry ahead #9:\n" + out)
+        self.assertIn(QUEUE_ENTRY_SECTION, out, "the refusal does not name the entry's section file the head also holds:\n" + out)
+        self.assertIn(QUEUE_HEAD_SECTION, out, "the refusal does not name the head's second section file:\n" + out)
+        self.assertIn(merge.SECTION_CLASH_CITE, out, "the refusal does not cite the section number decision:\n" + out)
 
     def test_an_entry_ahead_whose_section_diff_cannot_be_read_refuses_the_enqueue(self):
         # The entry ahead adds section 43882 under another name, and the head adds 43882 too. The read of the entry's added section files exits 128,
@@ -24325,6 +24428,7 @@ NOT_OWNER = {"login": "mallory", "association": "NONE"}
 SHIVINATE_MEMBER = {"login": "shivinate7", "association": "MEMBER"}  # the repo owner's login in an org repo: its comments read MEMBER
 SHIVINATE_OWNER = {"login": "shivinate7", "association": "OWNER"}  # the same login in a personal repo
 OTHER_MEMBER = {"login": "someone", "association": "MEMBER"}  # another member of the org
+FALLBACK_MEMBER = {"login": GH_FALLBACK_LOGIN, "association": "MEMBER"}  # the owner's fallback login (hooks/shared_names.py): its comments read MEMBER in an org repo too
 
 def lint_body(head, verdict="PASS", n=7):
     """The one literal of a lane-lint comment: the marker, the pull request, the head the lint read, and its verdict."""
@@ -31350,6 +31454,11 @@ TOTAL_PREFIX = "merge: #7 prose judge total"  # opens the judge's last report li
 TOTAL_LINE = re.compile(r"^merge: #7 prose judge total: (\d+) stale, (\d+) unbacked, (\d+) unknown, (\d+) not judged$")
 
 
+def flag_posts(posted):
+    """The (n, body) pairs of `posted` whose body opens with the judge flags marker. Other steps of a merge post comments too."""
+    return [(n, body) for n, body in posted if body.startswith("<!-- merge-flags -->")]
+
+
 def prose_report(out):
     """The prose judge's report lines, in print order: each line that opens `merge: #7 prose judge`. Other steps print no such line."""
     return [line for line in out.splitlines() if line.startswith("merge: #7 prose judge")]
@@ -31534,6 +31643,31 @@ class ProseJudgeFixture(Env):
         for name, have, want in zip(names, map(int, found.groups()), (stale, unbacked, unknown, not_judged)):
             if want is not None:
                 self.assertEqual(have, want, "the total line counts %d %s, want %d: %r\n%s" % (have, name, want, lines[-1], out))
+
+    def flags_post_raises(self, exc):
+        """The merge with a stale verdict, and host.post_comment raising `exc` on the judge flags comment alone: any other post goes through.
+        -> (rc, out, tries), where tries holds the pull request number of each flags post the merge tried."""
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        real, tries = self.host.post_comment, []
+
+        def post(n, body):
+            if flag_posts([(n, body)]):
+                tries.append(n)
+                raise exc
+            return real(n, body)
+        with unittest.mock.patch.object(self.host, "post_comment", post):
+            stub, rc, out = self.judge(verdict_for(3, "stale"))
+        return rc, out, tries
+
+    def assert_flags_post_failure_kept_merge(self, rc, out, tries):
+        """A failed judge flags post: the total line printed, the post tried once on #7, one `merge: #7 judge flags not saved` line, the exit
+        code as it was, and the merge landed."""
+        self.assert_total(out, stale=1)
+        self.assertEqual(tries, [7], "the judge flags comment was tried on %s, want once on #7: the merge did not try the post\n%s" % (tries, out))
+        saved = [line for line in out.splitlines() if line.startswith("merge: #7 judge flags not saved")]
+        self.assertEqual(len(saved), 1, "lines that open `merge: #7 judge flags not saved`: %d, want 1 for one failed post\n%s" % (len(saved), out))
+        self.assertEqual(rc, 0, "a failed judge flags post changed the exit code: %r\n%s" % (rc, out))
+        self.assertTrue(getattr(self.host, "merged", False), "the merge did not land after the judge flags post failed\n%s" % out)
 
     def real_judge(self, reply=None, claude=None, isolation=None):
         """The merge through the real invoke_model and its parse. Each `claude` start is answered in this process: by `claude(args)` when
@@ -31874,6 +32008,38 @@ class ProseJudge(ProseJudgeFixture):
         self.assertFalse([line for line in out.splitlines() if "%s:3" % PROSE in line], "the report names %s:3, which the model held" % PROSE)
         self.assertEqual(prose_unknown_lines(out), [], "a held line added an UNKNOWN line: the merge has no unjudged line")
         self.assertEqual([line for line in out.splitlines() if line.startswith(TOTAL_PREFIX)], [], "a merge with no stale, unbacked or unknown line printed a total line")
+        self.assertEqual(flag_posts(self.host.posted), [], "a merge with no stale, unbacked or unknown line posted a judge flags comment")
+
+    def test_a_stale_verdict_posts_one_judge_flags_comment_on_the_merged_pull_request(self):
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        stub, rc, out = self.judge(verdict_for(3, "stale"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
+        self.assert_total(out, stale=1)
+        posts = flag_posts(self.host.posted)
+        self.assertEqual(len(posts), 1, "judge flags comments posted: %d, want 1 for a merge whose judge reported a stale line\n%s" % (len(posts), out))
+        self.assertEqual(posts[0][0], 7, "the judge flags comment went to #%d, want the merged #7" % posts[0][0])
+        self.assertEqual(posts[0][1].splitlines(), ["<!-- merge-flags -->"] + prose_report(out),
+                         "the comment body is not the marker line and then the report's lines\n%s" % out)
+
+    def test_an_unknown_judge_line_posts_one_judge_flags_comment_on_the_merged_pull_request(self):
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        stub, rc, out = self.judge(timed_out)
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
+        self.assert_unknown_count(out, 1, [(1, "timed out")])
+        self.assert_total(out, not_judged=1)
+        posts = flag_posts(self.host.posted)
+        self.assertEqual(len(posts), 1, "judge flags comments posted: %d, want 1 for a merge whose judge left a line UNKNOWN\n%s" % (len(posts), out))
+        self.assertEqual(posts[0][1].splitlines(), ["<!-- merge-flags -->"] + prose_report(out),
+                         "the comment body is not the marker line and then the report's lines\n%s" % out)
+
+    def test_a_judge_flags_post_that_stop_refuses_prints_one_not_saved_line_and_keeps_the_merge(self):
+        self.assert_flags_post_failure_kept_merge(*self.flags_post_raises(merge.Stop("gh refused the comment")))
+
+    def test_a_judge_flags_post_that_times_out_prints_one_not_saved_line_and_keeps_the_merge(self):
+        self.assert_flags_post_failure_kept_merge(*self.flags_post_raises(subprocess.TimeoutExpired(["gh", "api"], 30)))
+
+    def test_a_judge_flags_post_that_raises_oserror_prints_one_not_saved_line_and_keeps_the_merge(self):
+        self.assert_flags_post_failure_kept_merge(*self.flags_post_raises(OSError("gh could not be run")))
 
     def test_a_stale_verdict_never_refuses_the_merge(self):
         self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
