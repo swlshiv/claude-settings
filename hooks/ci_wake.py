@@ -44,7 +44,9 @@ Rate limit. Every gh read of the watch goes through `gh_read`. A read that GitHu
 (merge.py RATE_LIMIT, the one home of the text) is never the failed read: it is read again on the `pauses` schedule until one
 works or the deadline passes, and then the line is unknown and names the rate limit (`RateLimited`). Any other failed read
 keeps its one retry (`watch_run`). The job-log read of a red wake is the one gh read that does not wait: the red line stands,
-and a refused log is one `log unread` line. Cost: while a rate limit lasts, at most one more read per `pauses` gap, up to the deadline. Cost: no more status reads than that
+and a refused log is one `log unread` line. A log read that gh refuses for terminal escape sequences, naming
+`--allow-escape-sequences`, is read once more with that flag (ESCAPE_FLAG; never sent up front, since an older gh rejects it);
+the colour codes are stripped after the read. Cost: while a rate limit lasts, at most one more read per `pauses` gap, up to the deadline. Cost: no more status reads than that
 schedule, plus one job-log read per watch, made only for a red wake (the first failed job's log).
 
 Draft watch. Three calls start the same watch on an open draft PR (`draft_calls`, `mcp_draft_calls`): a `git push` whose
@@ -126,6 +128,7 @@ POLL_FIELDS = "status,jobs"   # one poll: the status, and the jobs that show a f
 MAX_DETAIL = 12           # failing lines after a red line
 DETAIL_WIDTH = 200        # characters of one failing line
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+ESCAPE_FLAG = "--allow-escape-sequences"   # gh 2.105 refuses a response with terminal escapes, naming this flag; an older gh rejects it as unknown
 RUN_FIELDS = "databaseId,name,status,conclusion,workflowName,headSha,event"
 QUEUE_WINDOW = 120        # seconds a queued PR's merge_group run may take to show before the watch gives up
 READY_WINDOW = 600        # seconds a backgrounded ready or confirm call is waited on: the PR is read again until it reads ready (merged)
@@ -166,18 +169,23 @@ def emit(lines):
 
 
 def gh(args, cwd, timeout=READ_TIMEOUT):
-    """-> (rc, stdout, stderr). gh is found with shutil.which: a list-form call of a bare "gh"
-    misses a .cmd launcher on Windows. A timeout kills gh and never waits on its pipes."""
+    """-> (rc, stdout, stderr). gh is found with `_nowindow.resolve_program`, the one home of the lookup (stall_watch pr_state
+    reads it too): it returns the App shim ~/.claude/bin/gh when that exists, so a read spends the App login's limit, not the
+    owner's; else it finds a .cmd launcher that a list-form call of a bare "gh" misses on Windows. The shim steps aside when
+    CLAUDECODE is unset, and whether a hook process has it set is unmeasured, so the child gets CLAUDECODE=1 when it is absent.
+    No other variable is changed. A timeout kills gh and never waits on its pipes."""
     try:
         import _nowindow  # the one home of a no-window child start
     except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
         _nowindow = subprocess
-    exe = shutil.which("gh")
-    if exe is None:
+    resolve = getattr(_nowindow, "resolve_program", None)
+    exe = resolve("gh") if resolve else shutil.which("gh")
+    if exe is None or exe == "gh":   # resolve_program gives the bare name back when PATH holds no gh
         raise Unknown("gh is not on PATH")
+    env = None if "CLAUDECODE" in os.environ else dict(os.environ, CLAUDECODE="1")
     try:
         p = _nowindow.Popen([exe, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, cwd=cwd)
+                             stderr=subprocess.PIPE, cwd=cwd, env=env)
         out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         p.kill()
@@ -724,7 +732,10 @@ def detail_lines(runs, cwd, repo):
     name, job_id = job
     slug, tail = repo_route(repo)
     try:
-        rc, out, err = gh(["api", "-X", "GET", "repos/%s/actions/jobs/%s/logs" % (slug, job_id), *tail], cwd)
+        args = ["api", "-X", "GET", "repos/%s/actions/jobs/%s/logs" % (slug, job_id), *tail]
+        rc, out, err = gh(args, cwd)
+        if rc != 0 and ESCAPE_FLAG in out + err:   # the refusal names the flag: read once more with it, never up front. ANSI is stripped below
+            rc, out, err = gh([args[0], ESCAPE_FLAG, *args[1:]], cwd)
         if rc != 0:
             return ["log unread: reading the log of job %s failed: %s" % (name, (err or out).strip() or "gh exited %d" % rc)]
         if merge is None:
