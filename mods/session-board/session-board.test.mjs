@@ -2756,6 +2756,149 @@ await test('usage brake /brake load write: a cloud session writes no mode file a
   assert.match(r.text, /cloud/i, 'the cloud refusal does not say cloud')
 })
 
+// ---- the /brake pane (direction A, bar on top): the presses, and the bar. The pane is drawn for requestId BRAKE_PANE. Each Button is
+// found by its key: line-<word> (a tick, opens that line's editor), minus-<word> and plus-<word> (the editor's steppers),
+// save-lines, reset-lines, and mode-light, mode-normal, mode-turbo. A press is the Button's onPress, as the Resume cases make it.
+// The bar is one row of six zone Boxes, each a whole-percent width (the gaps between zones are the ticks). The marker is a Box
+// whose first child is a spacer Box of the level's width and whose next child is a Text glyph.
+const BRAKE_PANE = 'session-board-brake'
+const MODE_KEYS = ['mode-light', 'mode-normal', 'mode-turbo']
+const widthOf = w => (typeof w === 'number' ? w : typeof w === 'string' && /^\d+(?:\.\d+)?%$/.test(w) ? Number(w.slice(0, -1)) : null)
+const childrenOf = n => [n.props.children].flat(Infinity).filter(c => c && typeof c === 'object' && c.props)
+// The brake pane's tree. chain, not fire: with no handler for the pane the reply is null, and each step asserts the element it needs.
+const brakeTree = (h, bodyColumns = 80) => chain(h, 'ui.render', { surface: 'terminal', component: 'Pane', requestId: BRAKE_PANE, bodyColumns }, async () => null)
+const brakeTexts = async (h, why) => { const t = await brakeTree(h); assert.ok(t, `${why}: the brake pane is not drawn`); return paneTexts(t).map(String).join('\n') }
+// One press, as the host makes it: the Button by key, pressed, then its work settled. why names the step in a failure.
+async function pressKey(h, key, why) {
+  const tree = await brakeTree(h)
+  assert.ok(tree, `${why}: the brake pane is not drawn (no ui.render handler for ${BRAKE_PANE})`)
+  const b = buttons(tree).find(n => n.props.key === key)
+  assert.ok(b, `${why}: the brake pane has no button ${key}`)
+  await b.props.onPress()
+  await settle()
+}
+// The one zone row: a Box whose six children are Boxes with a whole-percent width.
+const zoneRowOf = tree => kids(tree).find(n => n.name === 'Box' && childrenOf(n).length === 6 && childrenOf(n).every(c => c.name === 'Box' && widthOf(c.props.width) !== null))
+// The width of each marker spacer in the tree: a Box whose first child is a Box of a whole-percent width and whose next child is a Text.
+const markersOf = tree => kids(tree)
+  .filter(n => { const c = childrenOf(n); return c.length >= 2 && c[0].name === 'Box' && widthOf(c[0].props.width) !== null && c[1].name === 'Text' })
+  .map(n => widthOf(childrenOf(n)[0].props.width))
+// The zone widths for a set of lines: each zone runs from one line to the next, and the last one to 100.
+const zonesFor = lines => { const e = [0, ...lines, 100]; return e.slice(1).map((v, i) => v - e[i]) }
+const attendedBrake = (opts = {}) => brakeHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG }, hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '1' }, ...opts })
+
+await test('brake pane mode: an attended session draws the three mode Buttons; a cloud session draws none and says it is cloud', async () => {
+  const control = await attendedBrake()
+  const ct = await brakeTree(control)
+  assert.ok(ct, 'scope: the brake pane is not drawn in an attended session')
+  same(MODE_KEYS.filter(k => !buttons(ct).some(b => b.props.key === k)), [], 'scope: mode Buttons missing in an attended session')
+  const h = await brakeHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG, CLAUDE_CODE_REMOTE: 'true' }, hookEnv: { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_SESSION_ATTENDED: '1' } })
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'cloud: the brake pane is not drawn')
+  same(MODE_KEYS.filter(k => buttons(tree).some(b => b.props.key === k)), [], 'a cloud session draws mode Buttons')
+  assert.match(paneTexts(tree).map(String).join('\n'), /cloud/i, 'a cloud session draws no switch and does not say why')
+})
+
+await test('brake pane mode: a press in a session that is not attended writes no mode file and says why beside the switch', async () => {
+  const control = await attendedBrake()
+  await pressKey(control, 'mode-turbo', 'scope: the attended turbo press')
+  assert.ok(control.fileWrites.includes(LOAD_FILE), 'scope: the attended turbo press wrote no mode file, so it is no control')
+  const h = await brakeHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG }, hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '0' } })
+  await pressKey(h, 'mode-turbo', 'the turbo press in a session that is not attended')
+  same(h.fileWrites.filter(p => p === LOAD_FILE), [], 'a press in a session that is not attended wrote the mode file')
+  const texts = await brakeTexts(h, 'the refused press')
+  assert.match(texts, /not attended/i, 'the refusal does not say the session is not attended')
+  assert.match(texts, /brake turbo/, 'the refusal does not give the typed line brake turbo')
+})
+
+await test('brake pane mode: a press in an attended session writes the mode file once, with turbo and no end time', async () => {
+  const h = await attendedBrake()
+  await pressKey(h, 'mode-turbo', 'the turbo press in an attended session')
+  same(h.fileWrites.filter(p => p === LOAD_FILE).length, 1, 'the mode file writes')
+  same([modeFile(h).mode, modeFile(h).until], ['turbo', null], 'the mode and its end')
+})
+
+await test('brake pane lines: a stepper press changes the draft and saves nothing; Save lines writes the lines key once, with the value /brake usage saves', async () => {
+  const h = await brakeHost()
+  const before = h.writes.length
+  await pressKey(h, 'line-workflows', 'open the workflows line')
+  await pressKey(h, 'plus-workflows', 'plus on the workflows line')
+  same(h.writes.slice(before), [], 'a stepper press wrote the store')
+  await pressKey(h, 'save-lines', 'Save lines')
+  same(h.writes.slice(before), [LEVELS_KEY], 'Save lines wrote other than the one lines key')
+  const typed = await brakeHost()
+  await brakeCmd(typed, 'usage 83 85 88 92 96')
+  same(h.store.get(LEVELS_KEY), typed.store.get(LEVELS_KEY), 'the press saved other than /brake usage saves')
+})
+
+await test('brake pane lines: a stepper press that breaks the order is refused, saves nothing, and the pane says why', async () => {
+  // The wind-down line (88) moved down to the sessions line (85) is refused; moved up to the save line (92) it is refused too.
+  for (const [dir, key, presses, reason] of [['down', 'minus-winddown', 3, /above 85/], ['up', 'plus-winddown', 4, /below 92/]]) {
+    const h = await brakeHost()
+    await pressKey(h, 'line-winddown', `${dir}: open the wind-down line`)
+    for (let i = 1; i < presses; i++) await pressKey(h, key, `${dir}: a move that keeps the order`)
+    const before = h.writes.length
+    await pressKey(h, key, `${dir}: the move that breaks the order`)
+    same(h.writes.slice(before), [], `${dir}: a press that breaks the order wrote the store`)
+    const texts = await brakeTexts(h, `${dir}: the refused move`)
+    assert.match(texts, /not moved/i, `${dir}: the pane does not say the line was not moved`)
+    assert.match(texts, reason, `${dir}: the reason does not name the line the wind-down cannot pass`)
+  }
+})
+
+await test('brake pane reset: with saved lines that differ from the defaults, Reset to defaults writes the default lines once', async () => {
+  const plain = await brakeHost()
+  const pt = await brakeTree(plain)
+  assert.ok(pt, 'scope: the brake pane is not drawn with the default lines')
+  assert.ok(!buttons(pt).some(b => b.props.key === 'reset-lines'), 'the default lines draw Reset to defaults outside the editor')
+  const h = await brakeHost({ seed: [[LEVELS_KEY, { levels: [81, 84, 88, 92, 96], at: 1 }]] })
+  await measure(h, [win('seven_day', 40)]) // a reading reads the saved lines
+  const before = h.writes.length
+  await pressKey(h, 'reset-lines', 'Reset to defaults with saved lines')
+  same(h.writes.slice(before), [LEVELS_KEY], 'Reset to defaults wrote other than the one lines key')
+  same(h.store.get(LEVELS_KEY).levels, [82, 85, 88, 92, 96], 'Reset to defaults did not write the default lines')
+})
+
+await test('brake pane bar: one row of six zones at the lines in force, and one marker at the reading, for each reading', async () => {
+  const rows = [
+    ['default lines at 0%', null, 0],
+    ['default lines at 33%', null, 33],
+    ['default lines at 85%', null, 85],
+    ['default lines at 92%', null, 92],
+    ['default lines at 96%', null, 96],
+    ['default lines at 100%', null, 100],
+    ['saved lines 60 70 80 90 95 at 75%', [60, 70, 80, 90, 95], 75],
+  ]
+  const bad = []
+  for (const [name, saved, level] of rows) {
+    const h = await brakeHost(saved ? { seed: [[LEVELS_KEY, { levels: saved, at: 1 }]] } : {})
+    await measure(h, [win('seven_day', level)])
+    const tree = await brakeTree(h)
+    if (!tree) { bad.push(`${name}: the brake pane is not drawn`); continue }
+    const want = zonesFor(saved ?? [82, 85, 88, 92, 96])
+    const row = zoneRowOf(tree)
+    if (!row) bad.push(`${name}: no row of six zone Boxes`)
+    else {
+      const got = childrenOf(row).map(c => widthOf(c.props.width))
+      if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${name}: zone widths ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
+    }
+    const marks = markersOf(tree)
+    if (JSON.stringify(marks) !== JSON.stringify([level])) bad.push(`${name}: markers ${JSON.stringify(marks)}, want [${level}]`)
+  }
+  assert.equal(bad.length, 0, `the bar differs from the lines and the reading at: ${bad.join('; ')}`)
+})
+
+await test('brake pane bar with no reading: the six zones are inactive, no marker is drawn, and the pane says No reading yet', async () => {
+  const h = await brakeHost()
+  const tree = await brakeTree(h)
+  assert.ok(tree, 'the brake pane is not drawn with no reading')
+  const row = zoneRowOf(tree)
+  assert.ok(row, 'no reading: no row of six zone Boxes')
+  same(childrenOf(row).map(c => c.props.backgroundColor), Array(6).fill('inactive'), 'no reading: the zone colours')
+  same(markersOf(tree), [], 'no reading: a marker is drawn')
+  assert.match(paneTexts(tree).map(String).join('\n'), /no reading yet/i, 'no reading: the pane does not say No reading yet')
+})
+
 // ---- /intercom: one typed message to every local session, now or at a time (route A: the shared store, local sessions only).
 // The names here are the builder's contract. The tests read these keys, record shapes and texts, and no other name.
 //   hooks/lib.mjs parseIntercom(args, now, offsetMin) -> { ok: true, due, action, text } | { ok: false, why }.
