@@ -84,19 +84,65 @@ def lane_opus_without_grant(payload, model="opus"):
             and not override.timed_live(sid, at, override.OPUS_RULE))
 
 
+def proposal_input(payload, proposal_id):
+    """The input of the proposal call that `proposal_id` names, read from the caller's transcript, or None when it is unread.
+    A proposal's tool_use line holds no task id, only its result does, so the two pair by tool_use_id: the start_session call
+    whose result names the id and whose input has no proposal_id (a start that carries proposal_id is no proposal). Read
+    backward, so a result is seen before its call, and only as far as start_check.START_CALLS_READ start_session calls."""
+    import override
+    import start_check
+    # The line filter is a plain substring (cheap). The whole-token test (task_ab is not found inside task_abcd) runs on
+    # the result's decoded text, since JSON escapes (\n, \t, \uXXXX) would hide a token that follows such a character.
+    only = re.compile(re.escape(proposal_id.encode("utf-8")) + b"|" + start_check.START_TOOL_SUFFIX.encode("ascii"))
+    named = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(proposal_id) + r"(?![A-Za-z0-9_])")
+    answered, seen = set(), 0
+    for record in override._records_backward(payload.get("transcript_path"), only=only):
+        for item in start_check.content_items(record):
+            if item.get("type") == "tool_result" and named.search(response_text(item.get("content"))):
+                answered.add(item.get("tool_use_id"))
+            elif item.get("type") == "tool_use" and str(item.get("name", "")).endswith(start_check.START_TOOL_SUFFIX):
+                seen += 1
+                call = item.get("input")
+                if isinstance(call, dict) and "proposal_id" not in call and item.get("id") in answered:
+                    return call
+        if seen >= start_check.START_CALLS_READ:
+            break
+    return None
+
+
+def judged_input(payload, tool_input):
+    """(input, proposal id) the model and lane flags judge. A start that carries proposal_id runs a card whose arguments the
+    proposal holds, so its input is the proposal's with the start's own keys laid over it; a proposal that cannot be read
+    judges the start's own keys (minus proposal_id) when they hold a `model` or a `prompt` key, else gives (None, id) and the
+    flags add nothing."""
+    proposal_id = tool_input.get("proposal_id")
+    if not (isinstance(proposal_id, str) and proposal_id.strip()):
+        return tool_input, None
+    proposal_id = proposal_id.strip()
+    own = {key: value for key, value in tool_input.items() if key != "proposal_id"}
+    proposal = proposal_input(payload, proposal_id)
+    if proposal is None:
+        return (own if "model" in own or "prompt" in own else None), proposal_id
+    return {**proposal, **own}, proposal_id
+
+
 def reasons(payload):
     """The flags a start earns, as short phrases: a start with no model, a lane start with Opus or Fable and no owner grant, and an
     unread handoff. Empty for a start that passes."""
     from reread_check import unread_handoff
     found = []
     tool_input = payload.get("tool_input")
-    if isinstance(tool_input, dict):
-        model = tool_input.get("model")
+    judged, proposal_id = judged_input(payload, tool_input) if isinstance(tool_input, dict) else (None, None)
+    if judged is not None:
+        model = judged.get("model")
         if not (isinstance(model, str) and model.strip()):
-            who = "it is a lane start that" if lane_from_prompt(tool_input) else "it"
+            if proposal_id:
+                who = "it starts proposal %s, which" % proposal_id
+            else:
+                who = "it is a lane start that" if lane_from_prompt(judged) else "it"
             found.append("%s names no model: the started session will refuse its first prompt when it runs above Sonnet, so "
                          "restart it with `model` set" % who)
-        elif lane_from_prompt(tool_input):
+        elif lane_from_prompt(judged):
             import override
             family = override._family(model)
             if family in override.ABOVE_SONNET and lane_opus_without_grant(payload, model):

@@ -1,1 +1,0 @@
-- red-run-pre-push-gap: lane S3 (PR 4677, the handoff ruling guard) put `Red-run: none` on commits that added test lines; `lint/check_red_run.py` caught it only in CI, and a later commit cannot fix an earlier one. No local pre-push run of that check exists; nothing is queued. Seen: 2026-12-17 x1
