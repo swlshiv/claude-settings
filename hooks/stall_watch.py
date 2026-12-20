@@ -1964,19 +1964,23 @@ def has_fired(fire, now):
 
 
 def names_pr(text, pr):
-    """True when text holds pr as a whole token."""
-    return re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(pr), text or "") is not None
+    """True when text holds pr as a whole number: no letter or digit before it (a hyphen or underscore may be, as in
+    "CI-4217"), and no word character or hyphen after it."""
+    return re.search(r"(?<![^\W_])%s(?![\w-])" % re.escape(pr), text or "") is not None
 
 
-# How a check-in's input text names a PR: "PR 12", "PR #12", "pull request 12", "/pull/12" or "#12", or the letters glued to the
-# number ("PR12"). Group 1 holds the number, whole: "4525" is no mention of PR 45.
-CHECKIN_PR_REF = re.compile(r"(?:(?<![\w-])(?:pr|pull request|pull)\s*#?|/pull/|(?<![\w&])#)(\d+)(?![\w-])", re.I)
+# How a check-in's input text names a PR: "PR 12", "PR #12", "pull request 12", "/pull/12" or "#12", the letters glued to the
+# number ("PR12") or joined to it by a hyphen or underscore ("PR-12", "PR_12"). Group 1 holds the number, whole: "4525" is
+# no mention of PR 45. "PRs 12" and "PR: 12" are no form of it.
+CHECKIN_PR_REF = re.compile(r"(?:(?<![\w-])(?:pr|pull request|pull)(?:\s*|[-_])#?|/pull/|(?<![\w&])#)(\d+)(?![\w-])", re.I)
 
 
 def checkin_waits_on(text, pr, strict=False):
-    """True when a check-in whose input is text may wait on pr: it names pr, or it names no PR at all. A check-in that
-    names only other PRs waits on them, so a merge of pr must not list it. strict (a wait that names no number) takes only
-    a check-in that names pr. names_pr reads a bare number the regex has no word for; the regex reads pr glued to its letters."""
+    """True when a check-in whose input is text may wait on pr: it names pr, or the regex reads no PR in it. A check-in
+    that names only other PRs waits on them, so a merge of pr must not list it. A form the regex has no word for ("PRs 12",
+    "PR: 12", a bare "12") reads as no PR, so it is listed on any merge, as it is on a wait that names no number.
+    strict (a wait that names no number) takes only a check-in that names pr. names_pr reads a bare number, and a number
+    after a hyphen or underscore, so "CI-4217 and PR 1111" is listed on a merge of 4217."""
     refs = CHECKIN_PR_REF.findall(text or "")
     return pr in refs or names_pr(text, pr) or (not strict and not refs)
 
