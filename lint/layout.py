@@ -941,6 +941,8 @@ if __name__ == "__main__":
     # python3 lint/layout.py caution <root>: the repo's caution level with its facts and acts.
     # python3 lint/layout.py shared-resources <root>: the repo's shared machines as JSON, [] when none.
     # python3 lint/layout.py artifacts <root>: the repo's artifact registry as JSON, [] when none.
+    # python3 lint/layout.py record-branch <root>: the record branch's name, with no newline, since a shell step reads it
+    # as a ref name and a Windows newline would stay on it. Exit 1, nothing on stdout, when record_branch() cannot tell.
     # python3 lint/layout.py set-waiting-page <root> <url> [<label>]: set the link of that account label (with no
     # label, this session's: session_account()) on the waiting page entry in the extras file of <root>, or write the
     # old key once when there is no entry. Exit 0 wrote it; 1 already set (prints the URL); 2 bad URL, bad or
@@ -948,6 +950,7 @@ if __name__ == "__main__":
     # python3 lint/layout.py account-label <label>: record this session's account UUID as <label> in
     # account-labels.json under the config folder. Exit 0 wrote it; 2 no UUID, bad label, or unreadable or unwritable map.
     ROOT_VERBS = (WAITING_PAGE, "devices", "caution", SHARED_RESOURCES, ARTIFACTS)
+    ROOT_VERBS += (RECORD_BRANCH,)
     if len(sys.argv) == 3 and sys.argv[1] == "account-label":
         try:
             set_account_label(sys.argv[2])
@@ -977,7 +980,7 @@ if __name__ == "__main__":
             sys.exit("usage: layout.py caution <root> <share> <prefix>")
         sys.argv = sys.argv[:3]
     if not (len(sys.argv) == 4 and sys.argv[1] == "path" or len(sys.argv) == 3 and sys.argv[1] in ROOT_VERBS):
-        sys.exit("usage: layout.py path <root> <kind> | layout.py waiting-page|devices|caution|shared-resources|artifacts <root> | layout.py set-waiting-page <root> <url> [<label>] | layout.py account-label <label>")
+        sys.exit("usage: layout.py path <root> <kind> | layout.py waiting-page|devices|caution|shared-resources|artifacts|record-branch <root> | layout.py set-waiting-page <root> <url> [<label>] | layout.py account-label <label>")
     try:
         here = os.path.abspath(sys.argv[2])
         if sys.argv[1] == WAITING_PAGE:
@@ -990,6 +993,8 @@ if __name__ == "__main__":
             print(json.dumps(shared_resources(here)))
         elif sys.argv[1] == ARTIFACTS:
             print(json.dumps(artifacts(here)))
+        elif sys.argv[1] == RECORD_BRANCH:
+            sys.stdout.write(record_branch(here))
         else:
             print(path(here, sys.argv[3]))
     except (LayoutError, KeyError) as err:
