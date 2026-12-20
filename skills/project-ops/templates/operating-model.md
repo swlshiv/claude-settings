@@ -122,7 +122,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   It opens its draft PR early, runs `merge --lane-lint <pr>` (with `--touched-tests` when it touches tests),
   posts the review record, then hands in to the batch runner (decision `session-tiers`). It ends with the
   four-point check, commits its handoff to `roadmap/outbox/<slug>-handoff.md` and tags itself archive-ready
-  (ruling R46). When its step is done, it also gives its step lease back (`lease give back <name>`, decision
+  (ruling R46). When its step is done, it also gives its step lease back (the give-back line in its brief, decision
   `lease`). The owner never reads a lane: it sends each owner act and question to its parent with the
   exact line. It ends with no step still doing under its id. It marks each part that is ruled but not built "ruled, not built".
   It reports up to the coordinator. Work that needs a local machine is a lane whose brief
