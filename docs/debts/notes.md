@@ -117,7 +117,6 @@
 - haiku-session-key-copied: the session key line is copied from decision_watch._seen_store_path with no stated reason (Stop reply judge hook) Fix: none — rare and harmless. Until: 2026-11-25
 - handoff-pointer-swept-compact: another session's compact reorient in one directory can sweep a /clear pointer, so clear names the newest handoff (SessionStart hook) Fix: none — rare and harmless. Until: 2026-11-19
 - handoff-pointers-age-out: pointers that have a handoff have no age rule; STALE_AGE is fixed at 30 days despite a raised cleanupPeriodDays (precompact_handoff.py) Fix: none — rare and harmless. Until: 2026-11-20
-- handoff-wake-misses-ready-forms: gh pr re''ady skips the CI wake, and gh pr ready 2>&1 reads the redirect as the selector (hooks/ci_wake.py) Fix: none — rare and harmless. Until: 2026-11-21
 - ci-scope-pipe-regex-quotes: the pipe regex in mods_step_problems ignores quotes and comments (lint/test_ci_scope.py) Fix: none — rare and harmless. Until: 2026-11-22
 - here-string-scan-quadratic: the PowerShell here-string match is quadratic on many unclosed openers; 20000 openers take 9 s (hooks/guard.py _HERE_STRING) Fix: none — rare and harmless. Until: 2026-11-23
 - heredoc-indented-close: _split_heredocs closes on an indented EOF after .strip(); bash does not, so later text is read as commands (guard_core)

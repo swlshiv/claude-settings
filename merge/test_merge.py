@@ -3662,6 +3662,10 @@ def lane_batch(env, *names):
     env.tips = tips
     return tips
 
+def tool_sources():
+    """(path, text) of merge/merge.py and each merge/merge_*.py: the one list the source scans read (testing/merge_tool_copy.py)."""
+    return merge_tool_copy.source_texts(os.path.dirname(HERE))
+
 def raw_tab_strings(source):
     """Source scan through tokenize. -> (line, text) of each string token that holds a raw TAB character. Tokenize reads a string
     whole, so a '#' or a quote inside a string, and a string over several lines, are never taken for code or for a comment."""
@@ -4033,26 +4037,20 @@ class CutLanes(Env):
 
 class CutLanesHome(unittest.TestCase):
     """The names the merge's reads and config are built on. One home each: the keepBranches field, the ls-remote tab split,
-    and the rule that merge.py copies no guard function."""
-    def tree(self):
-        with open(merge.__file__, encoding="utf-8") as f:
-            return ast.parse(f.read())
-
+    and the rule that no merge tool source copies a guard function or a literal of the guard's."""
     def test_the_config_field_exists(self):
         self.assertIn("keepBranches", merge.MERGE_FIELDS)
 
-    def test_the_cherry_test_is_not_copied_into_merge_py(self):
-        tree = self.tree()
-        copies = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "branch_cherry_empty"
-                  or isinstance(n, ast.Constant) and n.value == "cherry"]
-        self.assertEqual(copies, [], "merge.py copies guard.branch_cherry_empty at line %s. Call it." % copies)
+    def test_the_cherry_test_is_not_copied_into_a_tool_source(self):
+        copies = [(rel, n.lineno) for rel, text in tool_sources() for n in ast.walk(ast.parse(text, rel))
+                  if isinstance(n, ast.FunctionDef) and n.name == "branch_cherry_empty" or isinstance(n, ast.Constant) and n.value == "cherry"]
+        self.assertEqual(copies, [], "a merge tool source copies guard.branch_cherry_empty or holds a cherry literal, at (file, line) %s. Call it." % copies)
 
     def test_the_ls_remote_split_is_an_escape_not_a_raw_tab(self):
         # The ls-remote parse splits on the escape \t. A raw TAB in a string is invisible in review and breaks on a re-save.
-        # The scan reads merge.py through tokenize, so a string over several lines or a '#' in a string is read as a string.
-        with open(merge.__file__, encoding="utf-8") as f:
-            found = raw_tab_strings(f.read())
-        self.assertEqual(found, [], "merge.py holds a raw TAB in a string, at line %s. Write it as \\t." % (found[:1],))
+        # The scan reads each tool source through tokenize, so a string over several lines or a '#' in a string is read as a string.
+        found = [(rel, line) for rel, text in tool_sources() for line, _text in raw_tab_strings(text)]
+        self.assertEqual(found, [], "a merge tool source holds a raw TAB in a string, at (file, line) %s. Write it as \\t." % (found[:1],))
 
     def test_the_tab_scan_reads_strings_and_comments_as_tokenize_does(self):
         # Scanner self-checks, per building-scanner-respects-strings. <TAB> stands for a raw TAB character in each source.
@@ -16161,12 +16159,11 @@ class ParserOptions(unittest.TestCase):
         self.assertEqual(stale, [], "MERGE_OR_MODIFIER_OPTIONS names options build_parser() no longer adds: %s" % stale)
 
 class RecordsPageHome(unittest.TestCase):
-    """The records page path has one home, lint/hook_catalog.py. merge.py imports it and holds no copy."""
-    def test_merge_holds_no_copy_of_the_records_page_path(self):
-        with open(merge.__file__, encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        copies = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Constant) and n.value == "docs/records.md"]
-        self.assertEqual(copies, [], "merge.py copies the records page path at line %s. Import it from the generator." % copies)
+    """The records page path has one home, lint/hook_catalog.py. merge.py and its family files import it and hold no copy."""
+    def test_no_tool_source_copies_the_records_page_path(self):
+        copies = [(rel, n.lineno) for rel, text in tool_sources() for n in ast.walk(ast.parse(text, rel))
+                  if isinstance(n, ast.Constant) and n.value == "docs/records.md"]
+        self.assertEqual(copies, [], "a merge tool source copies the records page path, at (file, line) %s. Import it from the generator." % copies)
 
     def test_merge_and_the_generator_name_one_value(self):
         self.assertTrue(hasattr(merge, "RECORDS_PAGE"), "merge.py must bind RECORDS_PAGE, from the generator")
@@ -16891,7 +16888,6 @@ class LockProseStatesTheCode(unittest.TestCase):
     GRANT = os.path.join(os.path.dirname(HERE), "docs", "decisions", "standing-merge-grant.md")
     LOCK = os.path.join(os.path.dirname(HERE), "docs", "decisions", "merge-lock.md")
     README = os.path.join(os.path.dirname(HERE), "README.md")
-    MERGE = os.path.join(HERE, "merge.py")
 
     def read(self, path):
         with open(path, encoding="utf-8") as f:
@@ -16932,7 +16928,8 @@ class LockProseStatesTheCode(unittest.TestCase):
         self.assertIn("20 minutes", bullet, f"the bullet does not state the twenty-minute take expiry: {bullet}")
 
     def test_the_take_call_passes_the_lock_ttl_constant(self):
-        take = self.read(self.MERGE)
+        # merge.py's own take call: a copy of the line in a family file proves nothing, so the scan reads merge.py alone.
+        take = dict(tool_sources())["merge/merge.py"]
         self.assertIsNotNone(re.search(r'(?m)^\s*token = lock\.acquire\(base, LOCK_TTL_SECONDS\)', take),
                              "merge.py's take call does not pass LOCK_TTL_SECONDS as its TTL")
 
@@ -20919,9 +20916,8 @@ class ExpressPath(ScopedRepo, Env):
         for m in markers:
             self.assertIn(m.lower(), out.lower(), "the refusal does not name %r:\n%s" % (m, out))
 
-    def test_the_store_path_is_one_constant(self):
-        self.assertEqual(getattr(merge, "RULED_STORE_PATH", None), "roadmap/rulings/{id}.json",
-                         "merge.RULED_STORE_PATH is not the one store path the express check reads")
+    def test_merge_keeps_no_store_path_constant(self):
+        self.assertFalse(hasattr(merge, "RULED_STORE_PATH"), "merge.RULED_STORE_PATH is a second spelling of the store path")
 
     def test_the_express_usage_text_does_not_say_the_batch_brake_holds(self):
         """The --express block of merge's usage text (its docstring, the block that starts at `merge <pr> --confirm --express`) does not
@@ -34097,10 +34093,10 @@ class LockTtlFixed(Env):
         self.assertTrue(ttls, "no lock take was recorded")
         self.assertLessEqual(max(ttls), 1800, f"the take at deadline 360 holds the lock for {max(ttls)} s, over thirty minutes")
 
-    def test_merge_py_names_no_WAITS(self):
-        tree = ast.parse(pathlib.Path(merge.__file__).read_text(encoding="utf-8"))  # the parser reads names, so a comment or string cannot pass
-        named = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-        self.assertNotIn("WAITS", named, "merge.py still names WAITS, which sizes the take's TTL from waits that are gone")
+    def test_no_tool_source_names_WAITS(self):
+        named = [(rel, node.lineno) for rel, text in tool_sources() for node in ast.walk(ast.parse(text, rel))  # the parser reads names, so a comment or string cannot pass
+                 if isinstance(node, ast.Name) and node.id == "WAITS"]
+        self.assertEqual(named, [], "a merge tool source still names WAITS, which sizes the take's TTL from waits that are gone, at (file, line) %s" % named)
 
 
 class StaleBatchCites(unittest.TestCase):

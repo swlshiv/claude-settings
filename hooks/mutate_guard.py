@@ -5861,6 +5861,7 @@ GUARD_READ_FOLDERS = ("lint", "janitor", "skills", "testing")
 GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "merge.py"),
                     os.path.join("merge", "merge_lane_lint.py"),
                     os.path.join("merge", "merge_prose_judge.py"),
+                    os.path.join("merge", "merge_lost_work.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),
