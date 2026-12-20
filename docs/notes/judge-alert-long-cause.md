@@ -1,1 +1,1 @@
-- judge-alert-long-cause: `hooks/decision_watch.py` `_run_model` does not shorten the cause of an `is_error` envelope at exit 0, so a very long error text reaches the on-screen alert whole (decision `judge-fail-alert`). Seen: unmeasured, never observed
+- judge-alert-long-cause: `hooks/decision_watch.py` `_run_model` does not shorten the cause of an `is_error` envelope at exit 0, so a very long error text reaches the on-screen alert whole (decision `judge-fail-alert`). Found by reading the code, never observed in a run. Seen: 2026-12-20 x1
