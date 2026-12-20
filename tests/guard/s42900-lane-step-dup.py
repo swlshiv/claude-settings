@@ -158,6 +158,11 @@ def stepdup_send(name, expected, transcript, message, target=STEPDUP_NEW, carrie
 # Refused: a live session carries the step. The refusal names that session.
 stepdup_create("a create_session tagged cs-step:dup-step-a is refused while a live session in the cs-repo carries it, and names that session",
                "deny", role_path("stepdup-create-carrier"), STEP_CREATE_TAGS, carries=STEPDUP_CARRIER)
+# Refused: a start with no step tag takes its step from its brief line. Its cs-topic matches the brief, so only the
+# step read decides it.
+stepdup_create("a create_session with a brief line for dup-step-a and no step tag is refused while a live session in the cs-repo carries it, and names that session",
+               "deny", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-topic:dup-topic", "cs-repo:o/r"],
+               prompt=LANE_GRANT + "\n" + STEPDUP_BRIEF, carries=STEPDUP_CARRIER)
 stepdup_send("a brief for dup-step-a to a new lane is refused while a live session carries the step, and names that session",
              "deny", role_path("stepdup-send-carrier"), STEPDUP_BRIEF, carries=STEPDUP_CARRIER)
 # Refused: the carrier is read from a chain's second page, so the chain is read to its end.
