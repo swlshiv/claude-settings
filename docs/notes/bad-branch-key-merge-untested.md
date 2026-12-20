@@ -1,0 +1,1 @@
+- bad-branch-key-merge-untested: `merge/test_merge.py` has no case with a bad record-branch key for `fetch_store`, `ruling_cite_unproven`, the check's exit 3, `fetch_store_tip` or KnownIds. See decision `copied-lists-fail` (copied lists fail the check). Seen: 2026-12-20 x1

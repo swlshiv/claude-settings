@@ -1,4 +1,4 @@
-Grant: <owner words that asked for the standing build>, <time>
+Grant: "<exact words>" (owner, <time>) covers <act>
 Coordinator brief: {{repo}}. Standing build: {{build}}.
 
 The owner starts this session with a request for a standing build. The session picks coordinator from that

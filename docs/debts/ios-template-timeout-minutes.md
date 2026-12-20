@@ -6,4 +6,4 @@
 
 **Decision.** `hang-stop`.
 
-**Retire.** Delete this debt after both files set no `timeout-minutes`, citing the commit that removes them.
+**Retire.** Closed when `test_no_workflow_job_step_or_action_step_carries_a_timeout` in `lint/test_checks_step_scope.py` also reads both files and passes, with neither setting `timeout-minutes`. Then delete this debt, citing the commit that removes them.

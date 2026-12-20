@@ -519,7 +519,7 @@ cloud_git() {
 }
 
 # fetch_roadmap DIR [FETCH ARGS]: cloud only. Brings origin's roadmap branch into refs/remotes/origin/roadmap of the checkout DIR,
-# the ref the roadmap record is read from (hooks/override.py STEP_REF); the start hook never fetches it, so this refresh does,
+# the ref the roadmap record is read from (lint/ruled_store.py record_refs); the start hook never fetches it, so this refresh does,
 # beside the stable fetch. The session roster is not read from it: it comes from the hat lease records on origin
 # (refs/remotes/origin/lease/<hat>, fetched by hooks/session_start.sh and read by hooks/own_session.py lease_roster_rows).
 # One bounded fetch through cloud_git. A failed fetch keeps the old ref, logs one WARN and never fails the install.

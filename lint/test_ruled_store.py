@@ -1885,18 +1885,10 @@ INCIDENTS = (  # two readers found out of line once; each replay test checks tha
     ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
 )
 KEPT = {
-    ("hooks/feedback_guard.py", "<module>"): "STEP_PATH, the path a step:<slug> home resolves to; the shared-home item moves it",
-    ("hooks/feedback_guard.py", "Homes._wanted_homes"): "reads a step home through STEP_PATH; the shared-home item moves it",
-    ("hooks/feedback_guard.py", "Homes.closed_problem"): "checks a step home through STEP_PATH; the shared-home item moves it",
-    ("hooks/feedback_guard.py", "Homes.problem"): "checks a step home through STEP_PATH; the shared-home item moves it",
-    ("hooks/feedback_guard.py", "Homes.step_names_template"): "names a step file through STEP_PATH; the shared-home item moves it",
     ("hooks/guard_handoff.py", "<module>"): "RULING_ROADMAP_FILES and RULING_ROADMAP_PREFIXES, a second spelling of the step folder list; the shared-home item moves it to lint/ruled_store.py",
-    ("hooks/guard_handoff.py", "handoff_item_desc_lines"): "builds step file paths for a handoff check; the shared-home item moves it",
     ("hooks/guard_handoff.py", "handoff_ruling_hit"): "reads the step and ruling folders through those two constants, a second spelling of the step folder list; the shared-home item moves it to lint/ruled_store.py",
     ("hooks/guard_merge.py", "<module>"): "_STEP_FILE, the pattern that matches a step file path in an edit; the shared-home item moves it",
     ("hooks/guard_merge.py", "_written_texts"): "matches a written step file path with _STEP_FILE; the shared-home item moves it",
-    ("hooks/override.py", "<module>"): "STEP_REF and STEP_DIR, the constants the hooks read; the shared-home item makes them one source",
-    ("hooks/ruling_home.py", "_fast_refs"): "picks the ref that holds a step path; the shared-home item moves it",
     ("skills/project-ops/scripts/check_runner_state.py", "<module>"): "HOME, the runner-state file on origin/roadmap that the runner check reads; the callers item moves it",
     ("skills/project-ops/scripts/check_runner_state.py", "handoff_problems"): "names the runner-state file on origin/roadmap in a message that asks for a pointer line; the callers item moves it",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
@@ -2200,7 +2192,7 @@ class StepReadersOneHome(unittest.TestCase):
     def test_no_read_of_a_step_or_ruled_store_folder_outside_kept(self):
         hits, unread = scan(live_sources())
         self.assertEqual(unread, [], "scope: these files do not parse, so the scan cannot read them: " + ", ".join(unread))
-        self.assertIn(("hooks/override.py", "<module>"), hits, "scope: the scan did not reach hooks/override.py, which holds the step constants")
+        self.assertIn(("hooks/guard_handoff.py", "<module>"), hits, "scope: the scan did not reach hooks/guard_handoff.py, which holds the step folder list")
         stray = ["%s::%s line %d" % (rel, function, min(line for line, _ in lines))
                  for (rel, function), lines in sorted(hits.items()) if (rel, function) not in KEPT]
         self.assertEqual(stray, [], "a read of a step or ruled-store folder in code, outside KEPT: " + ", ".join(stray))
@@ -2303,8 +2295,8 @@ class StepReadersOneHome(unittest.TestCase):
 
     def test_a_second_reader_in_a_kept_file_is_flagged_under_its_own_function(self):
         src = 'STEP_DIR = "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
-        hits, _ = scan({"hooks/override.py": src})
-        self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/override.py", "_again")])
+        hits, _ = scan({"hooks/guard_handoff.py": src})
+        self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/guard_handoff.py", "_again")])
 
     def test_a_reader_through_build_load_with_a_bare_origin_roadmap_is_flagged(self):
         src = 'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/roadmap"))\n'
@@ -3185,6 +3177,38 @@ def growth_cli(argv):
         return 1
     print("KEPT growth is clear for %s..HEAD" % argv[1])
     return 0
+
+
+class StepPathTests(unittest.TestCase):
+    """step_path in lint/ruled_store.py: the repo path of a step file, STEP_DIR plus the slug plus `.json`. It is the one
+    place a hook makes a step file's path, and a hook calls it at each read. No git, no file."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "step_path", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no step_path, the one place a step file's path is made")
+        return fn
+
+    def test_a_slug_gives_its_json_file_under_the_step_folder(self):
+        self.assertEqual(self.reader()("alpha"), "roadmap/data/steps/alpha.json")
+
+
+class StepNamesGoneTests(unittest.TestCase):
+    """The step names the hooks held before step_path: hooks/override.py's STEP_REF and STEP_DIR, and hooks/feedback_guard.py's
+    STEP_PATH. Each spells a path that lint/ruled_store.py now makes, so none may stay as a module name. The hooks load as
+    modules from hooks/ on the path this file sets. No git, no file."""
+
+    def test_override_holds_no_step_ref(self):
+        override = importlib.import_module("override")
+        self.assertFalse(hasattr(override, "STEP_REF"), "hooks/override.py still holds STEP_REF, a second spelling of the record ref")
+
+    def test_override_holds_no_step_dir(self):
+        override = importlib.import_module("override")
+        self.assertFalse(hasattr(override, "STEP_DIR"), "hooks/override.py still holds STEP_DIR, a second spelling of the step folder")
+
+    def test_feedback_guard_holds_no_step_path(self):
+        guard = importlib.import_module("feedback_guard")
+        self.assertFalse(hasattr(guard, "STEP_PATH"), "hooks/feedback_guard.py still holds STEP_PATH, a second spelling of the step file path")
 
 
 class StepFolderHomeTests(RepoCase):

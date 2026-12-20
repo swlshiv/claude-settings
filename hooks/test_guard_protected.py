@@ -158,6 +158,13 @@ class Guarded(unittest.TestCase):
     def shell(self, command, cwd=None):
         return shell_body(command, cwd or self.repo)
 
+    def guard_checkout(self):
+        """Make self.repo a checkout of this guard, so hooks/probe.py reads as this guard's probe: hooks/ holds probe.py,
+        guard.py and guard_core.py. This runner cannot load the section fixture of tests/guard/s18211-frozen.py, so it
+        writes the same three placeholder files."""
+        for name in ("probe.py", "guard.py", "guard_core.py"):
+            write_file(self.repo, "hooks/" + name, "# a stand-in: the guard reads where this file sits, never its text\n")
+
     def link(self, rel, target):
         path = self.at(rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -264,6 +271,13 @@ class Denies(Guarded):
 
     def test_a_redirect_over_a_protected_file_is_denied(self):
         self.assertDenied(self.shell("echo x > fixtures/a"), "echo x > fixtures/a")
+
+    def test_a_redirect_outside_the_quotes_of_a_probe_argument_is_denied(self):
+        # The probe never runs its --command value, but this redirect is outside the quotes and writes the file.
+        self.assertLive()
+        self.guard_checkout()
+        self.assertDeniedBy(self.shell("python3 hooks/probe.py --command 'x' > fixtures/a"), RULE,
+                            "a redirect outside the quotes of a probe --command, onto a protected file")
 
     def test_an_append_to_a_protected_file_is_denied(self):
         self.assertDenied(self.shell("echo x >> fixtures/a"), "echo x >> fixtures/a")
@@ -532,6 +546,12 @@ class FalseAlarms(Guarded):
 
     def test_git_show_of_a_protected_file_at_head_is_allowed(self):
         self.assertReadAllowed("git show HEAD:fixtures/a", "git show HEAD:fixtures/a")
+
+    def test_a_probe_argument_quoting_a_write_to_a_protected_file_is_allowed(self):
+        # hooks/probe.py prints one verdict and never runs its single-quoted --command value: the value is data.
+        self.guard_checkout()
+        self.assertReadAllowed("python3 hooks/probe.py --command 'echo x > fixtures/a'",
+                               "a probe --command quoting a redirect onto a protected file")
 
 
 class ListOnlyExtras(Guarded):
