@@ -5800,9 +5800,9 @@ RULING_ID = re.compile(r"[a-z0-9-]+")
 EXPRESS_PATHS_SHOWN = 8
 
 def flags_on(flags, *skip):
-    """-> the sorted names of ci-scope.sh's flags that are on, less `skip`, the lint_* flags and the doc_* flags. A lint or doc flag on is
-    not a job turned on: --express relies on the PR's own CI lint steps, which run every lint, and on the doc steps, which read a prose change."""
-    return sorted(k for k, v in flags.items() if k not in skip and not k.startswith(("lint_", "doc_")) and v != "false")
+    """-> the sorted names of ci-scope.sh's flags that are on, less `skip`, `suites`, the lint_* flags and the doc_* flags. `suites` is a
+    list of suites, not a flag. A lint or doc flag on is not a job turned on: --express relies on the PR's own CI lint and doc steps."""
+    return sorted(k for k, v in flags.items() if k not in (*skip, "suites") and not k.startswith(("lint_", "doc_")) and v != "false")
 
 def express_refusal(root, wt, base_ref, info):
     """--express: -> why this PR may not take the express path, else None. It needs a `Ruling: <id>` line in the body whose entry is on
