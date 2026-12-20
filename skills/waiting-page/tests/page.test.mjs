@@ -11630,117 +11630,6 @@ test("page.html's static title is the page name, read from splice.py", () => {
   assert.equal(staticTitle[1], pageName());
 });
 
-// ---------------------------------------------------------------- one page: the phase rail at phone widths (lane c136)
-// The rail's current phase carries a dot, so its name has the least room. From 320 to 540px of page
-// width, in light and dark, with each of the five real phases (Clean up, Organize, Design, Roll out,
-// Later) current in turn: no phase name may break inside a word, and the dot may not sit alone on a line
-// below its name (design notes, item 16: 5 columns only while each name with the dot sits on one line).
-// The sweep must cross the rail's change from 3 to 5 columns, or it pins nothing about where that change
-// sits. Each word is measured with a Range: more than one client rect is a word on two lines. The dot is
-// alone when its top is at or below the bottom of its name's last text line. The width is swept on one
-// page with setViewportSize, so the rail re-lays out as it does when a phone turns or a window is dragged.
-// The web fonts are blocked, so the rail is set in whatever fallback font the runner has, and a threshold
-// that holds for that font may fail in a wider one. So each case runs twice: in the runner's own font, and
-// with the page's --body forced to "DejaVu Sans", a wide font that the ubuntu CI images ship. The forced
-// run proves the font applied (installed, set on the rail, measured in the rail), and fails, never skips,
-// when it did not. The range reaches 540px so a threshold that rises for the wide font still shows 5 columns.
-
-const RAIL_WIDTHS = Array.from({ length: 540 - 320 + 1 }, (_, i) => 320 + i);
-const RAIL_FONTS = [{ label: "default", force: null }, { label: "DejaVu Sans", force: "DejaVu Sans" }];
-const RAIL_PHASES = [["cleanup", "Clean up"], ["organize", "Organize"], ["design", "Design"], ["rollout", "Roll out"], ["later", "Later"]];
-// Overrides --body on the page (the rail sets its text with var(--body)); the !important beats the :root rule.
-const forceRailFont = (page, family) => page.addStyleTag({ content: `:root { --body: "${family}", sans-serif !important; }` });
-// Measures "Organize" (a word of the rail) as the rail sets it, and again in a probe span with the same
-// weight and size but a named family. An installed family measures the same with a serif or a monospace
-// fallback; a missing one does not. The "no such font" pair shows the probe tells two fallbacks apart on
-// this runner.
-const railFontProbe = (page, family) => page.evaluate((family) => {
-  const nm = [...document.querySelectorAll(".prail .nm > span:first-child")].find((s) => s.textContent === "Organize");
-  const cs = getComputedStyle(nm);
-  const range = document.createRange();
-  range.selectNodeContents(document.createTreeWalker(nm, NodeFilter.SHOW_TEXT).nextNode());
-  const width = (fam) => {
-    const s = document.createElement("span");
-    s.textContent = "Organize";
-    s.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;letter-spacing:${cs.letterSpacing};font:${cs.fontWeight} ${cs.fontSize} ${fam}`;
-    document.body.append(s);
-    const w = s.getBoundingClientRect().width;
-    s.remove();
-    return w;
-  };
-  return {
-    family: cs.fontFamily, rail: range.getBoundingClientRect().width,
-    namedSerif: width(`"${family}", serif`), namedMono: width(`"${family}", monospace`),
-    noneSerif: width('"No Such Font 7f3a", serif'), noneMono: width('"No Such Font 7f3a", monospace'),
-  };
-}, family);
-const assertRailFont = async (page, family) => {
-  const f = await railFontProbe(page, family);
-  assert.ok(f.family.startsWith(`"${family}"`), `the rail's font-family is ${f.family}, not "${family}": the forced font did not reach the rail`);
-  assert.notEqual(f.noneSerif, f.noneMono, "the font probe cannot tell a serif fallback from a monospace one on this runner");
-  assert.ok(Math.abs(f.namedSerif - f.namedMono) < 0.01, `"${family}" is not installed on this runner (the probe fell back to another font), so this sweep would prove nothing about it`);
-  assert.ok(Math.abs(f.rail - f.namedSerif) < 0.05, `the rail sets "Organize" ${f.rail}px wide, but "${family}" sets it ${f.namedSerif}px: the rail is not rendered in the forced font`);
-};
-const railWords = (page) => page.evaluate(() => {
-  const words = [], split = [];
-  let dotAlone = false;
-  for (const nm of document.querySelectorAll(".prail .nm > span:first-child")) {
-    const walk = document.createTreeWalker(nm, NodeFilter.SHOW_TEXT);
-    let lastBottom = -Infinity;
-    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-      for (const m of n.textContent.matchAll(/\S+/g)) {
-        const r = document.createRange();
-        r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
-        words.push(m[0]);
-        const rects = r.getClientRects();
-        if (rects.length > 1) split.push(m[0]);
-        for (const q of rects) lastBottom = Math.max(lastBottom, q.bottom);
-      }
-    }
-    const dot = nm.querySelector(".here");
-    if (dot && dot.getBoundingClientRect().top >= lastBottom) dotAlone = true;
-  }
-  const rail = document.querySelector(".prail");
-  return { words, split, dotAlone, cols: getComputedStyle(rail).gridTemplateColumns.split(" ").length, box: Math.round(rail.getBoundingClientRect().width) };
-});
-// "372-380px Organize current: dot alone on a line": the widths of each kind of hit as runs.
-const hitRuns = (hits) => {
-  const byKey = new Map();
-  for (const { w, key } of hits) byKey.set(key, [...(byKey.get(key) || []), w]);
-  return [...byKey].map(([key, ws]) => {
-    const runs = [];
-    for (const w of ws) { const last = runs[runs.length - 1]; if (last && last[1] === w - 1) last[1] = w; else runs.push([w, w]); }
-    return runs.map(([a, b]) => (a === b ? a : a + "-" + b) + "px").join(", ") + " " + key;
-  }).join("; ");
-};
-
-for (const scheme of ["light", "dark"]) {
-  for (const [phase, name] of RAIL_PHASES) {
-    for (const font of RAIL_FONTS) {
-      test(`no phase name breaks inside a word or leaves its dot alone at any page width from 320 to 540px, ${name} current, ${scheme} theme, ${font.label} font`, async (t) => {
-        const page = await open(t, { pageHtml: mergedPage("--current", phase), viewport: { width: RAIL_WIDTHS[0], height: 900 }, scheme }); if (!page) return;
-        if (font.force) await forceRailFont(page, font.force);
-        await openStatus(page);
-        assert.equal(await page.locator(".prail > button").count(), 5, "the rail does not hold the five phases");
-        assert.equal(await page.locator(".prail .here").count(), 1, "the rail marks no single current phase");
-        assert.equal(await page.locator(".prail .nm:has(.here) > span:first-child").textContent(), name, "the current phase is not " + name);
-        if (font.force) await assertRailFont(page, font.force);
-        const hits = [], cols = new Set();
-        for (const w of RAIL_WIDTHS) {
-          await page.setViewportSize({ width: w, height: 900 });
-          const m = await railWords(page); // the reads force a layout, so the container queries have resolved
-          assert.deepEqual(m.words, ["Clean", "up", "Organize", "Design", "Roll", "out", "Later"], `${w}px: the rail's words`);
-          cols.add(m.cols);
-          for (const word of m.split) hits.push({ w, key: `${name} current, ${font.label} font: "${word}" breaks inside the word`, box: m.box });
-          if (m.dotAlone) hits.push({ w, key: `${name} current, ${font.label} font: dot alone on a line`, box: m.box });
-        }
-        assert.deepEqual([...cols].sort(), [3, 5], "the sweep does not cross the rail's change from 3 to 5 columns, so it pins no threshold; columns seen: " + [...cols]);
-        assert.equal(hits.length, 0, `the rail breaks at ${hits[0] && hits[0].w}px page width (rail box ${hits[0] && hits[0].box}px), ${hits[0] && hits[0].key}; every hit: ${hitRuns(hits)}`);
-      });
-    }
-  }
-}
-
 test("merged_page.py refuses --current with --no-roadmap, since a repo with no roadmap has no current phase", () => {
   const r = spawnSync(process.env.PYTHON || "python3", [MERGED, "--page", PAGE, "--no-roadmap", "--current", "organize"], { encoding: "utf8" });
   assert.equal(r.status, 2, "exit status of the refusal: " + r.status);
@@ -11748,11 +11637,9 @@ test("merged_page.py refuses --current with --no-roadmap, since a repo with no r
   assert.equal(r.stdout, "", "the refusal printed a page");
 });
 
-// ---------------------------------------------------------------- one page: the phase list draws every step (Status tab)
-// The rail holds one button per phase that has a step: the five known phases in their order, and any other
-// phase id a step carries, ordered by its smallest order and then by id, with Later last. A step with no
-// phase, or an empty one, is in "No phase". Every fixture goes through merged_page.py --data, so the roadmap
-// build bakes it as it bakes a real repo, and the case checks the baked steps before it asks the page anything.
+// ---------------------------------------------------------------- fixtures for the Status tab's lists
+// Every fixture goes through merged_page.py --data, so the roadmap build bakes it as it bakes a real repo, and
+// the case checks the baked steps before it asks the page anything.
 
 // The steps of a fixture, keyed by file stem (the step id). A row is [id, phase, order, status]; an undefined
 // phase leaves the key out, so the step has no phase at all.
@@ -11771,23 +11658,6 @@ async function assertBaked(page, steps) {
   const baked = await page.evaluate(() => Object.fromEntries(Object.entries(window.ROADMAP_DATA.steps).map(([id, s]) => [id, s.phase ?? null])));
   assert.deepEqual(baked, phaseOf(steps), "the roadmap build did not bake the fixture's steps under their phases, so the page is not the one the case set up");
 }
-// The names on the rail, in order, one per phase button.
-const railNames = (page) => page.locator(".prail > button .nm > span:first-child").allTextContents();
-// The step ids the phase list draws now: the rows of the phase shown, open and done.
-const listedIds = (page) => page.locator("#svPhases [data-row]").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-row")));
-// Presses each rail button in turn, and returns the step ids the phase list drew under each button's name.
-async function listedByPhase(page) {
-  // A null prototype: a phase named __proto__ would otherwise set the prototype of a plain object, not a key.
-  const out = Object.create(null);
-  const count = await page.locator(".prail > button").count();
-  for (let i = 0; i < count; i++) {
-    const button = page.locator(".prail > button").nth(i);
-    const name = await button.locator(".nm > span:first-child").textContent();
-    await button.click();
-    out[name] = await listedIds(page);
-  }
-  return out;
-}
 
 // (a) Open items, the mockup's list: every step not done, newest updatedAt first. The done step a3 is newer than both, and is not drawn.
 test("Open items draws each step not done, newest updatedAt first, in a repo whose steps all sit in one foreign phase", async (t) => {
@@ -11804,113 +11674,6 @@ test("Open items draws each step not done, newest updatedAt first, in a repo who
   assert.ok(at("Step a2") < at("Step c1"), `Open items draws Step c1 (updated Oct 20) before Step a2 (updated Oct 25), not newest updatedAt first`);
   assert.equal(at("Step a3"), -1, "Open items draws Step a3, which is done");
 });
-
-// (b) The home shape: known phases that hold steps, foreign phases by their smallest order, Later last.
-test("the phase list draws a home-shaped repo: known phases that hold steps, then foreign phases by their first order, Later last, every step drawn", async (t) => {
-  const steps = stepsOf([["c1", "now", 1], ["n2", "now", 2, "done"], ["d3", "duo", 4], ["d4", "duo", 5], ["o5", "owner", 7], ["l6", "later", 9]]);
-  const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return;
-  await assertBaked(page, steps);
-  await openStatus(page);
-  assert.deepEqual(await railNames(page), ["now", "duo", "owner", "Later"], "the rail does not hold the phases that have steps, foreign ones by their smallest order, Later last, and no empty known phase");
-  const drawn = Object.values(await listedByPhase(page)).flat();
-  for (const id of Object.keys(steps)) assert.ok(drawn.includes(id), `step ${id} is drawn under no phase of the rail: the phase list hides it`);
-});
-
-// (b, tie) Foreign phases whose smallest order is the same sit in id order. File order would put zeta first.
-test("the phase list orders foreign phases with the same smallest order by id", async (t) => {
-  const steps = stepsOf([["a1", "zeta", 5], ["c1", "zeta", 3], ["z2", "alpha", 3]]);
-  const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return;
-  await assertBaked(page, steps);
-  await openStatus(page);
-  assert.deepEqual(await railNames(page), ["alpha", "zeta"], "the rail does not put alpha before zeta: a tie on the smallest order goes by phase id");
-});
-
-// (b, current) Where the plan stands is the first shown phase with an open step. Now is shown but all done, so Duo is current.
-test("the phase list: Where the plan stands names the first shown phase with an open step, Duo here, not Later", async (t) => {
-  const steps = stepsOf([["c1", "now", 1, "done"], ["d3", "duo", 4], ["l6", "later", 9]]);
-  const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return;
-  await assertBaked(page, steps);
-  await openStatus(page);
-  assert.equal(await page.locator(".prail .here").count(), 1, "the rail marks no single current phase");
-  assert.equal(await page.locator(".prail .nm:has(.here) > span:first-child").textContent(), "duo", "the current phase on the rail is not duo, the first shown phase with an open step");
-  assert.equal(await page.locator("#svNow .ph").textContent(), "duo", "the Where the plan stands block does not name duo as the current phase");
-});
-
-// (c) A foreign phase takes its name from meta.phases.<id>.name when that is a non-empty string, else its id.
-test("the phase list names a foreign phase from meta.phases when that name is a non-empty string, else by its id", async (t) => {
-  const steps = stepsOf([["c1", "v2", 1], ["d3", "duo", 2], ["o5", "owner", 3]]);
-  const phases = { v2: { name: "Version two" }, duo: { name: "" }, owner: { name: 7 } };
-  const page = await open(t, { pageHtml: phasePage(steps, phases) }); if (!page) return;
-  await assertBaked(page, steps);
-  await openStatus(page);
-  assert.deepEqual(await railNames(page), ["Version two", "duo", "owner"], "the rail does not name each foreign phase from meta.phases.<id>.name when it is a non-empty string, else by its id");
-});
-
-// (d) A step with no phase key, and one with an empty phase, are both drawn under one phase named No phase.
-test("the phase list draws a step with no phase, or an empty one, under No phase", async (t) => {
-  const steps = stepsOf([["c1", undefined, 1, "active"], ["e2", "", 2]]);
-  const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return;
-  await assertBaked(page, steps);
-  await openStatus(page);
-  assert.deepEqual(await railNames(page), ["No phase"], "the rail does not hold one No phase button for the steps with no phase");
-  await page.locator(".prail > button", { hasText: "No phase" }).click();
-  const ids = await listedIds(page);
-  assert.ok(ids.includes("c1"), "step c1, with no phase key, is not drawn under No phase");
-  assert.ok(ids.includes("e2"), "step e2, with an empty phase, is not drawn under No phase");
-});
-
-// (b, full size) The shape of claude-settings: the five known phases and seven more, two steps each, twenty-four in all.
-// The orders run later, then the seven others, then the four known phases before Later. So a sort by order alone
-// puts Later first, and a foreign phase with a small order must still sit between Roll out and Later.
-test("the phase list at full size puts the seven others between Roll out and Later, by their smallest order, and draws every step", async (t) => {
-  const others = ["now", "next", "page", "checks", "ci", "merge", "records"];
-  const rows = [];
-  let order = 1;
-  for (const phase of ["later", ...others, "cleanup", "organize", "design", "rollout"]) for (const k of [1, 2]) rows.push([phase === "cleanup" && k === 1 ? "c1" : `${phase}-${k}`, phase, order++]);
-  const steps = stepsOf(rows);
-  const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return;
-  await assertBaked(page, steps);
-  await openStatus(page);
-  assert.deepEqual(await railNames(page), ["Clean up", "Organize", "Design", "Roll out", ...others, "Later"], "the rail is not the known phases in their order, then the others by their smallest order, then Later last");
-  const drawn = Object.values(await listedByPhase(page)).flat();
-  for (const id of Object.keys(steps)) assert.ok(drawn.includes(id), `step ${id} is drawn under no phase of the rail: the phase list hides it`);
-});
-
-// Green control: the five known phases all hold steps, so the rail keeps the five names in today's order.
-test("the phase list keeps the five known names in today's order when all five phases hold steps", async (t) => {
-  const page = await open(t, { pageHtml: mergedPage("--current", "organize") }); if (!page) return;
-  await openStatus(page);
-  assert.deepEqual(await railNames(page), ["Clean up", "Organize", "Design", "Roll out", "Later"], "the five known names or their order changed");
-});
-
-// Phase ids that name a member of Object.prototype. The page keeps per-phase state in plain objects, so each id must
-// read as its own key, never as an inherited member: its steps draw, and the rail names the phase by its id.
-for (const name of ["__proto__", "constructor", "toString"]) {
-  test(`the phase list draws every step of a phase named ${name}, and names that phase by its id`, async (t) => {
-    const steps = stepsOf([["c1", name, 1, "active"], ["a2", name, 2], ["a3", name, 3, "done"]]);
-    const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return;
-    await assertBaked(page, steps);
-    await openStatus(page);
-    assert.deepEqual(await railNames(page), [name], `the rail does not name the one phase the steps hold, ${name}, by its id`);
-    const drawn = Object.values(await listedByPhase(page)).flat();
-    for (const id of Object.keys(steps)) assert.ok(drawn.includes(id), `step ${id} is not drawn in the phase ${name}`);
-  });
-}
-
-// A phase that is not a non-empty string (a number, null, an object) is no phase: its step goes under No phase.
-// An object phase on an open step crashes the roadmap build (skills/roadmap/build.py upkeep, an unhashable dict), so
-// that case's step is done: it tests the page's handling, not the build's crash, which the case reports elsewhere.
-for (const [label, phase, status] of [["a number", 5, "active"], ["null", null, "active"], ["an object", {}, "done"]]) {
-  test(`the phase list draws a step whose phase is ${label} under No phase`, async (t) => {
-    const steps = stepsOf([["c1", phase, 1, status]]);
-    const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return;
-    await assertBaked(page, steps);
-    await openStatus(page);
-    assert.deepEqual(await railNames(page), ["No phase"], `the rail does not hold one No phase button for a step whose phase is ${label}`);
-    await page.locator(".prail > button", { hasText: "No phase" }).click();
-    assert.ok((await listedIds(page)).includes("c1"), `step c1, whose phase is ${label}, is not drawn under No phase`);
-  });
-}
 
 // ---------------------------------------------------------------- the Status tab's three lists: Work in progress, Recently landed, Open items
 // The lists are drawn from the roadmap block (the steps in ROADMAP_DATA, the landed pulls in ROADMAP_BUILD.live), never from the database.
@@ -12030,82 +11793,75 @@ const STALLED = {
   badPause: [{ id: "a5", why: "it names no one to decide" }], items: [{ n: 14, lane: "fold-done-steps" }], itemsWhy: "",
 };
 const stalledPage = (stalled) => withStalled(phasePage(stalledFixture()), stalled);
-const band = (page) => page.locator("#stBand");
-// The band's text on one line. A page with no band fails here by name, before a text read waits out its timeout.
-async function bandText(page) {
-  assert.equal(await band(page).count(), 1, "the Status tab draws no stalled band (#stBand)");
-  return (await band(page).textContent()).replace(/\s+/g, " ");
+const wip = (page) => page.locator("#svWip");
+// The Work in progress list's text on one line. A page with no list fails here by name, before a text read waits out its timeout.
+async function wipText(page) {
+  assert.equal(await wip(page).count(), 1, "the Status tab has no Work in progress list (#svWip)");
+  return (await wip(page).textContent()).replace(/\s+/g, " ");
 }
 
-test("the stalled band counts each stalled step and each item whose lane is gone, and names what to do once", async (t) => {
+test("Work in progress counts each stalled step, shows its landed or refused-pause note, and names what to do once", async (t) => {
   const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
   await openStatus(page);
-  const text = await bandText(page);
-  assert.match(text, /Stalled:\s*4/, "the band does not count 3 steps and 1 item as Stalled: 4: " + text);
-  for (const id of ["c1", "a2", "a5"]) assert.equal(await band(page).locator(`button[data-go="${id}"]`).count(), 1, `the band does not list step ${id}`);
-  assert.match(text, /Step c1/, "the band shows no step title");
+  const text = await wipText(page);
+  assert.equal(await wip(page).locator(".tag.stl").getAttribute("aria-label"), "3 stalled steps", "Work in progress does not count 3 stalled steps");
+  for (const id of ["c1", "a2", "a5"]) assert.equal(await wip(page).locator(`button[data-go="${id}"]`).count(), 1, `Work in progress does not list step ${id}`);
+  assert.match(text, /Step c1/, "Work in progress shows no step title");
   assert.match(text, /done: landed in #9/, "a landed step does not say it is done and where it landed");
   assert.match(text, /Pause not counted: it names no one to decide/, "a pause the build refused is not said");
   assert.match(text, /Item\s*14/);
   assert.match(text, /fold-done-steps/);
   assert.match(text, /lane gone/);
-  assert.equal((text.match(/Triage resumes, pauses or closes each/g) || []).length, 1, "the action words are not in the band exactly once");
+  assert.equal((text.match(/Triage resumes, pauses or closes each/g) || []).length, 1, "the action words are not in Work in progress exactly once");
   assert.equal(await shows(page, /Resume, pause or done/), false, "a row repeats the action words");
-  assert.equal(await band(page).evaluate((el) => el.classList.contains("hot")), true, "a band with something stalled has no red edge");
 });
 
-test("the paused fold stays closed while something is stalled, and gives why, who decides and when", async (t) => {
+test("a paused step's row in Work in progress gives why, who decides and when", async (t) => {
   const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
   await openStatus(page);
-  const fold = band(page).locator("details.pz");
-  assert.equal(await fold.count(), 1, "the band has no paused fold");
-  assert.equal(await fold.evaluate((d) => d.open), false, "the paused fold is open with steps stalled");
-  assert.match((await fold.locator("summary").textContent()).replace(/\s+/g, " "), /Paused:\s*1/);
-  await fold.locator("summary").click();
-  const text = (await fold.textContent()).replace(/\s+/g, " ");
+  const row = wip(page).locator("li.ws.pzd", { has: page.locator('button[data-go="a3"]') });
+  assert.equal(await row.count(), 1, "step a3 is not a paused row in Work in progress");
+  const text = (await row.textContent()).replace(/\s+/g, " ");
   assert.match(text, /Step a3/);
   assert.match(text, /Waits for a month of CI numbers\./);
   assert.match(text, /Owner decides; paused Nov 5, 16:20 CST/);
 });
 
-test("with nothing stalled but a pause the band says so and opens the paused fold", async (t) => {
+test("with nothing stalled but a pause, Work in progress says so and draws the paused row", async (t) => {
   const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [], paused: ["a3"], badPause: [], items: [], ...NO_ITEMS }) }); if (!page) return;
   await openStatus(page);
-  const text = await bandText(page);
-  assert.match(text, /No stalled step/);
-  assert.doesNotMatch(text, /Stalled:/);
-  assert.equal(await band(page).locator("details.pz").evaluate((d) => d.open), true, "the paused fold is shut with nothing stalled");
-  assert.equal(await band(page).evaluate((el) => el.classList.contains("hot")), false, "an empty band has a red edge");
+  assert.match(await wip(page).locator("p.wlead").first().textContent(), /No step is stalled/);
+  assert.equal(await wip(page).locator("li.ws.stl").count(), 0, "Work in progress draws a stalled row with nothing stalled");
+  assert.equal(await wip(page).locator('li.ws.pzd button[data-go="a3"]').count(), 1, "Work in progress draws no paused row for step a3");
 });
 
-test("with nothing stalled and nothing paused the band is one quiet line", async (t) => {
+test("with nothing stalled and nothing paused Work in progress says No step is stalled and draws no stalled or paused row", async (t) => {
   const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [], paused: [], badPause: [], items: [], ...NO_ITEMS }) }); if (!page) return;
   await openStatus(page);
-  const text = await bandText(page);
-  assert.match(text, /No stalled step/);
-  assert.equal(await band(page).locator("li, details").count(), 0, "a zero band draws more than its one line");
+  assert.match(await wip(page).locator("p.wlead").first().textContent(), /No step is stalled/);
+  assert.equal(await wip(page).locator("li.ws.stl, li.ws.pzd").count(), 0, "Work in progress draws a stalled or paused row with nothing stalled or paused");
 });
 
-test("steps not read: the band says not read and why, never none and never zero", async (t) => {
+test("steps not read: Work in progress says not read and why, never none and never zero", async (t) => {
   const unread = { why: "unknown (steps unknown)", steps: null, paused: [], badPause: [], items: null, itemsWhy: "unknown (steps unknown)" };
   for (const [name, html] of [["a null read", stalledPage(unread)], ["a build with no stalled key", stalledPage(undefined)]]) {
     const page = await open(t, { pageHtml: html }); if (!page) return;
     await openStatus(page);
-    const text = await bandText(page);
-    assert.match(text, /not read/i, name + ": the band does not say not read: " + text);
-    assert.doesNotMatch(text, /No stalled step|Stalled:\s*\d/, name + ": an unread band claims a count: " + text);
+    const text = await wipText(page);
+    assert.match(text, /not read/i, name + ": Work in progress does not say not read: " + text);
+    assert.doesNotMatch(text, /No step is stalled|\d stalled steps/, name + ": an unread list claims a count: " + text);
   }
   const page = await open(t, { pageHtml: stalledPage(unread) }); if (!page) return;
   await openStatus(page);
-  assert.match(await bandText(page), /steps unknown/, "the band hides the build's reason");
+  assert.match(await wipText(page), /steps unknown/, "Work in progress hides the build's reason");
 });
 
 test("items not read: the step list shows and the items part says not read, never none", async (t) => {
   const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [{ id: "c1", fix: "todo" }], paused: [], badPause: [], items: null, itemsWhy: "unknown (live file rows carry no lane yet)" }) }); if (!page) return;
   await openStatus(page);
-  const text = await bandText(page);
-  assert.match(text, /Stalled:\s*1/, text);
-  assert.match(text, /Waiting items/);
+  const text = await wipText(page);
+  assert.equal(await wip(page).locator(".tag.stl").getAttribute("aria-label"), "1 stalled steps", text);
+  assert.match(text, /Waiting items whose lane is gone/);
   assert.match(text, /not read/i);
   assert.doesNotMatch(text, /\bnone\b|No waiting item/i, "an unread items part reads as none");
 });
@@ -12116,179 +11872,34 @@ test("a stalled step's row carries a Stalled mark, a paused one a Paused mark, a
   assert.equal(await page.locator('#s-c1 [aria-label="Stalled"]').count(), 1, "the stalled row has no Stalled mark");
   assert.equal(await page.locator('#s-a3 [aria-label="Paused"]').count(), 1, "the paused row has no Paused mark");
   assert.equal(await page.locator('#s-a4 .meta .tag').count(), 0, "a step with a live lane carries a tag");
-  assert.doesNotMatch(await page.locator("#s-c1 .meta").innerText(), /Stalled/, "the row repeats the word the band says");
-  assert.match(await page.locator("#s-c1 .rrow").getAttribute("aria-label"), /Stalled/, "a screen reader does not hear the row is stalled");
-  assert.match(await page.locator("#s-a3 .rrow").getAttribute("aria-label"), /Paused/);
-});
-
-// The where-you-are line and the Latest changes feed read a stalled step's state. Its status is active, as a doing step's is.
-const STALLED_C1 = { why: "", steps: [{ id: "c1", fix: "todo" }], paused: [], badPause: [], items: [], ...NO_ITEMS };
-const whereLine = async (page) => (await page.locator("#svNow > div").first().textContent()).replace(/\s+/g, " ");
-const doingNowRow = (page, id) => page.locator("#svNow > div", { has: page.getByRole("heading", { name: "Doing now", exact: true }) }).locator(`li:has(.id:text-is("${id}"))`);
-test("the where-you-are line does not count a stalled step as in progress", async (t) => {
-  const page = await open(t, { pageHtml: withStalled(phasePage(stepsOf([["c1", "cleanup", 1, "doing"]])), STALLED_C1) }); if (!page) return;
-  await openStatus(page);
-  // Scope: step c1 is in Doing now, marked Stalled.
-  assert.equal(await doingNowRow(page, "c1").locator('[role="img"][aria-label="Stalled"]').count(), 1, "step c1 is not in Doing now, marked Stalled");
-  const where = await whereLine(page);
-  assert.doesNotMatch(where, /in progress/, "the where-you-are line counts the stalled step as in progress: " + where);
-});
-test("the Latest changes row of a stalled step reads Stalled, not In progress", async (t) => {
-  const page = await open(t, { pageHtml: withStalled(phasePage(stepsOf([["c1", "cleanup", 1, "doing"]])), STALLED_C1) }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await doingNowRow(page, "c1").locator('[role="img"][aria-label="Stalled"]').count(), 1, "step c1 is not in Doing now, marked Stalled");
-  const row = page.locator("#svSide ul.feed li", { has: page.locator('button[data-go="c1"]') });
-  assert.equal(await row.count(), 1, "step c1 has no row in Latest changes");
-  const mark = row.locator('[role="img"]');
-  assert.equal(await mark.count(), 1, "the Latest changes row of step c1 has no state mark");
-  const label = await mark.getAttribute("aria-label");
-  assert.notEqual(label, "In progress", "the Latest changes row of stalled step c1 reads In progress");
-  assert.equal(label, "Stalled", "the Latest changes row of stalled step c1 does not read Stalled");
-});
-test("a doing step that is not stalled still counts as in progress in the where-you-are line", async (t) => {
-  const steps = stepsOf([["d6", "cleanup", 1, "doing"], ["c1", "cleanup", 2, "todo"]]);
-  const page = await open(t, { pageHtml: withStalled(phasePage(steps), { why: "", steps: [], paused: [], badPause: [], items: [], ...NO_ITEMS }) }); if (!page) return;
-  await openStatus(page);
-  const where = await whereLine(page);
-  assert.match(where, /1 in progress/, "the where-you-are line does not count the doing step as in progress: " + where);
-});
-
-test("the Changes log row of a stalled step reads Stalled, not In progress", async (t) => {
-  const page = await open(t, { pageHtml: withStalled(phasePage(stepsOf([["c1", "cleanup", 1, "doing"]])), STALLED_C1) }); if (!page) return;
-  await openStatus(page);
-  const row = page.locator("#svDays .ev", { has: page.locator('button[data-go="c1"]') });
-  assert.equal(await row.count(), 1, "step c1 has no row in the Changes log");
-  const mark = row.locator('[role="img"]');
-  assert.equal(await mark.count(), 1, "the Changes log row of step c1 has no state mark");
-  const label = await mark.getAttribute("aria-label");
-  assert.notEqual(label, "In progress", "the Changes log row of stalled step c1 reads In progress");
-  assert.equal(label, "Stalled", "the Changes log row of stalled step c1 does not read Stalled");
-});
-test("a doing step that is not stalled still reads In progress in the Changes log", async (t) => {
-  const steps = stepsOf([["d6", "cleanup", 1, "doing"], ["c1", "cleanup", 2, "todo"]]);
-  const page = await open(t, { pageHtml: withStalled(phasePage(steps), { why: "", steps: [], paused: [], badPause: [], items: [], ...NO_ITEMS }) }); if (!page) return;
-  await openStatus(page);
-  const row = page.locator("#svDays .ev", { has: page.locator('button[data-go="d6"]') });
-  assert.equal(await row.count(), 1, "step d6 has no row in the Changes log");
-  assert.equal(await row.locator('[role="img"]').getAttribute("aria-label"), "In progress", "the Changes log row of the doing step does not read In progress");
-});
-
-// A paused step keeps status active, as a stalled one does. The count, the Latest changes feed and the Changes log never read it In progress.
-const PAUSED_STALL = { why: "", steps: [], paused: ["a3"], badPause: [], items: [], ...NO_ITEMS };
-const pausedSteps = () => {
-  const s = stepsOf([["a3", "cleanup", 1, "doing"], ["c1", "cleanup", 2, "todo"]]);
-  s.a3.paused = { why: "Waits for a month of CI numbers.", decides: "owner", at: "2026-11-05T16:20:00-06:00", by: "triage" };
-  return s;
-};
-test("the where-you-are line does not count a paused step as in progress", async (t) => {
-  const page = await open(t, { pageHtml: withStalled(phasePage(pausedSteps()), PAUSED_STALL) }); if (!page) return;
-  await openStatus(page);
-  // Scope: step a3 is in Doing now, marked Paused.
-  assert.equal(await doingNowRow(page, "a3").locator('[role="img"][aria-label="Paused"]').count(), 1, "step a3 is not in Doing now, marked Paused");
-  const where = await whereLine(page);
-  assert.doesNotMatch(where, /in progress/, "the where-you-are line counts the paused step as in progress: " + where);
-});
-test("the Latest changes row of a paused step reads Paused, not In progress", async (t) => {
-  const page = await open(t, { pageHtml: withStalled(phasePage(pausedSteps()), PAUSED_STALL) }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await doingNowRow(page, "a3").locator('[role="img"][aria-label="Paused"]').count(), 1, "step a3 is not in Doing now, marked Paused");
-  const row = page.locator("#svSide ul.feed li", { has: page.locator('button[data-go="a3"]') });
-  assert.equal(await row.count(), 1, "step a3 has no row in Latest changes");
-  const mark = row.locator('[role="img"]');
-  assert.equal(await mark.count(), 1, "the Latest changes row of step a3 has no state mark");
-  const label = await mark.getAttribute("aria-label");
-  assert.notEqual(label, "In progress", "the Latest changes row of paused step a3 reads In progress");
-  assert.equal(label, "Paused", "the Latest changes row of paused step a3 does not read Paused");
-});
-test("the Changes log row of a paused step reads Paused, not In progress", async (t) => {
-  const page = await open(t, { pageHtml: withStalled(phasePage(pausedSteps()), PAUSED_STALL) }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await doingNowRow(page, "a3").locator('[role="img"][aria-label="Paused"]').count(), 1, "step a3 is not in Doing now, marked Paused");
-  const row = page.locator("#svDays .ev", { has: page.locator('button[data-go="a3"]') });
-  assert.equal(await row.count(), 1, "step a3 has no row in the Changes log");
-  const mark = row.locator('[role="img"]');
-  assert.equal(await mark.count(), 1, "the Changes log row of step a3 has no state mark");
-  const label = await mark.getAttribute("aria-label");
-  assert.notEqual(label, "In progress", "the Changes log row of paused step a3 reads In progress");
-  assert.equal(label, "Paused", "the Changes log row of paused step a3 does not read Paused");
-});
-test("a doing step that is not stalled or paused reads In progress in all three places", async (t) => {
-  const steps = stepsOf([["d6", "cleanup", 1, "doing"], ["c1", "cleanup", 2, "todo"]]);
-  const page = await open(t, { pageHtml: withStalled(phasePage(steps), { why: "", steps: [], paused: [], badPause: [], items: [], ...NO_ITEMS }) }); if (!page) return;
-  await openStatus(page);
-  const where = await whereLine(page);
-  assert.match(where, /1 in progress/, "the where-you-are line does not count the doing step as in progress: " + where);
-  const feedMark = page.locator("#svSide ul.feed li", { has: page.locator('button[data-go="d6"]') }).locator('[role="img"]');
-  assert.equal(await feedMark.getAttribute("aria-label"), "In progress", "the Latest changes row of the doing step does not read In progress");
-  const logMark = page.locator("#svDays .ev", { has: page.locator('button[data-go="d6"]') }).locator('[role="img"]');
-  assert.equal(await logMark.getAttribute("aria-label"), "In progress", "the Changes log row of the doing step does not read In progress");
-});
-
-// The phase bars draw one cell per step: done, then active, then blocked. A stalled or paused step keeps status active, so a bar that
-// counts the status alone draws it as active. The bars are aria-hidden, so the cells are read by their class. stalledFixture: c1 stalled,
-// a3 paused, a5 stalled, a4 and d6 in progress. Each bar must show two active cells, and the where-you-are bar already does.
-async function actCells(page, scope) {
-  assert.equal(await page.locator(`${scope} .segbar`).count(), 1, `${scope} has no phase bar (.segbar)`);
-  return page.locator(`${scope} .segbar i.act`).count();
-}
-async function stalledPaused(page) {
-  assert.equal(await doingNowRow(page, "c1").locator('[role="img"][aria-label="Stalled"]').count(), 1, "step c1 is not in Doing now, marked Stalled");
-  assert.equal(await doingNowRow(page, "a3").locator('[role="img"][aria-label="Paused"]').count(), 1, "step a3 is not in Doing now, marked Paused");
-  assert.equal(await actCells(page, "#svNow"), 2, "the where-you-are bar does not draw the two steps in progress as active");
-}
-test("the rail's phase bar draws no stalled or paused step as active", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
-  await openStatus(page);
-  await stalledPaused(page);
-  const act = await actCells(page, '#svRail button[data-phase="cleanup"]');
-  assert.equal(act, 2, `the rail's cleanup bar draws ${act} active cells for two steps in progress: a stalled or paused step is drawn as active`);
-});
-test("the phase head's bar draws no stalled or paused step as active", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
-  await openStatus(page);
-  await stalledPaused(page);
-  const act = await actCells(page, "#svPhases .ph-head");
-  assert.equal(act, 2, `the phase head's bar draws ${act} active cells for two steps in progress: a stalled or paused step is drawn as active`);
-});
-
-test("Doing now shows the stalled or paused mark in place of the in-progress mark", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
-  await openStatus(page);
-  // Scoped to the Doing now list: Up next draws its own li for each step, so #svNow alone matches those too.
-  const doingNow = page.locator("#svNow > div", { has: page.getByRole("heading", { name: "Doing now", exact: true }) });
-  const row = (id) => doingNow.locator(`li:has(.id:text-is("${id}"))`);
-  for (const id of ["c1", "a3", "d6"]) assert.equal(await row(id).count(), 1, `step ${id} is not in Doing now`);
-  const mark = async (id) => { assert.equal(await row(id).locator('[role="img"]').count(), 1, `step ${id} in Doing now has no state mark`); return row(id).locator('[role="img"]').getAttribute("aria-label"); };
-  assert.equal(await mark("c1"), "Stalled");
-  assert.equal(await mark("a3"), "Paused");
-  assert.equal(await row("a4").count(), 1, "step a4 is not in Doing now, so its mark is not read");
-  assert.equal(await row("a4").locator('[role="img"]').count(), 0, "a step with a live lane shows a state mark");
+  assert.doesNotMatch(await page.locator("#s-c1 .meta").innerText(), /Stalled/, "the row repeats the word the list says");
+  assert.match(await page.locator("#s-c1 .orow").getAttribute("aria-label"), /Stalled/, "a screen reader does not hear the row is stalled");
+  assert.match(await page.locator("#s-a3 .orow").getAttribute("aria-label"), /Paused/);
 });
 
 test("a doing step with a live lane reads In progress, not To do", async (t) => {
   const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [], paused: [], badPause: [], items: [], ...NO_ITEMS }) }); if (!page) return;
   await openStatus(page);
-  assert.equal(await page.locator("#s-d6").count(), 1, "step d6 has no row in the Status list");
-  assert.match(await page.locator("#s-d6 .rrow").getAttribute("aria-label"), /In progress/, "a doing step does not read In progress");
+  assert.equal(await page.locator("#s-d6").count(), 1, "step d6 has no row in Open items");
+  assert.match(await page.locator("#s-d6 .orow").getAttribute("aria-label"), /In progress/, "a doing step does not read In progress");
   assert.equal(await page.locator("#s-d6").evaluate((li) => li.classList.contains("active")), true);
 });
 
-test("zero stalled steps with the items not read: the band does not say No stalled step, and shows the items not-read line", async (t) => {
+test("zero stalled steps with the items not read: Work in progress does not say No stalled step as its items part, and shows the items not-read line", async (t) => {
   const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [], paused: [], badPause: [], items: null, itemsWhy: "unknown (live file rows carry no lane yet)" }) }); if (!page) return;
   await openStatus(page);
-  const text = await bandText(page);
-  assert.doesNotMatch(text, /No stalled step/, "the band says No stalled step with its items not read: " + text);
-  assert.match(text, /Waiting items/, "the band shows no waiting-items part: " + text);
-  assert.match(text, /not read/i, "the waiting-items part does not say not read: " + text);
+  const text = await wipText(page);
+  assert.match(text, /Waiting items whose lane is gone\s*Not read/, "the items part does not say not read: " + text);
+  assert.doesNotMatch(text, /No waiting item/, "the items part says No waiting item with its items not read: " + text);
 });
 
 test("items not read: the line says fixed words, and the build's reason sits behind a closed What the build said", async (t) => {
   const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [{ id: "c1", fix: "todo" }], paused: [], badPause: [], items: null, itemsWhy: "unknown (live file rows carry no lane yet)" }) }); if (!page) return;
   await openStatus(page);
-  const shown = await band(page).innerText();
+  const shown = await wip(page).innerText();
   assert.doesNotMatch(shown, /live file rows carry no lane yet/, "the build's reason for the items shows inline: " + JSON.stringify(shown));
   assert.match(shown, /not read/i, "the waiting-items line does not say not read: " + JSON.stringify(shown));
-  const why = band(page).locator("details").filter({ hasText: "live file rows carry no lane yet" });
+  const why = wip(page).locator("details").filter({ hasText: "live file rows carry no lane yet" });
   assert.equal(await why.count(), 1, "the build's reason for the items is in no What the build said disclosure");
   assert.equal(await why.evaluate((d) => d.open), false, "the items' What the build said disclosure is open");
 });
@@ -12296,10 +11907,7 @@ test("items not read: the line says fixed words, and the build's reason sits beh
 test("a paused row's time sits inside a .num element", async (t) => {
   const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
   await openStatus(page);
-  const fold = band(page).locator("details.pz");
-  assert.equal(await fold.count(), 1, "the band has no paused fold");
-  await fold.locator("summary").click();
-  const times = await fold.locator("li .num").allTextContents();
+  const times = await wip(page).locator("li.ws.pzd .num").allTextContents();
   assert.ok(times.some((x) => /16:20/.test(x)), "the paused time of step a3 is not inside a .num element: " + JSON.stringify(times));
 });
 
@@ -12309,10 +11917,10 @@ test("a stalled or paused row reads Stalled or Paused in its status, label and m
   await openStatus(page);
   for (const [id, word] of [["c1", "Stalled"], ["a3", "Paused"]]) {
     const row = page.locator(`#s-${id}`);
-    assert.equal(await row.count(), 1, `step ${id} has no row in the Status list`);
-    const status = (await row.locator(".rbody dd").first().textContent()).trim();
+    assert.equal(await row.count(), 1, `step ${id} has no row in Open items`);
+    const status = (await row.locator(".obody dd").first().textContent()).trim();
     assert.equal(status, word, `the status of step ${id} reads ${status}, not ${word}`);
-    assert.doesNotMatch(await row.locator(".rrow").getAttribute("aria-label"), /In progress/, `the row label of step ${id} reads In progress`);
+    assert.doesNotMatch(await row.locator(".orow").getAttribute("aria-label"), /In progress/, `the row label of step ${id} reads In progress`);
     assert.doesNotMatch(await row.textContent(), /In progress/, `the row of step ${id} says In progress`);
     assert.equal(await row.locator('[aria-label*="In progress"]').count(), 0, `a mark in the row of step ${id} is labelled In progress`);
   }
@@ -12343,7 +11951,7 @@ const styleProbe = (page, prop, value) => page.evaluate(([p, v]) => {
   return out;
 }, [prop, value]);
 // The rows for one step in one state, read where their boxes are drawn: each button labelled with the step and the state, and each list item
-// outside the stalled band that holds the step's title and the state's mark. A row is the list of elements from its state element up to its
+// that holds the step's title and the state's mark. A row is the list of elements from its state element up to its
 // item (only the element itself where there is no item), each with its computed background and box shadow, so a tint or an edge on any of them shows.
 const rowChains = (page, id, word, title) => page.evaluate(([id, word, title]) => {
   const chainOf = (el) => {
@@ -12357,10 +11965,10 @@ const rowChains = (page, id, word, title) => page.evaluate(([id, word, title]) =
   };
   const rows = [];
   for (const b of document.querySelectorAll("button")) {
-    if (!b.closest("#stBand") && (b.getAttribute("aria-label") || "").startsWith(`${id}, ${word}:`)) rows.push(chainOf(b));
+    if ((b.getAttribute("aria-label") || "").startsWith(`${id}, ${word}:`)) rows.push(chainOf(b));
   }
   for (const li of document.querySelectorAll("li")) {
-    if (li.closest("#stBand") || !li.textContent.includes(title)) continue;
+    if (!li.textContent.includes(title)) continue;
     const mark = li.querySelector(`[role="img"][aria-label="${word}"]`);
     if (mark) rows.push(chainOf(mark));
   }
@@ -12429,34 +12037,23 @@ test("control: the row tint: a to-do row beside a stalled one keeps no tint and 
     assert.equal(edged, 0, `in ${scheme} the to-do row draws a left edge on ${edged} element(s): a to-do row takes no edge`);
   }
 });
-// A paused title keeps the in-progress title's weight: it is read against that title, not against a literal.
+// A paused title reads at the in-progress title's weight. Both are read from the page, so no weight is copied from its CSS.
 test("the row tint: a paused row's title has the in-progress title's font weight", async (t) => {
   const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
   await openStatus(page);
   assert.equal(await page.locator('#s-a3 [aria-label="Paused"]').count(), 1, "step a3 is not marked Paused: there is no paused title to compare");
-  assert.match(await page.locator("#s-a4 .rrow").getAttribute("aria-label"), /In progress/, "step a4 does not read In progress: there is no in-progress title to compare with");
-  const paused = await computedOf(page.locator("#s-a3 .rrow .ttl"), "fontWeight"), active = await computedOf(page.locator("#s-a4 .rrow .ttl"), "fontWeight");
+  assert.match(await page.locator("#s-a4 .orow").getAttribute("aria-label"), /In progress/, "step a4 does not read In progress: there is no in-progress title to compare with");
+  const paused = await computedOf(page.locator("#s-a3 .orow .ttl"), "fontWeight"), active = await computedOf(page.locator("#s-a4 .orow .ttl"), "fontWeight");
   assert.equal(paused, active, `the paused step's title is weight ${paused}, not the in-progress title's ${active}`);
 });
-// The paused title's match with the in-progress title means something only if that title is bolder than a plain one. With both titles
-// plain, the paused match above passes, so this case fails: it is the anchor for that match.
-test("the row tint: the in-progress title is bolder than a to-do title", async (t) => {
-  const page = await open(t, { pageHtml: stalledWithTodoPage() }); if (!page) return;
-  await openStatus(page);
-  assert.match(await page.locator("#s-a4 .rrow").getAttribute("aria-label"), /In progress/, "step a4 does not read In progress");
-  assert.match(await page.locator("#s-t7 .rrow").getAttribute("aria-label"), /To do/, "step t7 does not read To do");
-  const active = await computedOf(page.locator("#s-a4 .rrow .ttl"), "fontWeight"), todo = await computedOf(page.locator("#s-t7 .rrow .ttl"), "fontWeight");
-  assert.ok(Number(active) > Number(todo), `the in-progress title is weight ${active}, not bolder than the to-do title's ${todo}`);
-});
-// A paused row keeps no tint at rest, but takes the hover fill when the pointer is on it. The rule that gives it the fill is
-// .rsteps .pzd-row > .rrow:hover: it outranks the paused row's own background: none, which the plain .rrow:hover fill cannot beat.
+// A paused row keeps no tint at rest, and takes the same hover fill as a to-do row (Open items draws one .orow:hover fill for every row).
 // The fill is read from a to-do row of the same page, hovered first, so no colour is copied from the page's CSS: a tint change moves both
 // rows and the test follows. The to-do row's fill must not read transparent, or the test would pass on a page that draws no fill at all.
 test("the row tint: a paused row takes the hover fill when the pointer is on it, in light and dark", async (t) => {
   const page = await open(t, { pageHtml: stalledWithTodoPage() }); if (!page) return;
   await openStatus(page);
   assert.equal(await page.locator('#s-a3 [aria-label="Paused"]').count(), 1, "step a3 is not marked Paused: there is no paused row to hover");
-  const row = page.locator("#s-a3 .rrow"), todo = page.locator("#s-t7 .rrow");
+  const row = page.locator("#s-a3 .orow"), todo = page.locator("#s-t7 .orow");
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
     await todo.hover();
@@ -12467,18 +12064,18 @@ test("the row tint: a paused row takes the hover fill when the pointer is on it,
     assert.equal(bg, wantBg, `in ${scheme} the hovered paused row's background is ${bg}, not the to-do row's hover fill ${wantBg}`);
   }
 });
-// Control: a hovered to-do row takes the fill that the page's .rrow:hover rule declares, and no rule overrides it. The expected fill is read
+// Control: a hovered to-do row takes the fill that the page's .orow:hover rule declares, and no rule overrides it. The expected fill is read
 // from that rule's declaration, not from a row: a row compared with itself could never fail. A tint change moves the declaration and the
 // test follows. The declared fill must not read transparent, or the test would pass on a page that draws no fill at all. It stays green on a page without the paused-row hover rule.
 test("control: the row tint: a to-do row takes the hover fill when the pointer is on it, in light and dark", async (t) => {
   const page = await open(t, { pageHtml: stalledWithTodoPage() }); if (!page) return;
   await openStatus(page);
-  assert.match(await page.locator("#s-t7 .rrow").getAttribute("aria-label"), /To do/, "step t7 does not read To do");
-  const row = page.locator("#s-t7 .rrow");
+  assert.match(await page.locator("#s-t7 .orow").getAttribute("aria-label"), /To do/, "step t7 does not read To do");
+  const row = page.locator("#s-t7 .orow");
   const declared = await page.evaluate(() => {
     const find = (rules) => {
       for (const r of rules) {
-        if (r.selectorText === ".rrow:hover") return r.style.getPropertyValue("background");
+        if (r.selectorText === ".orow:hover") return r.style.getPropertyValue("background");
         if (r.cssRules) { const v = find(r.cssRules); if (v) return v; }
       }
       return "";
@@ -12490,14 +12087,14 @@ test("control: the row tint: a to-do row takes the hover fill when the pointer i
     }
     return "";
   });
-  assert.ok(declared, "the page has no .rrow:hover rule with a background to read the hover fill from");
+  assert.ok(declared, "the page has no .orow:hover rule with a background to read the hover fill from");
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
     const wantBg = await probeOf(row, "backgroundColor", declared);
-    assert.notEqual(wantBg, await probeOf(row, "backgroundColor", "transparent"), `in ${scheme} the .rrow:hover fill ${declared} reads as transparent here, so there is no fill to compare`);
+    assert.notEqual(wantBg, await probeOf(row, "backgroundColor", "transparent"), `in ${scheme} the .orow:hover fill ${declared} reads as transparent here, so there is no fill to compare`);
     await row.hover();
     const bg = await computedOf(row, "backgroundColor");
-    assert.equal(bg, wantBg, `in ${scheme} the hovered to-do row's background is ${bg}, not the .rrow:hover fill ${wantBg}`);
+    assert.equal(bg, wantBg, `in ${scheme} the hovered to-do row's background is ${bg}, not the .orow:hover fill ${wantBg}`);
   }
 });
 
@@ -14984,284 +14581,62 @@ test("a view that cannot reach the store says to paste its answers in chat, and 
   assert.doesNotMatch(text, NO_THREAD, "the no-store empty state names a thread: " + JSON.stringify(text));
 });
 
-// ---------------------------------------------------------------- the bars and the words: stalled and paused (lane nfp-stalled-kind-color)
-// The Status tab's bars draw a stalled step and a paused step as their own cells, in the roadmap's order. barsStalled is the stalled
-// fixture with 24 to-do steps: a full phase of 30 steps, and a to-do cell to compare with. c1, a2, a5 stalled; a3 paused; a4, d6 in progress.
-const barsStalled = () => ({ ...stalledFixture(), ...stepsOf(Array.from({ length: 24 }, (_, i) => ["t" + (i + 7), "cleanup", i + 7, "todo"])) });
-const barsPage = () => withStalled(phasePage(barsStalled()), STALLED);
-const BARS_W = [["the Now card's bar", "#svNow .segbar"], ["the rail's cleanup bar", '#svRail button[data-phase="cleanup"] .segbar'], ["the phase head's bar", "#svPhases .ph-head .segbar"]];
-const W_ORDER = ["act", "act", "stl", "stl", "stl", "pzd", ...Array(24).fill("")];
-const wCellKinds = (page, scope) => page.locator(`${scope} > i`).evaluateAll((els) => els.map((e) => e.className));
-test("the bars draw a stalled and a paused step as their own cells, in the order done, in progress, stalled, paused, to do", async (t) => {
-  const page = await open(t, { pageHtml: barsPage() }); if (!page) return;
-  await openStatus(page);
-  for (const [name, scope] of BARS_W) {
-    assert.equal(await page.locator(scope).count(), 1, `${name} is missing (${scope})`);
-    assert.deepEqual(await wCellKinds(page, scope), W_ORDER, `${name} does not draw a stalled or paused step as its own cell, in order`);
-  }
-});
-// barsBlocked: a done step and a blocked step in place of two to-do steps, so all six kinds show in one phase of 30 cells.
-const barsBlocked = () => ({ ...barsStalled(), ...stepsOf([["t29", "cleanup", 29, "done"], ["t30", "cleanup", 30, "blocked"]]) });
-const barsBlockedPage = () => withStalled(phasePage(barsBlocked()), STALLED);
-const W_ORDER_BLK = ["done", "act", "act", "stl", "stl", "stl", "pzd", "blk", ...Array(22).fill("")];
-test("the bars draw a blocked step after a stalled and a paused one, in the order done, in progress, stalled, paused, blocked, to do", async (t) => {
-  const page = await open(t, { pageHtml: barsBlockedPage() }); if (!page) return;
-  await openStatus(page);
-  for (const [name, scope] of BARS_W) {
-    assert.equal(await page.locator(scope).count(), 1, `${name} is missing (${scope})`);
-    assert.deepEqual(await wCellKinds(page, scope), W_ORDER_BLK, `${name} does not draw the blocked step after the paused one, in order`);
-  }
-});
-test("a stalled cell and a paused cell look different from a to-do cell in each bar", async (t) => {
-  const page = await open(t, { pageHtml: barsPage() }); if (!page) return;
-  await openStatus(page);
-  const look = (loc) => loc.evaluate((el) => { const s = getComputedStyle(el); return [s.backgroundImage, s.backgroundColor, s.boxShadow].join(" | "); });
-  for (const [name, scope] of BARS_W) {
-    const todo = page.locator(`${scope} > i:not([class])`);
-    const plainCount = await todo.count();
-    assert.equal(plainCount, 24, `${name} draws ${plainCount} to-do cells, not 24: a stalled or paused step is drawn as to do`);
-    const plain = await look(todo.first());
-    assert.equal(await page.locator(`${scope} > i.stl`).count(), 3, `${name} draws no stalled cell (i.stl) for the three stalled steps`);
-    assert.equal(await page.locator(`${scope} > i.pzd`).count(), 1, `${name} draws no paused cell (i.pzd)`);
-    assert.notEqual(await look(page.locator(`${scope} > i.stl`).first()), plain, `${name}: the stalled cell looks like a to-do cell`);
-    assert.notEqual(await look(page.locator(`${scope} > i.pzd`)), plain, `${name}: the paused cell looks like a to-do cell`);
-  }
-});
-test("control: a phase with nothing stalled or paused draws no stalled or paused cell in any bar", async (t) => {
-  const steps = stepsOf([["d6", "cleanup", 1, "doing"], ["c1", "cleanup", 2, "todo"]]);
-  const page = await open(t, { pageHtml: withStalled(phasePage(steps), { why: "", steps: [], paused: [], badPause: [], items: [], ...NO_ITEMS }) }); if (!page) return;
-  await openStatus(page);
-  for (const [name, scope] of BARS_W) {
-    assert.equal(await page.locator(scope).count(), 1, `${name} is missing (${scope})`);
-    assert.deepEqual(await wCellKinds(page, scope), ["act", ""], `${name} draws a stalled or paused cell with none stalled or paused`);
-  }
-});
-test("the rail's cleanup button names its stalled and paused steps in its label", async (t) => {
-  const page = await open(t, { pageHtml: barsPage() }); if (!page) return;
-  await openStatus(page);
-  const btn = page.locator('#svRail button[data-phase="cleanup"]');
-  assert.equal(await btn.count(), 1, "the rail has no cleanup button");
-  assert.match((await btn.getAttribute("aria-label")) || "", /3 stalled, 1 paused/, "the rail's cleanup label does not name the stalled and paused steps");
-});
-test("the phase head's text names its stalled and paused steps", async (t) => {
-  const page = await open(t, { pageHtml: barsPage() }); if (!page) return;
-  await openStatus(page);
-  const prog = page.locator("#svPhases .ph-head .prog");
-  assert.equal(await prog.count(), 1, "the phase head has no progress part (.prog)");
-  const text = (await prog.locator(".sr").allTextContents()).join(" ").replace(/\s+/g, " ");
-  assert.match(text, /3 stalled, 1 paused/, "the phase head's text does not name the stalled and paused steps: " + text);
-});
-// The rail's label and the phase head's text name a blocked step in the form of the stalled and paused words, when the bar draws one.
-test("the rail's cleanup button names its blocked step in its label, as its bar draws it", async (t) => {
-  const page = await open(t, { pageHtml: barsBlockedPage() }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await page.locator('#svRail button[data-phase="cleanup"] .segbar > i.blk').count(), 1, "the rail's cleanup bar draws no blocked cell (i.blk)");
-  const label = (await page.locator('#svRail button[data-phase="cleanup"]').getAttribute("aria-label")) || "";
-  assert.match(label, /, 1 blocked\b/, `the rail's cleanup label does not name the blocked step: "${label}"`);
-});
-test("the phase head's text names its blocked step, as its bar draws it", async (t) => {
-  const page = await open(t, { pageHtml: barsBlockedPage() }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await page.locator("#svPhases .ph-head .segbar > i.blk").count(), 1, "the phase head's bar draws no blocked cell (i.blk)");
-  const text = (await page.locator("#svPhases .ph-head .prog .sr").allTextContents()).join(" ").replace(/\s+/g, " ");
-  assert.match(text, /, 1 blocked\b/, `the phase head's text does not name the blocked step: "${text}"`);
-});
-test("control: the rail's cleanup label and the phase head's text name no blocked step when none is drawn", async (t) => {
-  const page = await open(t, { pageHtml: barsPage() }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await page.locator("#svPhases .ph-head .segbar > i.blk").count(), 0, "the phase head's bar draws a blocked cell with no blocked step");
-  const label = (await page.locator('#svRail button[data-phase="cleanup"]').getAttribute("aria-label")) || "";
-  const text = (await page.locator("#svPhases .ph-head .prog .sr").allTextContents()).join(" ");
-  assert.doesNotMatch(label, /blocked/, `the rail's cleanup label names a blocked step that is not there: "${label}"`);
-  assert.doesNotMatch(text, /blocked/, `the phase head's text names a blocked step that is not there: "${text}"`);
-});
-// The rail's label and the phase head's text name the in-progress steps too, as their bars draw them: barsPage has two (a4, d6).
-test("the rail's cleanup button names its in-progress steps in its label, as its bar draws them", async (t) => {
-  const page = await open(t, { pageHtml: barsPage() }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await page.locator('#svRail button[data-phase="cleanup"] .segbar > i.act').count(), 2, "the rail's cleanup bar does not draw the two in-progress steps (i.act)");
-  const label = (await page.locator('#svRail button[data-phase="cleanup"]').getAttribute("aria-label")) || "";
-  assert.match(label, /\b2 in progress\b/, `the rail's cleanup label does not name the in-progress steps: "${label}"`);
-});
-test("the phase head's text names its in-progress steps, as its bar draws them", async (t) => {
-  const page = await open(t, { pageHtml: barsPage() }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await page.locator("#svPhases .ph-head .segbar > i.act").count(), 2, "the phase head's bar does not draw the two in-progress steps (i.act)");
-  const text = (await page.locator("#svPhases .ph-head .prog .sr").allTextContents()).join(" ").replace(/\s+/g, " ");
-  assert.match(text, /\b2 in progress\b/, `the phase head's text does not name the in-progress steps: "${text}"`);
-});
-// Control: a phase with no in-progress step names none, in the rail's label or the phase head's text.
-test("control: the rail's cleanup label and the phase head's text name no in-progress step when none is drawn", async (t) => {
-  const page = await open(t, { pageHtml: withStalled(phasePage(blockedSteps()), noStalled) }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await page.locator("#svPhases .ph-head .segbar > i.act").count(), 0, "the phase head's bar draws an in-progress cell with no in-progress step");
-  const label = (await page.locator('#svRail button[data-phase="cleanup"]').getAttribute("aria-label")) || "";
-  const text = (await page.locator("#svPhases .ph-head .prog .sr").allTextContents()).join(" ");
-  assert.doesNotMatch(label, /in progress/, `the rail's cleanup label names an in-progress step that is not there: "${label}"`);
-  assert.doesNotMatch(text, /in progress/, `the phase head's text names an in-progress step that is not there: "${text}"`);
-});
-// The Now card's bar counts a blocked step as blocked, as the rail's bar and the phase head's bar do.
-const blockedSteps = () => stepsOf([["c1", "cleanup", 1, "todo"], ["d1", "cleanup", 2, "done"], ["b2", "cleanup", 3, "blocked"], ["t3", "cleanup", 4, "todo"]]);
-const noStalled = { why: "", steps: [], paused: [], badPause: [], items: [], ...NO_ITEMS };
-test("the Now card's bar draws a blocked step as blocked, not as to do", async (t) => {
-  const page = await open(t, { pageHtml: withStalled(phasePage(blockedSteps()), noStalled) }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await page.locator("#svNow .segbar").count(), 1, "the Now card has no phase bar (#svNow .segbar)");
-  assert.equal(await page.locator("#svNow .segbar > i.blk").count(), 1, "the Now card's bar draws the blocked step as to do: no blocked cell (i.blk)");
-});
-test("control: the rail's cleanup bar draws a blocked step as blocked", async (t) => {
-  const page = await open(t, { pageHtml: withStalled(phasePage(blockedSteps()), noStalled) }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await page.locator('#svRail button[data-phase="cleanup"] .segbar').count(), 1, "the rail has no cleanup bar");
-  assert.equal(await page.locator('#svRail button[data-phase="cleanup"] .segbar > i.blk').count(), 1, "the rail's cleanup bar does not draw the blocked step as blocked");
-});
-// The Now card's count line (renderNow, line "N of M done, K in progress") names the stalled and paused steps, as notes item 3 says.
-test("the Now card's count line names the stalled and paused steps", async (t) => {
-  const page = await open(t, { pageHtml: barsPage() }); if (!page) return;
-  await openStatus(page);
-  // The first .lead of the Now card is the count line; the second is "Whole plan".
-  const lead = page.locator("#svNow > div:first-child > .lead");
-  assert.ok((await lead.count()) > 0, "the Now card has no count line (#svNow > div:first-child > .lead)");
-  const text = (await lead.first().textContent()).replace(/\s+/g, " ");
-  assert.match(text, /3 stalled, 1 paused/, "the Now card's count line does not name the stalled and paused steps: " + text);
-});
-test("the Now card's count line names the blocked step when the Now card's bar draws one", async (t) => {
-  const page = await open(t, { pageHtml: barsBlockedPage() }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await page.locator("#svNow .segbar > i.blk").count(), 1, "the Now card's bar draws no blocked cell (i.blk)");
-  const lead = page.locator("#svNow > div:first-child > .lead");
-  assert.ok((await lead.count()) > 0, "the Now card has no count line (#svNow > div:first-child > .lead)");
-  const text = (await lead.first().textContent()).replace(/\s+/g, " ");
-  assert.match(text, /, 1 blocked/, "the Now card's count line does not name the blocked step: " + text);
-});
-
-// ---------------------------------------------------------------- a to-do or done step listed paused or stalled (lane nfp-stalled-kind-color)
-// The band on the Status tab takes a listed step into its count and its rows only when it is doing, as the roadmap's band does (its
-// cases are in skills/roadmap/tests/page.test.mjs). Each case lists doing step a beside step x, so the count is 1 when x is left out
-// and 2 when it is not. This file keeps its own read shape, as its countLinesW copy notes; the roadmap file has the same shape.
-const bandRead = (kind, ids) => kind === "stalled"
+// ---------------------------------------------------------------- a to-do or done step listed paused or stalled
+// Work in progress takes a listed step into its count and its rows only when it is doing. Each case lists doing step a beside step x,
+// so the count is 1 when x is left out and 2 when it is not.
+const wipRead = (kind, ids) => kind === "stalled"
   ? { why: "", steps: ids.map((id) => ({ id, fix: "todo" })), paused: [], badPause: [], items: [], ...NO_ITEMS }
   : { why: "", steps: [], paused: ids, badPause: [], items: [], ...NO_ITEMS };
-const BAND_WORD = { stalled: "Stalled", paused: "Paused" };
+const WIP_WORD = { stalled: "Stalled", paused: "Paused" };
+const WIP_ROW = { stalled: "li.ws.stl", paused: "li.ws.pzd" };
 for (const kind of ["stalled", "paused"]) for (const status of ["todo", "done"]) {
-  test(`the band counts a ${status} step listed ${kind} in neither its count nor a row, and still counts the doing step beside it`, async (t) => {
+  test(`Work in progress counts a ${status} step listed ${kind} in neither its count nor a row, and still counts the doing step beside it`, async (t) => {
     const steps = stepsOf([["c1", "cleanup", 1, "todo"], ["a", "cleanup", 2, "doing"], ["x", "cleanup", 3, status]]);
-    const page = await open(t, { pageHtml: withStalled(phasePage(steps), bandRead(kind, ["a", "x"])) }); if (!page) return;
+    const page = await open(t, { pageHtml: withStalled(phasePage(steps), wipRead(kind, ["a", "x"])) }); if (!page) return;
     await openStatus(page);
-    for (const id of ["a", "x"]) assert.equal(await page.locator(`#s-${id}`).count(), 1, `step ${id} has no row in the Status list`);
-    assert.equal(await band(page).locator('button[data-go="a"]').count(), 1, `the band draws no row for doing step a listed ${kind}`);
-    const text = await bandText(page);
-    assert.match(text, new RegExp(`${BAND_WORD[kind]}:\\s*1(?!\\d)`), `the band counts the ${status} step x listed ${kind} as well as doing step a: ${text}`);
-    assert.equal(await band(page).locator('button[data-go="x"]').count(), 0, `the band draws a row for the ${status} step x listed ${kind}`);
+    // Open items draws every step not done, so the done step x has no row there.
+    assert.equal(await page.locator("#s-a").count(), 1, "step a has no row in Open items");
+    assert.equal(await page.locator("#s-x").count(), status === "done" ? 0 : 1, `Open items does not draw the ${status} step x as it should`);
+    const wip = page.locator("#svWip");
+    assert.equal(await wip.locator(`${WIP_ROW[kind]} button[data-go="a"]`).count(), 1, `Work in progress draws no ${WIP_WORD[kind]} row for doing step a listed ${kind}`);
+    assert.equal(await wip.locator("li.ws").count(), 1, `Work in progress draws a row for the ${status} step x listed ${kind}`);
+    assert.equal(await wip.locator('button[data-go="x"]').count(), 0, `Work in progress draws a row for the ${status} step x listed ${kind}`);
+    const text = (await wip.textContent()).replace(/\s+/g, " ");
+    assert.match(text, new RegExp(`1 ${WIP_WORD[kind].toLowerCase()}(?!\\d)`), `Work in progress does not count one ${kind} step, doing step a, for the ${status} step x: ${text}`);
   });
 }
-// Control: a listed id with no step in the plan keeps its count and its row, named Untitled step, as before the band read steps.
+// Control: a listed id with no step in the plan keeps its count and its row, named Untitled step.
 for (const kind of ["stalled", "paused"]) {
-  test(`control: a ${kind} id with no step in the plan keeps its count and its row, named Untitled step`, async (t) => {
+  test(`control: Work in progress keeps a ${kind} id with no step in the plan in its count and its row, named Untitled step`, async (t) => {
     const steps = stepsOf([["c1", "cleanup", 1, "todo"], ["a", "cleanup", 2, "doing"]]);
-    const page = await open(t, { pageHtml: withStalled(phasePage(steps), bandRead(kind, ["a", "zz"])) }); if (!page) return;
+    const page = await open(t, { pageHtml: withStalled(phasePage(steps), wipRead(kind, ["a", "zz"])) }); if (!page) return;
     await openStatus(page);
-    assert.equal(await page.locator("#s-a").count(), 1, "step a has no row in the Status list");
-    const text = await bandText(page);
-    assert.match(text, new RegExp(`${BAND_WORD[kind]}:\\s*2(?!\\d)`), `the band does not count the listed id zz with no step as ${BAND_WORD[kind]}: ${text}`);
-    assert.equal(await band(page).locator('button[data-go="zz"]').count(), 1, "the band draws no row for the listed id zz with no step");
-    assert.match(await band(page).locator('button[data-go="zz"]').textContent(), /Untitled step/, "the row of the listed id zz with no step is not named Untitled step");
+    assert.equal(await page.locator("#s-a").count(), 1, "step a has no row in Open items");
+    const wip = page.locator("#svWip");
+    const text = (await wip.textContent()).replace(/\s+/g, " ");
+    assert.match(text, new RegExp(`2 ${WIP_WORD[kind].toLowerCase()}(?!\\d)`), `Work in progress does not count the listed id zz with no step as ${WIP_WORD[kind]}: ${text}`);
+    assert.equal(await wip.locator('button[data-go="zz"]').count(), 1, "Work in progress draws no row for the listed id zz with no step");
+    assert.match(await wip.locator('button[data-go="zz"]').textContent(), /Untitled step/, "the row of the listed id zz with no step is not named Untitled step");
   });
 }
 
-// The edge, as on the roadmap: a to-do step listed paused (t1) and a done step listed stalled (d1), beside to-do c1 and doing a2. Each
-// place reads the step's own status. EDGE_W_FULL is the same at full size: 30 steps, so each bar draws every cell.
+// A to-do step listed paused (t1) beside to-do c1, doing a2 and done d1. Each row reads the step's own status.
 const EDGE_W = () => {
   const s = stepsOf([["c1", "cleanup", 1, "todo"], ["t1", "cleanup", 2, "todo"], ["d1", "cleanup", 3, "done"], ["a2", "cleanup", 4, "doing"]]);
   s.t1.paused = { why: "Waits for a month of CI numbers.", decides: "owner", at: "2026-11-05T16:20:00-06:00", by: "triage" };
   return s;
 };
-const EDGE_W_FULL = () => ({ ...EDGE_W(), ...stepsOf(Array.from({ length: 26 }, (_, i) => ["t" + (i + 5), "cleanup", i + 5, "todo"])) });
-const EDGE_W_READ = { why: "", steps: [{ id: "d1", fix: "todo" }], paused: ["t1"], badPause: [], items: [], ...NO_ITEMS };
+const EDGE_W_READ = { why: "", steps: [], paused: ["t1"], badPause: [], items: [], ...NO_ITEMS };
 const edgePage = (steps = EDGE_W()) => withStalled(phasePage(steps), EDGE_W_READ);
-test("the row labels of a to-do step listed paused and a done step listed stalled read To do and Done", async (t) => {
+test("a to-do step listed paused reads To do in its Open items row and carries no Stalled or Paused tag", async (t) => {
   const page = await open(t, { pageHtml: edgePage() }); if (!page) return;
   await openStatus(page);
-  for (const [id, word] of [["t1", "To do"], ["d1", "Done"]]) {
-    assert.equal(await page.locator(`#s-${id}`).count(), 1, `step ${id} has no row in the Status list`);
-    const label = (await page.locator(`#s-${id} .rrow`).getAttribute("aria-label")) || "";
-    assert.ok(label.startsWith(`${id}, ${word}:`), `step ${id} is ${word} and listed, but its row label reads "${label}"`);
-    assert.equal(await page.locator(`#s-${id} .tag.stl, #s-${id} .tag.pzd`).count(), 0, `step ${id} is ${word} and listed, but its row carries a Stalled or Paused tag`);
-  }
-});
-test("the where-you-are line counts neither the to-do step listed paused nor the done step listed stalled", async (t) => {
-  const page = await open(t, { pageHtml: edgePage() }); if (!page) return;
-  await openStatus(page);
-  const where = await whereLine(page);
-  assert.match(where, /1 in progress/, "the where-you-are line does not count the doing step a2: " + where);
-  assert.doesNotMatch(where, /stalled/, "the where-you-are line counts a done step as stalled: " + where);
-  assert.doesNotMatch(where, /paused/, "the where-you-are line counts a to-do step as paused: " + where);
-});
-test("the bars draw a to-do step listed paused and a done step listed stalled as to-do and done cells, at full size", async (t) => {
-  const page = await open(t, { pageHtml: edgePage(EDGE_W_FULL()) }); if (!page) return;
-  await openStatus(page);
-  for (const [name, scope] of BARS_W) {
-    assert.equal(await page.locator(scope).count(), 1, `${name} is missing (${scope})`);
-    assert.deepEqual(await wCellKinds(page, scope), ["done", "act", ...Array(28).fill("")], `${name} draws a listed step as a stalled or paused cell`);
-  }
-});
-const feedRowMark = (page, id) => page.locator("#svSide ul.feed li", { has: page.locator(`button[data-go="${id}"]`) }).locator('[role="img"]');
-const logRowMark = (page, id) => page.locator("#svDays .ev", { has: page.locator(`button[data-go="${id}"]`) }).locator('[role="img"]');
-test("Latest changes and the Changes log read the to-do step listed paused and the done step listed stalled as their own status", async (t) => {
-  const page = await open(t, { pageHtml: edgePage() }); if (!page) return;
-  await openStatus(page);
-  for (const [id, word] of [["t1", "To do"], ["d1", "Done"]]) {
-    for (const [where, mark] of [["Latest changes", feedRowMark(page, id)], ["the Changes log", logRowMark(page, id)]]) {
-      assert.equal(await mark.count(), 1, `step ${id} has no state mark in ${where}`);
-      const label = await mark.getAttribute("aria-label");
-      assert.equal(label, word, `step ${id} is ${word} and listed, but its row in ${where} reads ${label}`);
-    }
-  }
+  assert.equal(await page.locator("#s-t1").count(), 1, "step t1 has no row in Open items");
+  const label = (await page.locator("#s-t1 .orow").getAttribute("aria-label")) || "";
+  assert.ok(label.startsWith("t1, To do:"), `step t1 is To do and listed, but its row label reads "${label}"`);
+  assert.equal(await page.locator("#s-t1 .tag.stl, #s-t1 .tag.pzd").count(), 0, "step t1 is To do and listed, but its row carries a Stalled or Paused tag");
 });
 
-// The Now card's count line: a group (", 1 stalled") is never split across lines. Lines are read from the word boxes: a line that starts
-// with a group word or a separator, or ends on a bare number, has broken a group. The helper is a copy of the roadmap test's
-// (skills/roadmap/tests/page.test.mjs): the two pages' test files keep their own helpers.
-const GROUP_WORDS_W = new Set(["in", "progress", "done", "stalled", "paused", "blocked"]);
-const bareOf = (w) => w.replace(/[.,·]/g, "");
-async function countLinesW(page, sel) {
-  return page.evaluate((s) => {
-    const root = document.querySelector(s);
-    if (!root) return null;
-    const words = [];
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const re = /\S+/g;
-      for (let m = re.exec(node.data); m; m = re.exec(node.data)) {
-        const range = document.createRange();
-        range.setStart(node, m.index);
-        range.setEnd(node, m.index + m[0].length);
-        const r = range.getClientRects()[0];
-        if (r) words.push({ w: m[0], y: (r.top + r.bottom) / 2 });
-      }
-    }
-    const lines = [];
-    for (const { w, y } of words) {
-      const last = lines[lines.length - 1];
-      if (last && Math.abs(last.y - y) < 4) last.words.push(w); else lines.push({ y, words: [w] });
-    }
-    return lines.map((l) => l.words);
-  }, sel);
-}
-// A phone width wraps the line, so the break assert below keeps the group check from passing on a line that never wraps. 360 is where
-// the nowrap rule decides: without it "1" ends one line and "paused" starts the next. 1280 does not wrap, so it has no break assert.
-for (const width of [360, 390, 1280]) test(`the Now card's count line keeps each group whole at ${width} wide, with blocked, stalled and paused steps`, async (t) => {
-  const page = await open(t, { pageHtml: barsBlockedPage(), viewport: { width, height: 900 } }); if (!page) return;
-  await openStatus(page);
-  const lines = await countLinesW(page, "#svNow > div:first-child > .lead");
-  assert.ok(lines && lines.length, "the Now card has no count line (#svNow > div:first-child > .lead)");
-  const text = lines.map((l) => l.join(" ")).join(" | ");
-  if (width < 1280) assert.ok(lines.length >= 2, `at ${width} wide the count line does not wrap, so the group check proves nothing: ${text}`);
-  const starts = lines.find((l) => bareOf(l[0]) === "" || GROUP_WORDS_W.has(bareOf(l[0])));
-  assert.equal(starts, undefined, `at ${width} wide a line of the count line starts inside a group: ${text}`);
-  const ends = lines.find((l) => /^\d+$/.test(bareOf(l[l.length - 1])));
-  assert.equal(ends, undefined, `at ${width} wide a line of the count line ends on a bare number: ${text}`);
-});
 // ---------------------------------------------------------------- touch sizes and the dashed edge
 
 // The touch rules read pointer: coarse. A touch page must match it and a fine page must not, or a size check proves nothing.
