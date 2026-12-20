@@ -99,5 +99,31 @@ class DraftRowsByTheirNames(InWorkflowCheckout):
         self.assertEqual(got, want, "each ready row names a job by its id, and each job is named in checks.yml: the rows must be read from them")
 
 
+class LintRowCarryingItsId(InWorkflowCheckout):
+    """ran_job falls back to the job's id when the head's check row carries the id, not the name: a head pushed before checks.yml named its jobs."""
+
+    def test_a_pass_row_named_by_the_job_id_counts_when_checks_yml_names_the_job(self):
+        host = types.SimpleNamespace(head_rows={SHA: {merge.LINT_JOB: [("pass", LINK)]}})
+        self.assertTrue(merge.ran_job(host, SHA, merge.LINT_JOB),
+                        "the head's row is named %r, the job's id, and checks.yml names the job 'Linux: lint checks (1 of 2)': the id must be tried when the name finds no row" % merge.LINT_JOB)
+
+
+class DraftRowsCarryingTheirIds(InWorkflowCheckout):
+    """draft_ready_rows reads a ready row from the job row that carries the job's id, not its name, when checks.yml names the job."""
+
+    def test_each_ready_row_is_read_from_the_job_row_named_by_its_id(self):
+        groups = merge.ready_job_groups(["Code check", "checks-2:Rule audit fixture suite"])
+        runs = [{"name": merge.Host.READY_FLOW, "event": "pull_request", "databaseId": RUN_ID, "status": "completed", "url": LINK}]
+        jobs = [
+            {"id": 1, "name": "checks", "conclusion": "success", "html_url": LINK + "/1",
+             "steps": [{"name": "Code check", "conclusion": "success"}]},
+            {"id": 2, "name": "checks-2", "conclusion": "success", "html_url": LINK + "/2",
+             "steps": [{"name": "Rule audit fixture suite", "conclusion": "success"}]},
+        ]
+        got = Reads(runs, jobs).draft_ready_rows(SHA, groups)
+        want = {"Code check": ("pass", LINK + "/1"), "checks-2:Rule audit fixture suite": ("pass", LINK + "/2")}
+        self.assertEqual(got, want, "each job row carries its id as its name, so each ready row must be read from the row named by its id: the name finds no row")
+
+
 if __name__ == "__main__":
     unittest.main()
