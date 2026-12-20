@@ -12,4 +12,4 @@ python3 -c "import ast,subprocess,sys; sys.path.insert(0,'hooks'); import mutate
 
 **Decision.** `draft-until-reviewed` (every PR opens as a draft, and a draft runs the lint jobs and the touched tests).
 
-**Retire.** A draft run whose only edit is a fixture in `merge/test_merge.py` runs, on the Linux and Windows legs, the moved classes that the fixture reaches, or the whole of `merge/test_merge_prose_judge.py`. A new case in `lint/test_touched_tests.py` edits `put` and checks that both legs list one of the two.
+**Retire.** A draft run whose only edit is a fixture in `merge/test_merge.py` runs, on the Linux and Windows legs, the moved classes that the fixture reaches, or the whole of `merge/test_merge_prose_judge.py`. A new case in `lint/test_touched_tests.py` edits `put` and checks each of the two legs: it lists the classes `ProseJudge` and `ProseJudgeVerdicts`, or it lists that file whole.

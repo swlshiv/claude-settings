@@ -1,1 +1,1 @@
-- waiting-page-behind-main: at 02:27 CST Dec 20 a session's prompt said the waiting page was published from another version of `page.html` than main's. The session was limited to messaging triage and did not tell the page writer. Seen: 2026-12-20 x1
+- waiting-page-behind-main: at 02:27 CST Dec 20 a session's prompt said the page was published from another version of `page.html` than main's. The session was limited to messaging triage and did not tell the page writer. Seen: 2026-12-20 x1

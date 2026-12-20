@@ -259,6 +259,7 @@ def lost_work_rows(h, pulls, facts, live, found=None):
             found.append({"pr": b["name"], "key": "f", "step": step_of(b["name"]), "sha": b["sha"], "ahead": b["ahead"], "age_h": b["age_h"]})
     return out, not unknown
 
+# copy-of: merge/test_lost_work.py: the test pins the file's header on its own, and its LostWorkLedger verdict cases fail when the two differ
 VERDICT_COLUMNS = ("PR", "verdict", "kind", "step", "head", "reason")  # the header row of the verdicts file
 LEDGER_VERDICTS = ("keep", "rebuild", "close")  # a verdict word that sorts a row
 LEDGER_UNKNOWN = "unsorted: unknown-read"
