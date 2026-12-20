@@ -144,9 +144,9 @@ Stop: stall_watch.py --stop
   auto_fix off, an errored call and another PR (or the same number in another repo) change nothing; a wait that
   names no repo matches the number in any repo.
   A desktop ready wait that holds a check-in but whose PR has no Auto-fix on blocks too, asking for Auto-fix
-  (CI_REMEDY_DESKTOP_AUTOFIX; owner, 19:37 CST Dec 16, 2026): a timer does not turn Auto-fix on. So does a desktop draft wait
-  that holds its own check-in (owner, 19:17 CST Dec 13, 2026); the ask of a ready wait it replaced comes first. A read wait
-  gets none. It stays silent when the app
+  (CI_REMEDY_DESKTOP_AUTOFIX; owner, 19:37 CST Dec 16, 2026): a timer does not turn Auto-fix on. So does a desktop draft or
+  read wait that holds its own check-in (owner, 19:17 CST Dec 13, 2026; a read wait is asked on a ready PR too); the ask of a
+  ready wait that a draft wait replaced comes first. The ask stays silent when the app
   refused set_monitor for that PR as one whose repository does not match the session's folders (AUTO_FIX_REFUSAL), since the
   block could never clear. A get_status error is read as no call: the block stays. A desktop wait with no check-in that names
   a PR number whose PR got that refusal prints nothing too (owner, 10:13 CST Dec 17, 2026: "Print nothing in that case").
@@ -2047,9 +2047,10 @@ def app_refused(refused, number, repo):
 
 
 def scan_ci_wait(transcript, cloud=True):
-    """(open_ci_wait's answer, cancels, live, desktop, autofix, ask_autofix, ask_now). ask_autofix is the PR of a desktop ready or
-    draft wait that holds a check-in and has no Auto-fix on, unless the app refused Auto-fix for it (app_refusal), else None (''
-    for a bare ready call). A draft wait with its own check-in asks for the ready wait it replaced first. ask_now is the same ask
+    """(open_ci_wait's answer, cancels, live, desktop, autofix, ask_autofix, ask_now). ask_autofix is the PR of a desktop wait
+    (ready, draft, read or coveredread) that holds a check-in and has no Auto-fix on, unless the app refused Auto-fix for it
+    (app_refusal), else None ('' for a bare ready call). A draft or read wait with its own check-in asks for the ready wait a
+    draft wait replaced first. ask_now is the same ask
     for a wait the CI watcher covers (see covered below) that holds no check-in. desktop is true when a record read says the session
     is the desktop app's (its remedy then names Auto-fix first, CI_REMEDY_DESKTOP). autofix is true when the app has Auto-fix on
     for the open wait's PR (app_watches): the block then says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
@@ -2335,9 +2336,9 @@ def scan_ci_wait(transcript, cloud=True):
     if covered:
         open_pr = None
     autofix = bool(wait) and wait[0] != "" and app_watches(watch, wait[0], wait[2])
-    # A desktop ready wait or draft wait that holds a check-in still needs Auto-fix, unless the app refused it for that PR. A
-    # draft wait that holds its own check-in asks first for the ready wait it replaced (parked), then for itself. A read wait
-    # gets none. A bare ready call names no PR number, so its ask names '' and the caller prints "(this branch)": any
+    # A desktop wait of any kind that holds a check-in still needs Auto-fix, unless the app refused it for that PR. A draft or
+    # read wait that holds its own check-in asks first for the ready wait a draft wait replaced (parked), then for itself.
+    # A bare ready call names no PR number, so its ask names '' and the caller prints "(this branch)": any
     # set_monitor or refusal since that ready call clears it.
     def owes(w):  # does the wait w still owe its Auto-fix ask?
         if not (desktop and w and w[1]):
@@ -2348,7 +2349,7 @@ def scan_ci_wait(transcript, cloud=True):
     asking = ()
     if wait and wait[3] == "ready":
         asking = (wait,)
-    elif wait and wait[3] == "draft" and wait[1]:
+    elif wait and wait[1]:  # 'draft', 'read' or 'coveredread'
         asking = (parked, wait)
     ask_autofix = next((w[0] for w in asking if owes(w)), None)
     # A desktop wait with no check-in whose PR the app refused Auto-fix for prints nothing. Only a wait that names a PR number
