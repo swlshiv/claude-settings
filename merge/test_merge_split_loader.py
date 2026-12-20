@@ -21,7 +21,7 @@ check that file against itself. The cases pin that:
   (g) merge.py loads each later family the decision names: the prose judge family and the audit family.
   (h) merge.py loads the lost-work family as _lw, rebinds each of its 19 names from _lw, and binds none of them any other way.
   (i) the audit family's handle `_ap` names its file; its file defines the 19 names of the audit move set, and merge.py rebinds each
-      of them from the handle.
+      of them from the handle and binds none of them any other way.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -58,7 +58,7 @@ LOST_WORK_NAMES = (  # the 19 names the lost-work cut moves (decision merge-spli
     "LOST_WORK_DONE_HOURS", "LOST_WORK_IDLE_HOURS", "lost_work_branches", "lost_work_rows", "VERDICT_COLUMNS", "LEDGER_VERDICTS",
     "LEDGER_UNKNOWN", "LEDGER_FIELDS", "read_verdicts", "read_subsumed", "LOST_WORK_UNKNOWN_LINE", "reviewed_ledger", "reviewed_block",
 )
-AUDIT_FAMILY = "merge/merge_audit_prs.py"  # the third family the decision names: the audit and status-label code, which merge.py loads as _ap
+AUDIT_FAMILY = "merge/merge_audit_prs.py"  # the fourth family the decision names: the audit and status-label code, which merge.py loads as _ap
 AUDIT_HANDLE = "_ap"
 # The 19 names the audit family moves (decision merge-split-by-family). No file derives them, so case (i) pins them: the file
 # defines each one, and merge.py rebinds each one from the handle. Reading them from the family file would check it against itself.
@@ -147,6 +147,12 @@ def is_rebind(node, handle):
 def rebound(merge_tree, handle):
     """-> the names merge.py binds from a family handle: `name = <handle>.name` at its top level."""
     return [name for node in module_scope(merge_tree) for name in [is_rebind(node, handle)] if name]
+
+
+def binds_other_than(merge_tree, names, handle):
+    """-> the names of `names` that merge.py binds at its top level some way other than `name = <handle>.name`, sorted. A second bind
+    splits the name: which one a patch reaches depends on their order."""
+    return sorted({name for name, node in top_binding_nodes(merge_tree) if name in names and is_rebind(node, handle) != name})
 
 
 def top_binding_nodes(tree):
@@ -399,6 +405,10 @@ class AuditFamilyMoveSet(unittest.TestCase):
         missing = [name for name in AUDIT_MOVE_SET if name not in rebinds]
         self.assertEqual(missing, [], "merge.py does not rebind these moved names from %s" % AUDIT_HANDLE)
 
+    def test_merge_py_binds_each_moved_name_only_from_the_audit_handle(self):
+        own = binds_other_than(parse(MERGE_PY), AUDIT_MOVE_SET, AUDIT_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), AUDIT_HANDLE))
+
 
 class FamilyLoadsFromSibling(unittest.TestCase):
     def test_import_merge_gives_each_family_function_from_its_file(self):
@@ -538,10 +548,8 @@ class LostWorkFamily(unittest.TestCase):
                          "merge.py does not rebind exactly the 19 lost-work names from %s (decision merge-split-by-family)" % LOST_WORK_HANDLE)
 
     def test_merge_py_binds_each_lost_work_name_only_from_lw(self):
-        own = sorted({name for name, node in top_binding_nodes(parse(MERGE_PY))
-                      if name in LOST_WORK_NAMES and is_rebind(node, LOST_WORK_HANDLE) != name})
-        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s: the name then has two binds, and which one "
-                                  "a patch reaches depends on their order" % (", ".join(own), LOST_WORK_HANDLE))
+        own = binds_other_than(parse(MERGE_PY), LOST_WORK_NAMES, LOST_WORK_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), LOST_WORK_HANDLE))
 
 
 class NoTestPatchReachesNothing(unittest.TestCase):
