@@ -5068,6 +5068,23 @@ def CI122_merge_tool_names_the_pr_and_the_id_the_tool_returned():
     return problems + ["control: " + p for p in expect_silent(base, path_first=gh_open_path())]
 
 
+RET_OTHER = "5c1e0a33"  # the id of a CronCreate check-in whose text names CI_OTHER_PR (CI123 to CI125)
+
+
+@case
+def CI123_merge_lists_no_checkin_whose_text_names_another_pr():
+    """CI123. a merge of CI_PR by bin/merge lists no CronCreate check-in set while CI_PR's ready wait was open whose text
+    names CI_OTHER_PR: the owed rows of a wait that names a number skip the text test, so that check-in was listed under
+    CI_PR. Control: a check-in that names CI_PR, set in the same wait, is listed, and the line names no other id"""
+    other, _ = cron_set(RET_OTHER, pr=CI_OTHER_PR)
+    problems = expect_silent([ready()] + other + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA),
+                             path_first=gh_open_path())
+    own, own_call = cron_set(RET_A)
+    return problems + ["control: " + p for p in cancel_line(
+        [ready()] + other + own + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
+        tool="CronCreate", not_named=[RET_OTHER, own_call], says=["delete"])]
+
+
 @case
 def CI127_block_names_every_checkin_tool_from_the_constant():
     """CI127. a ready call with no check-in blocks, and the block's reason names every tool in CI_CHECKIN_TOOLS, read
