@@ -10243,7 +10243,7 @@ test("a front preview's Open this state still opens the design shown after the i
   const other = mk("st-first", 70, { designs: [{ slug: "s-b", label: "First item design" }] });
   const it = looseItem();
   const page = await open(t, { items: [other, it], designData: STATE_DATA }); if (!page) return;
-  await page.evaluate(() => { state.items = state.items.map((x) => ({ ...x })); render(); });
+  await page.evaluate(() => { feed.all = feed.all.map((x) => ({ ...x })); render(); });
   await card(page, it).locator('.dprev button[aria-label="Next design"]').click();
   await card(page, it).locator(".dprev .dbar button").last().click();
   assert.equal(await page.locator("#dTitle").textContent(), "Late, late package");
@@ -10252,7 +10252,7 @@ test("a front preview's Open this state still opens the design shown after the i
 // The preview's button closes over the design it drew. A rename that lands later leaves that closure with the old label, so the click
 // falls to the slug-and-state match (openShown). With two designs of that slug and state, the viewer opens on neither.
 const renameDesign = (page, itemId, from, to) => page.evaluate(([id, a, b]) => {
-  state.items = state.items.map((x) => (x.id === id ? { ...x, designs: x.designs.map((d) => (d.label === a ? { ...d, label: b } : d)) } : x));
+  feed.all = feed.all.map((x) => (x.id === id ? { ...x, designs: x.designs.map((d) => (d.label === a ? { ...d, label: b } : d)) } : x));
   render();
 }, [itemId, from, to]);
 const previewLabel = (page, it) => card(page, it).locator(".dprev .dbar > span").first().textContent();
@@ -10277,7 +10277,7 @@ test("a shown preview whose design was renamed still opens its one design of the
 test("a shown preview whose slug and state match no design opens nothing", async (t) => {
   const it = looseItem();
   const page = await open(t, { items: [it], designData: STATE_DATA }); if (!page) return;
-  await page.evaluate((id) => { state.items = state.items.map((x) => (x.id === id ? { ...x, designs: x.designs.map((d) => (d.label === "Early" ? { ...d, slug: "s-z" } : d)) } : x)); render(); }, it.id);
+  await page.evaluate((id) => { feed.all = feed.all.map((x) => (x.id === id ? { ...x, designs: x.designs.map((d) => (d.label === "Early" ? { ...d, slug: "s-z" } : d)) } : x)); render(); }, it.id);
   await card(page, it).locator(".dprev .dbar button").last().click();
   assert.equal(await page.locator("#dsheet").isHidden(), true, "Open this state opened the viewer with no design of the shown slug and state");
 });
