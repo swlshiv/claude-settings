@@ -5899,14 +5899,15 @@ for (const [w, h] of LAND_SIZES) {
         const m = await page.evaluate(() => {
           const sc = window.__scroller(), box = sc.getBoundingClientRect(), rows = [...document.querySelectorAll("#sentIn > .sent-one")], newest = rows[rows.length - 1];
           const rel = (e) => { const r = e.getBoundingClientRect(); return { top: r.top - box.top, bottom: r.bottom - box.top }; };
-          return { rows: rows.length, list: sc.clientHeight, head: rel(newest.querySelector(".sent-line b")), stamp: newest.querySelector(".stamp") ? rel(newest.querySelector(".stamp")) : null };
+          return { rows: rows.length, list: sc.clientHeight, head: rel(newest.querySelector(".sent-line b")), stamp: newest.querySelector(".stamp") ? rel(newest.querySelector(".stamp")) : null, stampDrawn: newest.querySelector(".stamp")?.getClientRects().length > 0 };
         });
         const want = count === 14 ? 1 : count;
         assert.equal(m.rows, want, `the box holds ${m.rows} receipts, not ${want}, at ${w} by ${h}, ${scheme}, ${kind}`);
         const inList = (r) => r.top >= -0.5 && r.bottom <= m.list + 0.5;
         assert.equal(inList(m.head), true, `the newest headline is at ${Math.round(m.head.top)} to ${Math.round(m.head.bottom)} px, outside the list's ${m.list} px at ${w} by ${h}, ${scheme}, ${kind}`);
-        // Only a pick wears a stamp; a comment receipt has none to check.
-        if (count === 14) assert.equal(inList(m.stamp), true, `the newest stamp is at ${Math.round(m.stamp.top)} to ${Math.round(m.stamp.bottom)} px, outside the list's ${m.list} px at ${w} by ${h}, ${scheme}, ${kind}`);
+        // Only a pick wears a stamp; a comment receipt has none to check. A screen 500px high or less takes the short form, which draws none.
+        if (count === 14 && h > 500) assert.equal(inList(m.stamp), true, `the newest stamp is at ${Math.round(m.stamp.top)} to ${Math.round(m.stamp.bottom)} px, outside the list's ${m.list} px at ${w} by ${h}, ${scheme}, ${kind}`);
+        if (count === 14 && h <= 500) assert.equal(m.stampDrawn, false, `the newest receipt draws its stamp at ${w} by ${h}, ${scheme}, ${kind}, not the short form with none`);
       });
     }
   }
@@ -6011,7 +6012,7 @@ for (const [w, h] of ABOVE_SIZES) {
           const land = await page.evaluate(() => {
             const sc = window.__scroller(), box = sc.getBoundingClientRect(), newest = document.querySelector("#sentIn > .sent-one");
             const rel = (e) => { const r = e.getBoundingClientRect(); return { top: r.top - box.top, bottom: r.bottom - box.top }; };
-            return { list: sc.clientHeight, tall: newest.getBoundingClientRect().height > sc.clientHeight, top: rel(newest).top, head: rel(newest.querySelector(".sent-line b")), stamp: newest.querySelector(".stamp") ? rel(newest.querySelector(".stamp")) : null, short: sc.scrollHeight - sc.clientHeight - sc.scrollTop };
+            return { list: sc.clientHeight, tall: newest.getBoundingClientRect().height > sc.clientHeight, top: rel(newest).top, head: rel(newest.querySelector(".sent-line b")), stamp: newest.querySelector(".stamp") ? rel(newest.querySelector(".stamp")) : null, stampDrawn: newest.querySelector(".stamp")?.getClientRects().length > 0, short: sc.scrollHeight - sc.clientHeight - sc.scrollTop };
           });
           const inList = (r) => r.top >= -0.5 && r.bottom <= land.list + 0.5;
           // The Send rule lands a receipt taller than the list at its top edge, and a shorter one at the list's bottom stop. The branch follows the receipt's
@@ -6019,8 +6020,9 @@ for (const [w, h] of ABOVE_SIZES) {
           const landed = land.tall ? land.top >= -0.5 && land.top <= 2.5 : land.short <= 1;
           assert.ok(landed, `after ${cause} at ${w} by ${h}, ${scheme}, the receipt left is ${land.tall ? "taller" : "shorter"} than the list, ${land.top.toFixed(1)} px below the list's top and ${land.short.toFixed(1)} px short of its bottom stop: not the Send-rule landing`);
           assert.equal(inList(land.head), true, `after ${cause} at ${w} by ${h}, ${scheme}, the landed headline is outside the list's visible area`);
-          // Only a pick wears a stamp; the comment kinds have none to check.
-          if (kind === "picks") assert.equal(inList(land.stamp), true, `after ${cause} at ${w} by ${h}, ${scheme}, the landed stamp is outside the list's visible area`);
+          // Only a pick wears a stamp; the comment kinds have none to check. A screen 500px high or less takes the short form, which draws none.
+          if (kind === "picks" && h > 500) assert.equal(inList(land.stamp), true, `after ${cause} at ${w} by ${h}, ${scheme}, the landed stamp is outside the list's visible area`);
+          if (kind === "picks" && h <= 500) assert.equal(land.stampDrawn, false, `after ${cause} at ${w} by ${h}, ${scheme}, the landed receipt draws its stamp, not the short form with none`);
         });
       }
     }
