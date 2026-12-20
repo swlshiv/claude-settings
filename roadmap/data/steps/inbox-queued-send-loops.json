@@ -1,0 +1,12 @@
+{
+ "id": "inbox-queued-send-loops",
+ "title": "The inbox Stop check ends on a queued send that was acted on without a reply",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T23:36:59-06:00",
+ "why": "A lane was blocked at nearly every turn end for about ten hours on Dec 19 (lane report).",
+ "note": "hooks/feedback_guard.py: a [repo] item whose send came back queued clears only on a later message from the target session, so a Triage that files the update and writes nothing back never clears it. After the one-time check-in, the escalation asks for a send to the parent first, which his order to that lane forbids, and telling him does not clear it.",
+ "source": "Lane relayed-owner-words (local_9b636969-6aa4-4ad8-86b7-f68b1c10ec5a), Dec 19."
+}
