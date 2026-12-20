@@ -1,6 +1,6 @@
 # Concept: owner-questions
 
-Built from commit 646a47ef059b7a807634e71b1d96042716ce45c3
+Built from commit f0aa07c14fc1ef139f743eba26b4f3dae1dae19d
 
 Owner-questions covers questions to the owner, their form, and the waiting page. A ruling or record belongs here when it governs whether, where and in what form a session asks the owner, how a question is vetted, or how the waiting page shows, stores, wakes on and reads back items and answers. Picks that stand in for a question belong too. Each ruling or record that does is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -11,6 +11,7 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 - record: question-reviewer-agent-hook
 - record: owner-judge-test
 - record: decisions-reach-a-clickable-pick
+- record: pick-cites-ruling-before-send
 - record: cross-repo-question-checked
 - record: option-keys-are-letters
 - record: item-field-rendered
@@ -81,7 +82,7 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 <!-- concept-rulings:begin -->
 Built from store commit c54deab8986f90ae34ae713d96a43678bce398ef
 
-Built from records commit 646a47ef059b7a807634e71b1d96042716ce45c3
+Built from records commit f0aa07c14fc1ef139f743eba26b4f3dae1dae19d
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -149,6 +150,7 @@ Built from records commit 646a47ef059b7a807634e71b1d96042716ce45c3
 - record, 2026-10-22: Code, then one Opus call, reviews each question before the owner sees it, ruling text: `Owner rulings, 2026-10-22 10:18 CDT:` — question-reviewer-agent-hook, no step
 - record, 2026-10-29: A waiting-page decision reaches the owner only when he can judge it, ruling text: `A session asks the owner a decision only when he can judge it from what he already knows.` — owner-judge-test, no step
 - record, 2026-10-27: A decision always reaches a pick you can click, ruling text: `` Roadmap step c118, 2026-10-27, rewritten under owner ruling 2026-11-01 23:31 CST (decision `questions-go-to-owner`, "Same turn to the page"). `` — decisions-reach-a-clickable-pick, no step
+- record, no date: A coordinator's pick cites a ruling before it is sent, ruling text: `` A coordinator's message that states a labeled pick cites the ruling it rests on, or says `no ruling found:` and what it searched. `` — pick-cites-ruling-before-send, no step
 - record, no date: A question on another repo is checked with that repo, ruling text: `An open decision or task on a repo's waiting page names the repo it is about.` — cross-repo-question-checked, no step
 - record, 2026-10-30: A waiting-page option's key is the letter the page shows, ruling text: `` The waiting page shows an option by its position, as a letter: the first option is A, the second B (`skills/waiting-page/page.html`, symbol `letterOf`). `` — option-keys-are-letters, no step
 - record, 2026-10-30: A waiting item names only fields the page renders, ruling text: `A field on a waiting item is for the owner to read.` — item-field-rendered, no step
