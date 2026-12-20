@@ -2515,7 +2515,8 @@ def consult_problem(records, turn, text, hook):
     _hooks_on_path()
     import guard_search_claim
     import question_form
-    units = [(q, question_form.reply_option_texts(q)) for q in question_form.reply_questions(section) if reply_offers_a_pick(q)]
+    units = [(q, question_form.reply_option_texts(q)) for q in question_form.reply_questions(section, keep_number=True)
+             if reply_offers_a_pick(q)]
     if not guard_search_claim.consult_gap(records, units):  # a refuter run backs it: no git read
         return ""
     if any(sends):  # a send to a lane's parent id, or to the lease or key writer, is a relay too
@@ -2526,10 +2527,12 @@ def consult_problem(records, turn, text, hook):
         relay = (writers | {parent}) - {None, ""}
         if any(t & relay for t in sends):
             return ""
-    if not guard_search_claim.consult_gap(records, units, root or ""):  # the consultant's lease: one local git read
+    gap = guard_search_claim.consult_gap(records, units, root or "")  # the consultant's lease: one local git read
+    if not gap:
         return ""
     return owner_line("Consult guard (rule consult-before-ask)",
-                      "the Input Needed pick %s. %s" % (guard_search_claim.CONSULT_FACT, guard_search_claim.CONSULT_REMEDY))
+                      "the Input Needed pick %s. %s" % (guard_search_claim.CONSULT_FACT, guard_search_claim.CONSULT_REMEDY)
+                      ) + cut_list.bulleted(gap, guard_search_claim.LISTED_MAX)
 
 
 # building-mistake-names-its-guard: a Deviations admission ("I broke ...") must name the guard that would
