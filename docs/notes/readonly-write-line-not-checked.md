@@ -1,0 +1,1 @@
+- readonly-write-line-not-checked: `lint/check_prompt_rule_ids.py` reads the COMMON constant of `hooks/agent_brief.py` but not READONLY_WRITE_LINE, so the rule id `readonly-shell-write` in that line is not checked. Seen: 2026-12-20 x1
