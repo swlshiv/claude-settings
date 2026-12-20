@@ -32,8 +32,8 @@ a turn end in these cases:
   - an open page item (`[page] -> page:<n>`: the owner answers waiting-page item n; checked in
     every block that holds one, burst or not; a `[closed]` one is never checked) has a home that is not
     `page:<digits>`, or the session's transcript shows no send after the owner's message: a send tool (SEND_TOOLS)
-    naming n as a whole token, or an ArtifactData set, update or batch whose input has
-    key n equal to the item number under collection `items` (Pages; lint/_transcript.py reads the
+    or a `mail send` that sent (_transcript.mail_sends; its body only) naming n as a whole token, or an
+    ArtifactData set, update or batch whose input has key n equal to the item number under collection `items` (Pages; lint/_transcript.py reads the
     transcript). The k-th block with text T anchors to the k-th owner record with text T, line ends made
     the same. Owner records are user records and queued_command attachments (_transcript.owner_text):
     a peer's words and machine notices never count. A missing or unreadable transcript passes every
@@ -43,8 +43,8 @@ a turn end in these cases:
     the home is read as a ruling home is (home_path): a matching pair of backticks or quotes comes off,
     a `#anchor` drops, a trailing `:,;.` strips; then each part must match `[A-Za-z0-9._-]+`, else the
     home is malformed and blocks; checked in every block that holds one, burst or not; a `[closed]` one is never checked) has no send after the owner's
-    message: a send tool (SEND_TOOLS) whose message names `<owner>/<name>` as a whole token, without
-    case (REPO_HOME, _names_repo). A sentence period or a URL path after the name still counts;
+    message: a send tool (SEND_TOOLS) or a `mail send` that sent, whose message names `<owner>/<name>` as a whole
+    token, without case (REPO_HOME, _names_repo). A sentence period or a URL path after the name still counts;
     `acme/widgets.v2` and `acme/widgets-x` are other names. It needs no handoff id. It shares the
     transcript read and the anchoring of the page check (Pages.sent takes the proof). Its stand-down systemMessage reads
     "Feedback guard: repo sends not checked" and the page one reads "page sends not checked". A pause holds the
@@ -1043,6 +1043,7 @@ class Pages:
         self.path, self.records, self.owners, self.unread, self.skip = path, None, None, None, {}
         self.last_message = last_message if isinstance(last_message, str) else ""
         self.failed, self.queued, self.delivered, self.cleared = set(), set(), set(), {}
+        self.mailed = {}  # the `mail send` calls that sent, with their bodies (_transcript.mail_sends)
 
     def _load(self):
         if self.records is None:
@@ -1060,6 +1061,7 @@ class Pages:
             # The queued ids are read only when a desktop send reports a state other than delivered: one more pass, once.
             self.queued = _transcript.queued_tool_use_ids(self.records, errored) if undelivered else set()
             self.delivered = _transcript.delivered_tool_use_ids(self.records) if undelivered else set()
+            self.mailed = _transcript.mail_sends(self.records)
             for i, rec in enumerate(self.records):
                 text = _owner_typed(rec, MACHINE_TAGS)
                 if text is not None:
@@ -1220,16 +1222,16 @@ def norm(text):
     return (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
 
 
-def _proves(use, n):
-    """True when a tool_use sends page item n: a message naming n as a whole token, or an
-    ArtifactData write with key n == n under collection `items`. The write names a page url: the
+def _proves(use, n, mailed):
+    """True when a tool_use sends page item n: a send tool's message, or the body of a `mail send` in `mailed`, naming n
+    as a whole token, or an ArtifactData write with key n == n under collection `items`. The write names a page url: the
     schema requires it, so a call without one is refused and sends nothing."""
     name, tool_input = use.get("name") or "", use.get("input")
     if not isinstance(tool_input, dict):
         return False
-    if name in SEND_TOOLS:
-        msg = tool_input.get("message")
-        return isinstance(msg, str) and re.search(r"(?<![A-Za-z0-9-])%s(?![A-Za-z0-9-])" % n, msg) is not None
+    msg = _transcript.sent_message(use, mailed)
+    if msg:
+        return re.search(r"(?<![A-Za-z0-9-])%s(?![A-Za-z0-9-])" % n, msg) is not None
     return (name.startswith(ARTIFACT_DATA) and isinstance(tool_input.get("url"), str) and _read_verb(use) is None
             and _writes_n(tool_input, n, _tool_verb(name)))
 
@@ -1292,7 +1294,7 @@ def _page_answered(pages, homes, text, k, n, stamp):
 
 def _held_send_answered(pages, homes, text, k, n, stamp):
     """True when the send of page item n is only queued and the page shows the item answered after the owner's message."""
-    return (homes is not None and pages.has_held_send(text, k, lambda use: _proves(use, n), stamp)
+    return (homes is not None and pages.has_held_send(text, k, lambda use: _proves(use, n, pages.mailed), stamp)
             and _page_answered(pages, homes, text, k, n, stamp))
 
 
@@ -1305,7 +1307,7 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
     if m is None:
         return "%s [page] has a malformed page home: it needs `page:<digits>`" % item_id
     n = m.group(1)
-    state = None if pages is None else pages.proof_state(text, k, lambda use: _proves(use, n), stamp)
+    state = None if pages is None else pages.proof_state(text, k, lambda use: _proves(use, n, pages.mailed), stamp)
     if state is None:
         return None
     if state:
@@ -1328,7 +1330,7 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
     return ("%s [page] page:%s: the transcript shows no send of the owner's ruling to the page writer after"
             " the owner's message; send the ruling to the page writer, naming %s in the message, or write"
             " it with ArtifactData with n %s. %s%s" % (item_id, m.group(1), m.group(1), m.group(1), _transcript.send_remedy(),
-                                                      _queued_tail(pages, text, k, lambda use: _proves(use, n), stamp,
+                                                      _queued_tail(pages, text, k, lambda use: _proves(use, n, pages.mailed), stamp,
                                                                   page_answer=homes is not None and homes.has_page()[0])))
 
 
@@ -1338,15 +1340,13 @@ def _queued_tail(pages, text, k, proof, stamp, label="page", page_answer=False):
     return " " + note if note else ""
 
 
-def _names_repo(use, owner, name):
-    """True when a tool_use is a send whose message names owner/name as a whole token, without case.
+def _names_repo(use, mailed, owner, name):
+    """True when a tool_use is a send whose message (the body of a `mail send` in `mailed`) names owner/name as a whole
+    token, without case.
     The name ends at a character outside [A-Za-z0-9_-], and a period ends it only when no name
     character follows, so a sentence period or a URL path still counts."""
-    tool_input = use.get("input")
-    if (use.get("name") or "") not in SEND_TOOLS or not isinstance(tool_input, dict):
-        return False
-    msg = tool_input.get("message")
-    return isinstance(msg, str) and re.search(
+    msg = _transcript.sent_message(use, mailed)
+    return bool(msg) and re.search(
         r"(?<![A-Za-z0-9._-])%s/%s(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])" % (re.escape(owner), re.escape(name)),
         msg, re.IGNORECASE) is not None
 
@@ -1387,12 +1387,12 @@ def repo_problem(item_id, rest, text, k, stamp, pages):
     if repo_paused(rest):
         return None
     slug = "%s/%s" % m.groups()
-    if pages is None or pages.sent(text, k, lambda use: _names_repo(use, *m.groups()), stamp, "repo"):
+    if pages is None or pages.sent(text, k, lambda use: _names_repo(use, pages.mailed, *m.groups()), stamp, "repo"):
         return None
     return ("%s [repo] repo:%s: the transcript shows no send naming %s after the owner's message; send the"
             " owner's message to that repo's triage session, naming %s in the message%s. %s"
             % (item_id, slug, slug, slug, paused_ignored(rest), _transcript.send_remedy())
-            + _queued_tail(pages, text, k, lambda use: _names_repo(use, *m.groups()), stamp, "repo"))
+            + _queued_tail(pages, text, k, lambda use: _names_repo(use, pages.mailed, *m.groups()), stamp, "repo"))
 
 
 def answer_numbers(text):
@@ -1420,7 +1420,7 @@ def answer_problem(b, text, k, homes, pages):
         m = PAGE_HOME.fullmatch(home_word(it[1])) if it and it[2] and not it[3] and it[1].startswith("[page]") else None
         if m:
             own.add(m.group(1))
-    unsent = [n for n in dict.fromkeys(numbers) if n not in own and not pages.sent(text, k, lambda use: _proves(use, n), b["stamp"])
+    unsent = [n for n in dict.fromkeys(numbers) if n not in own and not pages.sent(text, k, lambda use: _proves(use, n, pages.mailed), b["stamp"])
               and not _held_send_answered(pages, homes, text, k, n, b["stamp"])]
     if not unsent:
         return None
@@ -1428,7 +1428,7 @@ def answer_problem(b, text, k, homes, pages):
             " page writer after the owner's message; send each answer to the page writer, naming"
             " the item number in the message, or write it with ArtifactData with n set to it. %s"
             % (b["stamp"], ", ".join(unsent), _transcript.send_remedy())
-            + _queued_tail(pages, text, k, lambda use: any(_proves(use, n) for n in unsent), b["stamp"],
+            + _queued_tail(pages, text, k, lambda use: any(_proves(use, n, pages.mailed) for n in unsent), b["stamp"],
                             page_answer=True))
 
 

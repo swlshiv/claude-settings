@@ -1,8 +1,8 @@
 """Shared transcript readers for the hooks fired off a Stop event.
 
 `lint/report_guard.py`, `hooks/decision_watch.py` and `hooks/feedback_guard.py` import this module, so the readers have one
-copy. The send predicates (a send_message, an ArtifactData items write, the page writer id) live here too: the
-feedback guard and the pick guard in report_guard both read them.
+copy. The send predicates (a send_message, a `mail send` that sent, an ArtifactData items write, the page writer id) live
+here too: the feedback guard and the pick guard in report_guard both read them.
 
 read_transcript / is_last_human / owner_text / tool_uses / records_after_last_human walk the JSONL
 transcript and its `content` blocks. last_reply returns the text of the last assistant reply.
@@ -37,8 +37,16 @@ SEND_TOOLS = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__s
 
 
 def send_remedy():
-    """One plain sentence for a refusal's remedy: it names every tool in SEND_TOOLS, built from the constant."""
-    return "Send it with one of these tools: %s or %s." % (", ".join(SEND_TOOLS[:-1]), SEND_TOOLS[-1])
+    """One plain sentence for a refusal's remedy: `mail send`, and every tool in SEND_TOOLS, built from the constant."""
+    return ("Send it with `mail send`, which counts once its result shows `sent <id> to <addr>`, or with one of these"
+            " tools: %s or %s." % (", ".join(SEND_TOOLS[:-1]), SEND_TOOLS[-1]))
+
+
+# copy-of: bin/mail: the success line `send` prints once the message landed; bin/mail is a script with no constant to import
+MAIL_SENT_RE = re.compile(r"^sent [0-9a-f]{12} to (\S+)[ \t\r]*$", re.M)
+MAIL_CLOUD = "cloud/"  # the address form of a cloud session: `--to cloud/<session id>`
+# A shell result that reports a nonzero exit, which may carry no is_error flag. report_guard reads a failed try by it too.
+EXIT_FAIL_RE = re.compile(r"^Exit code [1-9]")
 
 
 # A desktop send's tool result ends with "(delivery: <state>; message_id: ...)". The state is delivered, queued or undelivered.
@@ -694,9 +702,11 @@ def last_incoming_index(records, acks=None, queued=False, after_reply=False, not
 
     `acks` maps a sender id to the send targets that reach it. A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
-    sends before it stay in the turn. The ack uses up that sender's targets, so only its first reply is an
+    sends before it stay in the turn. A send is a send tool's call or a `mail send` that sent (mail_sends).
+    The ack uses up that sender's targets, so only its first reply is an
     ack; a later message from it starts a turn."""
     found, sent, between_calls = None, set(), False
+    mailed = mail_sends(records) if acks else {}
     for i, rec in enumerate(records):
         queued_here = queued and queued_prompt(rec) is not None
         if is_incoming(rec) or queued_here:
@@ -709,7 +719,7 @@ def last_incoming_index(records, acks=None, queued=False, after_reply=False, not
             found, sent = i, set()
         elif acks and not rec.get("isSidechain"):
             for use in tool_uses(rec):
-                sent |= send_targets(use)
+                sent |= send_targets(use, mailed)
         if rec.get("isSidechain") or rec.get("type") == BLOB_TYPE:
             continue
         if rec.get("type") == "assistant":
@@ -813,12 +823,78 @@ def items_write(node, verb=None):
     return isinstance(node, list) and any(items_write(c) for c in node)
 
 
-def send_targets(use):
-    """The ids a send_message / SendMessage tool_use names (session_id and to), else an empty set."""
+def send_targets(use, mailed=None):
+    """The ids a send_message / SendMessage tool_use names (session_id and to), else an empty set. With `mailed`
+    (mail_sends), a `mail send` in it names the session of each `cloud/<id>` address it sent to. `parent`, `@parent` and
+    an address with no `cloud/` prefix name no session by mail."""
+    if mailed and use.get("id") in mailed:
+        import layout  # lint/layout.py, the one home of the parent aliases; loaded only for a counted mail send
+        ids = {a[len(MAIL_CLOUD):] for a in mailed[use.get("id")][0] if a.startswith(MAIL_CLOUD)}
+        return {i for i in ids if i and i not in layout.PARENT_TARGETS}
     inp = use.get("input")
     if use.get("name") not in SEND_TOOLS or not isinstance(inp, dict):
         return set()
     return {v for v in (inp.get("session_id"), inp.get("to")) if isinstance(v, str)}
+
+
+def sent_message(use, mailed=None):
+    """The message text of a send, else "": input.message of a send tool; for a `mail send` in `mailed` (mail_sends) its
+    body only, never the `--to` address or the rest of the command."""
+    if mailed and use.get("id") in mailed:
+        return mailed[use.get("id")][1]
+    inp = use.get("input")
+    msg = inp.get("message") if use.get("name") in SEND_TOOLS and isinstance(inp, dict) else None
+    return msg if isinstance(msg, str) else ""
+
+
+def _send_text():
+    """hooks/send_text.py, the one reader of what a shell call sends. Loaded only once a result holds the success line.
+    hooks/ goes to the end of the path, so a stamped guard.d copy that report_guard put first still wins."""
+    hooks = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")
+    if hooks not in sys.path:
+        sys.path.append(hooks)
+    import send_text
+    return send_text
+
+
+def mail_sends(records):
+    """{tool_use id: (addresses, body)} for each Bash or PowerShell call with a `mail send` that sent. A send sent when
+    the result of its call holds bin/mail's success line (MAIL_SENT_RE) with the send's own `--to` address, and the
+    result is no error and no nonzero exit. An address the shell expands (`$`, a backtick) takes each address the result
+    names. The body is that of the sends that sent (send_text.addressed_sends). Results pair with their calls by tool_use id;
+    only a call whose result holds the line is parsed."""
+    failed, lines = failed_tool_use_ids(records), {}
+    for r in records:
+        if r.get("type") != "user":
+            continue
+        for b in tool_results(r):
+            use_id, text = b.get("tool_use_id"), result_text(b)
+            if isinstance(use_id, str) and use_id not in failed and "sent " in text and not EXIT_FAIL_RE.search(text):
+                addresses = set(MAIL_SENT_RE.findall(text))
+                if addresses:
+                    lines[use_id] = addresses
+    found = {}
+    if not lines:
+        return found
+    reader = _send_text()
+    for r in records:
+        if r.get("type") != "assistant":
+            continue
+        for use in tool_uses(r):
+            use_id = use.get("id")
+            named = lines.get(use_id) if isinstance(use_id, str) else None
+            if not named:
+                continue
+            addresses, bodies = set(), []
+            for to, texts in reader.addressed_sends({"tool_name": use.get("name"), "tool_input": use.get("input"),
+                                                "cwd": r.get("cwd")}):
+                reached = named if "$" in to or "`" in to else named & {to}
+                if reached:
+                    addresses |= reached
+                    bodies += texts
+            if addresses:
+                found[use_id] = (addresses, "\n".join(bodies))
+    return found
 
 
 def result_text(block):
