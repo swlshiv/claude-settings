@@ -1531,17 +1531,19 @@ def read_state(kind, text):
 class OpenedPRs:
     """What the transcript shows of the PRs this session opened, and of the branches and head shas that tie a status read
     to one (decision ci-wait-reads-run-status). opened is {PR number: (head branch or None, repo or None)}, oldest
-    first. heads is [(kind, key, sha)]: kind 'pr' with a PR number, or kind 'branch' with a branch name. checked is
+    first. heads is [(kind, key, sha)]: kind 'pr' with a PR number, or kind 'branch' with a branch name, or kind 'guess'
+    with the ready call that an untied push was taken to be on (head_of alone reads it, since it ties nothing). checked is
     {folder: the branch the transcript shows checked out there}. folders is {folder: repo} for each folder where a
     PR-create call with no -R ran: its PR is in that folder's own repo. drafts is the numbers of the PRs that are
     still drafts, and readied the numbers that a ready call marked ready (ci_wake starts no watch for a push to one).
     branches is {PR number: head branch} for a PR this session did not open, where merge --ready's output or a push showed it.
+    ready_refs is {what a ready call named (a number, a branch or ''): the branch it can only be on, or None}, oldest first.
     Built from the transcript's records alone."""
 
     def __init__(self):
         self.opened, self.heads, self.checked, self.folders, self.drafts = {}, [], {}, {}, set()
         self.left_heads = []  # the old sha of each pushed range: a head its branch has left
-        self.readied, self.branches = set(), {}
+        self.readied, self.branches, self.ready_refs = set(), {}, {}
         # made is {(PR number, repo key): repo}, every PR opened: opened keeps one repo per number for the ties, made
         # keeps the same number in two repos apart. pending is {call id: its create events} until take reads the result.
         self.made, self.pending = {}, {}
@@ -1572,6 +1574,33 @@ class OpenedPRs:
     def mark(self, number, draft):
         (self.drafts.add if draft else self.drafts.discard)(number)
         (self.readied.discard if draft else self.readied.add)(number)
+        self.ready_refs.pop(number, None)
+        if not draft:
+            self.ready_refs[number] = None
+
+    def tied_push(self, repo, branch, old):
+        """True when a pushed ref is of a PR the transcript names, in any state: by its head branch, or by the head the
+        push left."""
+        return (any(b == branch and same_repo(repo, r) for b, r in self.opened.values()) or branch in self.branches.values()
+                or any(kind == "pr" and sha_ties(old, head) for kind, _, head in self.heads))
+
+    def unnamed_ready(self, branch):
+        """What the newest ready call named, of those whose PR's branch the transcript does not show and that may be on
+        this branch, else None."""
+        for ref, named in reversed(list(self.ready_refs.items())):
+            if PR_NUMBER.match(ref):
+                if ref in self.readied and self.branch_of(ref) is None:
+                    return ref
+            elif named in (None, branch):
+                return ref
+        return None
+
+    def merged(self, number):
+        """A merge or close took effect on number ('' or None when it names none). A ready call that named no number
+        ends at any of them, as its wait does."""
+        self.drafts.discard(number)
+        self.readied.discard(number)
+        self.ready_refs = {ref: named for ref, named in self.ready_refs.items() if PR_NUMBER.match(ref) and ref != number}
 
     def opens(self, number, branch, repo, draft):
         """Take in a PR this session opened. A draft gives the ('anchor', PR, repo, False) its CI wait opens on, else None."""
@@ -1580,6 +1609,7 @@ class OpenedPRs:
         self.made[(number, repo_key(repo))] = repo
         (self.drafts.add if draft else self.drafts.discard)(number)
         self.readied.discard(number)
+        self.ready_refs.pop(number, None)
         return ("anchor", number, repo, False) if draft else None
 
     def newest(self, match):
@@ -1600,7 +1630,8 @@ class OpenedPRs:
         checked out in folder), else None."""
         branch = self.branch_of(ref) if ref in self.opened or ref.isdigit() else ref or self.checked.get(folder)
         return next((sha for kind, key, sha in reversed(self.heads)
-                     if (kind == "pr" and key == ref) or (kind == "branch" and branch is not None and key == branch)), None)
+                     if (kind in ("pr", "guess") and key == ref)
+                     or (kind == "branch" and branch is not None and key == branch)), None)
 
     def names_wait(self, number, wait, folder):
         """True when a ready wait that names no number (a bare call, or a branch) is on this PR: a branch names the PR whose
@@ -1665,7 +1696,7 @@ class OpenedPRs:
             ran = (kind == "push" or (kind == "draft" and not data[1] and READY_MARKED.search(text))
                    or (kind == "create" and bool(text)))
             act = self.learn(kind, data, cwd, text) if ran else None
-            return act[:3] + (True,) if act else None
+            return act[:3] + (True,) + act[4:] if act else None
         state = read_state(kind, text)
         number = self.tied(kind, data, cwd, text) if state else None
         if number is None:
@@ -1674,7 +1705,9 @@ class OpenedPRs:
 
     def learn(self, kind, data, cwd, text):
         """Take in the result of a call that opened a PR, changed its draft state, or showed a branch or a head. Returns
-        the ('anchor', PR, repo, uncovered) of a draft's create or push, or of a push to a PR marked ready, else None."""
+        the ('anchor', PR, repo, uncovered) of a draft's create or push, or of a push to a PR marked ready, else None. A
+        push's anchor adds the head the push left. A push tied to no PR is taken to be on a ready call whose branch is
+        unknown (unnamed_ready): when unsure, the Stop blocks."""
         if kind == "switch":
             m = SWITCHED_TO.search(text)
             if m:
@@ -1688,14 +1721,21 @@ class OpenedPRs:
             for repo, sha, branch in pushed_refs(text):
                 self.add_head("branch", branch, sha)
                 number = self.newest(lambda n, b, r: b == branch and (n in self.drafts or n in self.readied) and same_repo(repo, r))
-                if number is None:  # a readied PR this session did not open: its known branch, or the head it left
-                    number = next((n for n in self.readied if n not in self.opened and (
+                guessed = False
+                if number is None:  # a readied PR tied by the branch a call showed for it, or the head it left
+                    number = next((n for n in self.readied if (
                         self.branches.get(n) == branch or any(kind == "pr" and key == n and sha_ties(olds.get(branch, ""), head)
                                                               for kind, key, head in self.heads))), None)
                     if number is not None and not data:
                         self.branches[number] = branch
+                    elif number is None and anchor is None and not self.tied_push(repo, branch, olds.get(branch, "")):
+                        number = self.unnamed_ready(branch)
+                        guessed = number is not None
+                        if guessed and not data:  # never self.branches: a guess ties nothing
+                            self.add_head("guess", number, sha)
                 if number is not None and not data:  # a dry run moved nothing
-                    anchor = ("anchor", number, self.opened.get(number, (None, repo))[1], number in self.readied)
+                    anchor = ("anchor", number, self.opened.get(number, (None, repo))[1], guessed or number in self.readied,
+                              olds.get(branch))
             return anchor
         elif kind == "draft":  # gh pr ready (and --undo), or MCP update_pull_request with a draft field
             ref, draft = data
@@ -1703,6 +1743,10 @@ class OpenedPRs:
             number = ref if ref.isdigit() else self.newest(lambda n, b, r: branch is not None and b == branch)
             if number is not None and number.isdigit():
                 self.mark(number, draft)
+            else:  # a bare or branch call that names no PR the session opened
+                self.ready_refs.pop(ref, None)
+                if not draft:
+                    self.ready_refs[ref] = branch
         elif kind == "revparse":
             m = SHA_WORD.search(text)
             if m:
@@ -2028,8 +2072,9 @@ def scan_ci_wait(transcript, cloud=True):
     tracked = {}  # call id -> [its track events (kind, data, folder), the check-ins set since the call], until its result is read
     desktop = False  # true once a record says the session is the desktop app's
     parked = None  # a ready wait that holds a check-in, replaced by a draft wait: it still owes its Auto-fix ask
-    # [ready wait, its PR number once a push moved the head, else None] for each ready watch with no verdict yet. It holds
-    # its PR's lock (hooks/ci_wake.py, lock_pr), so after such a push a second ready call starts no watch.
+    # [ready wait, its PR number once a push moved the head, else None, the head the first such push left] for each ready
+    # watch with no verdict yet. It holds its PR's lock (hooks/ci_wake.py, lock_pr), so after such a push a second ready
+    # call starts no watch. The head left is the one that watch reads.
     watching = []
     asked = set()  # what each ready call named: a number, a branch or ''. Its watch can print a verdict, opened PR or not
 
@@ -2117,10 +2162,12 @@ def scan_ci_wait(transcript, cloud=True):
                                     marks = []
                                     wait, last = [act[1], set(entry[1]), None, "ready", folder, True, None], None
                             else:  # `merge N --ready` starts the same ready watch, with the same lock
-                                watching.append([[act[1], set(), None, "ready", folder, False, None], None])
+                                watching.append([[act[1], set(), None, "ready", folder, False, None], None, None])
                         elif act and act[0] == "anchor":
                             for hold in watching:
                                 if act[3] and on_pr(hold[0], act[1], folder):
+                                    if hold[1] is None and len(act) > 4:
+                                        hold[2] = act[4]
                                     hold[1] = act[1]
                             # A push to a PR that a ready call marked ready moves a head no watch covers, even when that call has no result yet.
                             unwatched = (act[3] or ev[1] in blind["draft"]
@@ -2171,10 +2218,10 @@ def scan_ci_wait(transcript, cloud=True):
                     marks.append([ev[2], wait and [wait[0], set(wait[1]), *wait[2:]]])
                     replaced(wait or last)
                     wait, last, parked = [ev[1], set(), ev[3], "ready", ev[4], ev[2] in blind["ready"], ev[2]], None, None
-                    if any(number and on_pr(wait, number, ev[4]) for _, number in watching):
+                    if any(number is not None and on_pr(wait, number, ev[4]) for _, number, _ in watching):
                         wait[5] = True  # the running watch holds the lock and reads the head the push left
                     elif not wait[5]:
-                        watching.append([wait, None])
+                        watching.append([wait, None, None])
                     bare_watch.clear()
                     bare_refused.clear()
                     continue
@@ -2188,17 +2235,19 @@ def scan_ci_wait(transcript, cloud=True):
                             marks[i + 1][1] = marks[i][1]  # a later ready call now found what this one found
                         del marks[i]
                 if ev[0] == "merge" and ev[3] == "now":
-                    prs.drafts.discard(ev[1])  # a merged or closed PR takes no more draft runs, and a push to it no wait
-                    prs.readied.discard(ev[1])
+                    prs.merged(ev[1])  # a merged or closed PR takes no more draft runs, and a push to it no wait
+                if ev[0] == "mergeany" and ev[3] == "now":
+                    prs.merged(None)
                 if ev[0] == "verdict" and watching and VERDICT_SHA.fullmatch(ev[2]):
-                    # The watch that spoke has ended. It ends the hold of the PR its sha ties to. A sha never seen ties to a
-                    # hold only when the transcript names no other PR.
+                    # The watch that spoke has ended. It ends the hold of the PR its sha ties to, and the hold whose first
+                    # push left that sha. A sha never seen ties to a hold only when the transcript names no other PR.
                     named = set(prs.opened) | asked
                     owners = [n for n in named if prs.ties_sha(n, ev[2])]
                     new = not prs.seen(ev[2])
                     watching = [hold for hold in watching if not (
-                        any(on_pr(hold[0], n, hold[0][4]) for n in owners) if owners
-                        else new and all(n == hold[0][0] or on_pr(hold[0], n, hold[0][4]) for n in named))]
+                        (hold[2] is not None and sha_ties(ev[2], hold[2]))
+                        or (any(on_pr(hold[0], n, hold[0][4]) for n in owners) if owners
+                            else new and all(n == hold[0][0] or on_pr(hold[0], n, hold[0][4]) for n in named)))]
                 if ev[0] == "verdict" and wait is not None and VERDICT_SHA.fullmatch(ev[2]):
                     head = prs.head_of(wait[0], wait[4])
                     if head is not None and not sha_ties(ev[2], head):
