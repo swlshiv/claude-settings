@@ -66,10 +66,11 @@ Interface the hook must match:
 - A relative file_path on an items set or update with no `data`: the file is read against the payload's `cwd`, as
   question_form._write_data reads it, so that write is judged like inline data (the section "a relative file_path").
 - The yes/no hint (owner, 13:03 CST Dec 17, 2026): when the model answers `yes_no: true` beside `ok` for a judged page
-  write with non-empty `options`, the hook prints one fixed hint as PreToolUse additionalContext. The hint rides an allow
-  and a refusal of a judged page write alike, and it never refuses anything: a refusal keeps its own reason and carries
-  the hint beside it. A past-ruling pass is an allow, so it carries it too. It never reaches an AskUserQuestion. The page
-  prompt names the `yes_no` key. The cases read the hint by its phrase `yes/no`.
+  write with non-empty `options`, the hook prints one fixed hint as PreToolUse additionalContext. An allow carries
+  YES_NO_HINT. The question-judge refusal of the model's own answer carries YES_NO_REFUSAL_HINT with the refusal (in the
+  deny output, or in the lift line when an override lifts it), and it keeps its own reason. The reply-miss and bogus-cite
+  refusals carry none. A past-ruling pass is an allow, so it carries the hint too. It never reaches an AskUserQuestion. The
+  page prompt names the `yes_no` key. The cases read the hint by its phrase `yes/no`.
 """
 import atexit
 import hashlib

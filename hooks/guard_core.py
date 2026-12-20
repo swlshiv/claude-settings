@@ -2480,7 +2480,7 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
                     return True  # a later refusal of this call carries the notice, so stdout holds one object
                 # Claude never sees the stderr of a hook that exits 0, so the lift goes on stdout as one context line with
                 # no permissionDecision. Compact separators keep it short; it grows by one rule name for each rule lifted in the call.
-                block = {"hookEventName": "PreToolUse", "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT + ([context] if context else []))}
+                block = {"hookEventName": "PreToolUse", "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT) + ("\n" + context if context else "")}
                 if CALL_REWRITE:
                     block["updatedInput"] = CALL_REWRITE[0]
                 print(json.dumps(with_judge_alert({"hookSpecificOutput": block}), separators=(",", ":")))
