@@ -526,6 +526,8 @@ def picked_flags(text, picks, flags, event):
         choices = []
         for row in own[pick]:
             reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{row.step_if or ''} {row.job_if or ''}"))
+            # Only a flag of `flags` (or checks_windows_rest_2, its copy) can be turned on. pr_full, the draft's form of the run, is no flag.
+            reads &= set(flags) | {"checks_windows_rest_2"}
             combo = starting_flags(row.job_if, row.step_if, outs, reads, event, draft=event == "pull_request")
             if combo is not None:
                 choices.append((row.platform, len(combo), combo))

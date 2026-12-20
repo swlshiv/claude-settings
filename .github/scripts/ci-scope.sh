@@ -384,9 +384,10 @@ if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ] && [ -n "$files" ] && [ "$select
   for n in $ALL; do case "$on" in *" $n "*) ;; *) all_on=0 ;; esac; done
   if [ "$all_on" = 0 ]; then
     # The wrapper prints two lines: the flags the picks add, then the padded list. It exits 3 when the selector fails (an unreadable
-    # selector, a non-zero exit, a hang): every flag and suite is then on. It runs the selector and the deriver under the hang stop
+    # selector, a non-zero exit, a hang): then `added=all` turns every flag on, with no suite list printed. On a docs-only diff the deriver
+    # does not run, so a selector failure adds no flag and `suites` stays `all` (decision push-skip-on-proven-tree). It runs the selector and the deriver under the hang stop
     # (hooks/_nowindow.py run_until_hang), as bin/ci-job select_suites does.
-    # The added flags give each picked suite that no step of checks.yml would run one step that runs it (lint/workflow_steps.py
+    # The added flags give each picked suite that no CI step of checks.yml would run one CI step that runs it (lint/workflow_steps.py
     # picked_flags), so a picked suite is not skipped for a flag the table above left off. Only picks count, not the whole-tree suites.
     # They are only added. A deriver that fails or hangs prints `all`: every flag is on, and the list stays as picked. SCOPE_FILES mode
     # makes no picks, so it adds none.
