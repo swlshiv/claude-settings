@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit d2992b296ffb714af9410ff610ef78392922111c
+Built from commit 470f3027ff2faaf8bac68d1ddb2df2414d23cea6
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -657,6 +657,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `m365-allow-entries-unpinned` | No test pins the Microsoft 365 entries in `autoMode.allow` one by one. | [`docs/debts/m365-allow-entries-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/m365-allow-entries-unpinned.md) |
 | `mac-runner-state-persists` | Code from a same-repository pull request runs on the owner's Mac as the runner's guest account, not the owner's main account. | [`docs/debts/mac-runner-state-persists.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mac-runner-state-persists.md) |
 | `mail-windows-timeout-hang` | On Windows, `subprocess.run` calls `communicate()` after a timeout, which waits for any helper child that still holds the pipe. | [`docs/debts/mail-windows-timeout-hang.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mail-windows-timeout-hang.md) |
+| `main-build-skips-pr-search` | On 2026-12-19 a session changed the guard beat step's cap with no search of open pull requests. | [`docs/debts/main-build-skips-pr-search.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/main-build-skips-pr-search.md) |
 | `main-state-read-by-rest` | A report can call main's state unknown without first reading main's newest run. | [`docs/debts/main-state-read-by-rest.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/main-state-read-by-rest.md) |
 | `map-import-alias-unread` | The import reader skips a specifier that does not start with `.`. | [`docs/debts/map-import-alias-unread.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/map-import-alias-unread.md) |
 | `map-py-base-name-match` | `py-facts.py` resolves an import by the module's last name. | [`docs/debts/map-py-base-name-match.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/map-py-base-name-match.md) |
