@@ -106,7 +106,7 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 
 **Reports.**
 
-- Reports, in order: Done, Deviations, Input Needed, Next.<!-- rule:reports-order-of-labels -->
+- Reports, in order: Done, Deviations, Input Needed, Next. A Deviations line names only a departure from a rule, ruling or brief, or holds a line that another rule or a check puts there. A claim the session did not check is not a departure.<!-- rule:reports-order-of-labels -->
 - Done: one line per item, BUILT, RECORDED, or OTHER. BUILT and RECORDED carry a PR or commit. Per label, one item inline, several as bullets.<!-- rule:reports-done-format -->
 - Drop a label that does not apply.<!-- rule:reports-drop-unused-label -->
 - No report when nothing landed.<!-- rule:reports-no-report-when-nothing-landed -->
