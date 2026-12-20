@@ -7463,6 +7463,51 @@ test("ask sheet: six queued asks at 568 by 320, the form at its end: removing th
   const resized = await formEnd();
   assert.ok(resized.top >= resized.max - 2, `after a resize the form is at ${resized.top}, not at its end ${resized.max}`);
 });
+// Remove on the last of six queued asks, pressed with the sheet at its end, leaves the focused Undo remove in view. The last ask is about 150
+// characters, so its row is taller than the others'. The press goes through the element, so the click does not move the sheet before the Remove runs.
+const LAST_ASK = "Queued ask 6: the owner wants the last lane to say what it is waiting on, in full, and when it expects the page to show the next item for it, at once.";
+for (const [w, h] of [[568, 320], [667, 300]]) {
+  test(`ask sheet: six queued asks at ${w} by ${h}, the sheet at its end: Remove on the last ask, about 150 characters, leaves the focused Undo remove in view`, async (t) => {
+    const page = await open(t, { items: [mk("ask-remove-undo", 1)], viewport: { width: w, height: h } }); if (!page) return;
+    for (let n = 1; n <= 5; n++) await queueAsk(page, LONG_ASK(n));
+    await queueAsk(page, LAST_ASK);
+    assert.equal(await page.locator(ASK.rows).count(), 6, "six queued asks are not all in the list");
+    await installShown(page);
+    await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); f.scrollTop = f.scrollHeight; });
+    await waitFrames(page);
+    const end = await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); return { top: f.scrollTop, max: f.scrollHeight - f.clientHeight }; });
+    assert.ok(end.max > 0 && end.top >= end.max - 2, `before Remove on ask 6 the sheet is at ${end.top}, not at its end ${end.max} at ${w} by ${h}, so the end is not tested`);
+    await mustHaveNamed(page, "Remove ask 6", "Remove control on ask 6");
+    await page.getByRole("button", { name: "Remove ask 6", exact: true }).evaluate((b) => b.click());
+    await waitFrames(page);
+    const focused = await page.evaluate(() => { const a = document.activeElement; return !!a && a.matches('li.gone [data-act="undo"]'); });
+    assert.equal(focused, true, `after Remove on ask 6 at ${w} by ${h}, focus is not on the Undo remove button of its row`);
+    const shown = await page.evaluate(() => window.__shown('li.gone [data-act="undo"]'));
+    assert.ok(shown >= 0.9, `after Remove on ask 6 at ${w} by ${h}, the focused Undo remove is ${Math.round(shown * 100)}% in view`);
+  });
+  // Control for the case above: the same six asks and the same Remove, with the sheet scrolled so ask 6's row is at its top and not at its end.
+  test(`ask sheet: control: six queued asks at ${w} by ${h}, the sheet above its end: Remove on ask 6 leaves the focused Undo remove in view`, async (t) => {
+    const page = await open(t, { items: [mk("ask-remove-undo-mid", 1)], viewport: { width: w, height: h } }); if (!page) return;
+    for (let n = 1; n <= 5; n++) await queueAsk(page, LONG_ASK(n));
+    await queueAsk(page, LAST_ASK);
+    assert.equal(await page.locator(ASK.rows).count(), 6, "six queued asks are not all in the list");
+    await installShown(page);
+    await page.evaluate(() => {
+      const f = document.querySelector(".asksheet .askform"), row = document.querySelectorAll("ol.stack > li")[5];
+      f.scrollTop += row.getBoundingClientRect().top - f.getBoundingClientRect().top;
+    });
+    await waitFrames(page);
+    const mid = await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); return { top: f.scrollTop, max: f.scrollHeight - f.clientHeight }; });
+    assert.ok(mid.max > 0 && mid.top < mid.max - 2, `before Remove on ask 6 the sheet is at ${mid.top} of ${mid.max} at ${w} by ${h}, not above its end, so the control does not hold`);
+    await mustHaveNamed(page, "Remove ask 6", "Remove control on ask 6");
+    await page.getByRole("button", { name: "Remove ask 6", exact: true }).evaluate((b) => b.click());
+    await waitFrames(page);
+    const focused = await page.evaluate(() => { const a = document.activeElement; return !!a && a.matches('li.gone [data-act="undo"]'); });
+    assert.equal(focused, true, `after Remove on ask 6 at ${w} by ${h}, focus is not on the Undo remove button of its row`);
+    const shown = await page.evaluate(() => window.__shown('li.gone [data-act="undo"]'));
+    assert.ok(shown >= 0.9, `after Remove on ask 6 at ${w} by ${h}, the focused Undo remove is ${Math.round(shown * 100)}% in view`);
+  });
+}
 // The share of a field's first line that a reader sees: the points across its top line that hit-test to it. The Ask box by default, or the field
 // that `sel` names, such as an edit box. installShown must have run.
 const askFirstLineShown = (page, sel = "#askText") => page.evaluate((s) => {
