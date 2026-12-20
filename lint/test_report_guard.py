@@ -4319,6 +4319,7 @@ def assert_on_the_page(test, out, form):
     test.assertRegex(reason, SENT_WORDS, "the block does not say what was checked: %r" % reason)
     test.assertNotIn(OLD_CLAIM, reason, "the block says the page holds the question, not what was sent: %r" % reason)
     test.assertNotIn(NOT_NUMBERED, reason, "the block names an item number, which only the page writer knows: %r" % reason)
+    test.assertNotIn("consult-before-ask", reason, "the consult rule judged a turn that relayed the pick: %r" % reason)
 
 
 class PickGuardTests(unittest.TestCase):
