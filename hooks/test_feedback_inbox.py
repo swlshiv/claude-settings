@@ -1880,7 +1880,10 @@ def expect_queued_refusal(name, reason):
 
 
 def case_page_send_message_proof_passes():
-    ruling = "- fb-0958-6 [ruling] -> decisions/a-ruling.md"
+    """A send that names page item 98 after the owner record proves it, in each send form: a send tool, and a Bash
+    `mail send` whose result holds bin/mail's success line. The mail forms take each body shape the reader gives:
+    plain, bin/mail, output before the line, CRLF, a long body, and the `||`, `&&` and later-echo twins."""
+    ruling ="- fb-0958-6 [ruling] -> decisions/a-ruling.md"
     p = page_run(new_cfg(), "page-send", [("98: a", (PAGE_ITEM, ruling))],
                  [owner_rec("98: a"), send_rec("Ruling on page item 98: a")])
     expect_silent("page: a send_message naming 98 after the owner record passes, beside a ruling", p)
@@ -1888,6 +1891,13 @@ def case_page_send_message_proof_passes():
                  [owner_rec("98: a"), used_rec("Read", {"file_path": "/x"}), result_rec(),
                     send_rec("98: a")])
     expect_silent("page: a tool_result between the owner record and the send still passes", p)
+    for label, records in mail_proof_forms("Ruling on page item 98: a"):
+        p = page_run(new_cfg(), "page-mail", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *records])
+        expect_silent("page: %s passes" % label, p)
+    for label, records in mail_shape_proofs():
+        p = page_run(new_cfg(), "page-mail-shape", [("5: a", ("- fb-0958-11 [page] -> page:5",))],
+                     [owner_rec("5: a"), *records])
+        expect_silent("page: %s proves item 5" % label, p)
 
 
 def case_page_sendmessage_proof_passes():
@@ -1897,7 +1907,92 @@ def case_page_sendmessage_proof_passes():
     expect_silent("page: a SendMessage naming 98 after the owner record passes", p)
 
 
-CLOUD_UNVERIFIED = "target session could not be verified; retry send_message shortly"  # a cloud send_message failure
+# A Bash `mail send` is a send only with bin/mail's success line in its tool_result, and the body is the only text that
+# proves an item: --to is never part of it. The line is a copy of the print in bin/mail's send (the script has no constant).
+MAIL_SEND = "mail send --to cloud/session_x --kind inform --body-file -"
+MAIL_FAILED = "mail: session cloud/session_x could not be reached"  # a fixture text: only the is_error flag is read
+NOT_SENT = "not sent: the mail ref kept moving, 5 tries"  # bin/mail's stderr line when every try fails
+
+
+def sent_line(addr):
+    """bin/mail's success line for a send to `addr`: `sent <hex> to <addr>`, the id 12 hex digits (token_hex(6))."""
+    return "sent 0123456789ab to %s" % addr
+
+
+def bash_pair(command, result, tool_id="m1"):
+    """The records of one Bash call and its tool_result, with `result` as the tool printed it."""
+    return [used_rec("Bash", {"command": command}, tool_id=tool_id), result_rec(tool_id, result)]
+
+
+def mail_rec(body, head=MAIL_SEND, result=None, tail="", after="", is_error=False):
+    """The records of one Bash `mail send`: its tool_use, then its tool_result. The body is a heredoc on stdin, the way
+    a mail send takes it. `head` is the command before `<<'EOF'`, `tail` is text after the marker on the opener line
+    (`|| echo ...`), and `after` is text after the closing EOF (a later echo). `result` is the result text; None gives
+    bin/mail's success line for the `--to` address of `head`. `is_error` sets the result's is_error flag."""
+    text = sent_line(re.search(r"--to (\S+)", head).group(1)) if result is None else result
+    call = used_rec("Bash", {"command": "%s <<'EOF'%s\n%s\nEOF%s" % (head, tail, body, after)}, tool_id="m1")
+    return [call, result_rec("m1", text, is_error=is_error)]
+
+
+def mail_not_sent(body):
+    """The mail sends that did not send, as (label, records), each with the body that would prove its item if it
+    counted. A result without the success line never proves: a send that failed behind `|| echo`, a send behind
+    `false &&` that never ran (an empty result), a send whose error a later echo's exit 0 hides, and a send whose
+    result reads `Exit code 1` with no success line."""
+    return (("a send that failed, with || echo after it, whose result reads send failed",
+             mail_rec(body, tail=' || echo "send failed"', result="send failed")),
+            ("a send behind false && that never ran, with an empty result",
+             mail_rec(body, head="false && " + MAIL_SEND, result="")),
+            ("a send whose error a later echo hides, the echo exit 0",
+             mail_rec(body, after="\necho done", result=NOT_SENT + "\ndone")),
+            ("a send whose result reads Exit code 1 with no success line",
+             mail_rec(body, result="Exit code 1\nmail: no session cloud/session_x")))
+
+
+def mail_sent_twins(body):
+    """The three shapes of mail_not_sent, each with the success line in its result. Each proves its item: the twin shows
+    the body is read, so a refusal of a shape comes from its missing line alone."""
+    return (("a send after || echo, whose result holds the success line",
+             mail_rec(body, tail=' || echo "send failed"')),
+            ("a send behind true &&, whose result holds the success line",
+             mail_rec(body, head="true && " + MAIL_SEND)),
+            ("a send before a later echo, whose result holds the success line",
+             mail_rec(body, after="\necho done", result=sent_line("cloud/session_x") + "\ndone")))
+
+
+def mail_proof_forms(body):
+    """The mail sends that prove the item `body` names, as (label, records): the plain form, bin/mail, output before the
+    success line, a CRLF result, a 301-line body with the item on its last line, and the twins of mail_not_sent."""
+    long_body = "\n".join(["- a plain reason sentence"] * 300 + [body])
+    return (("a mail send whose result holds bin/mail's success line", mail_rec(body)),
+            ("a bin/mail send", mail_rec(body, head="bin/" + MAIL_SEND)),
+            ("a result with output before the success line",
+             mail_rec(body, result="warning: slow ref\n" + sent_line("cloud/session_x"))),
+            ("a result that ends CRLF", mail_rec(body, result=sent_line("cloud/session_x") + "\r\n")),
+            ("the item on the last line of a 301-line body", mail_rec(long_body)),
+            *mail_sent_twins(body))
+
+
+def mail_shape_proofs():
+    """Shell shapes a mail send's body is read through, each sending item 5 with its success line: a quoted `<<EOF` in
+    an earlier grep is no heredoc, a backslash-continued echo pipes into the send, a word-start comment line holds a
+    heredoc that is no send, and a heredoc body holds a lone apostrophe. The shapes that send_texts' own cases pin
+    (a `#` inside a word or quotes, a lone apostrophe in a comment, `python3 bin/mail send`) are not repeated here."""
+    return (("a quoted <<EOF in an earlier grep is no heredoc of the send",
+             bash_pair('grep -n "<<EOF" f\nmail send --to pw --kind inform --body-file - <<\'EOF\'\n'
+                       "Ruling on page item 5: a\nEOF", sent_line("pw"))),
+            ("an echo continued by a backslash line, piped into the send",
+             bash_pair("echo 5 | \\\nmail send --to pw --kind inform --body-file -", sent_line("pw"))),
+            ("a word-start comment line with a heredoc, then a real send naming 5",
+             bash_pair("# mail send --to cloud/session_y --kind inform --body-file - <<'EOF'\n"
+                       "mail send --to pw --kind inform --body-file - <<'EOF'\nRuling on page item 5: a\nEOF",
+                       sent_line("pw"))),
+            ("a heredoc body with a lone apostrophe",
+             bash_pair("mail send --to pw --kind inform --body-file - <<'EOF'\nIt's Ruling on page item 5: a\nEOF",
+                       sent_line("pw"))))
+
+
+CLOUD_UNVERIFIED ="target session could not be verified; retry send_message shortly"  # a cloud send_message failure
 # A failed local SendMessage (unknown name) has no is_error flag: the text is this JSON, and the user record's
 # toolUseResult carries success false. The name here is a fixture, since the real message is not fixed.
 LOCAL_UNKNOWN_NAME = '{"success":false,"message":"No agent named page-writer is reachable"}'
@@ -1915,6 +2010,12 @@ def case_page_send_with_error_result_does_not_count():
                            tool_id="s1"),
                   result_rec("s1", CLOUD_UNVERIFIED, is_error=True)])
     expect_send_missing("page: a send_message whose result is an error does not prove 98", p, "fb-0958-7", "98")
+    # A mail send proves only with its success line: an error result, or any shape of mail_not_sent, does not prove 98.
+    for label, records in (("a mail send whose result is an error",
+                            mail_rec("Ruling on page item 98: a", result=MAIL_FAILED, is_error=True)),
+                           *mail_not_sent("Ruling on page item 98: a")):
+        p = page_run(new_cfg(), "page-mail-refused", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *records])
+        expect_send_missing("page: %s does not prove 98" % label, p, "fb-0958-7", "98")
 
 
 def case_page_send_with_ok_result_still_counts():
@@ -2003,20 +2104,49 @@ def case_page_without_a_send_blocks():
                      (PAGE_ITEM, "- fb-0958-8 [note] -> noted"))],
                  [owner_rec("98: a\nthe reason, line two\nand a third line"), said_rec("Noted.")])
     expect_send_missing("page: a burst with no send after the owner record", p, "fb-0958-7", "98")
+    comment = ("# was: true; mail send --to cloud/session_y --kind inform --body-file - <<< 'Ruling on page item 98: a'\n"
+               "mail send --to cloud/session_x --kind inform --body-file - <<'EOF'\nNoted.\nEOF")
+    for label, records in (
+            ("a Bash ls that names 98", [used_rec("Bash", {"command": "ls items/98"}), said_rec("Noted.")]),
+            ("an echo that quotes a mail send naming 98",
+             [used_rec("Bash", {"command": "echo 'mail send --to cloud/session_x --body-file - Ruling on page item 98: a'"}),
+              said_rec("Noted.")]),
+            ("a comment's mail send naming 98, and the real send's body Noted.",
+             bash_pair(comment, sent_line("cloud/session_x"))),
+            ("a mail send with an empty body, its --to naming 98",
+             mail_rec("", head="mail send --to x/98 --kind inform --body-file -"))):
+        p = page_run(new_cfg(), "page-no-send-row", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *records])
+        expect_send_missing("page: %s does not prove 98" % label, p, "fb-0958-7", "98")
 
 
 def case_page_send_before_the_owner_record_blocks():
     p = page_run(new_cfg(), "page-early", [("98: a", (PAGE_ITEM,))],
                  [send_rec("98: a"), owner_rec("98: a"), said_rec("Noted.")])
     expect_send_missing("page: a send naming 98 before the owner record", p, "fb-0958-7", "98")
+    p = page_run(new_cfg(), "page-mail-early", [("98: a", (PAGE_ITEM,))],
+                 [*mail_rec("Ruling on page item 98: a"), owner_rec("98: a"), said_rec("Noted.")])
+    expect_send_missing("page: a mail send naming 98 before the owner record", p, "fb-0958-7", "98")
 
 
 def case_page_send_naming_other_numbers_blocks():
+    """Only the body of a send names the item. A mail send's --to address is no part of it, and neither is the shell's
+    own number in a `2>&1` or a `> file` redirect: each row below names the number in the command, never in the body."""
     for label, records in (
             ("send_message naming 980", [owner_rec("98: a"), send_rec("980: a")]),
-            ("send_message naming 198", [owner_rec("98: a"), send_rec("198: a")])):
+            ("send_message naming 198", [owner_rec("98: a"), send_rec("198: a")]),
+            ("a mail send naming 980", [owner_rec("98: a"), *mail_rec("980: a")]),
+            ("a mail send naming 198", [owner_rec("98: a"), *mail_rec("198: a")]),
+            ("a mail send whose --to is x/98 and whose body is Noted.",
+             [owner_rec("98: a"), *mail_rec("Noted.", head="mail send --to x/98 --kind inform --body-file -")])):
         p = page_run(new_cfg(), "page-other", [("98: a", (PAGE_ITEM,))], records)
         expect_send_missing("page: %s does not prove item 98" % label, p, "fb-0958-7", "98")
+    for n, item_id, command in (
+            (2, "fb-0958-9", 'echo "build ok" 2>&1 | mail send --to pw --kind inform --body-file -'),
+            (5, "fb-0958-11", "echo 5 > f | mail send --to pw --kind inform --body-file -")):
+        p = page_run(new_cfg(), "page-redirect", [("%d: a" % n, ("- %s [page] -> page:%d" % (item_id, n),))],
+                     [owner_rec("%d: a" % n), *bash_pair(command, sent_line("pw"))])
+        expect_send_missing("page: a mail send whose command holds %d only in a redirect does not prove item %d"
+                            % (n, n), p, item_id, str(n))
 
 
 def case_page_artifactdata_n_other_numbers_blocks():
@@ -3021,11 +3151,19 @@ def case_repo_send_naming_the_repo_passes():
         p = page_run(new_cfg(), "repo-send", [("rename", (REPO_ITEM,))],
                      [owner_rec("rename"), used_rec(name, {"to": "coordinator", "message": message})])
         expect_silent("repo: %s passes" % label, p)
+    for label, body in (("a mail send, the name before a colon", "acme/widgets: the rename is filed"),
+                        ("a mail send, the name in another letter case", "rename filed in ACME/widgets now")):
+        p = page_run(new_cfg(), "repo-mail", [("rename", (REPO_ITEM,))], [owner_rec("rename"), *mail_rec(body)])
+        expect_silent("repo: %s passes" % label, p)
+    for label, records in mail_proof_forms("Filed the rename in `acme/widgets`"):
+        p = page_run(new_cfg(), "repo-mail-form", [("rename", (REPO_ITEM,))], [owner_rec("rename"), *records])
+        expect_silent("repo: %s passes" % label, p)
 
 
 def case_repo_send_with_error_result_does_not_count():
     """A send that names the repo, whose tool_result (the one with its tool_use_id) is an error, does not prove
-    the repo item. repo_problem reads the same proof through Pages.sent, so the fix must reach that path too."""
+    the repo item. repo_problem reads the same proof through Pages.sent, so the fix must reach that path too. A mail
+    send whose result lacks bin/mail's success line does not prove it either, in each shape of mail_not_sent."""
     p = page_run(new_cfg(), "repo-send-error", [("rename", (REPO_ITEM,))],
                  [owner_rec("rename"),
                   used_rec(SEND, {"session_id": "session_0unknown", "message": "Filed the rename in `acme/widgets`"},
@@ -3033,6 +3171,11 @@ def case_repo_send_with_error_result_does_not_count():
                   result_rec("s1", CLOUD_UNVERIFIED, is_error=True)])
     expect_repo_unsent("repo: a send_message naming the repo whose result is an error does not prove it", p,
                        "fb-0958-21", REPO_SLUG)
+    body = "Filed the rename in `acme/widgets`"
+    for label, records in (("a mail send whose result is an error",
+                            mail_rec(body, result=MAIL_FAILED, is_error=True)), *mail_not_sent(body)):
+        p = page_run(new_cfg(), "repo-mail-refused", [("rename", (REPO_ITEM,))], [owner_rec("rename"), *records])
+        expect_repo_unsent("repo: %s does not prove the item" % label, p, "fb-0958-21", REPO_SLUG)
 
 
 def case_repo_desktop_send_must_be_delivered_to_prove_the_repo():
@@ -3093,6 +3236,9 @@ def case_repo_send_before_the_owner_record_blocks():
                  [send_rec("acme/widgets rename"), owner_rec("rename"), said_rec("Noted.")])
     expect_repo_unsent("repo: a send naming the repo before the owner record", p, "fb-0958-21",
                        REPO_SLUG)
+    p = page_run(new_cfg(), "repo-mail-early", [("rename", (REPO_ITEM,))],
+                 [*mail_rec("Filed the rename in `acme/widgets`"), owner_rec("rename"), said_rec("Noted.")])
+    expect_repo_unsent("repo: a mail send naming the repo before the owner record", p, "fb-0958-21", REPO_SLUG)
     p = page_run(new_cfg(), "repo-app", [("rename", (REPO_ITEM,))], [app_owner_rec("rename")])
     expect_repo_unsent("repo: an owner prompt an app block leads, with no send, blocks", p, "fb-0958-21", REPO_SLUG)
     p = page_run(new_cfg(), "repo-app-early", [("rename", (REPO_ITEM,))],
@@ -3134,6 +3280,14 @@ def case_repo_other_tools_are_no_send():
              {"to": "acme/widgets", "message": "rename filed"})):
         p = page_run(new_cfg(), "repo-tool", [("rename", (REPO_ITEM,))],
                      [owner_rec("rename"), used_rec(name, tool_input)])
+        expect_repo_unsent("repo: %s does not prove the item" % label, p, "fb-0958-21", REPO_SLUG)
+    for label, records in (
+            ("a Bash ls that names the repo", [used_rec("Bash", {"command": "ls acme/widgets"}), said_rec("Noted.")]),
+            ("an echo that quotes a mail send naming the repo",
+             [used_rec("Bash", {"command": "echo 'mail send --to cloud/session_x --body-file - filed in acme/widgets'"})]),
+            ("a mail send whose --to is acme/widgets and whose body is Noted.",
+             mail_rec("Noted.", head="mail send --to acme/widgets --kind inform --body-file -"))):
+        p = page_run(new_cfg(), "repo-tool-row", [("rename", (REPO_ITEM,))], [owner_rec("rename"), *records])
         expect_repo_unsent("repo: %s does not prove the item" % label, p, "fb-0958-21", REPO_SLUG)
 
 
@@ -4263,6 +4417,18 @@ def case_chat_pick_shapes_block():
                           ("143 b\n138 a", ("143", "138"))):
         p = page_run(new_cfg(), "pick-shape", [(text, ())], [owner_rec(text), said_rec("Noted.")], cwd=repo)
         expect_numbers_in_reason("pick answer: %r with no send" % text, p, numbers)
+    body = "Ruling on page item 143: b"
+    owner = owner_rec("143 b")
+    for label, records in (
+            ("a mail send naming 1430", [owner, *mail_rec("Ruling on page 1430: b")]),
+            ("a mail send whose result is an error", [owner, *mail_rec(body, result=MAIL_FAILED, is_error=True)]),
+            ("a mail send before the owner record", [*mail_rec(body), owner, said_rec("Noted.")]),
+            ("a Bash ls that names 143", [owner, used_rec("Bash", {"command": "ls items/143"}), said_rec("Noted.")]),
+            ("an echo that quotes a mail send naming 143",
+             [owner, used_rec("Bash", {"command": "echo 'mail send --to cloud/session_x --body-file - %s'" % body})]),
+            *((label, [owner, *records]) for label, records in mail_not_sent(body))):
+        p = page_run(new_cfg(), "pick-mail-refused", [("143 b", ())], records, cwd=repo)
+        expect_numbers_in_reason("pick answer: 143 b, %s, does not prove item 143" % label, p, ("143",))
 
 
 def case_chat_pick_with_a_send_passes():
@@ -4275,6 +4441,10 @@ def case_chat_pick_with_a_send_passes():
                 "action": "set", "url": PAGE_URL, "collection": "items", "doc_id": "99", "data": {"n": 99}})])):
         p = page_run(new_cfg(), "pick-sent", [(text, ())], records, cwd=repo)
         expect_silent("pick answer: %r with a send proving its numbers passes" % text, p)
+    for text, body in (("143 b", "Ruling on page item 143: b"), ("137 a, 138 b", "Ruling on pages 137 and 138: a, b")):
+        for label, records in mail_proof_forms(body):
+            p = page_run(new_cfg(), "pick-mail", [(text, ())], [owner_rec(text), *records], cwd=repo)
+            expect_silent("pick answer: %r, %s, proves its numbers" % (text, label), p)
 
 
 def case_chat_prose_and_no_waiting_page_pass():
