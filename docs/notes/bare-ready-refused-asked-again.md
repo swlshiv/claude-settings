@@ -1,0 +1,1 @@
+- bare-ready-refused-asked-again: A bare `gh pr ready` whose own PR was refused Auto-fix is asked again. `bare_refused` clears at each ready call (hooks/stall_watch.py, `scan_ci_wait`). Seen: 2026-12-19 x1

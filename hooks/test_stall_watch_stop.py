@@ -6120,6 +6120,59 @@ def CI204_bare_ready_with_checkin_then_set_monitor_or_refusal_asks_no_auto_fix()
     return problems
 
 
+@case
+def CI205_refused_auto_fix_with_no_checkin_prints_nothing():
+    """CI205. ruling `ci-wait-reads-run-status` (owner, 10:13 CST Dec 17, 2026: "Print nothing in that case"): a desktop ready
+    wait with no check-in, whose set_monitor the app refused for this PR (unavailable_text, the app's refusal wording), prints
+    nothing. Scope: the same wait with no set_monitor blocks for CI_PR. Control: the app refused OTHER_URL instead, so the block
+    for CI_PR stays. CI139 covers an other error, and CI204 covers a refusal with a check-in."""
+    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    problems = ["scope: " + p for p in desktop_block(desktop_wait(), pr=CI_PR)]
+    refused = app_call("set_monitor", inp, unavailable_text(PR_REF), is_error=True)
+    problems += ["refused, no check-in: " + p for p in expect_silent(desktop_wait(*refused))]
+    other = dict(inp, url=OTHER_URL)
+    refused_other = app_call("set_monitor", other, unavailable_text(OTHER_REF), is_error=True)
+    return problems + ["control, refusal of another PR: "
+                       + p for p in desktop_block(desktop_wait(*refused_other), pr=CI_PR)]
+
+
+@case
+def CI206_desktop_draft_or_read_wait_with_its_own_checkin_asks_no_auto_fix():
+    """CI206. decision `ci-wait-reads-run-status`, case (a): a desktop draft wait (a draft this session opened) and a desktop read wait
+    (a pending checks read of an opened PR), each with its own CronCreate check-in and no ready wait parked, print no Auto-fix
+    block. Per arm. Scope: the same wait with no check-in blocks for CI_PR. Subject: with the check-in, the Stop prints nothing.
+    The check-in arm runs in process (ci_in_process), so no live gh read runs."""
+    problems = []
+    arms = (("draft", opened("gh", head=OWN_HEAD, check_in=False)),
+            ("read", opened("gh", head=OWN_HEAD, check_in=False) + status_read("checks", CI_PR, "pending")))
+    for label, wait in arms:
+        problems += ["scope, %s wait with no check-in: " % label + p
+                     for p in desktop_block(desktop([prompt("open the PR")] + wait), pr=CI_PR)]
+        recs, _ = cron_set(RET_A)
+        out = ci_in_process(desktop([prompt("open the PR")] + wait + recs))
+        problems += expect(out.strip() == "",
+                           f"{label} wait with its own CronCreate check-in, Stop printed: {out[:200]!r}")
+    return problems
+
+
+@case
+def CI207_bare_ready_refused_for_another_pr_still_blocks():
+    """CI207. A bare `gh pr ready` names no PR number, so the app's refusal of Auto-fix for another PR (OTHER_REF) is not
+    known to be for this wait's PR: with no check-in, the Stop still blocks and names (this branch). CI205 keeps the
+    numbered wait silent for a refusal of its own PR. Scope: the bare wait with no set_monitor blocks and names
+    (this branch), as CI202 pins. Subject: the same wait after the app refused OTHER_URL."""
+    bare = ready(command="gh pr ready")
+    scope_run, scope_out = ci_run(desktop_wait(ready_rec=bare))
+    problems = ["scope: " + p for p in scope_run + names_problems(scope_out, THIS_BRANCH)]
+    refused = app_call("set_monitor", {"url": OTHER_URL, "auto_fix": True, "address_comments": True},
+                       unavailable_text(OTHER_REF), is_error=True)
+    run_problems, out = ci_run(desktop_wait(*refused, ready_rec=bare))
+    problems += ["refused for another PR: " + p for p in run_problems]
+    if out.strip() == "":
+        return problems + ["refused for another PR: the Stop printed nothing, want the block that names (this branch)"]
+    return problems + ["refused for another PR: " + p for p in names_problems(out, THIS_BRANCH)]
+
+
 def paused_job(job_id, command):
     """A Bash call started with run_in_background that runs `command`, and its result."""
     cid = "toolu_" + job_id

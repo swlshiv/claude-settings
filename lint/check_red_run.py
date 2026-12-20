@@ -15,7 +15,8 @@ records that run as a trailer on the commit that adds the test:
                                                     pending commit, <sha> that commit's own (7 or more hex digits of it)
 
 A `ci-pending` commit is a valid trailer for the push guard and the commit-time check, which read that a trailer is there. The CLI also fails each
-pending commit that no later commit of the range resolves with a `ci` line of N 1 or more that names it. The `ci` line is the ordinary
+pending commit that no later commit of the range resolves with a `ci` line of N 1 or more that names it, unless every test path it touches is the
+same at head as at its parent, or the same as on the base ref. The `ci` line is the ordinary
 `Red-run: <command> -> <N> failed on <sha>` line with the run in the command's place, so `RED` already matches it; the new read ties it to the pending commit.
 The CLI also fails a `ci-pending` line whose file the long-file table (.github/scripts/suite-seconds.json at HEAD) does not list; a repo with no readable table judges no file.
 
@@ -184,23 +185,38 @@ def ci_resolves(sha, later_messages):
     return any(found and int(found.group(1)) >= 1 and sha.lower().startswith(found.group(2).lower()) for found in cited)
 
 
-def ci_pending_gaps(rows, listed=None):
-    """One FAIL line per commit of `rows` (the rows `commits` read, oldest first) that adds test lines with a `Red-run: ci-pending` trailer and
-    no real red run of its own, when no later row's message holds a `ci` line (`CI_RED`) of N 1 or more whose sha is a prefix of that commit's sha.
-    A FAIL line of its own for a pending trailer whose file is not in `listed` (the table's files; None judges no file), since a file the table does not
-    list can be run here and has a red run of its own. A revert is not judged. Reads no git: the range is in `rows`."""
+def nets_to_nothing(root, parent, sha, head, base, is_test_rel):
+    """True when `sha` touches a test path and every test path it touches is gone: the same at `head` as at `parent`, or the same at
+    `head` as on `base`. Trees are compared and no message is read. A git error is False: the commit is judged."""
+    def changed(frm, to):
+        return set(filter(None, git(root, "diff-tree", "-r", "-z", "--name-only", "--no-renames", frm, to).split("\0")))
+    try:
+        touched = {path for path in changed(parent, sha) if is_test_rel(path)}
+        return bool(touched) and not touched & changed(parent, head) & changed(base, head)
+    except (Unknown, OSError):
+        return False
+
+
+def ci_pending_gaps(rows, listed, root, base, is_test_rel, head="HEAD"):
+    """One FAIL line per commit of `rows` (the rows `commits` read, oldest first) with a `Red-run: ci-pending` trailer and no real red run of
+    its own, when no later row's message holds a `ci` line (`CI_RED`) of N 1 or more whose sha is a prefix of that commit's sha and its test
+    change is not gone (`nets_to_nothing`). A FAIL line of its own for a pending trailer whose file is not in `listed` (the table's files;
+    None judges no file), since a file the table does not list can be run here and has a red run of its own. A commit that is itself a revert is
+    not judged. Git is read only for a commit no `ci` line resolves."""
     fails = []
-    for at, (sha, parent, subject, message, paths) in enumerate(rows):
+    for at, (sha, parent, subject, message, _paths) in enumerate(rows):
         lines = [line.rstrip() for line in message.splitlines()]
         pending = [found for found in map(PENDING.match, lines) if found]
-        if parent is None or not paths or REVERT.search(message) or not pending:
+        if parent is None or REVERT.search(message) or not pending:
             continue
         if any(RED.match(line) and int(RED.match(line).group(1)) >= 1 for line in lines):
             continue   # a real red line beside the pending one: nothing is pending
         if listed is not None and any(found.group(1).strip().removeprefix("./") not in listed for found in pending):
             fails.append("check_red_run: FAIL: %s %s: %s" % (sha[:7], subject, PENDING_UNLISTED))
             continue
-        if not ci_resolves(sha, [later for _s, _p, _t, later, _x in rows[at + 1:]]):
+        if ci_resolves(sha, [later for _s, _p, _t, later, _x in rows[at + 1:]]):
+            continue
+        if not nets_to_nothing(root, parent, sha, head, base, is_test_rel):
             fails.append("check_red_run: FAIL: %s %s: %s" % (sha[:7], subject, PENDING_FAIL))
     return fails
 
@@ -584,7 +600,7 @@ def main(args):
     try:
         import guard  # is_test_rel is the one home of what a test path is (hooks/guard.py)
         rows = commits(root, base, "HEAD", "", guard.is_test_rel)  # one git log serves both reads
-        bad = gaps(root, base, rows=rows) + ci_pending_gaps(rows, listed_long_files(root))
+        bad = gaps(root, base, rows=rows) + ci_pending_gaps(rows, listed_long_files(root), root, base, guard.is_test_rel)
     except Unknown as err:
         print("check_red_run: UNKNOWN, " + str(err))
         return 2
