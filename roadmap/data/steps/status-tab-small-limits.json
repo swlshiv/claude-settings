@@ -1,0 +1,12 @@
+{
+ "id": "status-tab-small-limits",
+ "title": "Status tab: taller Show all and landed links, and no In progress on an unread stall",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T11:01:33-06:00",
+ "why": "Small limits of the Status tab built by PR 5146: \"Show all\" is 32px high; landed title links are 22px high at 800 wide; a doing step reads \"In progress\" while the stalled read is unknown (main did too).",
+ "note": "Unclaimed. The Coordinator's report; triage has not seen the page.",
+ "source": "Coordinator message to triage, 11:01 CST Dec 20"
+}

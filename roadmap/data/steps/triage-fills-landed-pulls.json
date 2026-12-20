@@ -1,12 +1,12 @@
 {
-  "title": "Triage's live file lists the merged PRs of the last 14 days",
-  "phase": "now",
-  "status": "ready",
-  "order": 973,
-  "owner": "triage",
-  "lane": null,
-  "updatedAt": "2026-11-10T12:37:00-06:00",
-  "why": "Step step-landed-from-prs (#2525) reads landedPulls from the live file. Until triage fills it, the feature finds nothing.",
-  "note": "WAITS: #2525 (step-landed-from-prs, the build reads landed pulls) merges; released to batch 72. Then each --live build adds landedPulls: the closed PRs of the last 14 days whose base is the default branch (operating-model.md names it). Source: coordinator [ended:Claude-settings-coordinator-handoff], 05:54 CST Nov 10. Unblocked 12:37 CST Nov 10: blocker #2525 (488a0a49a) merged in batch 72.",
-  "blockedBy": []
+ "title": "Triage's live file lists the merged PRs of the last 14 days",
+ "phase": "now",
+ "status": "ready",
+ "order": 973,
+ "owner": "triage",
+ "lane": null,
+ "updatedAt": "2026-12-20T11:01:33-06:00",
+ "why": "Step step-landed-from-prs (#2525) reads landedPulls from the live file. Until triage fills it, the feature finds nothing.",
+ "note": "Dec 20 11:01 CST (Coordinator): Recently landed needs title, mergedAt and an https url on each landedPulls row. No script writes them, and the triage brief templates ask only for title and mergedAt. WAITS: #2525 (step-landed-from-prs, the build reads landed pulls) merges; released to batch 72. Then each --live build adds landedPulls: the closed PRs of the last 14 days whose base is the default branch (operating-model.md names it). Source: coordinator [ended:Claude-settings-coordinator-handoff], 05:54 CST Nov 10. Unblocked 12:37 CST Nov 10: blocker #2525 (488a0a49a) merged in batch 72.",
+ "blockedBy": []
 }
