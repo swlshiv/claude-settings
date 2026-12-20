@@ -2,8 +2,8 @@
 """Writes the generated index of the current checkout to an orphan branch, and writes no other branch.
 
 Run in a clone of the repo (origin is the repo) whose HEAD is the commit to describe: the pages workflow checks out the tip
-of the base branch, so a re-run of an old run builds the newest generated index, never an older one. The generator (lint/hook_catalog.py
-of the checkout) runs twice, each time writing under a folder outside the tree with `--built-from`. The first run writes the records page and the
+of the base branch, so a re-run of an old run builds the newest generated index, never an older one. The generator that GENERATOR names
+(default: lint/hook_catalog.py of the checkout) runs twice, each time writing under a folder outside the tree with `--built-from`. The first run writes the records page and the
 catalog, with `--link-base`: each link of the records page then points at the base branch. The second, `--concepts`, writes each concept page filled from the
 ruled store (the branch `roadmap`, fetched first at depth 1). Each page names the commit it was built from. One commit holds exactly those
 pages, so a page that the generator no longer writes is gone from the branch in the same commit. Its parent is the branch's tip, and the first commit has none.
