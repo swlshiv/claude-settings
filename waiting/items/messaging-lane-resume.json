@@ -1,0 +1,61 @@
+{
+ "added": "2026-12-20T13:06:00-06:00",
+ "context": "Goal: your fixes to how sessions message each other get finished.\nProblem (goal): the messaging lane stopped at your safe stop and does nothing until you say whether to restart it and whether to build the quiet child reports.\nBased on (notes): that lane reports its test of quiet child reports passed at 12:51 CST on Dec 20: 13 blocked reports in a row gave the parent session no turn.\nDeparts from: main — a child session's blocked report still costs the parent a turn — the first option adds quiet reports that do not.\nWaiting on: the messaging lane's work; that lane acts next.",
+ "home": "step messaging-via-git-goes-to-the-ro",
+ "id": "messaging-lane-resume",
+ "kind": "decision",
+ "n": 1202,
+ "options": [
+  {
+   "key": "a",
+   "id": "resume-and-build",
+   "label": "Restart it and build quiet reports",
+   "how": "The lane restarts and builds quiet reports in its own lane.",
+   "gain": "A blocked child report stops costing the parent a turn.",
+   "lose": "It uses part of your weekly usage, and it is not yet shown that a real report still wakes the parent after blocked ones."
+  },
+  {
+   "key": "b",
+   "id": "resume-only",
+   "label": "Restart it without that build",
+   "how": "The lane restarts its other work only.",
+   "gain": "The lane's other work moves.",
+   "lose": "Each blocked report still costs the parent a turn."
+  },
+  {
+   "key": "c",
+   "id": "stay-stopped",
+   "label": "Keep it stopped",
+   "how": "Nothing restarts.",
+   "gain": "No usage is spent on it.",
+   "lose": "The lane's work waits."
+  }
+ ],
+ "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+ "port": false,
+ "rank": 1,
+ "rankWhy": "A lane is stopped on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Restart messaging",
+ "shown": [
+  {
+   "key": "a",
+   "id": "resume-and-build",
+   "label": "Restart it and build quiet reports"
+  },
+  {
+   "key": "b",
+   "id": "resume-only",
+   "label": "Restart it without that build"
+  },
+  {
+   "key": "c",
+   "id": "stay-stopped",
+   "label": "Keep it stopped"
+  }
+ ],
+ "status": "open",
+ "title": "Should the messaging lane start again?",
+ "why": "You said to go ahead if it tests OK, and the test passed."
+}

@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-20T13:06:00-06:00",
+ "context": "Goal: your session list shows only live work.\nProblem (goal): four sessions are finished and stay in the list until you say whether to archive them.\nBased on (notes): the messaging lane reports that two quiet-report test sessions, the send guards lane and the single fixes lane are finished.\nDeparts from: main — the four finished sessions stay listed — the first option takes them off the list.\nWaiting on: nothing stopped; the messaging lane acts next.",
+ "home": "step send-review-nits-dec20",
+ "id": "archive-four-finished",
+ "kind": "decision",
+ "n": 1203,
+ "options": [
+  {
+   "key": "a",
+   "id": "archive-all",
+   "label": "Archive all four",
+   "how": "The lane first saves the open review notes on the checker fix, then archives the four.",
+   "gain": "A shorter list.",
+   "lose": "You unarchive one to read it again."
+  },
+  {
+   "key": "b",
+   "id": "keep",
+   "label": "Keep them",
+   "how": "Nothing is archived.",
+   "gain": "They stay to hand.",
+   "lose": "The list stays long."
+  }
+ ],
+ "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+ "port": false,
+ "rank": 90,
+ "rankWhy": "Nothing else is stopped.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Archive four",
+ "shown": [
+  {
+   "key": "a",
+   "id": "archive-all",
+   "label": "Archive all four"
+  },
+  {
+   "key": "b",
+   "id": "keep",
+   "label": "Keep them"
+  }
+ ],
+ "status": "open",
+ "title": "Archive four finished sessions?",
+ "why": "They are finished, and the notes only one of them holds are saved first."
+}

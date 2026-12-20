@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-20T13:06:00-06:00",
+ "context": "Goal: your global rules say accurately which pushes wake a session.\nProblem (rule): your rule on CI wake check-ins names only a foreground push to a draft, but a background push is now watched too.\nBased on (read): docs/notes/claude-md-push-clause-narrow.md on main records that gap.\nDeparts from: CLAUDE.md on main, the CI wake rule, says a foreground push to a draft — it would say a push to a draft.\nWaiting on: nothing stopped; the CI wake lane acts next.",
+ "home": "step ci-wake-push-clause",
+ "id": "push-rule-drop-foreground",
+ "kind": "decision",
+ "n": 1204,
+ "options": [
+  {
+   "key": "a",
+   "id": "delete-word",
+   "label": "Delete the word foreground",
+   "how": "One small pull request changes the rule's wording.",
+   "gain": "The rule matches what the watcher does.",
+   "lose": "A few background push forms still go unwatched, a gap already recorded."
+  },
+  {
+   "key": "b",
+   "id": "leave",
+   "label": "Leave it",
+   "how": "No change.",
+   "gain": "No pull request.",
+   "lose": "A session may set a needless check-in after a background push."
+  }
+ ],
+ "owner": "local_4adf4464-815b-4683-b070-cd24c4600fb7",
+ "port": false,
+ "rank": 95,
+ "rankWhy": "Nothing else is stopped.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "CI wake rule wording",
+ "shown": [
+  {
+   "key": "a",
+   "id": "delete-word",
+   "label": "Delete the word foreground"
+  },
+  {
+   "key": "b",
+   "id": "leave",
+   "label": "Leave it"
+  }
+ ],
+ "status": "open",
+ "title": "Should your CI wake rule say that a background push to a draft is watched too?",
+ "why": "The rule then matches the watcher."
+}
