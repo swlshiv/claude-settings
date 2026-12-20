@@ -31,9 +31,14 @@ COPIES = (
     "skills/waiting-page/SKILL.md",
 )
 QUESTION_FORM_DECISION = "docs/decisions/question-form.md"
-# One phrase from each sentence of the definition. Each is absent from every other string of hooks/question_form.py
-# except the paraphrase that the builder replaces, so a literal that holds one is a retyped copy.
-ANCHORS = ("Widening means", "gets alike, with no repo named", "unless it lets the")
+# Phrases of the definition: one from each sentence, and a second from the third, the one the decision paraphrases.
+# Each is absent from every other string of hooks/question_form.py, so a literal that holds one is a retyped copy.
+ANCHORS = (
+    "Widening means",
+    "gets alike, with no repo named",
+    "unless it lets the",
+    "the tool's home, as where it applies",
+)
 
 
 def normalise(text):
@@ -132,14 +137,17 @@ def case_page_skill_holds_the_definition():
 
 
 def case_question_form_decision_no_longer_defines_widening():
-    # Red now: the decision defines the term in prose ("Widening means that ..."). Its pointer to uniform-over-variants
-    # is already there, so the negative half is the whole check. The one phrase read is the definition's opening.
+    # The decision holds no phrase of the definition. Its paraphrase keeps phrases from the second and third sentences,
+    # so the check reads every phrase in ANCHORS, not the opening alone. Its pointer to uniform-over-variants stays.
     text = read(QUESTION_FORM_DECISION)
     if text is None:
         return False, "%s is missing" % QUESTION_FORM_DECISION
     flat = normalise(text)
-    return ("Widening means" not in flat,
-            "%s still defines widening: it holds 'Widening means'" % QUESTION_FORM_DECISION)
+    held = [anchor for anchor in ANCHORS if anchor in flat]
+    if held:
+        return False, ("%s still defines widening: it holds %r, a phrase of WIDENING_DEFINITION"
+                       % (QUESTION_FORM_DECISION, held[0]))
+    return True, "%s holds no phrase of WIDENING_DEFINITION" % QUESTION_FORM_DECISION
 
 
 def case_question_form_literals_hold_no_sentence_of_the_definition():
