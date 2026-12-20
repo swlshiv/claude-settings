@@ -9,6 +9,7 @@ and ArtifactComments posts visible text, so it stays asking.
 """
 import ast, fnmatch, glob, json, os, re, sys, unittest
 from unittest import mock
+from _transcript import SEND_TOOLS  # the one list of send tools (lint/_transcript.py), read, never copied
 
 SETTINGS = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")
 
@@ -989,6 +990,25 @@ class SendMessageJudge(unittest.TestCase):
         self.assertTrue(hooks, "no PreToolUse hook on SendMessage")
         self.assertTrue(any(h.get("type") in ("command", "agent") for h in hooks),
                         "SendMessage has only prompt hooks, which cannot read the Standing sessions roster or the sender's transcript")
+
+
+class SendFillRow(unittest.TestCase):
+    """The PreToolUse row that runs hooks/send_fill.py covers every send tool, so each send call reaches the clock fill.
+    The send tools are SEND_TOOLS (lint/_transcript.py), read here and never copied into this file."""
+
+    def fill_rows(self):
+        return [e for e in pre_tool_entries() if "send_fill.py" in script_names(" ".join(command_rows([e])))]
+
+    def test_a_pretooluse_row_runs_send_fill(self):
+        self.assertTrue(self.fill_rows(), "no PreToolUse row in settings.json runs hooks/send_fill.py, so no send call is filled")
+
+    def test_the_send_fill_row_covers_every_send_tool(self):
+        rows = self.fill_rows()
+        self.assertTrue(rows, "no PreToolUse row runs hooks/send_fill.py, so no send tool reaches the fill")
+        for tool in SEND_TOOLS:
+            with self.subTest(tool=tool):
+                self.assertTrue(any(covers(e, tool) for e in rows),
+                                "the send_fill.py row's matcher %r does not cover %s" % ([e.get("matcher") for e in rows], tool))
 
 
 # Every judge in hooks/call_judge.py names a row of the model-per-role table (docs/decisions/agent-model-cap.md) by its key,
