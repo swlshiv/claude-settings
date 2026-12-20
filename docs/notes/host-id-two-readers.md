@@ -1,0 +1,1 @@
+- host-id-two-readers: `hooks/lease.py` (`host_local_id`) calls itself the one reader of HOST_ID_ENV, and after PR 5091 `hooks/own_session.py` (`own_body_id`) reads the same variable with the same shape check. A valid id gives the same result from both. Point one at the other. Seen: 2026-12-19 x1

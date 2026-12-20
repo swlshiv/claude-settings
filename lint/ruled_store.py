@@ -37,7 +37,8 @@ Cost: this module keeps no process and writes no file. It keeps one timer thread
 (one ls-tree, one cat-file --batch). step_records starts one cat-file --batch and that one timer. open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
-rev-parse, to tell a missing ref from a lost commit or tree. record_refs reads the repo's layout extras file and
+rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch and ruling_file_count
+one ls-tree. record_refs reads the repo's layout extras file and
 starts no git; record_lines starts no process itself (its caller's run starts the one git grep); step_slug reads
 nothing. A missing ref, a missing folder or a failed git start
 gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
@@ -106,6 +107,7 @@ CAUSE_NO_LOG = "git log of the store failed (a lost commit in its history, or gi
 CAUSE_ERROR = "an error while reading the store"
 
 
+REF_LINE = re.compile(r"^[^:]+:" + re.escape(STORE_DIR) + r"([^:/]+)\.json:(.*)$")  # <ref>:<path>:<line>
 SHA = re.compile(r"[0-9a-f]{40}")  # a full commit id: the only commit a read may be held for, since a ref can move
 
 
@@ -658,6 +660,19 @@ def step_statuses(repo_dir, slugs):
     return found
 
 
+def step_blob(repo_dir, ref, slug):
+    """The bytes of the step file of `slug` at `ref`, or None when the file or the ref is missing, or git fails.
+    The caller checks the slug against STEP_SLUG."""
+    spec = "%s:%s%s.json" % (ref, STEP_DIR, slug)
+    return _batch_blobs(repo_dir, [spec]).get(spec)
+
+
+def ruling_file_count(repo_dir, ref):
+    """How many `*.json` names the ruling folder lists at `ref`, read or not; 0 when git fails."""
+    code, listing = _git(repo_dir, ["ls-tree", "-z", "--name-only", ref, STORE_DIR])
+    return sum(name.endswith(b".json") for name in listing.split(b"\0")) if code == 0 else 0
+
+
 def _tree_names(body, hash_size):
     """(name, hex sha) for each file entry of a raw git tree object: no subtree and no gitlink."""
     out, pos = [], 0
@@ -697,6 +712,25 @@ def record_lines(commit, run):
         path, _, rest = rest.partition(":")
         number, _, text = rest.partition(":")
         rows.append([path, number, text.strip()])
+    return rows, None
+
+
+def ruling_ref_lines(refs, run):
+    """([(ruling id, line text), ...], None) for every `"ref":` line of the ruled store on each of `refs`, through one
+    git grep, or (None, reason). The file stem is the ruling id. `run(argv)` is the caller's child start: it returns a
+    CompletedProcess with text stdout and stderr, or a reason string. Every ref in `refs` must resolve."""
+    done = run(["git", "grep", "-I", "--no-color", "-e", '"ref":', *refs, "--", STORE_DIR.rstrip("/")])
+    if isinstance(done, str):
+        return None, done
+    # Exit 1 with no stderr is "no ref lines". Exit 1 with stderr is a blob git could not read.
+    if done.returncode not in (0, 1) or done.stderr.strip():
+        return None, "unreadable: git grep exit %d: %s" % (done.returncode, " ".join(done.stderr.split())[:120])
+    rows = []
+    for line in done.stdout.splitlines():
+        match = REF_LINE.match(line)
+        if not match:
+            return None, "unreadable: odd git grep line"
+        rows.append((match.group(1), match.group(2)))
     return rows, None
 
 

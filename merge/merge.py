@@ -46,7 +46,7 @@
                           then it skips the lint and prints one `merge: lane lint skipped ...` line naming the rollup and the head's first 9 characters.
   merge <pr> --confirm --express   go on to the merge only for a prose-only diff (main's ci-scope.sh turns on nothing) whose body has a `Ruling: <id>`
                           line naming an entry in origin/roadmap's rulings; any other case refuses before a push.
-  merge <pr> --confirm, after a merge that changes skills/waiting-page/page.html: one report-only line says to republish each live page (UNKNOWN when the changed paths could not be read). The exit code is unchanged.
+  merge <pr> --confirm, after a merge that changes skills/waiting-page/page.html: one report-only line says that each repo's page writer republishes its own page (UNKNOWN when the changed paths could not be read). The exit code is unchanged.
   merge <pr> --confirm, on a ready pull request (a draft's confirm, --ready and a batch integration PR print none): before the lock, one hint line from one read of the
                           CI queue (`GET actions/runs`, status queued, per_page 1, total_count). An empty queue says the PR goes alone and reads no ready list. A queue that is not empty
                           reads the ready, reviewed PRs (reviewed_read) and names the set `combine_train.py --build` takes (the ready rows but the front PR, the lowest number), with the queue depth. When the minutes verdict (combine_train.batch_verdict) folds them, a batch
@@ -344,6 +344,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+from own_session import own_session_link  # noqa: E402  the one reader of a body's session line (hooks/own_session.py)
 import gh_app  # noqa: E402  the one home of the GitHub App code (hooks/gh_app.py); the gh shim reads it too
 from gh_app import APP_TOKEN_FLOOR, net_method  # noqa: E402,F401
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
@@ -597,7 +598,7 @@ def ancestor(cwd, tip, base):
 RULE_FILES = ("claude.md", ".claude/claude.md")  # lower case: the match ignores case. Plus each file under RULE_PREFIX (decision claude-md-change-is-flagged)
 RULE_PREFIX = "output-styles/"
 # merge.py cannot import stale_pages (a heavy import inside the merge lock), so it names the path itself: keep it equal to stale_pages.TEMPLATE_IN_GIT.
-PAGE_FILE = "skills/waiting-page/page.html"  # glossary-ok: the skill's folder name is a path, not the retired term. A merge that changes it says to republish each live page (decision page-stale-publish)
+PAGE_FILE = "skills/waiting-page/page.html"  # glossary-ok: the skill's folder name is a path, not the retired term. A merge that changes it says that each repo's page writer republishes its own page (decision page-stale-publish)
 SETTLE_SECONDS = 30
 NET_RETRIES, NET_PAUSE = 3, 5  # retry a network error 3 times, a short pause between (standing-merge-grant)
 PAGE_CEILING = 500  # pages of 100 one list read may take (50,000 items) before Host.pages stops instead of looping
@@ -7635,9 +7636,9 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
     for x in rule_files or []:
         say(f"merge: #{n} changes {x}, a rule file every session loads.")
     if c != 0:  # report-only, like the rule-file line: an unread file list says UNKNOWN, never silence
-        say(f"merge: #{n} UNKNOWN: the changed paths could not be read, so whether {PAGE_FILE} changed is unknown. Republish each live page if it did.")
+        say(f"merge: #{n} UNKNOWN: the changed paths could not be read, so whether {PAGE_FILE} changed is unknown.")
     elif PAGE_FILE in names.split("\0"):
-        say(f'merge: #{n} changes {PAGE_FILE}: republish each live waiting page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
+        say(f'merge: #{n} changes {PAGE_FILE}: each repo\'s page writer republishes its own waiting page. If this session is that writer, republish only this repo\'s page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
     ok = True
     wait = lock_limit("AFTER_MERGE_LOCK_WAIT_SECONDS")
     try:  # the wait below can last this long inside the merge lock, so the lock covers it first, as before an undo check
@@ -9653,7 +9654,7 @@ def local_batch_runner_record(repo_dir=None):
     session only, {"role": "standing"} when the lease of a hat in lease.STANDING_HATS is. The holder is hooks/lease.py holder_id (session_<x> for a cloud id cse_<x>,
     else CLAUDE_CODE_SESSION_ID; decision lease). A failed read, no id and no checkout are None, which means no lease proof.
     Cost: none with no id; else one rev-parse and, locally, one lease read (at most 5 git starts in all: the rev-parse and the lease read's 4; each read has the one 10 s budget).
-    A cloud session lists the leases with one ls-remote (lease.tips), then reads each of the four hats' leases that is present, at 3 git starts each (ls-remote, fetch, log;
+    A cloud session lists the leases with one ls-remote (lease.listed), then reads each of the four hats' leases that is present, at 3 git starts each (ls-remote, fetch, log;
     a fetch retry adds one): 1 + 3 for one present lease, at most 13 for the four. When no hat lease exists it starts the one ls-remote and nothing else."""
     try:
         import lease  # hooks/lease.py, on sys.path from the top of this file: the one reader of a lease
@@ -9665,7 +9666,7 @@ def local_batch_runner_record(repo_dir=None):
             return None
         hats = [lease.BATCH_HAT]
         if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-            present = lease.tips(root, LOCAL_LEASE_REMOTE, "")
+            present = lease.listed(root, LOCAL_LEASE_REMOTE, "")
             hats = [name for name in (lease.BATCH_HAT, *lease.STANDING_HATS) if name in present]
         for name in hats:
             if lease.holds(root, LOCAL_LEASE_REMOTE, name, holder):
@@ -9689,8 +9690,14 @@ def read_merge_record(repo_dir=None):
         if where not in _lease_reads:
             _lease_reads[where] = local_batch_runner_record(repo_dir)
         record = _lease_reads[where]
-    if record or not sid:
-        return record
+    return record or lane_role_record()
+
+def lane_role_record():
+    """This cloud session's lane role file as {"role": "lane", "step": <step>}, or None: the one reader of that file, which read_merge_record and the guard share.
+    No session id, another session's file, another role, an unreadable or malformed file and a lane with no step are each None."""
+    sid = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
+    if not sid:
+        return None
     try:
         data = json.loads(role_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):  # UnicodeDecodeError and JSONDecodeError are ValueErrors
@@ -9746,13 +9753,6 @@ def write_merge_role(role, step=None):
         with contextlib.suppress(OSError):
             tmp.unlink()
         raise Stop(f"cannot write the merge role to {path} {ROLE_CITE}: {e}.")
-
-def own_session_link(body):
-    """True when `body` holds this cloud session's closing link, https://claude.ai/code/session_<x>. The id is hooks/override.py remote_session_id, the one reader
-    of the session_<x> form. No session id, or a body with another link only, is False."""
-    from override import remote_session_id
-    own = remote_session_id()
-    return bool(own) and own in re.findall(r"https://claude\.ai/code/(session_[A-Za-z0-9_-]+)", body or "", re.ASCII)
 
 def session_link_note(info):
     """The one line `--ready` prints when a standing session's own link is missing from the pull request body, or None. It reads what --confirm reads (own_session_link),

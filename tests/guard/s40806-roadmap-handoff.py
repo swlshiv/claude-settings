@@ -197,8 +197,9 @@ record_allow("roadmap-one-writer handoff: a lane's own handoff, pushed by its so
              VCS + " push origin lane/outbox-a:roadmap", LANE, cwd=HANDOFF_REPO["modify-own"])
 record_allow("roadmap-one-writer handoff: a lane's own new handoff file is allowed",
              HANDOFF_PUSH, LANE, cwd=HANDOFF_REPO["add-own"])
-record_allow("roadmap-one-writer handoff: a handoff for a lane's second cs-step slug is allowed",
-             HANDOFF_PUSH, role_path("hand-two"), cwd=HANDOFF_REPO["add-e"])
+# Ruling own-998-b-lane-branch-proof: the slug is the one the branch names. A handoff for a second cs-step slug on lane/<slug> is refused.
+record_refuse("roadmap-one-writer handoff: a handoff for a lane's second cs-step slug, on the first slug's branch, is refused",
+              HANDOFF_PUSH, role_path("hand-two"), cwd=HANDOFF_REPO["add-e"])
 record_allow("roadmap-one-writer handoff: a handoff for a 32-character slug is allowed",
              HANDOFF_PUSH, role_path("hand-long"), cwd=HANDOFF_REPO["long-slug"])
 # A local session the launcher started has no cloud id and no tag. Its own handoff, pushed from lane/<slug>, is the same push as a
@@ -220,18 +221,17 @@ record_refuse("roadmap-one-writer handoff: a local session's push of another lan
               HANDOFF_PUSH, None, cwd=HANDOFF_REPO["add-other"], env=LOCAL_HANDOFF_ENV, session=LT_SID, config=LT_EMPTY)
 record_refuse("roadmap-one-writer handoff: a local session's push of its handoff with a second file is refused",
               HANDOFF_PUSH, None, cwd=HANDOFF_REPO["two-files"], env=LOCAL_HANDOFF_ENV, session=LT_SID, config=LT_EMPTY)
-# A cloud session is never local, even with no tags and no remote session id. The same push as the local allow above, with
-# CLAUDE_CODE_REMOTE="true", is refused. Red on the code that drops `not is_cloud()` from the local gate.
-record_refuse("roadmap-one-writer handoff: a cloud session with no remote session id and no tags is refused its own "
-              "handoff push",
-              HANDOFF_PUSH, None, cwd=HANDOFF_REPO["modify-own"], env=dict(LOCAL_HANDOFF_ENV, CLAUDE_CODE_REMOTE="true"),
-              session=LT_SID, config=LT_EMPTY)
+# Ruling own-998-b-lane-branch-proof: the checkout proves the lane, so a cloud session with no remote session id and no tags is allowed
+# its own handoff from lane/<slug>, as a local one is. Red on the code that reads the tags, the remote id or the transcript for the lane.
+record_allow("roadmap-one-writer handoff: a cloud session with no remote session id and no tags is allowed its own handoff push",
+             HANDOFF_PUSH, None, cwd=HANDOFF_REPO["modify-own"], env=dict(LOCAL_HANDOFF_ENV, CLAUDE_CODE_REMOTE="true"),
+             session=LT_SID, config=LT_EMPTY)
 
 # Everything else stays denied. Each refusal sits beside the allow above that it must not reach.
-# A lane-tagged session is not the triage session, so its refusal names no hat to take: `lease take` is the remedy for a
-# session that is not a lane. This push is not the lane's handoff, so the refusal is the one that would name it.
+# The slug is the one the lane's branch names. Another lane's slug on this branch is refused; the remedy text is the builder's
+# RECORD_REASON, so this case pins the rule only.
 record_refuse("roadmap-one-writer handoff: another lane's slug is refused",
-              HANDOFF_PUSH, LANE, cwd=HANDOFF_REPO["add-other"], lacks=("lease take",))
+              HANDOFF_PUSH, LANE, cwd=HANDOFF_REPO["add-other"])
 record_refuse("roadmap-one-writer handoff: the own handoff with a second file under roadmap/outbox is refused",
               HANDOFF_PUSH, LANE, cwd=HANDOFF_REPO["two-files"])
 record_refuse("roadmap-one-writer handoff: a file under roadmap/ that is no handoff is refused",
@@ -278,27 +278,29 @@ record_refuse("roadmap-one-writer handoff: a commit and a push in one call is re
               LANE, cwd=HANDOFF_REPO["no-diff"], carries="commit in its own call first")
 sh("roadmap-one-writer handoff: a forced push of the own handoff is refused, by force-push",
    VCS + " push --force origin HEAD:roadmap", "deny", rule="force-push", transcript=LANE, env=ROLE_ENV, cwd=HANDOFF_REPO["modify-own"])
-record_refuse("roadmap-one-writer handoff: a coordinator's push of a handoff is refused",
-              HANDOFF_PUSH, role_path("coordinator"), cwd=HANDOFF_REPO["modify-own"])
-record_refuse("roadmap-one-writer handoff: a session with no cs-build tag is refused a handoff push",
-              HANDOFF_PUSH, role_path("hand-untagged"), cwd=HANDOFF_REPO["modify-own"])
-record_refuse("roadmap-one-writer handoff: a lane record with a set_session_tags call after it is refused",
-              HANDOFF_PUSH, role_path("hand-tagged-after"), cwd=HANDOFF_REPO["modify-own"])
-record_refuse("roadmap-one-writer handoff: a lane record with a set_session_tags call that names no sessions is refused, "
-              "it may have named this one",
-              HANDOFF_PUSH, role_path("hand-tags-no-ids"), cwd=HANDOFF_REPO["modify-own"])
+# Ruling own-998-b-lane-branch-proof: the branch proves the lane, whatever the record holds. A coordinator, an untagged session, a
+# record with a tag call after it or with no ids, a record whose lane tag sits in its title, another session's record, a session
+# with no record, an unreadable transcript and no transcript each push the handoff from lane/<slug> and are allowed.
+record_allow("roadmap-one-writer handoff: a coordinator's push of its lane's handoff from lane/<slug> is allowed",
+             HANDOFF_PUSH, role_path("coordinator"), cwd=HANDOFF_REPO["modify-own"])
+record_allow("roadmap-one-writer handoff: a session with no cs-build tag pushes its lane's handoff from lane/<slug> and is allowed",
+             HANDOFF_PUSH, role_path("hand-untagged"), cwd=HANDOFF_REPO["modify-own"])
+record_allow("roadmap-one-writer handoff: a lane record with a set_session_tags call after it is allowed from lane/<slug>",
+             HANDOFF_PUSH, role_path("hand-tagged-after"), cwd=HANDOFF_REPO["modify-own"])
+record_allow("roadmap-one-writer handoff: a lane record with a set_session_tags call that names no sessions is allowed from lane/<slug>",
+             HANDOFF_PUSH, role_path("hand-tags-no-ids"), cwd=HANDOFF_REPO["modify-own"])
 record_allow("roadmap-one-writer handoff: a lane's own handoff is allowed after a tag call on another session",
              HANDOFF_PUSH, role_path("hand-then-other-tags"), cwd=HANDOFF_REPO["modify-own"])
-record_refuse("roadmap-one-writer handoff: a lane tag in a record's title is not a proof",
-              HANDOFF_PUSH, role_path("hand-title"), cwd=HANDOFF_REPO["modify-own"])
-record_refuse("roadmap-one-writer handoff: another session's lane record is not a proof",
-              HANDOFF_PUSH, role_path("hand-other"), cwd=HANDOFF_REPO["modify-own"])
-record_refuse("roadmap-one-writer handoff: a session with no get_session record is refused a handoff push",
-              HANDOFF_PUSH, role_path("no-record"), cwd=HANDOFF_REPO["modify-own"])
-record_refuse("roadmap-one-writer handoff: a lane's handoff with an unreadable transcript is refused",
-              HANDOFF_PUSH, role_path("unreadable"), cwd=HANDOFF_REPO["modify-own"])
-record_refuse("roadmap-one-writer handoff: a lane's handoff with no transcript is refused",
-              HANDOFF_PUSH, None, cwd=HANDOFF_REPO["modify-own"])
+record_allow("roadmap-one-writer handoff: a lane tag in a record's title does not stop a push from lane/<slug>",
+             HANDOFF_PUSH, role_path("hand-title"), cwd=HANDOFF_REPO["modify-own"])
+record_allow("roadmap-one-writer handoff: another session's lane record does not stop a push from lane/<slug>",
+             HANDOFF_PUSH, role_path("hand-other"), cwd=HANDOFF_REPO["modify-own"])
+record_allow("roadmap-one-writer handoff: a session with no get_session record pushes its lane's handoff from lane/<slug>",
+             HANDOFF_PUSH, role_path("no-record"), cwd=HANDOFF_REPO["modify-own"])
+record_allow("roadmap-one-writer handoff: a lane's handoff with an unreadable transcript is allowed from lane/<slug>",
+             HANDOFF_PUSH, role_path("unreadable"), cwd=HANDOFF_REPO["modify-own"])
+record_allow("roadmap-one-writer handoff: a lane's handoff with no transcript is allowed from lane/<slug>",
+             HANDOFF_PUSH, None, cwd=HANDOFF_REPO["modify-own"])
 record_refuse("roadmap-one-writer handoff: a lane's push whose changed paths cannot be read is refused",
               HANDOFF_PUSH, LANE, cwd=HANDOFF_REPO["broken-tip"])
 
@@ -309,8 +311,9 @@ record_allow("roadmap-one-writer handoff: a lane's own handoff pushed with --set
              VCS + " push --set-upstream origin HEAD:roadmap", LANE, cwd=HANDOFF_REPO["modify-own"])
 record_allow("roadmap-one-writer handoff: a lane's own handoff pushed to HEAD:refs/heads/roadmap is allowed",
              VCS + " push origin HEAD:refs/heads/roadmap", LANE, cwd=HANDOFF_REPO["modify-own"])
-record_allow("roadmap-one-writer handoff: the own handoff pushed from a detached HEAD, with a cs-step tag naming "
-             "its slug, is allowed", HANDOFF_PUSH, role_path("hand-two"), cwd=HANDOFF_REPO["detached-own"])
+# Ruling own-998-b-lane-branch-proof: a detached HEAD has no branch, so the checkout proves no lane, whatever the record's tags name.
+record_refuse("roadmap-one-writer handoff: the own handoff pushed from a detached HEAD, with a cs-step tag naming its slug, is refused",
+              HANDOFF_PUSH, role_path("hand-two"), cwd=HANDOFF_REPO["detached-own"])
 
 # Pushes the handoff allow must not reach: a range that hides a file in an earlier commit, tags, and a lease, pinned
 # to a sha or with --force-if-includes.
@@ -341,9 +344,8 @@ record_refuse("roadmap-one-writer handoff: a lane's own handoff push with no ori
 # counted by these argv prefixes, never by the verb alone. Each push is judged with a stand-in git on PATH, which logs
 # every spawn.
 HANDOFF_SPAWNS = ("rev-list --parents refs/remotes/", "diff-tree --stdin", "symbolic-ref -q --short HEAD")
-HANDOFF_COST_LABEL = ("roadmap-one-writer: a lane's handoff push spawns the range read and the path read, and the "
-                      "branch read only when no cs-step tag names its slug; a push by another session or to another "
-                      "branch spawns none of the three")
+HANDOFF_COST_LABEL = ("roadmap-one-writer: a handoff push from a lane branch spawns the range read, the path read and the "
+                      "branch read, with no transcript read; a triage push or a push to another branch spawns none of the three")
 
 
 def _spawn_argv(line):
@@ -362,9 +364,10 @@ def _handoff_spawns(log):
 
 
 def handoff_push_cost_case():
-    """A lane's push that reaches the record branch spawns the range read and the path read, and the branch read when
-    no cs-step tag names its slug, allowed or refused, since the paths decide it. A push by triage, by another session
-    or to another branch spawns none of the three. Why: decision session-tiers, the roadmap-one-writer cost line."""
+    """A push to the record branch from a lane's branch spawns three git reads, the range read, the path read and the
+    branch read, allowed or refused, and reads no transcript: the proof is the checkout, so the transcript is never
+    opened (ruling own-998-b-lane-branch-proof, the cost pin). A push by triage or to another branch spawns none of the
+    three. Why: decision session-tiers, the roadmap-one-writer cost line."""
     if os.name == "nt":
         return SKIP, "skipped: a stand-in git is not reached through CreateProcess"
     log, path = _stand_in_git("handoffcost")
@@ -382,17 +385,18 @@ def handoff_push_cost_case():
     # label, command, transcript, checkout, the verdict, and the counts of HANDOFF_SPAWNS the check must spawn.
     rows = (
         ("a lane's handoff", HANDOFF_PUSH, LANE, HANDOFF_REPO["modify-own"], "allow", (1, 1, 1)),
-        ("a lane's handoff named by a cs-step tag", HANDOFF_PUSH, role_path("hand-two"), HANDOFF_REPO["add-e"],
-         "allow", (1, 1, 0)),
+        ("a lane's handoff for a second cs-step slug", HANDOFF_PUSH, role_path("hand-two"), HANDOFF_REPO["add-e"],
+         "deny", (1, 1, 1)),
+        ("a lane's handoff with no transcript", HANDOFF_PUSH, None, HANDOFF_REPO["modify-own"], "allow", (1, 1, 1)),
         ("a lane's handoff for another lane's slug", HANDOFF_PUSH, LANE, HANDOFF_REPO["add-other"], "deny", (1, 1, 1)),
         ("a lane's push to lane/foo", VCS + " push origin lane/foo", LANE, HANDOFF_REPO["modify-own"], "allow",
          (0, 0, 0)),
         # Triage is proved by its lease, not its tag (ruling 992a): LT_HELD_CLOUD's origin holds lease/triage for the cloud session.
         ("a triage push to roadmap", HANDOFF_PUSH, TRIAGE, LT_HELD_CLOUD, "allow", (0, 0, 0)),
-        ("a coordinator's push to roadmap", HANDOFF_PUSH, role_path("coordinator"), HANDOFF_REPO["modify-own"],
-         "deny", (0, 0, 0)),
-        ("another session's lane record", HANDOFF_PUSH, role_path("hand-other"), HANDOFF_REPO["modify-own"],
-         "deny", (0, 0, 0)),
+        ("a coordinator's push of its lane's handoff", HANDOFF_PUSH, role_path("coordinator"), HANDOFF_REPO["modify-own"],
+         "allow", (1, 1, 1)),
+        ("another session's push of a lane's handoff", HANDOFF_PUSH, role_path("hand-other"), HANDOFF_REPO["modify-own"],
+         "allow", (1, 1, 1)),
     )
     problems = []
     for label, command, transcript, cwd, want, counts in rows:
@@ -420,7 +424,7 @@ sys.path.insert(0, sys.argv[1])
 import guard_merge
 where = sys.argv[2]
 for args in json.loads(sys.argv[3]):
-    print(json.dumps(bool(guard_merge._lane_handoff_holds(args, where, None, where, "roadmap", []))))
+    print(json.dumps(bool(guard_merge._lane_handoff_holds(args, where, None, where, "roadmap", None))))
 '''
 HANDOFF_HOLDS_ROWS = (  # the argument list, and the verdict _lane_handoff_holds must give
     (["origin", "HEAD:roadmap"], True),  # the control: the plain push is held, so a refuse-all probe fails here

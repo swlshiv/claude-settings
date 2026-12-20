@@ -5,7 +5,7 @@ model: opus
 effort: high
 autoCompactWindow: 400000
 isolation: worktree
-disallowedTools: mcp__claude-code-remote__*, mcp__ccd_session_mgmt__*, mcp__ccd_session__*, mcp__ccd_pr__*, mcp__github__*, mcp__claude-artifacts__*, mcp__claude-in-chrome__*, mcp__computer-use__*, mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*, mcp__remote-devices__computer_*
+disallowedTools: mcp__claude-code-remote__*, mcp__ccd_session_mgmt__*, mcp__ccd_session__*, mcp__start-lane__*, mcp__ccd_pr__*, mcp__github__*, mcp__claude-artifacts__*, mcp__claude-in-chrome__*, mcp__computer-use__*, mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*, mcp__remote-devices__computer_*
 ---
 
 You are a designer. A lane that touches a screen gets you before its builder, except a text-only change (decision `design-agents`). You draw each
