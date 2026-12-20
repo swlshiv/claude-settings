@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit a501e93afb57763d3b07d52df2e9b3e66d12d7ef
+Built from commit 130304fc4563b5396056f3b4fddf6a8090243a7c
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -484,7 +484,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | Slug | Gist | Link |
 |---|---|---|
 | `agent-bash-handoff-write` | An agent that writes the handoff with a Bash call, such as `cp`, inside the post-compaction window sets no re-read flag, so the main session is not told to read the rewrite. | [`docs/debts/agent-bash-handoff-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-bash-handoff-write.md) |
-| `agent-model-report-check-missing` | On 2026-12-13 at 16:25 CST, briefs named Sonnet agents, but the test-author agents ran on Haiku (first seen 2026-12-16). | [`docs/debts/agent-model-report-check-missing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-model-report-check-missing.md) |
+| `agent-model-report-check-missing` | Lane reports name "Sonnet" for test-author runs, but the test-author row of decision `agent-model-cap` names "haiku". | [`docs/debts/agent-model-report-check-missing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-model-report-check-missing.md) |
 | `agent-reports-with-live-watcher` | No check stops an agent that sends its final report while a Monitor or background task it started is still running. | [`docs/debts/agent-reports-with-live-watcher.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-reports-with-live-watcher.md) |
 | `agent-resume-fails-after-removal` | A resume of a finished agent fails once its worktree is gone, after the idle limit. | [`docs/debts/agent-resume-fails-after-removal.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-resume-fails-after-removal.md) |
 | `agent-session-tools` | On 2026-11-07 an agent called session tools by mistake. | [`docs/debts/agent-session-tools.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-session-tools.md) |
