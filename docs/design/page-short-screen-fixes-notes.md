@@ -118,13 +118,14 @@ list and Send ask stay 100% in view.
 - Loss: the list can move up after a press. House rule `ux-press-moves-nothing` is not adopted, and this move is
   the one that brings the answer to the press.
 - Built: `revealAnswer(el)` runs last in `renderStack` (page.html:4530). The `if (atEnd)` block before it
-  (page.html:4520-4523) is kept, not replaced. The Remove cases at 667 and 640 by 300 use a 50-character last ask, and
-  the Edit case at 568 by 320 holds. No 150-character case is on the branch at 38076dda2c0; those are still to add
-  (see For the builder).
-- The 568 by 320 Remove case (`ask sheet: six queued asks at 568 by 320`, commit 5775eacfb10) expected the form at its
-  end. It now expects the form within one visible band of its end, so the focused Undo remove shows whole. This
-  follows rule `ux-answer-at-press` (docs/design/principles.md). The owner never ruled on "exactly at its end". The
-  cost is the Loss above.
+  (page.html:4520-4523) is kept, not replaced. The Remove cases at 667 and 640 by 300 run with a 50-character last ask
+  and with a 143-character one (commit da12b23f9c8). The Edit case at 568 by 320 holds. No Edit case at 667 by 300 is
+  built yet (see For the builder).
+- The 568 by 320 Remove case (`ask sheet: six queued asks at 568 by 320`) first expected the form at its end (commit
+  5775eacfb10). Commit 681a5a08450 changed it. It now passes when the form is at its end (2 px slack), or when the
+  focused Undo remove sits flush with the band edge that the reveal moved it to (1 px slack). This follows rule
+  `ux-answer-at-press` (docs/design/principles.md). The owner never ruled on "exactly at its end". The cost is the
+  Loss above.
 
 ### 5. A removed ask on one line (option "oneline"). Drawn, not picked.
 
@@ -141,8 +142,8 @@ list and Send ask stay 100% in view.
 - `#newjs` wraps `renderBar` and `renderStack`. In page.html each part goes into the function it wraps.
 - Page cases to add: a failed Send with an ask receipt and three send receipts at 360 by 300 and 480 by 320, before
   and after the Copy answers press (Send, Copy answers and the ask receipt's first line in view; the row one button
-  high). Remove of a 150-character last ask at 667 by 300 and 640 by 300, and Edit at 667 by 300 (the answer at
-  least 90% in view).
+  high). Remove of a 143-character last ask at 667 by 300 and 640 by 300 is built (commit da12b23f9c8). Still to add:
+  Edit at 667 by 300 (the answer at least 90% in view).
 
 ## Critique (impeccable, degraded: one context, no browser overlay)
 
