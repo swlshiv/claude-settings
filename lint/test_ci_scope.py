@@ -2921,6 +2921,15 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         added = differing(got, base, ALL)
         self.assertEqual(added, [], f"a picked suite that a step already runs adds these flags: {added}")
 
+    def test_a_picked_suite_takes_its_linux_step_over_its_windows_one(self):
+        # Named failure: a picked suite gets the flag of its Windows step where its Linux step would start it. README.md sets neither flag.
+        # The Linux step of hooks/test_lease.py needs code and its Windows step needs checks_windows_rest, so the Linux step is the one chosen.
+        script = successor_tree("pick_lease_readme", "print('hooks/test_lease.py')\n")
+        got = run(["README.md"], event="merge_group", base="auto", existing=["README.md"], script=script)
+        self.assertIn(" hooks/test_lease.py ", self.suites_of(got), f"precondition: the stub picks the suite: {got}")
+        self.assertEqual(got.get("code"), "true", f"the Linux step is chosen over the Windows one, so code is on: {got}")
+        self.assertEqual(got.get("checks_windows_rest"), "false", f"the Windows step's flag is not added once the Linux step is chosen: {got}")
+
 
 def suite_steps(text, job):
     """(name, if) of each step of `job` that runs a test suite (runs_suite), in file order."""
