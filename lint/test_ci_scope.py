@@ -3041,6 +3041,18 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         got = readme_pick_run("lint/test_all_jobs_passed.py", "import os\n")
         self.assertEqual(got.get("code"), "false", f"control: no suite is picked by name, so the README row's code stays off: {got}")
 
+    def test_a_picked_suite_whose_step_is_gated_on_shoot_alone_turns_shoot_on(self):
+        # Named failure: a queue run on a README.md change picks skills/waiting-page/test_export_page.py, whose checks-shoot step is gated on
+        # `shoot` alone, with no suite term in its `if:`. The README row leaves `shoot` off, so the picked suite is skipped. A deriver that
+        # reads only the suite terms of the `if:` lines turns on the flag of the step above and misses this one. A deriver that turns on
+        # `code` for every pick passes the case above and fails this one. Control: no suite is picked by name, and `shoot` stays off.
+        got = readme_pick_run("skills/waiting-page/test_export_page.py", 'open("README.md")\n')
+        self.assertIn(" skills/waiting-page/test_export_page.py ", self.suites_of(got), f"precondition: the suite that reads README.md is picked: {got}")
+        self.assertEqual(got.get("shoot"), "true", f"a picked suite whose step is gated on shoot turns shoot on for its run: {got}")
+        self.assertFlags(got, want_false=["shell_macos", "pointer_windows"])  # no suite step is gated on either flag, so a pick never sets them
+        got = readme_pick_run("skills/waiting-page/test_export_page.py", "import os\n")
+        self.assertEqual(got.get("shoot"), "false", f"control: no suite is picked by name, so the README row's shoot stays off: {got}")
+
 
 def suite_steps(text, job):
     """(name, if) of each step of `job` that runs a test suite (runs_suite), in file order."""
