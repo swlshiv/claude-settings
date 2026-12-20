@@ -1,12 +1,12 @@
 {
-  "id": "prior-work-hits-in-brief",
-  "title": "The guard puts prior-work hits into a build spawn's prompt",
-  "status": "doing",
-  "phase": "now",
-  "blockedBy": [],
-  "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-19T13:47:58-06:00",
-  "why": "His words \"build c\", 12:53 CST Dec 17 (relayed; ruling own-prior-work-hits-build-c). Decision spawn-searches-existing-builds.",
-  "note": "Lane local_c78dc623-721e-4782-89e3-4471237f50d0, branch worktree-prior-work-hits-c, no PR yet, test-author starting (13:38 CST Dec 19, relayed). Overlap: the paused model-fill lane (branch model-fill-tests) also rewrites the Agent call's input and only one hook rewrite applies, so both go through one seam in hooks/guard.py (planned guard_core.CALL_INPUT). Kin step agent-model-drift-guard.",
-  "source": "message from the lane, 13:38 CST Dec 19 2026 (relayed)"
+ "id": "prior-work-hits-in-brief",
+ "title": "The guard puts prior-work hits into a build spawn's prompt",
+ "status": "doing",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T07:47:16-06:00",
+ "why": "His words \"build c\", 12:53 CST Dec 17 (relayed; ruling own-prior-work-hits-build-c). Decision spawn-searches-existing-builds.",
+ "note": "Dec 20 07:46: PR 5108 failed merge queue run 50629503511 (group 958852f, with 5146); the Coordinator names the failing suite-step test on hooks/test_guard_inject.py, which the PR adds. Passed to the lane. Lane local_c78dc623-721e-4782-89e3-4471237f50d0, branch worktree-prior-work-hits-c, no PR yet, test-author starting (13:38 CST Dec 19, relayed). Overlap: the paused model-fill lane (branch model-fill-tests) also rewrites the Agent call's input and only one hook rewrite applies, so both go through one seam in hooks/guard.py (planned guard_core.CALL_INPUT). Kin step agent-model-drift-guard.",
+ "source": "message from the lane, 13:38 CST Dec 19 2026 (relayed)"
 }
