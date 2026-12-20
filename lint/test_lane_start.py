@@ -156,12 +156,22 @@ def str_value(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
+def parsed_tree(path):
+    """The ast of a source file."""
+    with open(path, encoding="utf-8") as handle:
+        return ast.parse(handle.read(), filename=path)
+
+
+def called_name(node):
+    """The name a call names: f for f(...), attr for x.attr(...), or None for any other callee."""
+    func = node.func
+    return func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+
+
 def imported_from_shared_names(path):
     """The names a module imports from shared_names, read with ast."""
-    with open(path, encoding="utf-8") as handle:
-        tree = ast.parse(handle.read(), filename=path)
     names = set()
-    for node in ast.walk(tree):
+    for node in ast.walk(parsed_tree(path)):
         if isinstance(node, ast.ImportFrom) and node.module == "shared_names":
             names.update(alias.asname or alias.name for alias in node.names)
     return names
@@ -458,6 +468,15 @@ class SharedConstants(unittest.TestCase):
     def test_the_helper_takes_the_step_lease_name_from_shared_names(self):
         self.assertIn("step_lease_name", imported_from_shared_names(HELPER),
                       "bin/lane-start does not import step_lease_name from hooks/shared_names.py, so its lease line has no one home")
+
+    def test_the_helper_passes_a_call_of_step_lease_name_to_the_lease_line(self):
+        calls = [node for node in ast.walk(parsed_tree(HELPER))
+                 if isinstance(node, ast.Call) and called_name(node) == "lane_lease_line"]
+        self.assertEqual(len(calls), 1, "bin/lane-start has %d calls of lane_lease_line, want one" % len(calls))
+        first = calls[0].args[0] if calls[0].args else None
+        self.assertTrue(isinstance(first, ast.Call) and called_name(first) == "step_lease_name",
+                        "the first argument of the lane_lease_line call in bin/lane-start is not a call of step_lease_name, "
+                        "so the lease name is built a second way")
 
     def test_the_guard_holds_no_literal_lane_effort(self):
         literal = [name for name, value in module_assigns(GUARD_SOURCE)
