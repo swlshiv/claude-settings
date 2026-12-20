@@ -1,1 +1,5 @@
+<<<<<<< HEAD
 - one-line-debt-widens-to-wake: ONE_LINE_FRAMES in `lint/report_guard.py` holds the wake frame and every MACHINE_TAGS and NOTICE_FRAMES entry except `<system-reminder>` and `<ci-monitor-event>` (NOT_ONE_LINE_HEADS), so the one-line guard may judge a turn that a wake started, which could widen debt one-line-guard-vs-pace-report. Unmeasured: whether check-in turns arrive as wake frames. Seen: 2026-12-20 x1
+=======
+- one-line-debt-widens-to-wake: on main, `ONE_LINE_FRAMES` (`lint/report_guard.py`, on main since commit 99d6ac2f198, 2026-12-10) holds only `<task-notification>` and the side-sessions-event frame, so a wake frame does not open a relay turn. PR 5087 (not merged; branch relay-frames-derived) would derive `ONE_LINE_FRAMES` from `QUEUED_NOTICE_FRAMES` minus `NOT_ONE_LINE_HEADS`. That takes `<wake>` and the other MACHINE_TAGS and NOTICE_FRAMES entries, except `<system-reminder>` and `<ci-monitor-event>`, so the one-line guard may judge a turn that a wake started, which could widen debt one-line-guard-vs-pace-report. Unmeasured: whether check-in turns arrive as wake frames. Seen: 2026-12-20 x1
+>>>>>>> origin/main

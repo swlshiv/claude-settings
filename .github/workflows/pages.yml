@@ -13,6 +13,12 @@ on:
 
 permissions: {}
 
+# Every run step goes through bin/hang-shell, which stops it only on a hang (decision hang-stop). A step with its own
+# shell: names that shell in the same line. No job and no step sets timeout-minutes (decision time-limits-end-hangs-only).
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
 jobs:
   write:
     # One writer at a time: the group is one run going and one pending, and a newer pending run replaces an older one.
@@ -21,7 +27,6 @@ jobs:
       group: pages
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 60 # provisional
     permissions:
       contents: write
     steps:
