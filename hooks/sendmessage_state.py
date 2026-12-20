@@ -8,8 +8,8 @@ something that changes its work). Spec: docs/decisions/agent-model-cap.md, the S
 
 - The past-ruling check runs first and calls no model. A message that settles a question ("settled",
   "no owner item", "already ruled", "already decided"; not after `not` or `n't`) and cites a decision gets a
-  read of the `"ref":` lines under roadmap/rulings, in the repo of the payload's cwd: one `ref` listing, then
-  one `grep` of the local ref `roadmap` and `origin/roadmap`, both when both exist; never a fetch. It refuses,
+  read of the `"ref":` lines of the ruled store (lint/ruled_store.py), in the repo of the payload's cwd: one `ref`
+  listing, then one `grep` of the record branch, local and origin, both when both exist; never a fetch. It refuses,
   rule `past-ruling`, when a ruling's supersedes ref names a cited decision. A ref that quotes a sentence
   refuses only when the message shares two of its key words; a bare-slug or docs-path ref with no sentence
   refuses always, and prose that names a decision with no sentence after it refuses never. Why: a
@@ -80,9 +80,6 @@ GO_INSTEAD = ("Instead, reply to the session id in the `from` of the message you
 TRANSCRIPT_SCAN_MAX = 16 << 20  # bytes read from the end of the sender's transcript to find a peer message (a full miss reads in 20 to 85 ms)
 PAST_RULE = "past-ruling"
 PAST_RULE_CITE = "(decision question-form, a settled answer must not rest on a decision a later ruling replaced)"
-RULINGS_PATH = "roadmap/rulings"
-STORE_REFS = ("refs/heads/roadmap", "refs/remotes/origin/roadmap")  # local first; a stale local ref must not hide origin
-REF_LINE = re.compile(r"^[^:]+:" + RULINGS_PATH + r"/([^:/]+)\.json:(.*)$")  # <ref>:<path>:<line>
 REF_VALUE = re.compile(r'"ref":\s*("(?:[^"\\]|\\.)*")')  # a line may hold several refs
 SETTLING = re.compile(r"\bsettled\b|\bno owner item\b|\balready (?:ruled|decided)\b|\bowner already decided\b", re.I)
 NEGATED = re.compile(r"(?:\bnot|n['\u2019]t)\s+(?:yet\s+)?$", re.I)  # right before a settling phrase: it settles nothing
@@ -230,43 +227,51 @@ def key_words(text, slug=""):
 
 
 def read_rulings(root):
-    """({ruling id: [(slug, sentence)]}, state) from the `"ref":` lines under roadmap/rulings of the local ref
-    `roadmap` and of `origin/roadmap`, both read when both exist, through ONE `git grep`. A first `git for-each-ref`
-    says which exist. state is "ok", "absent" (no repo, or neither ref) or "unreadable: <why>". The file stem is
-    the ruling id. Never fetches. One deadline (RULINGS_TIMEOUT) covers both starts."""
+    """({ruling id: [(slug, sentence)]}, state) from the ruled store's `"ref":` lines on the record branch, local and
+    origin, both read when both exist (lint/ruled_store.py, the one reader). A first `git for-each-ref` says which
+    exist. state is "ok", "absent" (no repo, or neither ref) or "unreadable: <why>". Never fetches. One deadline
+    (RULINGS_TIMEOUT) covers both starts."""
     import question_form
-    if question_form._git_root_of(root) is None:
+    repo = question_form._git_root_of(root)
+    if repo is None:
         return {}, "absent"
+    lint = os.path.join(HERE, "..", "lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
+    try:
+        import ruled_store
+    except Exception as exc:
+        return {}, "unreadable: %s" % type(exc).__name__
+    pair, why = ruled_store.record_refs(repo)
+    if why:
+        return {}, why
     deadline = time.monotonic() + RULINGS_TIMEOUT
     env = dict(os.environ, LC_ALL="C")
 
-    def git(*args):
-        proc = _nowindow.run(["git", "-C", root, *args], stdin=subprocess.DEVNULL, capture_output=True,
+    def git(argv):
+        proc = _nowindow.run(["git", "-C", root, *argv[1:]], stdin=subprocess.DEVNULL, capture_output=True,
                              timeout=max(0.1, deadline - time.monotonic()), env=env)
-        return proc.returncode, proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace")
+        return subprocess.CompletedProcess(argv, proc.returncode, proc.stdout.decode("utf-8", "replace"),
+                                           proc.stderr.decode("utf-8", "replace"))
 
     # The ref list is a separate start, because git grep cannot skip a ref that does not resolve.
-    code, out, err = git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
-    if code:
-        return {}, "unreadable: git for-each-ref exit %d: %s" % (code, " ".join(err.split())[:120])
-    have = set(out.split())
-    refs = [r for r in STORE_REFS if r in have]
+    listed = git(["git", "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"])
+    if listed.returncode:
+        return {}, "unreadable: git for-each-ref exit %d: %s" % (listed.returncode, " ".join(listed.stderr.split())[:120])
+    have = set(listed.stdout.split())
+    refs = [r for r in reversed(pair) if r in have]  # local first
     if not refs:
         return {}, "absent"
-    code, out, err = git("grep", "-I", "--no-color", "-e", '"ref":', *refs, "--", RULINGS_PATH)
-    # Exit 1 with no stderr is "no ref lines". Exit 1 with stderr is a blob git could not read.
-    if code not in (0, 1) or err.strip():
-        return {}, "unreadable: git grep exit %d: %s" % (code, " ".join(err.split())[:120])
+    rows, why = ruled_store.ruling_ref_lines(refs, git)
+    if why:
+        return {}, why
     rulings = {}
-    for line in out.splitlines():
-        match = REF_LINE.match(line)
-        if not match:
-            return {}, "unreadable: odd git grep line"
-        for value in REF_VALUE.findall(match.group(2)):
+    for rid, line in rows:
+        for value in REF_VALUE.findall(line):
             try:
-                rulings.setdefault(match.group(1), []).extend(ref_decisions(json.loads(value)))
+                rulings.setdefault(rid, []).extend(ref_decisions(json.loads(value)))
             except ValueError:
-                return {}, "unreadable: bad JSON in a ref of " + match.group(1)
+                return {}, "unreadable: bad JSON in a ref of " + rid
     return rulings, "ok"
 
 
