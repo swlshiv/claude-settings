@@ -1,0 +1,1 @@
+- yes-no-hint-wording: The yes/no hint in `hooks/call_judge.py` says "not a refusal" even beside a refusal, its comments say "deny", and the form is spelled "yes or no", "yes-or-no" and "yes/no". Seen: 2026-12-19 x1

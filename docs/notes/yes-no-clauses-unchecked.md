@@ -1,0 +1,1 @@
+- yes-no-clauses-unchecked: In `output-styles/shiv-stylisms.md`, rule `style-question-form`, no check reads the yes/no clauses (the Problem line ends in `?`, the page title holds the question, the options are Yes and No), and the sentence does not say so. Seen: 2026-12-19 x1
