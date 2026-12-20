@@ -1,0 +1,1 @@
+- mail-sent-line-two-copies: The success line of `mail send` has no shared constant. bin/mail prints it and lint/_transcript.py `MAIL_SENT_RE` matches it, and the test fixtures write it by hand. A change of the wording in bin/mail stops the guards counting mail, and no test goes red. Decision: session-messages. Seen: 2026-12-20 x1
