@@ -2238,6 +2238,51 @@ async function copyAfterDenied(page, it, key) {
   return page.evaluate(() => window.__copied);
 }
 
+// A refused Send, then a refused clipboard: the read-only copy box opens under the bar.
+async function openCopyBoxAfterDenied(page, it, key) {
+  await choose(page, it, key);
+  await send(page);
+  await page.locator("#barStatus", { hasText: "Not saved (denied)" }).waitFor();
+  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => { throw new Error("refused"); } } }); });
+  await page.click("#copy");
+  await page.waitForFunction(() => !document.getElementById("copyBox").hidden, null, { timeout: 3000 }).catch(() => {});
+}
+
+// The open copy box lifts the bar's floor, and the bar may not pass the approved cap, max(40dvh, 15rem). The cap binds only when the bar's
+// content is taller than it: the two-row box leaves the bar at its content's height, so the red run makes the box taller.
+test("the bar with the copy box open after a refused Send stays within max(40dvh, 15rem) at 390 by 500, with the box, the Send row and the status line in view", async (t) => {
+  const page = await open(t, { items: [DECISION, SECOND], failSet: true, viewport: { width: 390, height: 500 } }); if (!page) return;
+  await installShown(page);
+  await openCopyBoxAfterDenied(page, SECOND, "a");
+  assert.equal(await page.evaluate(() => !document.getElementById("copyBox").hidden), true, "the refused clipboard did not open the copy box at 390 by 500");
+  const cap = await page.evaluate(() => Math.max(0.4 * innerHeight, 15 * parseFloat(getComputedStyle(document.documentElement).fontSize)));
+  const barH = await page.evaluate(() => document.querySelector(".bar").getBoundingClientRect().height);
+  assert.ok(barH <= cap, `with the copy box open at 390 by 500 the bar is ${barH}px, over its cap of ${cap}px`);
+  for (const sel of ["#copyBox", "#send", "#barStatus"]) {
+    const shown = await page.evaluate((s) => window.__shown(s), sel);
+    assert.ok(shown >= 0.9, `with the copy box open at 390 by 500, ${sel} is ${Math.round(shown * 100)}% in view`);
+  }
+});
+
+test("an answer change closes the copy box that a refused Send opened", async (t) => {
+  const page = await open(t, { items: [DECISION, SECOND], failSet: true }); if (!page) return;
+  await openCopyBoxAfterDenied(page, SECOND, "a");
+  assert.equal(await page.evaluate(() => !document.getElementById("copyBox").hidden), true, "the refused clipboard did not open the copy box");
+  await choose(page, SECOND, "b");
+  assert.equal(await page.evaluate(() => document.getElementById("copyBox").hidden), true, "an answer change left the copy box open");
+});
+
+test("a Send that succeeds closes the copy box that a refused Send opened", async (t) => {
+  const page = await open(t, { items: [DECISION, SECOND] }); if (!page) return;
+  await page.evaluate(() => { window.__failAnswers = true; });
+  await openCopyBoxAfterDenied(page, SECOND, "a");
+  assert.equal(await page.evaluate(() => !document.getElementById("copyBox").hidden), true, "the refused clipboard did not open the copy box");
+  await page.evaluate(() => { window.__failAnswers = false; });
+  await send(page);
+  await page.waitForFunction(() => document.getElementById("copyBox").hidden, null, { timeout: 3000 }).catch(() => {});
+  assert.equal(await page.evaluate(() => document.getElementById("copyBox").hidden), true, "a Send that succeeded left the copy box open");
+});
+
 test("the Copy line does not print the old note 'accepted pick' of a saved answer", async (t) => {
   const page = await open(t, { items: [DECISION, SECOND], answers: LEGACY_PICK, failSet: true }); if (!page) return;
   assert.equal(await copyAfterDenied(page, SECOND, "a"), "27 a, 28 a");
