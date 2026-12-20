@@ -675,16 +675,16 @@ HOT_PATH_ROWS = (
     (".github/workflows/lane-touched-tests.yml", "checks_windows_merge code guard checks_guard"),  # tests/guard/s43885 reads it
     (".github/guard-inputs.txt", "checks_windows_merge code guard checks_guard"),  # merge/test_merge.py reads it
     (".github/workflows/cancel-on-close.yml", "code"),  # lint/test_cancel_on_close.py reads it
-    (".github/scripts/cancel_closed_pr_runs.py", "checks_windows_rest checks_windows_sweep code"),  # hooks/test_nowindow.py names it
+    (".github/scripts/cancel_closed_pr_runs.py", "checks_windows_merge checks_windows_rest checks_windows_sweep code guard checks_guard"),  # hooks/test_nowindow.py names it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("tests/lift_line.py", "checks_windows checks_windows_rest checks_windows_sweep checks_macos code guard checks_guard"),  # hooks suites and tests/guard import it
-    ("skills/project-ops/scripts/scaffold.py", "code"),  # skills/project-ops/tests/test_scaffold.py runs it
+    ("skills/project-ops/scripts/scaffold.py", "checks_windows_merge checks_windows_rest code guard checks_guard"),  # skills/project-ops/tests/test_scaffold.py runs it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/project-ops/templates/runner-state.json", "code"),  # skills/project-ops/tests/test_runner_state.py reads it
-    ("skills/waiting-page/stale_pages.py", "checks_windows_rest code shoot guard checks_guard shell_macos"),  # hooks/test_session_start.py loads it, and hooks/test_question_form.py reaches it through question_form.py: both in checks-windows-rest steps; tests/guard/s25539 copies it
-    ("skills/waiting-page/splice.py", "checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # stale_pages.py imports it (the two rest suites above), and export_page.py imports it: janitor/test_sweep.py (sweep, checks_windows_sweep) and test_export_page.py (shoot); tests/guard/s25539 copies it
+    ("skills/waiting-page/stale_pages.py", "checks_windows_merge checks_windows_rest code shoot guard checks_guard shell_macos"),  # hooks/test_session_start.py loads it, and hooks/test_question_form.py reaches it through question_form.py: both in checks-windows-rest steps; tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/waiting-page/splice.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # stale_pages.py imports it (the two rest suites above), and export_page.py imports it: janitor/test_sweep.py (sweep, checks_windows_sweep) and test_export_page.py (shoot); tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/waiting-page/page.html", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); tests/guard/s25539 copies it; skills/waiting-page/tests/page.test.mjs (shoot)
     ("skills/waiting-page/tests/placement_cases.json", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); skills/waiting-page/tests/page.test.mjs reads it (shoot)
-    ("skills/waiting-page/export_page.py", "checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # janitor/sweep.py loads it for SECRET_SHAPES (sweep, checks_windows_sweep, checks_windows_rest); test_export_page.py (shoot)
-    ("skills/waiting-page/page_check.py", "checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py imports it, so every reader of export_page.py reads it: janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep, checks_windows_rest); hooks/test_waiting_export.py runs export_page.py by path (checks_windows_rest); test_export_page.py (shoot); the sim-test suite (shell_macos)
+    ("skills/waiting-page/export_page.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # janitor/sweep.py loads it for SECRET_SHAPES (sweep, checks_windows_sweep, checks_windows_rest); test_export_page.py (shoot); a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/waiting-page/page_check.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py imports it, so every reader of export_page.py reads it: janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep, checks_windows_rest); hooks/test_waiting_export.py runs export_page.py by path (checks_windows_rest); test_export_page.py (shoot); the sim-test suite (shell_macos); a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/waiting-page/check_designs.mjs", "code shoot guard checks_guard"),  # the arm's sample: test_export_page.py runs it (shoot, EXPORT_SUITE_FILES); hooks/guard_pages.py runs it (guard)
     ("bin/ste-changed", "code"),  # actions/ste-lint/test_action.py runs it
     ("bin/ste-changed.cmd", "code"),  # no suite runs it by name: the Windows launcher of bin/ste-changed, which actions/ste-lint/test_action.py runs
@@ -1455,7 +1455,7 @@ class DerivedRows(unittest.TestCase):
 
     def test_derived_rows_are_the_files_the_table_arms_take(self):
         rows = scope_rows()
-        self.assertIn(".github/scripts/nightly-skip.py", rows, "the derivation finds no row of a literal arm after *.md")
+        self.assertIn(".github/scripts/cancel_closed_pr_runs.py", rows, "the derivation finds no row of a literal arm after *.md")
         self.assertTrue(any(r.startswith("skills/waiting-page/") for r in rows), "the derivation finds no waiting-page row")
         self.assertNotIn("README.md", rows, "a *.md file is no row: the *.md arm takes it before the arms that follow")
 
