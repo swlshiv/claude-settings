@@ -6,6 +6,8 @@
 
 **Decision.** `merge-needs-current-base` (the clean merge check and its cost line).
 
-**Retire.** None yet. Close when the merge runs the suites the merged tree reaches, or when a red main after a merge is reverted first (`git-red-main-reverts`).
+**Retire.** None yet. Close when the merge runs the suites the merged tree reaches, or when the ready pass runs on the head merged with its base (`--fast-checks` already dry-merges), or when a red main after a merge is reverted first (`git-red-main-reverts`).
 
 Fix: none built.
+
+Seen: 2026-12-19 x2
