@@ -168,7 +168,7 @@ function Box(p = {}, ...kids) {
   const d = document.createElement('div'); d.className = 'bx' + (p.cls ? ' ' + p.cls : ''); const s = d.style
   s.flexDirection = p.flexDirection || 'row'
   if (p.gap) s.gap = SPACE[p.gap]
-  if (p.width != null) { s.width = p.width; s.flexShrink = '0' }
+  if (p.width != null) { s.width = p.width; s.flexShrink = '1' }
   if (p.flexGrow) { s.flexGrow = p.flexGrow; s.flexBasis = '0' }
   if (p.backgroundColor) s.background = tk(p.backgroundColor)
   if (p.alignItems) s.alignItems = p.alignItems
@@ -188,7 +188,6 @@ function Text(p = {}, str) {
   if (p.small) s.style.fontSize = '12.5px'
   if (p.width) { s.style.width = p.width; s.style.flexShrink = '0' }
   if (p.hidden) s.setAttribute('aria-hidden', 'true')
-  if (p.title) s.title = p.title
   s.dataset.el = 'Text'; s.textContent = str; return s
 }
 // A Button here only changes the view. It never writes a draft, a message or an ack: a press carries no origin.
@@ -214,7 +213,7 @@ const promptLine = d => `Message from ${FROM} sent ${d.clock}: ${d.text}`
 
 // ---- Direction: Tally first. Every message on one scroll, newest first. Each leads with a tally bar of its states, and
 // its sessions group by state, worst first. The draft sits last, next to the prompt where /intercom confirm is typed.
-function glyph(st) { return Text({ color: ST[st].key, width: '1.1em', title: st }, ST[st].glyph) }
+function glyph(st) { return Text({ color: ST[st].key, width: '1.1em', hidden: true }, ST[st].glyph) }
 const countOf = rows => { const n = {}; for (const [, st] of rows) n[st] = (n[st] || 0) + 1; return n }
 
 // The tally bar: one zone Box per state that shows, worst first, each a whole-percent width of its share (the brake bar's
@@ -223,7 +222,7 @@ function tallyBar(rows) {
   const n = countOf(rows), keys = ORDER.filter(k => n[k]), total = rows.length
   let left = 100
   const widths = keys.map((k, i) => { const w = i === keys.length - 1 ? left : Math.round(n[k] / total * 100); left -= w; return w })
-  return Box({ gap: 'xs', width: '100%', cls: 'tally', id: 'tally', lab: 'New: tally bar' }, keys.map((k, i) => Box({ flexGrow: widths[i], backgroundColor: ST[k].key })))
+  return Box({ gap: 'xs', width: '100%', cls: 'tally', id: 'tally', lab: 'New: tally bar' }, keys.map((k, i) => Box({ width: widths[i] + '%', backgroundColor: ST[k].key })))
 }
 
 function stateGroups(m) {

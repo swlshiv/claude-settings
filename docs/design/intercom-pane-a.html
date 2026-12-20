@@ -167,7 +167,7 @@ function Box(p = {}, ...kids) {
   const d = document.createElement('div'); d.className = 'bx' + (p.cls ? ' ' + p.cls : ''); const s = d.style
   s.flexDirection = p.flexDirection || 'row'
   if (p.gap) s.gap = SPACE[p.gap]
-  if (p.width != null) { s.width = p.width; s.flexShrink = '0' }
+  if (p.width != null) { s.width = p.width; s.flexShrink = '1' }
   if (p.flexGrow) { s.flexGrow = p.flexGrow; s.flexBasis = '0' }
   if (p.backgroundColor) s.background = tk(p.backgroundColor)
   if (p.alignItems) s.alignItems = p.alignItems
@@ -187,7 +187,6 @@ function Text(p = {}, str) {
   if (p.small) s.style.fontSize = '12.5px'
   if (p.width) { s.style.width = p.width; s.style.flexShrink = '0' }
   if (p.hidden) s.setAttribute('aria-hidden', 'true')
-  if (p.title) s.title = p.title
   s.dataset.el = 'Text'; s.textContent = str; return s
 }
 // A Button here only changes the view. It never writes a draft, a message or an ack: a press carries no origin.
@@ -212,7 +211,8 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const promptLine = d => `Message from ${FROM} sent ${d.clock}: ${d.text}`
 
 // ---- Direction: Message first. The pane shows one item, the draft or one message, as the prompt each session reads.
-function glyph(st) { return Text({ color: ST[st].key, width: '1.1em', title: st }, ST[st].glyph) }
+// The host's Text takes no title or label, so a glyph row carries no state word for a screen reader (notes, Open).
+function glyph(st) { return Text({ color: ST[st].key, width: '1.1em' }, ST[st].glyph) }
 function sessionRowBox(s, st, opt) {
   // One row: the state (glyph, or word), the short id, the activity, then the branch, which takes what room is left.
   const lead = st == null ? null : opt === 'word' ? Text({ color: ST[st].key, width: '8.6em' }, st) : glyph(st)
@@ -304,7 +304,7 @@ function picker(items, v) {
   // Each message Button leads with the glyph of its worst state, so a refusal shows before its view opens.
   const worst = m => ORDER.find(k => m.rows.some(r => r[1] === k))
   return Box({ gap: 'xs', flexWrap: true, id: 'picker', lab: 'New: item picker' }, items.map((it, i) => Button({ key: 'view-' + i, variant: i === v ? 'primary' : undefined, pressed: i === v },
-    it.kind === 'draft' ? null : Text({ color: i === v ? undefined : ST[worst(it.m)].key, title: worst(it.m) }, ST[worst(it.m)].glyph),
+    it.kind === 'draft' ? null : Text({ color: i === v ? undefined : ST[worst(it.m)].key }, ST[worst(it.m)].glyph),
     it.kind === 'draft' ? 'Draft' : `${it.m.due}${it.m.late ? ', late' : ''}: ${it.m.text.length > 12 ? it.m.text.slice(0, 11) + '\u2026' : it.m.text}`)))
 }
 
