@@ -2409,9 +2409,11 @@ _service_lifts: list = []  # the names an in service grant lifted in this call (
 # the call. A hook prints one JSON object: guard_handoff.audit_flag_clear_after_allow prints the lines on the allow path, and
 # a lift in refuse() carries them in its own line. A refusal drops them.
 CALL_CONTEXT: list = []
-# The tool_input fields to replace on a call that rules allow. guard_handoff.audit_flag_clear_after_allow prints them as
-# one updatedInput, in the same object as the lines above, with no permissionDecision.
-CALL_INPUT: dict = {}
+# The rewritten tool input of the call judged, whole, at most one. It goes out as `updatedInput`, with no permissionDecision,
+# in the same object as CALL_CONTEXT: on the allow path and on a lift. A refusal or an ask drops it. judge() puts the
+# filled input there (guard_agent_spawn.spawn_fill); on the allow path guard_inject.inject puts the prior-work block on its
+# prompt.
+CALL_REWRITE: list = []
 # The --prior-work run that backed this call's Prior work line (a search_claims.Search), left by guard_merge._run_gap for
 # guard_inject. At most one item.
 CALL_BACKING_RUN: list = []
@@ -2467,9 +2469,10 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
                     return True  # a later refusal of this call carries the notice, so stdout holds one object
                 # Claude never sees the stderr of a hook that exits 0, so the lift goes on stdout as one context line with
                 # no permissionDecision. Compact separators keep it short; it grows by one rule name for each rule lifted in the call.
-                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                                         "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT)}},
-                                 separators=(",", ":")))
+                block = {"hookEventName": "PreToolUse", "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT)}
+                if CALL_REWRITE:
+                    block["updatedInput"] = CALL_REWRITE[0]
+                print(json.dumps({"hookSpecificOutput": block}, separators=(",", ":")))
                 sys.exit(0)
     record(tool, decision, rule, matched)
     # A reason that ends with COMPLY_TAIL keeps it last: the notice and the override line go before it.

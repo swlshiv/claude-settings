@@ -1204,9 +1204,9 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
     sent: the hold keeps the session until the audit agent ends (audit_hold_judge). A bare `git show` of a
     pointed plan counts as its read here, so a refused one counts for nothing (reread_check.note_plan_show). Then
     print the write's warnings (HANDOFF_WARNINGS) as one systemMessage, with the rules' context lines
-    (guard_core.CALL_CONTEXT) and the input rewrite (guard_core.CALL_INPUT) in the same JSON object.
-    When judge() let the call through (`allowed`), it first runs guard_inject.inject, which may fill CALL_INPUT; an error
-    there is one stderr line and no rewrite.
+    (guard_core.CALL_CONTEXT) and a spawn's rewritten input (guard_core.CALL_REWRITE) in the same JSON object.
+    When judge() let the call through (`allowed`), it first runs guard_inject.inject, which may put a block on the
+    prompt in CALL_REWRITE; an error there is one stderr line and leaves CALL_REWRITE as it was.
     The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
@@ -1224,15 +1224,14 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
     if HANDOFF_WARNINGS:
         out["systemMessage"] = "Handoff: " + " ".join(HANDOFF_WARNINGS)
         del HANDOFF_WARNINGS[:]
-    specific = {}
+    block = {}
     if guard_core.CALL_CONTEXT:
-        specific["additionalContext"] = " ".join(guard_core.CALL_CONTEXT)
+        block["additionalContext"] = " ".join(guard_core.CALL_CONTEXT)
         del guard_core.CALL_CONTEXT[:]
-    if guard_core.CALL_INPUT:
-        specific["updatedInput"] = dict(payload.get("tool_input") or {}, **guard_core.CALL_INPUT)
-        guard_core.CALL_INPUT.clear()
-    if specific:
-        out["hookSpecificOutput"] = dict(specific, hookEventName="PreToolUse")
+    if guard_core.CALL_REWRITE:
+        block["updatedInput"] = guard_core.CALL_REWRITE.pop()
+    if block:
+        out["hookSpecificOutput"] = dict(block, hookEventName="PreToolUse")
     if out:
         try:
             print(json.dumps(out))

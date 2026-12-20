@@ -428,8 +428,10 @@ Other tools, in `judge` order:
                        (hooks/guard_inject.py), which refuses nothing.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
-                       (haiku < sonnet < opus), or that names no model where the role has no `model:`
-                       pin and no default model is set. An Explore whose brief's first line
+                       (haiku < sonnet < opus), an Agent or Task spawn that names a model below its row,
+                       or a spawn left with no model where the role has no `model:` pin and no default
+                       model is set. Before these checks, spawn_fill gives an Agent or Task call the model
+                       and the effort it does not name, from its row (sent as updatedInput). An Explore whose brief's first line
                        carries the `Audit:` marker, a reviewer on a later-round brief, a reviewer
                        whose brief's first non-blank line starts with `Fix check` (up to Sonnet;
                        owner item 444 a) and every Opus spawn pass it. A reviewer's refusal names
@@ -1341,6 +1343,7 @@ while True:
             lift_passed_hit,
             opus_spawn_hit,
             loop_where,
+            spawn_fill,
         )
         _loading = "guard_brief"
         import guard_brief  # noqa: F401  its names come in by the from-import below
@@ -2260,6 +2263,17 @@ def judge(payload) -> None:
     cwd = payload.get("cwd", "") or os.getcwd() or ""
     if not isinstance(cwd, str):
         cwd = ""
+    # The fill comes before every check, so each one, the veto below included, judges the input the call will run with.
+    # A fill that fails leaves the input as the call sent it, and every rule still runs.
+    del guard_core.CALL_REWRITE[:]
+    try:
+        filled = spawn_fill(tool, tool_input)
+    except Exception as exc:
+        record(tool, "crash", "guard-crash", cap_safe("spawn_fill " + type(exc).__name__ + ": " + str(exc), 200))
+        filled = None
+    if filled:
+        tool_input = filled
+        guard_core.CALL_REWRITE.append(filled)
     guard_core.set_override_veto(lambda: never_lifted(payload, tool, tool_input, cwd))
     session_home_keep(payload, tool, cwd)  # rule session-home's record, kept before any refusal can end the call
     # 0, handoff-unread. After compaction, no call the guard judges runs from the main session until it reads its handoff.
@@ -2405,7 +2419,8 @@ def judge(payload) -> None:
     # The owner's model hold (his judged word for a model, held_model) is read for a spawn call only, and replaces the row
     # of the roles it covers with his model as the ceiling (role_hold_verdict).
     hold = held_model(payload) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else None
-    role_reason, role_matched, role_unread = role_model_check(tool, tool_input, hold)
+    role_reason, role_matched, role_unread = role_model_check(
+        tool, tool_input, hold, lambda model, role: owner_names_model(payload, model, role))
     if role_unread:
         record(tool, "noted", "agent-role-model-unread", role_matched)
     if role_reason:
@@ -2794,6 +2809,7 @@ def main() -> None:
         # Fail open, but never silently: a crash that hides a rule must show in the log.
         record(str(payload.get("tool_name", "")), "crash", "guard-crash",
                cap_safe(type(exc).__name__ + ": " + str(exc), 200))
+        del guard_core.CALL_REWRITE[:]  # a call that was not judged whole keeps its own input
         audit_flag_clear_after_allow(payload, allowed=False)  # the failed-open spawn runs, so the audit it owed is sent
         reread_check.agent_rewrite(payload)  # the failed-open write runs, so the main session owes a read of it
         sys.exit(0)  # fail open on a guard defect

@@ -2,7 +2,7 @@
 (rule spawn-searches-existing-builds, decision of the same name).
 
 This family refuses nothing. guard_handoff.audit_flag_clear_after_allow calls `inject(payload)` once judge() has let a call
-through, and prints the rewrite it leaves in guard_core.CALL_INPUT. The words searched are those of the session's own
+through, and prints the input it leaves in guard_core.CALL_REWRITE. The words searched are those of the session's own
 `bin/item-search --prior-work` run that backed the brief's Prior work line, never words picked from the brief: the spawn
 check (guard_merge._run_gap) leaves that run in guard_core.CALL_BACKING_RUN, so no transcript is read twice. The search
 and the wait for another spawn's search end with the hook's own budget (guard_merge.ready_budget_left).
@@ -199,8 +199,8 @@ def _search(run, cwd, git, session):
 
 
 def inject(payload) -> None:
-    """Leave in guard_core.CALL_INPUT the spawn's prompt with the block after it, when `payload` is a spawn that must name
-    prior work and a run of this session backed it. A prompt that already holds the block's first line gets no second
+    """Put the block after the spawn's prompt in guard_core.CALL_REWRITE, when `payload` is a spawn that must name prior
+    work and a run of this session backed it. The input judge() filled there keeps its other fields. A prompt that already holds the block's first line gets no second
     one. A cwd in no git repo gets no search. A search that does not finish still adds a block that says so."""
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
     tool_input = payload.get("tool_input")
@@ -226,4 +226,5 @@ def inject(payload) -> None:
     report = _report(out) if out is not None else None
     searched = " ".join(run.literal)
     block = [MARK, QUOTED, "words searched: " + searched] + (report or [NOT_FINISHED % searched]) + [STOP]
-    guard_core.CALL_INPUT["prompt"] = prompt + "\n\n" + "\n".join(block)
+    filled = next(iter(guard_core.CALL_REWRITE), tool_input)
+    guard_core.CALL_REWRITE[:] = [dict(filled, prompt=prompt + "\n\n" + "\n".join(block))]
