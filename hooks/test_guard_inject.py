@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -54,9 +55,11 @@ BROKEN_INJECT = ("try:\n"
                  "    guard_inject.inject = _boom")
 STUB = r'''#!%(python)s
 # Test stub for the guard's prior-work search tool (hooks/test_guard_inject.py). It logs its argv, holds until the
-# release file exists (or CAP seconds pass), prints the case's output, and exits with the case's code.
+# release file exists (or CAP seconds pass), prints the case's output, and exits with the case's code. With CHILD set,
+# it first starts one child that sleeps CAP seconds, and writes the child's pid to CHILD.
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -65,8 +68,15 @@ OUT = %(out)r
 CODE = %(code)r
 RELEASE = %(release)r
 CAP = %(cap)r
+CHILD = %(child)r
 with open(COUNT, "a", encoding="utf-8") as handle:
     handle.write(json.dumps(sys.argv[1:]) + "\n")
+if CHILD:
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(%(cap)r)"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with open(CHILD + ".tmp", "w", encoding="utf-8") as handle:
+        handle.write(str(child.pid))
+    os.replace(CHILD + ".tmp", CHILD)   # the pid appears whole or not at all
 deadline = time.time() + CAP
 while RELEASE and not os.path.exists(RELEASE) and time.time() < deadline:
     time.sleep(0.05)
@@ -214,6 +224,7 @@ class Case:
         self.count = os.path.join(self.folder, "starts.txt")
         self.release = os.path.join(self.folder, "release")
         self.tool = os.path.join(self.folder, "prior_hits_tool.py")
+        self.grandchild_file = os.path.join(self.folder, "grandchild.pid")
         self.children = []
         self.serial = 0
         self._config = None
@@ -231,13 +242,15 @@ class Case:
         self._config.__exit__(*exc)
         return False
 
-    def stub(self, out="", code=0, hold=False, cap=30):
-        """Write the stub tool with this output and exit code. `hold` makes it wait for self.release (or `cap` seconds)."""
+    def stub(self, out="", code=0, hold=False, cap=30, grandchild=False):
+        """Write the stub tool with this output and exit code. `hold` makes it wait for self.release (or `cap` seconds).
+        `grandchild` makes it start a child that sleeps `cap` seconds, and write the child's pid to self.grandchild_file."""
         out_path = os.path.join(self.folder, "out-%d.txt" % len(self.children))
         with open(out_path, "wb") as handle:
             handle.write(out.encode("utf-8"))
         source = STUB % {"python": sys.executable, "count": self.count, "out": out_path, "code": code,
-                         "release": self.release if hold else "", "cap": cap}
+                         "release": self.release if hold else "", "cap": cap,
+                         "child": self.grandchild_file if grandchild else None}
         with open(self.tool, "w", encoding="utf-8") as handle:
             handle.write(source)
         os.chmod(self.tool, 0o755)
@@ -339,6 +352,22 @@ def wait_for(predicate, cap, procs=()):
             return predicate()
         time.sleep(0.05)
     return predicate()
+
+
+def pid_in(path):
+    """The pid the search stub wrote to `path`, or None while the file is not there."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return int(handle.read())
+    except (OSError, ValueError):
+        return None
+
+
+def running(pid):
+    """True while process `pid` runs. A zombie has ended, though ps still lists its pid, so its state decides."""
+    done = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+    state = done.stdout.strip()
+    return bool(state) and not state.startswith("Z")
 
 
 @case
@@ -863,9 +892,10 @@ def hit_lines_sit_inside_a_nonce_wrapper():
 
 
 @case
-def broken_guard_inject_import_leaves_plain_verdicts_unchanged():
-    """I27. With guard_inject unable to import, a plain call keeps the verdict it gets with the import working: `echo hi`
-    stays allowed, and `rm -rf /` keeps its own refusal. The control is the same call with no broken import."""
+def broken_guard_inject_import_refuses_the_call():
+    """I27. With guard_inject unable to import, the guard refuses every call, `echo hi` included, with its guard-crash line:
+    a missing guard part refuses (decision guard-hooks-fail-closed). The control is the same call with the import working:
+    that call carries no guard-crash line."""
     with Case() as c:
         c.stub(RUN_OUT)
         transcript = c.transcript([])
@@ -874,11 +904,12 @@ def broken_guard_inject_import_leaves_plain_verdicts_unchanged():
             payload = bash(c.repo, transcript, command)
             control = hook_of(c.run(payload)[0])
             broken = hook_of(c.run(payload, pre=BROKEN_IMPORT)[0])
-            got = (broken.get("permissionDecision"), broken.get("permissionDecisionReason"))
-            want = (control.get("permissionDecision"), control.get("permissionDecisionReason"))
-            problems += expect(got == want,
-                               "with guard_inject unable to import, %r gets decision and reason %r, want the control's %r"
-                               % (command, str(got)[:160], str(want)[:160]))
+            problems += expect(not str(control.get("permissionDecisionReason", "")).startswith("guard-crash:"),
+                               "with the import working, %r carries the guard-crash line: %r"
+                               % (command, str(control.get("permissionDecisionReason"))[:160]))
+            problems += expect(denied(broken) and str(broken.get("permissionDecisionReason", "")).startswith("guard-crash:"),
+                               "with guard_inject unable to import, %r is not refused with the guard-crash line: %r"
+                               % (command, str(broken)[:160]))
         return problems
 
 
@@ -985,6 +1016,32 @@ def retired_timeout_variable_does_not_bound_the_search():
         block = block_lines(hook["updatedInput"].get("prompt", ""))
         return expect("docs/decisions/feed.md:1: Prune the stale feed." in block,
                       "the retired timeout variable cut the search: the block has no hit line, has %r" % block[:8])
+
+
+@case
+def search_overrun_kills_the_child_the_search_started():
+    """I29. A search that overruns its budget ends its whole process tree: a child the search tool started is gone once the
+    guard has ended. The budget is 5 s (limits_pre), long enough for the stub to start its child before the overrun. The case
+    waits for the child's pid, so a run where no child started fails as that, not as a pass."""
+    with Case() as c:
+        c.stub(RUN_OUT, hold=True, cap=20, grandchild=True)
+        child = c.start(spawn(c.transcript([BACKING]), c.repo, BRIEF), pre=c.limits_pre(5.0))
+        wait_for(lambda: pid_in(c.grandchild_file) is not None, HOLD_CAP, [child])
+        grand = pid_in(c.grandchild_file)
+        out, _ = c.collect(child)
+        if grand is None:
+            return ["the search tool started no child before the overrun, so there was nothing for the guard to kill"]
+        problems = []
+        try:
+            block = block_lines(hook_of(out).get("updatedInput", {}).get("prompt", ""))
+            problems += expect(NOT_FINISHED in block,
+                               "the search did not overrun: the block has no 'search not finished' line: %r" % block[:8])
+            problems += expect(wait_for(lambda: not running(grand), 5),
+                               "the overrun left the search's child running: pid %d" % grand)
+        finally:
+            if running(grand):
+                os.kill(grand, signal.SIGKILL)   # the stub's child is never left behind by a failed run
+        return problems
 
 
 if __name__ == "__main__":
