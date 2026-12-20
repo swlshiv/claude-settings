@@ -1,6 +1,6 @@
 # Concept: load-and-leases
 
-Built from commit 40a07b328a67bb60af9573aa15914e30f3427f40
+Built from commit e94f72c74cb6463dbb3264e2af82df90b968d324
 
 Load and leases covers the caps on how much machine, usage or API budget a session may take, and the leases and locks that one session holds at a time. The caps are load, disk, usage percent, GitHub budget, and the load of a shared box. The leases include the lease on a shared simulator. Each ruling or record that governs one of these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -27,9 +27,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 6b2f08bcc63a99c74807d4caf0430ceb7644a872
+Built from store commit 07fb97a3ecb7bf573cf0a2c304e075a5bf13bc73
 
-Built from records commit 40a07b328a67bb60af9573aa15914e30f3427f40
+Built from records commit e94f72c74cb6463dbb3264e2af82df90b968d324
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -72,9 +72,13 @@ Built from records commit 40a07b328a67bb60af9573aa15914e30f3427f40
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
 - record, no date: "Roster removal is retired; hatless roles keep no hand row" — lease, no step
+- record, no date: "A lane holds its step by a lease, not by its title" — lease, no step
+- record, no date: "Only the lane gives a step lease back" — lease, no step
 - record, 2026-11-15: "The lease replaces the tier file" — lease, no step
 - record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step
 - record, no date: "The lost-work list skips lease branches" — lease, no step
+- record, no date: "A lane proves itself by its branch" — lease, no step
+- record, no date: "The cloud lane probe passed" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, no date: "Measured limit." — gh-api-budget, no step
 - record, no date: "The App reads." — gh-api-budget, no step

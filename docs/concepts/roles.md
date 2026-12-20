@@ -1,6 +1,6 @@
 # Concept: roles
 
-Built from commit 40a07b328a67bb60af9573aa15914e30f3427f40
+Built from commit e94f72c74cb6463dbb3264e2af82df90b968d324
 
 Roles covers the session roles: coordinator, triage, batch runner, consultant, lane, and the owner's own sessions. It says what each role may do and what it may not do, how a session picks its hats, who spawns whom, and how roles hand work and words to each other. Agent roles, such as builder and reviewer, are not on this page. Each ruling or record that governs those roles is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -74,9 +74,9 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 6b2f08bcc63a99c74807d4caf0430ceb7644a872
+Built from store commit 07fb97a3ecb7bf573cf0a2c304e075a5bf13bc73
 
-Built from records commit 40a07b328a67bb60af9573aa15914e30f3427f40
+Built from records commit e94f72c74cb6463dbb3264e2af82df90b968d324
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
@@ -195,9 +195,13 @@ Built from records commit 40a07b328a67bb60af9573aa15914e30f3427f40
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
 - record, no date: "Roster removal is retired; hatless roles keep no hand row" — lease, no step
+- record, no date: "A lane holds its step by a lease, not by its title" — lease, no step
+- record, no date: "Only the lane gives a step lease back" — lease, no step
 - record, 2026-11-15: "The lease replaces the tier file" — lease, no step
 - record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step
 - record, no date: "The lost-work list skips lease branches" — lease, no step
+- record, no date: "A lane proves itself by its branch" — lease, no step
+- record, no date: "The cloud lane probe passed" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
 - record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no… `` — spawn-searches-existing-builds, no step
