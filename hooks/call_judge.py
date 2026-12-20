@@ -494,6 +494,16 @@ def _ask_judge(head, text, what, log_as=None):
         return False
 
 
+def note_odd_answer(cause):
+    """Record an answer the prompt-time reader cannot take as a failed local_time judge call, so its alert names it
+    (decision judge-fail-alert). The call's own shape check passed it, so invoke_model recorded nothing. `cause` is a fixed
+    plain string, never the model's words. decision_watch is read from sys.modules: it is loaded by the judge call that
+    answered, and a light hook pays no import for it."""
+    home = sys.modules.get("decision_watch")
+    if home:
+        home.note_judge_failure("local_time", "error", cause)
+
+
 class AskedModel(str):
     """The model family `model_ask` read: a str that also holds `timing`, the matched-field prefix of the call's durations
     (decision_watch.with_durations), which the override's grant line opens with. A caller that reads only the family
@@ -512,6 +522,7 @@ def model_ask(text, log_as=None):
             return False
         family = str(verdict.get("model")).strip().lower()
         if family not in MODEL_FAMILIES:
+            note_odd_answer("the answer names no model of the list")
             raise ValueError("the answer names no model of the list")
         from decision_watch import with_durations
         asked = AskedModel(family)
@@ -543,6 +554,7 @@ def opus_scope(text, context, log_as=None):
             return None
         roles = verdict.get("roles")
         if not isinstance(roles, list) or not all(isinstance(role, str) for role in roles):
+            note_odd_answer("the answer has no list of roles")
             raise ValueError("the answer has no list of roles")
         return roles
     except Exception as exc:
