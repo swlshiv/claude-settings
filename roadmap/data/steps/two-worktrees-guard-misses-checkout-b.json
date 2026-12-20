@@ -1,0 +1,11 @@
+{
+ "title": "The two-worktrees-one-branch guard lets `git checkout -b <lane> origin/main` pass in a shared worktree",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T14:46:47-06:00",
+ "why": "Banchi triage (lane 008e4132), relayed by the Coordinator at 14:46 CST Dec 20: the guard that stops two worktrees on one branch refuses `git checkout -B` but lets `git checkout -b <lane> origin/main` pass in a shared worktree. Not read or reproduced by triage.",
+ "note": "Related done steps: one-worktree-per-branch (guard two-worktrees-one-branch) and checkout-b-current-branch. Done check: a red test where `git checkout -b <lane> origin/main` in a shared worktree is refused, green with the fix. A guard change, so a build lane. No lane or builder; the Coordinator builds nothing on it.",
+ "source": "message from the Coordinator, Dec 20 2026 (relayed from banchi triage)"
+}
