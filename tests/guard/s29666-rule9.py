@@ -135,7 +135,7 @@ add("lane-one-topic: lane tag with cs-topic alpha and a brief for topic colors i
 add("lane-one-topic: lane tag with cs-topic alpha and a brief for topic alpha is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS + ["cs-topic:alpha"],
     prompt=LANE_GRANT + "\nLane brief: icon-a. Topic: alpha.", effort=LANE_EFFORT_FIELD,
-    model="sonnet", source_url=LANE_SOURCE_URL)
+    model="sonnet", source_url=LANE_SOURCE_URL, transcript=role_path("lane-start-listed"))
 # A start's brief marker must sit on the first line after the Grant line. A marker past a preamble line is read by
 # no one, so this start names topic colors on a lane of topic alpha and passes. The marker-first starts above are
 # its controls: topic alpha is allowed and topic colors is denied.

@@ -35,6 +35,9 @@ LSP_BARE_ID_LINE = "Do the task, then report to session_4711."  # a bare session
 LSP_ADD_REPO = "add_repo"
 LSP_RETRY = "Retry once gh answers"
 LSP_ONE_TOPIC = "cs-topic:one-topic"
+# The all-seven start names another repo, not none: lane-step-dup needs a repo to read the step's carriers in, and a start
+# with no cs-repo tag and no source_url has none, so it would be refused too. lane-repo-tag still refuses this tag.
+LSP_OTHER_REPO = "cs-repo:shivinate7/q_max"
 
 
 def _lsp_log(label, check):
@@ -63,9 +66,10 @@ def _lsp_others(rule):
     return tuple(LSP_REMEDY[other] for other in LSP_ORDER if other != rule) + (LSP_COUNT_WORDS,)
 
 
-def _lsp_one(rule, name, **changes):
-    """A lane start that breaks only `rule`: today's refusal, under its own name, with no count line."""
-    add(LSP_TOKEN + ": " + name, "deny", rule, tool=LANE_TOOL, cwd=LANE_REPO,
+def _lsp_one(rule, name, transcript=None, **changes):
+    """A lane start that breaks only `rule`: today's refusal, under its own name, with no count line. `transcript` is the
+    whole list read a start with a brief step needs (lane-step-dup part one), when the start names one."""
+    add(LSP_TOKEN + ": " + name, "deny", rule, tool=LANE_TOOL, cwd=LANE_REPO, transcript=transcript,
         carries=(LSP_REMEDY[rule],), lacks=_lsp_others(rule), **_lsp_fields(**changes))
 
 
@@ -164,6 +168,7 @@ def _lsp_round_trip_check():
 # ---- One rule alone: today's refusal, under its own name, with no count line. Each rule has one, so a mutant that drops
 # a rule from the collection leaves its case allowed, and goes red.
 _lsp_one("lane-one-topic", "a lane brief for another topic alone is refused under lane-one-topic, with no count line",
+         transcript=role_path("lane-start-listed"),
          tags=OWN_LANE_TAGS + [LSP_ONE_TOPIC], prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\nDo the task.")
 _lsp_one("brief-ids-in-roster", "a lane start whose brief names a bare session id alone is refused under brief-ids-in-roster",
          prompt=LANE_GRANT + "\n" + LSP_BARE_ID_LINE)
@@ -189,10 +194,11 @@ _lsp_pair("brief-ids-in-roster", "lane-title-slug", "a lane start with a bare se
 # ---- All seven rules at once: the count is 7, every rule is named in judge order, and each remedy is printed. A mutant
 # that drops one rule from the collection prints 6 and goes red here.
 add(LSP_TOKEN + ": a lane start that breaks all seven lane-start rules is one refusal of seven, in judge order",
-    "deny", LSP_ORDER[0], tool=LANE_TOOL, cwd=LANE_REPO,
+    "deny", LSP_ORDER[0], tool=LANE_TOOL, cwd=LANE_REPO, transcript=role_path("lane-start-listed"),
     carries=((LSP_COUNT % 7,) + LSP_ORDER + tuple(LSP_REMEDY[rule] for rule in LSP_ORDER)
              + tuple(rule + ":" for rule in LSP_ORDER)),
-    **_lsp_fields(tags=["cs-build:lane", LSP_ONE_TOPIC], prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\n" + LSP_BARE_ID_LINE,
+    **_lsp_fields(tags=["cs-build:lane", LSP_ONE_TOPIC, LSP_OTHER_REPO],
+                  prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\n" + LSP_BARE_ID_LINE,
                   effort="medium", model="haiku", source_url=None, title=LSP_BAD_TITLE))
 _lsp_log(LSP_TOKEN + ": all seven lane-start rules are named in judge order after the count line",
          _lsp_order_check(CASES[-1], LSP_ORDER))
