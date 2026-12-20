@@ -910,6 +910,10 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_red_run_reason.py ')) }}
         run: python3 hooks/test_red_run_reason.py
 
+      - name: Guard merge-checks summary case
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_guard_merge_summary.py ')) }}
+        run: python3 hooks/test_guard_merge_summary.py
+
       - name: Cut list check fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_cut_lists.py ')) }}
         run: python3 lint/test_check_cut_lists.py
