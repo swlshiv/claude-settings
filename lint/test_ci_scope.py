@@ -2874,7 +2874,8 @@ def successor_tree(name, selector_text=None):
     """A scratch tree with the scope script as the successor of this one, and a selector stub: the script finds its selector by its own
     location (`$(dirname ...)/../../hooks/mutate_guard.py`), so the stub sits at that path in the tree. Returns the script's path there.
     `selector_text` is the stub's source; None runs the real selector. lint/layout.json is copied too, as the script reads it. The
-    selector runs under the hang stop, so hooks/_nowindow.py and bin/verdict are copied too: _nowindow loads bin/verdict beside its folder."""
+    selector runs under the hang stop, so hooks/_nowindow.py and bin/verdict are copied too: _nowindow loads bin/verdict beside its folder,
+    and verdict imports hooks/shared_names.py (the enqueue line's one home), so that is copied as well."""
     tree = os.path.join(RUN_DIR, name)
     tracked_tree.copy_tracked(tree, ".github/scripts")
     os.makedirs(os.path.join(tree, "hooks"), exist_ok=True)
@@ -2883,6 +2884,7 @@ def successor_tree(name, selector_text=None):
     shutil.copy(os.path.join(REPO, "lint", "layout.json"), os.path.join(tree, "lint", "layout.json"))
     shutil.copy(os.path.join(REPO, "hooks", "_nowindow.py"), os.path.join(tree, "hooks", "_nowindow.py"))
     shutil.copy(os.path.join(REPO, "bin", "verdict"), os.path.join(tree, "bin", "verdict"))
+    shutil.copy(os.path.join(REPO, "hooks", "shared_names.py"), os.path.join(tree, "hooks", "shared_names.py"))
     if selector_text is not None:
         with open(os.path.join(tree, SELECTOR), "w", encoding="utf-8") as f:
             f.write(selector_text)
