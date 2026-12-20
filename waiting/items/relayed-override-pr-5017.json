@@ -42,7 +42,10 @@
    "label": "Land it yourself by hand"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Land the relayed override check yourself, or drop it?",
- "why": "No measure shows relayed overrides block you often enough to add a path into a guard."
+ "why": "No measure shows relayed overrides block you often enough to add a path into a guard.",
+ "closed": "2026-12-20T13:44:10-06:00",
+ "replied": "2026-12-20T13:44:10-06:00",
+ "reply": "Moot: PR 5017 was merged at 12:58 CST on Dec 20 by shivinate7 (read on GitHub), so the land-or-drop question is settled by that merge."
 }

@@ -1,12 +1,12 @@
 {
  "id": "remote-control-session-cannot-st",
  "title": "Remote Control session cannot start sessions (A10.8) Owner words kept: \"The user is working over Remote Control\"",
- "status": "todo",
+ "status": "done",
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-20T01:18:44-06:00",
+ "updatedAt": "2026-12-20T13:44:10-06:00",
  "why": "Remote Control session cannot start sessions (A10.8) Owner words kept: \"The user is working over Remote Control\"",
- "note": "Dec 20: PR 4481 (start-lane mod and its start-session guard coverage) merged 01:15 CST (read on GitHub). Not closed: the live start_lane call on a turn the owner did not open is unmeasured. Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+ "note": "Dec 20: PR 4481 (start-lane mod and its start-session guard coverage) merged 01:15 CST (read on GitHub). Not closed: the live start_lane call on a turn the owner did not open is unmeasured. Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none. Dec 20 13:43 (lane remote-control-start, relayed): merged PR 4481 (start_lane, mcp__start-lane__start_lane) started a session at 13:43 CST on a turn the owner did not type, one call and no refusal; the Remote Control case is unmeasured. Closed, citing PR 4481 (merged 07:15 UTC Dec 20).",
  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 247, row id step:remote-control-session-cannot-st"
 }

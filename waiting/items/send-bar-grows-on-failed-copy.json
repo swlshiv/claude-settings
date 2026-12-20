@@ -42,7 +42,10 @@
    "label": "Keep the floor"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should the send bar grow past its floor on a short screen so you can copy your answers?",
- "why": "The lane's lean: you can then see and copy your answers, and a refuter read it."
+ "why": "The lane's lean: you can then see and copy your answers, and a refuter read it.",
+ "closed": "2026-12-20T13:44:10-06:00",
+ "replied": "2026-12-20T13:44:10-06:00",
+ "reply": "Filed: you typed in the waiting-page lane's chat at 13:43 CST Dec 20, \"a) Let it grow (recommended)\" and \"approved\". The send bar may pass its floor while the copy box shows. The lane's draft PR 5175 updates docs/decisions/page-ask-sheet-bar.md."
 }
