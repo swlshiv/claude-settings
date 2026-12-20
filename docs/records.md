@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit b360216e3c3bff832ceb96ff49212a71f859c991
+Built from commit 489a1b46da575a03c1d47a7512da7e4e38518dbd
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -881,6 +881,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `wait-moves-card-order` | The page orders cards inside a tier by latest activity, and counts the writer's `replied` time as activity (ruling `page-newest-first`, owner, 2026-12-11 13:35 CST: comment times count). | [`docs/debts/wait-moves-card-order.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wait-moves-card-order.md) |
 | `wait-pid-unknown-no-next-step` | On macOS, a session's own job whose program is Apple-signed (`sleep`, `sh`, `env`) hides its environment from other processes. | [`docs/debts/wait-pid-unknown-no-next-step.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wait-pid-unknown-no-next-step.md) |
 | `waiting-on-template-passes` | The check accepts the copied template `Waiting on: <what is stopped until his answer>; <who acts next>` as a filled line, and a `why` of `<the one-line reason>` as filled. | [`docs/debts/waiting-on-template-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/waiting-on-template-passes.md) |
+| `wake-clear-rule-import-unknown` | At 06:37 CST on 2026-12-20 the CI watcher woke with `main run eb93e56cd: unknown. No module named 'clear_rule'`, though GitHub's checks for that commit were all success or skipped. | [`docs/debts/wake-clear-rule-import-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wake-clear-rule-import-unknown.md) |
 | `whole-tree-census-coarse` | A merge queue run adds every suite of `WHOLE_TREE_SUITES` to its picks, whatever the diff changes, and a code run whose diff holds a path that is not `.py` runs every suite, because the selector can miss a data file that product code reads and no suite names. | [`docs/debts/whole-tree-census-coarse.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/whole-tree-census-coarse.md) |
 | `win-orphans-dead-parent` | `run(..., tree=True)` and `kill_tree` end a Windows tree with `taskkill /F /T /PID <root>`, which walks parent pids from a root that is alive (`hooks/_nowindow.py` `taskkill_tree`). | [`docs/debts/win-orphans-dead-parent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/win-orphans-dead-parent.md) |
 | `windows-glossary-symlink-reds` | Two cases in `lint/test_check_glossary.py` class `UncommittedTests` failed on Windows with `core.symlinks=false`. | [`docs/debts/windows-glossary-symlink-reds.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-glossary-symlink-reds.md) |
