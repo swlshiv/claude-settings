@@ -56,14 +56,17 @@ from _transcript import result_text, tool_results, tool_uses
 # `hits` is the tuple of paths of the hit lines an item-search printed. `capped` says it printed `(N more hits not shown)`, or a
 # --prior-work run printed `showing K of N`: the tool shows at most SHOWN_MAX (PRIOR_HITS_MAX) lines, so `hits` may leave out a hit.
 # `closest` is the step id a --prior-work run's last line names as its closest step (`(closest: <id>)`), else None.
-# `literal` is the words a --prior-work run searched, in the order its command gave them.
-# `use` is the tool_use id of the call that ran it, set by prior_run_searches on the runs it reads.
 # `cut` is set only on the mark of a --prior-work run that a pipe cut: the filter text after the `|`. The mark is no search:
 # it has no words, roots, stores or sources, so it backs nothing, and a refusal quotes it.
-Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut closest literal use",
-                    defaults=(None, False, None, None, None, (), (), False, None, None, (), None))
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut closest",
+                    defaults=(None, False, None, None, None, (), (), False, None, None))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
+
+# Search again, with two more fields after its own, for hooks/guard_inject.py. `literal` is the words a --prior-work run
+# searched, in the order its command gave them. `use` is the tool_use id of the call that ran it, set by prior_run_searches.
+Search = namedtuple("Search", Search._fields + ("literal", "use"),
+                    defaults=(*Search._field_defaults.values(), (), None))
 
 SHEET_LINE_RE = re.compile(
     r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*|__)?Sheet check(?:\*\*|__)?:(?:\*\*|__)?[ \t]*(?P<rest>\S.*)$", re.I)
