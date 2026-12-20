@@ -863,8 +863,8 @@ def live_work(path, steps, slug=None):
     A live file with no sessions list still renders Live work.
     "items" (optional, the waiting page's rows `{"n", "status", "home", "lane"?, "owner"?}`) feeds the page-ruling upkeep
     row, the stalled items and the lanes-to-archive row: `pageItems` holds the rows, or None with `itemsWhy` saying why
-    they read unknown. `lane` is where the item's answer went (text, or null for none) and `owner` is the session that
-    reads the answer; a row keeps each only when the file has the key.
+    they read unknown. `lane` is where the item's answer went (text, or null for none) and `owner` is a session id that only
+    an older item carries (a new item's receiver is its `home` step); a row keeps each only when the file has the key.
     `laneTags` holds the cs-topic: and cs-build: tags of the live sessions, for lane_live.
     Two more optional keys feed the lanes-to-archive row (idle_lanes): a sessions row's `status_bucket` (list_sessions'
     enum name; missing reads as not completed) and a pulls row's `head` (the head commit sha). `laneSessions` holds the
@@ -880,7 +880,7 @@ def live_work(path, steps, slug=None):
     GitHub: a merged lane branch is gone from the open pulls and may leave no Step trailer on main. `landedPulls` holds
     the kept rows, which pull_landed_marks reads. A row that is not an object, whose number is not an int, whose
     branch is not text, whose `merged` is present and not a JSON bool or whose `replacedBy` is present and not an int is counted in `skipped`; a value that is not a
-    list adds one skipped entry; an absent key adds nothing. Each skipped row makes staleWhy and pullWhy read unknown.
+    list adds one skipped entry and reads as no list (`landedPulls` is None); an absent key adds nothing. Each skipped row makes staleWhy and pullWhy read unknown.
     A pulls row's optional `held` (the batch runner's hand-in or hold list names the pull) and `reviewLog` (the
     pull carries a posted review log) are JSON bools that triage fills; a present non-bool value skips the row.
     stale_drafts skips a draft pull whose `held` or `reviewLog` is true.
@@ -1016,7 +1016,7 @@ def live_work(path, steps, slug=None):
             "branches": branches, "skipped": skipped, "strays": strays,
             "sessionSteps": session_steps, "liveSteps": live_steps, "liveRows": live_rows, "laneTags": lane_tags, "staleWhy": stale_why, "pullWhy": pull_why,
             "pageItems": page_items, "itemsWhy": items_why, "laneSessions": lane_rows,  # glossary-ok: the returned key stays laneSessions, the name its readers use
-            "landedPulls": landed_pulls, "keepSessions": keep, "keepWhy": keep_why,
+            "landedPulls": landed_pulls if isinstance(raw.get("landedPulls"), list) else None, "keepSessions": keep, "keepWhy": keep_why,
             "lastReadAt": raw.get("lastReadAt")}
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # verdict <cmd...>: run the command, keep the full output in a log, print only the verdict.
 # Log: $VERDICT_LOG (appended, never truncated), else a new file in $TMPDIR. Exit code is the command's.
-# While it runs, print "verdict: still running, <elapsed>, log=<path>" to stderr every $VERDICT_HEARTBEAT s (default 120), and append it to $STALL_WATCH_BEAT when set.
+# While it runs, print "verdict: still running, <elapsed>, log=<path>" to stderr every $VERDICT_HEARTBEAT s (default 120), and append it to $STALL_WATCH_BEAT when set. When stderr is the log itself (a verdict inside a verdict on one $VERDICT_LOG), no line goes to stderr.
 # Why stderr: a pipe on stdout (`verdict ... | grep`) hides the line, and the background output file keeps stderr. A quiet verdict over 300 s then draws a false STALL (decision stall-watch, "Tools that are quiet by design"). Why the file too: `2>&1 | grep` or `2>/dev/null` hides stderr as well, and the stall watch reads that file.
 # On a FAIL the excerpt is the last 30 hot lines, plus every earlier line that starts with FAIL, FAILED or ERROR (a failing case's name; at most 300, each cut to 300 chars), in log order: a wrapped CI step shows only this excerpt (decision hang-stop).
 # $VERDICT_FULL_LOG=1 (exactly 1; any other value, set or not, keeps the excerpt): a FAIL and a HANG print the verdict line first, then this run's whole log from its `=== verdict run` header line, every line unchanged and in order, with no line, width or size limit (read in chunks). A HANG prints its process tree between the two, and no log tail, since the log follows whole. PASS and SKIP print one line, then each kept line (see below). Why: a wrapped CI step shows only verdict's output, and its full log stays on the runner (decision hang-stop). The verdict line stays first so bin/ci-job reads it.
@@ -178,6 +178,10 @@ def hang_seconds():  # N from $VERDICT_HANG_SECONDS, or 0 (off): unset, not a wh
     except ValueError:
         print(f"verdict: hang stop is off: VERDICT_HANG_SECONDS={raw!r} is not a whole number of seconds", file=sys.stderr); return 0
     return n if n > 0 else 0
+def beat_seconds():  # the beat interval from $VERDICT_HEARTBEAT, in seconds: 120 when unset, no whole number, or below 1
+    try: n = int(os.environ.get("VERDICT_HEARTBEAT") or 120)
+    except ValueError: return 120
+    return n if n >= 1 else 120
 def hang_sample(proc):  # (the child's process-table rows, {pid: CPU seconds} for the child and every process under it), or None when the table gave no answer, the child is gone, or (Windows) the job's CPU cannot be read. None is no sample, never a stop
     table = _nowindow.proc_table()
     if table[2] or str(proc.pid) not in table[0]: return None
@@ -219,6 +223,9 @@ def alive(proc, reached):  # the pids of a TERMed tree still worth a KILL: not t
 def tree_lines(sample):  # the child's process table rows, one printed line each
     rows, cpu = sample
     return ["process tree (pid ppid stat cpu):"] + [f"  {pid} {rows[pid][1] if pid in rows else '?'} {rows[pid][2] if pid in rows else '?'} {cpu[pid]:.1f}s" for pid in sorted(cpu, key=int)]
+def stream_is(stream, f):  # True when `stream` is the child's output file `f`, as stderr is in a verdict inside a verdict on one $VERDICT_LOG: a beat written there would read as the child's output, and no hang stop would fire
+    try: return os.path.sameopenfile(stream.fileno(), f.fileno())
+    except (OSError, ValueError): return False
 def full_log():  # True when $VERDICT_FULL_LOG is exactly 1
     return os.environ.get("VERDICT_FULL_LOG") == "1"
 def print_log(log, start, end):  # print log bytes start..end to stdout in chunks, never the whole file in memory; a byte that is no UTF-8 prints as U+FFFD, as the excerpt does
@@ -254,6 +261,70 @@ def hang_stop(proc, f, start, sample, full=False):  # print the child's tree and
     except subprocess.TimeoutExpired: pass
     finally: _nowindow.kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM), alive(proc, reached)); proc.kill(); proc.wait()
     return True
+QUIET_RECORD = 60  # a quiet stretch longer than this gets one record line, which the CI session reads to pick a later rule (decision hang-stop)
+QUIET_TICK = 15  # seconds between looks at the output size while the hang stop is on: the most a recorded stretch's length is off by
+def bytes_read(pids):  # Linux: the sum of rchar in /proc/<pid>/io over `pids`, a process's reaped children included; None where no such file can be read
+    got = []
+    for pid in pids:
+        try:
+            with open(f"/proc/{pid}/io", "rb") as g: got += [int(l.split()[1]) for l in g if l.startswith(b"rchar:")]
+        except (OSError, ValueError, IndexError): pass
+    return sum(got) if got else None
+class Quiet:
+    """One record line on stderr for each stretch of more than QUIET_RECORD s with no new output in `f`: its length, and what the child's tree did in it.
+    It stops nothing (hang_check does). Cost: one size read per wake; no process table read until no output has come for QUIET_TICK s, then one read per
+    QUIET_TICK s of the stretch and one at the end of a recorded one. CPU, new processes and bytes read are counted between the first read and the last,
+    so work before the first, or that starts and ends between two, is not seen. A figure that cannot be read prints `unknown`: bytes read outside Linux."""
+    def __init__(self, proc, f, now): self.proc, self.f, self.seen_at = proc, f, now; self.reset(os.fstat(f.fileno()).st_size, now)
+    def reset(self, size, now): self.size, self.since, self.due, self.first, self.last, self.pids = size, now, now + QUIET_TICK - 1, None, None, set()
+    def look(self, now):  # one wake with the child still running
+        stat, seen_at, self.seen_at = os.fstat(self.f.fileno()), self.seen_at, now
+        if stat.st_size != self.size:  # the new stretch starts at the file's last write, which lies between the last wake and this one
+            self.record(now); self.reset(stat.st_size, min(now, max(seen_at, now - (time.time() - stat.st_mtime))))
+        if now >= self.due: self.due = now + QUIET_TICK - 1; self.sample()
+    def sample(self):
+        got = hang_sample(self.proc)
+        if got is None: return
+        self.last = (sum(got[1].values()), bytes_read(got[1]), set(got[1]))
+        self.first = self.first or self.last
+        self.pids |= self.last[2]
+    def record(self, now):  # the stretch ends here: output came, or the child ended
+        quiet = now - self.since
+        if quiet <= QUIET_RECORD: return
+        self.sample()  # None for a child that has ended: the figures then stand at the last read
+        cpu = new = read = "unknown"
+        if self.first:
+            cpu, new = f"{max(0.0, self.last[0] - self.first[0]):.1f}", len(self.pids - self.first[2])
+            if self.first[1] is not None and self.last[1] is not None: read = max(0, self.last[1] - self.first[1])
+        try: print(f"verdict: quiet stretch: seconds_quiet={quiet:.0f} cpu_seconds={cpu} new_processes={new} bytes_read={read}", file=sys.stderr, flush=True)
+        except OSError: pass
+        self.since = now  # one line per stretch
+def hang_wait(proc, f, hang, beat=False):
+    """Wait for `proc` under the hang stop at N = `hang` seconds (0: no stop), the child's output being the growth of the open file `f`.
+    -> (rc, None), or (HANG_EXIT, the sample) when the stop ended the child's tree. For a caller that watches its own child (bin/hang-shell, merge.py).
+    `beat` True, only with a stop on: every beat_seconds() of the wait print one line to this process's own stdout, so a stop around this caller sees it
+    wait. Never into `f`: that would read as the child's output, and this stop would not fire."""
+    if not hang: return proc.wait(), None
+    tick, now = min(120, max(1.0, hang / 4)), time.monotonic()
+    watch, quiet, due = {"seen": 0, "quiet": None, "base": None}, Quiet(proc, f, now), now + tick
+    every = beat_seconds() if beat and not stream_is(sys.stdout, f) else 0
+    start, next_beat = now, now + every
+    while True:
+        step = min(tick, QUIET_TICK)
+        if every: step = min(step, max(0.0, next_beat - now))  # a beat shorter than the tick still comes on time
+        try: rc = proc.wait(timeout=step)
+        except subprocess.TimeoutExpired:
+            now = time.monotonic(); quiet.look(now)
+            if every and now >= next_beat:
+                next_beat = now + every
+                try: sys.stdout.write(f"verdict: still running, {now - start:.0f}s\n"); sys.stdout.flush()  # one write: callers wait in several threads
+                except OSError: every = 0  # reader gone: keep waiting
+            if now < due: continue
+            due = now + tick
+            tree = hang_check(proc, f, watch, hang, now)
+            if tree is None or not hang_stop(proc, f, 0, tree, full=True): continue
+            quiet.record(time.monotonic()); return _nowindow.HANG_EXIT, tree
+        quiet.record(time.monotonic()); return rc, None
 def main(argv):
 
     for s in (sys.stdout, sys.stderr): s.reconfigure(encoding="utf-8", errors="replace")  # a cp1252 pipe cannot print the excerpt
@@ -276,9 +347,7 @@ def main(argv):
         head = f"=== verdict run {time.strftime('%Y-%m-%d %H:%M:%S')}: {name}\n".encode()
         f.write(head); f.flush()
         start = f.tell(); first = start - len(head)  # this run's region starts at its header line
-        try: beat = int(os.environ.get("VERDICT_HEARTBEAT") or 120)
-        except ValueError: beat = 120
-        if beat < 1: beat = 120
+        beat = beat_seconds()
         hang = hang_seconds()
         watch_disk = _nowindow.DiskWatch(argv)  # off in CI and inside a wrapper that can stop
         if hang: _nowindow.warm_job_api()  # Windows: the one-time ctypes setup runs before the child starts, so a child cannot start in its window and fall outside the job
@@ -289,15 +358,20 @@ def main(argv):
         except OSError as e: proc = None; f.write(f"verdict: cannot run {argv[0]}: {e}\n".encode()); rc = 127
         if proc:
             if hang: _nowindow.put_in_job(proc)  # Windows: the CPU read of the whole tree, only where the hang stop is on; a job that cannot be made leaves the stop with no sample, never a stop
-            say, beat_file = True, os.environ.get("STALL_WATCH_BEAT")
+            say, beat_file = not stream_is(sys.stderr, f), os.environ.get("STALL_WATCH_BEAT")
             tick = min(beat, max(1.0, hang / 4)) if hang else beat
             next_beat, watch = time.monotonic() + beat, {"seen": os.fstat(f.fileno()).st_size, "quiet": None, "base": None}
-            wake = time.monotonic() + tick  # the next beat and hang check: the disk watch wakes more often and adds none
+            stretch = Quiet(proc, f, time.monotonic()) if hang else None
+            step = min(tick, QUIET_TICK) if hang else tick  # the quiet record looks every step; the hang check and the beat keep their own tick
+            wake = time.monotonic() + tick  # the next beat and hang check: the quiet record and the disk watch wake more often and add none
             try:
               with _nowindow.forward_signals(proc):
                 while True:
-                    left = max(0.0, wake - time.monotonic())
-                    try: rc = proc.wait(timeout=min(left, watch_disk.tick_s) if watch_disk.on else left); break
+                    left = min(step, max(0.0, wake - time.monotonic()))
+                    try:
+                        rc = proc.wait(timeout=min(left, watch_disk.tick_s) if watch_disk.on else left)
+                        if stretch: stretch.record(time.monotonic())
+                        break
                     except subprocess.TimeoutExpired:
                         disk = watch_disk.tick()
                         if disk and proc.poll() is None:  # a child that finished first keeps its real rc
@@ -305,12 +379,14 @@ def main(argv):
                             rc = _nowindow.DISK_EXIT; break
                         disk = None
                         now = time.monotonic()  # silence and the beat run on a clock a wall-clock jump cannot move
+                        if hang: stretch.look(now)
                         if now < wake: continue
                         wake = now + tick
                         if hang:
                             tree = hang_check(proc, f, watch, hang, now)
                             if tree is not None:
                                 if not hang_stop(proc, f, start, tree, full_log()): continue  # it finished first: the next wait gives its real rc
+                                stretch.record(time.monotonic())
                                 hung, rc = True, _nowindow.HANG_EXIT; break
                         if hang and now < next_beat: continue
                         next_beat = now + beat
@@ -422,4 +498,5 @@ def main(argv):
     names = [i for i, l in enumerate(lines) if i not in keep and CASE_NAME.match(l)][-NAMES:]  # a failing case's name line stays even when a long run's hot lines push it out of the last CAP
     print("\n".join(lines[i][:NAME_WIDTH] if i in names else lines[i] for i in sorted(keep.union(names))))
     return rc
-sys.exit(main(sys.argv[1:]))
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -6,6 +6,7 @@ guard or any sibling hook.
 
 import os
 import re
+import string
 from typing import Any, Optional
 
 # The two lines the merge tool prints for a pull request that is merged: the merge it made ({n} the pull request, {commit} the
@@ -73,11 +74,16 @@ TASK_NOTIFICATION_TAG = "<task-notification>"
 AGENT_WAITING_TEXT = "is waiting on its own background work"
 # An agent hand-back (CLI 2.1.316 text), bare or after a frame line: the plain one or the
 # mid-turn one. The tag name ends at `>` or whitespace.
-_HAND_BACK_TAGS = tuple("<agent-message" + end for end in "> \t\n\r")
+HAND_BACK_NAME = "agent-message"
+_HAND_BACK_TAGS = tuple("<" + HAND_BACK_NAME + end for end in "> \t\n\r")
 # Bandaid (debt inbox-saves-other-notices): a peer's send_message frame, bare at the start of the
 # prompt. The tag name ends at `>` or whitespace.
-_PEER_FRAME_TAGS = tuple("<cross-session-message" + end for end in "> \t\n\r")
-MACHINE_TAGS = ("<system-reminder>", TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + tuple(
+PEER_FRAME_NAME = "cross-session-message"
+_PEER_FRAME_TAGS = tuple("<" + PEER_FRAME_NAME + end for end in "> \t\n\r")
+# lint/report_guard.py NOTIFICATION_TAGS reads the tag names of this file (the *_NAME constants and the *_TAG ones), so it
+# repeats none of them. It spells only local-command-caveat, child-session-event and event (override.py also names local-command-caveat).
+SYSTEM_REMINDER_TAG = "<system-reminder>"
+MACHINE_TAGS = (SYSTEM_REMINDER_TAG, TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + tuple(
     frame + "\n" + tag
     for frame in ("Another Claude session sent a message:",
                   "Another Claude session sent a message while you were working:")
@@ -86,8 +92,14 @@ MACHINE_TAGS = ("<system-reminder>", TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + 
 # of MACHINE_TAGS is ruled one tag at a time (debt inbox-saves-other-notices), and test_shared_names pins its copy.
 # The desktop app's own frames are here too: a <side-sessions-event> frame that follows an app block, and a bare
 # <ci-monitor-event> frame. Their words are the app's, never the owner's.
-NOTICE_FRAMES = tuple(tag + end
-                      for tag in ("<webhook-payload", "<wake", "<teammate-message", "<side-sessions-event", "<ci-monitor-event")
+WEBHOOK_PAYLOAD_NAME = "webhook-payload"
+WAKE_NAME = "wake"
+TEAMMATE_MESSAGE_NAME = "teammate-message"
+SIDE_SESSIONS_EVENT_NAME = "side-sessions-event"
+CI_MONITOR_EVENT_NAME = "ci-monitor-event"
+NOTICE_FRAMES = tuple("<" + name + end
+                      for name in (WEBHOOK_PAYLOAD_NAME, WAKE_NAME, TEAMMATE_MESSAGE_NAME, SIDE_SESSIONS_EVENT_NAME,
+                                   CI_MONITOR_EVENT_NAME)
                       for end in "> \t\n\r") + ("[SYSTEM NOTIFICATION",)
 
 # The first line of the brief a host writes as the first prompt of a session that another session started: one of these
@@ -186,6 +198,9 @@ LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "my-step" + _FORM_TAIL
 # lane-effort-pin and lane-one-topic).
 LANE_GRANT_MARKER = "Grant:"
 CREATE_SESSION_TOOL = REMOTE_SERVER + "__create_session"
+# The start-lane mod's tool (mods/start-lane/hooks/register.mjs: server start-lane, tool start_lane). It starts a session
+# through the desktop start tool, so each check that reads a start call after it runs reads this name too.
+START_LANE_TOOL = "mcp__start-lane__start_lane"
 # The one lane start: bin/lane-start prints these values and the guard's lane-start rules judge the same ones, so a
 # start the helper prints is never refused for a value it chose. lint/check_agent_models.py reads LANE_EFFORT through
 # hooks/guard.py and checks the lane row of the model table against it.
@@ -330,3 +345,22 @@ def route_flags_path(session_id: object) -> Optional[str]:
     if not isinstance(session_id, str) or not re.fullmatch(r"[\w.-]+", session_id) or session_id.startswith("."):
         return None
     return os.path.join(config_dir(), STATE_DIR_NAME, "route-flags", session_id + ".json")
+
+
+PEER_FRAME_TAGS = _PEER_FRAME_TAGS  # the public name hooks/override.py reads a relay frame with
+# The one Grant line of a relayed override or held model (decision owner-override, ruling own-relayed-override-checked-quote): a
+# peer message that opens with a PEER_FRAME_TAGS frame holds it. The sender writes it with RELAY_LINE.format; hooks/override.py
+# grant_relayed reads it with relay_line_re(), built from the same string so the two cannot drift. The `act` text is never read:
+# the owner's own words, found whole in the sender's chat, decide the act.
+RELAY_LINE = 'Grant: "{words}" (owner, {when}) covers {act}'
+
+
+def relay_line_re() -> "re.Pattern[str]":
+    """RELAY_LINE as a compiled pattern with groups `words`, `when` and `act`: `words` runs to the last `" (owner, ` on the line."""
+    fields = {"words": r".+", "when": r"[^)]*", "act": r".*"}
+    parts = []
+    for literal, name, _, _ in string.Formatter().parse(RELAY_LINE):
+        parts.append(re.escape(literal))
+        if name is not None:
+            parts.append("(?P<%s>%s)" % (name, fields[name]))
+    return re.compile("".join(parts))

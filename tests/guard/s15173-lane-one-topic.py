@@ -12,18 +12,20 @@ SEND_MESSAGE = "mcp__claude-code-remote__send_message"
 TOPIC_STEER = (("topic", "Topic"),)  # the refusal steers the sender to name the topic
 
 
-def step_refuse(name, transcript, message, target=ROLE_OTHER, carries=(), lacks=()):
+def step_refuse(name, transcript, message, target=ROLE_OTHER, carries=(), lacks=(), session=None, config=None):
     """A send_message the guard refuses. The reason names its rule, and the rule's own id. `lacks` names fragments
-    the reason must not hold."""
+    the reason must not hold. `session` and `config` name the sender and its feedback folder, for a message whose
+    Grant line is a relay (section 15172 builds that folder)."""
     add("lane-one-topic: " + name, "deny", rule=LANE_ONE_TOPIC, tool=SEND_MESSAGE, cwd=NOGIT, transcript=transcript,
-        env=ROLE_ENV, session_id=target, message=message, carries=carries, lacks=lacks)
+        env=ROLE_ENV, session_id=target, message=message, carries=carries, lacks=lacks, session=session, config=config)
 
 
-def step_allow(name, transcript, message, target=ROLE_OTHER, env_path=fake_gh_path(ARCHCLOSED)):
+def step_allow(name, transcript, message, target=ROLE_OTHER, env_path=fake_gh_path(ARCHCLOSED), session=None,
+               config=None):
     """A send_message the guard lets through silently. A brief that names a step also reads the open pull requests
-    (lane-step-dup-pr), so the default is a stand-in tool that holds none open."""
+    (lane-step-dup-pr), so the default is a stand-in tool that holds none open. `session` and `config` as in step_refuse."""
     add("lane-one-topic: " + name, "allow", tool=SEND_MESSAGE, cwd=NOGIT, silent=True, transcript=transcript,
-        env=ROLE_ENV, session_id=target, message=message, env_path=env_path)
+        env=ROLE_ENV, session_id=target, message=message, env_path=env_path, session=session, config=config)
 
 
 # Refused: the brief's topic differs from the lane's. Each brief names the lane's own step, so a match on the step
@@ -116,13 +118,18 @@ step_refuse("a lowercase marker, lane brief: x. topic: icons., to a lane on topi
             role_path("step-colors-lane"), "lane brief: x. topic: icons.")
 # A brief opens with the owner's Grant line, then the marker line. The guard skips the Grant line, so the marker line is
 # judged as the marker case above is: topic colors to a lane on topic icons is refused, on the topic's reason.
+# The Grant line quotes the owner's words, which the sender's own log holds, so the relay rule passes it, and the marker
+# line is judged on its topic alone.
 step_refuse("a Grant line, then a brief for topic colors to a lane on topic icons, is refused: the Grant line is skipped",
-            role_path("step-topic-lane"), "Grant: B is good, 13:19 CST Nov 10\nLane brief: icon-a. Topic: colors.",
-            carries=("names a topic the lane does not hold",))
+            role_path("step-topic-lane"),
+            'Grant: "%s" (owner, 13:19 CST Nov 10) covers merging PR 12.\nLane brief: icon-a. Topic: colors.' % OWNER_GO,
+            carries=("names a topic the lane does not hold",), session=RELAY_SENDER, config=RELAY_CFG)
 # Passes, the green control beside the refusal above: a Grant line, then plain text with no marker, passes as plain
 # text does with no Grant line. The Grant line alone is not a refusal.
 step_allow("a Grant line, then plain status text with no marker, is allowed",
-           role_path("step-topic-lane"), "Grant: B is good, 13:19 CST Nov 10\nStatus: PR #12 merged for icon-a.")
+           role_path("step-topic-lane"),
+           'Grant: "%s" (owner, 13:19 CST Nov 10) covers merging PR 12.\nStatus: PR #12 merged for icon-a.' % OWNER_GO,
+           session=RELAY_SENDER, config=RELAY_CFG)
 # Refused: a placeholder Grant line is no grant, as on create_session. The brief's topic matches the lane, so only the
 # placeholder can refuse it.
 step_refuse("a Grant line that holds a placeholder is refused, though the brief's topic matches the lane",

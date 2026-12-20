@@ -100,6 +100,7 @@ transcript and prints one JSON line `{"decision": "block", "reason": "..."}`, or
 - The check reads the transcript only: no process, no network, no file write (the cost case).
 """
 
+import ast
 import atexit
 import builtins
 import contextlib
@@ -5421,10 +5422,11 @@ def monitor_off_text(ref):
 
 
 def state_reader(state, log):
-    """A pr_state stand-in that answers state and records each PR number it is asked for in log."""
+    """A pr_state stand-in that answers state and records each PR number it is asked for in log. state is one answer for
+    every PR, or a dict of PR number to answer, where a PR the dict leaves out is open."""
     def read(repo, number):
         log.append(str(number))
-        return state
+        return state.get(str(number), "open") if isinstance(state, dict) else state
     return read
 
 
@@ -5974,11 +5976,12 @@ def in_folder(records, folder):
     return records
 
 
-def ci_in_process(records, remote=True):
+def ci_in_process(records, remote=True, states="open"):
     """The Stop check's output on records, run in this process with pr_state stubbed. A numbered wait that holds an
     unfired check-in would read GitHub with gh api (pr_state), so a case with a check-in runs here, not as a
-    subprocess. A cloud session by default, as ci_run (remote)."""
-    _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader("open", [])}, remote=remote)
+    subprocess. A cloud session by default, as ci_run (remote). states is state_reader's answer: one state for every
+    PR, or a dict of PR number to state."""
+    _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(states, [])}, remote=remote)
     return out
 
 
@@ -6120,6 +6123,8 @@ def CI200_push_anchored_wait_costs_the_transcript_alone():
 
 CI_CREATED_PR = "4773"  # a draft PR a session opens while CI_PR's ready wait is open (CI201); no fixture holds it
 RET_B = "5c1e0a22"  # the id of the CronCreate check-in on CI_CREATED_PR (CI201)
+RET_C = "5c1e0a33"  # the id of the CronCreate check-in set after a running read of CI_CREATED_PR (CI201)
+RET_D = "5c1e0a44"  # the id of the CronCreate check-in on CI_OTHER_PR, a non-draft PR read while a draft parks CI_PR (CI203)
 THIS_BRANCH = "(this branch)"  # how a wait from a bare ready call, which names no PR number, appears in a block (CI202)
 
 
@@ -6132,17 +6137,70 @@ def names_problems(out, text):
     return problems + expect(text in reason, f"block reason does not name {text!r}: {reason!r}")
 
 
+def read_kind_waits():
+    """The three desktop waits a PR this session opens can take, as (label, the records that build it after the prompt):
+    'draft', a draft this session opened; 'coveredread', a running read of that draft's PR, which replaces its own draft
+    wait; and 'read', a running read of a non-draft PR this session opened, which has no draft wait before it. Shared by
+    CI203, CI206, CI208 and CI209, so each builds these waits one way."""
+    return (("draft", opened("gh", head=OWN_HEAD, check_in=False)),
+            ("coveredread", opened("gh", head=OWN_HEAD, check_in=False) + status_read("checks", CI_PR, "pending")),
+            ("read", opened("gh", head=OWN_HEAD, draft=False, check_in=False) + status_read("checks", CI_PR, "pending")))
+
+
+def uncovered_read_problems(out):
+    """The problems with what a local desktop wait with no check-in printed, when the fixture was meant to build an uncovered
+    read. The timer block of an uncovered wait names a check-in tool. A covered wait prints the Auto-fix ask alone, which
+    names none (autofix_ask_problems), so a named tool shows the read is uncovered and the label is right."""
+    problems = []
+    reason = block_reason(out, problems)
+    if reason is None:
+        return problems
+    return problems + expect(any(word in reason for word in CHECKIN_WORDS),
+                             f"the read wait printed no check-in tool, so the fixture built a covered wait: {reason!r}")
+
+
+def parked_by_draft(ready_checkin):
+    """The records of a ready wait on CI_PR whose check-in records are ready_checkin, then a draft create of CI_CREATED_PR
+    with no check-in of its own. The draft replaces the ready wait and parks it, so the ready wait still owes its Auto-fix
+    ask (CI201, CI203)."""
+    return desktop_wait(*ready_checkin) + opened("gh", number=CI_CREATED_PR, check_in=False)
+
+
+def parked_routes(fires_in):
+    """The three ways a parked ready wait (parked_by_draft) gets an open wait of its own, as (label, records, the PR that
+    open wait names). 'draft': the draft's own check-in, with no read. 'coveredread': a running read of that draft, then
+    its check-in. 'read': a non-draft PR this session opened (CI_OTHER_PR) and read while running, which replaces the
+    draft wait and holds its own check-in. Every check-in fires at fires_in."""
+    ready = cron_set(RET_A, fires_in=fires_in)[0]
+    draft = cron_set(RET_B, fires_in=fires_in, pr=CI_CREATED_PR)[0]
+    read = cron_set(RET_C, fires_in=fires_in, pr=CI_CREATED_PR)[0]
+    other = cron_set(RET_D, fires_in=fires_in, pr=CI_OTHER_PR)[0]
+    parked = parked_by_draft(ready)
+    other_read = (opened("gh", number=CI_OTHER_PR, head="feat-other", draft=False, check_in=False)
+                  + status_read("checks", CI_OTHER_PR, "pending"))
+    return (("draft", desktop(parked + draft), CI_CREATED_PR),
+            ("coveredread", desktop(parked + status_read("checks", CI_CREATED_PR, "pending") + read), CI_CREATED_PR),
+            ("read", desktop(parked + draft + other_read + other), CI_OTHER_PR))
+
+
 @case
 def CI201_draft_create_of_another_pr_keeps_the_ready_wait_auto_fix_ask():
-    """CI201. Finding F1: a draft create of another PR replaces a desktop ready wait and drops its Auto-fix ask."""
+    """CI201. Finding F1: a draft create of another PR replaces a desktop ready wait and drops its Auto-fix ask. A running
+    read of that draft replaces its draft wait, and the ready wait the draft parked keeps its ask through that read too
+    (ruling owner, 19:17 CST Dec 13, 2026: "give draft PR the same setup as ready PR please")."""
     recs, _ = cron_set(RET_A)
     # Scope: the ready wait with its CronCreate check-in alone prints the Auto-fix block naming CI_PR.
     problems = ["scope: " + p for p in watched_out_problems(ci_in_process(desktop_wait(*recs)), CI_PR)]
     # Subject: the create opens CI_CREATED_PR, which gets its own check-in. The ready wait on CI_PR is still open,
     # with Auto-fix off, so the block naming CI_PR must still print.
     draft_recs, _ = cron_set(RET_B, pr=CI_CREATED_PR)
-    records = desktop(desktop_wait(*recs) + opened("gh", number=CI_CREATED_PR, check_in=False) + draft_recs)
-    return problems + ["after the draft create: " + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
+    records = desktop(parked_by_draft(recs) + draft_recs)
+    problems += ["after the draft create: " + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
+    # Subject, read arm: a running read of CI_CREATED_PR replaces its draft wait. A check-in set before that read does not
+    # cover it, so the check-in comes after the read. The read wait holds it, and the parked ready wait still owes its ask.
+    read_recs, _ = cron_set(RET_C, pr=CI_CREATED_PR)
+    read = desktop(parked_by_draft(recs) + status_read("checks", CI_CREATED_PR, "pending") + read_recs)
+    return problems + ["after a running read of that draft: " + p for p in watched_out_problems(ci_in_process(read), CI_PR)]
 
 
 @case
@@ -6161,16 +6219,40 @@ def CI202_bare_ready_with_checkin_asks_auto_fix_for_this_branch():
 
 @case
 def CI203_fired_checkin_on_a_pr_merged_or_closed_by_hand_prints_no_auto_fix_block():
-    """CI203. Finding F3: a desktop ready wait with fired check-ins still asks for Auto-fix once its PR is merged or closed."""
+    """CI203. Finding F3: a desktop wait with fired check-ins still asks for Auto-fix once its PR is merged or closed. The
+    ready wait and the two read waits of read_kind_waits (coveredread, read) each read the same way.
+    Finding F1: a ready wait that a draft parked (parked_routes) asks for nothing once its PR is merged or closed by hand.
+    The open wait that replaced the draft still owes its own Auto-fix ask (CI206), so the subject names that wait's PR and
+    no block names CI_PR. Each parked route has two controls: every PR open, which names CI_PR; and the open wait's PR
+    merged by hand, which still names CI_PR."""
     recs, _ = cron_set(RET_A, fires_in=FIRED_AHEAD)
-    records = desktop_wait(*recs)
-    # Scope: with the PR open, the block naming CI_PR prints.
-    problems = ["scope: " + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
-    # Subject: pr_state reads the PR as merged, then as closed. The PR has no run to wait on, so Stop prints nothing.
-    for state in ("merged", "closed"):
-        _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(state, [])}, remote=True)
-        problems += expect(out.strip() == "",
-                           f"PR {CI_PR} is {state} by hand and its check-in has fired, Stop printed: {out[:200]!r}")
+    arms = [("ready", desktop_wait(*recs))]
+    arms += [(label, desktop([prompt("open the PR")] + wait + recs)) for label, wait in read_kind_waits()[1:]]
+    problems = []
+    for label, records in arms:
+        # Scope: with the PR open, the block naming CI_PR prints.
+        problems += ["%s, scope: " % label + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
+        # Subject: pr_state reads the PR as merged, then as closed. The PR has no run to wait on, so Stop prints nothing.
+        for state in ("merged", "closed"):
+            _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(state, [])}, remote=True)
+            problems += expect(out.strip() == "",
+                               f"{label}: PR {CI_PR} is {state} by hand and its check-in has fired, Stop printed: {out[:200]!r}")
+    for label, records, open_pr in parked_routes(FIRED_AHEAD):
+        # Scope: every PR open, so the block names CI_PR, the parked ready PR.
+        problems += ["parked, %s route, scope: " % label + p
+                     for p in watched_out_problems(ci_in_process(records), CI_PR)]
+        # Subject: CI_PR merged or closed by hand. The block names the open wait's PR, and no block names CI_PR.
+        for state in ("merged", "closed"):
+            out = ci_in_process(records, states={CI_PR: state})
+            problems += ["parked, %s route, PR %s %s by hand, the open wait: " % (label, CI_PR, state) + p
+                         for p in watched_out_problems(out, open_pr)]
+            named = block_reason(out, []) or ""
+            problems += expect(re.search(r"\b%s\b" % CI_PR, named) is None,
+                               f"parked, {label} route: PR {CI_PR} is {state} by hand, the block still names it: {named[:200]!r}")
+        # Control: the open wait's PR merged by hand, CI_PR open: the block still names CI_PR.
+        out = ci_in_process(records, states={CI_PR: "open", open_pr: "merged"})
+        problems += ["parked, %s route, PR %s merged by hand, control: " % (label, open_pr) + p
+                     for p in watched_out_problems(out, CI_PR)]
     return problems
 
 
@@ -6215,21 +6297,22 @@ def CI205_refused_auto_fix_with_no_checkin_prints_nothing():
 
 
 @case
-def CI206_desktop_draft_or_read_wait_with_its_own_checkin_asks_no_auto_fix():
-    """CI206. decision `ci-wait-reads-run-status`, case (a): a desktop draft wait (a draft this session opened) and a desktop read wait
-    (a pending checks read of an opened PR), each with its own CronCreate check-in and no ready wait parked, print no Auto-fix
-    block. Per arm. Scope: the same wait with no check-in blocks for CI_PR. Subject: with the check-in, the Stop prints nothing.
-    The check-in arm runs in process (ci_in_process), so no live gh read runs."""
+def CI206_desktop_draft_and_read_waits_with_their_own_checkin_ask_auto_fix():
+    """CI206. decision `ci-wait-reads-run-status`, ruling owner 19:17 CST Dec 13, 2026 ("give draft PR the same setup as ready
+    PR please"), extended to read waits: a desktop wait with its own CronCreate check-in and no ready wait parked asks for
+    Auto-fix on its PR, as a ready wait does (watched_out_problems), whichever wait of read_kind_waits it is. Per wait, scope:
+    the same wait with no check-in blocks for CI_PR. The plain read wait's scope also proves it was built uncovered, since a
+    covered wait prints the Auto-fix ask alone. The check-in arms run in process (ci_in_process), so no live gh read runs."""
     problems = []
-    arms = (("draft", opened("gh", head=OWN_HEAD, check_in=False)),
-            ("read", opened("gh", head=OWN_HEAD, check_in=False) + status_read("checks", CI_PR, "pending")))
-    for label, wait in arms:
+    for label, wait in read_kind_waits():
         problems += ["scope, %s wait with no check-in: " % label + p
                      for p in desktop_block(desktop([prompt("open the PR")] + wait), pr=CI_PR)]
+        if label == "read":
+            probe = ci_in_process(desktop([prompt("open the PR")] + wait), remote=False)
+            problems += ["scope, read wait built uncovered: " + p for p in uncovered_read_problems(probe)]
         recs, _ = cron_set(RET_A)
         out = ci_in_process(desktop([prompt("open the PR")] + wait + recs))
-        problems += expect(out.strip() == "",
-                           f"{label} wait with its own CronCreate check-in, Stop printed: {out[:200]!r}")
+        problems += ["%s wait with its own CronCreate check-in: " % label + p for p in watched_out_problems(out, CI_PR)]
     return problems
 
 
@@ -6249,6 +6332,49 @@ def CI207_bare_ready_refused_for_another_pr_still_blocks():
     if out.strip() == "":
         return problems + ["refused for another PR: the Stop printed nothing, want the block that names (this branch)"]
     return problems + ["refused for another PR: " + p for p in names_problems(out, THIS_BRANCH)]
+
+
+@case
+def CI208_desktop_draft_wait_with_its_own_checkin_prints_nothing_when_the_app_refused_auto_fix_for_it():
+    """CI208. decision `ci-wait-reads-run-status`: a PR the app refused Auto-fix for gets no Auto-fix ask. Per wait of
+    read_kind_waits (draft, coveredread, read), a desktop wait with its own CronCreate check-in, whose set_monitor for CI_PR
+    the app refused (unavailable_text, is_error), prints nothing. Control, per wait: the same wait and check-in, with the
+    app's refusal for OTHER_URL instead, asks for Auto-fix on CI_PR (watched_out_problems)."""
+    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    recs, _ = cron_set(RET_A)
+    refused = app_call("set_monitor", inp, unavailable_text(PR_REF), is_error=True)
+    refused_other = app_call("set_monitor", dict(inp, url=OTHER_URL), unavailable_text(OTHER_REF), is_error=True)
+    problems = []
+    for label, wait in read_kind_waits():
+        out = ci_in_process(desktop([prompt("open the PR")] + wait + refused + recs))
+        problems += expect(out.strip() == "",
+                           f"the app refused Auto-fix for CI_PR, {label} wait with a check-in, Stop printed: {out[:200]!r}")
+        control = ci_in_process(desktop([prompt("open the PR")] + wait + refused_other + recs))
+        problems += ["control, the app refused another PR, %s wait: " % label + p
+                     for p in watched_out_problems(control, CI_PR)]
+    return problems
+
+
+@case
+def CI209_desktop_draft_wait_with_its_own_checkin_prints_nothing_when_auto_fix_is_on_for_it():
+    """CI209. decision `ci-wait-reads-run-status`, the ask's rule for a draft wait (owner 19:17 CST Dec 13, 2026, as CI206): a
+    desktop wait with its own CronCreate check-in, whose PR the app already watches (set_monitor turns auto_fix on for CI_PR,
+    no error), prints nothing: there is no Auto-fix to ask for. Per wait of read_kind_waits (draft, coveredread, read). Control,
+    per wait: the same wait and check-in, with Auto-fix turned on for OTHER_URL instead, asks for Auto-fix on CI_PR
+    (watched_out_problems)."""
+    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    recs, _ = cron_set(RET_A)
+    on = app_call("set_monitor", inp, monitor_text(PR_REF))
+    on_other = app_call("set_monitor", dict(inp, url=OTHER_URL), monitor_text(OTHER_REF))
+    problems = []
+    for label, wait in read_kind_waits():
+        out = ci_in_process(desktop([prompt("open the PR")] + wait + on + recs))
+        problems += expect(out.strip() == "",
+                           f"Auto-fix on for CI_PR, {label} wait with a check-in, Stop printed: {out[:200]!r}")
+        control = ci_in_process(desktop([prompt("open the PR")] + wait + on_other + recs))
+        problems += ["control, Auto-fix on for another PR, %s wait: " % label + p
+                     for p in watched_out_problems(control, CI_PR)]
+    return problems
 
 
 def paused_job(job_id, command):
@@ -6281,8 +6407,8 @@ def S30_leading_pause_is_quiet_time_at_stop():
 
 
 @case
-def CI205_local_draft_create_is_silent_and_cloud_still_blocks():
-    """CI205. a local session that opens a draft PR with no check-in (gh pr create --draft, or the GitHub
+def CI233_local_draft_create_is_silent_and_cloud_still_blocks():
+    """CI233. a local session that opens a draft PR with no check-in (gh pr create --draft, or the GitHub
     create_pull_request with draft true) starts a watched wait, which the CI watcher covers, so the Stop prints nothing.
     Local session (remote False). Control: the same transcript in a cloud session blocks, naming the PR"""
     problems = []
@@ -6294,8 +6420,8 @@ def CI205_local_draft_create_is_silent_and_cloud_still_blocks():
 
 
 @case
-def CI206_local_push_of_a_draft_branch_is_silent_and_cloud_still_blocks():
-    """CI206. a local session that opens a draft PR with no check-in, then pushes its branch: the push moves the draft's
+def CI234_local_push_of_a_draft_branch_is_silent_and_cloud_still_blocks():
+    """CI234. a local session that opens a draft PR with no check-in, then pushes its branch: the push moves the draft's
     branch, a watched call, and the CI watcher covers the wait, so the Stop prints nothing. Local session (remote
     False). Control: the same transcript in a cloud session blocks, naming the PR"""
     run = opened("gh", head=OWN_HEAD, check_in=False) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
@@ -6303,8 +6429,8 @@ def CI206_local_push_of_a_draft_branch_is_silent_and_cloud_still_blocks():
 
 
 @case
-def CI207_desktop_auto_fix_on_silences_a_draft_create_and_a_push():
-    """CI207. a desktop session whose app turns Auto-fix on for this PR (set_monitor, no error) covers the wait a
+def CI235_desktop_auto_fix_on_silences_a_draft_create_and_a_push():
+    """CI235. a desktop session whose app turns Auto-fix on for this PR (set_monitor, no error) covers the wait a
     draft create opens and the wait a push of its branch keeps, with no check-in: the Stop prints nothing. Desktop
     session (remote False). Control: the same create and push with no set_monitor get the Auto-fix ask (autofix_ask)"""
     inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
@@ -6315,8 +6441,8 @@ def CI207_desktop_auto_fix_on_silences_a_draft_create_and_a_push():
 
 
 @case
-def CI208_silent_wait_reads_only_the_transcript():
-    """CI208. cost: a Stop that prints nothing for a watched wait starts no process, opens no network, writes no file,
+def CI247_silent_wait_reads_only_the_transcript():
+    """CI247. cost: a Stop that prints nothing for a watched wait starts no process, opens no network, writes no file,
     and reads no file but the transcript, as CI48 holds for a block. Two runs: a local ready with no check-in, and a
     desktop ready with Auto-fix on"""
     problems = reads_only_the_transcript([prompt("merge when green"), ready()], remote=False, silent=True)
@@ -6327,8 +6453,8 @@ def CI208_silent_wait_reads_only_the_transcript():
 
 
 @case
-def CI209_local_ready_is_silent_until_a_verdict_then_demands_again():
-    """CI209. a local ready wait prints nothing, and a CI unknown line (still running) or a red verdict ends that: the
+def CI248_local_ready_is_silent_until_a_verdict_then_demands_again():
+    """CI248. a local ready wait prints nothing, and a CI unknown line (still running) or a red verdict ends that: the
     wait is open again and blocks, and the reason names the PR. Local session (remote False). Control: a local ready
     then a green verdict is silent"""
     problems = expect_silent([ready()], remote=False)
@@ -6435,7 +6561,7 @@ def CI214_desktop_ready_that_ran_and_failed_demands_a_checkin():
 def CI215_local_draft_create_that_ran_and_failed_with_its_url_blocks():
     """CI215. a local session whose `gh pr create --draft --head <branch> && false` made the PR and printed its URL, then
     exited non-zero: the PR is open, but the failed call starts no watch, so the Stop demands a check-in naming the PR.
-    Local session (remote False). Control: the same create that exits zero is silent (CI205). CI170 holds the other failed
+    Local session (remote False). Control: the same create that exits zero is silent (CI233). CI170 holds the other failed
     create, whose error names a PR that already existed: that one opens nothing"""
     command = 'gh pr create --draft --head %s --title "Lane" --body "x" && false' % OWN_HEAD
     failed = failed_create(command, "%s\nExit code 1" % OPENED_URL)
@@ -6449,7 +6575,7 @@ def CI216_local_push_that_ran_and_failed_with_its_moved_ref_blocks():
     """CI216. a local session whose draft PR this session opened, then `git push origin <branch> && false` moved the branch
     and exited non-zero: the new head has no watch, since the failed push's PostToolUse hook did not run, so the Stop demands
     a check-in naming the PR. Local session (remote False). Scope: the draft create alone is silent. Control: the same push
-    that exits zero is silent (CI206)"""
+    that exits zero is silent (CI234)"""
     made = opened("gh", head=OWN_HEAD, check_in=False)
     problems = ["scope, the draft create alone: " + p for p in expect_silent(made, remote=False)]
     problems += expect_block(made + failed_push(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)
@@ -6584,6 +6710,447 @@ def CI223_desktop_wait_merged_by_hand_prints_no_auto_fix_block():
     checked = stop_out(desktop_wait(*cron_set(RET_A)[0]), "merged")
     return problems + expect('"block"' not in checked, f"PR {CI_PR} merged by hand with a check-in, the Stop blocked: "
                                                        f"{checked[:200]!r}")
+
+
+# ---- Stop gaps the watcher's real cover shows (CI226 to CI232): the Stop may be silent only for a wait ci_wake.py watches ----
+GIT_C_HEAD = "4e7a9d2b1c3f5e6a7b8c9d0e1f2a3b4c5d6e7f80"  # the head a `git -C <folder> push` moves the branch to (CI227, CI228)
+LANE_FOLDER = "/work/lane"  # the worktree that push runs in
+MARKED_READY = 'Pull request %s/%s#%s is marked as "ready for review"\n' % (CI_OWNER, CI_REPO, CI_PR)
+READY_NOW = ("merge: #%s is ready now. No pull request was merged. When its run is green, run --confirm again to merge.\n"
+             % CI_PR)  # merge/merge.py, the --ready branch, when host.ready(n) marks the PR
+STAYS_DRAFT = ("merge: #%s stays a draft (no reason given). Mark it ready after its draft run shows, then run --confirm "
+               "again to merge. No pull request was merged.\n" % CI_PR)
+R_READY = "gh -R %s/%s pr ready %s" % (CI_OWNER, CI_REPO, CI_PR)
+R_CREATE = 'gh -R %s/%s pr create --draft --title "Lane" --body "x"' % (CI_OWNER, CI_REPO)
+
+
+def green_on(sha):
+    """A user message with a green verdict line for sha, as the watcher prints it."""
+    return "CI green on %s: no failing jobs" % sha[:7]
+
+
+def red_on(sha):
+    """A user message with a red verdict line for sha, as the watcher prints it."""
+    return "CI red on %s: lint, unit" % sha[:7]
+
+
+def pushed_from(folder, branch, old, new):
+    """A `git -C <folder> push origin <branch>` call and its result in git's form, old..new branch -> branch. The check
+    reads no -C call (git_sub returns None for one), so the new head is not among its heads."""
+    rec = call(cid(), "git -C %s push origin %s" % (folder, branch), desc="Push the lane branch from its worktree")
+    text = "   %s..%s  %s -> %s\n" % (old[:7], new[:7], branch, branch)
+    return [rec, bash_result(rec["message"]["content"][0]["id"], text)]
+
+
+def merge_ready(text):
+    """A Bash call of `merge N --ready`, the merge tool's check mode that marks the PR ready, and its stdout."""
+    return answered(shell("merge %s --ready" % CI_PR), text)
+
+
+def watcher_prefilter(draft, matchers=("Bash",)):
+    """The shell prefilter patterns of the settings.json PostToolUse rows that run hooks/ci_wake.py for a ready call
+    (draft False) or a draft create or push (draft True), in the matchers given (Bash by default). The hook runs ci_wake.py
+    only when the call's input matches one of them, so a case reads the file's own rows and never a copy of the pattern."""
+    with open(SETTINGS, encoding="utf-8") as f:
+        cfg = json.load(f)
+    want = '"draft": *%s' % ("true" if draft else "false")
+    pats = set()
+    for entry in cfg.get("hooks", {}).get("PostToolUse", []):
+        if entry.get("matcher") not in matchers:
+            continue
+        for h in entry.get("hooks", []):
+            command = h.get("command", "")
+            found = re.findall(r"p='((?:[^'\\]|\\.)*)'", command) if "ci_wake.py" in command else []
+            if found and found[0] == want:
+                pats.add(found[-1])
+    return sorted(pats)
+
+
+def watcher_accepts(draft, command):
+    """True when a watcher row's Bash prefilter matches the call's command, so the hook runs ci_wake.py for it."""
+    subject = json.dumps({"command": command})
+    return any(re.search(p, subject) for p in watcher_prefilter(draft))
+
+
+def watcher_matchers():
+    """The matcher of each PostToolUse settings.json row that runs hooks/ci_wake.py."""
+    with open(SETTINGS, encoding="utf-8") as f:
+        cfg = json.load(f)
+    return [entry.get("matcher", "") for entry in cfg.get("hooks", {}).get("PostToolUse", [])
+            if any("ci_wake.py" in h.get("command", "") for h in entry.get("hooks", []))]
+
+
+@case
+def CI226_merge_ready_then_a_push_to_the_ready_pr_demands_a_checkin():
+    """CI226. a draft this session opened, a push and a green verdict, then `merge N --ready` whose result says the PR is
+    ready now (the merge tool marked it ready), a red verdict, and a push to its branch. The push lands on a ready PR,
+    which hooks/ci_wake.py starts no watch for, so the Stop blocks and names the PR. Local session (remote False). Scope:
+    the same records block in a cloud session. Controls: the same flow with `gh pr ready N` and its marked-ready result
+    blocks (CI217's rule); with merge's result saying the PR stays a draft, the push is watched and the Stop is silent"""
+    created = opened("gh", head=OWN_HEAD, check_in=False)
+    drafted = created + pushed(OWN_HEAD, OLD_SHA, MID_SHA) + [prompt(OLDER_GREEN)]
+    final = pushed(OWN_HEAD, MID_SHA, OWN_SHA)
+    run = drafted + merge_ready(READY_NOW) + [prompt(OLDER_RED)] + final
+    problems = ["scope, cloud: " + p for p in expect_block(run)]
+    problems += ["local: " + p for p in expect_block(run, remote=False)]
+    via_gh = drafted + answered(ready(), MARKED_READY) + [prompt(OLDER_RED)] + final
+    problems += ["control, gh pr ready: " + p for p in expect_block(via_gh, remote=False)]
+    stays = drafted + merge_ready(STAYS_DRAFT) + [prompt(OLDER_RED)] + final
+    return problems + ["control, stays a draft: " + p for p in expect_silent(stays, remote=False)]
+
+
+@case
+def CI227_red_on_a_head_pushed_by_git_C_blocks_the_ready_wait():
+    """CI227. a draft this session opened, its push of head A (the transcript shows the range), a `git -C <folder> push`
+    of head B (git prints B's range, but the check reads no -C call, so it learns no B), `gh pr ready N`, a check-in, then
+    a red verdict for B. The red is for the newest head, so the wait is open again and the Stop blocks, naming the PR.
+    Local session (remote False). Controls: a red for head A, which the check knows, blocks; the same records with no
+    verdict are silent, since the ready wait is covered"""
+    created = opened("gh", head=OWN_HEAD, check_in=False)
+    heads = created + pushed(OWN_HEAD, OLD_SHA, OWN_SHA) + pushed_from(LANE_FOLDER, OWN_HEAD, OWN_SHA, GIT_C_HEAD)
+    waiting = [prompt("merge when green")] + heads + answered(ready(), MARKED_READY) + [checkin(SEND_LATER)]
+    problems = ["red on head B: " + p for p in expect_block(waiting + [prompt(red_on(GIT_C_HEAD))], remote=False)]
+    problems += ["control, red on head A: " + p for p in expect_block(waiting + [prompt(red_on(OWN_SHA))], remote=False)]
+    return problems + ["control, no verdict: " + p for p in expect_silent(waiting, remote=False)]
+
+
+@case
+def CI228_green_on_a_head_pushed_by_git_C_closes_the_ready_wait():
+    """CI228. as CI227 with no check-in after the ready call: a cloud session blocks, and a desktop session with Auto-fix
+    off gets the Auto-fix ask. Then a green verdict for head B closes the wait, since it is B's own, so the cloud session
+    is silent and the desktop session prints nothing (no Auto-fix ask, no timer block). Controls: with no verdict, the
+    cloud session blocks and the desktop session asks for Auto-fix"""
+    created = opened("gh", head=OWN_HEAD, check_in=False)
+    heads = created + pushed(OWN_HEAD, OLD_SHA, OWN_SHA) + pushed_from(LANE_FOLDER, OWN_HEAD, OWN_SHA, GIT_C_HEAD)
+    waiting = [prompt("merge when green")] + heads + answered(ready(), MARKED_READY)
+    green = waiting + [prompt(green_on(GIT_C_HEAD))]
+    problems = ["cloud, green on head B: " + p for p in expect_silent(green)]
+    problems += ["desktop, green on head B: " + p for p in expect_silent(desktop(green), remote=False)]
+    problems += ["control, cloud, no verdict: " + p for p in expect_block(waiting)]
+    run_problems, out = ci_run(desktop(waiting), remote=False)
+    return problems + run_problems + ["control, desktop, no verdict: " + p
+                                      for p in autofix_ask_problems(out, pr=CI_PR)]
+
+
+@case
+def CI229_gh_R_ready_blocks_locally_since_the_watcher_prefilter_rejects_it():
+    """CI229. `gh -R <repo> pr ready N` in a local session. The settings.json row that runs hooks/ci_wake.py for a Bash
+    call matches only when `gh`, up to 16 characters, `pr`, up to 16 characters and `ready` sit in the command
+    (watcher_prefilter). The -R value is longer than that gap, so the watcher starts nothing and the Stop blocks, naming
+    the PR. Scope: the prefilter rejects the call, which is the cause. Control: the plain `gh pr ready N`, which the
+    prefilter accepts, is silent locally, since the watch covers it"""
+    problems = expect(watcher_accepts(False, "gh pr ready %s" % CI_PR),
+                      "scope: the parsed ready prefilter does not accept a plain gh pr ready, so the read of settings.json is wrong")
+    problems += expect(not watcher_accepts(False, R_READY),
+                       "scope: the watcher's ready prefilter accepts %r, so ci_wake.py watches it and this block no longer "
+                       "holds" % R_READY)
+    problems += expect_block([ready(command=R_READY)], remote=False)
+    return problems + ["control, plain ready: " + p for p in expect_silent([ready()], remote=False)]
+
+
+@case
+def CI230_gh_R_draft_create_blocks_locally_since_the_watcher_prefilter_rejects_it():
+    """CI230. `gh -R <repo> pr create --draft` in a local session, with its URL in the result. As CI229, the watcher's
+    draft-create prefilter rejects the call (watcher_prefilter), so the draft's wait has no watch and the Stop blocks,
+    naming the PR. Scope: the prefilter rejects the call. Control: the plain `gh pr create --draft`, which the prefilter
+    accepts, is silent locally (CI233)"""
+    problems = expect(watcher_accepts(True, "gh pr create --draft --title Lane"),
+                      "scope: the parsed draft prefilter does not accept a plain gh pr create --draft, so the read of "
+                      "settings.json is wrong")
+    problems += expect(not watcher_accepts(True, R_CREATE),
+                       "scope: the watcher's draft prefilter accepts %r, so ci_wake.py watches it and this block no longer "
+                       "holds" % R_CREATE)
+    problems += expect_block(opened("gh", command=R_CREATE, check_in=False), remote=False)
+    return problems + ["control, plain draft create: " + p
+                       for p in expect_silent(opened("gh", head=OWN_HEAD, check_in=False), remote=False)]
+
+
+@case
+def CI231_plugin_prefixed_mcp_ready_blocks_locally_since_no_watcher_row_matches_it():
+    """CI231. `mcp__plugin_github_github__update_pull_request` with draft false marks a PR ready. The PostToolUse rows of
+    settings.json that run hooks/ci_wake.py match only `mcp__github__update_pull_request` (watcher_matchers), so no watch
+    starts and the Stop blocks, naming the PR. Local session (remote False). Scope: no row's matcher matches the plugin
+    name. Control: `mcp__github__update_pull_request` with draft false is matched and silent locally"""
+    name = "mcp__plugin_github_github__update_pull_request"
+    matched = [m for m in watcher_matchers() if re.fullmatch(m, name)]
+    problems = expect("mcp__github__update_pull_request" in watcher_matchers(),
+                      "scope: no watcher row's matcher is mcp__github__update_pull_request, so the read of settings.json "
+                      "is wrong")
+    problems += expect(not matched, "scope: a watcher row's matcher %r matches %s, so ci_wake.py watches it and this block "
+                                    "no longer holds" % (matched, name))
+    problems += expect_block([mcp_pr(name, draft=False)], remote=False)
+    return problems + ["control, mcp__github__: " + p
+                       for p in expect_silent([mcp_pr(MCP_READY, draft=False)], remote=False)]
+
+
+@case
+def CI232_second_ready_after_a_push_to_the_ready_pr_with_no_verdict_blocks():
+    """CI232. a draft this session opened and marked ready, a push of its branch (ci_wake.py starts no watch for a push to
+    a ready PR), then `gh pr ready N` again with no verdict between. The first ready watch still runs and holds the PR's
+    lock (hooks/ci_wake.py, lock_pr), so the second ready starts no watch and the pushed head is unwatched. The Stop
+    blocks, naming the PR. Local session (remote False). The lock is not in the transcript; the case reads the sequence
+    the transcript shows. Controls: two ready calls with no push between are silent, since the first watch covers the same
+    head; and a green verdict for the first watch's head before the push releases the lock, so the second ready is silent"""
+    marked = opened("gh", head=OWN_HEAD, check_in=False) + answered(ready(), MARKED_READY)
+    problems = expect_block(marked + pushed(OWN_HEAD, OLD_SHA, OWN_SHA) + [ready()], remote=False)
+    problems += ["control, no push between: " + p for p in expect_silent(marked + [ready()], remote=False)]
+    released = marked + [prompt(green_on(OLD_SHA))] + pushed(OWN_HEAD, OLD_SHA, OWN_SHA) + [ready()]
+    return problems + ["control, green before the push: " + p for p in expect_silent(released, remote=False)]
+
+
+# ---- Stop gaps (CI236 to CI239): a verdict on a sha no call shows, a merge --ready of a PR this session did not open, and the
+# copy of the watcher's prefilter patterns that the Stop keeps ----
+UNSHOWN_SHA = "9999999"  # a sha that no call, result or prompt of these cases shows, as the watcher's verdict names it
+MERGED_READY_7 = ("merge: #7 is ready now. No pull request was merged. "  # merge/merge.py's --ready line
+                  "When its run is green, run --confirm again to merge.\n")
+
+
+def ready_marked(number):
+    """`gh pr ready <number>` and its marked-ready result, for a PR this session opened."""
+    return answered(ready(number), 'Pull request %s/%s#%s is marked as "ready for review"\n' % (CI_OWNER, CI_REPO, number))
+
+
+def merge_ready_7():
+    """`merge 7 --ready` and the merge tool's line that PR 7 is ready now."""
+    return answered(shell("merge 7 --ready"), MERGED_READY_7)
+
+
+def lane_flow_to_push():
+    """PR 5, a draft this session opened and marked ready, and its branch pushed from 1111111 to 2222222. No watch covers
+    that push: ci_wake.py starts none for a push to a PR marked ready."""
+    return opened("gh", number="5", head="lane5", check_in=False) + ready_marked("5") + pushed("lane5", "1111111", "2222222")
+
+
+@case
+def CI236_green_on_a_sha_no_call_shows_does_not_close_the_ready_wait_of_a_pushed_head():
+    """CI236. PR 5 this session opened and marked ready, then its branch pushed to 2222222 (no watch covers that push), then
+    `merge 7 --ready` for PR 7, which this session did not open, and a green verdict on 9999999, a sha no call shows. The
+    verdict names no head of PR 5, so it closes nothing: the Stop blocks, naming PR 5 and not PR 7. Local session (remote
+    False). Control: the same records with no verdict block too"""
+    run = lane_flow_to_push() + merge_ready_7()
+    problems = expect_block(run + [prompt(green_on(UNSHOWN_SHA))], pr="5", not_named=("7",), remote=False)
+    return problems + ["control, no verdict: " + p for p in expect_block(run, pr="5", not_named=("7",), remote=False)]
+
+
+@case
+def CI237_second_ready_after_a_green_on_an_unshown_sha_and_another_pr_push_still_blocks():
+    """CI237. the flow of CI236 up to the push: PR 5 opened and marked ready, its branch pushed to 2222222. Then draft PR 6
+    this session opens on lane6 and pushes it (3333333..4444444), a green verdict on 9999999 (a sha no call shows), and
+    `gh pr ready 5` again. The first ready watch of PR 5 still holds PR 5's lock with no verdict from it, so the second ready
+    starts no watch and the pushed head is unwatched: the Stop blocks, naming PR 5. The green names no head of PR 5, so it
+    cannot release that lock. Local session (remote False). Control: the same records with no verdict block too"""
+    flow = lane_flow_to_push() + opened("gh", number="6", head="lane6", check_in=False) + pushed("lane6", "3333333", "4444444")
+    problems = expect_block(flow + [prompt(green_on(UNSHOWN_SHA)), ready("5")], pr="5", not_named=("6",), remote=False)
+    return problems + ["control, no verdict: " + p for p in expect_block(flow + [ready("5")], pr="5", not_named=("6",),
+                                                                          remote=False)]
+
+
+@case
+def CI238_merge_ready_of_a_pr_this_session_did_not_open_then_a_push_to_its_branch_blocks():
+    """CI238. `merge 7 --ready` says PR 7 is ready now, a PR this session did not open, so no call of the session ties
+    its branch to it. Then `git push origin lane7` (aaaaaaa..bbbbbbb): the push lands on the PR the merge tool marked
+    ready, which starts no watch, so the Stop blocks and names PR 7. Local session (remote False). Control: the same merge
+    with no push is silent, so the push is the cause"""
+    marked = merge_ready_7()
+    problems = expect_block(marked + pushed("lane7", "aaaaaaa", "bbbbbbb"), pr="7", remote=False)
+    return problems + ["control, no push: " + p for p in expect_silent(marked, remote=False)]
+
+
+@case
+def CI239_stop_prefilter_constants_equal_the_settings_rows_of_the_watcher():
+    """CI239. the two prefilter patterns hooks/stall_watch.py keeps for the Stop, CI_WAKE_READY and CI_WAKE_DRAFT, are a copy
+    of the shell prefilters of the settings.json PostToolUse rows that run hooks/ci_wake.py: the Stop reads only the
+    transcript, so it cannot read the rows. This check keeps the copy equal to its home (decision copied-lists-fail). Each
+    route's Bash and PowerShell rows hold exactly the pattern the constant holds. Scope: the draft rows do not hold the
+    ready pattern, so one shared value cannot pass both routes"""
+    mod = load_module("stall_watch_prefilters")
+    problems = []
+    for draft, const, name in ((False, mod.CI_WAKE_READY, "CI_WAKE_READY"), (True, mod.CI_WAKE_DRAFT, "CI_WAKE_DRAFT")):
+        rows = watcher_prefilter(draft, matchers=("Bash", "PowerShell"))
+        problems += expect(rows == [const.pattern],
+                           f"{name} holds {const.pattern!r}, but the settings.json rows that run hooks/ci_wake.py hold {rows!r}")
+    draft_rows = watcher_prefilter(True, matchers=("Bash", "PowerShell"))
+    return problems + expect(draft_rows != [mod.CI_WAKE_READY.pattern],
+                             "scope: the draft rows hold the ready pattern, so the check cannot tell the two routes apart")
+
+
+# ---- Stop gaps (CI240 to CI246): a ready call on a shell variable, a push no record ties to a PR, a verdict that releases
+# the ready hold, the merge tool's page push, a ready call that failed or ran in the background, and the print strings
+# the TOOL_* patterns read ----
+MERGE_PY = os.path.join(HERE, "..", "merge", "merge.py")
+OTHER_BRANCH = "feat-other"  # the head branch of CI_OTHER_PR, a PR this session opened as a non-draft (CI242)
+UNTIED_BRANCH = "feat-untied"  # a branch no call shows as a PR's head, the one a push of an untied ready PR names (CI241)
+PAGE_PUSHED_READY = ("merge: the records page pushed to %s at %s.\n" % (OWN_HEAD, OWN_SHA[:9])  # merge/merge.py, draft_step
+                     + "merge: #%s stays a draft: this run pushed a page commit, so it did not mark the pull request ready. "
+                       "After the draft run of the new head shows, run this again. No pull request was merged.\n" % CI_PR)
+FORMAT_SLOT = "1234567"  # what a format slot of a print string reads as: a number every TOOL_* pattern matches
+PRINT_PATTERNS = ("TOOL_PUSHED_PAGE", "TOOL_CURRENT_PAGE", "TOOL_MARKED_READY", "TOOL_KEPT_DRAFT")  # read merge prints (CI246)
+
+
+def ready_forms():
+    """The three ready calls of a PR whose branch no call shows: bare, by the branch UNTIED_BRANCH, and by number CI_PR,
+    each with gh's marked line. Each is (its label, its records, the PR the block names: None when it names none)."""
+    return [("bare gh pr ready", answered(ready(command="gh pr ready"), MARKED_READY), None),
+            ("gh pr ready %s" % UNTIED_BRANCH,
+             answered(ready(command="gh pr ready %s" % UNTIED_BRANCH), MARKED_READY), None),
+            ("gh pr ready %s" % CI_PR, answered(ready(), MARKED_READY), CI_PR)]
+
+
+def merge_print_strings():
+    """The text of each print merge/merge.py makes, with each format slot filled with FORMAT_SLOT: the string arguments of
+    its say(...) and print(...) calls, and of each *_FMT constant it formats. A docstring or a comment is no print. The
+    file is read as text and never run."""
+    with open(MERGE_PY, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    inside = {id(child) for top in ast.walk(tree) if isinstance(top, ast.JoinedStr)
+              for child in ast.walk(top) if child is not top}
+    nodes = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("say", "print"):
+            nodes += [n for arg in node.args for n in ast.walk(arg)]
+        elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id.endswith("_FMT") for t in node.targets):
+            nodes.append(node.value)
+    out = []
+    for node in nodes:
+        if id(node) in inside:
+            continue
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            out.append(re.sub(r"\{[A-Za-z_]\w*\}", FORMAT_SLOT, node.value))
+        elif isinstance(node, ast.JoinedStr):
+            out.append("".join(v.value if isinstance(v, ast.Constant) else FORMAT_SLOT for v in node.values))
+    return out
+
+
+@case
+def CI240_ready_on_a_shell_variable_blocks_locally_since_no_watch_starts():
+    """CI240. A ready call whose PR word is a shell variable starts no watch, so a local Stop blocks and names no PR. Two
+    forms: a loop of merge-tool ready calls over "$n", and `gh pr ready "$pr"`. Each result is the line the call prints
+    for PR CI_PR. Local session (remote False). Control: the numbered gh pr ready, whose watch covers it, is silent"""
+    loop = answered(shell('for n in %s %s; do merge "$n" --ready; done' % (CI_PR, CI_OTHER_PR)), READY_NOW)
+    gh = answered(ready(command='gh pr ready "$pr"'), MARKED_READY)
+    problems = ["merge --ready over $n: " + p for p in expect_block(loop, pr=None, remote=False)]
+    problems += ["gh pr ready $pr: " + p for p in expect_block(gh, pr=None, remote=False)]
+    return problems + ["control, gh pr ready N: " + p
+                       for p in expect_silent(answered(ready(), MARKED_READY), remote=False)]
+
+
+@case
+def CI241_untied_push_after_a_ready_call_with_no_visible_branch_blocks_locally():
+    """CI241. A ready call on a PR whose branch no call shows, then a push of UNTIED_BRANCH, which no record ties to any PR.
+    The push is taken to be on that ready call, which moved its head with no watch, so a local Stop blocks. Three forms
+    (ready_forms): bare, by branch, and by number, which names CI_PR. Local session (remote False). Control: each ready
+    call alone is silent, since its watch covers it"""
+    problems = []
+    for label, marked, pr in ready_forms():
+        problems += ["%s, untied push: " % label + p
+                     for p in expect_block(marked + pushed(UNTIED_BRANCH, OLD_SHA, OWN_SHA), pr=pr, remote=False)]
+        problems += ["%s, control, no push: " % label + p for p in expect_silent(marked, remote=False)]
+    return problems
+
+
+@case
+def CI242_push_tied_to_another_known_pr_after_a_ready_call_blocks_nothing_locally():
+    """CI242. A PR this session opened as a non-draft on OTHER_BRANCH (CI_OTHER_PR: no wait), then a ready call on a PR
+    whose branch no call shows (ready_forms), then a push of OTHER_BRANCH. The push ties to CI_OTHER_PR, so no push is
+    taken to be on the ready call and a local Stop prints nothing. Local session (remote False). Control: the same
+    records with a push of UNTIED_BRANCH block on the ready PR, and do not name CI_OTHER_PR"""
+    problems = []
+    for label, marked, pr in ready_forms():
+        other = opened("gh", number=CI_OTHER_PR, head=OTHER_BRANCH, draft=False, check_in=False)
+        problems += ["%s, push tied to CI_OTHER_PR: " % label + p
+                     for p in expect_silent(other + marked + pushed(OTHER_BRANCH, OLD_SHA, OWN_SHA), remote=False)]
+        problems += ["%s, control, untied push: " % label + p
+                     for p in expect_block(other + marked + pushed(UNTIED_BRANCH, OLD_SHA, OWN_SHA), pr=pr,
+                                           not_named=(CI_OTHER_PR,), remote=False)]
+    return problems
+
+
+@case
+def CI243_green_on_the_old_head_after_a_later_push_releases_the_hold_for_a_second_ready():
+    """CI243. The ready hold of CI232, released by a verdict the transcript ties to its PR. PR CI_PR opened as a draft and
+    marked ready, its branch pushed from OLD_SHA to OWN_SHA, a green verdict for OLD_SHA (the old end of that push, a head
+    shown for the PR), then `gh pr ready` again. The verdict ends the first watch's hold, so the second ready starts its
+    own watch and a local Stop prints nothing. Control: the same records with no verdict block, since the hold stands"""
+    flow = opened("gh", head=OWN_HEAD, check_in=False) + answered(ready(), MARKED_READY)
+    flow += pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    problems = expect_silent(flow + [prompt(green_on(OLD_SHA)), ready()], remote=False)
+    return problems + ["control, no verdict: " + p for p in expect_block(flow + [ready()], remote=False)]
+
+
+@case
+def CI244_page_push_line_of_a_merge_tool_ready_blocks_locally():
+    """CI244. `merge N --ready` for a draft this session opened, whose result is the page push line and the stays-a-draft
+    line the tool prints after it (PAGE_PUSHED_READY). The page commit moves the head with no watch, so a local Stop
+    blocks and names CI_PR. Local session (remote False). Control: the same draft with the ready line of a merge that
+    marks the PR (READY_NOW) is silent, since its watch covers the PR"""
+    flow = opened("gh", head=OWN_HEAD, check_in=False)
+    problems = expect_block(flow + merge_ready(PAGE_PUSHED_READY), remote=False)
+    return problems + ["control, ready line: " + p
+                       for p in expect_silent(flow + merge_ready(READY_NOW), remote=False)]
+
+
+@case
+def CI245_merge_tool_ready_that_failed_after_its_mark_or_ran_in_the_background_blocks_locally():
+    """CI245. Two merge-tool ready calls whose watch the Stop does not see. (a) `merge N --ready && false`: the tool
+    printed its ready line, then the call failed, and no PostToolUse hook runs for a failed call. (b) `merge N --ready`
+    run in the background: `hooks/ci_wake.py` watches the PR once it reads ready, but the launch result shows no mark
+    and no page push, so the Stop reads the run as not covered. A local Stop blocks and names CI_PR in each.
+    Local session (remote False). Controls: (a) the same failure without the ready line, so no mark, is silent; (b) the
+    foreground call with its ready line is silent"""
+    failed = failed_ready("merge %s --ready && false" % CI_PR, READY_NOW + "Exit code 1")
+    unmarked = failed_ready("merge %s --ready && false" % CI_PR, "Exit code 1")
+    rec = call(cid(), "merge %s --ready" % CI_PR, background=True, desc="Mark the PR ready")
+    job = started(rec["message"]["content"][0]["id"], "bready4217", win_path("bready4217"), False)
+    background = [rec, job, notice("bready4217")]
+    problems = ["failed after its mark: " + p for p in expect_block(failed, remote=False)]
+    problems += ["ran in the background: " + p for p in expect_block(background, remote=False)]
+    problems += ["control, failed before its mark: " + p for p in expect_silent(unmarked, remote=False)]
+    return problems + ["control, foreground with its ready line: " + p
+                       for p in expect_silent(merge_ready(READY_NOW), remote=False)]
+
+
+@case
+def CI246_each_tool_pattern_matches_a_print_string_of_the_merge_tool():
+    """CI246. Each TOOL_* pattern of hooks/stall_watch.py matches a print string of merge/merge.py, so the Stop still reads
+    the merge tool's own lines: the page push, the page that is current, the ready mark and the kept draft. A pattern that
+    no print matches reads a line the tool no longer prints. Scope: the scan finds TOOL_* names and a ready line, so it
+    searches a real list. Reads the source as text; no merge run."""
+    mod = load_module("stall_watch_tool_patterns")
+    strings = merge_print_strings()
+    # the TOOL_* values that are patterns: a regex or a str. TOOL_TIMEOUT (a number) and TOOL_RESULT_MARKS (bytes) are no print match.
+    names = sorted(n for n in vars(mod) if n.startswith("TOOL_")
+                   and (hasattr(vars(mod)[n], "search") or isinstance(vars(mod)[n], str)))
+    problems = expect(set(PRINT_PATTERNS) <= set(names),
+                      "scope: the TOOL_* print patterns are %s, not all of %s" % (names, PRINT_PATTERNS))
+    problems += expect(any("is ready now" in s for s in strings),
+                       "scope: the merge tool's prints hold no ready line, so the scan reads no print")
+    for name in names:
+        pattern = getattr(mod, name)
+        if hasattr(pattern, "search"):
+            hit, shown = any(pattern.search(s) for s in strings), pattern.pattern
+        else:
+            hit, shown = any(pattern in s for s in strings), pattern
+        problems += expect(hit, "%s (%r) matches no print string in merge/merge.py" % (name, shown))
+    return problems
+
+
+@case
+def CI249_second_ready_after_a_background_merge_ready_and_a_push_blocks_locally():
+    """CI249. a draft this session opened, `merge N --ready` run in the background, a push of its branch, then `gh pr ready N`
+    again. The background watch waits with no lock until the PR reads ready, then takes the PR's lock (hooks/ci_wake.py,
+    watch_pr with background true). The push lands on a ready PR, which starts no watch, and the second ready finds the lock
+    held, so it starts no watch either. A local Stop blocks and names CI_PR. The lock is not in the transcript; the case reads
+    the sequence the transcript shows. Local session (remote False). Control: the same records with a green verdict for
+    OLD_SHA, the head the push moved from, placed before the second ready. The verdict ends the background watch's hold, so
+    the second ready's watch starts and the Stop is silent"""
+    job = "bgmerge%s" % CI_PR
+    launch = call(cid(), "merge %s --ready" % CI_PR, background=True, desc="Mark the PR ready")
+    launched = started(launch["message"]["content"][0]["id"], job, win_path(job), False)
+    flow = opened("gh", head=OWN_HEAD, check_in=False) + [launch, launched, notice(job)]
+    flow += pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    problems = expect_block(flow + [ready()], remote=False)
+    return problems + ["control, green on the pushed-from head: " + p
+                       for p in expect_silent(flow + [prompt(green_on(OLD_SHA)), ready()], remote=False)]
 
 
 if __name__ == "__main__":

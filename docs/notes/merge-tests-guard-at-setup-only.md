@@ -1,0 +1,1 @@
+- merge-tests-guard-at-setup-only: `merge/test_merge.py` installs the model stand-in in `setUpModule`, not at import, so a run that loses that call can start a real `claude -p`. On 2026-12-20 a reviewer of PR 5152 (the audit split) removed it in a probe with no stand-in, and up to 6 calls may have started; unchecked. Seen: 2026-12-20 x1

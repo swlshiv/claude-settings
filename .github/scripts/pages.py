@@ -4,7 +4,7 @@
 Run in a clone of the repo (origin is the repo) whose HEAD is the commit to describe: the pages workflow checks out the tip
 of the base branch, so a re-run of an old run builds the newest generated index, never an older one. The generator that GENERATOR names
 (default: lint/hook_catalog.py of the checkout) runs twice, each time writing under a folder outside the tree with `--built-from`. The first run writes the records page and the
-catalog, with `--link-base`: each link of the records page then points at the base branch. The second, `--concepts`, writes each concept page filled from the
+catalog, with `--link-base`: each link of the records page then points at the base branch. A checkout with no settings.json gets the records page and no catalog. The second, `--concepts`, writes each concept page filled from the
 ruled store (the branch `roadmap`, fetched first at depth 1). Each page names the commit it was built from. One commit holds exactly those
 pages, so a page that the generator no longer writes is gone from the branch in the same commit. Its parent is the branch's tip, and the first commit has none.
 The commit message carries the line `Pages-source: <sha>`.
@@ -102,7 +102,9 @@ class Repo:
 
 def generate(root, generator, out, cfg, sha):
     """Run the generator for the records page and the catalog, then for the concept pages, both into `out`."""
-    for mode in (["--link-base", cfg["link_base"]], ["--concepts"]):
+    # The catalog is read from settings.json, so a repo with none gets the records page alone.
+    records_only = [] if os.path.isfile(os.path.join(root, "settings.json")) else ["--records-only"]
+    for mode in (["--link-base", cfg["link_base"], *records_only], ["--concepts"]):
         run = subprocess.run([sys.executable, generator, "--root", root, "--out", out, "--built-from", sha, *mode],
                              capture_output=True, text=True, check=False, env=without_token(os.environ))
         sys.stdout.write(run.stdout)
@@ -141,7 +143,7 @@ def fetch_tip(repo, branch):
 
 def fetch_store(repo):
     """Fetch the ruled store's branch, which the concept pages are filled from. A repo with no such branch needs none."""
-    fetch_store_tip(lambda branch: fetch_tip(repo, branch))
+    fetch_store_tip(repo.root, lambda branch: fetch_tip(repo, branch))
 
 
 def holds_concept_pages(repo, tip):

@@ -49,7 +49,7 @@ Text: `MODELS_REASON`, with two detail forms in its brackets.
 
 What the check reads (`done_models_problem`, `lint/report_guard.py`):
 
-- A spawn's model is its `model`, else its agent file's pin, else `CLAUDE_CODE_SUBAGENT_MODEL` (`spawn_models`). `''` means unresolved, not running: `spawn_models` keeps running spawns apart in `finished`. A `<plugin>:` prefix on a role is dropped first, so `cs-build:builder` counts as a builder.
+- A spawn's model is the served model its result records (`resolvedModel`), else its `model`, else its agent file's pin, else `CLAUDE_CODE_SUBAGENT_MODEL` (`spawn_models`). `''` means unresolved, not running: `spawn_models` keeps running spawns apart in `finished`. A `<plugin>:` prefix on a role is dropped first, so `cs-build:builder` counts as a builder.
 - The "no model named" check reads this turn's spawns (`spawned`, from `spawn_models(after)`). A role with a finished spawn this turn, or one Done mentions, must have a model named in Done.
 - A model Done names for a role must be one that role ran in the turn or anywhere in the transcript (`every`, a compaction included).
 - When every window spawn of a role has a model, at least one model Done names for that role must be one of them. The window is the spawns since the session's last report, else the whole transcript (`records_since_report`). A role with a window spawn also counts each of its agents whose completion notice lands after that report, a resumed agent's later one included (`report_window_models`). Such a late notice adds no role. A notice whose text already appeared before the report counts for nothing, and so does a peer session's record. A role with no window spawn skips this check. In a turn with a spawn, the transcript check still applies to it. In a turn with no spawn, Done's roles are first cut to those with a window spawn, so a role without one skips both checks.
@@ -125,6 +125,14 @@ Text: `ANSWERED_REASON`, rule `answered-needs-source` (a claim of "answered" nee
 - A mention of the word, not a claim, can go in an inline code span.
 - Lines inside a code fence, and lines that end in a question mark, are not checked.
 
+### Notification-markup guard (any reply)
+
+Text: `NOTIFICATION_REASON`, rule `no-self-written-notification` (a reply holds no notification markup as an opening tag).
+
+- On each listed line, say the event in plain words instead of writing the tag. A tag you wrote in your own reply is not an agent, a result or an owner event.
+- Or put a mention of the tag in an inline code span or a code fence, which are not checked.
+- A closing tag alone is not markup.
+
 ### Recovered guard (any reply whose report shape holds)
 
 Text: two inline facts in `recovered_problem`. The two line forms below live here only. The refusal states each form with its `none` variant. It adds that a label counts where it starts an item in the report blockquote, also after a bullet and a Done-item tag.
@@ -143,7 +151,7 @@ Text: `CONSULT_FACT` and `CONSULT_REMEDY` in `hooks/guard_search_claim.py`, in t
 
 ### Departs-from guard (any reply with a pick)
 
-Text: the miss from `departs_hit` in `hooks/question_form.py`, in the owner line. `DEPARTS_REASON` is not shown here; it stays for the waiting page and the question box. Rule `question-departs` (a pick says how it departs from main).
+Text: the miss from `departs_hit` in `hooks/question_form.py`, in the owner line. `DEPARTS_REASON` is not shown here; it stays for the page and the question box. Rule `question-departs` (a pick says how it departs from main).
 
 - Write one line: "Departs from: <what on main> — <what changes>". Fill both sides. The change must differ from main.
 - If the change is new, write "Departs from: main — adds <X>".
@@ -181,9 +189,16 @@ Text: `MISTAKE_REASON`. Rule `building-mistake-names-its-guard` (a mistake names
 Text: `OWNER_REFUSAL`. Owner ruling, 2026-11-01 23:31 CST.
 
 - Send the question to the page writer in the same turn it is asked.
-- The route: `send_message` to the page writer by its session id. The refusal names the writer's id when it is known. If the writer is unknown, the refusal names the waiting page: read it with `ArtifactData` get, then `send_message` the question to its writer.
+- The route: `send_message` to the page writer by its session id. The refusal names the writer's id when it is known. If the writer is unknown, the refusal names the page: read it with `ArtifactData` get, then `send_message` the question to its writer.
 - A queued desktop send (result text `(delivery: queued;`) counts only once `queued_send_cleared` is true: the writer replied, or a one-time check-in has fired and a later send to another session names the writer. A same-turn check-in alone does not count. Rule home: decision `questions-go-to-owner`, which holds the check-in tools and the failed-send cases. At the check-in, the session reads the writer's session to verify the message reached it: that verify is practice, and no check reads it.
-- In a repo with no waiting page, this check does not refuse. The question box counts instead.
+- In a repo with no page, this check does not refuse. The question box counts instead.
+
+### Pick guard: chat form (any reply whose question is on the page)
+
+Text: `ON_PAGE_FORM_REASON`. Owner ruling own-713-a, 2026-11-15 11:57 CST (page item plus option lines), for a reply with options; the wording for a reply with no options is a lane pick of 17:26 CST Dec 10, 2026, as decision `questions-go-to-owner` says.
+
+- Once the question is on the page (a counted send, or an items write), the reply takes the chat form. `on_page_form_problem` reads two line shapes and refuses no other line. A reply with options holds `Page item: <id>` and one `a) <label>` line per option. The reply's side sets which option lines a cite owns. Cites above their options own the lines after them, up to the next cite. Cites below their options own the lines before them, back to the cite before. The reply reads as below when an option line comes before the first cite and the last option line comes before the last cite. So two questions, each with its cite below its own options, pass. An option line after the last cite is refused when an option line also comes before the first cite. A letter in the `a)` or `a.` list form that repeats under one cite is refused: it is a second block with no cite. A reply with no options holds one cite line, `Page item: <id>`. The Goal, Problem, Based on, Departs from and Unvetted lines are judged by `form_problem` and the past-ruling check, so this check keeps no list of allowed lines. No code check stops a long evidence paragraph in chat: that rests on the one-sentence rule (ruling own-1122-c) as prose. Ruling for the lines a pick keeps: owner, Dec 12, 2026 21:56 CST (the Goal, Problem and Based on lines on every reply with a pick), in decision `question-form`.
+- The refusal names the form and what was sent, never an item number, which only the page writer knows. A lane keeps its own route.
 
 ### Lane pick guard (lane sessions)
 
@@ -293,7 +308,7 @@ Text: `HASSIO_REASON`. Home Assistant app pages are `/<app slug>` now, so a `/ha
 
 ### Hand-off placeholder guard (any reply)
 
-Text: `PLACEHOLDER_REASON`. Rule `style-hand-off-runs-as-is` (a handed block runs as it stands). The detector is `question_form.command_placeholder`, the one home the waiting page's `command` also reads.
+Text: `PLACEHOLDER_REASON`. Rule `style-hand-off-runs-as-is` (a handed block runs as it stands). The detector is `question_form.command_placeholder`, the one home the page's `command` also reads.
 
 - A fenced bash, sh, zsh, powershell, pwsh, ps1 or shell block outside the report blockquote holds an unfilled token: `/dev/sdX` with an optional digit, an angle-bracket word like `<branch>`, a word starting `YOUR_` or `your-`, `REPLACE_ME`, `CHANGEME`, or a standalone `xxx` or `XXX`. Look the value up and put it in the block, or ask the owner for it in Input Needed.
 - A heredoc body that is data (a file written with `cat > f <<'EOF'`) is not read; a body that a shell runs is. An angle-bracket word passes when its name is a known HTML or XML tag (`KNOWN_MARKUP_TAGS`: `br`, `title`, `div`, `html`, `body`, `head`, `p`, `b`, `i`, `a`, `span`, `dict`, `key`, `string`, `array`, `plist`, `true`, `false`, `integer`, `real`, `data`, `date`) or is a closing tag like `</b>`, so `sed 's/<br>//g'` passes; any other angle word counts, quoted or not (`cd "<repo>"` is refused). A comment (`#` to the end of its line, outside quotes, at line start or after whitespace) is not read. Redirects, `$VAR` and `${VAR}`, all-caps env vars, `/dev/sda1`, regex alternation, URL queries, git ranges and `xxx` inside a longer word pass.
@@ -322,14 +337,14 @@ Text: `GRIPE_REASON` in `hooks/guard_search_claim.py`. Decision `check-before-ad
 
 ### One-line relay guard (rule `output-tracking-turn-one-line`; an unlanded turn that began with a relay frame)
 
-Text: `RELAY_ONE_LINE_REASON`. A relay frame is a peer note, a task-notification or the app's side-sessions-event frame. The turn landed nothing, and the reply runs more than one non-blank line.
+Text: `RELAY_ONE_LINE_REASON`. The turn landed nothing, and the reply runs more than one non-blank line. A relay frame is a peer note, or a frame from `MACHINE_TAGS` or `NOTICE_FRAMES` (`hooks/shared_names.py`) that `NOT_ONE_LINE_HEADS` (`lint/report_guard.py`) does not name. A tag added to either list counts with no edit to the check.
 
 - Reply with one line. The check passes a reply that holds a question for the owner (an Input Needed item or a line ending in `?`) or a word that reports something broken (`RELAY_BROKEN_RE`), and a turn that landed something, which the report rules judge instead.
 - The reason names no act and no target. A message the owner typed is never judged.
-- Out of scope, never judged: a turn that a wake, a `<ci-monitor-event>` or an agent hand-back frame began. Those frames are no relay frame.
+- Out of scope, never judged: a turn that a `<ci-monitor-event>` frame or a `<system-reminder>` block with no frame after it began (`NOT_ONE_LINE_HEADS`, lint/report_guard.py). A ci-monitor-event stays free (owner, 2026-12-17 13:43 CST); it asks for a fix. The ci-monitor case is pinned by `test_rl_green_ci_monitor_event_turn_long_reply_passes` (lint/test_report_guard_relay.py); no test pins the `<system-reminder>` case. A `<system-reminder>` is the harness's wrapper and no notice.
 - "Broken" is the word list `RELAY_BROKEN_RE`, not a reading of the reply: a miss lets a long reply through.
 - An AskUserQuestion box does not exempt the turn. Only the reply's own text counts (an Input Needed item or a line ending in `?`). Making the box exempt would be a new check on the turn's tool calls; the owner has not asked for it.
-- A message queued while the session ran (a `queued_command` attachment) counts as a message here: the owner's queued prompt makes the turn the owner's, a queued task-notification or peer note begins a relay turn. A queued notice or peer note begins a turn only when it follows an assistant's closing reply: one that arrives between two tool calls (the last assistant or user record before it holds a tool call or a tool result) joins the turn it arrives in, so a merge shown before it is not lost. The owner's queued prompt always begins a turn. A Stop hook's feedback record begins no turn, in the Stop hook's landing read too: a merge shown before a refused reply still lands the turn its corrected reply answers. The merge tool's call is read as the launcher reads it: its `--dev` flag (`MERGE_DEV_FLAG`) is stripped first. Only this check and the merge read below count a queued message; the other turn readers keep their reading (`last_incoming_index`, parameters `queued` and `after_reply`).
+- A message queued while the session ran (a `queued_command` attachment) counts as a message here: the owner's queued prompt makes the turn the owner's, a queued peer note or notice whose frame the check judges begins a relay turn. A queued notice or peer note begins a turn only when it follows an assistant's closing reply: one that arrives between two tool calls (the last assistant or user record before it holds a tool call or a tool result) joins the turn it arrives in, so a merge shown before it is not lost. The owner's queued prompt always begins a turn. A Stop hook's feedback record (`is_stop_feedback`, lint/_transcript.py) begins no turn, in the Stop hook's landing read too: a merge shown before a refused reply still lands the turn its corrected reply answers. The merge tool's call is read as the launcher reads it: its `--dev` flag (`MERGE_DEV_FLAG`, hooks/shared_names.py) is stripped first, as `_merge_tool_pr` does (lint/report_guard.py). Only this check and the merge read below count a queued message; the other turn readers keep their reading (`last_incoming_index` in lint/_transcript.py, parameters `queued` and `after_reply`; only `_stop_hook` in lint/report_guard.py passes them).
 - A pure lane (a transcript whose input is peer messages alone) is judged like any relay turn.
 - A merge a tool result shows lands the turn it is first shown in, for a turn the owner started as well as a relay turn: a turn that lands a merge ends with the report whoever started it (rule `output-landing-turn-ends-with-report`; `turn_landed`, `_merge_firsts`). The turn is the one the last message began, an owner's queued prompt included. A result shows this session's own pull request merged when it holds the merge tool's merged-by-the-queue or merged-as line for the pull request the call named: a foreground run, or a Bash read of the output file of a run that went to the background. A read through the Read tool is not seen. A run went to the background when its start result says `Output is being written to: <file>`, whether the call typed `run_in_background` or the app moved it there when a message arrived. The read names the file by its whole path, or by its bare name with its whole folder named too, or by the task id of the output file as a word of its own (a loop over ids, or a brace list, with the result showing the merged line); a longer path or folder that starts or ends with the name is another file. The pull request of a merge call is the one the merge tool's own parser reads, so the value of a flag (`--session 7`) is no pull request, and a call the parser refuses merges nothing. A call that names the pull request by a shell variable (`merge $N --confirm`) lands the pull request that its own merged line names. The line starts a line, after at most what a read tool adds: the Read tool's line number and tab, `grep`'s `file:` and `N:` (`SHOWN_LINE_PREFIX`). A `gh pr view` or `gh api .../pulls/N` read of a pull request this session ran the merge tool on or created (the `gh` create, or the GitHub MCP tool) that says it is merged counts too. An error result still counts. The first turn that shows a pull request merged lands; a later showing of the same number lands nothing. An enqueue line, another session's pull request, and an agent's report show no landing. Not read: a `gh pr view` printed as text, a merge shown only through the TaskOutput tool, a Monitor event, a shell redirect of the merge run (`> file`), a read that names the file by its bare name after a `cd` that is relative or does not name its whole folder, a read of a file by a path built from a variable that names no task id, and a read of the output of a background command that is not the merge run (a `grep` of another run's output file).
 

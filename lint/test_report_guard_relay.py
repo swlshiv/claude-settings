@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Stop report guard: the one-line reply on a relay turn.
 
-A relay turn is one whose first message is a peer note (origin.kind peer), a task-notification, or a side-sessions-event
-frame. On a relay turn the reply is one non-blank line, unless the turn (a) landed something (a commit, push, merge or PR:
+A relay turn is one whose first message is a peer note (origin.kind peer) or a notice frame that the check reads from
+hooks/shared_names.py: a task-notification, a wake, a webhook payload, a teammate message, an agent hand-back, a cross-session
+message, a system notification, or the app's side-sessions-event frame. A ci-monitor-event frame is no relay frame.
+On a relay turn the reply is one non-blank line, unless the turn (a) landed something (a commit, push, merge or PR:
 such a turn still ends with the report), (b) reports something broken, or (c) carries a question for the owner. An
 owner-typed turn (origin.kind human) is never judged by this check, even when its prompt opens with the desktop app's block.
 A transcript with no owner message at all (a pure lane) is judged the same way: it gets no exemption.
@@ -22,6 +24,7 @@ side_frame. Importing that hook suite would run its whole module for two dict li
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -42,6 +45,37 @@ LANDING_COMMANDS = ("git commit -m x", "git push origin HEAD:x", "gh pr merge 12
 ONE_LINE_RE = re.compile(r"one[ -]line", re.I)  # the refusal offers the one-line form
 OTHER_LANE_QUESTION = "what is the status of the other lane?"  # the owner's words in the mid-turn rows
 CALLS_AROUND_QUEUED = ("git status", "git status")  # two read-only calls; a message queued mid-turn lands after the first result
+# One notice per frame kind that the one-line check reads from hooks/shared_names.py (MACHINE_TAGS and NOTICE_FRAMES), in the
+# shape the app or a tool sends it. hooks/test_local_time.py writes the same shapes; that suite is not imported, since importing
+# it runs its whole module for these literals.
+NOTICE_SHAPES = (
+    ("wake", '<wake reason="external-event">Check the queue.</wake>'),
+    ("webhook payload", '<webhook-payload source="artifact">Pull request 12 changed state.</webhook-payload>'),
+    ("teammate message", '<teammate-message teammate_id="lane-1">Status?</teammate-message>'),
+    ("agent hand-back", "<agent-message>The search is done.</agent-message>"),
+    ("agent hand-back after its frame line", "Another Claude session sent a message while you were working:\n"
+     "<agent-message>The search is done.</agent-message>"),
+    ("bare cross-session message", '<cross-session-message from="uds:fixture-pipe">Status?</cross-session-message>'),
+    ("system notification", "[SYSTEM NOTIFICATION] Pull request 12 merged."),
+)
+CI_MONITOR_FRAME = "<ci-monitor-event>\nCI is green on pull request 12.\n</ci-monitor-event>"
+# The probe for the derived list: one made-up tag goes on one shared list, then report_guard is imported, so a check that
+# reads the list at import sees the tag. It runs in a subprocess, so this run's report_guard and shared_names stay as they are.
+PROBE = """
+import json, sys
+sys.path[:0] = [%(hooks)r, %(lint)r]
+import shared_names
+setattr(shared_names, %(name)r, getattr(shared_names, %(name)r) + (%(tag)r,))
+import report_guard
+
+
+def opens(text):
+    return report_guard.one_line_turn_opened({"type": "user", "isSidechain": False,
+                                              "message": {"role": "user", "content": text}})
+
+
+print(json.dumps([opens(%(tag)r + "Check it."), opens("<plain-note>Check it.")]))
+"""
 
 
 def setUpModule():
@@ -88,6 +122,11 @@ def side_frame(body=""):
             "message": {"role": "user", "content": APP_BLOCK.rstrip("\n") + "\n" + frame}}
 
 
+def notice_record(text):
+    """A notice as a user record of its own, with no origin: the shape a frame takes when the app or a tool sends it."""
+    return {"type": "user", "isSidechain": False, "message": {"role": "user", "content": text}}
+
+
 def relay_turn(first, reply, calls=(), queued=None):
     """The owner's turn that started a lane, then the relay turn: `first` opens it, then each Bash command in `calls` (with
     its result), then Claude's `reply`. With `queued`, that record reaches the session right after the first call's result,
@@ -128,8 +167,10 @@ class RelayTurnTests(unittest.TestCase):
         self.assertIn("tool_use", json.dumps(records[i + 1]), "scope: the record after the queued one is a tool call")
 
     def test_rl_red_relay_turn_long_reply_blocks(self):
-        # Catches: a reply of three lines passes when the turn began with a lane's peer note or a task-notification, as a user
-        # record or as a queued_command attachment (the form the app queues while a session runs).
+        # Catches: a reply of three lines passes when the turn began with a notice frame that the one-line check reads from the
+        # shared lists (a lane's peer note, a task-notification, a wake, a webhook payload, a teammate message, an agent
+        # hand-back, a bare cross-session message, a system notification), as a user record or as a queued_command attachment
+        # (the form the app queues while a session runs).
         # Scope first: the peer note and the notice are the turn's first message, the shape the check reads.
         self.assertEqual(relay_turn(trg.peer_msg("status?"), THREE_LINES)[2]["origin"]["kind"], "peer")
         queued = trg.background_agent_done(0)
@@ -139,7 +180,9 @@ class RelayTurnTests(unittest.TestCase):
         self.assertRegex(RG.relay_reply_problem(turn, 2, THREE_LINES), ONE_LINE_RE,
                          "relay_reply_problem gives no refusal for a three-line reply on a peer-note turn")
         shapes = (("peer note", trg.peer_msg("status?")), ("task-notification", mlt.task_notice()),
-                  ("task-notification queued as an attachment", queued))
+                  ("task-notification queued as an attachment", queued),
+                  ("wake queued as an attachment", queued_owner(NOTICE_SHAPES[0][1])))
+        shapes += tuple((label, notice_record(text)) for label, text in NOTICE_SHAPES)
         for label, first in shapes:
             with self.subTest(first=label):
                 self.assert_refused(relay_turn(first, THREE_LINES), label)
@@ -151,6 +194,33 @@ class RelayTurnTests(unittest.TestCase):
         self.assert_refused(peer, "side-sessions-event, peer note queued between calls")
         self.assert_passes(relay_turn(side_frame(), ONE_LINE, calls=CALLS_AROUND_QUEUED, queued=queued_peer(OTHER_LANE_QUESTION)),
                            "side-sessions-event, peer note queued between calls, one line")
+
+    def test_rl_green_ci_monitor_event_turn_long_reply_passes(self):
+        # Catches: a ci-monitor-event frame counted as a relay frame, so a three-line reply on the turn it opens is refused. The
+        # owner's pick of Dec 17 2026, 13:43 CST keeps such a turn free of the check: a ci-monitor-event is no relay frame.
+        behind_block = APP_BLOCK.rstrip("\n") + "\n" + CI_MONITOR_FRAME
+        for label, text in (("bare", CI_MONITOR_FRAME), ("behind an app block", behind_block)):
+            with self.subTest(first=label):
+                first = notice_record(text)
+                self.assertNotIn("origin", first, "scope: the frame carries no origin, as the app sends it")
+                self.assertIn("<ci-monitor-event>", first["message"]["content"],
+                              "scope: the turn opens with the ci-monitor-event frame")
+                self.assert_passes(relay_turn(first, THREE_LINES), "ci-monitor-event, %s, three lines" % label)
+
+    def test_rl_red_a_frame_added_to_the_shared_lists_opens_a_relay_turn(self):
+        # Catches: the one-line check reads a fixed list of frames, so a tag added to hooks/shared_names.py NOTICE_FRAMES or
+        # MACHINE_TAGS opens no relay turn until report_guard.py is edited too. Each list gets one made-up tag in turn; the
+        # control is a record that opens with no frame at all.
+        hooks = os.path.join(os.path.dirname(HERE), "hooks")
+        for name, tag in (("NOTICE_FRAMES", "<new-event>"), ("MACHINE_TAGS", "<new-hand-back>")):
+            with self.subTest(list=name):
+                code = PROBE % {"hooks": hooks, "lint": HERE, "name": name, "tag": tag}
+                run = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=120)
+                self.assertEqual(run.returncode, 0, "the probe crashed: %s" % run.stderr[-300:])
+                opened, plain = json.loads(run.stdout)
+                self.assertFalse(plain, "control: a record that opens with no frame opened a relay turn")
+                self.assertTrue(opened,
+                                "a tag added to shared_names.%s opens no relay turn: report_guard reads a fixed list" % name)
 
     def test_rl_red_pure_lane_relay_turn_long_reply_blocks(self):
         # Catches: a lane's relay turn passes a three-line reply when the transcript holds no owner message at all. A lane's
@@ -227,6 +297,14 @@ class RelayTurnTests(unittest.TestCase):
                 records = [owner("start the lane"), trg.assistant_text("Started."), trg.peer_msg("status?"),
                            trg.assistant_text(ONE_LINE), queued_owner(prompt), trg.assistant_text(THREE_LINES)]
                 self.assert_passes(records, "owner's queued prompt as blocks (%s) after a peer note" % label)
+        # Words the owner types that open like a notice are still the owner's: origin.kind human returns first, so the check never
+        # reads them as a frame, whichever list holds that frame.
+        for label, typed in (("side-sessions-event", "<side-sessions-event>status?</side-sessions-event>"),
+                             ("task-notification", "<task-notification>status?</task-notification>"),
+                             ("wake", NOTICE_SHAPES[0][1])):
+            with self.subTest(typed=label):
+                records = [owner("start the lane"), trg.assistant_text("Started."), owner(typed), trg.assistant_text(THREE_LINES)]
+                self.assert_passes(records, "owner's typed words open like a %s frame" % label)
         # A side-sessions frame opens the turn, and the owner's prompt is queued between two tool calls. The owner's prompt began
         # a turn of its own, so the three-line reply passes. The peer-note twin of this turn is refused (test_rl_red_relay_turn_long_reply_blocks).
         owner_note = queued_owner(OTHER_LANE_QUESTION)
