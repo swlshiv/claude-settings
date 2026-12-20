@@ -5199,9 +5199,9 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         return self.CHAT_PICK
 
     def test_qm_send_to_the_writer_with_options_takes_the_options_form(self):
-        # Catches: a send to the writer id not read as the send, in either field, and a reply that repeats its options
-        # in prose passing once the page holds the question. A box in the same turn still leaves the writer's send the
-        # send that reaches the consult rule's relay.
+        # Catches: a send to the writer id not read as the send, in either field. A box in the same turn still leaves the
+        # writer's send the send that reaches the consult rule's relay (the narrowed exemption keeps the writer).
+        # Catches also: a reply that repeats its options in prose passing once the page holds the question.
         for label, act in (("session_id", self.send(session_id=self.WRITER)),
                            ("to", self.send(to=self.WRITER)),
                            ("box and to", [*self.box(), *self.send(to=self.WRITER)])):
@@ -5435,13 +5435,14 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         # a question that send already covers. The ack is a peer message from the session the send went to. The two-option
         # pick is the consult rule's read of the same turn: the send relays the pick, so the ack must not hide that send.
         ack = peer_msg("got it", from_session=self.WRITER)
+        replies = (("question", ["Close q_max #969?"]), ("two-option pick", self.PICK))
+        forms = {"question": ONE_LINE_FORM, "two-option pick": OPTIONS_FORM}
         for label, send in (("session_id", self.send(session_id=self.WRITER)), ("to", self.send(to=self.WRITER))):
-            for shape, body, form in (("question", ["Close q_max #969?"], ONE_LINE_FORM),
-                                      ("two-option pick", self.PICK, OPTIONS_FORM)):
+            for shape, body in replies:
                 with self.subTest(field=label, reply=shape):
                     out = self.stop([human("decide"), *self.writer_read(self.WRITER), *send, ack,
                                      assistant_text(self.reply(body))])
-                    assert_on_the_page(self, out, form)
+                    assert_on_the_page(self, out, forms[shape])
 
     def test_qm_red_peer_from_the_writer_with_no_send_starts_a_turn(self):
         # Catches: an ack taken by its sender alone. With no send in the turn the peer message is new work,
