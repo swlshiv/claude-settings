@@ -350,7 +350,8 @@ LOG_CHECKS_EXTRA.append(("install-stamp: a stamped copy allows the plain call, n
 
 def _moved_modules_load_in_list_order():
     """The moved modules load in guard._FAMILY_MODULES, in FAMILY_MOVE_MODULES' order. The early block sits just before
-    guard_mask_script, and the tuple still ends guard_mask_script, guard_wsl, then the late moves: the tail the list pin above reads."""
+    guard_mask_script, and guard_wsl then the late moves run on from it as one unbroken run. A module the tuple appends
+    after that run is not a move, so it is not pinned here."""
     order = _guard_family_constant(GUARD)[1:]
     absent = [name for name in FAMILY_MOVE_MODULES if name not in order]
     if absent:
@@ -362,8 +363,8 @@ def _moved_modules_load_in_list_order():
     if spots != sorted(spots):
         return False, "not in FAMILY_MOVE_MODULES order in guard._FAMILY_MODULES"
     tail = ("guard_mask_script", "guard_wsl") + LATE_MOVE_MODULES
-    if order[-len(tail):] != tail:
-        return False, "the tuple no longer ends %s" % ", ".join(tail)
+    if order[stop:stop + len(tail)] != tail:
+        return False, "guard_wsl and the late moves do not run on from guard_mask_script, in list order"
     return True, ("the %d moved modules load in list order; the %d early ones sit just before guard_mask_script"
                   % (len(FAMILY_MOVE_MODULES), len(EARLY_MOVE_MODULES)))
 
