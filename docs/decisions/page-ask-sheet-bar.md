@@ -16,7 +16,7 @@
   - Sheet shut, two or three send receipts, at 360 by 400: the ask receipt's second line is cut.
   - Sheet shut, two or more send receipts, on a short phone over 500px high: the ask receipt's first line can be cut. At 500px high or less it is no accepted cut (the 13:56 CST ruling above).
 - Known gap, not an accepted cut: beside an ask receipt, in a wide font at 320 by 300, a refused Send's row can cut the ask receipt's first line (note `failed-send-short-320`). No refused-Send page case covers that size.
-- Cost of option "reveal" (a press in the queued list): see Fix 2 in `docs/design/page-short-screen-fixes-notes.md`.
+- Option "reveal" (a press in the queued list): its loss is written in Fix 2 of `docs/design/page-short-screen-fixes-notes.md`.
 - Short note form (lane pick, measured; no owner words). On a screen 500px high or less, where a note's full words push the Send row off the bar or cut the ask receipt's first line, the Not saved note shows its first words, a screen reader reads it whole, and on a phone width it sits beside Copy answers and Send.
 - Owner, 2026-12-20 13:43 CST, "a) Let it grow (recommended). Gain: you can see and copy your answers. Lose: until a Send succeeds, the bar covers two thirds to three quarters of a very small screen." and "approved": on a screen 500px high or less, the open copy box lifts the bar's floor by 5.5rem, for the copy box only. The box closes at the next Send or change to an answer.
 - Headline before the items (lane pick, measured; no owner words). Sheet shut, 500px high or less, beside an ask receipt: the newest send receipt's headline leads its item chips, so the chips can be cut and show on scrolling. With the chips first, the headline is cut at 320 and 640 wide.
