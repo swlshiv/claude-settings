@@ -3199,10 +3199,14 @@ def head_generator(wt):
     return own if os.path.isfile(own) else None
 
 def fetch_store(wt):
-    """Fetch origin's roadmap branch into origin/roadmap, the ruled store a concept write reads. A checkout whose copy is behind would write older ruling lines back over a page that
-    records a newer store commit. A failed fetch raises Stop when this checkout holds a copy of the ref, which may be behind; with no copy the write itself stops on the absent store."""
+    """Fetch origin's record branch, the ruled store a concept write reads. A checkout whose copy is behind would write older ruling lines back over a page that
+    records a newer store commit. A failed fetch raises Stop when this checkout holds a copy of the ref, which may be behind; with no copy the write itself stops on the absent store.
+    A record branch key that cannot be read raises Stop: no branch to fetch is named."""
+    ref, why = ruled_store.store_ref(wt)
+    if why:
+        raise Stop(f"the record branch of this checkout cannot be read ({why}), so the ruled store a concept page is written from was not fetched, and nothing was pushed {RECORDS_CITE}")
     try:
-        fetch_branch(wt, ruled_store.STORE_REF.partition("/")[2], f"so a concept page would be written from an older copy of the store, and nothing was pushed {RECORDS_CITE}")
+        fetch_branch(wt, ref.partition("/")[2], f"so a concept page would be written from an older copy of the store, and nothing was pushed {RECORDS_CITE}")
     except Stop:
         if ruled_store.store_commit(wt):
             raise
@@ -3220,13 +3224,13 @@ def rebuild_pages(wt, base=None):
     generator, on the worktree, and nothing else (decision records-index-at-merge, owner 01:38 CST Dec 4, 2026). The catalog and concept pages are written by the head's own
     lint/hook_catalog.py when it has one, else by the tool's copy (head_generator), so the head's own "Hook catalog check" reads what the pass wrote. The records step is last and is always the tool's copy,
     so the records page is the tool's render even when the plain catalog run wrote it first. A kind the head does not track is skipped with no generator start: the pass never creates a repo's first catalog or concept page.
-    The concept write first fetches origin/roadmap (fetch_store). -> (the paths the runs changed; the commands that ran as the Verified line lists them: `_GENERATOR` first and always, though its step runs last, then the catalog and concept
+    The concept write first fetches origin's record branch (fetch_store). -> (the paths the runs changed; the commands that ran as the Verified line lists them: `_GENERATOR` first and always, though its step runs last, then the catalog and concept
     commands only for a kind that ran; the concept pages whose lines the concept write itself dropped, each page as it stood just before that write against the page after it), ([], ran, []) when no run changed a file.
     The tree hash before and after is the proof, as in rebuild_records. The concept write writes only a page whose generated lines changed
     (hook_catalog concept_write_needed), so a store-tip move alone changes no page. Called from draft_step alone: not heal_page, not the ready confirm.
     `base`: a page the base dropped (pages_dropped_by_base) is not rebuilt: nothing is written or committed for it, and one line each says so. The generators write every page they find, a dropped one included
     (the plain run writes the records page too, the concept write every concept page), so each dropped page is put back as the head has it before the records step and the tree compare. A tree that cannot be read, or a page that cannot be put back, raises Stop.
-    Cost: the records run, the catalog run (about 15 s on the PC, Dec 3, 2026) and the concept run (about 14 s), the last two only for a kind the head tracks, and one `git fetch` of origin/roadmap before the concept run; with `base`, the reads of pages_dropped_by_base, and one `git checkout` per dropped page."""
+    Cost: the records run, the catalog run (about 15 s on the PC, Dec 3, 2026) and the concept run (about 14 s), the last two only for a kind the head tracks, and one `git fetch` of origin's record branch before the concept run; with `base`, the reads of pages_dropped_by_base, and one `git checkout` per dropped page."""
     def tree():
         git(wt, "add", "-A")
         return git(wt, "write-tree")[1]
@@ -7670,17 +7674,22 @@ def restart_remedies(h, n, last, head, earlier=()):
 def ruling_cite_unproven(cwd, n, rid):
     """-> "" when `rid`, a ruling cited by pull request `n` (a grant), holds, else one line on why it does not. The
     id must be `own-<N>-<letters>` with N the pull request's own number, so a ruling of another pull request or a bare slug lifts nothing. The
-    ruling is an entry of the one store reader (ruled_store) at the checkout `cwd`'s origin/roadmap: its own id is the cited id, its status is open,
+    ruling is an entry of the one store reader (ruled_store) on origin's record branch of the checkout that holds `cwd`: its own id is the cited id, its status is open,
     check_entry flags nothing and it is not unchecked. Cost: the reader's two git starts (ls-tree, cat-file --batch), no fetch: it reads the copy
     this checkout last fetched."""
     if not re.fullmatch(rf"own-{n}-[a-z]+", rid):
         return f"ruling {rid} is not named own-{n}-<letters>, for this pull request"
-    entries, state = ruled_store.read_store(cwd or ".")
+    import local_time  # hooks/local_time.py repo_root, a walk up to the checkout's root that starts no process
+    root = local_time.repo_root(cwd or ".") or cwd or "."  # the record branch key is read at the root
+    ref, why = ruled_store.store_ref(root)
+    if why:
+        return f"the ruling store cannot be read in this checkout, so ruling {rid} is unproven ({why})"
+    entries, state = ruled_store.read_store(root, ref)
     if state != "ok":
-        return f"the ruling store at origin/roadmap is {state} in this checkout (fetch origin roadmap, then run again)"
+        return f"the ruling store at {ref} is {state} in this checkout (fetch origin {ref.partition('/')[2]}, then run again)"
     entry = next((e for e in entries if e.get("id") == rid), None)
     if entry is None:
-        return f"origin/roadmap holds no ruling whose own id is {rid}"
+        return f"{ref} holds no ruling whose own id is {rid}"
     if entry.get("status") != "open" or ruled_store.check_entry(entry) or ruled_store.is_unchecked(entry):
         return f"ruling {rid} is not an open, checked entry of the store"
     return ""

@@ -1209,7 +1209,7 @@ def render_concept(page_text, repo_root, entries=None, steps=None, commit=None, 
     if entries is None:
         entries, state = ruled_store.read_store(repo_root)
         if state != "ok":
-            raise ConceptError("the ruled store at %s is %s" % (ruled_store.STORE_REF, state))
+            raise ConceptError("the ruled store at %s is %s" % (ruled_store.store_name(repo_root), state))
     lines = _concept_store_lines(ruling_ids, entries) + _concept_record_lines(record_slugs, repo_root, records_commit)
     lines.sort(key=lambda line: line.startswith("- unknown:"))  # stable: the unknown lines go last
     lines += ["- unknown: member %s is not a ruling or a record" % text for kind, text in members if kind == "other"]
@@ -1391,7 +1391,7 @@ def _run_concepts(check, out=None, built_from=None):
     tip = ruled_store.store_commit(ROOT)
     entries, state = ruled_store.read_store(ROOT, tip) if tip else ([], "absent")
     if state != "ok":
-        emit("hook_catalog: the ruled store at %s is %s\n" % (ruled_store.STORE_REF, state))
+        emit("hook_catalog: the ruled store at %s is %s\n" % (ruled_store.store_name(ROOT), state))
         return 2
     dirty = ruled_store.uncommitted_paths(ROOT, listed_record_paths(pages))
     if dirty is None:

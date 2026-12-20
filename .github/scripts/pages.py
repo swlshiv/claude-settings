@@ -143,7 +143,7 @@ def fetch_tip(repo, branch):
 
 def fetch_store(repo):
     """Fetch the ruled store's branch, which the concept pages are filled from. A repo with no such branch needs none."""
-    fetch_store_tip(lambda branch: fetch_tip(repo, branch))
+    fetch_store_tip(repo.root, lambda branch: fetch_tip(repo, branch))
 
 
 def holds_concept_pages(repo, tip):
