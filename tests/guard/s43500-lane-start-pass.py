@@ -36,9 +36,12 @@ LSP_ADD_REPO = "add_repo"
 LSP_RETRY = "Retry once gh answers"
 LSP_ONE_TOPIC = "cs-topic:one-topic"
 # The all-seven start names another repo, not none: lane-step-dup needs a repo to read the step's carriers in, and a start
-# with no cs-repo tag and no source_url has none, so it would be refused too. lane-repo-tag still refuses this tag. The repo
-# is o/r, which STEPDUP_NO_OPEN_PR (section 42900) answers with no open pull request, as its own cases do.
+# with no cs-repo tag and no source_url has none, so it would be refused too. lane-repo-tag reads the checkout's repo with
+# git, so the start's PATH holds git's folder: with no git, the tag passes unread and lane-repo-tag never fires. The repo is
+# o/r, which STEPDUP_NO_OPEN_PR (section 42900) answers with no open pull request, as its own cases do.
 LSP_OTHER_REPO = "cs-repo:o/r"
+# The PATH of the all-seven start: the pull request stand-in for o/r, the interpreter's folder, then git's folder (GIT_PATH).
+LSP_ALL_SEVEN_PATH = STEPDUP_NO_OPEN_PR + os.pathsep + GIT_PATH
 
 
 def _lsp_log(label, check):
@@ -197,7 +200,7 @@ _lsp_pair("brief-ids-in-roster", "lane-title-slug", "a lane start with a bare se
 # that drops one rule from the collection prints 6 and goes red here.
 add(LSP_TOKEN + ": a lane start that breaks all seven lane-start rules is one refusal of seven, in judge order",
     "deny", LSP_ORDER[0], tool=LANE_TOOL, cwd=LANE_REPO, transcript=role_path("lane-start-listed"),
-    env_path=STEPDUP_NO_OPEN_PR,
+    env_path=LSP_ALL_SEVEN_PATH,
     carries=((LSP_COUNT % 7,) + LSP_ORDER + tuple(LSP_REMEDY[rule] for rule in LSP_ORDER)
              + tuple(rule + ":" for rule in LSP_ORDER)),
     **_lsp_fields(tags=["cs-build:lane", LSP_ONE_TOPIC, LSP_OTHER_REPO],
