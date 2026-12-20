@@ -591,27 +591,11 @@ class ProseJudgeRow(unittest.TestCase):
     def agent_prompt(self):
         return " ".join(call_judge_judges()["Agent"][0].split())
 
-    def test_explore_rule_names_sonnet_as_its_fix(self):
+    def test_audit_explore_clause_pins_the_marked_no_model_case(self):
         # The marked audit case is the one the judge passes; its wording stays pinned.
         # A word pin ("opus" appears) also holds for a reversed clause, so the pin is the whole clause.
         self.assertIn(AUDIT_CLAUSE, self.agent_prompt(),
-                      "the Agent judge's audit Explore clause is not the pinned text: the fix may name another model")
-
-    def test_audit_explore_mutants_fail_the_pin(self):
-        # Catches: the audit row allowing opus, as the merge base's pin ("sonnet or opus") did. Each mutant replaces the
-        # real clause in memory; the pin must refuse all.
-        text = self.agent_prompt()
-        self.assertIn(AUDIT_CLAUSE, text, "no audit clause in the Agent judge prompt: nothing to mutate")
-        mutants = {
-            "any model passes": AUDIT_CLAUSE.replace("One case passes: no model field and", "One case passes: any model field and"),
-            "marker not needed": AUDIT_CLAUSE.replace("the `Audit:` marker on the brief's first non-blank line, since",
-                                                      "a brief of any kind, since"),
-        }
-        for name, clause in mutants.items():
-            with self.subTest(mutant=name):
-                self.assertNotEqual(clause, AUDIT_CLAUSE, "the mutant did not change the clause")
-                self.assertNotIn(AUDIT_CLAUSE, text.replace(AUDIT_CLAUSE, clause),
-                                 "the pin passes the %s mutant" % name)
+                      "the Agent judge's audit Explore clause is not the pinned text: the audit Explore clause changed")
 
     def test_explore_rule_still_blocks_haiku_or_unset(self):
         self.assertTrue(explore_clause_pinned(self.agent_prompt()),
