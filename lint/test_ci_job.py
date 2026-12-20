@@ -6105,6 +6105,21 @@ class ScopeLint(Job):
     def test_a_suite_line_in_a_multi_line_run_block_with_other_commands_is_still_a_suite_step(self):  # the control
         self.assert_suite_step_reads_unknown("echo prep\nsh hooks/test_install_src.sh")
 
+    def test_the_scope_script_gets_no_draft_from_a_draft_runners_environment(self):
+        """Named failure: a runner whose environment holds DRAFT=true hands it to the scope script, which then picks suites for a
+        pull request as a draft does, so the lint runs fewer suites than CI's ready run (suites all). bin/ci-job clears DRAFT from
+        the environment it gives the script (scope_flags). The probe script reports the DRAFT and EVENT it receives; EVENT is the
+        control that the script ran as a pull request run."""
+        probe = 'echo "draft=${DRAFT:-unset}" >> "$GITHUB_OUTPUT"\necho "event=${EVENT:-unset}" >> "$GITHUB_OUTPUT"\n'
+        self.commit_base(probe)
+        head = subprocess.run(["git", "-C", self.root, "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
+                              env=ENV).stdout.strip()
+        with mock.patch.dict(os.environ, {"DRAFT": "true"}):
+            flags, why = load_ci_job().scope_flags(self.root, head, "lane", head)
+        self.assertIsNone(why, f"scope: the probe script did not run: {why}")
+        self.assertEqual(flags.get("event"), "pull_request", f"control: the script ran as a pull request run: {flags}")
+        self.assertEqual(flags.get("draft"), "unset", f"bin/ci-job hands the scope script the runner's DRAFT, so it picks as a draft: {flags}")
+
 
 class LintListedSuites(Job):
     """`merge.lintSuites` in the repo's .github/stamp.json: each entry names a checks.yml step, read as merge.readyChecks reads its names

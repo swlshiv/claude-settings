@@ -628,9 +628,11 @@ ALLOWED = {
         "tests/fixture/docs/map/core.md", "tests/fixture/docs/map/traces/home.md", "docs/records.md",
         "agents/builder.md", "docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "skills/impeccable/SKILL.md",
         "hooks/precompact_handoff_prompt.md", "skills/project-ops/templates/brief.md",
+        "docs/decisions/standing-merge-grant.md", "docs/decisions/auto-mode-owner-acts.md", "docs/debts/windows-merge-dead-pid-trees.md",
     ], "paths that run() commits into temp git repos, the doc-group cases' rule and glossary paths and the guard-inputs cases' three modified .md files included; the records-only skip "
        "fixtures name the generated page as the one file a records push changes; the file reads no tracked .md at run time; the sim-suite data-file list and its fixture "
-       "name hooks/precompact_handoff_prompt.md, asserted by name, never read; the data-change case names skills/project-ops/templates/brief.md as a changed path, never read"),
+       "name hooks/precompact_handoff_prompt.md, asserted by name, never read; the data-change case names skills/project-ops/templates/brief.md as a changed path, never read, "
+       "and its three other records are named as data the scope script takes as text, never opened"),
     "lint/test_find_copies.py": ([
         ".github/pull_request_template.md", "reference/document.md", "skills/impeccable/SKILL.md",
         "skills/impeccable/reference/document.md", "skills/plain-english-map/SKILL.md",

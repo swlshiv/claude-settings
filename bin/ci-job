@@ -336,7 +336,7 @@ SUITES_HAS_TERM = re.compile(r"contains\(\s*needs\.scope\.outputs\.suites\s*,\s*
 def suites_term(m, unknown=" T "):
     """T or F for one suites term of a suite step's if: (checks.yml, read from the scope job's `suites` output): `suites == 'all'`, or
     `contains(suites, ' <suite> ')`, a case-insensitive substring test as GitHub reads it. This runner makes no pick of its own: the script
-    writes `all` on a pull request and in SCOPE_FILES mode, which is every run here. With no flags, or none named suites, it reads `unknown`
+    writes `all` on a pull request with no DRAFT and in SCOPE_FILES mode, which is every run here. With no flags, or none named suites, it reads `unknown`
     as scope_term does, and a missing output is listed in SCOPE["unknown"] when the script ran."""
     flags = SCOPE["flags"]
     value = None if flags is None else flags.get("suites")
@@ -363,7 +363,7 @@ def scope_flags(top, base_sha, head_ref, head_sha, files=None):
         return None, "the base does not resolve to a commit"
     fd, out = tempfile.mkstemp(prefix="ci-job-scope-", suffix=".out")
     os.close(fd)
-    env = {k: v for k, v in os.environ.items() if k not in ("EVENT", "BASE_SHA", "HEAD_REF", "GREEN_HEAD", "PR_HEAD", "GITHUB_OUTPUT", "SCOPE_FILES")}
+    env = {k: v for k, v in os.environ.items() if k not in ("EVENT", "BASE_SHA", "HEAD_REF", "GREEN_HEAD", "PR_HEAD", "GITHUB_OUTPUT", "SCOPE_FILES", "DRAFT")}
     env.update(EVENT="pull_request", BASE_SHA=base_sha, HEAD_REF=head_ref, PR_HEAD=head_sha, GITHUB_OUTPUT=out)  # no GREEN_HEAD: unknown never skips
     if files:
         env["SCOPE_FILES"] = "\n".join(files)

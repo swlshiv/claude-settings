@@ -2551,20 +2551,39 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         """The suites output as the script wrote it: a missing key reads as empty, so an absent output fails the assert that uses it."""
         return got.get("suites", "")
 
-    def test_a_notes_only_merge_group_with_a_proven_base_gives_the_whole_tree_set(self):
+    def test_a_notes_only_queue_or_draft_run_with_a_proven_base_gives_the_whole_tree_set(self):
         # Named failure: a queue run on a notes change picks nothing, and the selector's whole-tree suites are left out, so a suite that
-        # reads every path never runs on the queue. The set is WHOLE_TREE_SUITES, read by AST from the selector.
+        # reads every path never runs on the queue. The set is WHOLE_TREE_SUITES, read by AST from the selector. A draft pull request
+        # (DRAFT=true) picks from its own diff the same way (decision push-skip-on-proven-tree): the draft's notes change gives the set too.
         whole = whole_tree_suites()
         self.assertTrue(whole, f"{SELECTOR} must name the suites every path reads (WHOLE_TREE_SUITES), and it names none")
-        for label, kw in (("a modified note", {"existing": ["decisions/some-record.md"]}), ("an added note", {})):
-            with self.subTest(note=label):
-                got = run(["decisions/some-record.md"], event="merge_group", base="auto", **kw)
-                self.assertEqual(got.get("code"), "false", f"{label}: the flags must read a notes change first, got {got.get('code')!r}")
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            for label, kw in (("a modified note", {"existing": ["decisions/some-record.md"]}), ("an added note", {})):
+                with self.subTest(event=event, note=label):
+                    got = run(["decisions/some-record.md"], event=event, base="auto", **mode, **kw)
+                    self.assertEqual(got.get("code"), "false", f"{label} on {event}: the flags must read a notes change first, got {got.get('code')!r}")
+                    suites = self.suites_of(got)
+                    self.assertNotEqual(suites, "all", f"{label} on {event} with a proven base gives the whole-tree set, not all")
+                    self.assertEqual(sorted(suites.split()), sorted(whole), f"{label} on {event}: suites must be the whole-tree set: {suites!r}")
+                    for name in whole:
+                        self.assertIn(f" {name} ", suites, f"{label} on {event}: each suite is written padded, with a space each side: {suites!r}")
+
+    # Named failure: a queue run or a draft pull request runs every suite for a .py change beside a docs note, so the suite that imports
+    # the changed module is run with the rest. The docs note is exempt from the "any non-.py path means all" rule (ci-scope.sh's case
+    # table), so both runs pick. Control: the ready run (the same diff, not a draft) keeps `all`, which shows the draft pick narrows it.
+    # The record arm (a record file beside the same change gives `all`) is pinned by the records loop of the case above.
+    def test_a_docs_note_beside_a_code_change_picks_its_suites_on_a_queue_or_draft_run(self):
+        changed = ["hooks/limits.py", "docs/decisions/some-record.md"]
+        existing = ["hooks/limits.py", "hooks/test_limits.py", "docs/decisions/some-record.md"]
+        texts = {"hooks/test_limits.py": "import limits\n"}
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            with self.subTest(event=event):
+                got = run(changed, event=event, base="auto", existing=existing, base_texts=texts, **mode)
+                self.assertEqual(got.get("code"), "true", f"precondition: the .py change sets code, so a docs note beside it is judged as a code run: {got.get('code')!r}")
                 suites = self.suites_of(got)
-                self.assertNotEqual(suites, "all", f"{label}: a proven-base queue run on a notes change gives the whole-tree set, not all")
-                self.assertEqual(sorted(suites.split()), sorted(whole), f"{label}: suites must be the whole-tree set: {suites!r}")
-                for name in whole:
-                    self.assertIn(f" {name} ", suites, f"{label}: each suite is written padded, with a space each side: {suites!r}")
+                self.assertNotEqual(suites, "all", f"a {event} run picks its suites for a .py change beside a docs note, not all: {suites!r}")
+                self.assertIn(" hooks/test_limits.py ", suites, f"the {event} pick names the suite that imports the changed module: {suites!r}")
+        self.assertSuitesAll(run(changed, draft=False, existing=existing, base_texts=texts))  # control: the same diff on a ready pull request
 
     def test_a_change_to_a_mapped_test_helper_picks_the_suite_that_reads_it(self):
         # Named failure: a queue run on hooks/limits.py picks no suite, so hooks/test_limits.py, which imports it, never runs there.
@@ -2583,14 +2602,16 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
 
     def test_an_unreadable_selector_exit_gives_all(self):
         # Named failure: the selector exits 2 (its git diff or tracked-file read failed), and the script writes no picks: the run must
-        # then run every suite. The control stub exits 0 with no picks, so the run is not `all` for that reason alone.
-        stub = "import sys\nsys.exit(2)\n"
-        script = successor_tree("exit2", stub)
-        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=script)
-        self.assertSuitesAll(got)
+        # then run every suite, on a queue run and on a draft pull request alike. The control stub exits 0 with no picks, so the run is
+        # not `all` for that reason alone.
+        script = successor_tree("exit2", "import sys\nsys.exit(2)\n")
         quiet = successor_tree("exit0", "import sys\nsys.exit(0)\n")
-        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=quiet)
-        self.assertNotEqual(self.suites_of(got), "all", "control: a selector that exits 0 with no picks gives no `all` by itself")
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            with self.subTest(event=event):
+                got = run(["decisions/some-record.md"], event=event, base="auto", script=script, **mode)
+                self.assertSuitesAll(got)
+                got = run(["decisions/some-record.md"], event=event, base="auto", script=quiet, **mode)
+                self.assertNotEqual(self.suites_of(got), "all", "control: a selector that exits 0 with no picks gives no `all` by itself")
 
     def test_a_selector_past_its_time_limit_gives_all(self):
         # Named failure: a selector that hangs holds the queue run until the job's timeout. The script caps it at CI_SCOPE_SELECTOR_LIMIT
@@ -2624,13 +2645,18 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         # Named failure: a code run whose diff also changes a data file or doc that product code may read and no suite names (a JSON
         # data file, or a .md under agents/ or skills/) narrows to the picks of the .py change, so a product read of that file goes
         # untested. Each data path is a modification of a file the base holds, paired with a .py change the selector maps. Green control:
-        # the .py change alone narrows the run.
-        for data in ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md"):
-            with self.subTest(data=data):
-                got = run(["hooks/limits.py", data], event="merge_group", base="auto", existing=["hooks/limits.py", data])
-                self.assertEqual(self.suites_of(got), "all", f"a changed path that product code may read and no suite names makes a code run run every suite: {self.suites_of(got)!r}")
-        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
-        self.assertNotEqual(self.suites_of(got), "all", "control: a .py change alone narrows the run, so the `all` above is the data path's doing")
+        # the .py change alone narrows the run. A draft pull request is a code run too: its pick is the queue's, and it gives `all` for
+        # the same paths. The README and the five records of ci-scope.sh's unmapped arm are paths no suite reads by name.
+        records = ("docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "docs/decisions/standing-merge-grant.md",
+                   "docs/decisions/auto-mode-owner-acts.md", "docs/debts/windows-merge-dead-pid-trees.md")
+        paths = ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md", "README.md", *records)
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            for data in paths:
+                with self.subTest(event=event, data=data):
+                    got = run(["hooks/limits.py", data], event=event, base="auto", existing=["hooks/limits.py", data], **mode)
+                    self.assertEqual(self.suites_of(got), "all", f"a changed path that product code may read and no suite names makes a code run run every suite on {event}: {self.suites_of(got)!r}")
+            got = run(["hooks/limits.py"], event=event, base="auto", existing=["hooks/limits.py"], **mode)
+            self.assertNotEqual(self.suites_of(got), "all", f"control on {event}: a .py change alone narrows the run, so the `all` above is the data path's doing")
 
 
 def suite_steps(text, job):
