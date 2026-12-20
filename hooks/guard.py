@@ -479,34 +479,38 @@ Other tools, in `judge` order:
                        `Add a case:` before the span; a span with never, do not, don't or no in its own clause
                        (no `;`, `.` or `,` between) within 4 words before it. Prose with no span is not read. Any
                        role. An override lifts it. (brief-destructive-git)
-  lane-effort-pin      deny. A `create_session` call tagged `cs-build:lane` whose `effort` field is not
+  lane-effort-pin      deny. A `create_session` call that is a lane start (tagged `cs-build:lane`, or its prompt's
+                       first non-blank line after the Grant line starts `Lane brief:`: `is_lane_create_session`) whose `effort` field is not
                        exactly `high` (LANE_EFFORT), or whose prompt's first non-blank line does not
                        start `Grant: ` (LANE_GRANT_MARKER) with the owner's words after it: a letter or digit, and no `<`
                        (shared_names.grant_line_holds_words). The prompt is
                        the whole brief, the Grant line first. A lane tag is
                        any tag that, stripped and casefolded, is `cs-build:lane`; `tags` may be a
-                       string. A call with no lane tag passes. An override lifts it.
+                       string. A brief line is read from that one line only, never a later or fenced one
+                       (`lane_brief_first_line`). A call that is no lane start passes. An override lifts it.
                        `session_home_keep` skips this tool. (agent-model-cap)
-  lane-repo-tag        deny. A `create_session` call with a lane tag (as for lane-effort-pin) and no tag
+  lane-repo-tag        deny. A `create_session` call that is a lane start (as for lane-effort-pin) and no tag
                        that names the calling checkout's GitHub `owner/name` as the roadmap reads a repo tag
                        (`repo_tag_names`): exact `cs-repo:` prefix, no strip, owner/name without case.
                        The repo is `git_reads.github_repo`, shared with the roadmap build: the "github"
                        key of the layout extras file's "roadmap" object first, else the last two
                        segments of the origin's path (a scheme-less local path too), `.git` stripped;
                        the host is never read. With no readable repo, any tag `cs-repo:<owner>/<name>`
-                       passes. The deny reason names the tag to add.
+                       passes. A lane start with no tags at all is judged by the repo its `source_url` names
+                       (`LANE_SOURCE_HOST`, then owner/name; `lane_source_repo`) the same way; a start with tags
+                       is judged by its tags alone. The deny reason names the tag to add, and the source_url form.
                        Runs after lane-effort-pin. An override lifts it. (agent-model-cap, session-tiers)
-  lane-start-settings  deny. A `create_session` call with a lane tag (as for lane-effort-pin) whose input has no
+  lane-start-settings  deny. A `create_session` call that is a lane start (as for lane-effort-pin) whose input has no
                        `model` or no `source_url`; a value that is not text, or is empty or only whitespace once
-                       stripped, counts as missing. A call with no lane tag passes. The deny reason names both
+                       stripped, counts as missing. A call that is no lane start passes. The deny reason names both
                        fields. Runs after lane-repo-tag. An override lifts it. (agent-model-cap)
-  lane-title-slug      deny. A `create_session` call with a lane tag (as for lane-effort-pin) whose `title` does
+  lane-title-slug      deny. A `create_session` call that is a lane start (as for lane-effort-pin) whose `title` does
                        not open, after leading blanks, with LANE_TITLE_OPENING (shared_names), cut from the
                        form LANE_TITLE_FORM the deny reason prints: `Lane <branch slug>:`. A missing, empty or
-                       non-text title is refused. A call with no lane tag passes. Runs after lane-start-settings.
+                       non-text title is refused. A call that is no lane start passes. Runs after lane-start-settings.
                        An override lifts it. (agent-model-cap)
   lane start, one pass
-                       A `create_session` call with a lane tag from a session is judged by every lane-start rule
+                       A `create_session` call that is a lane start, from a session, is judged by every lane-start rule
                        at once, in this order: lane-one-topic, brief-ids-in-roster, agent-model-floor,
                        lane-effort-pin, lane-repo-tag, lane-start-settings, lane-title-slug, then lane-step-dup
                        part one (`lane_start_hits`). The open-pull-request part of lane-step-dup stays a rule of its own.
