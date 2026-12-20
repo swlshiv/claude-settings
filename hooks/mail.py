@@ -455,7 +455,7 @@ def _pid_alive(pid):
             kernel.CloseHandle(handle)
             return bool(ok) and code.value == 259  # STILL_ACTIVE
         except Exception:
-            return True  # unknown reads as alive: the lock deadline still ends a stale waiter
+            return True  # unknown reads as alive: a lock whose pid reads alive and whose start is unreadable stays held until a start time or a deleted lock shows otherwise
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
