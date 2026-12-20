@@ -1,12 +1,12 @@
 {
-  "id": "question-you-could-take",
-  "title": "The reply judge flags asking him for a merge or queue jump that a standing grant already covers",
-  "status": "todo",
-  "phase": "next",
-  "blockedBy": [],
-  "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-16T18:00:55-06:00",
-  "why": "A lane asked him for an act he had already granted and nothing fired.",
-  "note": "His words 14:25 CST Dec 13, as the lane quotes them: 'it's probs a gap that it didn't fire'. The lane owns it; starts after pull request 4748. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked). 18:00 CST Dec 16: PR 4748 merged 22:41 CST Dec 13 (read on GitHub REST 18:00 CST Dec 16), so this can start.",
-  "source": "lane ready-stage-in-ci message, Dec 13 2026"
+ "id": "question-you-could-take",
+ "title": "The reply judge flags asking him for a merge or queue jump that a standing grant already covers",
+ "status": "done",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T13:46:14-06:00",
+ "why": "A lane asked him for an act he had already granted and nothing fired.",
+ "note": "His words 14:25 CST Dec 13, as the lane quotes them: 'it's probs a gap that it didn't fire'. The lane owns it; starts after pull request 4748. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked). 18:00 CST Dec 16: PR 4748 merged 22:41 CST Dec 13 (read on GitHub REST 18:00 CST Dec 16), so this can start. Closed Dec 20 13:45: its work landed in PR 4844 (merged, read on GitHub), per lane ready-stage-in-ci.",
+ "source": "lane ready-stage-in-ci message, Dec 13 2026"
 }

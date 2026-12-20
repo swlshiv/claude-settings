@@ -1,0 +1,11 @@
+{
+ "title": "Six small leftovers of the Auto-fix ask are filed as notes and need a builder",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T13:46:14-06:00",
+ "why": "Lane ready-stage-in-ci, 13:45 CST Dec 20: the Auto-fix ask now covers draft, read and parked-ready waits (PR 5148, merged; PR 5164 merged, read on GitHub). It filed six leftovers as notes under docs/notes.",
+ "note": "Notes: stall-bare-parked-ask-not-read, stall-parked-cancel-not-read, stall-read-limits-unpinned, stall-pr-state-timeout-comment, stall-state-read-repo-from-cwd, ci-wake-stop-read-comment. They need a builder; none is started.",
+ "source": "message from lane ready-stage-in-ci, Dec 20 2026 (relayed)"
+}

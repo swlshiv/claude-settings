@@ -1,0 +1,11 @@
+{
+ "title": "Combine lane pull requests before their draft runs",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T13:46:14-06:00",
+ "why": "Owner ask, fb-2044-1: \"Why have you not been batching some of your PRs as the load's been piling in/up?\" Relayed by lane ready-stage-in-ci at 13:45 CST Dec 20: it was named in that lane's handoff but had no tracked home on main or the roadmap.",
+ "note": "No design yet. Related: step ready-stage-two-measure.",
+ "source": "message from lane ready-stage-in-ci, Dec 20 2026 (relayed)"
+}
