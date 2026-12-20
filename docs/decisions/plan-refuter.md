@@ -48,9 +48,9 @@ owner only when the session holds one of these:
 Exempt: a question with the line `Owner-only: meaning` (what he means) or `Owner-only: test` (a test only he can
 run). The reason comes from that list, in `question_form.CONSULT_EXEMPT_REASONS`; a grant is no reason, and free text does
 not pass. A write of a waiting-page item is exempt: a session relays it, and the page writer vets it (read lint/report_guard.py consult_problem) (decision
-`shared-savings-every-surface`). The reply is an ask: a Stop check judges every Input Needed pick, with a box call in its (read lint/report_guard.py consult_problem, reply_offers_a_pick)
-turn or none, in a repo with a waiting page or with none. It skips a pick its turn relays: a send to the page writer or (read lint/report_guard.py consult_problem)
-the parent, or a write of the page's items (with no waiting page, any items write). The recipient's ack of that send starts no new turn. (read lint/report_guard.py _turn_acks)
+`shared-savings-every-surface`). The reply is an ask: a Stop check judges every Input Needed pick (read lint/report_guard.py consult_problem, reply_offers_a_pick), with a box call in its
+turn or none, in a repo with a waiting page or with none. It skips a pick its turn relays: a send to the page writer or the parent (read lint/report_guard.py consult_problem)
+or a write of the page's items (with no waiting page, any items write). The recipient's ack of that send starts no new turn (read lint/report_guard.py _turn_acks).
 
 The refusal tells the session to spawn a refuter, or send to the consultant, with the question, its options and its lean,
 word for word, to read the report, to cite the refuter's agent id on a `Refuter:` line, and to ask again.
@@ -65,8 +65,8 @@ Own-record reads: `_turn_acks` reads it in a turn with a peer message and a send
 In a turn with a send and an unbacked pick, also one own-record read for the parent id (read lint/report_guard.py _own_lane_read), one triage lease read (read lint/report_guard.py _triage_send_id), and one read of the extras file for the page writer key (read lint/layout.py page_writer_key). Each git read starts one short process (read hooks/own_session.py _lease_rows).
 
 Known gaps. The exempt line is declared by the session; no code checks that the question is the owner's alone (read hooks/question_form.py owner_only_reason). A cited
-id passes whatever its run's brief held, so a refuter that read another question backs this one: the same weakness as the plan (read hooks/guard_search_claim.py consult_gap, refuter_line_hit)
-Refuter-line check. A send to the consultant backs every later question of the session, whatever its text: the same weakness (read hooks/guard_search_claim.py consultant_sent). In a repo
+id passes whatever its run's brief held, so a refuter that read another question backs this one: the same weakness as the plan Refuter-line check (read hooks/guard_search_claim.py consult_gap, refuter_line_hit)
+A send to the consultant backs every later question of the session, whatever its text: the same weakness (read hooks/guard_search_claim.py consultant_sent). In a repo
 with no consultant lease, only a refuter counts (read hooks/guard_search_claim.py consultant_sent). A pick relayed through the page writer is not judged here (read lint/report_guard.py consult_problem). A pick split into
 one-option questions, or listed in a one-option box, passes (read hooks/question_form.py consult_units). With no waiting page, any items write skips the Stop check (read lint/report_guard.py consult_problem); see note consult-no-page-exempts-items.
 The label fallback is session-wide: a refuter run on another question whose brief holds the same option words backs a pick. A cited id or the question text would tie it; unbuilt, a weak tie accepted.
