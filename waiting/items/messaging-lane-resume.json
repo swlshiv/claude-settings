@@ -55,7 +55,10 @@
    "label": "Keep it stopped"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should the messaging lane start again?",
- "why": "You said to go ahead if it tests OK, and the test passed."
+ "why": "You said to go ahead if it tests OK, and the test passed.",
+ "closed": "2026-12-20T13:42:55-06:00",
+ "replied": "2026-12-20T13:42:55-06:00",
+ "reply": "Filed: you said, in the messaging lane's chat at 13:41 CST Dec 20, \"You may reorient, reivew your handoffs, verify your scopes are still needed and are lucid, bring your checkouts to main if reasonable to do so, and then resume.\" Your words name no option letter, so I record no pick. The lane resumed, and the quiet-reports build you approved earlier runs in its own session."
 }
