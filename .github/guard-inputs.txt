@@ -34,5 +34,6 @@ skills/roadmap/tests/page.test.mjs
 .github/scripts/touched-tests.py
 .github/workflows/lane-touched-tests.yml
 .github/stamp.json
+.ste-lint-exclude
 .claude/layout-extras.json
 package-lock.json

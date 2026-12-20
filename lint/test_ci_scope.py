@@ -856,14 +856,15 @@ class Scope(FlagAsserts, unittest.TestCase):
 
     # Map gaps found in review: each path is read by a suite in another job.
     def test_merge_tool_change_turns_on_the_suites_that_load_it(self):
-        # merge.py loads merge/merge_lane_lint.py (decision merge-split-by-family), so the sibling sets merge.py's flags, new file and edit alike.
+        # merge.py loads each family file beside it (decision merge-split-by-family), so each family file sets merge.py's flags, new file and
+        # edit alike. The arm matches merge/merge_*.py, so a family file the arm left out would fall to the catch-all and lose these flags.
         want = run(["merge/merge.py"])
         self.assertFlags(want, want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
-        with self.subTest(path="merge/merge_lane_lint.py", existing=False):
-            self.assertEqual(run(["merge/merge_lane_lint.py"]), want)
-        with self.subTest(path="merge/merge_lane_lint.py", existing=True):
-            self.assertEqual(run(["merge/merge_lane_lint.py"], existing=["merge/merge_lane_lint.py"]),
-                             run(["merge/merge.py"], existing=["merge/merge.py"]))
+        for path in ("merge/merge_lane_lint.py", "merge/merge_prose_judge.py"):
+            with self.subTest(path=path, existing=False):
+                self.assertEqual(run([path]), want)
+            with self.subTest(path=path, existing=True):
+                self.assertEqual(run([path], existing=[path]), run(["merge/merge.py"], existing=["merge/merge.py"]))
 
     def test_layout_change_turns_on_the_guard_and_merge_suites(self):
         for path in ("lint/layout.json", "lint/layout.py"):

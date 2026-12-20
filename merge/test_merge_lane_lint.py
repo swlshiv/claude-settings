@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Lane lint cases of the merge tool (decision merge-split-by-family): the classes that run `merge --lane-lint`, or pass it to a
-refusal, moved out of merge/test_merge.py. Their bodies are unchanged.
+refusal, moved out of merge/test_merge.py.
 
 Run: python3 merge/test_merge_lane_lint.py
 One class: python3 merge/test_merge_lane_lint.py NoneLaneLint
@@ -26,6 +26,14 @@ from test_merge import (  # noqa: E402
     CONFIG, LINT_STATES, MAILAUDIT_CHECK, PullsHost, RepoDirRuns, ScopedRepo, batch_pull, check_run_reads, checkout_key,
     draft_row, green, hex_head, lint_body, put_base_config, record_of, second_checkout, sh,
 )
+
+
+def setUpModule():
+    tm.install_model_guard()  # the test base of test_merge: a lane lint that reaches the prose judge's model call must not start `claude -p`
+
+
+class ModelGuard(tm.ModelGuard):
+    """Inherits the test base's model guard case (test_merge.py), so this file's setUpModule is checked by it."""
 
 
 class NoneLaneLint(ScopedRepo, tm.CloudSession):

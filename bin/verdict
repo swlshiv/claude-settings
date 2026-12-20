@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # verdict <cmd...>: run the command, keep the full output in a log, print only the verdict.
 # Log: $VERDICT_LOG (appended, never truncated), else a new file in $TMPDIR. Exit code is the command's.
-# While it runs, print "verdict: still running, <elapsed>, log=<path>" to stderr every $VERDICT_HEARTBEAT s (default 120), and append it to $STALL_WATCH_BEAT when set.
+# While it runs, print "verdict: still running, <elapsed>, log=<path>" to stderr every $VERDICT_HEARTBEAT s (default 120), and append it to $STALL_WATCH_BEAT when set. When stderr is the log itself (a verdict inside a verdict on one $VERDICT_LOG), no line goes to stderr.
 # Why stderr: a pipe on stdout (`verdict ... | grep`) hides the line, and the background output file keeps stderr. A quiet verdict over 300 s then draws a false STALL (decision stall-watch, "Tools that are quiet by design"). Why the file too: `2>&1 | grep` or `2>/dev/null` hides stderr as well, and the stall watch reads that file.
 # On a FAIL the excerpt is the last 30 hot lines, plus every earlier line that starts with FAIL, FAILED or ERROR (a failing case's name; at most 300, each cut to 300 chars), in log order: a wrapped CI step shows only this excerpt (decision hang-stop).
 # $VERDICT_FULL_LOG=1 (exactly 1; any other value, set or not, keeps the excerpt): a FAIL and a HANG print the verdict line first, then this run's whole log from its `=== verdict run` header line, every line unchanged and in order, with no line, width or size limit (read in chunks). A HANG prints its process tree between the two, and no log tail, since the log follows whole. PASS and SKIP print one line, then each kept line (see below). Why: a wrapped CI step shows only verdict's output, and its full log stays on the runner (decision hang-stop). The verdict line stays first so bin/ci-job reads it.
@@ -219,6 +219,9 @@ def alive(proc, reached):  # the pids of a TERMed tree still worth a KILL: not t
 def tree_lines(sample):  # the child's process table rows, one printed line each
     rows, cpu = sample
     return ["process tree (pid ppid stat cpu):"] + [f"  {pid} {rows[pid][1] if pid in rows else '?'} {rows[pid][2] if pid in rows else '?'} {cpu[pid]:.1f}s" for pid in sorted(cpu, key=int)]
+def stderr_is(f):  # True when this run's stderr is its own log, as in a verdict inside a verdict on one $VERDICT_LOG: a beat written there would read as the child's output, and no hang stop would fire
+    try: return os.path.sameopenfile(sys.stderr.fileno(), f.fileno())
+    except (OSError, ValueError): return False
 def full_log():  # True when $VERDICT_FULL_LOG is exactly 1
     return os.environ.get("VERDICT_FULL_LOG") == "1"
 def print_log(log, start, end):  # print log bytes start..end to stdout in chunks, never the whole file in memory; a byte that is no UTF-8 prints as U+FFFD, as the excerpt does
@@ -343,7 +346,7 @@ def main(argv):
         except OSError as e: proc = None; f.write(f"verdict: cannot run {argv[0]}: {e}\n".encode()); rc = 127
         if proc:
             if hang: _nowindow.put_in_job(proc)  # Windows: the CPU read of the whole tree, only where the hang stop is on; a job that cannot be made leaves the stop with no sample, never a stop
-            say, beat_file = True, os.environ.get("STALL_WATCH_BEAT")
+            say, beat_file = not stderr_is(f), os.environ.get("STALL_WATCH_BEAT")
             tick = min(beat, max(1.0, hang / 4)) if hang else beat
             next_beat, watch = time.monotonic() + beat, {"seen": os.fstat(f.fileno()).st_size, "quiet": None, "base": None}
             stretch = Quiet(proc, f, time.monotonic()) if hang else None

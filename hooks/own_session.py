@@ -25,6 +25,16 @@ _CREATED_ID = re.compile(_SESSION_ID.pattern + "|" + _LOCAL_ID)
 _CREATED_LINE = re.compile(r"Created session (" + _CREATED_ID.pattern + ")")
 
 
+def local_session_id(env):
+    """The `local_<uuid>` the Claude desktop app gives its own session, which a lease's `local:` line and the roster name a
+    local session by, or None. The app sets lease.HOST_ID_ENV on the CLI process at launch, and the hooks and the Bash tool
+    inherit it. The hook payload's session_id is another value (the CLI's own uuid), so it names no roster row. A value of
+    another shape, and an unset one, is None. Cost: one regex."""
+    import lease  # lazy: lease imports this module at load
+    value = env.get(lease.HOST_ID_ENV)
+    return value if isinstance(value, str) and re.fullmatch(_LOCAL_ID, value) else None
+
+
 def own_body_id():
     """The id a pull request body names this session by: the cloud `session_<x>` (override.remote_session_id), else the
     desktop host's `local_<uuid>`, else None. A host id of another shape is no id. Cost: two env reads."""
