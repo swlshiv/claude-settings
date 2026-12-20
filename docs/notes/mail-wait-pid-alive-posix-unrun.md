@@ -1,0 +1,1 @@
+- mail-wait-pid-alive-posix-unrun: No test calls the real `_pid_alive` of hooks/mail.py. The Windows case runs a fake kernel and the POSIX arm runs in none. The access-denied read is pinned; the real-call read is not. Also two mutants pass all cases: dropping the session_began-is-None guard, and a bad CLAUDE_PID raising. Decision: session-messages. Seen: 2026-12-20 x1
