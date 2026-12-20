@@ -467,7 +467,7 @@ class CensusFindings(unittest.TestCase):
         self.assertEqual(self.case_reads('"""a case name"""\nCASE = 1\n', REQUIRED), "held")
 
 
-FOLDER_SUITE = "CASE = %r\n" % REQUIRED  # the one suite a folder case's copy holds: the case name the census reads for a guard row
+FOLDER_SUITE = "CASE = %r\n" % REQUIRED  # the one line a folder case's copy adds to hooks/test_guard.py: the name a probe row requires
 
 
 def probe_rows(label, old, required=REQUIRED):
@@ -479,11 +479,12 @@ def probe_rows(label, old, required=REQUIRED):
 class FolderRowsAreCensused(unittest.TestCase):
     """The census reads the list the harness runs, folder rows included. Each case runs the real census script in a copy of
     the tree, under the run folder, with one probe file in hooks/mutants/. The copy holds hooks/, janitor/ and testing/ flat,
-    without test files, as the census reads them. The census imports janitor/mutate_sweep.py, so the copy needs janitor/."""
+    and their test files only with suite=True. The census imports janitor/mutate_sweep.py, so the copy needs janitor/."""
 
     def tree(self, name, suite=False):
-        """A copy of the census and its folders. `suite` adds the fixture suite hooks/test_guard.py, which holds REQUIRED only: the
-        copy has no test files, so without it every guard row reads UNKNOWN and no case name is checked."""
+        """A copy of the census and its folders. `suite` also copies the suites the census reads, so the copy reads clean: the test
+        files of each folder, the guard sections in tests/guard/, and REQUIRED held in hooks/test_guard.py. Without it the copy has no
+        test files, so a row whose suite it lacks reads UNKNOWN and no case name is checked."""
         root = os.path.join(RUN_FOLDER, name)
         os.makedirs(os.path.join(root, "lint"))
         shutil.copyfile(os.path.join(os.path.dirname(HERE), "lint", "check_mutant_anchors.py"),
@@ -495,13 +496,15 @@ class FolderRowsAreCensused(unittest.TestCase):
             os.makedirs(dest)
             for entry in os.listdir(os.path.join(repo, folder)):
                 source = os.path.join(repo, folder, entry)
-                if entry.endswith(".py") and not entry.startswith("test_") and os.path.isfile(source):
+                if entry.endswith(".py") and os.path.isfile(source) and (suite or not entry.startswith("test_")):
                     shutil.copyfile(source, os.path.join(dest, entry))
         os.makedirs(os.path.join(root, "bin"))
         shutil.copyfile(os.path.join(repo, "bin", "sim-lease"), os.path.join(root, "bin", "sim-lease"))
         if suite:
-            with open(os.path.join(root, "hooks", "test_guard.py"), "w", encoding="utf-8") as handle:
-                handle.write(FOLDER_SUITE)
+            shutil.copytree(os.path.join(repo, "tests", "guard"), os.path.join(root, "tests", "guard"),
+                            ignore=shutil.ignore_patterns("__pycache__"))  # the section files hooks/test_guard.py's SECTION_DIR names
+            with open(os.path.join(root, "hooks", "test_guard.py"), "a", encoding="utf-8") as handle:
+                handle.write("\n" + FOLDER_SUITE)  # REQUIRED, beside the real names, so a probe row can name it
         return root
 
     def probe(self, root, name, text):
@@ -532,8 +535,9 @@ class FolderRowsAreCensused(unittest.TestCase):
         self.assertIn("census probe: ambiguous anchor", proc.stdout)
 
     def test_a_folder_row_with_a_valid_anchor_passes_the_census(self):
-        # The probe file holds its own anchor text too. A census that scanned folder files would find it twice and fail.
-        root = self.tree("valid")
+        # With every suite present the copy reads clean, so the PASS line is the census's verdict on the probe. The probe file holds
+        # its own anchor text too. A census that scanned folder files would find it twice and fail.
+        root = self.tree("valid", suite=True)
         self.probe(root, "aa-valid.py", probe_rows("census probe: valid anchor", "    question_form.use_hooks_home(_HERE)"))
         proc = self.census(root)
         self.assertEqual(proc.returncode, 0, "the census failed a valid folder row:\n" + proc.stdout)
