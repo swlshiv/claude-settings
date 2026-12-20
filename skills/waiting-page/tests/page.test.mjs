@@ -11773,11 +11773,12 @@ test("the Open items find box keeps the rows whose id, title or note holds the t
 
 // The built page's ROADMAP_BUILD block: the one regex that reads it. withStalled rewrites it; the --live case reads it back.
 const BUILD_BLOCK = /window\.ROADMAP_BUILD = (\{.*\});<\/script>/;
-function withStalled(html, stalled) {
+function withStalled(html, stalled, live) {
   assert.match(html, BUILD_BLOCK, "the built page has no ROADMAP_BUILD block to set the stalled read on");
   return html.replace(BUILD_BLOCK, (_, j) => {
     const b = JSON.parse(j);
     if (stalled === undefined) delete b.stalled; else b.stalled = stalled;
+    if (live !== undefined) b.live = live;
     return "window.ROADMAP_BUILD = " + JSON.stringify(b).replace(/</g, "\\u003c") + ";</script>";
   });
 }
@@ -11792,7 +11793,7 @@ const STALLED = {
   why: "", steps: [{ id: "c1", fix: "todo" }, { id: "a2", fix: ["#9"] }, { id: "a5", fix: "todo" }], paused: ["a3"],
   badPause: [{ id: "a5", why: "it names no one to decide" }], items: [{ n: 14, lane: "fold-done-steps" }], itemsWhy: "",
 };
-const stalledPage = (stalled) => withStalled(phasePage(stalledFixture()), stalled);
+const stalledPage = (stalled, live) => withStalled(phasePage(stalledFixture()), stalled, live);
 const wip = (page) => page.locator("#svWip");
 // The Work in progress list's text on one line. A page with no list fails here by name, before a text read waits out its timeout.
 async function wipText(page) {
@@ -11843,19 +11844,32 @@ test("with nothing stalled and nothing paused Work in progress says No step is s
 });
 
 test("steps not read: Work in progress says not read and why, never none and never zero", async (t) => {
+  // The live file is read here (its pulls listed): with no live file the steps block is blank by design, so the reason would not show.
   const unread = { why: "unknown (steps unknown)", steps: null, paused: [], badPause: [], items: null, itemsWhy: "unknown (steps unknown)" };
-  for (const [name, html] of [["a null read", stalledPage(unread)], ["a build with no stalled key", stalledPage(undefined)]]) {
+  for (const [name, html] of [["a null read", stalledPage(unread, LANDED_LIVE)], ["a build with no stalled key", stalledPage(undefined, LANDED_LIVE)]]) {
     const page = await open(t, { pageHtml: html }); if (!page) return;
     await openStatus(page);
     const text = await wipText(page);
     assert.match(text, /not read/i, name + ": Work in progress does not say not read: " + text);
     assert.doesNotMatch(text, /No step is stalled|\d stalled steps/, name + ": an unread list claims a count: " + text);
   }
-  const page = await open(t, { pageHtml: stalledPage(unread) }); if (!page) return;
+  const page = await open(t, { pageHtml: stalledPage(unread, LANDED_LIVE) }); if (!page) return;
   await openStatus(page);
   assert.match(await wipText(page), /steps unknown/, "Work in progress hides the build's reason");
 });
 
+test("steps not read: the build's reason sits behind a closed What the build said, and the warning line names no reason", async (t) => {
+  const page = await open(t, { pageHtml: stalledPage({ why: "unknown (stalled read unavailable)", steps: null, paused: [], badPause: [], items: [], itemsWhy: "" }, LANDED_LIVE) }); if (!page) return;
+  await openStatus(page);
+  const line = wip(page).locator("div.unkline").first();
+  assert.equal(await line.count(), 1, "the steps' not-read line is missing from Work in progress");
+  const warn = await line.locator("span.unk").first().textContent();
+  assert.doesNotMatch(warn, /stalled read unavailable/, "the bold warning line names the build's reason: " + JSON.stringify(warn));
+  const why = line.locator("details").filter({ hasText: "What the build said" });
+  assert.equal(await why.count(), 1, "the steps' build reason is in no What the build said disclosure");
+  assert.equal(await why.evaluate((d) => d.open), false, "the steps' What the build said disclosure is open");
+  assert.match(await why.locator("pre").textContent(), /unknown \(stalled read unavailable\)/, "the disclosure does not hold the raw build reason");
+});
 test("items not read: the step list shows and the items part says not read, never none", async (t) => {
   const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [{ id: "c1", fix: "todo" }], paused: [], badPause: [], items: null, itemsWhy: "unknown (live file rows carry no lane yet)" }) }); if (!page) return;
   await openStatus(page);
