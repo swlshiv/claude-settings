@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit ac8637457e3a9520c3e682e2656b5e22aa381e0f
+Built from commit 37f25f750cece67372fb552dee0be7a5a77bd057
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -712,7 +712,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `pipe-later-read-refused` | `hooks/guard_stream.py` refuses a piped git write when any later command follows it, so `commit \| tail -3; echo done` is refused. | [`docs/debts/pipe-later-read-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pipe-later-read-refused.md) |
 | `playwright-rows-measure` | Unmeasured: whether the Playwright rows in the guard suite (family `kill`, `tests/guard/`) still stop a real mistake. | [`docs/debts/playwright-rows-measure.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/playwright-rows-measure.md) |
 | `pr-ready-unguarded` | The `draft-pr` guard rule reads only the create command and the MCP create tool. | [`docs/debts/pr-ready-unguarded.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pr-ready-unguarded.md) |
-| `pr-record-contradicts-itself` | Both pairs of `pr-review-record` are settled by pull request #5079 (settle the review log's two clashing pairs). | [`docs/debts/pr-record-contradicts-itself.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pr-record-contradicts-itself.md) |
 | `prejoin-skip-no-mutate-mark` | The batch runner's pre-join lint skips the mutation run when a hand-off lint PASS names the live head. | [`docs/debts/prejoin-skip-no-mutate-mark.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/prejoin-skip-no-mutate-mark.md) |
 | `press-clause-hides-owner-press` | The press-link check excuses a session-subject clause when it holds no `you` and no owner's name as subject of a present or future press or act verb. | [`docs/debts/press-clause-hides-owner-press.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/press-clause-hides-owner-press.md) |
 | `probe-misses-sibling-imports` | Case (h), "local_time's prompt path loads no guard-family module", misses the modules that `local_time` loads. | [`docs/debts/probe-misses-sibling-imports.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-misses-sibling-imports.md) |
