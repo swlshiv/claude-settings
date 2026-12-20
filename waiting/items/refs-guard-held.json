@@ -1,90 +1,90 @@
 {
-  "added": "2026-12-11T14:43:27-06:00",
-  "context": "Goal: a message that names a commit, pull request or record that does not exist gets refused.\nProblem (rule): four review rounds are done and the commit part still refuses real sends; a held change gets no more work without your word.\nBased on (measured): the messaging lane's reworked replay (script saved as refs-replay-b.py in its notes folder; the first replay's figures did not reproduce and are withdrawn): 4,079 sends from Nov 1 to Dec 11, main sessions only, cut by message time; sends whose working folder is gone were flagged, not judged. All 88 refusals by the round-four code were hand-labelled by two Sonnet agents, each id checked against git: 0 made-up ids, so 0 true catches; 43 real commits in other repos, 39 session, agent or mail ids, 6 other ids. Not checked: pull request references to other repos (588 sends) and comment links; one labeller per message. I did not re-run it.\nBased on (ruling): decisions/hold-unsafe-after-round-3 and own-1104-a-refs-guard-round-four (2026-12-11), may be stale: your Dec 11 grant covered one more round, not a new lane for a change the reviewer held.\nDeparts from: main \u2014 the revived messaging has no check on made-up references; option b adds a narrower one, option c a commit-word check, option a adds none.\nWaiting on: nothing stopped; the messaging lane acts on your pick.",
-  "earlier": [
-    "Done as you said: your permission is filed. I asked the messaging lane to get a refuter on the replay method, rework it if the refuter finds a flaw, then close the draft pull request and open one new one for the refs check, with no round 5. I put the refuter's verdict and the new number here. The item stays open until then.",
-    {
-      "answer": {
-        "at": "2026-12-11T23:22:27.518Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "A or B, help me out on this, is this even necessary and dont we already have a standardized citation system how come we're building something new just to check messaging?"
-      },
-      "replied": "2026-12-11T15:40:05-06:00",
-      "reply": "Corrected figures from the messaging lane: the first replay (762 to 553 refusals of 26,001 sends) did not reproduce, because the reviewer's script was never saved; a rebuild got 596 to 345 refusals of at most 19,827 sends with 24 true catches, so those first figures are unverified. The refuter (Opus) then found three flaws: refusals were sorted by the id's shape, not by reading the message, so a made-up id was counted as a false alarm; the replay judged against today's repos, with 6,399 of 11,809 sends pointing at a deleted working folder; and the numbers double-counted. The lane reran it properly (see the measured line above): 0 made-up ids in 88 refusals. The new pull request opens after you pick the scope, so there is no number yet. I filed the lane's ask for a check that refuses a report citing a measured count with no saved script as step measure-script-saved. Your pick is still open; the recommendation is unchanged."
-    },
-    {
-      "replied": "2026-12-11T17:31:49-06:00",
-      "reply": "Short version: pick a unless you have seen a made-up pull request number or record name sent between sessions. The lane's replay of 4,079 sends found 88 refusals from the commit-id part, 0 true catches. The pull request and record parts of b were not measured as catching anything real either, so b adds a check with no proven harm behind it. On 'don't we already have a citation system': the record lints check citations inside records (I have not read them for this); this check is for messages sent between sessions, which those lints do not read. I could not confirm that, so treat it as my reading. The page still stars b; my lean is now a. Say a, b or c."
-    },
-    {
-      "replied": "2026-12-11T21:01:36-06:00",
-      "reply": "Your point: you want a shared ecosystem, so we do not rebuild something that already exists. I asked the messaging lane to check whether the existing record-citation checks (the lints that already test citations inside records) can do the job of this relay check for pull request numbers and record names, instead of a new check, and to report what exists and what would be reused. Nothing is built from the three options meanwhile. The card stays open until that comes back."
-    }
-  ],
-  "home": "step messaging-via-git-goes-to-the-ro",
-  "kind": "decision",
-  "lastAnswer": {
-    "at": "2026-12-12T02:57:28.469Z",
+ "added": "2026-12-11T14:43:27-06:00",
+ "context": "Goal: a message that names a commit, pull request or record that does not exist gets refused.\nProblem (rule): four review rounds are done and the commit part still refuses real sends; a held change gets no more work without your word.\nBased on (measured): the messaging lane's reworked replay (script saved as refs-replay-b.py in its notes folder; the first replay's figures did not reproduce and are withdrawn): 4,079 sends from Nov 1 to Dec 11, main sessions only, cut by message time; sends whose working folder is gone were flagged, not judged. All 88 refusals by the round-four code were hand-labelled by two Sonnet agents, each id checked against git: 0 made-up ids, so 0 true catches; 43 real commits in other repos, 39 session, agent or mail ids, 6 other ids. Not checked: pull request references to other repos (588 sends) and comment links; one labeller per message. I did not re-run it.\nBased on (ruling): decisions/hold-unsafe-after-round-3 and own-1104-a-refs-guard-round-four (2026-12-11), may be stale: your Dec 11 grant covered one more round, not a new lane for a change the reviewer held.\nDeparts from: main \u2014 the revived messaging has no check on made-up references; option b adds a narrower one, option c a commit-word check, option a adds none.\nWaiting on: nothing stopped; the messaging lane acts on your pick.",
+ "earlier": [
+  "Done as you said: your permission is filed. I asked the messaging lane to get a refuter on the replay method, rework it if the refuter finds a flaw, then close the draft pull request and open one new one for the refs check, with no round 5. I put the refuter's verdict and the new number here. The item stays open until then.",
+  {
+   "answer": {
+    "at": "2026-12-11T23:22:27.518Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "i would want a shared ecosystem then tho like why are we rebuilding the wheel if sometihng alreadh existed"
+    "note": "A or B, help me out on this, is this even necessary and dont we already have a standardized citation system how come we're building something new just to check messaging?"
+   },
+   "replied": "2026-12-11T15:40:05-06:00",
+   "reply": "Corrected figures from the messaging lane: the first replay (762 to 553 refusals of 26,001 sends) did not reproduce, because the reviewer's script was never saved; a rebuild got 596 to 345 refusals of at most 19,827 sends with 24 true catches, so those first figures are unverified. The refuter (Opus) then found three flaws: refusals were sorted by the id's shape, not by reading the message, so a made-up id was counted as a false alarm; the replay judged against today's repos, with 6,399 of 11,809 sends pointing at a deleted working folder; and the numbers double-counted. The lane reran it properly (see the measured line above): 0 made-up ids in 88 refusals. The new pull request opens after you pick the scope, so there is no number yet. I filed the lane's ask for a check that refuses a report citing a measured count with no saved script as step measure-script-saved. Your pick is still open; the recommendation is unchanged."
   },
-  "n": 1115,
-  "options": [
-    {
-      "gain": "Nothing more to review or maintain.",
-      "how": "The messaging revival ships with no check on made-up pull request, commit or record references, and the draft pull request closes.",
-      "id": "drop-refs-check",
-      "key": "a",
-      "label": "Drop the whole check from the revival and close the draft",
-      "lose": "A message that names a made-up reference goes through unchecked."
-    },
-    {
-      "gain": "The commit-id part has no proven catch and causes the false alarms; the new pull request fixes the red check.",
-      "how": "Drop the commit-id part and keep only the pull request number check, in a new pull request with clean commits, which also fixes the red check on an old commit of the draft. The draft never checked record names, so none are kept.",
-      "id": "narrow-refs-check",
-      "key": "b",
-      "label": "A new pull request with clean commits that checks only pull request numbers in this repo, never commit ids or record names",
-      "lose": "A made-up commit id or record name goes through unchecked."
-    },
-    {
-      "gain": "Keeps a check on commit ids.",
-      "how": "One more review round (it needs your grant) where a commit id is judged only right after a word such as commit, head, sha, at, pushed or merged.",
-      "id": "commit-word-round-five",
-      "key": "c",
-      "label": "Round 5 on the draft: judge a commit id only right after a commit word",
-      "lose": "One more round, and the false-alarm rate stays unmeasured until its replay."
-    }
-  ],
-  "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
-  "port": false,
-  "rank": 44,
-  "rankWhy": "Nothing is stopped; it replaces the red-check question, which is moot now the change is held.",
-  "recommended": "b",
-  "ref": "step messaging-via-git-goes-to-the-ro (refs check held after round 4, messaging lane 14:4x CST Dec 11)",
-  "replied": "2026-12-11T21:06:30-06:00",
-  "reply": "Correction from the messaging lane's audit: option B was worded wrong, because the draft never checked record names, only pull request numbers, so I fixed the option text. On your 'don't rebuild the wheel' point: nothing on main checks that a pull request or record name exists (the existing citation check covers test ids only). Reuse is possible in two places: the commit-id part would call an existing 25-line function, and a record-name check would be new but small (about 40 to 60 lines) and become the one shared home. The pull request number check stays new either way.",
-  "repo": "swlshiv/claude-settings",
-  "short": "Refs check held",
-  "shown": [
-    {
-      "id": "drop-refs-check",
-      "key": "a",
-      "label": "Drop the whole check from the revival and close the draft"
-    },
-    {
-      "id": "narrow-refs-check",
-      "key": "b",
-      "label": "A new pull request with clean commits that checks only pull request numbers and record names in this repo, never commit ids"
-    },
-    {
-      "id": "commit-word-round-five",
-      "key": "c",
-      "label": "Round 5 on the draft: judge a commit id only right after a commit word"
-    }
-  ],
-  "status": "open",
-  "title": "The refs check failed review at round 4: drop it, narrow it, or try one more round?",
-  "why": "The reworked replay found 0 true catches and 88 false alarms from the commit-id part, so it should go; the pull request and record checks are not shown to refuse real sends."
+  {
+   "replied": "2026-12-11T17:31:49-06:00",
+   "reply": "Short version: pick a unless you have seen a made-up pull request number or record name sent between sessions. The lane's replay of 4,079 sends found 88 refusals from the commit-id part, 0 true catches. The pull request and record parts of b were not measured as catching anything real either, so b adds a check with no proven harm behind it. On 'don't we already have a citation system': the record lints check citations inside records (I have not read them for this); this check is for messages sent between sessions, which those lints do not read. I could not confirm that, so treat it as my reading. The page still stars b; my lean is now a. Say a, b or c."
+  },
+  {
+   "replied": "2026-12-11T21:01:36-06:00",
+   "reply": "Your point: you want a shared ecosystem, so we do not rebuild something that already exists. I asked the messaging lane to check whether the existing record-citation checks (the lints that already test citations inside records) can do the job of this relay check for pull request numbers and record names, instead of a new check, and to report what exists and what would be reused. Nothing is built from the three options meanwhile. The card stays open until that comes back."
+  }
+ ],
+ "home": "step messaging-via-git-goes-to-the-ro",
+ "kind": "decision",
+ "lastAnswer": {
+  "at": "2026-12-12T02:57:28.469Z",
+  "choice": "none",
+  "commentOnly": true,
+  "note": "i would want a shared ecosystem then tho like why are we rebuilding the wheel if sometihng alreadh existed"
+ },
+ "n": 1115,
+ "options": [
+  {
+   "gain": "Nothing more to review or maintain.",
+   "how": "The messaging revival ships with no check on made-up pull request, commit or record references, and the draft pull request closes.",
+   "id": "drop-refs-check",
+   "key": "a",
+   "label": "Drop the whole check from the revival and close the draft",
+   "lose": "A message that names a made-up reference goes through unchecked."
+  },
+  {
+   "gain": "The commit-id part has no proven catch and causes the false alarms; the new pull request fixes the red check.",
+   "how": "Drop the commit-id part and keep only the pull request number check, in a new pull request with clean commits, which also fixes the red check on an old commit of the draft. The draft never checked record names, so none are kept.",
+   "id": "narrow-refs-check",
+   "key": "b",
+   "label": "A new pull request with clean commits that checks only pull request numbers in this repo, never commit ids or record names",
+   "lose": "A made-up commit id or record name goes through unchecked."
+  },
+  {
+   "gain": "Keeps a check on commit ids.",
+   "how": "One more review round (it needs your grant) where a commit id is judged only right after a word such as commit, head, sha, at, pushed or merged.",
+   "id": "commit-word-round-five",
+   "key": "c",
+   "label": "Round 5 on the draft: judge a commit id only right after a commit word",
+   "lose": "One more round, and the false-alarm rate stays unmeasured until its replay."
+  }
+ ],
+ "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+ "port": false,
+ "rank": 44,
+ "rankWhy": "Nothing is stopped; it replaces the red-check question, which is moot now the change is held.",
+ "recommended": "b",
+ "ref": "step messaging-via-git-goes-to-the-ro (refs check held after round 4, messaging lane 14:4x CST Dec 11)",
+ "replied": "2026-12-20T12:29:48-06:00",
+ "reply": "Filed your \"Yeah raise it\": the check's read limit goes up. You have not picked a, b or c yet.",
+ "repo": "swlshiv/claude-settings",
+ "short": "Refs check held",
+ "shown": [
+  {
+   "id": "drop-refs-check",
+   "key": "a",
+   "label": "Drop the whole check from the revival and close the draft"
+  },
+  {
+   "id": "narrow-refs-check",
+   "key": "b",
+   "label": "A new pull request with clean commits that checks only pull request numbers and record names in this repo, never commit ids"
+  },
+  {
+   "id": "commit-word-round-five",
+   "key": "c",
+   "label": "Round 5 on the draft: judge a commit id only right after a commit word"
+  }
+ ],
+ "status": "open",
+ "title": "The refs check failed review at round 4: drop it, narrow it, or try one more round?",
+ "why": "The reworked replay found 0 true catches and 88 false alarms from the commit-id part, so it should go; the pull request and record checks are not shown to refuse real sends."
 }

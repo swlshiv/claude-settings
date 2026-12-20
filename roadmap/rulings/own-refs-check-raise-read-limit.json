@@ -1,0 +1,12 @@
+{
+  "id": "own-refs-check-raise-read-limit",
+  "at": "2026-12-20T12:29:00-06:00",
+  "title": "The refs check's 5 second read limit goes up",
+  "ruling": "Owner, typed in the send-guards lane's chat (relayed by that lane, message 12:29 CST Dec 20). 12:25 CST: \"Why cap it to 5 seconds? I think B has value. Ask a refuter\". 12:29 CST, after the lane offered to raise the 5 s read limit: \"Yeah raise it\". So the refs check's read limit is raised above 5 s. He names no new value (30 s is the lane's proposal). He has picked none of options a, b or c of page item 1115; a refuter is running.",
+  "quote": "Yeah raise it",
+  "source": "Message from the send-guards lane (local_c0530bb7) to triage, 12:29 CST Dec 20 2026, quoting the owner (relayed; triage did not read the lane's chat).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "messaging-via-git-goes-to-the-ro"
+}
