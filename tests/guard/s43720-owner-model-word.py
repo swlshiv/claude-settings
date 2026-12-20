@@ -623,3 +623,11 @@ add("owner-model-word: a builder spawn on haiku is refused under agent-model-flo
 omw_lets_through("control, a builder spawn on haiku is allowed under the owner's haiku hold that names no role",
                  role_input("builder", "haiku", "Fix the failing case."), omw_word_hold("haiku-any-floor", "haiku"),
                  "omw-haiku-any-floor", OMW_WORD_CALL, "agent-model-floor", transcript=OMW_PLAIN)
+
+# ---- A held opus that names Explore lifts an Explore on opus through the Opus ceiling (decision agent-model-cap, The owner's model
+# word: a named model for a named role is his grant for that role). The hold is scoped to Explore, so take() reads it for the
+# Explore spawn; the spawn judge's page-order refusal is a separate check (hooks/test_call_judge.py).
+omw_lets_through("a held opus that names Explore lifts an Explore on opus through the Opus ceiling",
+                 role_input("Explore", "opus", "Find where the model list lives."),
+                 omw_word_hold("opus-explore-named", "opus", role="Explore"), "omw-opus-explore-named", OMW_WORD_CALL, CEILING,
+                 transcript=OMW_PLAIN)
