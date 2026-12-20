@@ -4575,7 +4575,11 @@ function renderStack() {
   showTray();
   // A new or removed ask changes what the form holds without changing the sheet's size, which the sheet's observer reads, so the fit is read here.
   if (!$("askSheet").hidden) fitSheet();
-  if (atEnd) form.scrollTop = form.scrollHeight;
+  // The focused control, which answers the press, stays in sight: the move stops where its top would leave the form. One wholly above it has nothing to lose.
+  if (atEnd) {
+    const r = f && f.getBoundingClientRect(), top = form.getBoundingClientRect().top;
+    form.scrollTop += r && r.bottom > top ? Math.max(0, Math.floor(r.top - top)) : form.scrollHeight;
+  }
   const list = box.querySelector(".stack");
   if (!list) return;
   list.addEventListener("scroll", paintStackEarlier, { passive: true });
