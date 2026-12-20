@@ -120,7 +120,7 @@ def case_shiv_stylisms_holds_the_definition():
     return cause is None, cause or "%s holds WIDENING_DEFINITION verbatim" % COPIES[1]
 
 
-def case_waiting_page_skill_holds_the_definition():
+def case_page_skill_holds_the_definition():
     rendered = definition()
     if rendered is None:
         return False, "shared_names has no WIDENING_DEFINITION string, so the skill has no home to copy"
@@ -191,7 +191,7 @@ def case_control_literal_reader_sees_the_reason_text():
 CASES = [
     ("(w1) uniform-over-variants.md holds WIDENING_DEFINITION verbatim", case_uniform_over_variants_holds_the_definition),
     ("(w2) output-styles/shiv-stylisms.md holds WIDENING_DEFINITION verbatim", case_shiv_stylisms_holds_the_definition),
-    ("(w3) skills/waiting-page/SKILL.md holds WIDENING_DEFINITION verbatim", case_waiting_page_skill_holds_the_definition),
+    ("(w3) skills/waiting-page/SKILL.md holds WIDENING_DEFINITION verbatim", case_page_skill_holds_the_definition),
     ("(w4) question-form.md no longer defines widening", case_question_form_decision_no_longer_defines_widening),
     ("(w5) question_form.py holds no string literal with a sentence of WIDENING_DEFINITION",
      case_question_form_literals_hold_no_sentence_of_the_definition),
