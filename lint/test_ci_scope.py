@@ -31,6 +31,7 @@ import json
 import os
 import re
 from collections import defaultdict
+from itertools import combinations
 import shutil
 import subprocess
 import tempfile
@@ -517,11 +518,11 @@ def data_file_names():
     return sorted(n for n in os.listdir(os.path.join(REPO, "hooks")) if n.endswith((".json", ".md", ".txt")))
 
 
-def literal_data_reads(root, rels, names):
-    """-> {hooks/<name>: [module, ...]}: the data files in `names` that a .py module in `rels` names in a string literal. A literal
-    counts when it is the bare name (os.path.join(d, "limits.json")) or a path that ends in hooks/<name> ("hooks/route_rows.json").
-    A name inside a longer literal (a message that says "the installed precompact_handoff_prompt.md") does not count. Found by ast,
-    so a name in a comment is never seen. A docstring is skipped: it names a file, and the module need not open it."""
+def literal_reads(root, rels, paths):
+    """-> {path: [module, ...]}: each repo path in `paths` that a .py module in `rels` names in a string literal. A literal counts
+    when it is the path itself, the bare basename (os.path.join(d, "nightly-skip.py")), or a path that ends in /<path>. A path inside
+    a longer literal (a message that says "the installed precompact_handoff_prompt.md") does not count. Found by ast, so a name in a
+    comment is never seen. A docstring is skipped: it names a file, and the module need not open it."""
     found = {}
     for rel in sorted(rels):
         if not rel.endswith(".py"):
@@ -536,10 +537,16 @@ def literal_data_reads(root, rels, names):
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or node in docs:
                 continue
-            for name in names:
-                if node.value == name or node.value == "hooks/" + name or node.value.endswith("/hooks/" + name):
-                    found.setdefault("hooks/" + name, []).append(rel)
+            for path in paths:
+                if node.value in (path, path.rsplit("/", 1)[-1]) or node.value.endswith("/" + path):
+                    found.setdefault(path, []).append(rel)
     return {k: sorted(set(v)) for k, v in found.items()}
+
+
+def literal_data_reads(root, rels, names):
+    """-> {hooks/<name>: [module, ...]}: the data files in `names` that a .py module in `rels` names in a string literal ("hooks/<name>"
+    as literal_reads counts it: the bare name, the hooks/ path, or a path that ends in hooks/<name>)."""
+    return literal_reads(root, rels, ["hooks/" + name for name in names])
 
 
 class FlagAsserts:
@@ -579,6 +586,7 @@ HOT_PATH_ROWS = (
     ("skills/waiting-page/tests/placement_cases.json", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); skills/waiting-page/tests/page.test.mjs reads it (shoot)
     ("skills/waiting-page/export_page.py", "checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # janitor/sweep.py loads it for SECRET_SHAPES (sweep, checks_windows_sweep, checks_windows_rest); test_export_page.py (shoot)
     ("skills/waiting-page/page_check.py", "checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py imports it, so every reader of export_page.py reads it: janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep, checks_windows_rest); hooks/test_waiting_export.py runs export_page.py by path (checks_windows_rest); test_export_page.py (shoot); the sim-test suite (shell_macos)
+    ("skills/waiting-page/check_designs.mjs", "code shoot guard checks_guard"),  # the arm's sample: test_export_page.py runs it (shoot, EXPORT_SUITE_FILES); hooks/guard_pages.py runs it (guard)
     ("bin/ste-changed", "code"),  # actions/ste-lint/test_action.py runs it
     ("bin/ste-changed.cmd", "code"),  # no suite runs it by name: the Windows launcher of bin/ste-changed, which actions/ste-lint/test_action.py runs
 )
@@ -1172,6 +1180,18 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertIn("skills/waiting-page/page_check.py", reached, "the walk from export_page.py does not reach page_check.py")
         misses = [p for p in reached if not all(run([p], existing=[p])[n] == "true" for n in ("sweep", "checks_windows_sweep"))]
         self.assertEqual(misses, [], "janitor/sweep.py loads export_page.py, which reads these, and an edit to each sets no sweep flag")
+        # The same walk from every non-test .py row (scope_rows), in the row's own folder: a module the closure reaches must set each
+        # flag the row sets, since the suites that read the row read it through that module. Named failure: a row's closure reaches a
+        # module that lacks one of the row's flags, so an edit to that module skips a suite that reads the row.
+        closure_misses = []
+        for row in test_nowindow.repo_python_paths(scope_rows()):
+            want = [n for n in TEST_FLAGS if row_flags(row).get(n) == "true"]
+            for mod in sorted(import_closure(REPO, [row], [os.path.dirname(row) or "."]) - {row}):
+                off = [n for n in want if row_flags(mod).get(n) != "true"]
+                if off:
+                    closure_misses.append(f"{mod} (reached from {row}) sets no {' '.join(off)}")
+        self.assertEqual(closure_misses, [], "a module the closure of a row's folder reaches sets no flag the row sets:\n  "
+                         + "\n  ".join(closure_misses))
 
     # actions/playwright-setup has four callers (checks.yml): checks-guard and checks-guard-2 are conditioned on checks_guard
     # alone, and checks-shoot and checks-waiting-page are conditioned on shoot alone. An edit to the action must set
@@ -1218,6 +1238,155 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertFlags(got, want_false=["code", "shoot"])
         self.assertIn("checks_guard", got, got)
         self.assertEqual(got["checks_guard"], "false", f"checks_guard: {got}")
+
+
+# The derived check (fix-5086). A scope row is a repo file that an arm after `*.md` takes off the `*)` fallback: the first arm that
+# matches the file lies between them. The rows are read from ci-scope.sh, never typed (decision copied-lists-fail), so a row added
+# or moved in the script is checked without an edit here. Three checks then read each non-test .py row from the repo.
+ARM_HEADER = re.compile(r"^      ([^\s#][^)\n]*)\)", re.M)  # an arm's header: six spaces, its patterns, `)`; a nested case sits deeper
+
+
+def repo_files():
+    """-> every file of the repository, repo-relative with forward slashes, sorted. A filesystem walk, not git ls-files: a red run's
+    copy has no .git. The folders test_nowindow.SKIP_DIRS names are left out."""
+    found = []
+    for folder, dirs, files in os.walk(REPO):
+        dirs[:] = [d for d in dirs if d not in test_nowindow.SKIP_DIRS]
+        found.extend(os.path.relpath(os.path.join(folder, f), REPO).replace(os.sep, "/") for f in files)
+    return sorted(rel for rel in found if rel != ".git")
+
+
+def script_arms():
+    """-> the arms of ci-scope.sh's first `case "$gk"` block in file order, each one a list of its glob patterns."""
+    with open(SCRIPT, encoding="utf-8") as f:
+        text = f.read()
+    start = text.index('case "$gk" in')
+    end = text.index("\n    esac", start)
+    return [m.group(1).split("|") for m in ARM_HEADER.finditer(text, start, end)]
+
+
+def first_arm(rel, arms):
+    """-> the index of the first arm with a pattern that matches `rel`, or None (bash `case` order, fnmatch globs)."""
+    for i, pats in enumerate(arms):
+        if any(fnmatch.fnmatchcase(rel, p) for p in pats):
+            return i
+    return None
+
+
+def scope_rows():
+    """-> the repo files the arms after `*.md` take off `*)`, sorted: the first arm that matches the file lies after `*.md` and before
+    `*`. Every file of the repository is tested, so a file no arm names is never a row."""
+    arms = script_arms()
+    lo, hi = arms.index(["*.md"]), arms.index(["*"])
+    rows = []
+    for rel in repo_files():
+        i = first_arm(rel, arms)
+        if i is not None and lo < i < hi:
+            rows.append(rel)
+    return rows
+
+
+_ROW_FLAGS = {}
+
+
+def row_flags(rel):
+    """-> run()'s flags for the repo file `rel` as an edit (existing), memoized: each file runs once per test process."""
+    if rel not in _ROW_FLAGS:
+        _ROW_FLAGS[rel] = run([rel], existing=[rel])
+    return _ROW_FLAGS[rel]
+
+
+def whole_tree_steps(text):
+    """-> (job, step name, step if:, job if:, suite) for each checks.yml step that runs a WHOLE_TREE_SUITES suite, in file order. Such a
+    step reads every non-test .py file of the checkout, so each row must start it."""
+    whole = set(whole_tree_suites())
+    return [(job, step_key(step, "name"), step_key(step, "if"), job_if(text, job), suite)
+            for job in job_names(text) for step in step_blocks(job_block(text, job)) for suite in suite_paths(step) if suite in whole]
+
+
+def starting_flags(job_expr, step_if, flags, names):
+    """-> the smallest tuple of the off flags in `names` that starts the step on a pull request, or None when no set of them does. A
+    step that no flag starts on a pull request (a schedule or dispatch job) has no flag to set, so it is no miss."""
+    off = [n for n in sorted(names) if flags.get(n) == "false"]
+    for size in range(1, len(off) + 1):
+        for combo in combinations(off, size):
+            trial = dict(flags, **{n: "true" for n in combo})
+            if job_runs(job_expr, trial, "pull_request") and step_runs(step_if, trial, "pull_request"):
+                return combo
+    return None
+
+
+def step_misses(rel, flags, steps):
+    """-> one line for `rel` naming each whole-tree step that a flag would start on a pull request but that does not start on `flags`,
+    with the flags that start it (`a+b` when both are needed). [] when no such step is missed."""
+    missed = []
+    for job, name, step_if, job_expr, suite in steps:
+        if job_runs(job_expr, flags, "pull_request") and step_runs(step_if, flags, "pull_request"):
+            continue
+        reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{step_if or ''} {job_expr or ''}"))
+        combo = starting_flags(job_expr, step_if, flags, reads)
+        if combo is not None:
+            missed.append(f"{suite} ({job}) needs {'+'.join(combo)}")
+    return [f"{rel}: whole-tree steps that do not start: {'; '.join(missed)}"] if missed else []
+
+
+# The selector, as lint_suites_main calls it (union and chain), for each path. One process for all paths: the selector scans from its
+# working folder, so the child runs in the repo, and `tracked` is the walk, not git ls-files (a red run's copy has no .git).
+SELECTOR_CODE = (
+    "import json, sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import mutate_guard as m\n"
+    "req = json.load(sys.stdin)\n"
+    "cache = {}\n"
+    "print(json.dumps({p: sorted(m.suites_for_paths([p], req['tracked'], union=True, chain=True, cache=cache)) for p in req['paths']}))\n"
+)
+
+
+def selector_picks(paths):
+    """-> {path: [suite, ...]}: the suites the CI selector picks for each path."""
+    done = subprocess.run([sys.executable, "-c", SELECTOR_CODE, os.path.join(REPO, "hooks")], cwd=REPO,
+                          input=json.dumps({"tracked": repo_files(), "paths": sorted(paths)}), capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout.splitlines()[-1])
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class DerivedRows(unittest.TestCase):
+    """The three checks over the derived rows. The control case proves the derivation reads the table: a row it misses fails the check."""
+
+    def test_derived_rows_are_the_files_the_table_arms_take(self):
+        rows = scope_rows()
+        self.assertIn(".github/scripts/nightly-skip.py", rows, "the derivation finds no row of a literal arm after *.md")
+        self.assertTrue(any(r.startswith("skills/waiting-page/") for r in rows), "the derivation finds no waiting-page row")
+        self.assertNotIn("README.md", rows, "a *.md file is no row: the *.md arm takes it before the arms that follow")
+
+    # Check 1: a whole-tree suite reads every non-test .py file, so each row must start each step that runs one. The misses name the
+    # flag the step's if reads. Named failure: test_nowindow.py's Windows step does not start for touched-tests.py (checks_windows_rest_2 off).
+    def test_each_python_row_starts_every_whole_tree_step(self):
+        with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+            steps = whole_tree_steps(f.read())
+        self.assertTrue(steps, "no checks.yml step runs a WHOLE_TREE_SUITES suite, so the check would pass with nothing to check")
+        misses = []
+        for rel in test_nowindow.repo_python_paths(scope_rows()):
+            misses += step_misses(rel, row_flags(rel), steps)
+        self.assertEqual(misses, [], "a whole-tree step reads every non-test .py file, so each row must start it:\n  " + "\n  ".join(misses))
+
+    # Check 2: a non-test .py file that names a row by path loads it, so the loader's suites must be picked for the row too. A miss
+    # means the row goes back to `*)`. Named failure: actions/push-skip/push-skip.py loads nightly-skip.py, and lint/test_push_skip.py
+    # is picked for the loader but not for the row.
+    def test_each_python_row_a_loader_names_gets_the_loaders_suites(self):
+        loaders = literal_reads(REPO, test_nowindow.repo_python_files(REPO), test_nowindow.repo_python_paths(scope_rows()))
+        self.assertTrue(loaders, "no non-test .py file names a row by path, so the check would pass with nothing to check")
+        mods = {m for ms in loaders.values() for m in ms}
+        picks = selector_picks(set(loaders) | mods)
+        whole = set(whole_tree_suites())
+        misses = []
+        for row in sorted(loaders):
+            for mod in loaders[row]:
+                lack = sorted((set(picks[mod]) - whole) - set(picks[row]))
+                if lack:
+                    misses.append(f"{row}: loaded by {mod}, whose suites {' '.join(lack)} are not picked for it; return {row} to *)")
+        self.assertEqual(misses, [], "a row a loader names by path must get the loader's suites, or go back to *):\n  " + "\n  ".join(misses))
 
 
 # The guard arm of ci-scope.sh takes the guard set's files from hooks/guard-set.txt at run time, the one list the installers read too.
