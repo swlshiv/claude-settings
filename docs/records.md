@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 91a427a67c5281b1f1c27918df371896b366e001
+Built from commit b9847d75edb06d4a4b872ddb7c404f6f814a5b19
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -588,7 +588,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `flaky-windows-symlink-test` | `ProseJudge.test_a_symlinked_backing_file_is_not_read_into_the_prompt` runs only when the runner allows `os.symlink`. | [`docs/debts/flaky-windows-symlink-test.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/flaky-windows-symlink-test.md) |
 | `floor-check-drop-rules-unpinned` | The `IntMemberReceiver` case pins only what stays dropped. | [`docs/debts/floor-check-drop-rules-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/floor-check-drop-rules-unpinned.md) |
 | `fork-actions-setting-unchecked` | The Mac runner is safe from fork code only while the repository's Actions setting for fork pull request workflows is `all_external_contributors` (read by REST at 14:05 CST Nov 25 2026). | [`docs/debts/fork-actions-setting-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fork-actions-setting-unchecked.md) |
-| `fork-step-grants-read-roadmap` | In a fork worktree, the Opus step-grant lookup reads `origin/roadmap`, main's record branch. | [`docs/debts/fork-step-grants-read-roadmap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fork-step-grants-read-roadmap.md) |
+| `fork-step-grants-read-roadmap` | The Opus step-grant lookup reads the record branch of the folder the spawn call runs in. | [`docs/debts/fork-step-grants-read-roadmap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fork-step-grants-read-roadmap.md) |
 | `fresh-review-round2-pass-stuck` | Some fresh reviews are owed after a passed round 2, for a reason the merge tool cannot read from the records, such as a round that read an older head or a record made by hand. | [`docs/debts/fresh-review-round2-pass-stuck.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fresh-review-round2-pass-stuck.md) |
 | `frozen-dup-in-subshell` | From a frozen working folder (the live pin `<clone>-live`, or `~/.claude/hooks`), the frozen-path rule still refuses `x=$(ls 2>&1)`, `(ls 2>&1)`, a backtick form, and `ls 2>&1&`. | [`docs/debts/frozen-dup-in-subshell.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/frozen-dup-in-subshell.md) |
 | `gh-login-shared-by-sessions` | All Claude sessions on this PC share gh's one active login. | [`docs/debts/gh-login-shared-by-sessions.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-login-shared-by-sessions.md) |
