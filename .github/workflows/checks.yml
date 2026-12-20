@@ -1489,7 +1489,7 @@ jobs:
         run: python3 hooks/test_guard_kill.py
 
       - name: Prior-work inject suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_guard_inject.py ')) }}
         run: python3 hooks/test_guard_inject.py
 
       - name: Simulator boot-record fixture suite
