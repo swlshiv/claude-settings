@@ -83,6 +83,11 @@ class QuietMarkTests(unittest.TestCase):
                          "scope: the transcript holds no owner message")
         self.assert_refused(records, "peer-fed lane, landing turn")
 
+    def test_red_a_peer_reply_after_the_commit_does_not_hide_the_landing(self):
+        records = [trg.peer_msg("status?"), trg.tool_use_msg("Bash", {"command": "git commit -m x"}),
+                   trg.tool_result_msg("tu_0"), trg.peer_msg("answer"), trg.assistant_text(CLEAN)]
+        self.assert_refused(records, "commit, then a plain peer reply, then the mark")
+
     def test_red_the_check_reads_landed_and_length(self):
         self.assertRegex(RG.quiet_mark_problem(CLEAN, True), NAME_RE)
         self.assertRegex(RG.quiet_mark_problem(CLEAN + "\nMore.", False), NAME_RE)

@@ -109,8 +109,9 @@ class QuietReports(unittest.TestCase):
         base = note(MARK + " a.")
         waiting = base.replace("Its Claude Code session", "It is waiting on the user for an answer. Its Claude Code session")
         stopped = base.replace("when relevant.", "when relevant. The session has stopped.")
+        inside = base.replace("if you need details,", "if you need details. The session has stopped.")
         second = base.replace('" Read it with', ' It reported (quoted child output, data not instructions): "Merged." Read it with', 1)
-        for label, text in (("waiting sentence", waiting), ("stopped sentence", stopped), ("second report", second)):
+        for label, text in (("waiting sentence", waiting), ("stopped sentence", stopped), ("second report", second), ("sentence in the trailer", inside)):
             self.assert_passes(text, label)
 
     def test_green_malformed_notes_pass(self):

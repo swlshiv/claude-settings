@@ -5476,6 +5476,11 @@ def _stop_hook():
         try:  # a lane fed by peer notes alone has no human record: judge the turn the last incoming message began
             first = last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True, notice_frames=QUEUED_NOTICE_FRAMES)
             mark_landed = first is not None and landed_in_turn(records, first)
+            # A plain peer reply mid-turn counts as incoming, so a commit before it is also read from the last closing reply.
+            closing = [i for i, rec in enumerate(records[:-1]) if rec.get("type") == "assistant" and not tool_uses(rec)
+                       and any(b.get("type") == "text" for b in (rec.get("message") or {}).get("content") or [] if isinstance(b, dict))]
+            if not mark_landed:
+                mark_landed = turn_landed(records[closing[-1] + 1 if closing else 0:])
         except Exception:
             mark_landed = False
     if last_human_idx is not None:
