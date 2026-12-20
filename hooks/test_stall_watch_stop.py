@@ -100,6 +100,7 @@ transcript and prints one JSON line `{"decision": "block", "reason": "..."}`, or
 - The check reads the transcript only: no process, no network, no file write (the cost case).
 """
 
+import ast
 import atexit
 import builtins
 import contextlib
@@ -6846,6 +6847,165 @@ def CI239_stop_prefilter_constants_equal_the_settings_rows_of_the_watcher():
     draft_rows = watcher_prefilter(True, matchers=("Bash", "PowerShell"))
     return problems + expect(draft_rows != [mod.CI_WAKE_READY.pattern],
                              "scope: the draft rows hold the ready pattern, so the check cannot tell the two routes apart")
+
+
+# ---- Stop gaps (CI240 to CI246): a ready call on a shell variable, a push no record ties to a PR, a verdict that releases
+# the ready hold, the merge tool's page push, a ready call that failed or ran in the background, and the print strings
+# the TOOL_* patterns read ----
+MERGE_PY = os.path.join(HERE, "..", "merge", "merge.py")
+OTHER_BRANCH = "feat-other"  # the head branch of CI_OTHER_PR, a PR this session opened as a non-draft (CI242)
+UNTIED_BRANCH = "feat-untied"  # a branch no call shows as a PR's head, the one a push of an untied ready PR names (CI241)
+PAGE_PUSHED_READY = ("merge: the records page pushed to %s at %s.\n" % (OWN_HEAD, OWN_SHA[:9])  # merge/merge.py, draft_step
+                     + "merge: #%s stays a draft: this run pushed a page commit, so it did not mark the pull request ready. "
+                       "After the draft run of the new head shows, run this again. No pull request was merged.\n" % CI_PR)
+FORMAT_SLOT = "1234567"  # what a format slot of a print string reads as: a number every TOOL_* pattern matches
+PRINT_PATTERNS = ("TOOL_PUSHED_PAGE", "TOOL_CURRENT_PAGE", "TOOL_MARKED_READY", "TOOL_KEPT_DRAFT")  # read merge prints (CI246)
+
+
+def ready_forms():
+    """The three ready calls of a PR whose branch no call shows: bare, by the branch UNTIED_BRANCH, and by number CI_PR,
+    each with gh's marked line. Each is (its label, its records, the PR the block names: None when it names none)."""
+    return [("bare gh pr ready", answered(ready(command="gh pr ready"), MARKED_READY), None),
+            ("gh pr ready %s" % UNTIED_BRANCH,
+             answered(ready(command="gh pr ready %s" % UNTIED_BRANCH), MARKED_READY), None),
+            ("gh pr ready %s" % CI_PR, answered(ready(), MARKED_READY), CI_PR)]
+
+
+def merge_print_strings():
+    """The text of each print merge/merge.py makes, with each format slot filled with FORMAT_SLOT: the string arguments of
+    its say(...) and print(...) calls, and of each *_FMT constant it formats. A docstring or a comment is no print. The
+    file is read as text and never run."""
+    with open(MERGE_PY, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    inside = {id(child) for top in ast.walk(tree) if isinstance(top, ast.JoinedStr)
+              for child in ast.walk(top) if child is not top}
+    nodes = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("say", "print"):
+            nodes += [n for arg in node.args for n in ast.walk(arg)]
+        elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id.endswith("_FMT") for t in node.targets):
+            nodes.append(node.value)
+    out = []
+    for node in nodes:
+        if id(node) in inside:
+            continue
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            out.append(re.sub(r"\{[A-Za-z_]\w*\}", FORMAT_SLOT, node.value))
+        elif isinstance(node, ast.JoinedStr):
+            out.append("".join(v.value if isinstance(v, ast.Constant) else FORMAT_SLOT for v in node.values))
+    return out
+
+
+@case
+def CI240_ready_on_a_shell_variable_blocks_locally_since_no_watch_starts():
+    """CI240. A ready call whose PR word is a shell variable starts no watch, so a local Stop blocks and names no PR. Two
+    forms: a loop of merge-tool ready calls over "$n", and `gh pr ready "$pr"`. Each result is the line the call prints
+    for PR CI_PR. Local session (remote False). Control: the numbered gh pr ready, whose watch covers it, is silent"""
+    loop = answered(shell('for n in %s %s; do merge "$n" --ready; done' % (CI_PR, CI_OTHER_PR)), READY_NOW)
+    gh = answered(ready(command='gh pr ready "$pr"'), MARKED_READY)
+    problems = ["merge --ready over $n: " + p for p in expect_block(loop, pr=None, remote=False)]
+    problems += ["gh pr ready $pr: " + p for p in expect_block(gh, pr=None, remote=False)]
+    return problems + ["control, gh pr ready N: " + p
+                       for p in expect_silent(answered(ready(), MARKED_READY), remote=False)]
+
+
+@case
+def CI241_untied_push_after_a_ready_call_with_no_visible_branch_blocks_locally():
+    """CI241. A ready call on a PR whose branch no call shows, then a push of UNTIED_BRANCH, which no record ties to any PR.
+    The push is taken to be on that ready call, which moved its head with no watch, so a local Stop blocks. Three forms
+    (ready_forms): bare, by branch, and by number, which names CI_PR. Local session (remote False). Control: each ready
+    call alone is silent, since its watch covers it"""
+    problems = []
+    for label, marked, pr in ready_forms():
+        problems += ["%s, untied push: " % label + p
+                     for p in expect_block(marked + pushed(UNTIED_BRANCH, OLD_SHA, OWN_SHA), pr=pr, remote=False)]
+        problems += ["%s, control, no push: " % label + p for p in expect_silent(marked, remote=False)]
+    return problems
+
+
+@case
+def CI242_push_tied_to_another_known_pr_after_a_ready_call_blocks_nothing_locally():
+    """CI242. A PR this session opened as a non-draft on OTHER_BRANCH (CI_OTHER_PR: no wait), then a ready call on a PR
+    whose branch no call shows (ready_forms), then a push of OTHER_BRANCH. The push ties to CI_OTHER_PR, so no push is
+    taken to be on the ready call and a local Stop prints nothing. Local session (remote False). Control: the same
+    records with a push of UNTIED_BRANCH block on the ready PR, and do not name CI_OTHER_PR"""
+    problems = []
+    for label, marked, pr in ready_forms():
+        other = opened("gh", number=CI_OTHER_PR, head=OTHER_BRANCH, draft=False, check_in=False)
+        problems += ["%s, push tied to CI_OTHER_PR: " % label + p
+                     for p in expect_silent(other + marked + pushed(OTHER_BRANCH, OLD_SHA, OWN_SHA), remote=False)]
+        problems += ["%s, control, untied push: " % label + p
+                     for p in expect_block(other + marked + pushed(UNTIED_BRANCH, OLD_SHA, OWN_SHA), pr=pr,
+                                           not_named=(CI_OTHER_PR,), remote=False)]
+    return problems
+
+
+@case
+def CI243_green_on_the_old_head_after_a_later_push_releases_the_hold_for_a_second_ready():
+    """CI243. The ready hold of CI232, released by a verdict the transcript ties to its PR. PR CI_PR opened as a draft and
+    marked ready, its branch pushed from OLD_SHA to OWN_SHA, a green verdict for OLD_SHA (the old end of that push, a head
+    shown for the PR), then `gh pr ready` again. The verdict ends the first watch's hold, so the second ready starts its
+    own watch and a local Stop prints nothing. Control: the same records with no verdict block, since the hold stands"""
+    flow = opened("gh", head=OWN_HEAD, check_in=False) + answered(ready(), MARKED_READY)
+    flow += pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    problems = expect_silent(flow + [prompt(green_on(OLD_SHA)), ready()], remote=False)
+    return problems + ["control, no verdict: " + p for p in expect_block(flow + [ready()], remote=False)]
+
+
+@case
+def CI244_page_push_line_of_a_merge_tool_ready_blocks_locally():
+    """CI244. `merge N --ready` for a draft this session opened, whose result is the page push line and the stays-a-draft
+    line the tool prints after it (PAGE_PUSHED_READY). The page commit moves the head with no watch, so a local Stop
+    blocks and names CI_PR. Local session (remote False). Control: the same draft with the ready line of a merge that
+    marks the PR (READY_NOW) is silent, since its watch covers the PR"""
+    flow = opened("gh", head=OWN_HEAD, check_in=False)
+    problems = expect_block(flow + merge_ready(PAGE_PUSHED_READY), remote=False)
+    return problems + ["control, ready line: " + p
+                       for p in expect_silent(flow + merge_ready(READY_NOW), remote=False)]
+
+
+@case
+def CI245_merge_tool_ready_that_failed_after_its_mark_or_ran_in_the_background_blocks_locally():
+    """CI245. Two merge-tool ready calls that leave no watch. (a) `merge N --ready && false`: the tool printed its ready
+    line, then the call failed, and no PostToolUse hook runs for a failed call. (b) `merge N --ready` run in the
+    background: its result says so, and no watch covers the ready PR. A local Stop blocks and names CI_PR in each.
+    Local session (remote False). Controls: (a) the same failure without the ready line, so no mark, is silent; (b) the
+    foreground call with its ready line is silent"""
+    failed = failed_ready("merge %s --ready && false" % CI_PR, READY_NOW + "Exit code 1")
+    unmarked = failed_ready("merge %s --ready && false" % CI_PR, "Exit code 1")
+    rec = call(cid(), "merge %s --ready" % CI_PR, background=True, desc="Mark the PR ready")
+    job = started(rec["message"]["content"][0]["id"], "bready4217", win_path("bready4217"), False)
+    background = [rec, job, notice("bready4217")]
+    problems = ["failed after its mark: " + p for p in expect_block(failed, remote=False)]
+    problems += ["ran in the background: " + p for p in expect_block(background, remote=False)]
+    problems += ["control, failed before its mark: " + p for p in expect_silent(unmarked, remote=False)]
+    return problems + ["control, foreground with its ready line: " + p
+                       for p in expect_silent(merge_ready(READY_NOW), remote=False)]
+
+
+@case
+def CI246_each_tool_pattern_matches_a_print_string_of_the_merge_tool():
+    """CI246. Each TOOL_* pattern of hooks/stall_watch.py matches a print string of merge/merge.py, so the Stop still reads
+    the merge tool's own lines: the page push, the page that is current, the ready mark and the kept draft. A pattern that
+    no print matches reads a line the tool no longer prints. Scope: the scan finds TOOL_* names and a ready line, so it
+    searches a real list. Reads the source as text; no merge run."""
+    mod = load_module("stall_watch_tool_patterns")
+    strings = merge_print_strings()
+    # the TOOL_* values that are patterns: a regex or a str. TOOL_TIMEOUT (a number) and TOOL_RESULT_MARKS (bytes) are no print match.
+    names = sorted(n for n in vars(mod) if n.startswith("TOOL_")
+                   and (hasattr(vars(mod)[n], "search") or isinstance(vars(mod)[n], str)))
+    problems = expect(set(PRINT_PATTERNS) <= set(names),
+                      "scope: the TOOL_* print patterns are %s, not all of %s" % (names, PRINT_PATTERNS))
+    problems += expect(any("is ready now" in s for s in strings),
+                       "scope: the merge tool's prints hold no ready line, so the scan reads no print")
+    for name in names:
+        pattern = getattr(mod, name)
+        if hasattr(pattern, "search"):
+            hit, shown = any(pattern.search(s) for s in strings), pattern.pattern
+        else:
+            hit, shown = any(pattern in s for s in strings), pattern
+        problems += expect(hit, "%s (%r) matches no print string in merge/merge.py" % (name, shown))
+    return problems
 
 
 if __name__ == "__main__":
