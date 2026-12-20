@@ -14,6 +14,7 @@ import disk_floor  # noqa: E402  the one stand-in for the drive reads, in proces
 from git_bash import find_git_bash, to_python_literal_path  # noqa: E402  the one home of the Git Bash lookup and of a native path in a bash line (hooks/git_bash.py)
 sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import merge  # noqa: E402  the one home of READY_PASS_FMT and READY_PASS_SKIPPED_FMT; the ready-pass cases read them, never a copy
+import merge_tool_copy  # noqa: E402  the one home of the merge tool's source list, merge.py and its family files (testing/merge_tool_copy.py)
 RUN_FOLDER = _test_temp.run_folder()  # its sweep is proved in test_find_copies.py
 V = os.environ.get("VERDICT_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "verdict")
 # The Windows launcher. It always runs its sibling bin/verdict, so VERDICT_UNDER_TEST does not reach it.
@@ -2140,13 +2141,15 @@ class CutStream(unittest.TestCase):
 
 
 class HangLineOneHome(unittest.TestCase):
-    """The HANG line's fixed words have one home, hooks/_nowindow.py. bin/verdict, bin/ci-job and merge/merge.py read the line from
-    there and copy none of it (rule building-allow-list-is-the-constant; decision hang-stop). The scan reads each file's string
-    constants with ast, so a comment that names the words does not count, and a string that holds them does."""
+    """The HANG line's fixed words have one home, hooks/_nowindow.py. bin/verdict, bin/ci-job and every merge tool source file (merge.py
+    and each family file it loads, listed by merge_tool_copy.source_files) read the line from there and copy none of it (rule
+    building-allow-list-is-the-constant; decision hang-stop). The scan reads each file's string constants with ast, so a comment that
+    names the words does not count, and a string that holds them does."""
 
     WORDS = "no output or CPU for"  # the fixed words after the name in verdict's hang line
     HOME = os.path.join(HERE, "..", "hooks", "_nowindow.py")
-    USERS = [os.path.join(HERE, "..", *parts) for parts in (("bin", "verdict"), ("bin", "ci-job"), ("merge", "merge.py"))]
+    USERS = [os.path.join(HERE, "..", *parts) for parts in (("bin", "verdict"), ("bin", "ci-job"))] + \
+            [os.path.join(HERE, "..", *rel.split("/")) for rel in merge_tool_copy.source_files(os.path.join(HERE, ".."))]
 
     @staticmethod
     def constants_with(text, words):
@@ -2159,6 +2162,8 @@ class HangLineOneHome(unittest.TestCase):
             return f.read()
 
     def test_the_hang_words_are_copied_nowhere_outside_the_home(self):
+        family = [path for path in self.USERS if os.path.basename(path).startswith("merge_")]
+        self.assertTrue(family, "the scan reads no merge/merge_*.py family file, so a copy there would pass unseen")
         for path in self.USERS:
             with self.subTest(path=os.path.relpath(path, HERE)):
                 found = self.constants_with(self.read(path), self.WORDS)
