@@ -196,7 +196,7 @@ def _segments(command):
         j = 0
         while j < len(tokens):
             tok = tokens[j]
-            if set(tok) <= SEGMENT_CHARS:
+            if tok and set(tok) <= SEGMENT_CHARS:  # an empty word (`''`) is a word, no separator
                 if cur["words"] or cur["here"]:
                     segments.append(cur)
                 cur = new(tok.strip("\n") == "|")
