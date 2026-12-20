@@ -22819,6 +22819,27 @@ class StandingMergeRole(CloudSession):
         self.host.state = "red: checks: fail"  # the head reads red, as the red-head cases above set it (head_state reads this)
         self.assert_standing_refused()
 
+    def test_another_sessions_docs_pr_with_red_ci_is_refused_under_standing(self):
+        # Refused by the link line on main. The mutant drops that line and the head check, so the case reaches the head gate only once the
+        # link is gone, and a merge that slips past moves the head: its own fixture, not shared with the own case above.
+        self.commit_feat({"docs/notes.md": "Notes.\n"})
+        self.assertNotIn(OWN_SESSION_LINK, OTHER_PR_BODY, "P7, the scope before the subject: the case's body names this session")
+        self.own_pr([("docs/notes.md", "modified", 1)], body=OTHER_PR_BODY)
+        self.host.checks = (False, "a check is red: checks: fail")
+        self.host.state = "red: checks: fail"  # the head reads red, as the red-head cases above set it (head_state reads this)
+        self.assert_standing_refused()
+
+    def test_a_standing_confirm_of_another_sessions_draft_is_refused_and_marks_nothing(self):
+        # The coordinator's pick, relayed 19:05 CST Dec 19, 2026: a standing confirm of another session's draft stays refused, and no ready
+        # mark goes out for it. The link line refuses it first. The draft check must also stop the confirm before any ready mark, so the
+        # mutant that drops only the link line goes red on the ready mark.
+        self.commit_feat({"docs/notes.md": "Notes.\n"})
+        self.assertNotIn(OWN_SESSION_LINK, OTHER_PR_BODY, "P7, the scope before the subject: the case's body names this session")
+        self.own_pr([("docs/notes.md", "modified", 1)], body=OTHER_PR_BODY)
+        self.host.draft = True
+        self.assert_standing_refused()
+        self.assertEqual(self.host.readies, [], "a standing confirm marked another session's draft ready")
+
     # ---- one passing reviewer record on the live head is the proof for a code pull request, whatever its model
     def test_an_own_code_pr_whose_round_one_failed_and_a_sonnet_fix_verifier_passed_merges_under_standing(self):
         # the fail-then-fix cycle: a failed haiku review followed by a passing sonnet fix verifier ends review
