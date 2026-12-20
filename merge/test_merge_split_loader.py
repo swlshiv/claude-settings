@@ -23,7 +23,8 @@ check that file against itself. The cases pin that:
   (i) the audit family's handle `_ap` names its file; its file defines the 19 names of the audit move set, and merge.py rebinds each
       of them from the handle and binds none of them any other way.
   (j) merge.py binds the main-run family, merge/merge_main_run.py, to the handle `_mr`, which the re-pointed patches read through;
-  (k) every name a family file binds, other than its view `_m`, is rebound on merge as `name = <handle>.name`, so merge.<name> exists.
+  (k) every name a family file binds, other than its view `_m`, is rebound on merge as `name = <handle>.name`, so merge.<name> exists;
+  (l) merge.py binds each name it rebinds from the main-run handle `_mr` only that way, so no main-run name has a second bind.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -419,6 +420,16 @@ class AuditFamilyMoveSet(unittest.TestCase):
         self.assertEqual(bound, MAIN_RUN_FAMILY,
                          "merge.py binds %s to %r, not to %s: the main-run verdict family has not moved out of merge/merge.py"
                          % (MAIN_RUN_HANDLE, bound, MAIN_RUN_FAMILY))
+
+
+class MainRunFamilyBinds(unittest.TestCase):
+    def test_merge_py_binds_each_main_run_name_only_from_the_mr_handle(self):
+        # Named failure: merge.py binds a main-run name itself as well as from _mr, so the name has two binds and a patch reaches only one.
+        # The names are the ones merge.py rebinds from the handle; case (k) already checks that the family file defines each of them.
+        names = rebound(parse(MERGE_PY), MAIN_RUN_HANDLE)
+        self.assertTrue(names, "merge.py rebinds no name from %s, so the main-run family has no names to check" % MAIN_RUN_HANDLE)
+        own = binds_other_than(parse(MERGE_PY), names, MAIN_RUN_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), MAIN_RUN_HANDLE))
 
 
 class FamilyLoadsFromSibling(unittest.TestCase):
