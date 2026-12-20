@@ -63,6 +63,7 @@ from batch_history import (RecordedHost, block_pr, checks_run, folding_history, 
 
 TOOL = os.path.join(HERE, "combine_train.py")
 MERGE_PY = os.path.join(HERE, "merge.py")
+MERGE_QUEUE_PY = os.path.join(HERE, "merge_queue.py")  # the queue family (decision merge-split-by-family): queue_hint lives here
 READY = ["STE lint", "split guard", "cost pins", "scaffold", "debt retire", "open-PR clash"]
 GIT_WRAPPERS = {"merge_tree", "conflicting_files", "ci_job_run", "ready_job_groups", "integration_branch", "freeze_lines", "reviewed_read", "Host", "ready_batch_numbers", "mutate_load_per_cpu", "parse_freeze", "is_integration_pr", "integration_carriers"}  # the merge.py names the tool may reach; ready_job_groups splits the ready checks by job, no run; integration_branch and freeze_lines are the one home of the integration branch name and the freeze body (coordinator pick, rule building-one-home-per-capability); reviewed_read (merge.py:6230) is the queue's reader, and Host is the host it reads through, as the --reviewed path builds it (merge.py:7746); ready_batch_numbers is the one home of the ready filter, which the hint reads too; mutate_load_per_cpu is the one load reader the verdict's load input takes (the verdict reads no count: decision session-tiers, item 2); parse_freeze is a pure body parser: it reads the text it is given, with no git, no run and no merge act; is_integration_pr and integration_carriers are the one home of an integration PR and of the lanes an open one carries (the open-batch read of read_measures)
 NO_HOME = "unknown (fast-checks-before-ready not landed)"
@@ -1315,7 +1316,7 @@ class NoBuildThreshold(unittest.TestCase):
     """The count of 10 is ruled out (decision session-tiers, item 2). No code path reads a count: the verdict (combine_train.batch_verdict) decides by
     minutes. Read with the language's own parser, so a comment or a docstring that names the constant is no code path."""
 
-    SCOPE = {MERGE_PY: {"combine_hint", "queue_hint"}, TOOL: {"build", "batch_rows"}}
+    SCOPE = {MERGE_PY: {"combine_hint"}, MERGE_QUEUE_PY: {"queue_hint"}, TOOL: {"build", "batch_rows"}}
 
     @staticmethod
     def parse(path):

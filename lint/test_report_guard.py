@@ -9844,7 +9844,7 @@ LATER_AT = "2026-12-12T22:40:00Z"  # 16:40 CST, a later notice for the same pull
 REPLY_LATER_AT = "2026-12-12T22:40:30Z"  # 16:40:30 CST, the reply to that later notice
 QUEUED_OUT = ("merge: enqueued, not merged. The merge queue merges the pull request when its group run is green. "
               "Run `merge 12 --confirm` again once it reads MERGED: that run does the after-merge steps. "
-              "Nothing waits for the group run.")  # the merge tool's own enqueue line (merge/merge.py QUEUED_LINE)
+              "Nothing waits for the group run.")  # the merge tool's own enqueue line (merge/merge_queue.py QUEUED_LINE)
 REPORT_LANDED = "> **Done** BUILT PR #12, merged by the queue as 1a2b3c4d5\n> **Next** none"
 ONE_LINE = "Waiting on the queue."
 THREE_LINES = "Still working through the cases.\nThe second file is next.\nNothing needs you yet."
