@@ -37,8 +37,9 @@ Cost: this module keeps no process and writes no file. It keeps one timer thread
 (one ls-tree, one cat-file --batch). step_records starts one cat-file --batch and that one timer. open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
-rev-parse, to tell a missing ref from a lost commit or tree. record_refs reads the repo's layout extras file and
-starts no git; record_lines starts no process itself (its caller's run starts the one git grep); step_slug reads
+rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch and ruling_file_count
+one ls-tree. record_refs reads the repo's layout extras file and
+starts no git; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_slug and ruling_path read
 nothing. A missing ref, a missing folder or a failed git start
 gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
 commit is missing, at most one `git fetch origin roadmap` per process (timeout GIT_TIMEOUT, output kept on stderr).
@@ -149,6 +150,16 @@ def _batch_blobs(repo_dir, specs, missing=None, failed=None):
         elif missing is not None and head[-1:] == [b"missing"]:
             missing.append(spec)
     return found
+
+
+def ruling_path(rid):
+    """The path in the store's tree of the file of ruling `rid`."""
+    return STORE_DIR + rid + ".json"
+
+
+def has_ruling(commit, rid, run):
+    """True when `commit` holds the file of ruling `rid`. `run(argv)` is the caller's git start: it returns (exit code, text)."""
+    return run(["cat-file", "-e", commit + ":" + ruling_path(rid)])[0] == 0
 
 
 def parse_at(value):
@@ -657,6 +668,19 @@ def step_statuses(repo_dir, slugs):
         except (KeyError, ValueError, AttributeError):
             continue
     return found
+
+
+def step_blob(repo_dir, ref, slug):
+    """The bytes of the step file of `slug` at `ref`, or None when the file or the ref is missing, or git fails.
+    The caller checks the slug against STEP_SLUG."""
+    spec = "%s:%s%s.json" % (ref, STEP_DIR, slug)
+    return _batch_blobs(repo_dir, [spec]).get(spec)
+
+
+def ruling_file_count(repo_dir, ref):
+    """How many `*.json` names the ruling folder lists at `ref`, read or not; 0 when git fails."""
+    code, listing = _git(repo_dir, ["ls-tree", "-z", "--name-only", ref, STORE_DIR])
+    return sum(name.endswith(b".json") for name in listing.split(b"\0")) if code == 0 else 0
 
 
 def _tree_names(body, hash_size):

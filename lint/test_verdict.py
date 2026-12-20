@@ -548,6 +548,14 @@ class T(unittest.TestCase):
             self.assertIn("END-MARK", full, "the printing child was stopped before its end")
             self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
 
+    def test_hang_stop_nested_runs_sharing_a_log_stop_a_silent_child(self):
+        """A verdict inside a verdict, both on one VERDICT_LOG, with a silent child: the inner heartbeats must not count as the child's
+        output, or neither run is ever stopped. Heartbeat 1 s, N = 3 s, child silent for 20 s."""
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            r = run(argv=[sys.executable, V, sys.executable, "-c", "import time; time.sleep(20)"], log=os.path.join(d, "v.log"),
+                    extra={"VERDICT_HANG_SECONDS": "3", "VERDICT_HEARTBEAT": "1"}, timeout=60)
+            self.assertEqual(r.returncode, 124, (r.stdout, r.stderr))
+
     def test_hang_stop_is_off_without_the_env_var(self):
         """Control. With VERDICT_HANG_SECONDS unset, an idle silent child is never stopped: it runs its 3 s and reads
         PASS. Session use never stops (decision hang-stop)."""

@@ -1813,6 +1813,62 @@ class LongPathListTests(RepoCase):
                          "read %r, want (None, 'unreadable')" % (LONG_LIST, listed))
 
 
+class RulingPathTests(unittest.TestCase):
+    def test_ruling_path_is_the_store_folder_then_the_id_and_json(self):
+        ruling_path = getattr(ruled_store, "ruling_path", None)
+        self.assertIsNotNone(ruling_path, "lint/ruled_store.py has no ruling_path, so a ruling file's path has no one home")
+        self.assertEqual(ruling_path("own-12"), ruled_store.STORE_DIR + "own-12.json",
+                         "ruling_path('own-12') is not STORE_DIR, the id and .json joined")
+
+
+class HasRulingTests(unittest.TestCase):
+    def home_has_ruling(self):
+        has_ruling = getattr(ruled_store, "has_ruling", None)
+        self.assertIsNotNone(has_ruling, "lint/ruled_store.py has no has_ruling, so a ruling file's presence has no one home")
+        return has_ruling
+
+    def test_has_ruling_is_true_when_cat_file_exits_0(self):
+        has_ruling = self.home_has_ruling()
+
+        def answer(argv):
+            return (0, "")
+
+        self.assertTrue(has_ruling("c0ffee", "own-12", answer), "has_ruling is not True when cat-file -e exits 0")
+
+    def test_has_ruling_is_false_when_cat_file_exits_nonzero(self):
+        has_ruling = self.home_has_ruling()
+
+        def answer(argv):
+            return (128, "fatal: path not in tree")
+
+        self.assertFalse(has_ruling("c0ffee", "own-12", answer), "has_ruling is not False when cat-file -e exits nonzero")
+
+    def test_has_ruling_asks_cat_file_for_the_commit_and_the_ruling_path(self):
+        has_ruling = self.home_has_ruling()
+        asked = []
+
+        def answer(argv):
+            asked.append(argv)
+            return (0, "")
+
+        has_ruling("c0ffee", "own-12", answer)
+        want = [["cat-file", "-e", "c0ffee:" + ruled_store.ruling_path("own-12")]]
+        self.assertEqual(asked, want, "has_ruling hands run %r, not cat-file -e of the commit and the home's ruling_path" % asked)
+
+
+class ExpressRefusalTests(unittest.TestCase):
+    def test_express_refusal_calls_has_ruling_and_builds_no_cat_file_read(self):
+        with open(os.path.join(REPO, "merge", "merge.py"), encoding="utf-8") as source:
+            tree = ast.parse(source.read())
+        found = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "express_refusal"]
+        self.assertEqual(len(found), 1, "scope: merge/merge.py does not hold one express_refusal to read")
+        attrs = {(node.func.value.id, node.func.attr) for node in ast.walk(found[0])
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)}
+        self.assertIn(("ruled_store", "has_ruling"), attrs, "express_refusal does not call ruled_store.has_ruling")
+        strings = {node.value for node in ast.walk(found[0]) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+        self.assertNotIn("cat-file", strings, "express_refusal still builds its own git cat-file read of a ruling file")
+
+
 # StepReadersOneHome: the roadmap step folder and the ruled store are read in one home, lint/ruled_store.py. Which
 # files count, and what a read is, is in reader_hits. Reads are keyed by (file, function), so a second reader inside a
 # kept file still fails. KEPT holds today's readers; a kept reader names the later item that moves it, or why it stays.
@@ -1843,14 +1899,7 @@ KEPT = {
     ("hooks/ruling_home.py", "_fast_refs"): "picks the ref that holds a step path; the shared-home item moves it",
     ("lint/hook_catalog.py", "_run_concepts"): "names the store ref in a message; the read is ruled_store's; stays",
     ("lint/hook_catalog.py", "render_concept"): "names the store ref in a message; the read is ruled_store's; stays",
-    ("merge/merge.py", "<module>"): "RULED_STORE_PATH, the path of one ruling in the store; the callers item moves it",
-    ("merge/merge.py", "express_refusal"): "reads one ruling file for --express; the callers item moves it",
     ("merge/merge.py", "fetch_store"): "fetches the store ref before a concept write; the session-start fetch item moves it",
-    ("skills/project-ops/scripts/brief_from_step.py", "build"): "builds a brief from a step on STORE_REF; the callers item moves it",
-    ("skills/project-ops/scripts/brief_from_step.py", "main"): "reads the store for a brief; the callers item moves it",
-    ("skills/project-ops/scripts/brief_from_step.py", "read_step"): "reads one step file; the callers item moves it",
-    ("skills/project-ops/scripts/brief_from_step.py", "role_brief"): "reads the store for a role brief; the callers item moves it",
-    ("skills/project-ops/scripts/brief_from_step.py", "unreadable_files"): "names the store's unreadable files; the callers item moves it",
     ("skills/project-ops/scripts/check_runner_state.py", "<module>"): "HOME, the runner-state file on origin/roadmap that the runner check reads; the callers item moves it",
     ("skills/project-ops/scripts/check_runner_state.py", "handoff_problems"): "names the runner-state file on origin/roadmap in a message that asks for a pointer line; the callers item moves it",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
@@ -1863,6 +1912,7 @@ KEPT = {
     ("skills/waiting-page/stale_pages.py", "read_record_stamp"): "reads the page stamp from RECORD_REF; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "read_steps"): "reads the step files of the folder its caller gives, the one ROADMAP_STEPS_FOLDER names; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "single_page"): "reads the folder ROADMAP_STEPS_FOLDER names, for the found-false lines; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "turn_line"): "stats the ref file RECORD_REF names, among the files it watches, to know whether the page-version check must rerun; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "unread_mode"): "lists the folder ROADMAP_STEPS_FOLDER names, for the notify and undelivered lines; the callers item moves it",
 }
 
@@ -2787,6 +2837,75 @@ class RecordRefsTests(RepoCase):
         with self.assertRaises(layout.BranchNameError, msg="scope: layout.record_branch must reject the key"):
             layout.record_branch(repo)
         self.assertEqual(self.reader()(repo), ((), "unreadable: BranchNameError"))
+
+
+RULINGS_FULL = 40  # a full-size ruling folder: the count reads every file, not a first page of names
+
+
+class StepBlobTests(RepoCase):
+    """step_blob in lint/ruled_store.py: the bytes of one step file at a ref, or None when the file or the ref is missing.
+    Cost: one git start (_batch_blobs) in its own repo under this run's folder. Writes only there, which teardown removes."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "step_blob", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no step_blob, the one reader of a step file at a ref")
+        return fn
+
+    def test_returns_the_step_file_bytes_at_the_ref(self):
+        repo = self.make_repo("present", store=step_tree("alpha"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF, "alpha"),
+                         step_tree("alpha")[STEP_FILE % "alpha"].encode("utf-8"))
+
+    def test_a_step_missing_at_the_ref_gives_none(self):
+        repo = self.make_repo("missing-step", store=step_tree("alpha"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob",
+                         "control: the ref does not hold the step that is present")
+        self.assertIsNone(self.reader()(repo, ruled_store.STORE_REF, "beta"))
+
+    def test_a_ref_that_is_missing_gives_none(self):
+        repo = self.make_repo("no-ref", store=None)
+        self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", STORE_REF), "",
+                         "control: the repo holds the store ref")
+        self.assertIsNone(self.reader()(repo, ruled_store.STORE_REF, "alpha"))
+
+
+class RulingFileCountTests(RepoCase):
+    """ruling_file_count in lint/ruled_store.py: the `*.json` names in the ruling folder at a ref, 0 when git fails.
+    Cost: one git start (ls-tree) in its own repo under this run's folder. Writes only there, which teardown removes."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "ruling_file_count", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no ruling_file_count, the one count of the ruling folder")
+        return fn
+
+    def test_counts_each_json_ruling_file_and_no_other_name(self):
+        store = fixture.ruling_files({"alpha": entry("alpha"), "beta": entry("beta")})
+        store[RULINGS_DIR + "/README.txt"] = "not a ruling\n"
+        repo = self.make_repo("json-and-other", store=store)
+        listing = fixture.git(repo, "ls-tree", "--name-only", STORE_REF, ruled_store.STORE_DIR)
+        self.assertEqual(len(listing.splitlines()), 3, "control: the ruling folder does not list three names: %r" % listing)
+        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF), 2)
+
+    def test_a_folder_with_no_json_name_counts_zero(self):
+        repo = self.make_repo("no-json", store={RULINGS_DIR + "/README.txt": "no rulings yet\n"})
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + RULINGS_DIR), "tree",
+                         "control: the ruling folder is not at the ref")
+        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF), 0)
+
+    def test_a_ref_that_is_missing_counts_zero(self):
+        repo = self.make_repo("no-ref", store=None)
+        self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", STORE_REF), "",
+                         "control: the repo holds the store ref")
+        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF), 0)
+
+    def test_a_full_size_store_counts_every_json_ruling_file(self):
+        store = fixture.ruling_files({"r%02d" % n: entry("r%02d" % n) for n in range(RULINGS_FULL)})
+        store[RULINGS_DIR + "/README.txt"] = "not a ruling\n"
+        repo = self.make_repo("full", store=store)
+        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF), RULINGS_FULL)
 
 
 class RecordLinesTests(RepoCase):

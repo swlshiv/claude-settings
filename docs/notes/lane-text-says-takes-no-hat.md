@@ -1,1 +1,0 @@
-- lane-text-says-takes-no-hat: From PR 4256. The record-branch refusal for a lane says that a lane takes no hat (`RECORD_LANE_STEP`, hooks/guard_merge.py). A lane that holds the triage lease still passes, because `_lease_proves` reads the lease alone. Decision `lease` holds the lease rules. Seen: 2026-12-04 x1
