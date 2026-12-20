@@ -1,12 +1,13 @@
 {
  "id": "report-numbered-picks-unjudged",
  "title": "Judge numbered picks in a report before they reach him",
- "status": "todo",
+ "status": "done",
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-19T20:35:31-06:00",
+ "updatedAt": "2026-12-20T01:41:11-06:00",
  "why": "PR 5020's guard does not judge them.",
- "note": "A follow-up PR to step refuter-before-asking: numbered picks in a report are not judged at Stop (lane report).",
- "source": "Lane guard-case-practices, Dec 19."
+ "note": "Landed: PR 5124 merged; numbered options in a report's Input Needed pick are held to the consult rule (lane, Dec 20). Still open there: PR 5123 (yes/no question hint), which waits for PR 5102; both edit refuse in hooks/guard_core.py. A follow-up PR to step refuter-before-asking: numbered picks in a report are not judged at Stop (lane report).",
+ "source": "Lane guard-case-practices, Dec 19.",
+ "pr": 5124
 }
