@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit cd4615426783fd89c177f69d9ba81494bc10ce0a
+Built from commit 8a306863d2b1b83059be8cf831c4808e533859ca
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -652,6 +652,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `lane-ack-skips-every-reply` | In `last_incoming_index`, a send's first reply from its target is its ack, so a new question in that reply passes with no send. | [`docs/debts/lane-ack-skips-every-reply.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-ack-skips-every-reply.md) |
 | `lane-confirm-flags-unguarded` | A lane's `merge --confirm` runs only on its own ready pull request, but nothing refuses it the flags `--base-red-ok`, `--undo-check-unknown-ok` and `--express`. | [`docs/debts/lane-confirm-flags-unguarded.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-confirm-flags-unguarded.md) |
 | `lane-cycle-delete-order` | A cycle of lanes (A based on B, and B based on A) had no first lane to delete, so a failed delete could close a pull request whose base was gone. | [`docs/debts/lane-cycle-delete-order.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-cycle-delete-order.md) |
+| `lane-lease-never-given-back` | The `bin/lane-start` prompt takes the step lease, but only the brief template asks for the give back. | [`docs/debts/lane-lease-never-given-back.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-lease-never-given-back.md) |
 | `lane-lint-hint-no-role-read` | `lane_lint` calls `combine_hint(root, host)` with no exclude and no trigger. | [`docs/debts/lane-lint-hint-no-role-read.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-lint-hint-no-role-read.md) |
 | `lane-lint-hub-cost` | A change to a widely imported module makes lane lint pick most of the suites, and each picked CI step runs whole. | [`docs/debts/lane-lint-hub-cost.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-lint-hub-cost.md) |
 | `lane-model-recheck` | Lane sessions run Sonnet for now. | [`docs/debts/lane-model-recheck.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-model-recheck.md) |
@@ -929,6 +930,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `refusal-vs-rule` | Plan: each refusal matches its rule | [`docs/plans/refusal-vs-rule.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/refusal-vs-rule.md) |
 | `restart-plan` | Restart plan: how claude-settings lands work after the freeze | [`docs/plans/restart-plan.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/restart-plan.md) |
 | `shared-merge-tool` | Plan: the shared merge tool | [`docs/plans/shared-merge-tool.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/shared-merge-tool.md) |
+| `step-lease-readers` | Plan: find a session by lease or branch, not by tag | [`docs/plans/step-lease-readers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/step-lease-readers.md) |
 | `stylisms-rules-table` | Plan: shiv-stylisms rules table | [`docs/plans/stylisms-rules-table.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/stylisms-rules-table.md) |
 | `test-ci-standard` | Plan: how good tests and CI are made, how far the repos are, and how to close the gap | [`docs/plans/test-ci-standard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/test-ci-standard.md) |
 | `time-pinned-tests-go` | Time-pinned tests go: the plan | [`docs/plans/time-pinned-tests-go.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/time-pinned-tests-go.md) |
