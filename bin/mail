@@ -11,8 +11,9 @@
 # Exit 0 ok; 1 not sent, not taken, id unknown (status), or mail unknown; 2 bad use, MAILBOX_REPO not set, or the platform held. Windows: bin/mail.cmd.
 # wait exits 0 on new mail; 2 not started (MAILBOX_REPO unset, no address, a waiter already runs, the lock cannot be taken,
 # the mailbox unreadable at start for about 5 minutes, or a bad --interval or --max-seconds); 3 ended with no mail: its lock
-# is gone, its parent is dead, or its session is gone (CLAUDE_PID dead or reused). It has no default time cap; --max-seconds
-# (1 to 7000) ends a run early.
+# is gone, its parent is dead, its session is gone (CLAUDE_PID dead or reused), or its time cap ran out. With no --max-seconds
+# it has no time cap only while its session check is live (CLAUDE_PID names a valid pid whose start time read at start); any
+# other run ends at 6600 s (mail.DEFAULT_CAP_SECONDS). --max-seconds (1 to 7000) wins over both.
 import argparse
 import os
 import secrets
@@ -134,7 +135,8 @@ def main(argv):
     args = parser.parse_args(argv)
     env = dict(os.environ)
     if args.command == "wait":
-        # The 7000 s ceiling keeps a run under the 2 h background cap, which would end it with no line for the session.
+        # The 7000 s ceiling keeps --max-seconds under the 7200 s timeout that skill waiting-page tells a session to pass.
+        # Whether the harness ends a background command at 2 h, with no line for the session, is unmeasured.
         for name, value, top in (("--interval", args.interval, None), ("--max-seconds", args.max_seconds, WAIT_CEILING)):
             if value is None:
                 continue

@@ -50,7 +50,8 @@ HELD_PLATFORMS = ()
 HOLD_OFF = "MAILBOX_HOLD_OFF"
 NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says "[remote rejected]" and is not retried
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
-WAIT_INTERVAL = 30  # time-pinned-ok: the poll gap, chosen from a measured ls-remote (decision session-messages); a wait has no default time cap
+WAIT_INTERVAL = 30  # time-pinned-ok: the poll gap, chosen from a measured ls-remote (decision session-messages)
+DEFAULT_CAP_SECONDS = 6600  # time-pinned-ok: a waiter's cap with no --max-seconds and no live session check, so an orphaned waiter ends
 NO_DEADLINE = 10 ** 12  # a lock's deadline when no --max-seconds was given: finite, so the lock stays valid JSON
 BODY_LIMIT = 160  # characters of a message's first body line that the wake line shows
 WAKE_MAX_NAMED = 5  # time-pinned-ok: only how many new messages one poll names in full, then one "showing K of N" line
@@ -449,7 +450,7 @@ def _pid_alive(pid):
             kernel = ctypes.windll.kernel32
             handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
             if not handle:
-                return False
+                return ctypes.GetLastError() != 87  # only ERROR_INVALID_PARAMETER (no such process) is dead; 5 (access denied) means it exists
             code = ctypes.c_ulong()
             ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
             kernel.CloseHandle(handle)
@@ -553,7 +554,8 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     baseline stayed unreadable for BASELINE_RETRY_SECONDS (bin/mail also exits 2 for a bad --interval or --max-seconds).
     3 ended with no mail: the lock was deleted, the parent died, or the session is gone (env CLAUDE_PID names the Claude
     process; it is dead, or its start time changed, which is a reused pid; an unreadable start counts as alive). It also
-    ends at max_seconds when one is given. With none given there is no time cap. One waiter per address, held by a
+    ends at max_seconds when one is given. With none given, a live session check (CLAUDE_PID names a valid pid whose start
+    time read at start) leaves no time cap, and any other run ends at DEFAULT_CAP_SECONDS. One waiter per address, held by a
     lock file in the cache. `run_git` replaces git_bounded for every git call."""
     run_git = run_git or git_bounded
     interval = interval or WAIT_INTERVAL
@@ -566,12 +568,17 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     cache = cache_path(env)
     path = os.path.join(cache, "wait-%s.lock" % addrs[0].replace("/", "_"))
     now = clock()
-    deadline = now + max_seconds if max_seconds else None
     try:
         session_pid = int(env.get("CLAUDE_PID") or 0) or None  # the app's own pid, not the wrapper subshell's ppid
     except ValueError:
         session_pid = None  # a bad value turns the session check off; the ppid check still applies
     session_began = start_time(session_pid) if session_pid else None
+    if max_seconds:
+        deadline = now + max_seconds
+    elif session_began is not None:
+        deadline = None  # the session check is live: a dead or reused session pid ends the waiter, so no time cap is needed
+    else:
+        deadline = now + DEFAULT_CAP_SECONDS  # nothing else ends an orphaned waiter: only its parent and its lock do
     record = {"pid": pid, "ppid": ppid, "session": env.get("CLAUDE_CODE_SESSION_ID") or env.get("CLAUDE_CODE_REMOTE_SESSION_ID"),
               "started": start_time(pid), "deadline": deadline or NO_DEADLINE}
     try:

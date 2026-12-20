@@ -270,8 +270,8 @@ def record_of(repo, remote, name, sha, budget_s=READ_BUDGET_S):
 
 def _pid_alive(pid):
     """False only when no process on this host has this pid. A pid that cannot be told reads alive: the safe side. (hooks/mail.py,
-    merge/merge.py and lint/_test_temp.py each keep a private copy for their own caller. They differ from this one on an access-denied or other
-    OS error, so one shared home would change a caller's verdict.)"""
+    merge/merge.py and lint/_test_temp.py each keep a private copy for their own caller. They may differ from this one on an access-denied or other
+    OS error, so one shared home could change a caller's verdict. mail's Windows arm reads access-denied as alive, as this one does.)"""
     if os.name == "nt":  # os.kill(pid, 0) is CTRL_C_EVENT there
         try:
             import ctypes
