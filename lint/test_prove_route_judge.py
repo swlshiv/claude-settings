@@ -55,7 +55,7 @@ import stale_cites  # noqa: E402  backing_path and cite_kind: the one home of a 
 sys.path.insert(0, os.path.join(ROOT, "testing"))
 import tracked_tree  # noqa: E402  removes a fixture tree, read-only git objects included (testing/tracked_tree.py)
 import decision_watch  # noqa: E402  the one model caller (hooks/decision_watch.py)
-import merge  # noqa: E402  prose_judge_prompt: the one home of the judge's prompt (merge/merge.py)
+import merge  # noqa: E402  prose_judge_prompt: the one home of the judge's prompt (merge/merge_prose_judge.py, read through merge)
 
 RUN_FOLDER = _test_temp.run_folder()
 atexit.register(tracked_tree.rm_tree, RUN_FOLDER)
