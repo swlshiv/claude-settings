@@ -404,7 +404,8 @@ default_branch="${default_branch#origin/}"
 # Cost: once per SessionStart event (start, resume or compaction), never per prompt (the hook is wired to SessionStart only): one git ls-remote and
 # at most one git fetch of this checkout's git store (shared with the later freshness checks and with the pointer clone when
 # both name one store, so at most one each per store), whose own writes are refs, objects and FETCH_HEAD, plus one git update-ref
-# when the remote has no main; one temp file for the ls-remote answer, removed in the same call; one git remote read, one git
+# when the remote has no main; the one python3 start and dirname for the record branch name (above bounded_fetch); one temp
+# file for the ls-remote answer, removed in the same call; one git remote read, one git
 # cat-file --batch-check and one git rev-list, plus, only when local main differs, one git config read, all local. The store
 # key adds no read: `--git-common-dir` rides in the toplevel rev-parse and the pointer branch rev-parse the start already
 # makes, and a cd (no git process) makes each one absolute. It drops the two rev-parse reads the local-main check made. It names
