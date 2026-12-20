@@ -3352,6 +3352,47 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
                          "the refresh did not run when the extras file is unreadable: %r" % lines)
         self.assert_one_origin_main_fetch(starts)
 
+    # The record branch never stops the refresh of main and stable. A failed combined fetch is retried once without the
+    # record refspec, and only a retry that also fails is a refresh that did not run. Each case below makes the combined
+    # fetch fail on the record ref alone.
+
+    def test_a_stale_nested_record_ref_does_not_stop_the_main_refresh(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        self.put_origin_branch("records-x", "record")
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        stable_tip = self.put_origin_branch("stable", "origin stable")
+        vcs(self.primary, "update-ref", "refs/remotes/origin/records-x/x", self.head_sha())
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        self.assertIsNone(self.resolve("refs/remotes/origin/stable"), "scope: this checkout already tracks origin/stable")
+        self.assertIsNotNone(self.resolve("refs/remotes/origin/records-x/x"), "scope: the stale nested ref is not set")
+        lines = self.run_checked()
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "a stale refs/remotes/origin/records-x/x stopped the refresh of origin/main: %r" % lines)
+        self.assertEqual(self.resolve("refs/remotes/origin/stable"), stable_tip,
+                         "a stale refs/remotes/origin/records-x/x stopped the refresh of origin/stable: %r" % lines)
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "a stale refs/remotes/origin/records-x/x made the refresh print did-not-run: %r" % lines)
+
+    def test_a_record_fetch_killed_by_the_time_bound_still_refreshes_main_and_stable(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        self.put_origin_branch("records-x", "record")
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        stable_tip = self.put_origin_branch("stable", "origin stable")
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        self.assertIsNone(self.resolve("refs/remotes/origin/stable"), "scope: this checkout already tracks origin/stable")
+        # Only the fetch that names records-x sleeps past the bound. The ls-remote and the retry name no records-x refspec.
+        folder = self.make_git_stub("record-hung-shim", 'case "$*" in fetch*refs/heads/records-x*) sleep 30 ;; esac')
+        lines = self.run_checked(path_dir=folder, fetch_timeout="5")
+        self.assert_stub_reached(folder, "fetch", "refs/heads/records-x")
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "a record fetch killed by the time bound stopped the refresh of origin/main: %r" % lines)
+        self.assertEqual(self.resolve("refs/remotes/origin/stable"), stable_tip,
+                         "a record fetch killed by the time bound stopped the refresh of origin/stable: %r" % lines)
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "a record fetch killed by the time bound made the refresh print did-not-run: %r" % lines)
+
 
 # The platform's Stop-hook script, trimmed to what the stop-push cases need. The anchor line and the two lines around it
 # are verbatim from the platform text (~/.claude/stop-hook-git-check.sh, lines 172-175); the rest is cut.
