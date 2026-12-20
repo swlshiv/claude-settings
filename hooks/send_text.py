@@ -64,7 +64,8 @@ C_FLAG = re.compile(r"-(?:[a-z]*c|command)|--command", re.I)
 SHELL_WORDS = ("sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "csh", "tcsh", "pwsh", "powershell",
                "flock", "su", "runuser")
 # Words that may stand before a command: the command they open or join is still an assignment or a rebinding.
-KEYWORDS = ("do", "then", "else", "elif", "if", "while", "until", "{", "!")
+# copy-of: hooks/stall_watch.py: COMMAND_STARTERS less `time`; importing stall_watch would load own_session and the stall report into a reader
+COMMAND_STARTERS = ("do", "then", "else", "elif", "if", "while", "until", "{", "!")
 DECLARERS = ("export", "declare", "typeset", "local", "readonly")
 ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)", re.S)
 VARIABLE = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")
@@ -454,7 +455,7 @@ def _assigned(words, env):
     """Record the `VAR=literal` assignments of a segment that only assigns (`f=old.md`, `export f=old.md`). A value with a
     `$` or backtick is not literal, and a `for`, `select`, `read` or `unset` rebinding is not known: the variable is
     dropped, so a later path through it stays unresolved."""
-    while words and words[0] in KEYWORDS:
+    while words and words[0] in COMMAND_STARTERS:
         words = words[1:]
     if words and words[0] in ("for", "select", "read", "unset"):
         for name in words[1:2] if words[0] in ("for", "select") else words[1:]:
