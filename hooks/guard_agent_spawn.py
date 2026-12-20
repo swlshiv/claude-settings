@@ -817,7 +817,7 @@ MODEL_SPAWN_STANDING = (
     ", except Plan, the designer, the refuter and an Explore whose brief's first line carries the "
     "`%s` marker"
 )
-# The remedy ends the tail. The hook fills a model only for a call that names a subagent_type (hook_fill_model).
+# The remedy ends the tail. The hook fills a model only for a role with a row in a readable record (hook_fill_model).
 MODEL_SPAWN_FILLED = "drop the model field and the spawn hook fills it (a Workflow agent() names it)"
 MODEL_SPAWN_UNFILLED = ("name a role with a row in the role table and drop the model field, since the hook sets a model only "
                         "for a role that has one (a Workflow agent() names it)")
