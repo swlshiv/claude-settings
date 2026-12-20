@@ -645,7 +645,7 @@ role_model_allow("role-model: a missing decision file never denies a builder wit
 # every row, so the row refuses it under agent-role-model, and an override lifts that one refusal.
 ROLE_OV_TEST_AUTHOR = role_input("test-author", "sonnet", "Write the failing cases.")
 ROLE_OV_ABOVE_ROW = role_input("test-author", "claude-mystery-9", "Write the failing cases.")
-ROLE_OV_NO_MODEL = role_input("builder", None, "Fix the failing case.")
+ROLE_OV_NO_MODEL = role_input("scribe", None, "Fix the failing case.")  # no row and no pin: no fill, so it refuses
 ROLE_OV_UNSET = {"CLAUDE_CODE_SUBAGENT_MODEL": None}
 
 
