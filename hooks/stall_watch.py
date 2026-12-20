@@ -1980,7 +1980,7 @@ def checkin_waits_on(text, pr, strict=False):
     that names only other PRs waits on them, so a merge of pr must not list it. A form the regex has no word for ("PRs 12",
     "PR: 12", a bare "12") reads as no PR, so it is listed on any merge, as it is on a wait that names no number.
     strict (a wait that names no number) takes only a check-in that names pr. names_pr reads a bare number, and a number
-    after a hyphen or underscore, so "CI-4217 and PR 1111" is listed on a merge of 4217."""
+    after a hyphen or underscore, so "CI-12 and PR 34" is listed on a merge of 12."""
     refs = CHECKIN_PR_REF.findall(text or "")
     return pr in refs or names_pr(text, pr) or (not strict and not refs)
 
