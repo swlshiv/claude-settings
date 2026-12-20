@@ -684,7 +684,7 @@ HOT_PATH_ROWS = (
     ("tests/lift_line.py", "checks_windows checks_windows_rest checks_windows_sweep checks_macos code guard checks_guard"),  # hooks suites and tests/guard import it
     ("skills/project-ops/scripts/scaffold.py", "checks_windows_merge checks_windows_rest code guard checks_guard"),  # skills/project-ops/tests/test_scaffold.py runs it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/project-ops/templates/runner-state.json", "code"),  # skills/project-ops/tests/test_runner_state.py reads it
-    ("skills/waiting-page/stale_pages.py", "checks_windows_merge checks_windows_rest code shoot guard checks_guard shell_macos"),  # hooks/test_session_start.py loads it, and hooks/test_question_form.py reaches it through question_form.py: both in checks-windows-rest steps; tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/waiting-page/stale_pages.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py loads it lazily (its parse_utc import), and janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep); hooks/test_session_start.py loads it, and hooks/test_question_form.py reaches it through question_form.py: both in checks-windows-rest steps; tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/waiting-page/splice.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # stale_pages.py imports it (the two rest suites above), and export_page.py imports it: janitor/test_sweep.py (sweep, checks_windows_sweep) and test_export_page.py (shoot); tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/waiting-page/page.html", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); tests/guard/s25539 copies it; skills/waiting-page/tests/page.test.mjs (shoot)
     ("skills/waiting-page/tests/placement_cases.json", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); skills/waiting-page/tests/page.test.mjs reads it (shoot)
@@ -1276,8 +1276,8 @@ class Scope(FlagAsserts, unittest.TestCase):
 
     # janitor/sweep.py loads export_page.py by path (_secret_shapes), so the sweep suite reads what export_page.py imports. The walk
     # roots at export_page.py and stays in its folder: each waiting-page file it reaches must set the sweep flags. A module outside
-    # the folder that page_check.py imports (hooks/guard_merge.py) loads stale_pages.py only lazily, on a page publish, so
-    # stale_pages.py keeps checks_windows_rest alone, as the script header says.
+    # export_page.py loads stale_pages.py lazily (its parse_utc import), and the walk counts that load, so stale_pages.py sets the sweep
+    # flags too. hooks/guard_merge.py also loads stale_pages.py, but it sits outside the folder the walk stays in.
     # Named failure: a waiting-page file export_page.py reaches sets no sweep flag, so an edit to it skips janitor/test_sweep.py.
     def test_every_page_file_export_page_reaches_sets_the_sweep_flags(self):
         reached = sorted(import_closure(REPO, ["skills/waiting-page/export_page.py"], ["skills/waiting-page"]))
