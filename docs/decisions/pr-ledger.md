@@ -86,7 +86,7 @@ The tool prints two numbers. Each one's target is 0:
 
 Owner, K18 and L3 on Sim Manager's sheet, 2026-11-25 16:01 CST, after the Nov 24 17:55, 18:50 and 19:03 CST rulings: a PR carries type labels, set by the merge tool at one sync.
 
-- The sync runs at `merge --ready` and `merge --confirm` (`sync_type_labels` in `merge/merge.py`). It is diff only: it adds the type labels the PR's changed paths call for and removes the stale ones, and writes nothing when they match. The types are recomputed from the paths on each run. A label is created on first use.
+- The sync runs at `merge --ready` and `merge --confirm` (`sync_type_labels` in `merge/merge_audit_prs.py`). It is diff only: it adds the type labels the PR's changed paths call for and removes the stale ones, and writes nothing when they match. The types are recomputed from the paths on each run. A label is created on first use.
 - The types (`pr_types`, `TYPE_LABELS`; session pick): `type:docs` for a path `is_doc` reads as a doc, `type:screens` for a path with a suffix in `SCREEN_SUFFIXES` (`lint/ui_suffixes.py`, also read by `lint/compliance_probes.py`), `type:plumbing` for any other path. A PR may carry several. A rename counts its new path only.
 - The sync touches no label but these three. The hold and batch labels above, and any other label, are never added or removed by it.
 - A refused or failed read or write prints one `UNKNOWN` line and the ready mark or the merge goes on.
@@ -122,7 +122,7 @@ Rulings:
 - Owner, 08:52 CST Dec 2, 2026, question 37: "it would leave them unknown for now, there are probably more important things that should be in your queue". The sweep gives the pull requests closed before Nov 14 no row, so they stay `status:unknown`. The write gate stays False.
 - Labels only, never a close. The sweep closes no pull request.
 
-What is built (`merge/merge.py`):
+What is built (`merge/merge_audit_prs.py`; `STATUS_LABELS` and the pointer forms are in `merge/merge.py`):
 
 - `STATUS_LABELS` names four labels: `status:wrapped`, `status:superseded`, `status:dead-end`, `status:unknown`. None is a hold label, so none holds a pull request.
 - `pr_status` is the one rule. It is pure: it reads no file and makes no call.
@@ -136,18 +136,18 @@ What is built (`merge/merge.py`):
 - The sweep is `merge --audit-prs --labels --status [--since DATE] [--write]`. Without `--write` it is a dry run (GitHub GETs only, no label write, no git process): one row per pull request inside the date floor, `#n STATE; status: <label|none> (why); waits: <item|none>`, plus `; JUDGE:` where a person must read it. With `--write`, it posts one write per pull request whose added labels change and one delete per removed label. It writes nothing when nothing differs. A failed write prints `UNKNOWN` on its row, and the sweep goes on. It touches no type, batch, held, parked or replaced label, and it writes only status labels.
 - The date floor is `STATUS_SINCE` (the value of `REPLACED_SINCE`) unless `--status --since` gives a UTC time or a day. A pull request with every time before the floor gets no row. `--review-tally --since` takes a UTC time only.
 - The floor limits the pointer read only. A `Waits on:` line is read whatever its date, for every open draft with a row.
-- The write gate is `STATUS_WRITE_OPEN = False` in `merge/merge.py`, read at call time. While it is False, `--write` is refused: a non-zero exit, no POST or DELETE. The refusal names owner question 37 (the PRs closed before Nov 14) as answered at 08:52 CST Dec 2, and says that answer keeps the gate closed.
+- The write gate is `STATUS_WRITE_OPEN = False` in `merge/merge_audit_prs.py`, read at call time. While it is False, `--write` is refused: a non-zero exit, no POST or DELETE. The refusal names owner question 37 (the PRs closed before Nov 14) as answered at 08:52 CST Dec 2, and says that answer keeps the gate closed.
 
 Owner questions 36 and 37, answered 08:52 CST Dec 2, 2026:
 
 - Question 36: no label comes from an idle time. The idle threshold and its head-age read are gone from `merge/merge.py`.
 - Question 37: the pull requests closed before Nov 14 get no row and stay `status:unknown`. The gate above stays False.
-- `merge/merge.py: REPLACED_SINCE = "2026-11-14T04:01:58Z"`. `STATUS_SINCE`, the status sweep's default floor, takes this value.
+- `merge/merge_audit_prs.py: REPLACED_SINCE = "2026-11-14T04:01:58Z"`. `STATUS_SINCE`, the status sweep's default floor, takes this value.
 - No label is written live while the gate is False. The build's tests write only to fakes.
 
 Cost (the docstring of `audit_status_labels`; the `Waits on:` read was measured once, at 05:12 CST Dec 2, 2026, from the oldest open draft's creation on Nov 12: 53 pages, 5293 comments, 34 s, cheaper than one read per open draft at about 70 calls; the pointer read is unmeasured): one `GET pulls?state=all` per 100 pull requests; one `GET pulls/N` for each closed row whose list row has no `merged_at`; one read of the repo's comments per page since the floor (the pointers); a second read of the repo's comments per page since the oldest open draft with a row was created, only when that is before the floor (the `Waits on:` lines: every comment page of the repo since that date, so its cost grows with the oldest draft's age, not with the draft count; a read past the page ceiling is a Stop); and, with `--write`, one write per changed label call, none when nothing changes. No git process, timer or file. It runs on demand.
 
-Test line: `PrStatusRule` (`merge/test_merge.py`) covers each branch of `pr_status`. `AuditStatusLabels` covers the dry-run row format, the JUDGE rows, no write without `--write`, and the `--since` floor. `StatusLabelSync` covers `--write`: it changes only what differs, and never touches `parked`. `StatusWriteHeld` covers the refusal: no write, and it names question 37 as answered at 08:52 CST Dec 2, never as waiting. It names no question 36, no sheet line, no pull request and no branch. In `merge/test_pr_ledger.py`, `test_a_status_label_never_holds_a_pull_request` guards that no status label holds a pull request. The parked-red rule is covered by the existing `test_a_held_draft_with_no_waits_line_reads_red`.
+Test line: `PrStatusRule` (`merge/test_merge_audit_prs.py`) covers each branch of `pr_status`. `AuditStatusLabels` covers the dry-run row format, the JUDGE rows, no write without `--write`, and the `--since` floor. `StatusLabelSync` covers `--write`: it changes only what differs, and never touches `parked`. `StatusWriteHeld` covers the refusal: no write, and it names question 37 as answered at 08:52 CST Dec 2, never as waiting. It names no question 36, no sheet line, no pull request and no branch. In `merge/test_pr_ledger.py`, `test_a_status_label_never_holds_a_pull_request` guards that no status label holds a pull request. The parked-red rule is covered by the existing `test_a_held_draft_with_no_waits_line_reads_red`.
 
 Known gap: a closed pull request whose only pointer predates the date floor reads `status:unknown`. A run with an earlier `--status --since` reads it.
 
@@ -179,5 +179,6 @@ Kind: build
 Plan: docs/decisions/pr-ledger.md#the-ruling (all)
 Plan: docs/decisions/pr-ledger.md#how-it-works (all)
 Home: merge/merge.py
+Home: merge/merge_audit_prs.py
 Home: lint/report_guard.py
 Home: skills/roadmap/build.py

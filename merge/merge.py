@@ -348,7 +348,7 @@ import gh_app  # noqa: E402  the one home of the GitHub App code (hooks/gh_app.p
 from gh_app import APP_TOKEN_FLOOR, net_method  # noqa: E402,F401
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
-from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels read it
+from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402,F401  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels in merge/merge_audit_prs.py read it
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
 import pin_files  # noqa: E402,F401  the one home of the files the ste-lint pin hashes (hooks/pin_files.py); read by merge/merge_lane_lint.py as _m.pin_files
 
@@ -5906,40 +5906,9 @@ def merge_base_in(wt, base, branch):
                    + (f" The abort said: {' '.join(aborted.split())[:200]}" if aborted.strip() else ""))
     return git(wt, "rev-parse", "HEAD")[1]
 
-TYPE_LABELS = ("type:docs", "type:screens", "type:plumbing")  # the only labels the type sync reads or writes; hold and batch labels (PR_HOLD_LABELS, PR_BATCH_LABEL) are never touched
-TYPE_DOCS, TYPE_SCREENS, TYPE_PLUMBING = TYPE_LABELS
 STATUS_LABELS = ("status:wrapped", "status:superseded", "status:dead-end", "status:unknown")  # the labels the status sweep reads or writes; it never writes `parked`, which a person sets; none is in PR_HOLD_LABELS, so none holds a pull request
 STATUS_WRAPPED, STATUS_SUPERSEDED, STATUS_DEAD_END, STATUS_UNKNOWN = STATUS_LABELS
 STATUS_POINTERS = ((STATUS_SUPERSEDED, re.compile(r"Replaced by #\d+\b")), (STATUS_WRAPPED, re.compile(r"Merged in #\d+\b")), (STATUS_DEAD_END, re.compile(r"Dead end:")))  # a whole comment line that starts so names the status of a closed pull request: close_replaced and close_members_after_merge post the first two
-
-def pr_types(paths):
-    """-> the set of type labels of one diff's `paths` (decision pr-ledger): type:docs for a path is_doc reads as a doc, type:screens for a path with a SCREEN_SUFFIXES
-    suffix, type:plumbing for any other path. A diff may hold several types; an empty diff holds none. Pure: it reads no file."""
-    types = set()
-    for p in paths:
-        types.add(TYPE_DOCS if is_doc(p) else TYPE_SCREENS if os.path.splitext(p)[1].lower() in SCREEN_SUFFIXES else TYPE_PLUMBING)
-    return types
-
-def apply_label_diff(host, n, add, remove):
-    """Write a label change to pull request `n`: one write adds the names in `add`, one write removes each name in `remove`; no write for an empty side. The one home of
-    the add and remove calls that sync_type_labels and the status sweep (audit_status_labels) share; a failed write raises Stop, and the caller says so."""
-    if add:
-        host.add_labels(n, add)
-    for x in remove:
-        host.remove_label(n, x)
-
-def sync_type_labels(host, n, info):
-    """The label sync of `merge --ready` and `merge --confirm`: make the type labels of pull request `n` (info["labels"], from the read the run already holds) match
-    its diff's types, diff only. One write adds the missing ones, one write removes each stale one; no write when they match. It reads the diff's paths
-    (host.pr_paths, one paged read of pulls/<n>/files) and touches no label outside TYPE_LABELS. A failed read or write prints one UNKNOWN line and the run goes on:
-    a label is never a reason to stop a ready mark or a merge. A write clears Host's GET memo, so a caller runs it after its last memoised read."""
-    try:
-        changed = info.get("changed_files")
-        paths = host.pr_paths(n, changed)
-        want, have = pr_types(paths), set(info.get("labels") or [])
-        apply_label_diff(host, n, [x for x in TYPE_LABELS if x in want and x not in have], [x for x in TYPE_LABELS if x in have and x not in want])
-    except (Stop, OSError, subprocess.TimeoutExpired, ValueError) as e:
-        say(f"merge: #{n} UNKNOWN: the type labels were not synced: {' '.join(str(e).split())[:300]}. The run goes on.")
 
 def draft_run_verdict(root, host, info, base, head, exempt=waits_on_no_check):
     """-> (state, lines) of the draft run of lane-touched-tests on `head`, from one check-runs read (Host.draft_run_state). A batch integration PR has no draft run of its own
@@ -8083,170 +8052,6 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
     totals = [f"longest wait from a done record: {longest:.1f}h", f"open PRs with no next act: {sum(1 for a in acts.values() if a[0] == 'none')}"]
     return out + ([f"no record: {', '.join(bare)}"] if bare else []), pulls, totals
 
-REPLACED_SINCE = "2026-11-14T04:01:58Z"  # the commit date of REPLACED_MARKER's first appearance: no pointer comment is older, so the audit's comment read starts here
-STATUS_SINCE = REPLACED_SINCE  # the status sweep's default date floor (the --since flag sets another): a pull request with every time before it gets no row, and the closed-PR pointer read starts here
-STATUS_LABEL_CITE = "(decision pr-ledger, the status labels are set by one rule, and the sweep writes none until the owner opens it)"
-STATUS_WRITE_OPEN = False  # stays False: the owner's answer to question 37 (PRs closed before Nov 14; 08:52 CST Dec 2, 2026) leaves them unknown for now; read at call time, and --write is refused while it is False. 36 answered: no label comes from an idle time (owner, 08:52 CST Dec 2, 2026)
-STATUS_WRITE_HELD = ("the status label write is not open: owner question 37 (the PRs closed before Nov 14) was answered at 08:52 CST Dec 2, and that answer keeps the gate closed. "
-                     "The dry run still works. " + STATUS_LABEL_CITE)
-
-def audit_pulls(h):
-    """-> (pulls, merged): every pull request in any state, as one paged list read (one call per 100), and {number: whether it merged} for each one that is not open. A list
-    row with no merged_at is read singly (pulls/N). The read of audit_type_labels and audit_status_labels; both run it inside bulk_reads."""
-    pulls = h.pages("pulls", fields={"state": "all"})
-    merged = {d["number"]: bool(d["merged_at"]) if "merged_at" in d else h.read_pr(d["number"])["state"] == "MERGED" for d in pulls if d["state"] != "open"}
-    return pulls, merged
-
-def audit_type_labels(h):
-    """-> the lines of `merge --audit-prs --labels`, a dry run: one line per pull request in any state, `#n branch head STATE; types: <type labels of its diff>`, where
-    STATE is open, draft, merged or closed. A closed pull request that is not merged ends `; state: replaced by #m` when a REPLACED_MARKER pointer comment says so
-    (replaced_by), else `; state: no ruling`: no label is chosen for it. The types come from one fetch of the pull heads (fetch_pull_heads) and one
-    `git diff base.sha...head.sha` per pull request, never the base branch's name and never pulls/N/files; a diff git cannot read prints `types: unknown (why)`.
-    GitHub is read with GETs only. The git fetches write refs and objects in the clone, never its work tree or index. Cost: the pulls list (one call per 100), the repo's comments since REPLACED_SINCE
-    when any closed pull request is unmerged, one `git fetch` of the pull heads, one `git fetch` for each base or head commit the clone lacks, one git process per pull request. A list row with no merged_at is read singly (pulls/N). The reads are
-    bulk reads: a budget under a tenth is a Stop."""
-    root = h.cwd or "."
-    with bulk_reads(h):
-        pulls, merged = audit_pulls(h)
-        pointers = h.issue_comments(REPLACED_SINCE)[2] if not all(merged.values()) else {}
-    if not pulls:
-        return ["no pull requests."]
-    h.fetch_pull_heads("cannot read the pull request heads")
-    lines = []
-    for d in sorted(pulls, key=lambda d: d["number"]):
-        n, base, head = d["number"], d["base"]["sha"], d["head"]["sha"]
-        diff = None
-        for _ in range(2):  # a second read after the fetch of a commit the clone lacks
-            c, out = git(root, "diff", "--name-only", "-z", f"{base}...{head}")
-            if not c:
-                diff = out
-                break
-            for x in (base, head):
-                h.fetch_commit(x)
-        if diff is None:
-            types = f"unknown ({' '.join(out.split())[:200]})"
-        else:
-            types = ", ".join(sorted(pr_types(p for p in diff.split("\0") if p))) or "none"
-        state = "open" if d["state"] == "open" and not d.get("draft") else "draft" if d["state"] == "open" else "merged" if merged[n] else "closed"
-        note = ""
-        if state == "closed":
-            by = replaced_by(pointers.get(n))
-            note = f"; state: replaced by #{by}" if by else "; state: no ruling"
-        lines.append(f"#{n} {d['head']['ref']} {head[:9]} {state}; types: {types}{note}")
-    return lines
-
-STATUS_WHY = {STATUS_WRAPPED: "a Merged in pointer", STATUS_SUPERSEDED: "a Replaced by pointer", STATUS_DEAD_END: "a Dead end pointer", STATUS_UNKNOWN: "closed, no pointer"}  # why a closed pull request reads each label; no `;`, so a row's why field holds it
-
-def pr_status(state, merged, pointer, waits, labels):
-    """-> (add, remove, why, judge): the one rule of the status labels (decision pr-ledger, `### Status labels`); add and remove are sets of label names, why is a short reason
-    with no `;`, and judge is a reason a person must read, or "". Pure; it reads no file and makes no call. `state` is draft, open or closed, and `merged` says a closed one merged;
-    `pointer` is the status label the newest pointer comment names (a STATUS_LABELS name) or None; `waits` is the `debt:..` or `page:..` item of the newest Waits on: line, or
-    None; `labels` are the names it carries.
-    Merged: no status label. Closed and unmerged: the pointer's status, else status:unknown, and a hold label it carries is kept and judged. Open: no status label. A draft with
-    no Waits on: line gets no label and no judge: no label comes from an idle time (owner, 08:52 CST Dec 2, 2026). A hold label (held, parked, replaced) is never removed."""
-    have = set(labels)
-    held = [x for x in PR_HOLD_LABELS if x in have]
-    drop, add, judge = {x for x in STATUS_LABELS if x in have}, set(), ""
-    if state == "closed":
-        want = None if merged else pointer if pointer in STATUS_LABELS else STATUS_UNKNOWN
-        why = "merged" if merged else STATUS_WHY[want]
-        add, drop = ({want} - have if want else set()), drop - {want}
-        judge = ", and ".join(x for x in ("closed with no pointer: dead end or unknown?" if want == STATUS_UNKNOWN else "", f"closed and still carries {', '.join(held)}, kept" if held else "") if x)
-    elif state == "draft" and not waits:
-        why = "draft, no Waits on: line"
-    else:
-        why = "draft with a Waits on: line" if state == "draft" else "open, ready"
-    return add, drop, why, judge
-
-def status_of(labels, add, remove):
-    """-> the label a sweep row names as the pull request's status after the change: the first STATUS_LABELS name it carries, else its first hold label, else `none`."""
-    after = (set(labels) - remove) | add
-    return next((x for x in (*STATUS_LABELS, *PR_HOLD_LABELS) if x in after), "none")
-
-def audit_status_labels(h, since, write=False):
-    """-> (lines, failed) of `merge --audit-prs --labels --status`, the sweep of the status labels (decision pr-ledger, `### Status labels`): one line per pull request inside the
-    date floor `since`, `#n STATE; status: <label|none> (why); waits: <item|none>`, plus `; JUDGE: <reason>` where a person must read it (pr_status). STATE is open, draft,
-    merged or closed. A pull request is inside the floor when its newest time is: closed_at or merged_at for a closed one, else the later of created_at and updated_at. The floor limits the pointer read: a pointer comment posted before it is not read. A `Waits on:` line is read for every open draft with a row, whatever
-    its date, by a second read of the repo's comments since the oldest such draft was created (a line cannot predate its pull request). While STATUS_WRITE_OPEN is False, `write` is a Stop
-    with STATUS_WRITE_HELD, before any read or write. Without `write` it is a dry run. With `write` each row's change is applied:
-    one POST for the labels it gains and one DELETE for each it loses (apply_label_diff), none when nothing differs, and `; WROTE: +a -b` ends the row. A failed write prints `; UNKNOWN:`
-    on the row, counts in `failed`, and the sweep goes on. It never closes a pull request, and it touches no type, batch, held, parked or replaced label. A draft with no
-    `Waits on:` line reads `none (draft, no Waits on: line)`: no label, no JUDGE, and no read of a head or its date (no label comes from an idle time).
-    Cost: the pulls list (one GET per 100), one read of the repo's comments per page since `since` (the pointers), a second one per page since the oldest open draft with a row was created,
-    only when that is before `since` (the Waits on: lines: every comment page of the repo since that date, so the cost grows with the oldest draft's age, not with the draft count; a read past PAGE_CEILING pages is a Stop), a read of pulls/N for each closed pull request whose list row has no merged_at,
-    and with `write` one write per changed label call, none when nothing changes; no git process. The GETs are bulk reads:
-    a budget under a tenth is a Stop."""
-    if write and not STATUS_WRITE_OPEN:
-        raise Stop(STATUS_WRITE_HELD)
-    floor = gh_epoch(since)
-    if floor is None:
-        raise Stop(f"{since!r} is not a UTC time like 2026-11-14T00:00:00Z {STATUS_LABEL_CITE}")
-    def latest(d):
-        keys = ("closed_at", "merged_at") if d["state"] != "open" and any(d.get(k) for k in ("closed_at", "merged_at")) else ("created_at", "updated_at")
-        return max((t for t in (gh_epoch(d.get(k)) for k in keys) if t is not None), default=floor)  # a pull request with no readable time cannot be shown to be outside the floor
-    with bulk_reads(h):
-        pulls, merged = audit_pulls(h)
-        inside = sorted((d for d in pulls if latest(d) >= floor), key=lambda d: d["number"])
-        notes, waits = {}, {}
-        if inside:
-            waits = h.issue_comments(since, status=notes)[3]
-            drafts = [d for d in inside if d["state"] == "open" and d.get("draft")]
-            made = min((t for t in (gh_epoch(d.get("created_at")) for d in drafts) if t is not None), default=None)  # a Waits on: line cannot predate its pull request
-            if made is not None and made < floor:
-                wide = h.issue_comments(datetime.datetime.fromtimestamp(made, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))[3]
-                waits = {**waits, **{d["number"]: wide[d["number"]] for d in drafts if d["number"] in wide}}
-    if not inside:
-        return ["no pull requests." if not pulls else f"no pull requests since {since}."], 0
-    lines, failed = [], 0
-    for d in inside:
-        n, labels = d["number"], [x.get("name") for x in d.get("labels") or []]
-        state = "closed" if d["state"] != "open" else "draft" if d.get("draft") else "open"
-        item = pr_waits_item(waits.get(n))
-        add, remove, why, judge = pr_status(state, merged.get(n, False), (notes.get(n) or [None])[-1], item, labels)
-        line = (f"#{n} {'merged' if merged.get(n) else state}; status: {status_of(labels, add, remove)} ({why}); waits: {item or 'none'}"
-                + (f"; JUDGE: {judge}" if judge else ""))
-        if write and (add or remove):
-            try:
-                apply_label_diff(h, n, sorted(add), sorted(remove))
-                line += f"; WROTE: {' '.join([f'+{x}' for x in sorted(add)] + [f'-{x}' for x in sorted(remove)])}"
-            except (Stop, OSError, subprocess.TimeoutExpired, ValueError) as e:
-                failed += 1
-                line += f"; UNKNOWN: the labels were not written: {' '.join(str(e).split())[:300]}"
-        lines.append(line)
-    return lines, failed
-
-def audit_prs(h, labels=False):
-    """-> (lines, counts) of `merge --audit-prs`: one line per open pull request, then the gh calls of each route. Two bulk reads and no per-PR call: the open pull
-    list (one call per 100) and the repo's comments since the oldest open pull request (issue_comments). A line holds the number, branch, head, draft or ready,
-    the mergeable state (UNKNOWN: the list does not carry it, and a read for each pull request is the cost this audit avoids), the newest review record's
-    last round and verdict, and the lane-lint state at that head. Writes nothing, no file and no temp file. A bulk read under a tenth of the budget is a Stop.
-    With `labels` it prints audit_type_labels' lines instead."""
-    if labels:
-        return audit_type_labels(h), [f"{method} {route}: {count}" for (method, route), count in sorted(h.route_counts.items())]
-    with bulk_reads(h):
-        pulls = h.pages("pulls", fields={"state": "open"})
-        made = [d["created_at"] for d in pulls if d.get("created_at")]
-        since = min(made) if made else datetime.datetime.fromtimestamp(h.now(), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if not pulls else "1970-01-01T00:00:00Z"  # no open pull request: nothing to match, so the read is of the newest comments only
-        records, lints, _pointers, _waits = h.issue_comments(since)
-    lines = []
-    for d in sorted(pulls, key=lambda d: d["number"]):
-        n, sha = d["number"], d["head"]["sha"]
-        rows = records.get(n)
-        rec = parse_review(rows[-1][0]) if rows else None
-        rec = rec if rec and rec["n"] == n else None
-        if not rows:
-            review = "none"
-        elif not rec:
-            review = "unreadable" + (f" ({unparsed_note(rows[-1][0])})" if parse_review(rows[-1][0]) is None else "")  # a record for another pull request parses, and is named no further
-        else:  # a record may hold a fix check and no round line (parse_review), so its fix check stands in for the last round
-            i, role, _model, verdict = rec["rounds"][-1] if rec["rounds"] else (None, None, None, None)
-            fix = rec["fix"]
-            review = (f"round {i} {verdict} ({role})" if i else f"fix check {fix[3]} ({fix[1]})" if fix else "no round")
-            review += "" if rec["head"] == sha else ", at an older head"
-        lines.append(f"#{n} {d['head']['ref']} {sha[:9]} {'draft' if d.get('draft') else 'ready'} {(d.get('mergeable_state') or 'unknown').upper()} "
-                     f"review: {review}; lint: {lint_state(lints.get(n, []), sha)}")
-    return lines or ["no open pull requests."], [f"{method} {route}: {count}" for (method, route), count in sorted(h.route_counts.items())]
-
 LOST_WORK_REFS = "refs/lost-work/"  # a private namespace for the branch list: --prune here cannot reach the refs/remotes/origin/pull/* that holds_head fetches
 
 LOG_PREFIX = re.compile(r"^﻿?(?:\d{4}-\d\d-\d\dT[\d:.]+Z\s+)?(?:\x1b\[[0-9;]*m)*")  # a log line's timestamp and colour codes, before its text
@@ -9730,6 +9535,26 @@ readable_places = _pj.readable_places
 where_else_row = _pj.where_else_row
 where_else_run = _pj.where_else_run
 
+_ap = load_family("merge_audit_prs.py")  # the audit and status-label family: audit_prs, the type labels, the status sweep and the code only they call; each name stays readable as merge.<name>
+TYPE_LABELS = _ap.TYPE_LABELS
+TYPE_DOCS = _ap.TYPE_DOCS
+TYPE_SCREENS = _ap.TYPE_SCREENS
+TYPE_PLUMBING = _ap.TYPE_PLUMBING
+pr_types = _ap.pr_types
+apply_label_diff = _ap.apply_label_diff
+sync_type_labels = _ap.sync_type_labels
+REPLACED_SINCE = _ap.REPLACED_SINCE
+STATUS_SINCE = _ap.STATUS_SINCE
+STATUS_LABEL_CITE = _ap.STATUS_LABEL_CITE
+STATUS_WRITE_OPEN = _ap.STATUS_WRITE_OPEN
+STATUS_WRITE_HELD = _ap.STATUS_WRITE_HELD
+audit_pulls = _ap.audit_pulls
+audit_type_labels = _ap.audit_type_labels
+STATUS_WHY = _ap.STATUS_WHY
+pr_status = _ap.pr_status
+status_of = _ap.status_of
+audit_status_labels = _ap.audit_status_labels
+audit_prs = _ap.audit_prs
 _lw = load_family("merge_lost_work.py")  # the lost-work family: the review tally, the lost-work rows, the ledger and the code only they call; each name stays readable as merge.<name>
 footer_session = _lw.footer_session
 review_tally = _lw.review_tally
