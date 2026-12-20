@@ -20,9 +20,12 @@ Standard library only, and no test runner. The contract the cases state:
 - A wrapper word before the command (`timeout 60 bin/mail send`) does not hide the send. argparse takes `--body <path>`
   and `--body=<path>` as `--body-file`, so both name the body file.
 - A `#` inside a word (`--re abc#1`) or inside quotes is no comment. A body line that starts with `#` is body text.
-- body_unreadable(payload) -> bool. True for a mail send that names a body file which cannot be read (missing, not yet
-  written, or a directory). False for a readable file, an empty one included, for `--body-file -`, for a command that
-  runs no send, and for a non-mail tool. The reader reports it; a guard chooses whether to fail closed.
+- body_unreadable(payload) -> bool. True for a mail send that names a body file which cannot be read (missing, a
+  directory, or written by a command the reader cannot read). False for a readable file, an empty one included, for
+  `--body-file -`, for a file that an earlier command of the same call writes by a heredoc, printf or echo (its text is
+  the body, not the stale copy on disk), for a command that runs no send, and for a non-mail tool. A `-c` flag of a
+  command that is no shell (`wc -c "$S/file"`) is no shell string. The reader reports it; a guard chooses whether to
+  fail closed.
 - Not sends: `mail read`, `take`, `wait`, `status`, and a command that only quotes the words.
 - A malformed payload fails open: [] and no exception.
 
@@ -427,18 +430,17 @@ class BodyUnreadableCases(unittest.TestCase):
 
     def test_a_named_body_file_that_cannot_be_read_is_unreadable(self):
         absent = os.path.join(FILES, "nope.md").replace("\\", "/")
-        # the file is written by this call's first command, after the hook has read the call
-        later = "printf hi > not-yet.md && " + MAIL + " --body-file not-yet.md"
         ps_send = "bin\\mail.cmd send --to cloud/session_b --kind inform --body-file nope.md"
-        # each of these writes its file on this call's first command; the stale files on disk hold other text, so a
-        # reader that opens the disk file sends the stale text instead of nothing
+        # each of these writes its file in an earlier command the reader cannot read; the stale files on disk hold other
+        # text, so a reader that opens the disk copy sends the stale text instead of nothing
         cases = (
             ("missing relative path", bash(MAIL + " --body-file nope.md")),
-            ("not yet written by an earlier command", bash(later)),
-            ("written earlier by printf over a stale file",
-             bash("printf new > old.md && " + MAIL + " --body-file old.md")),
-            ("written earlier by a cat heredoc over a stale file",
-             bash("cat > cat-out.md <<EOF\nnew text\nEOF\n" + MAIL + " --body-file cat-out.md")),
+            ("written earlier by a script the reader cannot read, over a stale file",
+             bash("python3 make_body.py > old.md && " + MAIL + " --body-file old.md")),
+            ("written earlier by a brace group that copies another file with sed",
+             bash("{ echo head; sed -n 1p body.md; } > old.md && " + MAIL + " --body-file old.md")),
+            ("written earlier by a brace group that copies another file with tail",
+             bash("{ echo head; tail -n 1 body.md; } > old.md && " + MAIL + " --body-file old.md")),
             ("written earlier by tee over a stale file",
              bash("printf new | tee tee-out.md\n" + MAIL + " --body-file tee-out.md")),
             ("a directory", bash(MAIL + " --body-file subdir")),
@@ -458,6 +460,21 @@ class BodyUnreadableCases(unittest.TestCase):
                               "a mail send naming a body file that cannot be read is unreadable")
 
     def test_a_readable_or_absent_body_file_is_not_unreadable(self):
+        # (form, command, the text the body is): a file an earlier command of the call writes is read as it is written
+        written = (
+            ("heredoc written earlier", "cat > cat-out.md <<EOF\nnew text\nEOF\n" + MAIL + " --body-file cat-out.md",
+             "new text"),
+            ("printf written earlier", "printf 'new text' > old.md && " + MAIL + " --body-file old.md", "new text"),
+            ("echo written earlier", "echo 'new text' > old.md && " + MAIL + " --body-file old.md", "new text"),
+            ("VAR=literal path, printf written earlier",
+             'f=old.md; printf "new text" > "$f" && ' + MAIL + ' --body-file "$f"', "new text"),
+            ("VAR=literal path, heredoc written earlier",
+             'f=cat-out.md\ncat > "$f" <<EOF\nnew text\nEOF\n' + MAIL + ' --body-file "$f"', "new text"),
+            ("wc -c of a path held in a variable, which is no shell string",
+             'S=.; wc -c "$S/body.md"; ' + MAIL + " --body-file body.md", "from a file"),
+            ("wc -c of a bare variable, which is no shell string",
+             "wc -c $f; " + MAIL + " --body-file body.md", "from a file"),
+        )
         cases = (
             ("a readable --body-file", bash(MAIL + " --body-file body.md")),
             ("an empty file, which is readable", bash(MAIL + " --body-file " + os.path.basename(EMPTY_FILE))),
@@ -468,10 +485,14 @@ class BodyUnreadableCases(unittest.TestCase):
             ("a non-mail tool that names an unreadable path",
              {"tool_name": "Write", "tool_input": {"file_path": os.path.join(FILES, "nope.md"), "content": "hi"},
               "cwd": FILES}),
-        )
+        ) + tuple((form, bash(cmd)) for form, cmd, _ in written)
         for form, payload in cases:
             with self.subTest(form=form):
                 self.assertIs(body_unreadable(payload), False, "a readable, absent or non-send case is not unreadable")
+        for form, cmd, text in written:
+            with self.subTest(form=form, read="as written"):
+                self.assertEqual(bodies(bash(cmd)), [text],
+                                 "the text an earlier command writes is the body, not the stale copy on disk")
 
     def test_a_body_the_reader_cannot_resolve_is_unreadable(self):
         def outcome(fn, payload):
