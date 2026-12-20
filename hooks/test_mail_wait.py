@@ -1088,6 +1088,17 @@ class Deadline(WaitCase):
         self.assert_old_cap(code, fake.now, "with CLAUDE_PID unset and no --max-seconds")
         self.assertIn("mail wait: ended, no mail", text, "the capped waiter printed no 'ended, no mail' line: %r" % text)
 
+    def test_bad_claude_pid_keeps_the_old_6600_second_cap_and_does_not_raise(self):
+        store, machine = self.fixture()
+        env = dict(machine.env, CLAUDE_PID="abc")  # not a pid: the session check is off
+        fake = FakeTime(end_at=7000)
+        try:
+            code, text = run_wait(env, fake, Procs())
+        except Exception as error:  # a raise is no cap: the claim includes running at all
+            self.fail("CLAUDE_PID 'abc' raised %r instead of running the waiter" % (error,))
+        self.assert_old_cap(code, fake.now, "with CLAUDE_PID 'abc' and no --max-seconds")
+        self.assertIn("mail wait: ended, no mail", text, "the capped waiter printed no 'ended, no mail' line: %r" % text)
+
     def assert_old_cap(self, code, now, why):
         self.assertEqual(code, 3, "%s the waiter did not end at the 6600 s cap: exit %r at %s s" % (why, code, now))
         self.assertTrue(6600 <= now <= 6630, "%s the waiter ended at %s s, expected 6600 to 6630 (the old cap and one "
