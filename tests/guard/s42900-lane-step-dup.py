@@ -210,6 +210,10 @@ stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when a who
                "allow", role_path("stepdup-create-empty"), STEP_CREATE_TAGS)
 stepdup_create("a create_session tagged cs-step:dup-step-c is allowed when the live carrier holds only dup-step-a",
                "allow", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-step:dup-step-c", "cs-repo:o/r"])
+# Allowed: the start's cs-step tag names the step and its brief line names another. The tag wins, as it does on main.
+stepdup_create("a create_session tagged cs-step:dup-step-c with a brief line for dup-step-a is allowed when the live carrier holds only dup-step-a: the tag names the step",
+               "allow", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-step:dup-step-c", "cs-topic:dup-topic", "cs-repo:o/r"],
+               prompt=LANE_GRANT + "\n" + STEPDUP_BRIEF)
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the live carrier holds only dup-step-ab: a step id is exact",
                "allow", role_path("stepdup-create-near"), STEP_CREATE_TAGS)
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the live carrier is in another cs-repo",
