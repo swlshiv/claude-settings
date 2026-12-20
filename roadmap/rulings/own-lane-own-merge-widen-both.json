@@ -1,0 +1,11 @@
+{
+  "id": "own-lane-own-merge-widen-both",
+  "at": "2026-12-19T18:15:00-06:00",
+  "title": "Widen both the auto-mode entry and the cloud refusals to any pull request",
+  "ruling": "Item 1192 = c: widen the auto-mode entry Lane Own Merge (his own edit) and the cloud refusals in merge/merge.py (a lane) to any pull request.",
+  "quote": "both",
+  "source": "Owner, 18:15 CST Dec 19, typed in the guard-section-clash planning session's chat (\"give me the bash\", \"ya ok sg fix\", \"both\"); relayed by that session.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "allow-entry-lane-own-merge-hold"
+}

@@ -1,5 +1,6 @@
 {
  "added": "2026-12-17T13:15:34-06:00",
+ "closed": "2026-12-19T18:26:47-06:00",
  "context": "Goal: the merge grant reads any pull request in every written home.\nProblem (rule): draft pull request 5029 widens the standing merge grant to any pull request on your 13:01 CST ruling, but the auto-mode entry Lane Own Merge in settings.json still says a session's own pull request, and only you widen a permission entry.\nBased on (notes): the guard-section-clash planning session, relayed 13:14 CST Dec 17, quotes your 13:01 CST words \"any PR, correct.\" and I did not read the draft's diff.\nBased on (read): settings.json:121 on origin/main e1be5d60e3 reads \"A session may merge its own pull request\" and ties own pull request to the session's own claude.ai link and its own lane branch.\nDeparts from: main — the entry allows only a session's own pull request; the first option has you widen it to any pull request, so auto mode matches the decision.\nWaiting on: nothing stopped; the draft changes the decision only, and the entry waits on your edit.\nEvidence: at 13:16 CST Dec 17 you asked in the planner's chat \"That's for auto mode right? Did you leave a gap there or\" and then \"That kinda seems fine if that's psecific for cloud sessions that's a whole gap of its own to take care of later yea?\", which are questions and pick neither option.\nSince Dec 19 18:06 CST: you asked in the planner's chat \"How do we correct this\"; it put three choices to you there and recommends a.",
  "home": "step allow-entry-lane-own-merge-hold",
  "id": "lane-own-merge-entry-any-pr",
@@ -37,6 +38,8 @@
  "rank": 97,
  "rankWhy": "Nothing is stopped; the draft changes the decision only, so it sits low.",
  "recommended": "a",
+ "replied": "2026-12-19T18:26:47-06:00",
+ "reply": "Filed: you picked \"both\" in the planner's chat. Your entry edit is pull request 5107; the planner builds the cloud change.",
  "repo": "swlshiv/claude-settings",
  "short": "Widen Lane Own Merge entry",
  "shown": [
@@ -56,7 +59,7 @@
    "label": "Widen both: your entry edit, and the cloud refusals by a lane"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Will you widen the auto-mode entry Lane Own Merge to any pull request, or keep it to a session's own?",
  "why": "Your ruling says any pull request, and the entry is the one place that still says own."
 }
