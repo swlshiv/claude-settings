@@ -5589,15 +5589,23 @@ class SessionLine(unittest.TestCase):
 class LintlessInstall(FolderCase):
     """The step folder modes, run from a skill copy with no lint/ beside it or in the fake home, so `import ruled_store` fails.
     Each mode must answer with an unknown line that names the step folder reader, and exit 2, not raise. The copy is the script
-    and splice.py, as the install cases copy them. Cost: one script run per mode, in this case's folder."""
+    and the skill's modules (see install). Cost: one script run per mode, in this case's folder."""
 
-    def test_the_parked_and_unread_modes_name_the_missing_reader_as_unknown_and_exit_2(self):
+    def install(self):
+        """The skill copy in a fake home, with no lint/ beside it: the script, splice.py and the skill's own export_page.py and page_check.py,
+        which --items reads through. Returns (home, script)."""
         home = os.path.join(self.tmp.name, "home")
         skill = os.path.join(home, ".claude", "skills", "waiting-page")
         os.makedirs(skill)
         script = os.path.join(skill, "stale_pages.py")
         shutil.copy2(CMD, script)
         shutil.copy2(SPLICE, os.path.join(skill, "splice.py"))
+        for name in ("export_page.py", "page_check.py"):
+            shutil.copy2(os.path.join(HERE, name), os.path.join(skill, name))
+        return home, script
+
+    def test_the_parked_and_unread_modes_name_the_missing_reader_as_unknown_and_exit_2(self):
+        home, script = self.install()
         steps = os.path.join(self.tmp.name, "steps")
         os.mkdir(steps)
         write_text(os.path.join(steps, "windows-live-checks.json"), json.dumps({"status": "open"}))
@@ -5614,6 +5622,20 @@ class LintlessInstall(FolderCase):
                 unknown = [line for line in r.stdout.splitlines() if line.startswith("unknown:")]
                 self.assertTrue(any("step folder reader" in line and "could not be loaded" in line for line in unknown),
                                 "%s with no lint/ printed no unknown line for the step folder reader: %r" % (argv[0], r.stdout))
+
+    def test_the_page_items_run_with_the_step_folder_unset_prints_what_the_full_install_prints(self):
+        # ROADMAP_STEPS_FOLDER unset: --items reads no step folder, so the copy with no lint/ must print what the full install prints,
+        # and no found-false line. A single page that loads the step folder reader even when the variable is unset fails here.
+        home, script = self.install()
+        current = write_text(os.path.join(self.tmp.name, "current.html"), NULLED_PAGE)
+        items = write_text(os.path.join(self.tmp.name, "items.json"), json.dumps([home_item(1, "done-home", "step sync-step")]))
+        argv = ("--page", current, "--main", TEMPLATE, "--items", items)
+        full = Stale.run_script(self, *argv)
+        self.assertTrue(full.stdout.startswith("current:"), "the full install's first line is not the page verdict current, so it is no oracle: " + full.stdout + full.stderr)
+        lintless = Stale.run_script(self, *argv, script=script, home=home)
+        self.assertNotIn("found-false:", lintless.stdout, "a copy with no lint/ and the step folder unset printed a found-false line: " + lintless.stdout)
+        self.assertEqual((lintless.returncode, lintless.stdout), (full.returncode, full.stdout),
+                         "a copy with no lint/ and the step folder unset printed other than the full install: " + lintless.stdout + lintless.stderr)
 
 
 if __name__ == "__main__":
