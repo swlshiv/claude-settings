@@ -5152,6 +5152,14 @@ class SameTurnWriter:
                          result=json.dumps({"writer": writer, "url": self.PAGE}))
 
 
+def commanded_addresses(records):
+    """Scope: the `--to` address each Bash call in `records` names, as hooks/send_text.py reads its command. The result's
+    success line is what _transcript.mail_sends judges, so a case that pins a refusal on that line reads its scope here,
+    where a mutant of the line's judge cannot fail the scope first."""
+    reader = TR._send_text()
+    return {to for rec in records for use in TR.tool_uses(rec) if use.get("name") == "Bash"
+            for to, _ in reader.addressed_sends({"tool_name": "Bash", "tool_input": use.get("input"), "cwd": ""})}
+
 
 class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     """Every question for the owner reaches the page writer in the turn it is asked. A question is an
@@ -5326,13 +5334,22 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                 assert_on_the_page(self, out, OPTIONS_FORM)
 
     def test_qm_green_chat_form_after_the_send_passes(self):
-        # Catches: the chat form refused once a counted send put the question on the page. Scope first: the same reply
-        # with no send is blocked, so the pass below is the send's doing, not the reply's shape.
+        # Catches: the chat form refused once a counted send put the question on the page, for the send tool and for a
+        # Bash `mail send --to cloud/<writer id>` whose result holds bin/mail's success line. Scope first: the same reply
+        # with no send is blocked, so the pass below is the send's doing, not the reply's shape; and the mail send reads
+        # as sent to the writer (_transcript.mail_sends), so a refusal is the guard's and not the command's.
         form = self.reply(self.form_reply())
         self.assert_blocked(self.stop([human("decide"), assistant_text(form)]), "Pick guard")
-        out = self.stop([human("decide"), *self.writer_read(self.WRITER), *self.send(session_id=self.WRITER),
-                         assistant_text(form)])
-        self.assertIsNone(out, "the chat form after a counted send was refused: %r" % out)
+        sent = "sent 0123456789ab to cloud/%s" % self.WRITER
+        forms = (("send_message", self.send(session_id=self.WRITER)),
+                 ("mail send to cloud/<writer id>", self.mail_send("cloud/" + self.WRITER, sent)))
+        for label, send in forms:
+            with self.subTest(form=label):
+                if label.startswith("mail"):
+                    self.assertEqual({a for addrs, _ in TR.mail_sends(send).values() for a in addrs}, {"cloud/" + self.WRITER},
+                                     "scope: the mail send does not read as sent to the writer")
+                out = self.stop([human("decide"), *self.writer_read(self.WRITER), *send, assistant_text(form)])
+                self.assertIsNone(out, "the chat form after a counted send was refused: %r" % out)
 
     def test_qm_red_lowercase_option_lines_with_no_send_block(self):
         # Catches: the chat form's lowercase `a) <label>` lines not read as options, so a reply with options and no send
@@ -5481,10 +5498,23 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         assert_on_the_page(self, out, OPTIONS_FORM)
 
     def test_qm_red_send_to_another_session_blocks(self):
-        # Catches: a send to a session that is not the writer passing as the question's send.
-        out = self.stop([human("decide"), *self.writer_read(self.WRITER),
-                         *self.send(session_id="session_other9"), assistant_text(self.reply(self.PICK))])
-        self.assert_blocked(out, "Pick guard", self.WRITER)
+        # Catches: a send that does not reach the writer passing as the question's send: a send to a session that is not
+        # the writer; a Bash `mail send` to another session, even with its own success line; and a `mail send` to the
+        # writer whose result holds no success line.
+        other = "session_other9"
+        shapes = (("send_message to another session", self.send(session_id=other), None),
+                  ("mail send to another session, with its success line",
+                   self.mail_send("cloud/" + other, "sent 0123456789ab to cloud/" + other), {"cloud/" + other}),
+                  ("mail send to the writer, with no success line",
+                   self.mail_send("cloud/" + self.WRITER, "not sent: the mail ref kept moving, 5 tries"),
+                   {"cloud/" + self.WRITER}))
+        for label, send, read in shapes:
+            with self.subTest(shape=label):
+                if read is not None:  # scope: the command names the address the row is about
+                    self.assertEqual(commanded_addresses(send), read, "scope: the command does not name the address the case expects")
+                out = self.stop([human("decide"), *self.writer_read(self.WRITER), *send,
+                                 assistant_text(self.reply(self.PICK))])
+                self.assert_blocked(out, "Pick guard", self.WRITER)
 
     def test_qm_red_unknown_writer_blocks_and_names_the_page_read(self):
         # Catches: a send to an id that no meta/page read named passing; the block says how to find the writer.
