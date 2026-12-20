@@ -44,12 +44,14 @@ import hook_catalog as H  # noqa: E402  the generator's one list of the pages it
 import layout as L  # noqa: E402  the one home of where each kind of file lives
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 from tool_lists_test import tokens, unread_list  # noqa: E402  the one reader of tool lists (hooks/tool_lists_test.py)
+from guard_rule9 import HAIKU_ROLES as GUARD_HAIKU_ROLES  # noqa: E402  the one list of roles that may run Haiku (hooks/guard_rule9.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 RUN_FOLDER = _test_temp.run_folder()
 
 ROLES = ("explore", "claude-code-guide", "test-author", "reviewer")
-# The roles that may run Haiku (decision agent-model-cap: Haiku runs only in Explore and record-writer).
-HAIKU_ROLES = ("explore", "record-writer")
+# The roles that may run Haiku (decision agent-model-cap: Haiku runs only in Explore and record-writer): the guard's list,
+# lowercased as the check reads it.
+HAIKU_ROLES = tuple(role.lower() for role in GUARD_HAIKU_ROLES)
 # The roles that run Sonnet, not Haiku: a Haiku pin on any of them is refused.
 MOVED_OFF_HAIKU = ("claude-code-guide", "test-author", "reviewer")
 MODELS = ("haiku", "claude-haiku-5-5", "Haiku")
@@ -601,11 +603,12 @@ class RoundRowDrift(unittest.TestCase):
         self.assertIn("agent-model-cap.md", out, "the check does not name the record it flags: %r" % out)
 
     def test_the_real_record_round_table_holds_the_round_one_row(self):
-        # Control: the guard reads the real record's round table, and its one reviewer row for the first round is the shipped one.
+        # Control: the guard reads the real record's round table, and its one reviewer row for the first round is the record's row.
         self.assertIsNotNone(C._guard.role_round_table(C.ROOT), "the real record holds no round table, so this case proves nothing")
         with open(os.path.join(C.ROOT, RECORD_RELPATH), encoding="utf-8") as handle:
             lines = handle.read().split("\n")
-        self.assertIn("| reviewer | 1 | haiku | xhigh |", lines, "the real record holds no reviewer row for round 1 at haiku, xhigh")
+        self.assertIn("| reviewer | 1 | sonnet | medium |", lines,
+                      "the real record holds no reviewer row for round 1 at sonnet, medium")
 
     def assert_policy_row_fails(self, policy_row, cause):
         """The check fails the record whose review rows table holds `policy_row`, and names that row."""
