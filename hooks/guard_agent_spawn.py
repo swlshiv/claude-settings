@@ -819,8 +819,8 @@ MODEL_SPAWN_STANDING = (
 )
 # The remedy ends the tail. The hook fills a model only for a call that names a subagent_type (hook_fill_model).
 MODEL_SPAWN_FILLED = "drop the model field and the spawn hook fills it (a Workflow agent() names it)"
-MODEL_SPAWN_UNFILLED = ("name an agent type and drop the model field, since the hook sets a model only for a call that names "
-                        "one (a Workflow agent() names it)")
+MODEL_SPAWN_UNFILLED = ("name a role with a row in the role table and drop the model field, since the hook sets a model only "
+                        "for a role that has one (a Workflow agent() names it)")
 MODEL_SPAWN_TAIL = (
     " (decision agent-model-cap). A step grant lifts the model its words name. Remedy: run this spawn on the role's "
     "model now: %s. Do not ask the owner "
@@ -828,12 +828,15 @@ MODEL_SPAWN_TAIL = (
 )
 
 
-def model_spawn_reason(model: str, role="") -> str:
+def model_spawn_reason(model: str, role="", prompt=None) -> str:
     """The agent-model-cap refusal for a spawn on `model` (Opus or Fable), built from the parts above so the two share one
     text. Only an Opus spawn names the standing grants and the Audit: marker; no standing grant lifts Fable. `role` is the
-    spawn's subagent_type: with none, the hook fills no model, so the remedy does not say it does."""
+    spawn's subagent_type and `prompt` its brief: the remedy says the hook fills the model only when hook_fill_model returns
+    one for them, so a role with no row (Planner), no role, or no readable record gets the unfilled remedy."""
     standing = "" if "fable" in model.lower() else MODEL_SPAWN_STANDING % EXPLORE_AUDIT_MARKER
-    remedy = MODEL_SPAWN_FILLED if str(role or "").strip() else MODEL_SPAWN_UNFILLED
+    pointer = pointer_checkout()
+    filled = hook_fill_model(pointer, role_model_table(pointer), role, prompt)
+    remedy = MODEL_SPAWN_FILLED if filled else MODEL_SPAWN_UNFILLED
     return MODEL_SPAWN_HEAD % model + standing + MODEL_SPAWN_TAIL % remedy
 
 
