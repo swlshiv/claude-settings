@@ -1,13 +1,16 @@
 """Read a GitHub workflow's jobs and steps by line, stdlib only: no YAML library on a fresh runner or Mac.
 
 The one home of the step parser. lint/test_windows_split.py reads the Windows split with it, and
-bin/ci-job runs a job's steps locally with it. It reads the layout checks.yml keeps: jobs at 2 spaces,
+bin/ci-job runs a job's steps locally with it. It is also the one home of the reader of an `if:` and of
+the step-to-flag derivation: .github/scripts/ci-scope.sh runs it as a command (main) for the flags of
+the steps that run a picked suite. It reads the layout checks.yml keeps: jobs at 2 spaces,
 `      - ` steps, step keys at 8 spaces, `env:` keys and `run: |` bodies at 10.
 """
 import ast
 import os
 import re
 import sys
+from itertools import combinations
 
 # The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`, `checks-2`, `checks-3`
 # and `checks-4`, named by merge.lintJobs in .github/stamp.json), the hooks/ suites (checks-hooks and checks-hooks-2), the other suites (checks-rest and checks-rest-2), the
@@ -297,3 +300,202 @@ def gating_text(text):
         live = "".join(s for s in step_blocks(body) if not disabled(lambda key: step_key(s, key)))
         return job.group(0)[:job.start(1) - job.start(0)] + body[:first.start()] + live
     return job_re(r"[\w-]+").sub(keep, text)
+
+
+_IF_TOKEN = re.compile(r"==|!=|&&|\|\||\(|\)|!|,|'[^']*'|[A-Za-z_][\w.\-]*(?:\(\))?")
+_IF_FUNCTIONS = {"always()": True, "cancelled()": False, "success()": True}
+
+
+def _as_text(value):
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _truthy(value):
+    return value if isinstance(value, bool) else _as_text(value) != ""
+
+
+class _IfParser:
+    """Recursive descent over one if: expression, without its ${{ }} wrapper. Precedence as GitHub's: ! binds first, then
+    == and !=, then &&, then ||. A name the env does not hold reads as empty, as a missing scope output does."""
+
+    def __init__(self, src, env):
+        self.toks = _IF_TOKEN.findall(src)
+        # Whitespace outside a quoted string is no token; a quoted string keeps its spaces (the suites term pads its suite with them).
+        bare = re.sub(r"'[^']*'|\s+", lambda m: m.group(0) if m.group(0).startswith("'") else "", src)
+        if bare != "".join(self.toks):
+            raise ValueError(f"an if: form this reader does not know: {src!r}")
+        self.env = env
+        self.i = 0
+
+    def peek(self):
+        return self.toks[self.i] if self.i < len(self.toks) else None
+
+    def take(self):
+        tok = self.peek()
+        if tok is None:
+            raise ValueError("an if: ends early")
+        self.i += 1
+        return tok
+
+    def parse(self):
+        value = self.disjunction()
+        if self.peek() is not None:
+            raise ValueError(f"an if: has text after its end: {self.peek()!r}")
+        return _truthy(value)
+
+    # Both operands are parsed before they combine: a short-circuit would leave the right side's tokens unread.
+    def disjunction(self):
+        value = self.conjunction()
+        while self.peek() == "||":
+            self.take()
+            right = self.conjunction()
+            value = _truthy(value) or _truthy(right)
+        return value
+
+    def conjunction(self):
+        value = self.comparison()
+        while self.peek() == "&&":
+            self.take()
+            right = self.comparison()
+            value = _truthy(value) and _truthy(right)
+        return value
+
+    def comparison(self):
+        value = self.unary()
+        if self.peek() in ("==", "!="):
+            op = self.take()
+            same = _as_text(value).lower() == _as_text(self.unary()).lower()
+            return same if op == "==" else not same
+        return value
+
+    def unary(self):
+        if self.peek() == "!":
+            self.take()
+            return not _truthy(self.unary())
+        return self.primary()
+
+    def primary(self):
+        tok = self.take()
+        if tok == "(":
+            value = self.disjunction()
+            if self.take() != ")":
+                raise ValueError("an if: has an open parenthesis")
+            return value
+        if tok.startswith("'"):
+            return tok[1:-1]
+        if tok in _IF_FUNCTIONS:
+            return _IF_FUNCTIONS[tok]
+        if tok == "contains":  # contains(haystack, needle): GitHub's case-insensitive substring test, on two values
+            if self.take() != "(":
+                raise ValueError("an if: has contains without its arguments")
+            haystack = self.primary()
+            if self.take() != ",":
+                raise ValueError("an if: has contains with one argument")
+            needle = self.primary()
+            if self.take() != ")":
+                raise ValueError("an if: has contains with more than two arguments")
+            return _as_text(needle).lower() in _as_text(haystack).lower()
+        if tok.endswith("()"):
+            raise ValueError(f"an if: calls {tok}, which this reader does not know")
+        return self.env.get(tok, "")
+
+
+def if_env(outs, event, results=None):
+    """The names an if: reads: the event, the pull request's draft flag, each scope output of the run, and each job's result.
+    The scope job succeeded unless `results` says otherwise. A name the env does not hold reads as empty."""
+    env = {"github.event_name": event, "github.event.pull_request.draft": False if event == "pull_request" else None}
+    env.update({f"needs.scope.outputs.{name}": value for name, value in outs.items()})
+    env.update({f"needs.{job}.result": result for job, result in {"scope": "success", **(results or {})}.items()})
+    return env
+
+
+def job_if(text, job):
+    """A job's job-level if: expression, without its ${{ }} wrapper. None when the job has no job-level if."""
+    m = re.search(r"^    if: (.*)$", job_block(text, job) or "", re.M)
+    if m is None:
+        return None
+    raw = m.group(1).strip()
+    wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", raw)
+    return (wrapped.group(1) if wrapped else raw).strip()
+
+
+def job_runs(expr, outs, event, results=None):
+    """True when the job starts on this run: it has no job-level if, or its if: is true on the run's outputs and job results."""
+    return True if expr is None else _IfParser(expr, if_env(outs, event, results)).parse()
+
+
+def step_runs(raw, outs, event):
+    """True when a step whose if: is `raw` (with its ${{ }}) runs on this run. A step with no if: runs, as success() is its default."""
+    if raw is None:
+        return True
+    wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", raw.strip())
+    return _IfParser((wrapped.group(1) if wrapped else raw).strip(), if_env(outs, event)).parse()
+
+
+# A suite step runs a test file with python, node or bash: `python3 <path>/test_<name>.py`, `node <path>/test_<name>.mjs`,
+# `node --test <path>/<name>.test.mjs` or `bash <path>/test_<name>.sh`. A lint (check_*.py, map-check.sh), a mod runner
+# (mod-tests.sh) and a mutation script (mutate_sweep.py) are no suite, so they may run on any delta.
+SUITE_CMD = re.compile(r"\b(?:python3?|node|bash)\s+(?:--test\s+)?((?:\S*/)?(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh))\b")  # group 1: the suite's path
+
+
+def step_commands(step):
+    """The command lines of a step's run: a comment line is no command. A block scalar's body is read through run_body, so each
+    line of a multi-line run is a command. The one home of that reading."""
+    return [line.strip() for line in (run_body(step) or "").split("\n") if line.strip() and not line.lstrip().startswith("#")]
+
+
+def suite_paths(step):
+    """The repo path of each test suite a step runs (SUITE_CMD's group 1), in run order, one per command line that names one."""
+    return [m.group(1) for m in (SUITE_CMD.search(line) for line in step_commands(step)) if m]
+
+
+def starting_flags(job_expr, step_if, flags, names, event="pull_request"):
+    """-> the smallest tuple of the off flags in `names` that starts the step on an `event` run, or None when no set of them does. A
+    step that no flag starts on that event (a schedule or dispatch job) has no flag to set, so it is no miss."""
+    off = [n for n in sorted(names) if flags.get(n) == "false"]
+    for size in range(1, len(off) + 1):
+        for combo in combinations(off, size):
+            trial = dict(flags, **{n: "true" for n in combo})
+            if job_runs(job_expr, trial, event) and step_runs(step_if, trial, event):
+                return combo
+    return None
+
+
+def picked_flags(text, picks, flags, event):
+    """-> the set of off flags that start each step of the workflow `text` that runs a suite of `picks` on an `event` run. `flags`
+    maps each job and suite flag to "true" or "false"; no other name is set. checks_windows_rest_2 repeats checks_windows_rest, so
+    it is read from that flag and asked for as that flag. Raises on a text with no job, or an if: this reader does not know."""
+    jobs = job_names(text)
+    if not jobs:
+        raise ValueError("the workflow holds no job")
+    outs = dict(flags, checks_windows_rest_2=flags.get("checks_windows_rest", "false"), suites=" %s " % " ".join(sorted(picks)))
+    found = set()
+    for job in jobs:
+        expr = job_if(text, job)
+        for step in step_blocks(job_block(text, job)):
+            if not set(suite_paths(step)) & set(picks):
+                continue
+            step_if = step_key(step, "if")
+            if job_runs(expr, outs, event) and step_runs(step_if, outs, event):
+                continue
+            reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{step_if or ''} {expr or ''}"))
+            found.update(starting_flags(expr, step_if, outs, reads, event) or ())
+    return {"checks_windows_rest" if name == "checks_windows_rest_2" else name for name in found}
+
+
+def main(argv):
+    """`WORKFLOW EVENT FLAGS ON PICKS`, the last three space-separated lists: print the flags of FLAGS, off in ON, that start the
+    steps of WORKFLOW that run a suite of PICKS (picked_flags), on one line. An unreadable workflow or if: raises, so the exit is not 0."""
+    workflow, event, names, on, picks = argv
+    flags = {name: "true" if name in on.split() else "false" for name in names.split()}
+    with open(workflow, encoding="utf-8") as f:
+        print(" ".join(sorted(picked_flags(f.read(), set(picks.split()), flags, event))))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
