@@ -1,13 +1,13 @@
 {
  "id": "widen-pr-housekeeping-entry",
  "title": "Widen the settings.json entry Owner PR Housekeeping to match the decision's cell",
- "status": "doing",
+ "status": "done",
  "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-19T18:08:22-06:00",
+ "updatedAt": "2026-12-19T21:56:29-06:00",
  "why": "His words, 11:08 CST Dec 19 (relayed): \"the record cell is correct. widen.\" Ruling own-ready-mark-widen-to-cell.",
- "note": "Dec 19 18:05 CST: he queued PR 5069 again (GitHub; lane). Dec 19 16:29 CST: PR 5069 left the merge queue on failed checks (run 50544548799, step Guard progress beat suite); read at 17:45, not re-queued. Dec 19 16:2x CST (lane, relayed): in queue run 50544548799 all 87 guard beat tests passed in 479 s and the job still hit its 8-minute cap (debt guard-beat-suite-ci-time); it may be dropped from the queue. Draft PR 4854 removes that cap (read on its head cc2972bee4). Dec 19 15:12 CST: he marked PR 5069 ready and queued it himself; read at 15:22 as open, not merged. His own edit: a session does not widen its own permission entries. The cell Owner PR Housekeeping in docs/decisions/auto-mode-owner-acts.md allows a lane PR named ready after its last review, the batch's integration PR and a solo session's own PR; the settings.json entry allows the integration PR only (read on origin/main fb77aa92d0, line 110). The lane says it gives him the command in chat. Done when the entry on main matches the cell. Dec 19 (lane, relayed): he made the settings.json edit about 13:42 CST (commit 2e894c0bea on draft PR 5069), CI still running at 13:53, not merged.",
+ "note": "Landed: PR 5069 merged 20:29 CST Dec 19 (read on GitHub); he queued it himself. Dec 19 18:05 CST: he queued PR 5069 again (GitHub; lane). Dec 19 16:29 CST: PR 5069 left the merge queue on failed checks (run 50544548799, step Guard progress beat suite); read at 17:45, not re-queued. Dec 19 16:2x CST (lane, relayed): in queue run 50544548799 all 87 guard beat tests passed in 479 s and the job still hit its 8-minute cap (debt guard-beat-suite-ci-time); it may be dropped from the queue. Draft PR 4854 removes that cap (read on its head cc2972bee4). Dec 19 15:12 CST: he marked PR 5069 ready and queued it himself; read at 15:22 as open, not merged. His own edit: a session does not widen its own permission entries. The cell Owner PR Housekeeping in docs/decisions/auto-mode-owner-acts.md allows a lane PR named ready after its last review, the batch's integration PR and a solo session's own PR; the settings.json entry allows the integration PR only (read on origin/main fb77aa92d0, line 110). The lane says it gives him the command in chat. Done when the entry on main matches the cell. Dec 19 (lane, relayed): he made the settings.json edit about 13:42 CST (commit 2e894c0bea on draft PR 5069), CI still running at 13:53, not merged.",
  "source": "message from the cutover-and-brake lane, Dec 19 2026 (relayed; settings.json read by triage)",
  "pr": 5069
 }

@@ -1,5 +1,6 @@
 {
  "added": "2026-12-19T14:28:26-06:00",
+ "closed": "2026-12-19T21:56:29-06:00",
  "context": "Goal: the permission entry and its decision record allow the same ready marks.\nProblem (rule): pull request 5069 holds your widened entry and its ruling, and it loosens one of Claude's permission checks, so the merge is yours.\nBased on (measured): on 2026-12-19 pull request 5069 reads open and draft at 2e894c0bea, with 3 checks passed and 27 skipped, and it changes settings.json, the decision record and one note.\nDeparts from: main — the entry allows a ready mark for one more case.\nWaiting on: your merge; no session merges a pull request that loosens Claude's own permission check.\nSince Dec 19 15:12 CST: you queued it yourself; it waits in the merge queue.\nSince Dec 19 16:29 CST: it left the queue on a test time cap, so it needs queueing again.",
  "home": "step widen-pr-housekeeping-entry",
  "id": "merge-pr-5069-widened-entry",
@@ -28,6 +29,8 @@
  "rank": 101,
  "rankWhy": "Only this waits on it.",
  "recommended": "a",
+ "replied": "2026-12-19T21:56:29-06:00",
+ "reply": "You queued pull request 5069 yourself; it merged at 20:29 CST Dec 19.",
  "repo": "swlshiv/claude-settings",
  "short": "Merge PR 5069",
  "shown": [
@@ -42,7 +45,7 @@
    "label": "Not yet"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Merge your widened ready-mark permission entry (pull request 5069), or not yet?",
  "why": "It applies your own 11:08 CST ruling and your own edit."
 }
