@@ -2,7 +2,7 @@
   "id": "own-session-leases-merge-with-them",
   "at": "2026-12-19T13:51:00-06:00",
   "title": "PR 4950 merges with its two auto-mode allow entry changes",
-  "ruling": "Owner, 13:51 CST Dec 19, in lane session-tags-unread's chat (relayed by that lane), picked \"Merge with them\" on the question whether PR 4950 (session leases bundle) merges with its changes to two settings.json auto-mode allow entries, Merge Review Record and Lane Own Merge, from the lane tag to the lane branch, or splits them out. The lane says it agrees with ruling own-1052-a-rekey-allow-120-121 and quotes it on PR 4950. PR 4950 is not merged.",
+  "ruling": "Owner, 13:51 CST Dec 19, in lane session-tags-unread's chat (relayed by that lane), picked \"Merge with them\" on the question whether PR 4950 (session leases bundle) merges with its changes to two settings.json auto-mode allow entries, Merge Review Record and Lane Own Merge, from the lane tag to the lane branch, or splits them out. The lane says it agrees with ruling own-1052-a-rekey-allow-120-121 and quotes it on PR 4950. PR 5091 replaced PR 4950 and merged at 23:51 CST Dec 19 (e94f72c74).",
   "quote": "Merge with them",
   "source": "Message from lane session-tags-unread to triage, Dec 19 2026, quoting the owner's pick (relayed).",
   "status": "open",
