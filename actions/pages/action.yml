@@ -1,0 +1,22 @@
+name: Pages
+description: >
+  Writes the generated index of the checked-out tree (docs/records.md, and the catalog and concept pages where the
+  repo has them) to the orphan branch `pages`, and writes no other branch. Runs .github/scripts/pages.py and
+  lint/hook_catalog.py from this repo against the caller's checkout. The caller needs actions/checkout of its base
+  branch's tip (persist-credentials false), a job with contents: write, and one concurrency group, so that one run
+  writes at a time (decision records-index-at-merge).
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+      with:
+        python-version: "3.15"
+    - name: Write the generated index to the pages branch
+      shell: bash
+      env:
+        LINK_BASE: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.event.repository.default_branch }}/
+        BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        GENERATOR: ${{ github.action_path }}/../../lint/hook_catalog.py
+        GH_TOKEN: ${{ github.token }}
+        ACTION_DIR: ${{ github.action_path }}
+      run: python3 "$ACTION_DIR/../../.github/scripts/pages.py"

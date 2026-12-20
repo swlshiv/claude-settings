@@ -2,8 +2,8 @@
 """Writes the generated index of the current checkout to an orphan branch, and writes no other branch.
 
 Run in a clone of the repo (origin is the repo) whose HEAD is the commit to describe: the pages workflow checks out the tip
-of the base branch, so a re-run of an old run builds the newest generated index, never an older one. The generator (lint/hook_catalog.py
-of the checkout) runs twice, each time writing under a folder outside the tree with `--built-from`. The first run writes the records page and the
+of the base branch, so a re-run of an old run builds the newest generated index, never an older one. The generator that GENERATOR names
+(default: lint/hook_catalog.py of the checkout) runs twice, each time writing under a folder outside the tree with `--built-from`. The first run writes the records page and the
 catalog, with `--link-base`: each link of the records page then points at the base branch. The second, `--concepts`, writes each concept page filled from the
 ruled store (the branch `roadmap`, fetched first at depth 1). Each page names the commit it was built from. One commit holds exactly those
 pages, so a page that the generator no longer writes is gone from the branch in the same commit. Its parent is the branch's tip, and the first commit has none.
@@ -15,7 +15,7 @@ is a red run: one workflow group runs one writer at a time, so a rejection means
 run builds on the new tip. A read that cannot run is UNKNOWN (exit 2), never a pass. So are a missing LINK_BASE, a generator that exits 2, and a generator that
 writes no page while the pages branch stands: an empty output is more likely a fault than a fact. The same holds for a generator that writes no concept page while the branch holds one.
 
-The token goes to the push alone: the reads of origin (`ls-remote`, the fetches) carry none, and the generator and every other child run without GH_TOKEN. Each fetch takes the tip only
+The token goes to the calls to origin alone (`ls-remote`, the fetches, the push), since a private repo refuses a read with none; the generator and every other child run without GH_TOKEN. Each fetch takes the tip only
 (`--depth 1`): the run reads the pages tip's tree and parents the new commit on it, and reads the ruled store from the roadmap tip. A network call that sends no byte for HANG_SECONDS_DEFAULT seconds ends by git's own silence stop
 (`http.lowSpeedLimit` and `http.lowSpeedTime`: the hang rule of decision hang-stop, with the number of its one home, hooks/_nowindow.py). No wall-clock cap bounds a call: the job's own limit bounds the run.
 
@@ -24,7 +24,7 @@ Environment:
   PAGES_BRANCH  the branch to write (default pages); never the base branch
   BASE_BRANCH   the branch the links point to (default main)
   GENERATOR     the generator to run (default lint/hook_catalog.py of the checkout)
-  GH_TOKEN      a token that can push; none is needed for a local origin. Given to the push alone
+  GH_TOKEN      a token that can push; none is needed for a local origin. Given to the calls to origin alone
 
 Output lines start `pages: pushed`, `pages: nothing changed`, `pages: nothing to publish`, `pages: refused:`, `pages: failed:` or `pages: UNKNOWN:`.
 Exit 0: pushed, nothing changed, or nothing to publish with no pages branch. Exit 1: refused, or failed (the generator exited 1, or the push failed). Exit 2: UNKNOWN.
@@ -89,8 +89,8 @@ class Repo:
         self.env = without_token(dict(os.environ, GIT_TERMINAL_PROMPT="0", **IDENTITY))
 
     def git(self, *args, env=None, cwd=None, net=False, push=False):
-        """net: a read of origin, which ends on silence. push: the one call that carries the token, and ends on silence too."""
-        cmd = ["git"] + (SILENCE_STOP if net or push else []) + (self.auth if push else []) + list(args)
+        """net: a read of origin. push: the write. Each call to origin carries the token and ends on silence; no local call does either."""
+        cmd = ["git"] + (SILENCE_STOP + self.auth if net or push else []) + list(args)
         return subprocess.run(cmd, cwd=cwd or self.root, env=env or self.env, capture_output=True, text=True, check=False)
 
     def out(self, *args, why):
@@ -130,7 +130,7 @@ def stands(repo, branch):
 
 
 def fetch_tip(repo, branch):
-    """Fetch the tip of origin's `branch` (depth 1, no token) and return its commit, or None when origin has no such branch."""
+    """Fetch the tip of origin's `branch` (depth 1) and return its commit, or None when origin has no such branch."""
     if not stands(repo, branch):
         return None
     fetched = repo.git("fetch", "--no-tags", "--depth", "1", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch), net=True)

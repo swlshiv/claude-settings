@@ -18,7 +18,8 @@ The lane reads the owner's items this way (lane's reading, 2026-12-16 19:48 CST)
 - A family PR lands after the open PRs that edit its lines, or takes their changes by a plain merge of main. No rebase.
 - A moved module never does `import merge`. Under the guard, the loaded module is named `merge_tool`, so that import would load a second copy. No circular import: a moved module imports no module that imports it back.
 - A plain `import merge_x` fails where `merge/` is not on `sys.path`. `hooks/guard_merge.py` loads `merge.py` by file path, which puts nothing on `sys.path`. How a moved module reaches the names that stay in `merge.py`, and how `merge.py` loads a sibling, is settled per family in that family's PR. The helper `sibling_module(name)` already exists.
-- A test that patches `merge.X` for a name that moved must still reach the call. A patch that reaches nothing passes silently, so that is the main risk. Each family PR carries a test that no patch on `merge` names a moved name. Today's census, counted by ast on origin/main (grep agrees): `merge/test_merge.py` has 152 lines with `patch.object(merge, ...)` (157 calls) and 10 lines with `patch.object(merge.<attr>, ...)` (12 calls). 9 of those lines hold 11 calls in all; line 2352 holds the twelfth, beside a `patch.object(merge, ...)` call. `merge/test_ready_pass.py` has 6 lines (7 calls), all `patch.object(merge, ...)`. `merge/test_lane_lint.py` has 48 lines: 47 with `patch.object(merge, ...)` (47 calls) and 1 with `patch.object(merge.<attr>, ...)` (1 call).
+- A test that patches `merge.X` for a name that moved must still reach the call. A patch that reaches nothing passes silently, so that is the main risk. The rule has two sides. The second family settled both: `merge/test_merge_split_loader.py` checks both over every test file in `merge/`. Side one: a patch on `merge` must not name a name the family file reads itself, because the patch reaches nothing there. Side two: a patch through the family's handle, `merge._pj` for the prose judge family, must not name a name `merge.py`'s own code reads, because `merge.py`'s callers never see it.
+- A split test file that `checks.yml` runs with `MERGE_SHARD` goes in `HEAVY` and `PLAIN_HEAVY` of `.github/scripts/touched-tests.py`. `MergeShardSuitePins` in `lint/test_touched_tests.py` checks this.
 - `.github/scripts/ci-scope.sh` has two arms for merge code. The arm `merge/merge.py)` sets `checks_windows_merge`, `checks_windows`, `checks_macos`, `code` and `guard`. The catch-all `merge/*)` sets `checks_windows_merge`, `shell_macos` and `code`. The flags of the `merge/merge.py)` arm must also cover each new `merge/merge_*.py`, so each family PR gives its new module those flags. A module left out falls to the catch-all.
 - Each move also reads and, where a name moved, edits `hooks/mutate_guard.py`, `.github/known-defects.json`, `docs/map` and `map.config.json`.
 
@@ -38,8 +39,10 @@ Departs from: `docs/decisions/guard-split-by-family.md`. It gave "installers cop
 
 ## State
 
-- Built: nothing yet. The owner asked for the split. The flat layout is the lane's pick, not an owner ruling.
-- Next: the `lane_lint` family PR, with its tests. One PR per family.
+- Built: the first family, `lane_lint`, merged on main in PR 4948 (the lane_lint family move): `merge/merge_lane_lint.py`, with its tests in `merge/test_merge_lane_lint.py` (classes `NoneLaneLint` and `RepoDirFlag`).
+- Built: the second family, the prose judge and the where-else judge, in PR 5085 (the prose judge family move): `merge/merge_prose_judge.py`, with its tests in `merge/test_merge_prose_judge.py`.
+- The owner asked for the split. The flat layout is the lane's pick, not an owner ruling.
+- Next: the rest of `merge/merge.py` and `merge/test_merge.py`, one PR per family.
 
 ## Related
 

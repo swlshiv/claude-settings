@@ -49,7 +49,8 @@ import workflow_steps as ws  # noqa: E402  the one home of the step parser
 from test_ci_scope import DOC_CASES, DOC_FLAGS, doc_groups, suite_steps, run as scope_run  # noqa: E402  ci-scope.sh run in a temp repo, the doc groups, the suite-step reader
 from test_windows_split import (  # noqa: E402  the one home of the `if:` evaluator, the scope conditions and the doc condition builder
     NO_MD_SCOPE_CONDITION, SCOPE_DOC_AGENTS, SCOPE_DOC_ANY, SCOPE_DOC_DECISIONS, SCOPE_DOC_DECISIONS_MAP_OTHER, SCOPE_DOC_DECISIONS_OTHER,
-    SCOPE_DOC_DECISIONS_RULES, SCOPE_DOC_DECISIONS_RULES_OTHER, SCOPE_DOC_RULES, SCOPE_DOC_SKILLS, SCOPE_DOC_SKILLS_AGENTS,
+    SCOPE_DOC_DECISIONS_RULES, SCOPE_DOC_DECISIONS_RULES_OTHER, SCOPE_DOC_DECISIONS_RULES_SKILLS, SCOPE_DOC_RULES, SCOPE_DOC_SKILLS,
+    SCOPE_DOC_SKILLS_AGENTS,
     SCOPE_DOC_SKILLS_DECISIONS, SCOPE_DOC_SKILLS_OTHER, doc_scope_condition, drop_condition, eval_if, job_if_without_records, keep_running_off,
     run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION, eval_value)
 from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disjuncts, yaml_scalar  # noqa: E402  the one home of the splitters, the scalar reader and the ruling
@@ -125,6 +126,7 @@ NO_MD = [
     'Item search tool suite',
     'Clause parser suite',
     'Stop-hook landing fixture suite',
+    'Stop-hook notification markup suite',
     'Stop-hook relay turn suite',
     'Ruling home fixture suite',
     'Ruling census fixture suite',
@@ -263,6 +265,8 @@ DOC_STEPS = {
     'Artifact cite check': ("decisions", "other"),
     'Waiting page park relay prose suite': ("skills", "other"),
     'Map check': ("decisions", "map", "other"),  # reads the map pages and debt records; map.config.json sets no decisionsDir, so no decision record is read
+    # Reads the three Markdown copies of the widening definition and the decision question-form (lint/test_widening_copies.py).
+    'Widening copies suite': ("decisions", "rules", "skills"),
     # Any .md: the read is wider than the groups above, or not verified.
     # lint/report_guard.py reaches hooks/question_form.py past_rulings, which opens docs/decisions and docs/debts; whether its verdict
     # depends on their content is unmeasured, so the step fails safe on every doc group.
@@ -311,6 +315,7 @@ SCOPE_OF = {
     frozenset(["decisions", "map", "other"]): SCOPE_DOC_DECISIONS_MAP_OTHER,
     frozenset(["skills", "other"]): SCOPE_DOC_SKILLS_OTHER,
     frozenset(["skills", "decisions"]): SCOPE_DOC_SKILLS_DECISIONS,
+    frozenset(["decisions", "rules", "skills"]): SCOPE_DOC_DECISIONS_RULES_SKILLS,
 }
 DOC_FLAG = re.compile(r"needs\.scope\.outputs\.doc_(\w+)")
 
@@ -440,6 +445,7 @@ MAIN_STEPS = [
     'Clause parser suite',
     'Stop-hook cannot-claim suite',
     'Stop-hook landing fixture suite',
+    'Stop-hook notification markup suite',
     'Stop-hook relay turn suite',
     'Stop-hook owner-safe reason suite',
     'Stop-hook review-record fixture suite',
@@ -586,6 +592,7 @@ MAIN_STEPS = [
     'Stable workflow move job suite',
     'Opt-in CI template fixture suites',
     'Mod and map-skill tests',
+    'Widening copies suite',
     'Checks step scope suite',
 ]
 

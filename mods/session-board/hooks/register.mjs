@@ -333,7 +333,7 @@ export function register(on) {
 
   on('ui.render', { component: 'Pane', requestId: BRAKE_PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
-    return brakePaneTree($, Box, Text, Button)
+    return brakePaneTree($, e.surface, Box, Text, Button)
   })
 }
 
@@ -1132,7 +1132,7 @@ const pressMode = ($, mode) => brakePress($, 'mode', async () => {
 })
 
 // The pane's tree: the usage bar for each window, the five lines and their editor, the status lines, then the load brake's switch.
-async function brakePaneTree($, Box, Text, Button) {
+async function brakePaneTree($, surface, Box, Text, Button) {
   const now = await $.clock.now()
   if (!usageWindows.length) await readLines($)
   const box = (p, ...kids) => Box({ ...p, children: kids.flat().filter(Boolean) })
@@ -1142,21 +1142,21 @@ async function brakePaneTree($, Box, Text, Button) {
   const colourAt = pct => (pct >= lines[3] ? 'error' : pct >= lines[0] ? 'warning' : 'success')
 
   // Six zones, each a whole-percent width from one line to the next; the gap between zones is the tick. A zone fills up to the level.
+  // The terminal draws promptBorder near the fill colours, so its empty track is subtle.
+  const track = surface === 'terminal' ? 'subtle' : 'promptBorder'
   const bar = (pct, colour) => {
     const edges = [0, ...lines.map(Math.round), 100]
     return box({ gap: 'xs', width: '100%' }, edges.slice(1).map((b, i) => {
       const a = edges[i]
       const w = b - a
       const fill = pct === null || w <= 0 ? 0 : Math.max(0, Math.min(100, Math.round(((pct - a) / w) * 100)))
-      return box({ width: w + '%', height: 1, backgroundColor: 'inactive' }, fill ? box({ width: fill + '%', height: 1, backgroundColor: colour }) : null)
+      return box({ width: w + '%', height: 1, backgroundColor: track }, fill ? box({ width: fill + '%', height: 1, backgroundColor: colour }) : null)
     }))
   }
-  // The marker: a spacer Box of the level's width, then the glyph.
-  const marker = (pct, colour) => box({ width: '100%' }, box({ width: Math.max(0, Math.min(100, Math.round(pct))) + '%' }), text('▲', { color: colour }))
 
   const usage = [text('Usage brake', { bold: true })]
   if (!usageWindows.length) {
-    usage.push(bar(null, 'inactive'), text('No reading yet', { bold: true, dimColor: true }), text('With no reading, the brake refuses no call.', { dimColor: true }))
+    usage.push(bar(null), text('No reading yet', { bold: true, dimColor: true }), text('With no reading, the brake refuses no call.', { dimColor: true }))
   } else {
     let told = false // two windows at one percent: only the first says it sets the level
     for (const w of usageWindows) {
@@ -1166,10 +1166,10 @@ async function brakePaneTree($, Box, Text, Button) {
       if (sets) told = true
       const kind = String(w.kind).replace('_', '-')
       usage.push(
-        text(`${kind[0].toUpperCase()}${kind.slice(1)} window${reset ? '' : `: ${Number(w.percentUsed.toFixed(1))}%`}${sets ? ' (this one sets the level)' : ''}`),
+        text(`${kind[0].toUpperCase()}${kind.slice(1)} window${reset ? '' : `: ${Number(w.percentUsed.toFixed(1))}% used`}${sets ? ' (this one sets the level)' : ''}`),
         ...(Number.isFinite(ms) ? [text(`Resets ${shortTime(ms)}`, { dimColor: true })] : []),
-        reset ? bar(null, 'inactive') : bar(w.percentUsed, colourAt(w.percentUsed)),
-        reset ? text('That window has reset, so it sets no level.', { dimColor: true }) : marker(w.percentUsed, colourAt(w.percentUsed)),
+        reset ? bar(null) : bar(w.percentUsed, colourAt(w.percentUsed)),
+        reset ? text('That window has reset, so it sets no level.', { dimColor: true }) : null,
       )
     }
   }
@@ -1188,7 +1188,7 @@ async function brakePaneTree($, Box, Text, Button) {
   const rows = BRAKE_LEVELS
   const ticks = box({ gap: 'xs', flexWrap: 'wrap' }, rows.map((r, i) => Button({
     key: 'line-' + r.word,
-    label: `${level !== null && level >= lines[i] ? '●' : '○'} ${lines[i]}`,
+    label: `${level !== null && level >= lines[i] ? '●' : '○'} ${lines[i]}%`,
     ...(brakeDraft && brakeDraft.sel === i ? { variant: 'primary' } : {}),
     onPress: () => openLine($, i),
   })))
