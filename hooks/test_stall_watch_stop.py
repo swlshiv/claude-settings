@@ -6533,5 +6533,191 @@ def CI223_desktop_wait_merged_by_hand_prints_no_auto_fix_block():
                                                        f"{checked[:200]!r}")
 
 
+# ---- Stop gaps the watcher's real cover shows (CI226 to CI232): the Stop may be silent only for a wait ci_wake.py watches ----
+GIT_C_HEAD = "4e7a9d2b1c3f5e6a7b8c9d0e1f2a3b4c5d6e7f80"  # the head a `git -C <folder> push` moves the branch to (CI227, CI228)
+LANE_FOLDER = "/work/lane"  # the worktree that push runs in
+MARKED_READY = 'Pull request %s/%s#%s is marked as "ready for review"\n' % (CI_OWNER, CI_REPO, CI_PR)
+READY_NOW = ("merge: #%s is ready now. No pull request was merged. When its run is green, run --confirm again to merge.\n"
+             % CI_PR)  # merge/merge.py, the --ready branch, when host.ready(n) marks the PR
+STAYS_DRAFT = ("merge: #%s stays a draft (no reason given). Mark it ready after its draft run shows, then run --confirm "
+               "again to merge. No pull request was merged.\n" % CI_PR)
+R_READY = "gh -R %s/%s pr ready %s" % (CI_OWNER, CI_REPO, CI_PR)
+R_CREATE = 'gh -R %s/%s pr create --draft --title "Lane" --body "x"' % (CI_OWNER, CI_REPO)
+
+
+def green_on(sha):
+    """A user message with a green verdict line for sha, as the watcher prints it."""
+    return "CI green on %s: no failing jobs" % sha[:7]
+
+
+def red_on(sha):
+    """A user message with a red verdict line for sha, as the watcher prints it."""
+    return "CI red on %s: lint, unit" % sha[:7]
+
+
+def pushed_from(folder, branch, old, new):
+    """A `git -C <folder> push origin <branch>` call and its result in git's form, old..new branch -> branch. The check
+    reads no -C call (git_sub returns None for one), so the new head is not among its heads."""
+    rec = call(cid(), "git -C %s push origin %s" % (folder, branch), desc="Push the lane branch from its worktree")
+    text = "   %s..%s  %s -> %s\n" % (old[:7], new[:7], branch, branch)
+    return [rec, bash_result(rec["message"]["content"][0]["id"], text)]
+
+
+def merge_ready(text):
+    """A Bash call of `merge N --ready`, the merge tool's check mode that marks the PR ready, and its stdout."""
+    return answered(shell("merge %s --ready" % CI_PR), text)
+
+
+def watcher_prefilter(draft):
+    """The Bash prefilter patterns of the settings.json PostToolUse rows that run hooks/ci_wake.py for a ready call
+    (draft False) or a draft create or push (draft True). The hook runs ci_wake.py only when the call's input matches
+    one of them, so a case reads the file's own rows and never a copy of the pattern."""
+    with open(SETTINGS, encoding="utf-8") as f:
+        cfg = json.load(f)
+    want = '"draft": *%s' % ("true" if draft else "false")
+    pats = set()
+    for entry in cfg.get("hooks", {}).get("PostToolUse", []):
+        if entry.get("matcher") != "Bash":
+            continue
+        for h in entry.get("hooks", []):
+            command = h.get("command", "")
+            found = re.findall(r"p='((?:[^'\\]|\\.)*)'", command) if "ci_wake.py" in command else []
+            if found and found[0] == want:
+                pats.add(found[-1])
+    return sorted(pats)
+
+
+def watcher_accepts(draft, command):
+    """True when a watcher row's Bash prefilter matches the call's command, so the hook runs ci_wake.py for it."""
+    subject = json.dumps({"command": command})
+    return any(re.search(p, subject) for p in watcher_prefilter(draft))
+
+
+def watcher_matchers():
+    """The matcher of each PostToolUse settings.json row that runs hooks/ci_wake.py."""
+    with open(SETTINGS, encoding="utf-8") as f:
+        cfg = json.load(f)
+    return [entry.get("matcher", "") for entry in cfg.get("hooks", {}).get("PostToolUse", [])
+            if any("ci_wake.py" in h.get("command", "") for h in entry.get("hooks", []))]
+
+
+@case
+def CI226_merge_ready_then_a_push_to_the_ready_pr_demands_a_checkin():
+    """CI226. a draft this session opened, a push and a green verdict, then `merge N --ready` whose result says the PR is
+    ready now (the merge tool marked it ready), a red verdict, and a push to its branch. The push lands on a ready PR,
+    which hooks/ci_wake.py starts no watch for, so the Stop blocks and names the PR. Local session (remote False). Scope:
+    the same records block in a cloud session. Controls: the same flow with `gh pr ready N` and its marked-ready result
+    blocks (CI217's rule); with merge's result saying the PR stays a draft, the push is watched and the Stop is silent"""
+    created = opened("gh", head=OWN_HEAD, check_in=False)
+    drafted = created + pushed(OWN_HEAD, OLD_SHA, MID_SHA) + [prompt(OLDER_GREEN)]
+    final = pushed(OWN_HEAD, MID_SHA, OWN_SHA)
+    run = drafted + merge_ready(READY_NOW) + [prompt(OLDER_RED)] + final
+    problems = ["scope, cloud: " + p for p in expect_block(run)]
+    problems += ["local: " + p for p in expect_block(run, remote=False)]
+    via_gh = drafted + answered(ready(), MARKED_READY) + [prompt(OLDER_RED)] + final
+    problems += ["control, gh pr ready: " + p for p in expect_block(via_gh, remote=False)]
+    stays = drafted + merge_ready(STAYS_DRAFT) + [prompt(OLDER_RED)] + final
+    return problems + ["control, stays a draft: " + p for p in expect_silent(stays, remote=False)]
+
+
+@case
+def CI227_red_on_a_head_pushed_by_git_C_blocks_the_ready_wait():
+    """CI227. a draft this session opened, its push of head A (the transcript shows the range), a `git -C <folder> push`
+    of head B (git prints B's range, but the check reads no -C call, so it learns no B), `gh pr ready N`, a check-in, then
+    a red verdict for B. The red is for the newest head, so the wait is open again and the Stop blocks, naming the PR.
+    Local session (remote False). Controls: a red for head A, which the check knows, blocks; the same records with no
+    verdict are silent, since the ready wait is covered"""
+    created = opened("gh", head=OWN_HEAD, check_in=False)
+    heads = created + pushed(OWN_HEAD, OLD_SHA, OWN_SHA) + pushed_from(LANE_FOLDER, OWN_HEAD, OWN_SHA, GIT_C_HEAD)
+    waiting = [prompt("merge when green")] + heads + answered(ready(), MARKED_READY) + [checkin(SEND_LATER)]
+    problems = ["red on head B: " + p for p in expect_block(waiting + [prompt(red_on(GIT_C_HEAD))], remote=False)]
+    problems += ["control, red on head A: " + p for p in expect_block(waiting + [prompt(red_on(OWN_SHA))], remote=False)]
+    return problems + ["control, no verdict: " + p for p in expect_silent(waiting, remote=False)]
+
+
+@case
+def CI228_green_on_a_head_pushed_by_git_C_closes_the_ready_wait():
+    """CI228. as CI227 with no check-in after the ready call: a cloud session blocks, and a desktop session with Auto-fix
+    off gets the Auto-fix ask. Then a green verdict for head B closes the wait, since it is B's own, so the cloud session
+    is silent and the desktop session prints nothing (no Auto-fix ask, no timer block). Controls: with no verdict, the
+    cloud session blocks and the desktop session asks for Auto-fix"""
+    created = opened("gh", head=OWN_HEAD, check_in=False)
+    heads = created + pushed(OWN_HEAD, OLD_SHA, OWN_SHA) + pushed_from(LANE_FOLDER, OWN_HEAD, OWN_SHA, GIT_C_HEAD)
+    waiting = [prompt("merge when green")] + heads + answered(ready(), MARKED_READY)
+    green = waiting + [prompt(green_on(GIT_C_HEAD))]
+    problems = ["cloud, green on head B: " + p for p in expect_silent(green)]
+    problems += ["desktop, green on head B: " + p for p in expect_silent(desktop(green), remote=False)]
+    problems += ["control, cloud, no verdict: " + p for p in expect_block(waiting)]
+    run_problems, out = ci_run(desktop(waiting), remote=False)
+    return problems + run_problems + ["control, desktop, no verdict: " + p
+                                      for p in autofix_ask_problems(out, pr=CI_PR)]
+
+
+@case
+def CI229_gh_R_ready_blocks_locally_since_the_watcher_prefilter_rejects_it():
+    """CI229. `gh -R <repo> pr ready N` in a local session. The settings.json row that runs hooks/ci_wake.py for a Bash
+    call matches only when `gh`, up to 16 characters, `pr`, up to 16 characters and `ready` sit in the command
+    (watcher_prefilter). The -R value is longer than that gap, so the watcher starts nothing and the Stop blocks, naming
+    the PR. Scope: the prefilter rejects the call, which is the cause. Control: the plain `gh pr ready N`, which the
+    prefilter accepts, is silent locally, since the watch covers it"""
+    problems = expect(watcher_accepts(False, "gh pr ready %s" % CI_PR),
+                      "scope: the parsed ready prefilter does not accept a plain gh pr ready, so the read of settings.json is wrong")
+    problems += expect(not watcher_accepts(False, R_READY),
+                       "scope: the watcher's ready prefilter accepts %r, so ci_wake.py watches it and this block no longer "
+                       "holds" % R_READY)
+    problems += expect_block([ready(command=R_READY)], remote=False)
+    return problems + ["control, plain ready: " + p for p in expect_silent([ready()], remote=False)]
+
+
+@case
+def CI230_gh_R_draft_create_blocks_locally_since_the_watcher_prefilter_rejects_it():
+    """CI230. `gh -R <repo> pr create --draft` in a local session, with its URL in the result. As CI229, the watcher's
+    draft-create prefilter rejects the call (watcher_prefilter), so the draft's wait has no watch and the Stop blocks,
+    naming the PR. Scope: the prefilter rejects the call. Control: the plain `gh pr create --draft`, which the prefilter
+    accepts, is silent locally (CI205)"""
+    problems = expect(watcher_accepts(True, "gh pr create --draft --title Lane"),
+                      "scope: the parsed draft prefilter does not accept a plain gh pr create --draft, so the read of "
+                      "settings.json is wrong")
+    problems += expect(not watcher_accepts(True, R_CREATE),
+                       "scope: the watcher's draft prefilter accepts %r, so ci_wake.py watches it and this block no longer "
+                       "holds" % R_CREATE)
+    problems += expect_block(opened("gh", command=R_CREATE, check_in=False), remote=False)
+    return problems + ["control, plain draft create: " + p
+                       for p in expect_silent(opened("gh", head=OWN_HEAD, check_in=False), remote=False)]
+
+
+@case
+def CI231_plugin_prefixed_mcp_ready_blocks_locally_since_no_watcher_row_matches_it():
+    """CI231. `mcp__plugin_github_github__update_pull_request` with draft false marks a PR ready. The PostToolUse rows of
+    settings.json that run hooks/ci_wake.py match only `mcp__github__update_pull_request` (watcher_matchers), so no watch
+    starts and the Stop blocks, naming the PR. Local session (remote False). Scope: no row's matcher matches the plugin
+    name. Control: `mcp__github__update_pull_request` with draft false is matched and silent locally"""
+    name = "mcp__plugin_github_github__update_pull_request"
+    matched = [m for m in watcher_matchers() if re.fullmatch(m, name)]
+    problems = expect("mcp__github__update_pull_request" in watcher_matchers(),
+                      "scope: no watcher row's matcher is mcp__github__update_pull_request, so the read of settings.json "
+                      "is wrong")
+    problems += expect(not matched, "scope: a watcher row's matcher %r matches %s, so ci_wake.py watches it and this block "
+                                    "no longer holds" % (matched, name))
+    problems += expect_block([mcp_pr(name, draft=False)], remote=False)
+    return problems + ["control, mcp__github__: " + p
+                       for p in expect_silent([mcp_pr(MCP_READY, draft=False)], remote=False)]
+
+
+@case
+def CI232_second_ready_after_a_push_to_the_ready_pr_with_no_verdict_blocks():
+    """CI232. a draft this session opened and marked ready, a push of its branch (ci_wake.py starts no watch for a push to
+    a ready PR), then `gh pr ready N` again with no verdict between. The first ready watch still runs and holds the PR's
+    lock (hooks/ci_wake.py, lock_pr), so the second ready starts no watch and the pushed head is unwatched. The Stop
+    blocks, naming the PR. Local session (remote False). The lock is not in the transcript; the case reads the sequence
+    the transcript shows. Controls: two ready calls with no push between are silent, since the first watch covers the same
+    head; and a green verdict for the first watch's head before the push releases the lock, so the second ready is silent"""
+    marked = opened("gh", head=OWN_HEAD, check_in=False) + answered(ready(), MARKED_READY)
+    problems = expect_block(marked + pushed(OWN_HEAD, OLD_SHA, OWN_SHA) + [ready()], remote=False)
+    problems += ["control, no push between: " + p for p in expect_silent(marked + [ready()], remote=False)]
+    released = marked + [prompt(green_on(OLD_SHA))] + pushed(OWN_HEAD, OLD_SHA, OWN_SHA) + [ready()]
+    return problems + ["control, green before the push: " + p for p in expect_silent(released, remote=False)]
+
+
 if __name__ == "__main__":
     sys.exit(run_cases(CASES))
