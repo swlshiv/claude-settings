@@ -1,1 +1,0 @@
-- send-text-subshell-write: A redirect after a subshell drops the write. `(echo new) > f && mail send --body-file f` reads the old text of `f` on disk and does not mark it unreadable. Anchor: `_segments` in hooks/send_text.py, which drops a segment with no words. Seen: 2026-12-20 x1

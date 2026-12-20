@@ -20,20 +20,25 @@ body_unreadable(payload) -> bool is True when a mail send has a body the reader 
 whether to fail closed. send_texts gives no text for such a body, except the first BODY_LIMIT bytes of a file that is
 larger. The cases:
 - a `--body-file` or `<` file that is missing, no regular file, or over BODY_LIMIT bytes;
+- a disk file read after the same command writes or changes a file whose name a `$` or backtick hides (`> "$f"`,
+  `sed -i s/a/b/ "$f"`), since that may be the body file. PowerShell's `$null` names no file;
 - a body file that an earlier part of the same command writes by anything but `cat`, `printf` or `echo` (a script, `tee f`,
   `sed`, `tail`, a brace group that copies another file), or changes with `sed -i`, `cp` or `mv`: the disk holds the old
   text. A file those three write is read from the text the command writes (a heredoc, here-string, `printf` or `echo`
   text), as `--body-file`, `< file` or `cat file |`, through a `$VAR` path that an earlier `VAR=literal` sets;
-- a path held in a variable the command does not set to a literal, or rebinds with `for`, `select`, `read` or `unset`;
+- a path held in a variable the command does not set to a literal, or rebinds with `+=`, `printf -v`, `for`, `select`,
+  `read` or `unset`;
 - a body piped in from any other producer, or a `$` or backtick in an echo, printf or here-string body (the shell
   expands it);
+- an `echo` body with a backslash escape and no leading `-E`: zsh prints the escape and bash does not;
 - a send it cannot resolve: a command word held in a variable (`$CMD`, `$m send`), a `-c` or `eval` text taken from a
   variable, a send nested deeper than MAX_NESTING, or a command whose quoting never closes, when the text names `mail`
   and `send`. A command that only quotes the words (`git commit -m "mail send fix"`) is none of these.
 Named limits: a `$` in a heredoc body is not read as an expansion; a file changed by anything but a redirect, `tee`,
 `sed -i`, `cp` or `mv` (a script, `git checkout`, PowerShell `Set-Content`), or named there by a glob or an unset
-variable, is read as it is on the disk when the hook runs; `cd` is not followed; a `-c` flag is a shell string only after
-a word in SHELL_WORDS, in every command except the TEXT_ONLY ones.
+variable, is read as it is on the disk when the hook runs (debt send-text-script-written-body); `cd` is not followed. A
+`-c` text that names `send` is read as a command after any word; only after a word in SHELL_WORDS does a variable `-c`
+text make a send unresolved. The TEXT_ONLY commands run neither.
 
 The command is split with shlex, so a quoted `mail send` or `<<EOF` is one word and no command. A `--body-file` path is
 read against the payload's cwd, only when it is a regular file, and at most BODY_LIMIT bytes, so a hook never reads a
@@ -59,8 +64,8 @@ MAIL_COMMANDS = ("mail", "mail.cmd")
 TEXT_ONLY = ("echo", "printf", "grep", "egrep", "fgrep", "rg", "git")
 # `bash -c`, `sh -lc`, `pwsh -Command`, `su --command`: the next word is a command.
 C_FLAG = re.compile(r"-(?:[a-z]*c|command)|--command", re.I)
-# A `-c` flag is a shell string only after one of these words, a shell or a wrapper that hands its `-c` text to a shell
-# (decision guard-reads-wrapped-commands): `wc -c $f` and `grep -c x` run no string.
+# A variable after `-c` is a hidden command only after one of these words, a shell or a wrapper that hands its `-c` text
+# to a shell (decision guard-reads-wrapped-commands): `wc -c $f` runs no string.
 SHELL_WORDS = ("sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "csh", "tcsh", "pwsh", "powershell",
                "flock", "su", "runuser")
 # Words that may stand before a command: the command they open or join is still an assignment or a rebinding.
@@ -73,6 +78,10 @@ MAX_NESTING = 3  # time-pinned-ok: our own depth bound on nested shell wrappers,
 # A command text that names a mail send somewhere; with no send resolved, a variable command word makes it unresolved.
 MAIL_WORD = re.compile(r"(?<![A-Za-z0-9_])mail(?:\.cmd)?(?![A-Za-z0-9_])", re.I)
 SEND_WORD = re.compile(r"(?<![A-Za-z0-9_])send(?![A-Za-z0-9_])")
+APPEND_ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\+=")
+ANY_FILE = ""  # the key in `written` for a change to a file with no known name; no file's absolute path is empty
+# The escapes zsh's echo acts on, as bash's `echo -e` does; bash's plain echo prints them as written.
+ECHO_ESCAPE = re.compile(r"\\[\\abcefnrtv0xuU]")
 FILE_READERS = ("cat", "get-content", "gc", "type")
 VALUE_FLAGS = ("-encoding", "-totalcount", "-head", "-tail", "-first", "-last", "-readcount", "-delimiter")
 PATH_FLAGS = ("-path", "-literalpath", "-pspath")
@@ -232,10 +241,11 @@ def _text_only(words):
     return os.path.basename(_first_word(words)) in TEXT_ONLY
 
 
-def _c_flags(words):
-    """The index of each `-c` flag that follows a word in SHELL_WORDS, so the word after it is a shell string."""
+def _c_flags(words, shells_only=True):
+    """The index of each `-c` flag after the command word, so the word after it may be a command string. With
+    `shells_only`, only a flag that follows a word in SHELL_WORDS."""
     names = (re.sub(r"\.exe$", "", os.path.basename(w.replace("\\", "/")).lower()) for w in words)
-    first = next((n for n, name in enumerate(names) if name in SHELL_WORDS), len(words))
+    first = next((n for n, name in enumerate(names) if name in SHELL_WORDS), len(words)) if shells_only else 0
     return [n for n in range(first + 1, len(words) - 1) if C_FLAG.fullmatch(words[n])]
 
 
@@ -263,8 +273,9 @@ def _send_args(words):
 
 
 def _inner_commands(words):
-    """The command text a word list runs from a string: the word after a `-c` flag, or the words of an `eval`."""
-    for n in _c_flags(words):
+    """The command text a word list runs from a string: the word after a `-c` flag, or the words of an `eval`. Every
+    command's `-c` text is read, so a wrapper in no list (`script`, `sg`) hides no send."""
+    for n in _c_flags(words, shells_only=False):
         if "send" in words[n + 1]:
             yield words[n + 1]
     if words and words[0] == "eval":
@@ -379,11 +390,20 @@ def _reader_files(words):
 
 def _printed(name, words, raw=False):
     """What `printf`, `echo` or another printer prints for its words; None when a `$` or backtick makes it unknown. `raw`
-    gives the bytes it writes to a file or pipe, so `echo` and its kin end in their newline."""
+    gives the bytes it writes to a file or pipe, so `echo` and its kin end in their newline. `echo` reads `-n`, `-e`
+    and `-E` only before its text; PowerShell's printers take their flags anywhere. An `echo` escape gives None too."""
     if name == "printf":
         return None if any(_dynamic(w) for w in words[1:]) else _printf_text(words[1:])
-    text = " ".join(w for w in words[1:] if not re.fullmatch(r"-(?:[neE]+|nonewline|inputobject)", w, re.I))
-    if raw and not any(re.fullmatch(r"-(?:[eE]*n[neE]*|nonewline)", w, re.I) for w in words[1:]):
+    args, options, flags = words[1:], words[1:], r"-(?:[neE]+|nonewline|inputobject)"
+    if name == "echo":
+        options, flags = [], r"-(?:nonewline|inputobject)"
+        while args and re.fullmatch(r"-[neE]+", args[0]):
+            options.append(args.pop(0))
+    text = " ".join(w for w in args if not re.fullmatch(flags, w, re.I))
+    if name == "echo" and ECHO_ESCAPE.search(text) and re.findall("[eE]", "".join(options))[-1:] != ["E"]:
+        return None
+    if raw and not any(re.fullmatch(r"-(?:[eE]*n[neE]*|nonewline)", w, re.I)
+                       for w in options + [w for w in args if re.fullmatch(flags, w, re.I)]):
         text += "\n"
     return None if _dynamic(text) else text
 
@@ -453,10 +473,15 @@ def _expand(word, env):
 
 def _assigned(words, env):
     """Record the `VAR=literal` assignments of a segment that only assigns (`f=old.md`, `export f=old.md`). A value with a
-    `$` or backtick is not literal, and a `for`, `select`, `read` or `unset` rebinding is not known: the variable is
-    dropped, so a later path through it stays unresolved."""
+    `$` or backtick is not literal, and a `+=`, `printf -v`, `for`, `select`, `read` or `unset` rebinding is not known:
+    the variable is dropped, so a later path through it stays unresolved."""
     while words and words[0] in COMMAND_STARTERS:
         words = words[1:]
+    for m in filter(None, map(APPEND_ASSIGNMENT.match, words)):
+        env.pop(m.group(1), None)
+    if words and words[0] == "printf" and len(words) > 1 and words[1].startswith("-v"):
+        env.pop(words[1][2:] or "".join(words[2:3]), None)
+        return
     if words and words[0] in ("for", "select", "read", "unset"):
         for name in words[1:2] if words[0] in ("for", "select") else words[1:]:
             env.pop(name, None)
@@ -495,9 +520,26 @@ def _written_text(segments, n, read, target, prior):
     return text
 
 
+def _sed_files(args):
+    """The words of a `sed -i` that may name a file: not its script, so a `$` in `$d` or `s/x$//` hides no file name. The
+    script is the first operand, or the value of each `-e` or `-f`. A `.bak` word after `-i` is BSD sed's suffix."""
+    files, scripted, n = [], False, 0
+    while n < len(args):
+        word = args[n]
+        if re.fullmatch(r"-[nErsz]*[ef]|--expression|--file", word):
+            scripted, n = True, n + 2
+            continue
+        if word.startswith(("--expression=", "--file=")):
+            scripted = True
+        elif word and not word.startswith("-") and not (word.startswith(".") and n and args[n - 1] == "-i"):
+            files.append(word)
+        n += 1
+    return files if scripted else files[1:]
+
+
 def _changed_by(words):
-    """The paths `sed -i`, `cp` or `mv` changes. Over-read on purpose: every operand of `sed -i` and `mv` (the script word
-    names no body file), and for `cp` and `mv` the destination and, as it may be a folder, each source's name in it."""
+    """The paths `sed -i`, `cp` or `mv` changes. Over-read on purpose: every file operand of `sed -i`, every operand of
+    `mv`, and for `cp` and `mv` the destination and, as it may be a folder, each source's name in it."""
     if _text_only(words):
         return []
     for n, word in enumerate(words):
@@ -507,7 +549,7 @@ def _changed_by(words):
         args = words[n + 1:]
         operands = [a for a in args if a and not a.startswith("-")]
         if name == "sed":
-            return operands if any(re.match(r"--in-place|-[nErsz]*i", a) for a in args) else []
+            return _sed_files(args) if any(re.match(r"--in-place|-[nErsz]*i", a) for a in args) else []
         folders = [a.partition("=")[2] for a in args if a.startswith("--target-directory=")]
         folders += [args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-t", "--target-directory")]
         dest = folders[0] if folders else operands[-1] if operands else ""
@@ -537,7 +579,8 @@ def _send_bodies(command, cwd, powershell, outer=None, depth=0, written=None, en
     (or /dev/stdin) takes the heredoc, the redirected file or the pipe. A send inside a `-c` string or `eval` takes the
     input of the command that runs the string when the string feeds it none (`outer` reads that input). `written` holds
     the files that commands before this text write or change, each with the bytes the call writes to it (None when the
-    reader cannot know them): a read of one gets those bytes, never the old text on the disk. `env` holds the
+    reader cannot know them): a read of one gets those bytes, never the old text on the disk. After a change to a file
+    with no known name (ANY_FILE in `written`), a read of any other file gets None. `env` holds the
     `VAR=literal` assignments before this text, so `"$f"` in a file path reads as its value.
     A text that names a send it cannot resolve gives one [None]: quoting that never closes, a command word held in a
     variable, a `-c` text from a variable, or a send nested past MAX_NESTING."""
@@ -559,9 +602,17 @@ def _send_bodies(command, cwd, powershell, outer=None, depth=0, written=None, en
         if file is None:
             return None
         if file not in written:
-            return _read_body_file(file, cwd)
+            return None if ANY_FILE in written else _read_body_file(file, cwd)
         text = written[file]
         return text if raw or text is None or not text.endswith("\n") else text[:-1]
+
+    def change(path, text_of=lambda prior: None):
+        """Record that `path` is written or changed, with the bytes `text_of` gives from those the call wrote before."""
+        file = resolve(path)
+        if file:
+            written[file] = text_of(written.get(file))
+        elif _dynamic(_expand(path, env)) and not (powershell and path.lower() == "$null"):
+            written.update(dict.fromkeys([*written, ANY_FILE]))  # it may be any file, one written before included
 
     for n, seg in enumerate(segments):
         args = _send_args(seg["words"])
@@ -582,12 +633,10 @@ def _send_bodies(command, cwd, powershell, outer=None, depth=0, written=None, en
             else:
                 sends.append(_stdin_texts(segments, n, read) or (outer() if outer else []))
         _assigned(seg["words"], env)
-        for file in filter(None, map(resolve, _changed_by(seg["words"]) if args is None else [])):
-            written[file] = None
+        for path in _changed_by(seg["words"]) if args is None else []:
+            change(path)
         for target in _written_by(seg["words"], seg["writes"]):
-            file = resolve(target)
-            if file:
-                written[file] = _written_text(segments, n, read, target, written.get(file))
+            change(target, lambda prior: _written_text(segments, n, read, target, prior))
     return sends
 
 

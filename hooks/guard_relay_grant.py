@@ -37,6 +37,8 @@ from shared_names import LANE_GRANT_MARKER
 # A `mail send` body the shared reader cannot give whole (piped from a producer it cannot read, a file the same command
 # changes or copies from elsewhere, a missing or oversize file; hooks/send_text.py body_unreadable) is refused: the guard cannot judge
 # what it says. A body that the same command writes by cat, printf or echo is read, so it is judged, not refused.
+# A body that the same command writes by a script, `perl -pi`, `>|`, a subshell redirect or a `-c` string is read from
+# the old disk copy, so a Grant line in the new text is not judged (debt send-text-script-written-body).
 # Also unguarded, failing open: a lane start through create_session whose brief carries a `Grant: <words>, <time>` form is
 # not judged; an owner pick is pending.
 # Why the words only: the owner's exact words are the part of a grant a relay can fake, and the log holds them. A check
@@ -66,7 +68,7 @@ UNREADABLE_REASON = (
     "`mail send` cannot be read whole here (it is piped from a command whose output is not known, copied or changed by "
     "a command this guard cannot follow, held in a variable, missing, or over {limit} bytes), so a Grant line in it "
     "cannot be judged. Send it readably: write the body file in an earlier call, then run `mail send --body-file <file>` "
-    "in this one, with a full literal path to a file under {limit} bytes. A body that one command writes with a heredoc, printf or echo and sends is read."
+    "in this one, with a full literal path to a file under {limit} bytes. A body that one command writes with a heredoc, printf or echo (with no backslash escape) and sends is read."
 )
 NOT_IN_FORM = "This Grant line is not in that form."
 LEAD_NOT_IN_FORM = ("This Grant line does not start exactly `Grant:`: the receiver reads no list lead, markdown lead or "
