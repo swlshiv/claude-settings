@@ -834,11 +834,12 @@ def case_explore_row_is_vetoed():
     r = run_hook(spawn_input("Explore", model="opus", brief=audit), answer=FLAG, pass_=(SID_A, TIMED))
     check("explore: an Audit: Explore on opus under his timed override is lifted, with no deny",
           r.code == 0 and lift_line.names_lift(r.out.strip(), "spawn-judge") and lifted_log(r, "spawn-judge"), detail(r))
+    # A held model lifts no judge refusal: the page-order refusal of an Audit: Explore on opus stays, and the spawn judge names it.
     r = run_hook(spawn_input("Explore", model="opus", brief=audit), answer=FLAG, held=(SID_A, "opus", "explore"))
-    check("explore: an Audit: Explore on opus that his words hold on opus for Explore is lifted, with no deny",
-          r.code == 0 and "permissionDecision" not in (r.deny() or {})
-          and lift_line.names_lift(r.out.strip(), ("spawn-judge", "agent-model-cap"))
-          and "\tdeny\t" not in r.log, detail(r))
+    d = r.deny() or {}
+    check("explore: an Audit: Explore on opus that his words hold on opus for Explore stays denied by the page-order refusal",
+          r.code == 0 and d.get("permissionDecision") == "deny" and r.reason().startswith("spawn-judge")
+          and "\toverride\t" not in r.log, detail(r))
     # Not vetoed: the model's deny of an order on an Explore spawn on sonnet or opus (with no Audit: marker), an Audit:
     # Explore on sonnet, and a builder with no model field. A spawn on any of these with no order makes no call, so the
     # model's deny of an order is the only thing to lift.
