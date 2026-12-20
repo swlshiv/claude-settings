@@ -6138,11 +6138,11 @@ def CI205_refused_auto_fix_with_no_checkin_prints_nothing():
 
 @case
 def CI206_desktop_draft_wait_with_its_own_checkin_asks_auto_fix_and_read_wait_does_not():
-    """CI206. decision `ci-wait-reads-run-status`, owner ruling 19:17 CST Dec 13, 2026: "give draft PR the same setup as ready PR
-    please". A desktop draft wait (a draft this session opened) with its own CronCreate check-in and no ready wait parked asks for
-    Auto-fix on its PR, as a ready wait does (watched_out_problems). A desktop read wait (a pending checks read of an opened PR)
-    with its own check-in asks for nothing: its Stop prints nothing. Per arm, scope: the same wait with no check-in blocks for
-    CI_PR. The check-in arms run in process (ci_in_process), so no live gh read runs."""
+    """CI206. decision `ci-wait-reads-run-status`: a desktop draft wait (a draft this session opened) with its own CronCreate
+    check-in and no ready wait parked asks for Auto-fix on its PR, as a ready wait does (watched_out_problems). A desktop read
+    wait (a pending checks read of an opened PR) with its own check-in asks for nothing: its Stop prints nothing. Per arm,
+    scope: the same wait with no check-in blocks for CI_PR. The check-in arms run in process (ci_in_process), so no live gh
+    read runs."""
     problems = []
     arms = (("draft", opened("gh", head=OWN_HEAD, check_in=False)),
             ("read", opened("gh", head=OWN_HEAD, check_in=False) + status_read("checks", CI_PR, "pending")))
@@ -6179,8 +6179,8 @@ def CI207_bare_ready_refused_for_another_pr_still_blocks():
 
 @case
 def CI208_desktop_draft_wait_with_its_own_checkin_prints_nothing_when_the_app_refused_auto_fix_for_it():
-    """CI208. ruling `ci-wait-reads-run-status` (owner, 2026-12-16 19:37 CST: a refused PR gets no Auto-fix ask), for a draft
-    wait. A desktop draft wait with its own CronCreate check-in, whose set_monitor for CI_PR the app refused (unavailable_text,
+    """CI208. decision `ci-wait-reads-run-status`: a PR the app refused Auto-fix for gets no Auto-fix ask, for a draft wait.
+    A desktop draft wait with its own CronCreate check-in, whose set_monitor for CI_PR the app refused (unavailable_text,
     is_error), prints nothing. Control: the same draft and check-in, with the app's refusal for OTHER_URL instead, asks for
     Auto-fix on CI_PR (watched_out_problems)."""
     inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
