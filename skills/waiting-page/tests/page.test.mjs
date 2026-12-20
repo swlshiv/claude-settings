@@ -11949,6 +11949,35 @@ test("a stalled or paused row reads Stalled or Paused in its status, label and m
   }
 });
 
+// Show N more stalled steps redraws Work in progress, and the Live work disclosure is part of that list. Seven stalled steps: five show,
+// and the press shows the rest. The stalled read is set on the built page (withStalled), because the fixture repo has no GitHub name for
+// the build to read its sessions by; the live read stays the build's own.
+// The build reads a live file's age against the real clock, so these live files take readAt from the clock: a fixed date goes stale.
+const freshLive = (over = {}) => liveFile({ readAt: new Date().toISOString(), ...over });
+const SEVEN = ["c1", "s2", "s3", "s4", "s5", "s6", "s7"];
+const sevenStalledPage = () => withStalled(
+  phasePageWithLive(stepsOf(SEVEN.map((id, i) => [id, "cleanup", i + 1, "doing"])), freshLive({ pulls: [], threads: [] })),
+  { why: "", steps: SEVEN.map((id) => ({ id, fix: "todo" })), paused: [], badPause: [], items: [], ...NO_ITEMS });
+test("pressing Show more stalled steps does not close an open Live work disclosure", async (t) => {
+  const page = await open(t, { pageHtml: sevenStalledPage() }); if (!page) return;
+  await openStatus(page);
+  await need(page.locator("details.live"), "the Status tab draws no Live work disclosure, so there is nothing to keep open");
+  await page.locator("details.live > summary").click();
+  assert.equal(await page.locator("details.live").evaluate((d) => d.open), true, "Live work did not open on its summary press");
+  await page.locator("[data-stall-more]").click();
+  assert.equal(await wip(page).locator("li.ws.stl").count(), 7, "Show more stalled steps did not list all seven stalled steps");
+  assert.equal(await page.locator("details.live").evaluate((d) => d.open), true, "Show more stalled steps closed the open Live work disclosure");
+});
+// Control: the same press lists all seven, so the press does reach the list the disclosure sits in.
+test("control: Show more stalled steps lists all seven stalled steps and offers Show fewer", async (t) => {
+  const page = await open(t, { pageHtml: sevenStalledPage() }); if (!page) return;
+  await openStatus(page);
+  assert.equal(await wip(page).locator("li.ws.stl").count(), 5, "Work in progress does not fold seven stalled steps to five");
+  await page.locator("[data-stall-more]").click();
+  assert.equal(await wip(page).locator("li.ws.stl").count(), 7, "Show more stalled steps does not list all seven");
+  assert.match(await wip(page).locator("li.more").textContent(), /Show fewer stalled steps/, "the press does not offer Show fewer stalled steps");
+});
+
 // ---------------------------------------------------------------- the row tint: edges, not background tints, mark a stalled or a paused row (lane status-tab-lists-rebuild)
 // The Status tab's lists draw no row tint (mockup option Edge and mark): a stalled row carries a 3px left edge in --holds, a paused row a
 // 3px edge in --muted, and an in-progress row no tint. Each row is read where its box is drawn, so these cases do not depend on the list
