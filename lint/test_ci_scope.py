@@ -31,7 +31,6 @@ import json
 import os
 import re
 from collections import defaultdict
-from itertools import combinations
 import shutil
 import subprocess
 import tempfile
@@ -49,7 +48,10 @@ import tracked_tree  # noqa: E402  copies the script under test into a scratch t
 import test_nowindow  # noqa: E402  the one home of the whole-repo walk's skip list (SKIP_DIRS)
 import mutate_guard  # noqa: E402  the one home of the path-call names the selector reads (_PATH_NAMES, hooks/mutate_guard.py)
 import merge_tool_copy  # noqa: E402  the merge tool's source files: merge.py and each merge/merge_*.py (testing/merge_tool_copy.py)
-from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser
+from workflow_steps import (  # noqa: E402  the one home of the step parser and of the if: reader
+    SUITE_CMD, if_env, job_block, job_if, job_runs, job_workflow, starting_flags, step_blocks, step_commands, step_key,
+    step_runs, suite_paths, _IfParser)
+from workflow_steps import _IF_FUNCTIONS, _IF_TOKEN, _as_text, _truthy  # noqa: E402,F401  private helpers of the if: reader, kept importable here
 import test_green_head as green_reader  # noqa: E402  the one home of a checks run as the runs read lists it (checks_run)
 import test_windows_split as split  # noqa: E402  the one home of the checks.yml reader and the `if:` evaluator (eval_with)
 SCRIPT = os.environ.get("CI_SCOPE") or os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh")
@@ -1413,18 +1415,6 @@ def whole_tree_steps(text):
             for job in job_names(text) for step in step_blocks(job_block(text, job)) for suite in suite_paths(step) if suite in whole]
 
 
-def starting_flags(job_expr, step_if, flags, names):
-    """-> the smallest tuple of the off flags in `names` that starts the step on a pull request, or None when no set of them does. A
-    step that no flag starts on a pull request (a schedule or dispatch job) has no flag to set, so it is no miss."""
-    off = [n for n in sorted(names) if flags.get(n) == "false"]
-    for size in range(1, len(off) + 1):
-        for combo in combinations(off, size):
-            trial = dict(flags, **{n: "true" for n in combo})
-            if job_runs(job_expr, trial, "pull_request") and step_runs(step_if, trial, "pull_request"):
-                return combo
-    return None
-
-
 def step_misses(rel, flags, steps):
     """-> one line for `rel` naming each whole-tree step that a flag would start on a pull request but that does not start on `flags`,
     with the flags that start it (`a+b` when both are needed). [] when no such step is missed."""
@@ -2293,147 +2283,9 @@ class RecordsFolderDelta(unittest.TestCase):
                     self.assertEqual(differing(got, whole), [], f"a record file beside {other} moved a flag off the whole PR diff: {got}")
 
 
-# The job-level half of the wider skip. A job that holds its steps back with a step-level if still starts a runner, so the skip
-# is read where a job starts: its job-level if, evaluated on the outputs the scope job wrote for the run. _IfParser reads the
-# forms checks.yml's job-level ifs use (names, string literals, ==, !=, !, &&, ||, parentheses, always(), cancelled(),
-# success()). Any other text fails the case; it never reads as true.
-_IF_TOKEN = re.compile(r"==|!=|&&|\|\||\(|\)|!|,|'[^']*'|[A-Za-z_][\w.\-]*(?:\(\))?")
-_IF_FUNCTIONS = {"always()": True, "cancelled()": False, "success()": True}
-
-
-def _as_text(value):
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return str(value)
-
-
-def _truthy(value):
-    return value if isinstance(value, bool) else _as_text(value) != ""
-
-
-class _IfParser:
-    """Recursive descent over one if: expression, without its ${{ }} wrapper. Precedence as GitHub's: ! binds first, then
-    == and !=, then &&, then ||. A name the env does not hold reads as empty, as a missing scope output does."""
-
-    def __init__(self, src, env):
-        self.toks = _IF_TOKEN.findall(src)
-        # Whitespace outside a quoted string is no token; a quoted string keeps its spaces (the suites term pads its suite with them).
-        bare = re.sub(r"'[^']*'|\s+", lambda m: m.group(0) if m.group(0).startswith("'") else "", src)
-        if bare != "".join(self.toks):
-            raise ValueError(f"an if: form this reader does not know: {src!r}")
-        self.env = env
-        self.i = 0
-
-    def peek(self):
-        return self.toks[self.i] if self.i < len(self.toks) else None
-
-    def take(self):
-        tok = self.peek()
-        if tok is None:
-            raise ValueError("an if: ends early")
-        self.i += 1
-        return tok
-
-    def parse(self):
-        value = self.disjunction()
-        if self.peek() is not None:
-            raise ValueError(f"an if: has text after its end: {self.peek()!r}")
-        return _truthy(value)
-
-    # Both operands are parsed before they combine: a short-circuit would leave the right side's tokens unread.
-    def disjunction(self):
-        value = self.conjunction()
-        while self.peek() == "||":
-            self.take()
-            right = self.conjunction()
-            value = _truthy(value) or _truthy(right)
-        return value
-
-    def conjunction(self):
-        value = self.comparison()
-        while self.peek() == "&&":
-            self.take()
-            right = self.comparison()
-            value = _truthy(value) and _truthy(right)
-        return value
-
-    def comparison(self):
-        value = self.unary()
-        if self.peek() in ("==", "!="):
-            op = self.take()
-            same = _as_text(value).lower() == _as_text(self.unary()).lower()
-            return same if op == "==" else not same
-        return value
-
-    def unary(self):
-        if self.peek() == "!":
-            self.take()
-            return not _truthy(self.unary())
-        return self.primary()
-
-    def primary(self):
-        tok = self.take()
-        if tok == "(":
-            value = self.disjunction()
-            if self.take() != ")":
-                raise ValueError("an if: has an open parenthesis")
-            return value
-        if tok.startswith("'"):
-            return tok[1:-1]
-        if tok in _IF_FUNCTIONS:
-            return _IF_FUNCTIONS[tok]
-        if tok == "contains":  # contains(haystack, needle): GitHub's case-insensitive substring test, on two values
-            if self.take() != "(":
-                raise ValueError("an if: has contains without its arguments")
-            haystack = self.primary()
-            if self.take() != ",":
-                raise ValueError("an if: has contains with one argument")
-            needle = self.primary()
-            if self.take() != ")":
-                raise ValueError("an if: has contains with more than two arguments")
-            return _as_text(needle).lower() in _as_text(haystack).lower()
-        if tok.endswith("()"):
-            raise ValueError(f"an if: calls {tok}, which this reader does not know")
-        return self.env.get(tok, "")
-
-
-def if_env(outs, event, results=None):
-    """The names an if: reads: the event, the pull request's draft flag, each scope output of the run, and each job's result.
-    The scope job succeeded unless `results` says otherwise. A name the env does not hold reads as empty."""
-    env = {"github.event_name": event, "github.event.pull_request.draft": False if event == "pull_request" else None}
-    env.update({f"needs.scope.outputs.{name}": value for name, value in outs.items()})
-    env.update({f"needs.{job}.result": result for job, result in {"scope": "success", **(results or {})}.items()})
-    return env
-
-
 def job_names(text):
     """The job keys of checks.yml, in file order: the lines under `jobs:` that open a job."""
     return re.findall(r"^  ([A-Za-z0-9_-]+):\s*$", text.split("\njobs:\n", 1)[-1], re.M)
-
-
-def job_if(text, job):
-    """A job's job-level if: expression, without its ${{ }} wrapper. None when the job has no job-level if."""
-    m = re.search(r"^    if: (.*)$", job_block(text, job) or "", re.M)
-    if m is None:
-        return None
-    raw = m.group(1).strip()
-    wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", raw)
-    return (wrapped.group(1) if wrapped else raw).strip()
-
-
-def job_runs(expr, outs, event, results=None):
-    """True when the job starts on this run: it has no job-level if, or its if: is true on the run's outputs and job results."""
-    return True if expr is None else _IfParser(expr, if_env(outs, event, results)).parse()
-
-
-def step_runs(raw, outs, event):
-    """True when a step whose if: is `raw` (with its ${{ }}) runs on this run. A step with no if: runs, as success() is its default."""
-    if raw is None:
-        return True
-    wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", raw.strip())
-    return _IfParser((wrapped.group(1) if wrapped else raw).strip(), if_env(outs, event)).parse()
 
 
 def running_jobs(text, outs, event):
@@ -2447,27 +2299,10 @@ def rollup_needs(text):
     return re.findall(r"^      - ([\w-]+)$", m.group(1), re.M) if m else []
 
 
-# A suite step runs a test file with python, node or bash: `python3 <path>/test_<name>.py`, `node <path>/test_<name>.mjs`,
-# `node --test <path>/<name>.test.mjs` or `bash <path>/test_<name>.sh`. A lint (check_*.py, map-check.sh), a mod runner
-# (mod-tests.sh) and a mutation script (mutate_sweep.py) are no suite, so they may run on any delta.
-SUITE_CMD = re.compile(r"\b(?:python3?|node|bash)\s+(?:--test\s+)?((?:\S*/)?(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh))\b")  # group 1: the suite's path
-
-
-def step_commands(step):
-    """The command lines of a step's run: a comment line is no command. A block scalar's body is read through run_body, so each
-    line of a multi-line run is a command. The one home of that reading."""
-    return [line.strip() for line in (run_body(step) or "").split("\n") if line.strip() and not line.lstrip().startswith("#")]
-
-
 def runs_suite(step):
     """True when a step runs a test suite: one of its command lines matches SUITE_CMD, so a suite named in a multi-line run still
     counts."""
     return any(SUITE_CMD.search(line) for line in step_commands(step))
-
-
-def suite_paths(step):
-    """The repo path of each test suite a step runs (SUITE_CMD's group 1), in run order, one per command line that names one."""
-    return [m.group(1) for m in (SUITE_CMD.search(line) for line in step_commands(step)) if m]
 
 
 SELECTOR = os.path.join("hooks", "mutate_guard.py")
