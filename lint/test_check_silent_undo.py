@@ -1504,10 +1504,11 @@ class Unknown(unittest.TestCase):
         return code, out.getvalue()
 
     def test_unknown_exit_codes(self):
+        # Exit 2 is the repo's unknown code (a read that could not run, never a finding). A ready row reads exit 1 as fail.
         self.assertEqual(self.run_main(False)[0], 0)
-        self.assertEqual(self.run_main(True)[0], 1)
+        self.assertEqual(self.run_main(True)[0], 2, "CI=1 with an unknown read did not exit 2, the unknown code")
         code, out = self.run_main(False, "--strict")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2, "--strict with an unknown read did not exit 2, the unknown code")
         self.assertIn("UNKNOWN", out)
 
 
