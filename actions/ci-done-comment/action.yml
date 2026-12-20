@@ -27,6 +27,7 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         NEEDS: ${{ inputs.needs }}
+        WORKFLOWS: ${{ github.workspace }}/.github/workflows
         JOB: ${{ inputs.job }}
         PR: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}
@@ -40,6 +41,7 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         NEEDS: ${{ inputs.needs }}
+        WORKFLOWS: ${{ github.workspace }}/.github/workflows
         JOB: ${{ inputs.job }}
         PR: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}

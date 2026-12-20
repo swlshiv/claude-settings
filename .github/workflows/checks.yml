@@ -224,7 +224,7 @@ jobs:
           job: scope
 
   checks:
-    name: "Linux: lint checks (1 of 4)"
+    name: "Linux: lint checks"
     runs-on: ubuntu-latest
     # Waits for scope alone, so a guard shard that is slow or red holds back none of this job's lint suites. The Debt retire check, which reads
     # the shards' results, runs in checks-debt-retire. A scope that did not succeed skips this job, since a job whose steps all skip reads success.
@@ -675,7 +675,7 @@ jobs:
           job: checks
 
   checks-2:
-    name: "Linux: lint checks (2 of 4)"
+    name: "Linux: Stop-hook and record tool suites"
     runs-on: ubuntu-latest
     # The Refusal settle through Verdict runner suites of the old `checks` job, split off for wall time (the old job took 38.2 min at the median). merge.lintJobs
     # (.github/stamp.json) names checks to checks-4 as the lint family, so `ci-job checks --lint` plans the lint steps of all four.
@@ -855,7 +855,7 @@ jobs:
           job: checks-2
 
   checks-3:
-    name: "Linux: lint checks (3 of 4)"
+    name: "Linux: CI and lint tool suites"
     runs-on: ubuntu-latest
     # The Wait-pid through Mutant anchor census suites of the old `checks` job. See checks-2 for why it split.
     needs: [scope]
@@ -1150,7 +1150,7 @@ jobs:
 
   # The Stop-hook guard fixture suite, a lint-family job of its own (merge.lintJobs): split off checks-2 for wall time.
   checks-4:
-    name: "Linux: lint checks (4 of 4)"
+    name: "Linux: Stop-hook guard suite"
     runs-on: ubuntu-latest
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
@@ -1561,7 +1561,7 @@ jobs:
 
   # The janitor, mutation, skills, actions-script, PowerShell and mod suites of the old `checks` job. See checks-hooks for why it split.
   checks-rest:
-    name: "Linux: other suites (1 of 2)"
+    name: "Linux: janitor, mutation and skill suites"
 
     runs-on: ubuntu-latest
     needs: scope
@@ -1699,7 +1699,7 @@ jobs:
 
   # The two longest suites of checks-rest, split off it for wall time.
   checks-rest-2:
-    name: "Linux: other suites (2 of 2)"
+    name: "Linux: mutation CI and sim-test suites"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -3008,7 +3008,7 @@ jobs:
   # while, and that hid eleven suites behind it that never ran on Windows at all. A
   # job that stops at its first red step proves nothing about the suites behind it.
   checks-windows:
-    name: "Windows: platform suites"
+    name: "Windows: install.sh and mod suites"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -4331,7 +4331,7 @@ jobs:
   # the cost is Windows process start, so a split is a bandaid. checks-windows-rest-2 split again into -2 and -3 for wall time (ruling 70a, owner,
   # 11:46 CST Dec 3, 2026). Each suite runs in exactly one of checks-windows-rest and -2 to -5 (lint/test_windows_rest_split.py).
   checks-windows-rest:
-    name: "Windows: other suites (1 of 5)"
+    name: "Windows: hook, judge and mail suites"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -4477,7 +4477,7 @@ jobs:
 
   # The second part of the Windows rest suites: the Guard wrappers, verdict runner, janitor and record stamp suites. Same scope flag and step shape as checks-windows-rest.
   checks-windows-rest-2:
-    name: "Windows: other suites (2 of 5)"
+    name: "Windows: wrapper, janitor and stamp suites"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -4564,7 +4564,7 @@ jobs:
   # The third part of the Windows rest suites, split out of checks-windows-rest-2 for wall time (ruling 70a, owner, 11:46 CST Dec 3, 2026):
   # the Session start notice suite and the Stop-hook suites. It reads checks-windows-rest-2's scope flag, which repeats the rest flag.
   checks-windows-rest-3:
-    name: "Windows: other suites (3 of 5)"
+    name: "Windows: session start and Stop-hook suites"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -4642,7 +4642,7 @@ jobs:
 
   # The fourth part of the Windows rest suites: the four longest of checks-windows-rest, under its scope flag.
   checks-windows-rest-4:
-    name: "Windows: other suites (4 of 5)"
+    name: "Windows: handoff, CI wake and lease suites"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -4690,7 +4690,7 @@ jobs:
 
   # The Stop-hook guard fixture suite on Windows, in a job of its own, split off checks-windows-rest-3 under the same scope flag.
   checks-windows-rest-5:
-    name: "Windows: other suites (5 of 5)"
+    name: "Windows: Stop-hook guard suite"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}

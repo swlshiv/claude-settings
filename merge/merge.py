@@ -2309,7 +2309,7 @@ class Host:
                 jobs[j["name"]] = j
         read, names = {}, check_names(getattr(self, "cwd", None))
         for job, group in groups.items():
-            j = jobs.get(names.get(job, job))  # the ready rows name a job by its id; its job row carries its name
+            j = row_of(jobs, names, job)  # the ready rows name a job by its id
             if not j or j.get("conclusion") not in ("success", "failure"):
                 continue
             steps = {st.get("name"): st for st in j.get("steps") or []}
@@ -5770,11 +5770,15 @@ def check_names(cwd=None):
     from workflow_steps import folder_job_names
     return folder_job_names(str(flow))
 
+def row_of(rows, names, job):
+    """-> the value `rows` holds for `job`, a job id: under the name checks.yml gives it (`names`, check_names), else under the id (a head pushed before checks.yml named its jobs), else None."""
+    return rows.get(names.get(job, job)) or rows.get(job)
+
 def ran_job(host, sha, job):
-    """True when the check rows `host` read for `sha` (Host.head_state, no new read) hold a passing row of `job`, a job id: its rows carry the name checks.yml gives it (check_names). A skipped row is no run: checks.yml skips its `checks` job on a
+    """True when the check rows `host` read for `sha` (Host.head_state, no new read) hold a passing row of `job`, a job id (row_of). A skipped row is no run: checks.yml skips its `checks` job on a
     records-only delta, so a green rollup over that skip proves no suite. A host that kept no rows for `sha` (a fake, or a read that failed) is False, so the head stays unproven."""
-    name = check_names(getattr(host, "cwd", None)).get(job, job)
-    return any(b == "pass" for b, _ in (getattr(host, "head_rows", None) or {}).get(sha, {}).get(name, []))
+    rows = (getattr(host, "head_rows", None) or {}).get(sha, {})
+    return any(b == "pass" for b, _ in row_of(rows, check_names(getattr(host, "cwd", None)), job) or [])
 
 CANCELLED = "cancelled"  # GitHub's conclusion of a cancelled run or job: judge_runs words a cancelled run with it, and it is the key of clear_rule.CONCLUSION_BUCKET
 
