@@ -39,6 +39,7 @@ import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing
 import cost_probe  # noqa: E402  the one home of the child-start counter (testing/cost_probe.py)
 
 layout = trg.RG.layout  # the module the guard reads the writer key from, so this file reads the same key
+commanded_addresses = trg.commanded_addresses  # the `--to` address a mail send's command names (test_report_guard, one home)
 FIXTURE_WRITER = "session_pagewriter1"  # the fixture repo's page writer: no live session holds this id
 OTHER_ID = "session_notthewriter"  # a delivered send's target that is not the page writer
 PARENT_ID = "session_parent1"  # the parent id a triage session's own record names
@@ -103,6 +104,7 @@ class PickFixture(trg.SameTurnWriter):
 
     PICK = trg.QuestionReachesPageTests.CHAT_PICK  # the chat form a counted send to the writer requires
     reply = trg.QuestionReachesPageTests.reply
+    mail_send = trg.QuestionReachesPageTests.mail_send  # the Bash `mail send` record, one home (test_report_guard)
     make_repo = trg.QuestionReachesPageTests.make_repo
     PAGE = trg.QuestionReachesPageTests.PAGE
     NO_KEY = trg.QuestionReachesPageTests.NO_KEY
@@ -323,11 +325,17 @@ LEASE_HOLDER = "0c7b4e1a-5d2f-4a8e-9b63-3f1e2d4c5a60"
 LEASE_ID = "local_" + LEASE_HOLDER  # the send id that lease names: the page writer while the lease is live
 NO_ID_HOLDER = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a lease holder that is a bare uuid with no `local:` line: no send id
 NO_QUESTION = "> **Done** BUILT abc123\n> **Next** wait"  # a reply that asks nothing: the check returns before any read
+CLOUD_HOLDER = "session_5leasewriter"  # the cloud session cloud_lease names: its holder line is its send id, so `cloud/<id>` names it
 
 
 def live_lease(local=LEASE_ID):
     """The triage lease a desktop session holds: the bare holder, and the `local:` line that names its send id."""
     return lease_fixture.lease_text("triage", LEASE_HOLDER, "triage", local=local)
+
+
+def cloud_lease():
+    """The triage lease a cloud session holds: no `local:` line, so its `session_<digit>` holder is the send id."""
+    return lease_fixture.lease_text("triage", CLOUD_HOLDER, "triage")
 
 
 class LeaseWriterTests(PickFixture, unittest.TestCase):
@@ -384,7 +392,9 @@ class LeaseWriterTests(PickFixture, unittest.TestCase):
 
     def test_lw_send_to_the_lease_id_passes_when_delivered_and_not_without_a_result(self):
         # Catches: a send to the live lease's id counted without its result, so a send that never reached the writer
-        # passes; and a delivered send to that id refused. Control: the same delivered send passes when the key names it.
+        # passes; a delivered send to that id refused; and a Bash `mail send --to cloud/<holder>` counted without
+        # bin/mail's success line, or to another session, when the lease's holder is a cloud session. Control: the same
+        # delivered send passes when the key names it.
         self.assertEqual(self.control_refusal("key_control", LEASE_ID, self.delivered_to(LEASE_ID)), "",
                          "scope: a delivered desktop send to the key's id was refused, so the send's shape is not read")
         root = self.lease_root("lease_send", live_lease())
@@ -393,6 +403,26 @@ class LeaseWriterTests(PickFixture, unittest.TestCase):
         self.assertNotEqual(refusal, "", "a send to the live lease's id with no result passed the pick check")
         refusal = self.question_refusal(root, self.delivered_to(LEASE_ID))
         self.assertEqual(refusal, "", "a delivered send to the live lease's id %s was refused: %s" % (LEASE_ID, refusal))
+        cloud = self.lease_root("lease_mail", cloud_lease())
+        self.assert_row(cloud, CLOUD_HOLDER)
+        ours, other = "cloud/" + CLOUD_HOLDER, "cloud/session_other9"
+        shapes = (("mail send to the lease holder, with its success line",
+                   self.mail_send(ours, "sent 0123456789ab to " + ours), {ours}, True),
+                  ("mail send to the lease holder, with no success line",
+                   self.mail_send(ours, "not sent: the mail ref kept moving, 5 tries"), {ours}, False),
+                  ("mail send to another session, with its success line",
+                   self.mail_send(other, "sent 0123456789ab to " + other), {other}, False))
+        for label, act, read, counted in shapes:
+            with self.subTest(shape=label):
+                self.assertEqual(commanded_addresses(act), read, "scope: the command does not name the address the case expects")
+                if counted:
+                    self.assertEqual({a for addrs, _ in transcript.mail_sends(act).values() for a in addrs}, read,
+                                     "scope: transcript.mail_sends does not read this send as sent")
+                refusal = self.question_refusal(cloud, act)
+                if counted:
+                    self.assertEqual(refusal, "", "%s was refused: %s" % (label, refusal))
+                else:
+                    self.assertNotEqual(refusal, "", "%s passed the pick check" % label)
 
     def test_lw_green_an_inactive_send_to_the_lease_id_passes(self):
         # Catches: a send to the live lease's id that failed as session_inactive refused, though the writer is gone and
