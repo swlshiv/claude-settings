@@ -893,7 +893,7 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
         raise Stop("unknown - the artifacts registry cannot be read: %s" % err, UNKNOWN)
     if not entries:
         raise Stop("unknown - %s has no artifacts registry entry to export" % root, UNKNOWN)
-    if account is not None and not any(link["account"] == account for entry in entries for link in entry["links"]):
+    if account is not None and not any(layout.link_for_account(entry["links"], account) is not None for entry in entries):
         # a mistyped or empty label would otherwise skip every entry and still exit 0, which reads as a clean copy
         raise Stop("unknown - --account %r matches no link of any registry entry, so nothing was exported" % account, UNKNOWN)
     worst, held_any, unchecked = 0, False, False
@@ -903,7 +903,7 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
         if entry["export"] is False:  # held in the registry, never exported: no folder needed, nothing written
             print("%s: skipped - no export" % name)
             continue
-        if account is not None and not any(link["account"] == account for link in entry["links"]):
+        if account is not None and layout.link_for_account(entry["links"], account) is None:
             # no link for this account, so this session cannot read the page: no folder needed
             print("%s: skipped - no link for account %s; rebuild it from git and add the link" % (name, account))
             continue

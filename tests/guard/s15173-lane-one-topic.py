@@ -29,9 +29,10 @@ def step_allow(name, transcript, message, target=ROLE_OTHER, env_path=fake_gh_pa
 
 
 # Refused: the brief's topic differs from the lane's. Each brief names the lane's own step, so a match on the step
-# alone cannot pass it.
+# alone cannot pass it. The refusal also tells the sender to tell the refused lane that its work moved.
 step_refuse("a brief for topic colors to a lane on topic icons is refused, though it names the lane's own step",
-            role_path("step-topic-lane"), "Lane brief: icon-a. Topic: colors.")
+            role_path("step-topic-lane"), "Lane brief: icon-a. Topic: colors.",
+            carries=("tell the refused lane", "moved"))
 # Refused, and the steer says to start one with create_session: the sender already holds a lane, so a new lane is the
 # right next step here. The create_session start's reason is split from this one, so the steer must stay on this side.
 step_refuse("a brief for topic colors to a lane on topic icons keeps the steer to start one with create_session",

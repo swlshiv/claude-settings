@@ -1515,6 +1515,24 @@ def _join_parts(call):
     return func.value.value, call.args[0].elts
 
 
+def _family_rebinds(tree):
+    """-> {name: (family module, the family's name)} for each module-level `name = <handle>.attr` whose handle is bound at module
+    level to `load_family("merge/<file>.py")` (decision merge-split-by-family). The family module is the file's name without `.py`.
+    Any handle name counts: merge.py binds one per family, and the scan reads each the same way."""
+    handles = {}
+    for node in _own(tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) and node.value.func.id == "load_family" \
+                and node.value.args and isinstance(node.value.args[0], ast.Constant) and isinstance(node.value.args[0].value, str):
+            handles[node.targets[0].id] = node.value.args[0].value.rsplit("/", 1)[-1][:-len(".py")]
+    rebinds = {}
+    for node in _own(tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                and isinstance(node.value, ast.Attribute) and isinstance(node.value.value, ast.Name) and node.value.value.id in handles:
+            rebinds[node.targets[0].id] = (handles[node.value.value.id], node.value.attr)
+    return rebinds
+
+
 class _Module:
     """One hooks module, read with ast: its module-level values, its functions and its imports."""
 
@@ -1544,6 +1562,7 @@ class _Module:
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     self.module_alias[alias.asname or alias.name] = alias.name.split(".")[-1]
+        self.family_rebinds = _family_rebinds(self.tree)  # name -> (family module, its name): merge.py's `name = <handle>.name`
         self.parents, self.name_loads = {}, {}
         for node in ast.walk(self.tree):
             for child in ast.iter_child_nodes(node):
@@ -1755,7 +1774,10 @@ class _Reasons:
         return _union([self._value(v, None, None, hmod, self._no_locals, depth) for v in values])
 
     def _home(self, mod, name, depth=0):
-        """(module, values) where a module-level name is bound, following `from` imports."""
+        """(module, values) where a module-level name is bound, following `from` imports and merge.py's family rebinds."""
+        if name in mod.family_rebinds and depth < MAX_DEPTH and mod.family_rebinds[name][0] in self.world:
+            src, orig = mod.family_rebinds[name]
+            return self._home(self.world[src], orig, depth + 1)
         if name in mod.values:
             return mod, mod.values[name]
         if name in mod.from_names and depth < MAX_DEPTH and mod.from_names[name][0] in self.world:
@@ -1764,6 +1786,9 @@ class _Reasons:
         return None
 
     def _function(self, name, mod, depth=0):
+        if name in mod.family_rebinds and depth < MAX_DEPTH and mod.family_rebinds[name][0] in self.world:
+            src, orig = mod.family_rebinds[name]
+            return self._function(orig, self.world[src], depth + 1)
         if name in mod.defs:
             return mod, mod.defs[name]
         if name in mod.from_names and depth < MAX_DEPTH and mod.from_names[name][0] in self.world:
@@ -2269,10 +2294,19 @@ class _Helpers:
         params, locs = set(_param_names(d)), self.reasons.locals_of(d, self.mod)
         return any(_params_reaching(msg, params, locs) for msg in self.messages(d))
 
-    def _called_only(self, callee, param):
+    def _called_only(self, callee, param, cmod):
         uses = [n for n in ast.walk(callee) if isinstance(n, ast.Name) and n.id == param]
-        return bool(uses) and all(isinstance(self.mod.parents.get(id(n)), ast.Call)
-                                  and self.mod.parents[id(n)].func is n for n in uses)
+        return bool(uses) and all(isinstance(cmod.parents.get(id(n)), ast.Call)
+                                  and cmod.parents[id(n)].func is n for n in uses)
+
+    def _callee(self, call):
+        """(module, def) that a call of a plain name runs: a def of this module, or the family def that merge.py's rebind
+        names (decision merge-split-by-family). A callback passed to a family def is read there, so its calls reach here."""
+        lex = self.lexical(call.func.id, call)
+        if lex is not None or call.func.id not in self.mod.family_rebinds:
+            return self.mod, lex
+        found = self.reasons._function(call.func.id, self.mod)
+        return found if found is not None else (self.mod, None)
 
     def _reference(self, ref):
         """Classify one read of a name that may be a def: a call of it, or an argument that binds it to a
@@ -2285,9 +2319,9 @@ class _Helpers:
         if isinstance(parent, ast.Call) and parent.func is ref:
             ok = True
         elif isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
-            callee = self.lexical(call.func.id, call)
+            cmod, callee = self._callee(call)
             param = next((p for p, arg in _call_args(call, callee) if arg is ref), None) if callee else None
-            ok = param is not None and self._called_only(callee, param)
+            ok = param is not None and self._called_only(callee, param, cmod)
             if ok:
                 self.binds.setdefault((id(callee), param), {})[id(target)] = target
         else:
@@ -3409,6 +3443,47 @@ class FamilyFileStopTests(unittest.TestCase):
         src = 'def helper(x):\n    return _m.git(x, "status")\n'
         self.assertEqual(status_of(src, "merge_lane_lint:helper", extra={"merge": FAMILY_MERGE}, module="merge_lane_lint"), [],
                          "a family file's `return _m.git(...)` is no refusal site: git is no stop class of merge.py")
+
+
+class FamilyRebindTests(unittest.TestCase):
+    """merge.py binds each name a family file defines as `name = <handle>.name` (decision merge-split-by-family). A call of that name,
+    or a read of it, in merge.py runs the family's own def or value, so the scan follows the rebind to the family file, for every
+    handle that load_family returns. The text the family gives is read where merge.py prints it."""
+
+    QUEUE_REBIND = FAIL + '_q = load_family("merge/merge_queue.py")\nqueue_clash = _q.queue_clash\nQUEUED = _q.QUEUED\n'
+    PROSE_REBIND = FAIL + '_pj = load_family("merge/merge_prose_judge.py")\njudge_lines = _pj.judge_lines\n'
+    QUEUE_FAMILY = 'def queue_clash(b):\n    return "the head clashes with an entry ahead"\nQUEUED = "queued, not merged"\n'
+    PROSE_FAMILY = 'def judge_lines(b):\n    return "no readable verdict"\n'
+
+    def test_a_call_of_a_family_def_with_an_uncited_return_is_no_cite(self):
+        src = body_src('    fail(queue_clash(b))\n', self.QUEUE_REBIND)
+        self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": self.QUEUE_FAMILY}, module="merge"), ["no cite"],
+                         "merge.py's call of a family def through its rebind reads the family's return as unknown, so the refusal is not read")
+
+    def test_a_call_of_a_family_def_with_a_cited_return_passes(self):
+        family = self.QUEUE_FAMILY.replace("an entry ahead", "an entry ahead (decision alpha)")
+        src = body_src('    fail(queue_clash(b))\n', self.QUEUE_REBIND)
+        self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": family}, module="merge"), ["cited"],
+                         "a cite in the family's return, read through the rebind, is a cite")
+
+    def test_a_family_handle_with_another_name_is_followed_too(self):
+        src = body_src('    fail(judge_lines(b))\n', self.PROSE_REBIND)
+        self.assertEqual(status_of(src, "merge:go", extra={"merge_prose_judge": self.PROSE_FAMILY}, module="merge"), ["no cite"],
+                         "the rebind follows whichever handle load_family returned, not only _q")
+
+    def test_a_family_value_read_through_its_rebind_is_read(self):
+        src = body_src('    fail(QUEUED)\n', self.QUEUE_REBIND)
+        self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": self.QUEUE_FAMILY}, module="merge"), ["no cite"],
+                         "a value the family gives, read through merge.py's rebind, is read as its text")
+
+    def test_a_nested_def_passed_to_a_family_def_is_read_at_its_own_calls(self):
+        # merge.py's confirm passes its nested fail to enqueue_step, which lives in the family file: the callee is the family def,
+        # so fail is no hidden helper, and its calls in merge.py are read with their text.
+        rebind = '_q = load_family("merge/merge_queue.py")\nenqueue_step = _q.enqueue_step\n'
+        src = body_src('    def fail(why):\n        raise Stop(why)\n    enqueue_step(b, fail)\n    fail("no cite")\n', rebind)
+        self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": 'def enqueue_step(b, fail):\n    fail("see decision alpha")\n'},
+                                   module="merge"), ["no cite"],
+                         "a nested def that merge.py passes to a family def is read at its own calls in merge.py, as a helper of go")
 
 
 class RefusePrintTests(unittest.TestCase):

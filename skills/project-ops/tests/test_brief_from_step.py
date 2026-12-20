@@ -20,6 +20,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
@@ -567,6 +568,17 @@ class StepFields(BriefCase):
                          % len(prior))
         self.assertRegex(prior[0], r"^Prior work:\s*<[^>]+>$",
                          "the Prior work line is not a placeholder the coordinator fills: %r" % prior[0])
+
+    def test_the_give_back_line_names_the_step_lease_as_step_lease_name_gives_it(self):
+        """The helper is patched to a name the template cannot spell, so a template that keeps its own step-<slug>
+        copy of the lease name fails here, by the assert, and a template that takes the helper's name passes."""
+        marker = "lease-marker-" + SLUG
+        with mock.patch.object(shared_names, "step_lease_name", lambda slug: "lease-marker-" + slug):
+            out = self.build(self.make_repo(step=step_doc()))
+        give_back = [line for line in out.splitlines() if "lease give back" in line]
+        self.assertEqual(len(give_back), 1, "the lane brief has %d give-back lines, want one" % len(give_back))
+        self.assertIn("lease give back " + marker, give_back[0],
+                      "the give-back line does not name the step lease as step_lease_name gives it: %r" % give_back[0])
 
 
 class StoreStates(BriefCase):
