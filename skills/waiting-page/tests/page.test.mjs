@@ -5891,7 +5891,7 @@ for (const [w, h] of LAND_SIZES) {
     for (const count of [3, 5, 14]) {
       if (w !== 390 && count === 3) continue;
       const kind = count === 14 ? "a bar Send of 14 picks" : `${count} comment receipts`;
-      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${kind}: after the Send lands at the newest receipt's top edge, its headline lies in the list's visible area, and a pick's stamp does too`, async (t) => {
+      test(`strip polish: earlier line: ${scheme}: ${w} by ${h}, ${kind}: after the Send lands at the newest receipt's top edge, its headline lies in the list's visible area, and ${count === 14 && h <= 500 ? "no stamp is drawn" : "a pick's stamp does too"}`, async (t) => {
         const items = count === 14 ? DENSE_PICKS() : count === 5 ? STACK : EAR_THREE;
         const page = await open(t, { items, viewport: { width: w, height: h }, hasTouch: true, scheme }); if (!page) return;
         if (count === 14) await pickAndSend(page, items, 1); else await stackComments(page, items);
