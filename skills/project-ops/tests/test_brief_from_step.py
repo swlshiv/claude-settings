@@ -95,6 +95,12 @@ Q_RELAYED = "Owner words relayed by the coordinator: keep the drain small."
 AT_RELAYED = "2026-11-12T17:17:00-06:00"
 RELAYED = "relayed by lane bg-tail-loses-verdict, 11:51 CST Nov 13; not a direct owner quote"
 UNREADABLE = "roadmap/rulings/unreadable-one.json"  # a ruling file that is not JSON
+FORK = "roadmap-fork"  # a fork's record branch: the layout extras key names it, and its remote-tracking ref holds the steps
+FORK_TRACKING = "refs/remotes/origin/" + FORK
+DEFAULT_TRACKING = "refs/remotes/" + fixture.ruled_store.STORE_REF  # the remote-tracking ref of the default record branch
+STEP_PATH = "roadmap/data/steps/%s.json" % SLUG  # the step file of SLUG on a record branch
+DECOY = "Decoy step on the default record branch"  # the title a brief for a fork never prints
+DECOY_FORK = "Decoy step on the fork record branch"  # the title a brief with --ref never prints
 MODEL_NAME = re.compile(r"sonnet|haiku|opus", re.I)
 # The R9 ruling's own words and time, copied from roadmap/rulings/r9.json on origin/roadmap,
 # so no test reads that branch.
@@ -354,6 +360,14 @@ class BriefCase(unittest.TestCase):
             files["roadmap/data/steps/%s.json" % SLUG] = json.dumps(step, indent=2)
         files.update(fixture.ruling_files(rulings or {}))
         fixture.point_ref(repo, "refs/heads/" + REF, files, self.root)
+        return repo
+
+    def record_repo(self, record_branch, titles):
+        """A repo whose layout extras name `record_branch` (None writes no key), with a step file titled titles[ref] on each
+        full ref in `titles`: a remote-tracking ref a default read uses, or a local branch that a --ref names."""
+        repo = fixture.RepoCase.make_repo(self, "record", record_branch=record_branch)  # the one writer of the extras key
+        for ref, title in titles.items():
+            fixture.point_ref(repo, ref, {STEP_PATH: json.dumps(step_doc(title=title), indent=2)}, self.root)
         return repo
 
     def transcript(self, name, lines):
@@ -808,6 +822,48 @@ class Cli(BriefCase):
         self.assertEqual(data.get("subagent_type"), "builder", "--json does not name the agent type")
         self.assertRegex(str(data.get("model")), MODEL_NAME, "--json names no model from the round table")
         self.assertTrue(data.get("effort"), "--json names no effort from the round table")
+
+
+class RecordBranch(BriefCase):
+    """The default record branch: a brief with no --ref reads the branch the record-branch key names (lint/layout.py), and a
+    key that names no branch exits 1 with the reason. --ref still names the ref it is given."""
+
+    def test_default_read_follows_a_fork_record_branch_key(self):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        repo = self.record_repo(FORK, {DEFAULT_TRACKING: DECOY, FORK_TRACKING: TITLE})
+        self.assertEqual(layout.record_branch(repo), FORK, "scope: the extras file does not name the fork")
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", FORK_TRACKING + ":" + STEP_PATH), "blob",
+                         "scope: the fork's ref holds no step file")
+        done = cli(SLUG, "--repo", repo)
+        self.assertEqual(done.returncode, 0, "a brief with no --ref on a fork record branch did not exit 0: %s"
+                         % done.stderr.strip())
+        self.assertIn(TITLE, done.stdout, "a brief with no --ref read the default record branch, not the fork's")
+
+    def test_default_read_follows_the_fork_key_with_repo_in_a_subfolder(self):
+        repo = self.record_repo(FORK, {DEFAULT_TRACKING: DECOY, FORK_TRACKING: TITLE})
+        sub = os.path.join(repo, "sub")
+        os.makedirs(sub)
+        self.assertFalse(os.path.exists(os.path.join(sub, ".git")), "scope: the subfolder holds a .git entry")
+        done = cli(SLUG, "--repo", sub)
+        self.assertEqual(done.returncode, 0, "a brief with --repo in a subfolder of a fork did not exit 0: %s"
+                         % done.stderr.strip())
+        self.assertIn(TITLE, done.stdout, "a brief with --repo in a subfolder read the default record branch, not the fork's")
+
+    def test_a_record_branch_key_that_is_no_branch_name_exits_1_with_the_reason(self):
+        repo = self.record_repo("roadmap fork", {DEFAULT_TRACKING: TITLE})
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", DEFAULT_TRACKING + ":" + STEP_PATH), "blob",
+                         "control: the default ref holds the step, so a read that ignores the key succeeds")
+        done = cli(SLUG, "--repo", repo)
+        self.assertEqual(done.returncode, 1, "a record-branch key that is no branch name did not exit 1 (exit %d)"
+                         % done.returncode)
+        self.assertIn("the record branch cannot be read", done.stderr,
+                      "the message does not name the unreadable record branch: %s" % done.stderr.strip())
+
+    def test_ref_flag_still_wins_over_a_fork_record_branch_key(self):
+        repo = self.record_repo(FORK, {"refs/heads/" + REF: TITLE, DEFAULT_TRACKING: DECOY, FORK_TRACKING: DECOY_FORK})
+        done = cli(SLUG, "--repo", repo, "--ref", REF)
+        self.assertEqual(done.returncode, 0, "a brief with --ref %s did not exit 0: %s" % (REF, done.stderr.strip()))
+        self.assertIn(TITLE, done.stdout, "--ref %s did not name its own ref" % REF)
 
 
 class FixedLayout(BriefCase):

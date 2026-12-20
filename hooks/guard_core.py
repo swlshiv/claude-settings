@@ -2532,8 +2532,10 @@ DESIGNER_ROLE = "designer"
 REFUTER_ROLE = "refuter"
 # The spawn roles that make nothing, so a spawn of one names no prior work (rule spawn-searches-existing-builds, owner
 # 22:29 CST Dec 5 2026: every spawn gets the check unless it is named here; first ruled 21:54 CST, page item 921 pick a).
-# A docs reader (claude-code-guide) and a web reader (web-fetch) make nothing either. A record-writer writes notes, debts,
-# decisions and steps, which get no write-time gate (owner, 08:54 CST Dec 17 2026, decision check-before-add rulings 15:03 Dec 2 and 18:16 Dec 5).
+# A docs reader (claude-code-guide) and a web reader (web-fetch) make nothing either. Notes, debts, decisions and steps
+# get no write-time gate, and a record-writer writes the first three (owner, 08:54 CST Dec 17 2026, decision check-before-add
+# rulings 15:03 Dec 2 and 18:16 Dec 5). Its write tools refuse it a new capability file (owner, 19:25 CST Dec 19 2026,
+# decision spawn-searches-existing-builds).
 # Lowercase, since the guard matches the role without case. A fix check is a reviewer spawn. The one home of the list.
 PRIOR_WORK_EXEMPT_ROLES = ("reviewer", "explore", REFUTER_ROLE, "design-reviewer", "claude-code-guide", "web-fetch", "record-writer")
 
