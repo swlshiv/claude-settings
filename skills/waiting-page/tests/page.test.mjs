@@ -5715,6 +5715,9 @@ for (const w of [700, 1020, 1100]) {
 
 // A bar Send of 14 picks, two of them blocking. Its receipt is one block. Where it is taller than the scrolling part, the part lands at the
 // receipt's top after the Send, so the headline, the stamp, Undo and Close are in view when it lands, and Undo and Close are 44 px tall.
+// A receipt at 500px high or less takes the short form, which draws no stamp (page.html's .bar .stamp rule under max-height 500px). That screen
+// waits for the newest headline; a taller one waits for the stamp.
+const waitLanded = (page, h) => (h <= 500 ? page.locator("#sent .sent-line b").last() : page.locator("#sent .stamp").first()).waitFor();
 const DENSE_PICKS = () => Array.from({ length: 14 }, (_, i) => mk("q" + i, i + 1, { added: NEW_ADDED, ...(i < 2 ? { holds: "A lane waits." } : {}) }));
 for (const h of [844, 700, 600]) {
   test(`strip polish: earlier line: 390 by ${h}, a bar Send of 14 picks with 2 blocking items: after the Send the headline, stamp, Undo and Close are in view, and Undo and Close are 44 px tall`, async (t) => {
@@ -5752,7 +5755,7 @@ test("strip polish: earlier line: 1280 by 260, a bar Send of 14 picks with 2 blo
   const page = await open(t, { items, viewport: { width: 1280, height: 260 } }); if (!page) return;
   for (const it of items) await choose(page, it, "a");
   await send(page);
-  await page.locator("#sent .stamp").first().waitFor();
+  await waitLanded(page, 260);
   await waitFrames(page);
   await ensureScroller(page);
   const landed = await newestButtons(page);
@@ -6141,7 +6144,7 @@ async function barSendChips(t, n, w, h) {
   const page = await open(t, { items: DENSE_PICKS().slice(0, n), viewport: { width: w, height: h }, hasTouch: true }); if (!page) return;
   for (const it of DENSE_PICKS().slice(0, n)) await choose(page, it, "a");
   await send(page);
-  await page.locator("#sent .stamp").first().waitFor();
+  await waitLanded(page, h);
   await waitFrames(page);
   const m = await page.evaluate(() => ({
     lists: [...document.querySelectorAll("#sent .sent-list")].map((e) => ({ sh: e.scrollHeight, ch: e.clientHeight, chips: e.children.length })),
