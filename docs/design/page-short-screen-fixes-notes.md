@@ -58,7 +58,7 @@ at 480x320, the copy box 17% and 57% in view, and the ask receipt's first line 0
 - Built, while `.crowded` is set and Copy answers shows: the note's own row is dropped, so the note sits beside Copy
   answers and Send (page.html:656), and Copy answers and Send take 8px sides (page.html:657). At 520px wide or less
   without `.crowded`, the note keeps its own row (page.html:651), as today.
-- Design, measured in the mockup (the refused-Send page cases, `REFUSED_SEND_CASES` at 360x300 and 480x320, run `underLimitWithReceipts`: the bar's cap, the Send row at 99% or more in view, and receipt parts that scroll inside their boxes. They do not assert the ask receipt's first line; a test-author is adding that assert, and it is not on the branch yet. The mockup's numbers are not re-measured on the page): the row keeps its 52px, so
+- Design, measured in the mockup (the refused-Send page cases, `REFUSED_SEND_CASES` at 360x300 and 480x320, run `underLimitWithReceipts`: the bar's cap, the Send row at 99% or more in view, and receipt parts that scroll inside their boxes, and then assert the ask receipt's first line at 99% or more in view. The mockup's numbers are not re-measured on the page): the row keeps its 52px, so
   the floor, the ask receipt's first line and the newest send all hold as ruled. Copy answers stays a full 44px
   button. Its press still says "Copied. Paste it in chat." where it was pressed (rule `ux-answer-at-press`). With 16px
   sides, DejaVu Sans at 360x300 made "Copied. Paste it in chat." wrap to three lines (row 71px, ask receipt's first
