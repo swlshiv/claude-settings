@@ -36,6 +36,18 @@ LANE_EFFORT_FIELD = "high"
 # A lane start's title opens with `Lane <branch slug>:` (rule lane-title-slug). Every lane start case carries it, so a
 # case that expects another rule names only its own cause.
 LANE_TITLE = "Lane lane-title-slug: do the task in the brief file"
+# The open pull requests of the lane's cs-repo, for lane-step-dup-pr: a stand-in for claude-settings with none open. A start
+# that names a brief step reads them, and with no stand-in that read fails on a machine with no gh (as CI's), so the start is
+# refused. Defined here, ahead of the cases that use it, so one home serves s29666, s30130 and s43500.
+LANE_START_GH = os.path.join(ROOT, "lanestart-gh")
+
+
+def build_lane_start_gh():
+    """The stand-in pull request tool for claude-settings: it answers only that repo, and holds no open pull request."""
+    make_fake_gh(LANE_START_GH, "main", need=[ARCH_REPO_SETTINGS])
+
+
+lazy_fixture([LANE_START_GH], build_lane_start_gh)
 
 
 def _build_origins(origins, heads=None):
@@ -135,7 +147,8 @@ add("lane-one-topic: lane tag with cs-topic alpha and a brief for topic colors i
 add("lane-one-topic: lane tag with cs-topic alpha and a brief for topic alpha is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, tags=OWN_LANE_TAGS + ["cs-topic:alpha"],
     prompt=LANE_GRANT + "\nLane brief: icon-a. Topic: alpha.", effort=LANE_EFFORT_FIELD,
-    model="sonnet", source_url=LANE_SOURCE_URL, transcript=role_path("lane-start-listed"))
+    model="sonnet", source_url=LANE_SOURCE_URL, transcript=role_path("lane-start-listed"),
+    env_path=fake_gh_path(LANE_START_GH))
 # A start's brief marker must sit on the first line after the Grant line. A marker past a preamble line is read by
 # no one, so this start names topic colors on a lane of topic alpha and passes. The marker-first starts above are
 # its controls: topic alpha is allowed and topic colors is denied.
