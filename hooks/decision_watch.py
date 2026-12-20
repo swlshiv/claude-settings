@@ -846,7 +846,6 @@ def judge_outcome(verdict, error):
 
 
 JUDGE_FAILURES = []  # [(judge name, outcome, cause)] of this process's failed judge calls, in call order. No file, no log: it lives as long as the hook
-JUDGE_CAUSE_CAP = 240  # time-pinned-ok: only how many characters of a failed call's cause the alert shows
 JUDGE_ALERT_HEAD = "Judge call failed"  # the lead of the shared alert; every judge hook shows it through with_judge_alert
 
 
@@ -856,7 +855,7 @@ def note_judge_failure(row, outcome, cause=None):
     _run_model). The alert (judge_alert) reads the record. A call that answered records nothing."""
     if outcome == "verdict":
         return
-    cause = " ".join(cause.split())[:JUDGE_CAUSE_CAP] if outcome == "error" and cause else ""
+    cause = " ".join(cause.split()) if outcome == "error" and cause else ""
     if (row, outcome, cause) not in JUDGE_FAILURES:
         JUDGE_FAILURES.append((row, outcome, cause))
 
@@ -974,7 +973,7 @@ def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE,
 
 
 def _envelope_cause(stdout, scrub, only_errors):
-    """The cause text of the CLI's stdout envelope: `API <status>: <result>`, one line, scrubbed, capped. `claude -p` prints the
+    """The cause text of the CLI's stdout envelope: `API <status>: <result>`, one line, scrubbed. `claude -p` prints the
     cause of a failed call there, with nothing on stderr. '' when stdout is no JSON object, has no result text, or (`only_errors`)
     is no error envelope: a reply's own words never stand as a cause."""
     try:
@@ -989,10 +988,9 @@ def _envelope_cause(stdout, scrub, only_errors):
     status = envelope.get("api_error_status")
     named = str(status) in result  # the CLI's own text already names the status
     head = "API %s: " % status if isinstance(status, int) and not isinstance(status, bool) and not named else ""
-    return scrub(head + " ".join(result.split()))[:ENVELOPE_CAUSE_CAP]
+    return scrub(head + " ".join(result.split()))
 
 
-ENVELOPE_CAUSE_CAP = 200  # time-pinned-ok: only how many characters of the envelope's cause an error shows
 
 
 def _run_model(prompt, model, timeout, shape, effort):
