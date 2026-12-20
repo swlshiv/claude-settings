@@ -369,8 +369,13 @@ def point_store(repo, commit):
 
 
 def ids_of(repo, commit):
-    """The ids the ruled store holds at `commit`, or in the live store when `commit` is None."""
-    return {e.get("id") for e in ruled_store.read_store(repo, commit or ruled_store.STORE_REF)[0]}
+    """The ids the ruled store holds at `commit`, or in the live store when `commit` is None: the ref that store_ref derives."""
+    ref = commit
+    if not commit:
+        derive = getattr(ruled_store, "store_ref", None)
+        assert callable(derive), "scope: lint/ruled_store.py holds no store_ref, the one place the store ref is derived"
+        ref = derive(repo)[0]
+    return {e.get("id") for e in ruled_store.read_store(repo, ref)[0]}
 
 
 def write(repo, rel, text):
