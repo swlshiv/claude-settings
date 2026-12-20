@@ -35,12 +35,14 @@ run that shows late (debt ci-wake-lists-runs-once). It never loops on a red run.
 schedule, plus one job-log read per watch, made only for a red wake (the first failed job's log).
 
 Background ready. A Bash or PowerShell call with `run_in_background: true` runs this hook at launch, when the PR may
-still read draft. For `gh pr ready <N>` and `merge <N> --ready` the watch then takes the PR's lock first (a second launch
-does not poll too), and reads the PR again on the `pauses` schedule (`read_until`) until it reads ready, then watches its head
-as above. It polls the PR's own repo (the one its URL names), not the folder's. It ends silent when the PR closes, or when the
+still read draft. For `gh pr ready <N>` and `merge <N> --ready` the watch then waits with no lock: it reads the PR again on
+the `pauses` schedule (`read_until`) until it reads ready, takes the PR's lock then, and watches its head as above. A lock
+already held then ends it silent. Two launches may both poll (the reads are cheap), and a foreground retry after a refused
+ready call is never left at a lock a waiting watch holds. It polls the PR's own repo (the one its URL names), not the folder's. It ends silent when the PR closes, or when the
 watch's own deadline passes with the PR still draft: one PR read at launch, then one per `pauses` gap, the last at the deadline (a
 rate-limited read waits to the deadline, then is unknown). A foreground ready call on a draft stays silent at once. A backgrounded
-`merge <N> --confirm` on a base with no merge queue waits the same way for MERGED, under its own lock, then runs the merge watch.
+`merge <N> --confirm` on a base with no merge queue waits the same way for MERGED, with no lock (the merge commit's own lock, below,
+decides), then runs the merge watch.
 
 Rate limit. Every gh read of the watch but the verdict's own (the merge tool's reads in `main_run_judged`, see the merge watch)
 goes through `gh_read`. A read that GitHub refuses with a primary or secondary rate limit
@@ -66,9 +68,10 @@ Merge watch. `merge <N> --confirm` (the one recogniser is stall_watch `ci_events
 run. It reads the PR once, by REST, and the base's rules once. A base with a merge_queue rule is watched on the PR's
 merge_group runs (`watch_queue`: one PR read and one run list per `pauses` gap; wakes on a merge during the watch, on a
 red group run with its failed jobs (ejected, when the PR is closed unmerged), and `still queued` at the deadline; ends
-silent when no group run shows in QUEUE_WINDOW from launch, or, for a background confirm, by the deadline). On that base a PR already MERGED at the watch's first read is the after-merge confirm: it starts the main watch below.
+silent when no group run shows in QUEUE_WINDOW from launch, or, for a background confirm, by the deadline; a foreground confirm takes the
+queue lock at once, a background one when a group run shows). On that base a PR already MERGED at the watch's first read is the after-merge confirm: it starts the main watch below.
 Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read (a backgrounded confirm waits
-for MERGED first, see Background ready).
+for MERGED first, with no lock, see Background ready).
 A checkout with no workflow file starts none either (a local read). The merge commit's sha holds one per-sha lock, so a
 second watcher on it exits at once. It lists that commit's runs with the ready watch's poll schedule and deadline, and
 ends when every push run of the commit has completed, except a run whose name merge.ignoreChecks holds (the pages run: the
@@ -82,7 +85,7 @@ line (`main run <sha9>: <outcome>. <detail>`) for every outcome but no verdict, 
 closed nor opened by it. An unknown that says a run is still going (the judged run, its covering run when a newer push cancelled
 it, or the run before it) is read again on the `pauses` schedule until the deadline, and so is one whose line is a GitHub rate
 limit (merge.py RATE_LIMIT: the merge tool's own read ran out its retries); any other unknown wakes at once.
-The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR, the run list (on the
+The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR (a background confirm on a base with no queue reads it once per pause until it merges), the run list (on the
 `pauses` schedule until a push run shows, then once more at once), one status read and one view per push run, then the
 verdict's own reads (merge.py `main_run_verdict`), made once, and again on each pause while a run it reads is still going or a rate limit refused it
 (at most one per pause up to the deadline: 8 at 30 s, then gaps growing to 120 s, about 35 reads in 3300 s). The read of the merge config is one `git fetch` of main and one file read per
@@ -206,6 +209,18 @@ def rate_limited(out, err):
     merge = merge_module()
     pattern = getattr(merge, "RATE_LIMIT", None) if merge is not None else None
     return pattern is not None and bool(pattern.search(err) or pattern.search(out))
+
+
+def rate_limited_verdict(line, merge):
+    """True when the merge tool's unknown line (`main_run_judged`) names a GitHub rate limit. The line has its whitespace collapsed
+    and merge.py's UNKNOWN_CITE and its `main run <sha9>: unknown. ` lead added, and RATE_LIMIT is anchored on the read's own text,
+    so both are cut before the search."""
+    pattern = getattr(merge, "RATE_LIMIT", None)
+    if pattern is None:
+        return False
+    detail = line.replace(merge.UNKNOWN_CITE, "").strip()
+    detail = re.sub(r"^main run \S+: %s\. " % re.escape(merge.RUN_UNKNOWN), "", detail)
+    return bool(pattern.search(detail))
 
 
 def gh_read(args, cwd, timeout=READ_TIMEOUT, deadline=None):
@@ -891,8 +906,8 @@ def read_until(pr, done, repo, cwd, deadline, merge=False):
 def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=False):
     """-> one output line, or None when no watch starts. draft is None for a ready call. For a draft watch it is (branch,
     pushed sha, folder): branch and sha are a push's, "" for a create, whose selector names the PR. background: the ready
-    call ran in the background, so the PR may still read draft: the watch holds the PR's lock, then reads the PR again
-    (`read_until`) until it reads ready, and ends silent when the PR closes or the deadline passes."""
+    call ran in the background, so the PR may still read draft: the watch reads the PR again (`read_until`) with no lock until
+    it reads ready, and takes the PR's lock only then. It ends silent when the PR closes, the deadline passes, or the lock is held."""
     branch, pushed, folder = draft or ("", "", None)
     ident = pushed[:7] if pushed else "PR" + selector if selector else "PR"
     try:
@@ -908,15 +923,15 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
         repo = repo_of_url(pr.get("url")) or repo   # the PR's own repo, whatever form named it
         if draft is None and pr.get("isDraft") and not background:
             return None   # gh pr ready did not take: a draft runs no CI
-        # A ready watch holds its PR. A draft watch holds one head, so a later push is watched while this one waits.
-        if not (lock_pr(pr, lock_dir) if draft is None else lock_key("%s-%s" % (pr.get("url") or pr["number"], sha[:7]), lock_dir)):
-            return None
-        if draft is None and pr.get("isDraft"):   # background: the lock is held, so a second launch does not read too
+        if draft is None and pr.get("isDraft"):   # background: wait with no lock, so a foreground retry after a refused ready is not left at it
             pr = read_until(pr, lambda p: not p["isDraft"], repo, cwd, deadline)
             if pr is None:
                 return None
             sha = pr["headRefOid"]
             ident = sha[:7]
+        # A ready watch holds its PR. A draft watch holds one head, so a later push is watched while this one waits.
+        if not (lock_pr(pr, lock_dir) if draft is None else lock_key("%s-%s" % (pr.get("url") or pr["number"], sha[:7]), lock_dir)):
+            return None
         if no_workflows(cwd, repo) and not adds_workflow(pr, repo, cwd):
             return NO_CI_LINE % ident   # no CI to wait for; the line closes the Stop's CI wait
         runs = wait_for(sha, cwd, deadline, repo, any_run=draft is not None)
@@ -984,6 +999,7 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False):
     its failed jobs, and says ejected when the PR is closed unmerged. A closed PR with no red
     run, or an open one with no group run inside QUEUE_WINDOW, ends silent. background: the confirm ran in the background, so
     its PR may not be queued yet: a run that never shows is waited on to the deadline, not QUEUE_WINDOW, and then ends silent.
+    The queue lock is taken at the first poll for a foreground confirm, and for a background one only when a group run shows.
     The deadline wakes `still queued` once a group run has shown."""
     gaps = pauses()
     window = deadline if background else time.monotonic() + QUEUE_WINDOW
@@ -992,10 +1008,15 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False):
         sha = pr.get("mergeCommitSha")
         if pr["state"] == "MERGED" and isinstance(sha, str) and sha:
             return "PR %s merged as %s: run merge %s --confirm" % (number, sha[:9], number)
-        if not locked and not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
-            return None
-        locked = True
+        if not locked and not background:
+            if not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
+                return None
+            locked = True
         runs = queue_runs(number, repo, cwd)
+        if not locked and runs:   # background: nothing is held until a group run shows
+            if not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
+                return None
+            locked = True
         red = max(runs, key=lambda r: r["databaseId"], default=None)   # the newest run only: an older ejection's red run is stale
         if red is not None and red["status"] == "completed" and red["conclusion"] not in GOOD + ("cancelled",):
             viewed = [gh_json(["run", "view", str(red["databaseId"]), *(["-R", repo] if repo else []), "--json",
@@ -1018,8 +1039,8 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
     """-> the one output line of a merge watch, or None when it starts no watch or the verdict needs no person. The PR is
     read once by REST. On a base with no merge queue, a MERGED PR with a merge commit sha is watched (a refused or
     unlanded confirm reads open). A PR that is not MERGED is not watched, unless the confirm ran in the background: its
-    first read comes at launch, so the watch holds a lock, then reads the PR again (`read_until`) to the deadline
-    until it reads MERGED. On a queue base, a PR that is not MERGED is watched (`watch_queue`), and one already MERGED
+    first read comes at launch, so the watch reads the PR again (`read_until`) with no lock, once per pause to the deadline,
+    until it reads MERGED. The merge commit's own lock then decides. On a queue base, a PR that is not MERGED is watched (`watch_queue`), and one already MERGED
     at the first read is the after-merge confirm: it starts the main watch."""
     ident = "PR" + number
     try:
@@ -1035,7 +1056,7 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
         # On a queue base a PR already merged at this first read is the after-merge confirm (a PR just enqueued cannot merge
         # before the read: the queue runs its group checks first), so it is watched like a merge on a base with no queue.
         if not merged:
-            if not background or pr["state"] != "OPEN" or not lock_key("merge-wait-%s-%s" % (repo or pr["url"], number), lock_dir):
+            if not background or pr["state"] != "OPEN":
                 return None
             pr = read_until(pr, lambda p: p["state"] == "MERGED" and bool(p.get("mergeCommitSha")), read_repo, cwd, deadline, merge=True)
             if pr is None:
@@ -1060,8 +1081,8 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
             # main_run_judged is how `merge --main-run` reads it: the folder's repo, with the merge config's merge.ignoreChecks (read once above), so a green pages run never stands in for the checks run.
             outcome, line = merge.main_run_judged(sha, cwd, ignore=ignore)
             left = deadline - time.monotonic()
-            refused = getattr(merge, "RATE_LIMIT", None)   # the verdict's reads are the merge tool's own: their retries can run out in a rate limit
-            if outcome != merge.RUN_UNKNOWN or left <= 0 or not (RUN_STILL_GOING.search(line) or (refused and refused.search(line))):
+            # the verdict's reads are the merge tool's own: their retries can run out in a rate limit
+            if outcome != merge.RUN_UNKNOWN or left <= 0 or not (RUN_STILL_GOING.search(line) or rate_limited_verdict(line, merge)):
                 break   # any other unknown (a refused read, no run on the page) wakes at once
             time.sleep(min(next(gaps), left))   # a run the verdict reads (this one, its covering run, the one before) is still going, or a rate limit refused a read
         silent = (merge.RUN_NO_VERDICT, merge.RUN_CARRIED, merge.RUN_SUPERSEDED)
