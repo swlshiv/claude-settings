@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit eb93e56cda4aef8f04416738163b029b0f9926eb
+Built from commit 2fc9931893bcf5aa495962bb18d9ba509335a5d7
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -535,7 +535,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ci-wake-dies-on-restart` | An app restart ends the CI watch, and the Stop hook sees no reliable restart marker in the transcript, so no check-in is asked for. | [`docs/debts/ci-wake-dies-on-restart.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-dies-on-restart.md) |
 | `ci-wake-gh-host-bare-repo` | For a github.com PR, ci_wake passes a bare -R owner/repo. | [`docs/debts/ci-wake-gh-host-bare-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-gh-host-bare-repo.md) |
 | `ci-wake-lists-runs-once` | `ci_wake.wait_for` lists the head's CI runs once more, at once, after the first settled run, and judges any run that shows there. | [`docs/debts/ci-wake-lists-runs-once.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-lists-runs-once.md) |
-| `ci-wake-misses-background-push` | A `git push` with `run_in_background` fires `hooks/ci_wake.py` at its launch, when it has no output, so the hook reads no head and starts no watch, and the Stop asks for no check-in. | [`docs/debts/ci-wake-misses-background-push.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-misses-background-push.md) |
+| `ci-wake-misses-background-push` | `hooks/ci_wake.py` watches a `git push` with `run_in_background` to an open draft PR, but the Stop hook does not see it, since its result holds no pushed head. | [`docs/debts/ci-wake-misses-background-push.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-misses-background-push.md) |
 | `cite-name-before-path-unread` | A cite that puts the name before the path, `read NAME in PATH` or `read NAME and NAME in PATH`, gives the prose judge the top of the file, not the named definition. | [`docs/debts/cite-name-before-path-unread.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cite-name-before-path-unread.md) |
 | `classic-readers-miss-rulesets` | Three prose and audit readers look only at classic branch protection. | [`docs/debts/classic-readers-miss-rulesets.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/classic-readers-miss-rulesets.md) |
 | `clause-adverb-exp-backtrack` | On PR #2058 (branch cannot-claim-follow-up-4; main does not have this code yet), `ADVERB_PATTERN` in `lint/_clause.py` lists adverbs ending in -ly (really, simply, actually, currently, directly, unfortunately), and `[a-z]{3,}ly` in the same alternation matches them too. | [`docs/debts/clause-adverb-exp-backtrack.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/clause-adverb-exp-backtrack.md) |
