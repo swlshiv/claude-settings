@@ -5089,6 +5089,8 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
 # Outside an `Owner` header and a forward target, a stamp is refused from STAMP_LIMIT_MINUTES behind the clock onward: `@@NOW@@` is filled.
 STAMP_LIMIT_MINUTES = 1  # a header stamp this far ahead of the clock passes; one more minute ahead is refused
 STAMP_QUOTE_MINUTES = 60  # an undated stamp more than this far ahead reads as a quote from an earlier day, and passes
+# The send tools the desktop app forwards a filled SendMessage to: there a filled time is not judged as typed.
+FORWARD_TARGETS = (BRIEF_TOOL, "mcp__ccd_session_mgmt__send_message")
 # A header is a label of 1 to 4 words, then an optional `,` or `:` or a dash spaced on both sides (a plain space also
 # separates), an optional `[` or `(` before the time, an optional date, then `H:MM` or `HH:MM`, an optional `:SS`, and
 # `CST` or `CDT` in any case. Anything may follow. The label is lazy so a date after it is read as the date, and its
@@ -5123,8 +5125,8 @@ def _minutes_ahead(then, now) -> int:
 
 def header_time_hit(tool: str, tool_input):
     """Return (matched, reason) when this send, a tool in SEND_TOOLS, opens with a header stamp that is wrong for the
-    clock, else None. The text test is header_text_hit. Each send tool but SendMessage is a forward target: the
-    desktop app forwards a filled SendMessage as one, so its filled time is not judged as typed."""
+    clock, else None. The text test is header_text_hit. A tool in FORWARD_TARGETS is judged
+    as `forwarded`."""
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("message"), str):
         return None
     try:
@@ -5136,7 +5138,7 @@ def header_time_hit(tool: str, tool_input):
         return None
     if tool not in SEND_TOOLS:
         return None
-    return header_text_hit(tool_input["message"], forwarded=tool != "SendMessage")
+    return header_text_hit(tool_input["message"], forwarded=tool in FORWARD_TARGETS)
 
 
 def header_text_hit(message, forwarded=False):
