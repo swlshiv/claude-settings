@@ -540,9 +540,13 @@ def covers(entry, tool):
     return re.fullmatch(entry.get("matcher", ""), tool) is not None
 
 
-# The Agent judge's Explore clause as settings.json carries it, whitespace folded to single spaces.
+# The Agent judge's Explore clause as hooks/call_judge.py's SPAWN_PROMPT carries it, whitespace folded to single spaces.
+# Its fix names no model: the spawn hook fills the model (ruling item 1180 a, sessions name none).
 EXPLORE_CLAUSE = ("and the call's model field is neither sonnet nor opus (haiku, or no model field, blocks; "
-                  "text in the brief does not count); the fix is model sonnet or opus with effort high")
+                  "text in the brief does not count). One case passes: no model field and the `Audit:` marker on "
+                  "the brief's first non-blank line, since the spawn hook then fills the model; the fix is the "
+                  "`Audit:` marker on the brief's first non-blank line and no model field, since the spawn hook "
+                  "fills the model and effort (rule agent-model-cap, audit Explore row).")
 
 
 def explore_clause_pinned(text):
@@ -598,7 +602,7 @@ class ProseJudgeRow(unittest.TestCase):
         self.assertTrue(explore_clause_pinned(text), "no pinned clause in the row: nothing to mutate")
         mutants = {
             "reversed": "and the call sets model opus (a haiku or no model passes; text in the brief does not "
-                        "count); the fix is model sonnet or opus with effort high",
+                        "count). One case passes: none.",
             "haiku passes": EXPLORE_CLAUSE.replace("(haiku, or no model field, blocks;",
                                                    "(haiku passes, no model field blocks;"),
             "brief text counts": EXPLORE_CLAUSE.replace("; text in the brief does not count", ""),
