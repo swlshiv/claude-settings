@@ -5316,7 +5316,7 @@ const laneOf = (id) => {
 function wipSteps() {
   const head = (extra = "") => `<h4 class="prh"><span>Steps</span>${extra}</h4>`;
   if (!hasData) return head() + notRead(D === null && B ? "Steps unknown: this repo has no roadmap yet." : "Steps unknown: this page holds no roadmap build yet.");
-  if (!stall.steps) return B && B.live && !Array.isArray(B.live.pulls) ? "" : head() + notRead(`Steps not read: ${esc(stall.plain)}, so a step in progress cannot be told from a stalled one.`, reason(stall.why));
+  if (!stall.steps) return head() + notRead(`Steps not read: ${esc(stall.plain)}, so a step in progress cannot be told from a stalled one.`, reason(stall.why));
   // A list takes a listed step only when shownState says it is that kind. A listed id with no step in the plan stays.
   const holds = (id, k) => !byId.has(id) || shownState(byId.get(id)) === k;
   const stl = stall.steps.filter((x) => holds(x.id, "stalled")), pzd = stall.paused.filter((id) => holds(id, "paused"));
@@ -5348,7 +5348,10 @@ function wipSteps() {
 function renderWip() {
   const n = stall.steps ? stall.steps.filter((x) => !byId.has(x.id) || shownState(byId.get(x.id)) === "stalled").length : 0;
   const tag = n ? `<span class="tag stl" role="img" aria-label="${n} stalled steps" title="${n} stalled steps">${GLY.stalled}<span class="num">${n}</span></span>` : "";
-  $("svWip").innerHTML = `<div class="whead"><h2>Work in progress</h2>${tag}</div>${wipSteps()}${liveWork()}`;
+  // A rebuild keeps an open Live work open.
+  const box = $("svWip"), liveOpen = !!box.querySelector("details.live[open]");
+  box.innerHTML = `<div class="whead"><h2>Work in progress</h2>${tag}</div>${wipSteps()}${liveWork()}`;
+  if (liveOpen) box.querySelector("details.live").open = true;
 }
 
 /* ---------- Recently landed: the live file's merged landedPulls rows, newest merge first ---------- */

@@ -962,8 +962,8 @@ function unavailable(){
        bad: Object.fromEntries((Array.isArray(r.badPause) ? r.badPause : []).filter(b => b && typeof b.id === 'string').map(b => [b.id, String(b.why == null ? '' : b.why)])),
        items: Array.isArray(r.items) ? r.items.filter(x => x && x.n != null) : null, itemsWhy: typeof r.itemsWhy === 'string' ? r.itemsWhy : ''}
     : null;
-  const why = !r || typeof r !== 'object' ? ["this page's build holds no stalled read", 'unknown (this page was not built by build.py)']
-    : ['the live work could not be read', typeof r.why === 'string' && r.why ? r.why : 'unknown (the build gave no reason)'];
+  const why = !r || typeof r !== 'object' ? ['this page holds no stalled read', 'unknown (this page was not built by build.py)']
+    : ['the build could not read the steps', typeof r.why === 'string' && r.why ? r.why : 'unknown (the build gave no reason)'];
   const stalledIds = new Set(read ? read.steps.map(x => x.id) : []), pausedIds = new Set(read ? read.paused : []);
   let pzOpen = null;
   const step = id => steps.find(x => x.id === id) || {};
