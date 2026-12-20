@@ -46,6 +46,17 @@ Home of the measurement: roadmap step `mailbox-wake-routes` (the wake-route meas
 State: `mail send` takes a cloud address, so a session with `MAILBOX_REPO` in its env sends cloud to cloud through the mailbox. Skill `waiting-page` routes it there, by `cloud/session_<id>`.
 Timed check-ins: Q4, see its bullet.
 
+## What a guard counts as a mail send
+
+A guard counts a Bash or PowerShell `mail send` only when the result of that call holds the success line `sent <12 hex> to <addr>`, with the send's own `--to` address. A result that is an error or starts `Exit code` above 0 counts nothing. The command text alone counts nothing. The one reader is `lint/_transcript.py` `mail_sends`. It reads bodies and `--to` through `hooks/send_text.py`.
+
+- The feedback guard reads the body only, never `--to` (decision `owner-feedback-inbox`).
+- The report guard reads `--to cloud/<session id>` as a send to that session. It counts it for a lane's question (to its parent or the page writer) and for the consult guard's relay check. The aliases `parent` and `@parent` never count.
+- A peer's reply to a mail send of the same turn is its ack, so it starts no turn. This holds in each check that reads the turn with the ack map, among them the cannot-claim, model-line, one-line relay and landed-turn reads.
+- Not counted by mail: the question of a session that is no lane to the page writer, and a consult to the consultant. Those still need a send tool.
+
+Cost: inside the Stop process, up to three passes over the records per read, and a Stop makes several reads (unmeasured). A command is parsed only when its result holds the success line. No process, file, timer or log.
+
 ## Exception for `/intercom`: local sessions only
 
 The mailbox stays the route for every message between sessions, as "One route" above says. One command is the exception: the typed `/intercom` command reaches local sessions on this computer through the session-board store. It does not use the mailbox. Its ruling, route and limits are in decision `intercom`.
