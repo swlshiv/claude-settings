@@ -3,7 +3,7 @@ name: roadmap
 description: Use when a session builds a repo's roadmap block, or the user says "build the roadmap" or "update the status tab". Bakes the steps on the repo's record branch and the record homes in the checkout into the roadmap block of the repo's one page, and prints the upkeep list for triage.
 ---
 
-A repo has one page. Its Status tab shows the repo's plan from its homes. This
+A repo has one page. Its Status tab shows three lists from the repo's homes: work in progress, recently landed and open items. This
 skill publishes no page. The script makes one marked roadmap block, and the page writer splices
 it into the live page (see "Publish the roadmap block"). The old roadmap URL retires: it gets no more
 publishes. The page's URL is the link of the `waiting-page` role entry in `artifacts` of the layout extras file. The old `waiting-page` key is the fallback. The `roadmap` key there
@@ -59,9 +59,9 @@ grant (decision `agent-model-cap`).
 
 ## Records and health
 
-The Records view shows Health, then each listed record kind (decisions, debts, plans): its count, as
+The old read-only page's Records view shows Health, then each listed record kind (decisions, debts, plans): its count, as
 `ls | wc -l` counts it, and its newest five entries by add commit, linked to GitHub. In a shallow
-clone the newest list reads "unknown", because the history stops before the files were added.
+clone the newest list reads "unknown", because the history stops before the files were added. The Status tab draws none of this.
 
 Health shows the repo map, the compliance scores and the session board. The map's path comes from
 the extras: `{"map": "<path>", "github": "<owner>/<repo>"}`, under `"roadmap"` in the
@@ -70,7 +70,7 @@ home yet, and the session board's store lives on one machine, so both read "unkn
 
 ## Live work
 
-The Status tab's Live work line shows each open project thread's state (asking in its chat, working,
+The Status tab's Live work line, inside Work in progress, shows each open project thread's state (asking in its chat, working,
 ready for review, failed, stopped) and the open pull requests, folded to one line of counts. Its body
 lists the threads, the pull requests and the branches. The roadmap build script cannot reach project threads or
 GitHub, so the publisher reads them just before the build and passes one file:
@@ -96,9 +96,10 @@ GitHub, so the publisher reads them just before the build and passes one file:
   the pull, `reviewLog` when the pull has a posted review log. The stale-draft row skips a draft with either
   true, matched by pull number. A present key must be a JSON bool (`null` counts as non-bool); a pull row with a non-bool value is skipped, so the
   stale-draft, pair, unlaned and lanes-to-archive rows read unknown. `branches`: lane branches with no open pull request.
-- `landedPulls` (optional, beside the keys above): `[{"number", "branch", "head"?, "merged"?, "replacedBy"?}]`, the repo's pull
+- `landedPulls` (optional, beside the keys above): `[{"number", "branch", "head"?, "merged"?, "replacedBy"?, "title"?, "mergedAt"?, "url"?}]`, the repo's pull
   requests closed in the last 14 days whose base is the default branch, each with its head ref (`branch`), head sha
-  (`head`), GitHub's `merged` flag and, for a pull closed as replaced, `replacedBy` (the replacing pull's number). Triage's live-file brief must fill it; see "A merge marks a step".
+  (`head`), GitHub's `merged` flag and, for a pull closed as replaced, `replacedBy` (the replacing pull's number). A merged row also carries
+  `title` and `mergedAt` (GitHub's `merged_at`, an ISO time with a zone), which the Recently landed list draws; a missing one reads "not read". Triage's live-file brief must fill it; see "A merge marks a step".
 - `sessions`: `list_sessions`, every page, each row copied as it comes with only these fields.
   `status_bucket` is the bucket list_sessions returns (`SESSION_STATUS_BUCKET_WORKING`, `_BLOCKED`, `_REVIEW_READY`, `_COMPLETED`, `_FAILED`);
   it is optional, and a row without it reads as not completed. The upkeep list reads the rows for steps
