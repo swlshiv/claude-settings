@@ -1,0 +1,12 @@
+{
+ "id": "session-start-fetch-comment",
+ "title": "The session-start comment on git fetch matches the code",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T23:47:28-06:00",
+ "why": "A stale comment misleads the next reader.",
+ "note": "hooks/session_start.sh:415-416 still says at most one git fetch per store; since PR 5113 a failed fetch retries once.",
+ "source": "Lane laughing-jackson (closing), Dec 19 23:47 CST; not checked by triage."
+}

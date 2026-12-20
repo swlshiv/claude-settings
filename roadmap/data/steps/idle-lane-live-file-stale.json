@@ -1,0 +1,12 @@
+{
+ "id": "idle-lane-live-file-stale",
+ "title": "The idle-lane list has a live file newer than the merge it follows",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T23:47:28-06:00",
+ "why": "merge --confirm cannot make the idle-lane list, so finished lanes are not named for archiving.",
+ "note": "roadmap/live/live.json was last read Nov 18 14:38 CST, so merge --confirm prints the list as owed. Not refreshed by triage: the list needs the waiting page items, which this login cannot read, and a file counts only when read after the merge it follows, so one refresh serves no later merge. Holder: triage, once the page is readable or the step is reshaped.",
+ "source": "Lane laughing-jackson (closing), Dec 19 23:47 CST; not checked by triage."
+}

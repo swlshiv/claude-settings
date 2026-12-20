@@ -1,0 +1,12 @@
+{
+ "id": "builder-claim-passed-unchecked",
+ "title": "Decide whether passing on a builder's unchecked claim gets a debt or a guard",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T23:47:28-06:00",
+ "why": "No record held the question.",
+ "note": "A Fix 3 lane asked at Dec 19 whether a session that passes on a builder's unchecked claim should get a debt or a guard. Related: step report-claim-from-unchecked-premise.",
+ "source": "Lane laughing-jackson (closing), Dec 19 23:47 CST; not checked by triage."
+}

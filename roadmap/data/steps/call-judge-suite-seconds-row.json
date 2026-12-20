@@ -1,0 +1,12 @@
+{
+ "id": "call-judge-suite-seconds-row",
+ "title": "hooks/test_call_judge.py has a run time row",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T23:47:28-06:00",
+ "why": "The suite runs long and its time is not recorded.",
+ "note": "hooks/test_call_judge.py has no row in .github/scripts/suite-seconds.json; its run time is unmeasured.",
+ "source": "Lane laughing-jackson (closing), Dec 19 23:47 CST; not checked by triage."
+}
