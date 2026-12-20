@@ -7,7 +7,7 @@
     python3 lint/ruled_store.py check REPO            exit 1 on a store problem (check_store), exit 3 and a line that
                                                       starts "unknown" when the store cannot be read
 
-The store is the folder roadmap/rulings on origin/roadmap of REPO, one JSON file per ruling. An entry holds `id`,
+The store is the folder roadmap/rulings on origin's record branch of REPO (store_ref), one JSON file per ruling. An entry holds `id`,
 `at` (ISO 8601 with a zone), `ruling`, `source`, `status` ("open" or "closed"), `supersedes` (a list of
 {"kind", "ref"}) or `supersedes_none` (the reason it supersedes nothing; a reason that starts with "unread" means
 triage has not read it yet), and optionally `quote` (the owner's own words), `step` (the roadmap step that lands the
@@ -16,7 +16,7 @@ check_entry validates the whole scope. in_scope(entry, repo) reads only the visi
 
 An entry is open until its ruling is on main. It closes when `status` is "closed", when the text of
 `lands_in.contains` is found, whitespace-normalised, in the blob of `lands_in.path` on origin/main, or when every step it
-names (`step`, or each of `steps`) is done on origin/roadmap (open_entries). Triage writes
+names (`step`, or each of `steps`) is done on origin's record branch (open_entries). Triage writes
 the entries, and the restart plan cites them. The decision record is ruled-store-one-home.
 
 ENTRIES_LIFT_GUARDS is the one switch. True (decision ruled-store-one-home) lets an entry govern the guard rules it
@@ -26,7 +26,7 @@ unchecked. guard_ruling_line(entry) words the note a guard prints when it lets t
 every entry text only. A guard rule id is the first token of the ref, with a trailing ":" cut, in kebab-case
 (guard_rule_id); a ref with no such token names no rule.
 
-An entry whose store file was added or changed in a commit on STORE_REF made at or after CUTOFF_AT must name what it
+An entry whose store file was added or changed in a commit on origin's record branch made at or after CUTOFF_AT must name what it
 supersedes when the kind is "ruling": the first token of the ref is the exact `id` of an entry in the store whose `at` is
 strictly earlier than its own (check_store). A file last changed before CUTOFF_AT is not checked. `check` reads that
 scope with one `git log --diff-merges=first-parent` over the store folder, filtered by commit date here: a merge counts
@@ -39,11 +39,11 @@ Cost: this module keeps no process and writes no file. It keeps one timer thread
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch and ruling_file_count
 one ls-tree. step_folder reads one env value. folder_step_files starts
-no process: it lists its folder once and reads each `*.json` file in it. has_step starts none: one stat. record_refs reads the repo's layout extras file and
-starts no git; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_slug and ruling_path read
+no process: it lists its folder once and reads each `*.json` file in it. has_step starts none: one stat. record_refs and store_ref read the repo's layout extras file and
+start no git, so a call here with no ref reads that file first; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_slug and ruling_path read
 nothing. A missing ref, a missing folder or a failed git start
 gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
-commit is missing, at most one `git fetch origin roadmap` per process (timeout GIT_TIMEOUT, output kept on stderr).
+commit is missing, at most one `git fetch origin <record branch>` per process (timeout GIT_TIMEOUT, output kept on stderr).
 
 An unchecked entry (`supersedes_none` starts with "unread": triage has not read what it supersedes) informs a session
 and is marked "(unchecked, not law)" in the past-ruling search. It never governs a guard: ruling_for_guard and
@@ -73,10 +73,9 @@ except ImportError:
     import _nowindow  # noqa: E402
 
 ENTRIES_LIFT_GUARDS = True  # an open entry governs the guard rules it names
-STORE_REF = "origin/roadmap"
 MAIN_REF = "origin/main"
 STORE_DIR = "roadmap/rulings/"
-STEP_DIR = "roadmap/data/steps/"  # one JSON file per roadmap step on STORE_REF; its `status` is "done" once landed
+STEP_DIR = "roadmap/data/steps/"  # one JSON file per roadmap step on origin's record branch; its `status` is "done" once landed
 STEP_SLUG = re.compile(r"^[\w.-]+$")
 STEP_FOLDER_ENV = "ROADMAP_STEPS_FOLDER"  # names a checkout's copy of the step folder, for a reader that starts no git
 RULE_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -179,14 +178,33 @@ def entry_instant(entry):
     return parse_at(entry.get("at")) or _FAR_PAST
 
 
+def store_ref(repo_dir):
+    """("origin/<branch>", None) for the record branch of repo_dir (record_refs), the ref that holds the ruled store and
+    the steps, or (None, "unreadable: <why>"). repo_dir is the repository root: from a subfolder the extras file is not
+    found and the default branch is named. Starts no git and does not say whether the ref exists."""
+    refs, why = record_refs(repo_dir)
+    return (None, why) if why else (refs[0].removeprefix("refs/remotes/"), None)
+
+
+def store_name(repo_dir):
+    """The store ref of repo_dir as a message names it, also when its key cannot be read."""
+    ref, why = store_ref(repo_dir)
+    return ref or "origin's record branch (%s)" % why
+
+
 def _load(repo_dir, ref, strict=False):
     """(entries, state, bad, files, cause) of the store at `ref` in repo_dir. `bad` lists a problem line for each store
     file that is not a JSON object; `files` is each entry's path in the store, in the order of `entries`; `cause` says
     why the state is "unreadable", else "". `strict` is the `check` read. It makes a listing that fails on a ref that
     resolves read "unreadable" (a lost commit or tree), at the cost of one rev-parse, and a lost blob of any one entry
     read "unreadable". Without it that listing reads "absent" and a lost blob is skipped while others read, so the
-    session-start hook starts no extra git process and still shows the rest. See read_store for the rest."""
+    session-start hook starts no extra git process and still shows the rest. A `ref` of None is store_ref's, and a key
+    that gives none reads "unreadable". See read_store for the rest."""
     try:
+        if ref is None:
+            ref, why = store_ref(repo_dir)
+            if why:
+                return [], "unreadable", [], [], why
         code, listing = _git(repo_dir, ["ls-tree", "-z", "--name-only", ref, STORE_DIR])
         if code is None:
             return [], "unreadable", [], [], CAUSE_NO_GIT
@@ -224,8 +242,13 @@ def _load(repo_dir, ref, strict=False):
         return [], "unreadable", [], [], CAUSE_ERROR
 
 
-def store_commit(repo_dir, ref=STORE_REF):
-    """The 40-hex commit that `ref` names in repo_dir, or None when it names no commit or git fails."""
+def store_commit(repo_dir, ref=None):
+    """The 40-hex commit that `ref` (the store ref when None) names in repo_dir, or None when it names no commit, git
+    fails, or the record branch key gives no store ref."""
+    if ref is None:
+        ref = store_ref(repo_dir)[0]
+        if ref is None:
+            return None
     code, out = _git(repo_dir, ["rev-parse", "--verify", "--quiet", ref + "^{commit}"])
     found = out.decode("utf-8", "replace").strip()
     return found if code == 0 and SHA.fullmatch(found) else None
@@ -347,12 +370,17 @@ def uncommitted_paths(repo_dir, paths):
 
 def _fetch_store_ref(repo_dir):
     """One `git fetch origin <store branch>` in repo_dir, no force, no other ref. Its output goes to stderr, never dropped.
-    Returns True when the fetch exited 0. At most one runs per process: a later call returns False."""
+    Returns True when the fetch exited 0. At most one runs per process: a later call returns False. A record branch key
+    that gives no store ref starts no fetch, says why on stderr and returns False."""
     global _fetched
     if _fetched:
         return False
+    ref, why = store_ref(repo_dir)
+    if why:
+        sys.stderr.write("ruled_store: no git fetch of the store branch: %s\n" % why)
+        return False
     _fetched = True
-    remote, _, branch = STORE_REF.partition("/")
+    remote, _, branch = ref.partition("/")
     env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
     try:
         done = _nowindow.run(["git", "-C", repo_dir, "fetch", remote, branch], capture_output=True, env=env, timeout=GIT_TIMEOUT)
@@ -364,11 +392,17 @@ def _fetch_store_ref(repo_dir):
     return done.returncode == 0
 
 
-def fetch_store_tip(fetch_branch):
-    """Fetch the store's branch through the caller's own fetch, and return what it returns. `fetch_branch(branch)` takes the
-    branch name alone: the caller's fetch carries its own limits (depth, token, silence stop), so a caller that must send no
-    token or ask for one commit keeps that rule and does not spell the store's branch. Starts nothing itself."""
-    return fetch_branch(STORE_REF.partition("/")[2])
+def fetch_store_tip(repo_dir, fetch_branch):
+    """Fetch the store's branch of repo_dir through the caller's own fetch, and return what it returns. `fetch_branch(branch)`
+    takes the branch name alone: the caller's fetch carries its own limits (depth, token, silence stop), so a caller that must
+    send no token or ask for one commit keeps that rule and does not spell the store's branch. A record branch key that gives
+    no store ref calls no fetch, says why on stderr and returns None: a later read of the store is unreadable. Starts nothing
+    itself."""
+    ref, why = store_ref(repo_dir)
+    if why:
+        sys.stderr.write("ruled_store: the store branch is not fetched: %s\n" % why)
+        return None
+    return fetch_branch(ref.partition("/")[2])
 
 
 def read_store_at_commit(repo_dir, commit):
@@ -382,16 +416,16 @@ def read_store_at_commit(repo_dir, commit):
     return read_store(repo_dir, commit)
 
 
-def read_store(repo_dir, ref=STORE_REF, strict=False):
-    """(entries, state) of the store at `ref` in repo_dir, oldest first by instant. state is "ok" (also an empty
+def read_store(repo_dir, ref=None, strict=False):
+    """(entries, state) of the store at `ref` (the store ref when None) in repo_dir, oldest first by instant. state is "ok" (also an empty
     folder that exists), "absent" (no such ref, folder or repo) or "unreadable" (git cannot start, or fails after the
-    listing worked). With `strict` (the `check` read, see _load) a lost commit, tree or single blob reads "unreadable"
+    listing worked, or the record branch key gives no store ref). With `strict` (the `check` read, see _load) a lost commit, tree or single blob reads "unreadable"
     too; without it a lost single blob is skipped. A file that is not a JSON object is skipped. Never raises."""
     return _load(repo_dir, ref, strict)[:2]
 
 
-def ruled_entries(repo_dir, ref=STORE_REF):
-    """The entries of the store at `ref`, oldest first by instant; [] when the store is absent or unreadable."""
+def ruled_entries(repo_dir, ref=None):
+    """The entries of the store at `ref` (the store ref when None), oldest first by instant; [] when the store is absent or unreadable."""
     return read_store(repo_dir, ref)[0]
 
 
@@ -429,12 +463,12 @@ def _not_landed(entries, repo_dir, main_ref=MAIN_REF):
 
 def open_entries(entries, repo_dir, main_ref=MAIN_REF):
     """The entries main has not taken in: not closed, not landed (_not_landed), and not every step it names done on
-    STORE_REF (an entry that names no step, or one step not done, stays)."""
+    origin's record branch (an entry that names no step, or one step not done, stays)."""
     return _drop_done(_not_landed(entries, repo_dir, main_ref), repo_dir)
 
 
 def _drop_done(kept, repo_dir):
-    """`kept` without each entry that names a step and has every step it names done on STORE_REF."""
+    """`kept` without each entry that names a step and has every step it names done on origin's record branch."""
     stepped = [(e, steps_of(e)) for e in kept]
     statuses = step_statuses(repo_dir, {slug for _e, slugs in stepped for slug in slugs}) if any(
         slugs for _e, slugs in stepped) else {}
@@ -658,15 +692,23 @@ def step_done(statuses, slug):
     return statuses.get(slug) == "done"
 
 
+def _step_spec(ref, slug):
+    """The `ref:path` of the file of step `slug` at `ref`."""
+    return "%s:%s%s.json" % (ref, STEP_DIR, slug)
+
+
 def step_statuses(repo_dir, slugs):
-    """{slug: status} for each roadmap step in `slugs` whose file on STORE_REF reads. A step with no file, or a file
-    that is not a JSON object, is absent from the answer; so is every step when git fails."""
-    specs = sorted({"%s:%s%s.json" % (STORE_REF, STEP_DIR, slug) for slug in slugs})
-    blobs = _batch_blobs(repo_dir, specs)
+    """{slug: status} for each roadmap step in `slugs` whose file on origin's record branch reads. A step with no file,
+    or a file that is not a JSON object, is absent from the answer; so is every step when git fails or the record branch
+    key gives no store ref."""
+    ref, why = store_ref(repo_dir)
+    if why:
+        return {}
+    blobs = _batch_blobs(repo_dir, sorted({_step_spec(ref, slug) for slug in slugs}))
     found = {}
     for slug in slugs:
         try:
-            found[slug] = json.loads(blobs["%s:%s%s.json" % (STORE_REF, STEP_DIR, slug)]).get("status")
+            found[slug] = json.loads(blobs[_step_spec(ref, slug)]).get("status")
         except (KeyError, ValueError, AttributeError):
             continue
     return found
@@ -675,7 +717,7 @@ def step_statuses(repo_dir, slugs):
 def step_blob(repo_dir, ref, slug):
     """The bytes of the step file of `slug` at `ref`, or None when the file or the ref is missing, or git fails.
     The caller checks the slug against STEP_SLUG."""
-    spec = "%s:%s%s.json" % (ref, STEP_DIR, slug)
+    spec = _step_spec(ref, slug)
     return _batch_blobs(repo_dir, [spec]).get(spec)
 
 
@@ -926,8 +968,8 @@ def _apply_commit(recent, tokens):
     recent.update(add)
 
 
-def _recent_files(repo_dir):
-    """(paths, cause): the set of store paths added or changed in a commit on STORE_REF made at or after CUTOFF_AT, and
+def _recent_files(repo_dir, ref):
+    """(paths, cause): the set of store paths added or changed in a commit on `ref`, the store ref, made at or after CUTOFF_AT, and
     "". paths is None, and cause names why, when that cannot be read: a shallow repo (its log ends early), git that
     cannot start, or a log that exits nonzero.
     One git log walks the whole history oldest first, with renames detected: a pure rename moves an entry's scope to its
@@ -945,7 +987,7 @@ def _recent_files(repo_dir):
     if out.strip() != b"false":
         return None, CAUSE_SHALLOW
     code, out = _git(repo_dir, ["log", "--diff-merges=first-parent", "--find-renames", "--name-status", "-z",
-                                "--reverse", "--format=%x01%ct", STORE_REF, "--", STORE_DIR])
+                                "--reverse", "--format=%x01%ct", ref, "--", STORE_DIR])
     if code is None:
         return None, CAUSE_NO_GIT
     if code != 0:
@@ -989,7 +1031,8 @@ def _ruling_ref_problems(entries, files, recent):
 def _check_state(repo_dir):
     """(problems, state, cause) of the store: the problem lines of check_store, the read state of read_store, and why
     the state is "unreadable" ("" otherwise)."""
-    entries, state, bad, files, cause = _load(repo_dir, STORE_REF, strict=True)
+    ref = store_ref(repo_dir)[0]
+    entries, state, bad, files, cause = _load(repo_dir, ref, strict=True)
     problems = list(bad)
     for entry in entries:
         rid = entry.get("id", "?")
@@ -997,7 +1040,7 @@ def _check_state(repo_dir):
         if any(not rule for rule in _guard_ids(entry)):
             problems.append("entry %s: guard-rule ref names no rule id" % rid)
     if entries:
-        recent, log_cause = _recent_files(repo_dir)
+        recent, log_cause = _recent_files(repo_dir, ref)
         if recent is None:
             state, cause = "unreadable", log_cause
         else:
@@ -1033,7 +1076,7 @@ def check_store(repo_dir):
     the entry's id); a guard-rule ref that names no rule id; on an entry whose file was added or changed in a commit made
     at or after CUTOFF_AT, a "ruling" ref whose first token is empty, is not a string, names no entry in the store, or
     names an entry whose `at` is not strictly earlier; two or more open entries that supersede one ref of one kind; an open entry whose `step` (or, with a
-    `steps` list, every listed step) is done on origin/roadmap. A step file that is missing or unreadable is not done.
+    `steps` list, every listed step) is done on origin's record branch. A step file that is missing or unreadable is not done.
     [] when the store is clean or absent, and also when it is unreadable: a caller that must tell the two apart uses
     _check_state, as _check does."""
     return _check_state(repo_dir)[0]

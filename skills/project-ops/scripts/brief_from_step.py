@@ -82,10 +82,10 @@ def default_ref(repo):
     """"origin/<record branch>" of the repo that holds the folder `repo`, the ref a brief reads with no `--ref`. Raises
     NoStep when the record-branch key cannot be read. Starts no git."""
     import question_form  # its root walk; imported here so a run that names its ref does not load it
-    pair, why = ruled_store.record_refs(question_form._git_root_of(repo) or repo)
+    ref, why = ruled_store.store_ref(question_form._git_root_of(repo) or repo)
     if why:
         raise NoStep("the record branch cannot be read (%s)" % why)
-    return pair[0].removeprefix("refs/remotes/")
+    return ref
 
 
 def read_step(slug, repo, ref):
