@@ -2983,6 +2983,7 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=silent, hang_seconds=2, timeout=120)
         self.assertEqual(self.suites_of(got), "all", "a silent selector must be stopped by the hang stop at 2 s and give all; this one ran "
                          "its 20 s to the end and its pick was used, so no hang stop ended it")
+        self.assertFlags(got, want_true=TEST_FLAGS)  # a stopped selector loses its picks, so every flag is on as well
 
     def test_a_selector_past_the_old_one_second_limit_keeps_its_pick(self):
         # Named failure: a time cap on the selector gives every suite once the selector runs past it. CI_SCOPE_SELECTOR_LIMIT is the cap
