@@ -5358,7 +5358,8 @@ SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every 
 WHOLE_TREE_SUITES = (
     "actions/code-check/test_action.py", "actions/ste-lint/test_action.py", "hooks/test_agent_brief.py",
     "hooks/test_call_judge.py", "hooks/test_checks_never_raise.py", "hooks/test_checks_never_raise_reach.py",
-    "hooks/test_daily_note.py", "hooks/test_guard.py", "hooks/test_guard_beat.py", "hooks/test_mutate_ci.py",
+    "hooks/test_daily_note.py", "hooks/test_guard.py", "hooks/test_guard_beat.py",
+    "hooks/test_judge_fail_alert.py", "hooks/test_mutate_ci.py",
     "hooks/test_mutate_shared.py", "hooks/test_nowindow.py", "hooks/test_precompact_handoff.py",
     "hooks/test_refresh_whole.py", "hooks/test_session_start.py", "hooks/test_stall_watch_stop.py",
     "hooks/test_start_check.py", "hooks/test_wrappers.py", "lint/test_check_agent_models.py",
