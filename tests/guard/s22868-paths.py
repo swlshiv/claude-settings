@@ -103,7 +103,7 @@ for _tool in ("Edit", "Write"):
 # A record-writer creates no NEW capability file (a skill, an agent file, an output style, a rule file, a concept page, or a
 # CLAUDE.md, AGENTS.md or SKILL.md): a builder writes it, and a builder's spawn names its prior work. Which folders are
 # capability homes is the "capability" flag of the layout. A record, and an edit of a file that exists, stay allowed.
-for _cwd, _path in ((GITMAIN, "CLAUDE.md"), (GITMAIN, "sub/AGENTS.md"), (GITMAIN, "any/SKILL.md"),
+for _cwd, _path in ((GITMAIN, "CLAUDE.md"), (GITMAIN, "pkg/AGENTS.md"), (GITMAIN, "any/SKILL.md"),
                     (GITMAIN, ".claude/agents/zz-new.md"), (GITMAIN, ".claude/skills/zz/notes.md"),
                     (GITMAIN, ".claude/rules/zz-new.md"), (REPO, "agents/zz-new.md"), (REPO, "skills/zz/notes.md"),
                     (REPO, "output-styles/zz-new.md"), (REPO, "docs/concepts/zz-new.md")):
@@ -114,6 +114,10 @@ for _cwd, _path in ((REPO, "docs/plans/zz-new.md"), (REPO, "docs/decisions/zz-ne
     add("record-writer: a Write of %s is allowed" % _path, "allow", tool="Write", file_path=_path, content="x",
         **dict(RW, cwd=_cwd))
 
+# The three instruction file names are matched in their own case, so a record whose slug is "skill" or "agents" is a record.
+for _path in ("docs/notes/skill.md", "docs/notes/agents.md", "docs/debts/claude.md"):
+    add("record-writer: a Write of the record %s is allowed" % _path, "allow", tool="Write", file_path=_path,
+        content="x", **dict(RW, cwd=GITMAIN))
 add("record-writer: a Write of a CLAUDE.md in no repository is allowed", "allow", tool="Write", file_path="CLAUDE.md",
     content="x", **RW)
 

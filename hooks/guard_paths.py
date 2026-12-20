@@ -102,7 +102,7 @@ WRITER_SCOPE_REASON = (
 WRITER_NEW_CAPABILITY_REASON = (
     "A record-writer creates no new skill, agent file, output style, rule, concept page or instruction file. Report it. The orchestrator assigns the new file to a builder, whose spawn names the prior work it searched."
 )
-CAPABILITY_FILE_NAMES = frozenset(("claude.md", "agents.md", "skill.md"))  # in any folder
+CAPABILITY_FILE_NAMES = frozenset(("CLAUDE.md", "AGENTS.md", "SKILL.md"))  # in any folder, in this case only: a record slug is lower case
 DESIGNER_SCOPE_REASON = (
     "A designer changes only files in the repo's design folder. Report the needed change to any "
     "other file in your report. The orchestrator assigns it to a builder."
@@ -844,7 +844,7 @@ def new_capability_file(rel: str, full: str, cwd: str) -> bool:
     if repo_rel(full, cwd, outside=False) is None or os.path.exists(full):
         return False
     path = norm(rel).strip("/").lower()
-    if path.rsplit("/", 1)[-1] in CAPABILITY_FILE_NAMES:
+    if norm(rel).rsplit("/", 1)[-1] in CAPABILITY_FILE_NAMES:
         return True
     where = norm(os.path.normpath(full))
     if not where.lower().endswith(path):
