@@ -39,5 +39,8 @@
   "lint/test_check_comment_narration.py": {"s": 66, "leg": "linux", "n": 3, "src": "queue", "draft": false},
   "lint/test_report_guard_handoff.py": {"s": 65, "leg": "linux", "n": 3, "src": "queue", "draft": true},
   "lint/test_check_silent_undo.py": {"s": 62, "leg": "linux", "n": 5, "src": "draft", "draft": true}
- }
+ },
+ "windows_units_how": "Seconds one class of merge/test_merge.py takes on the Windows leg of a draft run, keyed `path::Class`, and in `parts` how many shards of it that leg runs. Read by the selector's Windows split alone (.github/scripts/touched-tests.py `windows_items`), which takes a `files` row's Linux or macOS `s` for a whole file and `windows_unlisted_s` for an entry neither names (the one-minute cut of the `files` list, not a measure). Measured once, on the Windows job of PR 4830: RedMainBrake about 27 min, GhHalf about 15 min.",
+ "windows_unlisted_s": 60,
+ "windows_units": {"merge/test_merge.py::RedMainBrake": {"s": 1620, "parts": 2}, "merge/test_merge.py::GhHalf": {"s": 900, "parts": 2}}
 }

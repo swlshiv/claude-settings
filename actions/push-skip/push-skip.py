@@ -123,11 +123,13 @@ def _suite_jobs(file):
     try:
         rules = _rules()
         with open(file, encoding="utf-8") as handle:
-            needed, _off, _problems = rules.split_jobs(handle.read())
+            text = handle.read()
+        needed, _off, _problems = rules.split_jobs(text)
+        names = rules.job_names(text)  # the check rows carry each job's name, not its id
         bookkeeping = {"scope", rules.ALL_JOBS_PASSED_JOB, rules.FAN_IN, rules.PUSH_SKIP_JOB, rules.NIGHTLY_SKIP_JOB}
     except Exception as ex:  # a missing file, a reader import error or a parse error all leave the suite list unknown
         raise Unknown("the suite jobs could not be read from %s (%s: %s)" % (file, type(ex).__name__, ex))
-    suites = tuple(name for name in needed if name not in bookkeeping)
+    suites = tuple(names.get(name, name) for name in needed if name not in bookkeeping)
     if not suites:
         raise Unknown("%s yields no suite job" % file)
     return suites
@@ -139,7 +141,9 @@ def _proof_jobs(file):
     (rules.queue_proof_jobs). Unknown when the workflow cannot be read or yields none, since an empty list would let any run stand."""
     try:
         with open(file, encoding="utf-8") as handle:
-            names = tuple(_rules().queue_proof_jobs(handle.read()))
+            text = handle.read()
+        labels = _rules().job_names(text)
+        names = tuple(labels.get(name, name) for name in _rules().queue_proof_jobs(text))
     except Exception as ex:
         raise Unknown("the queue proof jobs could not be read from %s (%s: %s)" % (file, type(ex).__name__, ex))
     if not names:
@@ -165,7 +169,9 @@ def _scope_skips(file):
     try:
         rules = _rules()
         with open(file, encoding="utf-8") as handle:
-            return frozenset(name for name, flags in rules.scope_skips_map(handle.read()).items() if rules.PR_FULL_FLAG not in flags)
+            text = handle.read()
+        labels = rules.job_names(text)
+        return frozenset(labels.get(name, name) for name, flags in rules.scope_skips_map(text).items() if rules.PR_FULL_FLAG not in flags)
     except Exception as ex:
         raise Unknown("the scope-skips map could not be read from %s (%s: %s)" % (file, type(ex).__name__, ex))
 
