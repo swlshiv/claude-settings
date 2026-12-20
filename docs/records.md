@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 4db1098a379aae7b377a1dee2ea62bd2e4ebc1bf
+Built from commit cb186709b6b682b14cde258288a8b3d4103020a9
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -582,7 +582,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `gh-version-unpinned` | Nothing pins or checks the gh version the merge tool reads. | [`docs/debts/gh-version-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-version-unpinned.md) |
 | `green-head-base-not-compared` | `green-head.sh` names the newest earlier green run of the pull request, with no base check. | [`docs/debts/green-head-base-not-compared.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/green-head-base-not-compared.md) |
 | `gripe-reword-counts-as-add` | The check-before-add guard takes a gripe's id as the words before the first colon of its bullet (`gripe_id` in `lint/search_claims.py`). | [`docs/debts/gripe-reword-counts-as-add.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gripe-reword-counts-as-add.md) |
-| `guard-beat-suite-ci-time` | A local run of `hooks/test_guard_beat.py` took 744 s on PR 4069 (reap hardening). | [`docs/debts/guard-beat-suite-ci-time.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-beat-suite-ci-time.md) |
 | `guard-history-read-slow-at-stop` | In a session with many background merges, the read of the whole history costs up to 23 s at a Stop. | [`docs/debts/guard-history-read-slow-at-stop.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-history-read-slow-at-stop.md) |
 | `guard-hook-600s-recheck` | Owner ruling 58b (2026-12-02 20:56 CST, relayed by the session that holds the gripe lists): "approving this for now with follow ups/re-check as a debt". | [`docs/debts/guard-hook-600s-recheck.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-hook-600s-recheck.md) |
 | `guard-lane-lint-unknown` | A lane lint of a change that picks a guard suite reads the guard shard steps of `checks-guard` to `checks-guard-4` as unknown, because their `NODE_PATH` expression needs `github.workspace`, which only CI sets up. | [`docs/debts/guard-lane-lint-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-lane-lint-unknown.md) |
@@ -604,6 +603,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `heredoc-written-run-false-alarm` | The guard keeps a heredoc body in view when the file the body writes shares a pipeline with any runner word, even as a plain argument. | [`docs/debts/heredoc-written-run-false-alarm.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/heredoc-written-run-false-alarm.md) |
 | `high-load-ci-wait-reads-unknown` | Under high load, the ready step's ci-job runs each wait in the load brake. | [`docs/debts/high-load-ci-wait-reads-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/high-load-ci-wait-reads-unknown.md) |
 | `hook-key-no-cooldown` | A key at its monthly budget fails every call with a limit error, and the list keeps no state, so each call pays one failed child start before the next key runs. | [`docs/debts/hook-key-no-cooldown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hook-key-no-cooldown.md) |
+| `hook-words-read-as-owners` | At 23:03 CST on 2026-12-16 a hook's message told a session to take a pick itself. | [`docs/debts/hook-words-read-as-owners.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hook-words-read-as-owners.md) |
 | `hooks-to-mods-judges` | Plan step E has four parts. | [`docs/debts/hooks-to-mods-judges.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hooks-to-mods-judges.md) |
 | `hotspots-count-test-merges` | The replay counts GitHub test-merge commits (refs such as `origin/pr3911m`). | [`docs/debts/hotspots-count-test-merges.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hotspots-count-test-merges.md) |
 | `idle-cloud-mcp-draft-silent` | On a cloud session the merge tool cannot draft an idle red PR. | [`docs/debts/idle-cloud-mcp-draft-silent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/idle-cloud-mcp-draft-silent.md) |
