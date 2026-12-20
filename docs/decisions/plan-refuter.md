@@ -54,7 +54,7 @@ or a write of the page's items (with no waiting page, any items write). The reci
 
 The question box refusal tells the session to spawn a refuter, or send to the consultant, with the question, its options and its lean,
 word for word, to read the report, to cite the refuter's agent id on a `Refuter:` line, and to ask again. The Stop refusal states facts only
-(decision `guard-remedy-not-to-owner`).
+(decision `guard-remedy-not-to-owner`): a run counts when the question cites its agent id on a `Refuter: <agent id>` line, or when the run's brief holds every option label of the question; a question that declares `Owner-only: meaning` or `Owner-only: test` is exempt.
 
 Where. The box check is `guard_search_claim.consult_refusal`, called from `hooks/call_judge.py` after the prior-work check.
 The Stop check is `report_guard.consult_problem`, beside the Based-on check (read lint/report_guard.py consult_problem). Both read `guard_search_claim.consult_gap` (read hooks/guard_search_claim.py consult_gap), the one
