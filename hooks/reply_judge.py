@@ -834,6 +834,9 @@ def main():
         error, verdict = "%s: %s" % (type(exc).__name__, exc), None
     if error:
         print("reply judge failed open: %s" % " ".join(error.split()), file=sys.stderr)
+        home = sys.modules.get("decision_watch")  # loaded by the model call, when one ran
+        if home:
+            home.emit_judge_alert()
         return 0
     session_id = hook.get("session_id")
     reason = verdict.get("reason")

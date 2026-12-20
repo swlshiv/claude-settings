@@ -4348,6 +4348,10 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_impeccable.py": ["impeccable"],
     # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
     "hooks/guard_simulator.py": ["simulator"],
+    # hooks/guard_inject.py holds the prior-work block the guard writes into a spawn's prompt (rule spawn-searches-existing-builds,
+    # option C). Its cases are in hooks/test_guard_inject.py, which CI runs whole. The role-model section holds the cost case
+    # for its one search process in a git repo.
+    "hooks/guard_inject.py": ["role-model"],
     # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet these family sections.
     # copy-of: hooks/test_guard.py: keys of FAMILIES, not importable (its cases run on import); test_mutate_ci checks each key
     "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-ruling-home", "handoff-plan-unread",
@@ -4645,7 +4649,7 @@ def replay_main(argv) -> int:
     parser.add_argument("--profile", required=True, choices=sorted(REPLAY_PROFILES))
     parser.add_argument("--prs", type=int, default=20, help="how many of the newest merged pull requests")
     parser.add_argument("--limit", type=int, default=20, help="mutants per pull request")
-    parser.add_argument("--suite-timeout", type=float, default=120, help="seconds before a suite run is killed")
+    parser.add_argument("--suite-timeout", type=float, default=None, help="seconds before a suite run is killed (none: only the hang stop ends it)")
     parser.add_argument("--jobs", type=int, default=None)
     parser.add_argument("--pr-budget", type=float, default=None, metavar="SECONDS",
                         help="mutants not started this long after a pull request began count as not_run")
@@ -4712,7 +4716,7 @@ def changed_main(argv) -> int:
     parser.add_argument("--budget", type=float, default=None, metavar="SECONDS",
                         help="a wall deadline: after this long from the start of the run, suites still running are killed and "
                              "mutants not finished count as not_run")
-    parser.add_argument("--suite-timeout", type=float, default=120, help="seconds before a suite run is killed")
+    parser.add_argument("--suite-timeout", type=float, default=None, help="seconds before a suite run is killed (none: only the hang stop ends it)")
     parser.add_argument("--jobs", type=int, default=None)
     parser.add_argument("--log", default=None, metavar="PATH", help="write the totals as one JSON file")
     args = parser.parse_args(argv)
@@ -4808,7 +4812,7 @@ def known_defects_main(argv) -> int:
     add_profile_group(parser)
     parser.add_argument("--base", default=None, metavar="REF",
                         help="a git ref whose list the head list must not drop an id from, unless a commit names it in a trailer")
-    parser.add_argument("--suite-timeout", type=float, default=120, help="seconds before a suite run is killed")
+    parser.add_argument("--suite-timeout", type=float, default=None, help="seconds before a suite run is killed (none: only the hang stop ends it)")
     parser.add_argument("--log", default=None, metavar="PATH", help="write the results as one JSON file")
     args = parser.parse_args(argv)
     if not os.path.exists(args.list_path):
@@ -5354,6 +5358,34 @@ def _profile_of(item: str, root: str, cache: dict):
 
 
 SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file
+# The suites that read every path, whatever the diff picks: a queue run adds them to the list. ci-scope.sh reads this literal by ast
+# (its wrapper unions it into the padded list), so it stays one plain tuple of strings. lint/test_ci_scope.py WholeTreeCensus keeps it
+# equal to the suites that list the repository's own files, so a suite that reads a folder no import reaches is named here.
+WHOLE_TREE_SUITES = (
+    "actions/code-check/test_action.py", "actions/ste-lint/test_action.py", "hooks/test_agent_brief.py",
+    "hooks/test_call_judge.py", "hooks/test_checks_never_raise.py", "hooks/test_checks_never_raise_reach.py",
+    "hooks/test_daily_note.py", "hooks/test_guard.py", "hooks/test_guard_beat.py",
+    "hooks/test_judge_fail_alert.py", "hooks/test_mutate_ci.py",
+    "hooks/test_mutate_shared.py", "hooks/test_nowindow.py", "hooks/test_precompact_handoff.py",
+    "hooks/test_refresh_whole.py", "hooks/test_session_start.py", "hooks/test_stall_watch_stop.py",
+    "hooks/test_start_check.py", "hooks/test_wrappers.py", "lint/test_check_agent_models.py",
+    "lint/test_check_comment_narration.py", "lint/test_check_glossary.py", "lint/test_check_hook_stubs.py",
+    "lint/test_check_landed_dirs.py", "lint/test_check_mod_versions.py", "lint/test_check_mutant_anchors.py",
+    "lint/test_check_project_ops_roles.py",
+    "lint/test_check_python_floor.py", "lint/test_check_record_slugs.py", "lint/test_check_red_run.py",
+    "lint/test_check_ruling_kind.py", "lint/test_check_silent_undo.py", "lint/test_check_skill_model_rows.py",
+    "lint/test_check_stable_readers.py", "lint/test_checks_step_scope.py", "lint/test_ci_job.py",
+    "lint/test_ci_scope.py", "lint/test_compliance_probes.py", "lint/test_guard_inputs.py", "lint/test_guard_log_report.py",
+    "lint/test_hang_shell.py",
+    "lint/test_hook_catalog.py", "lint/test_lane_touched_fetch.py", "lint/test_layout.py", "lint/test_no_window_spawn.py", "lint/test_ready_rows_lockstep.py",
+    "lint/test_report_guard_cannot.py", "lint/test_report_guard_review.py", "lint/test_report_guard_stamped.py",
+    "lint/test_retired_names.py", "lint/test_retired_repos.py", "lint/test_ruled_store.py",
+    "lint/test_scope_differential.py", "lint/test_stale_cites.py", "lint/test_touched_tests.py", "lint/test_windows_split.py",
+    "merge/test_combine_train.py", "merge/test_lane_lint.py", "merge/test_launch.py", "merge/test_ledger_out.py",
+    "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_review_tally.py",
+    "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
+    "skills/project-ops/tests/test_scaffold.py",
+)
 
 
 def scope_readers(tracked, root: str, cache: dict) -> set:
@@ -5742,25 +5774,21 @@ def run_suite(suite: str, variable: str, copy_path: str, config_dir: str, only=N
     if only:
         env["MUTATE_ONLY"] = only  # the suites run just the cases whose name holds this
     # stderr goes to a temp file, not a pipe: test_guard.py leaves a `sleep 300` that holds the suite's
-    # stderr (spawn_live_parent), and run() waits for a pipe's EOF. Measured: every mutant took 306 s.
-    # A file has no EOF to wait for. It is read after the run, only for unittest's ERROR blocks.
+    # stderr (spawn_live_parent), and a pipe's read waits for its EOF. Measured: every mutant took 306 s.
+    # A file has no EOF to wait for. It is read after the run, only for unittest's ERROR blocks. The run
+    # has no time cap: only the hang stop ends a suite (mutate_shared.run_in_group).
     with tempfile.TemporaryFile() as errors:
         started = time.monotonic()
-        try:
-            result = _nowindow.run(
-                # text=True keeps the default decoding: the child inherits env, so both sides share one encoding.
-                [sys.executable, suite], stdout=subprocess.PIPE, stderr=errors, text=True,
-                env=env, timeout=3600,  # interim stopgap, owner 12:11 CST Nov 10, decision ci-job-caps, ends with step time-pinned-tests-go
-            )
-        except subprocess.TimeoutExpired:
-            # A suite past its cap is its mutant's verdict, a timeout: the caller scores it and runs on.
+        code, out, stopped = mutate_shared.run_in_group([sys.executable, suite], None, env=env, stderr=errors)
+        if stopped:
+            # A suite the hang stop ended is its mutant's verdict, a timeout: the caller scores it and runs on.
             return mutate_shared.timed_out_run(time.monotonic() - started)
         errors.seek(0)
         error_text = errors.read().decode("utf-8", "replace")
-    lines = result.stdout.splitlines()
+    lines = out.splitlines()
     red = [line for line in lines if line.startswith("FAIL")]
     ran = mutate_shared.case_lines(lines)
-    return result.returncode, red, ran, mutate_shared.diagnostic_lines(result.stdout + "\n" + error_text)
+    return code, red, ran, mutate_shared.diagnostic_lines(out + "\n" + error_text)
 
 
 def mutation_parts(entry):
@@ -5854,6 +5882,8 @@ GUARD_READ_FOLDERS = ("lint", "janitor", "skills", "testing")
 GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "merge.py"),
                     os.path.join("merge", "merge_lane_lint.py"),
                     os.path.join("merge", "merge_prose_judge.py"),
+                    os.path.join("merge", "merge_main_run.py"),
+                    os.path.join("merge", "merge_audit_prs.py"),
                     os.path.join("merge", "merge_lost_work.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),

@@ -96,7 +96,7 @@ RELAYED = "relayed by lane bg-tail-loses-verdict, 11:51 CST Nov 13; not a direct
 UNREADABLE = "roadmap/rulings/unreadable-one.json"  # a ruling file that is not JSON
 FORK = "roadmap-fork"  # a fork's record branch: the layout extras key names it, and its remote-tracking ref holds the steps
 FORK_TRACKING = "refs/remotes/origin/" + FORK
-DEFAULT_TRACKING = "refs/remotes/" + fixture.ruled_store.STORE_REF  # the remote-tracking ref of the default record branch
+DEFAULT_TRACKING = fixture.STORE_REF  # the remote-tracking ref of the default record branch, the store fixture's one home
 STEP_PATH = "roadmap/data/steps/%s.json" % SLUG  # the step file of SLUG on a record branch
 DECOY = "Decoy step on the default record branch"  # the title a brief for a fork never prints
 DECOY_FORK = "Decoy step on the fork record branch"  # the title a brief with --ref never prints
@@ -967,6 +967,33 @@ class FixedLayout(BriefCase):
                                  % (role, done.returncode, done.stderr.strip()))
                 self.assertFalse(has_premise_line(done.stdout),
                                  "the %s brief prints the plan's premise-form line" % role)
+
+    def test_explore_brief_says_it_writes_no_file(self):
+        # OFCI row 54: an Explore agent tries a write and reports it late. agents/explore.md says it never writes a
+        # file (control). The explore brief's Task must say so up front; the builder and test-author Tasks must not,
+        # since they write files. Each check reads the ## Task section, where the rule lives, not the whole brief.
+        with open(os.path.join(AGENTS, "explore.md"), encoding="utf-8") as handle:
+            agent_file = handle.read()
+        self.assertTrue(has_sentence(sentences(agent_file), r"\bwrit", r"\bfiles?\b", NEGATION),
+                        "control: agents/explore.md does not say it never writes a file")
+        repo = self.make_repo(step=step_doc())
+        explore = self.role_run(repo, "explore")
+        self.assertEqual(explore.returncode, 0, "control: the explore brief did not exit 0 (exit %d): %s"
+                         % (explore.returncode, explore.stderr.strip()))
+        explore_task = section(explore.stdout, "Task")
+        self.assertIsNotNone(explore_task, "control: the explore brief has no ## Task section")
+        for role in ("builder", "test-author"):
+            with self.subTest(role=role):
+                done = self.role_run(repo, role, "--prior-work", PRIOR)
+                self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
+                                 % (role, done.returncode, done.stderr.strip()))
+                task = section(done.stdout, "Task")
+                self.assertIsNotNone(task, "control: the %s brief has no ## Task section" % role)
+                self.assertFalse(has_sentence(sentences(task), r"\bwrit", r"\bfiles?\b", NEGATION),
+                                 "control: the %s brief's Task says it writes no file, but a %s writes files"
+                                 % (role, role))
+        self.assertTrue(has_sentence(sentences(explore_task), r"\bwrit", r"\bfiles?\b", NEGATION),
+                        "the explore brief's Task does not say it writes no file")
 
 
 class TemplateTail(unittest.TestCase):

@@ -629,9 +629,14 @@ def refuse(payload, tool, args, rule, reason, verdict=None):
         guard_core.refuse(tool, "deny", rule, text, matched)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                             "permissionDecision": "deny",
-                                             "permissionDecisionReason": rule + ": " + text}}))
+    out = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                  "permissionDecision": "deny",
+                                  "permissionDecisionReason": rule + ": " + text}}
+    home = sys.modules.get("decision_watch")  # guard_core is missing here, so its merge (guard_core.with_judge_alert) cannot run
+    if home:
+        out = home.with_judge_alert(out)
+    print(json.dumps(out))
+    PRINTED.append(True)  # hook_main() adds the alert only to a call that printed nothing; this object carries its own
     return 0
 
 
@@ -735,6 +740,20 @@ def _box_route_refusal(payload):
     except Exception as exc:
         print("box route check failed open: %s" % type(exc).__name__, file=sys.stderr)
         return ""
+
+
+PRINTED = []  # [True] once the no-guard_core refusal in refuse() has printed its object
+
+
+def hook_main():
+    """The hook's entry: main() judges the call and, when it printed nothing, a failed judge call's alert goes out. A refusal
+    through guard_core.refuse exits after it prints, with the alert inside its object."""
+    code = main()
+    if not PRINTED:
+        home = sys.modules.get("decision_watch")  # loaded by a judge call; a call that made none pays no import
+        if home:
+            home.emit_judge_alert()
+    return code
 
 
 def main():
@@ -871,4 +890,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(hook_main())

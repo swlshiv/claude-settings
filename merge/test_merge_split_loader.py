@@ -6,7 +6,8 @@ Run: python3 merge/test_merge_split_loader.py
 A family moves from merge/merge.py into a flat sibling merge/merge_<family>.py. merge.py loads the sibling with load_family, binds
 each name the family defines (`name = <handle>.name`), and the family reads merge.py's names through a view. Each case reads the
 files with ast: merge.py's load_family calls name the family files and its rebinds, and the rest is derived from those files, never
-a list kept here. The cases pin that:
+a list kept here, except the audit move set (case i): it stays here on purpose, since reading it from the audit family file would
+check that file against itself. The cases pin that:
   (a) each family file exists, and each name merge.py rebinds from it is defined in it (identity);
   (b) two copies of merge.py loaded by path each keep their own family module, and that module reads its own copy's names;
   (c) no family file imports merge;
@@ -17,8 +18,13 @@ a list kept here. The cases pin that:
   (f) the scan reads each way a name is set on merge or on a part of it: a patch, patch.multiple, setattr, an assignment, and a
       patch string, with a literal name read through the module's string constants, and a patch whose owner one tuple conditional
       binds (each arm pairs its own owner and name);
-  (g) merge.py loads the prose judge family, the second family the decision names.
+  (g) merge.py loads each later family the decision names: the prose judge family and the audit family.
   (h) merge.py loads the lost-work family as _lw, rebinds each of its 19 names from _lw, and binds none of them any other way.
+  (i) the audit family's handle `_ap` names its file; its file defines the 19 names of the audit move set, and merge.py rebinds each
+      of them from the handle and binds none of them any other way.
+  (j) merge.py binds the main-run family, merge/merge_main_run.py, to the handle `_mr`, which the re-pointed patches read through;
+  (k) every name a family file binds, other than its view `_m`, is rebound on merge as `name = <handle>.name`, so merge.<name> exists;
+  (l) merge.py binds each name it rebinds from the main-run handle `_mr` only that way, so no main-run name has a second bind.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -55,6 +61,17 @@ LOST_WORK_NAMES = (  # the 19 names the lost-work cut moves (decision merge-spli
     "LOST_WORK_DONE_HOURS", "LOST_WORK_IDLE_HOURS", "lost_work_branches", "lost_work_rows", "VERDICT_COLUMNS", "LEDGER_VERDICTS",
     "LEDGER_UNKNOWN", "LEDGER_FIELDS", "read_verdicts", "read_subsumed", "LOST_WORK_UNKNOWN_LINE", "reviewed_ledger", "reviewed_block",
 )
+AUDIT_FAMILY = "merge/merge_audit_prs.py"  # the fourth family the decision names: the audit and status-label code, which merge.py loads as _ap
+AUDIT_HANDLE = "_ap"
+# The 19 names the audit family moves (decision merge-split-by-family). No file derives them, so case (i) pins them: the file
+# defines each one, and merge.py rebinds each one from the handle. Reading them from the family file would check it against itself.
+AUDIT_MOVE_SET = (
+    "TYPE_LABELS", "TYPE_DOCS", "TYPE_SCREENS", "TYPE_PLUMBING", "pr_types", "apply_label_diff", "sync_type_labels",
+    "REPLACED_SINCE", "STATUS_SINCE", "STATUS_LABEL_CITE", "STATUS_WRITE_OPEN", "STATUS_WRITE_HELD", "audit_pulls",
+    "audit_type_labels", "STATUS_WHY", "pr_status", "status_of", "audit_status_labels", "audit_prs",
+)
+MAIN_RUN_FAMILY = "merge/merge_main_run.py"  # the fifth family: the main-run verdict readers (decision merge-split-by-family)
+MAIN_RUN_HANDLE = "_mr"  # the handle merge.py binds that family to: `_mr = load_family("merge_main_run.py")`
 
 
 class Reached(Exception):
@@ -135,6 +152,12 @@ def is_rebind(node, handle):
 def rebound(merge_tree, handle):
     """-> the names merge.py binds from a family handle: `name = <handle>.name` at its top level."""
     return [name for node in module_scope(merge_tree) for name in [is_rebind(node, handle)] if name]
+
+
+def binds_other_than(merge_tree, names, handle):
+    """-> the names of `names` that merge.py binds at its top level some way other than `name = <handle>.name`, sorted. A second bind
+    splits the name: which one a patch reaches depends on their order."""
+    return sorted({name for name, node in top_binding_nodes(merge_tree) if name in names and is_rebind(node, handle) != name})
 
 
 def top_binding_nodes(tree):
@@ -364,9 +387,49 @@ class FamilyFiles(unittest.TestCase):
             with self.subTest(file=rel):
                 self.assertTrue(os.path.isfile(os.path.join(REPO, rel)), "merge.py loads %s, which is not a file" % rel)
 
-    def test_merge_py_loads_the_prose_judge_family(self):
-        self.assertIn(PROSE_JUDGE_FAMILY, merge_tool_copy.family_files(REPO),
-                      "merge.py loads no %s with load_family, so the prose judge family has not moved out of merge/merge.py" % PROSE_JUDGE_FAMILY)
+    def test_merge_py_loads_each_later_family(self):
+        loaded = merge_tool_copy.family_files(REPO)
+        for rel in (PROSE_JUDGE_FAMILY, AUDIT_FAMILY):
+            with self.subTest(file=rel):
+                self.assertIn(rel, loaded, "merge.py loads no %s with load_family, so that family has not moved out of merge/merge.py" % rel)
+
+
+class AuditFamilyMoveSet(unittest.TestCase):
+    def test_audit_family_file_defines_the_move_set(self):
+        path = os.path.join(REPO, AUDIT_FAMILY)
+        self.assertTrue(os.path.isfile(path), "%s is not a file: the audit and status-label names have not moved out of merge/merge.py" % AUDIT_FAMILY)
+        missing = [name for name in AUDIT_MOVE_SET if name not in top_binds(parse(path))]
+        self.assertEqual(missing, [], "%s does not define these moved names" % AUDIT_FAMILY)
+
+    def test_merge_py_binds_the_audit_handle_to_its_family_file(self):
+        handles = family_handles(parse(MERGE_PY))
+        self.assertEqual(handles.get(AUDIT_HANDLE), AUDIT_FAMILY, "merge.py does not bind %s to %s with load_family" % (AUDIT_HANDLE, AUDIT_FAMILY))
+
+    def test_merge_py_rebinds_each_moved_name_from_the_audit_handle(self):
+        rebinds = set(rebound(parse(MERGE_PY), AUDIT_HANDLE))
+        missing = [name for name in AUDIT_MOVE_SET if name not in rebinds]
+        self.assertEqual(missing, [], "merge.py does not rebind these moved names from %s" % AUDIT_HANDLE)
+
+    def test_merge_py_binds_each_moved_name_only_from_the_audit_handle(self):
+        own = binds_other_than(parse(MERGE_PY), AUDIT_MOVE_SET, AUDIT_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), AUDIT_HANDLE))
+
+    def test_merge_py_binds_the_main_run_family_to_the_mr_handle(self):
+        # The handle is the name the re-pointed patches read the family through (`merge._mr.<name>`), so the name is part of the claim.
+        bound = family_handles(parse(MERGE_PY)).get(MAIN_RUN_HANDLE)
+        self.assertEqual(bound, MAIN_RUN_FAMILY,
+                         "merge.py binds %s to %r, not to %s: the main-run verdict family has not moved out of merge/merge.py"
+                         % (MAIN_RUN_HANDLE, bound, MAIN_RUN_FAMILY))
+
+
+class MainRunFamilyBinds(unittest.TestCase):
+    def test_merge_py_binds_each_main_run_name_only_from_the_mr_handle(self):
+        # Named failure: merge.py binds a main-run name itself as well as from _mr, so the name has two binds and a patch reaches only one.
+        # The names are the ones merge.py rebinds from the handle; case (k) already checks that the family file defines each of them.
+        names = rebound(parse(MERGE_PY), MAIN_RUN_HANDLE)
+        self.assertTrue(names, "merge.py rebinds no name from %s, so the main-run family has no names to check" % MAIN_RUN_HANDLE)
+        own = binds_other_than(parse(MERGE_PY), names, MAIN_RUN_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), MAIN_RUN_HANDLE))
 
 
 class FamilyLoadsFromSibling(unittest.TestCase):
@@ -406,6 +469,16 @@ class FamilyLoadsFromSibling(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(os.path.realpath(got.get(name, "")) == os.path.realpath(rel),
                                 "by-path merge_tool: %s is defined in %s, not in %s" % (name, got.get(name), rel))
+
+    def test_every_name_a_family_file_binds_is_rebound_on_merge(self):
+        # The reverse of the identity case above: a name a family file binds that merge.py does not rebind is missing on merge, so a
+        # caller's merge.<name> raises AttributeError. `_m` is the family's view of merge.py, bound by the file itself, so it is no name.
+        merge_tree = parse(MERGE_PY)
+        for handle, (rel, tree) in family_map(merge_tree).items():
+            with self.subTest(file=rel):
+                missing = sorted(top_binds(tree) - {"_m"} - set(rebound(merge_tree, handle)))
+                self.assertEqual(missing, [], "%s binds %s, which merge.py does not rebind as `name = %s.name`, so merge.<name> is missing"
+                                 % (rel, ", ".join(missing), handle))
 
 
 class CopiesReachTheirOwnSibling(unittest.TestCase):
@@ -507,10 +580,8 @@ class LostWorkFamily(unittest.TestCase):
                          "merge.py does not rebind exactly the 19 lost-work names from %s (decision merge-split-by-family)" % LOST_WORK_HANDLE)
 
     def test_merge_py_binds_each_lost_work_name_only_from_lw(self):
-        own = sorted({name for name, node in top_binding_nodes(parse(MERGE_PY))
-                      if name in LOST_WORK_NAMES and is_rebind(node, LOST_WORK_HANDLE) != name})
-        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s: the name then has two binds, and which one "
-                                  "a patch reaches depends on their order" % (", ".join(own), LOST_WORK_HANDLE))
+        own = binds_other_than(parse(MERGE_PY), LOST_WORK_NAMES, LOST_WORK_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), LOST_WORK_HANDLE))
 
 
 class NoTestPatchReachesNothing(unittest.TestCase):

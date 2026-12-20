@@ -134,19 +134,20 @@ Stop: stall_watch.py --stop
   session (guard_core.is_cloud), for a wait that wait[5] marks uncovered, and for a wait that a running
   read opened with no draft wait of its PR open before it (kind 'read'). A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the
   waited PR gets the block in those cases too, for the green check-in: Auto-fix wakes on failures, conflicts and comments, and
-  green comes from that check-in (CI_REMEDY_DESKTOP_WATCHED). A Stop reads the transcript alone, except for one pr_state read (a gh call; see
-  stop()), added only for a numbered wait that holds an unfired check-in, or that a desktop Auto-fix ask names (ask_autofix, or
-  ask_now: a covered wait with Auto-fix off). That read may leave the Stop printing nothing: a PR merged or closed by hand
-  drops the ask. open_ci_wait reads as a cloud session.
+  green comes from that check-in (CI_REMEDY_DESKTOP_WATCHED). A Stop reads the transcript alone, except for pr_state reads (gh calls, at most
+  two; see stop()), added only for a numbered wait that holds an unfired check-in, or that a desktop Auto-fix ask would name (a
+  wait with a check-in, a parked ready wait included, or ask_now: a covered wait with Auto-fix off). A PR merged or closed by
+  hand drops its ask, which may leave the Stop printing nothing. open_ci_wait reads as a cloud session.
   Auto-fix is on by a non-error mcp__ccd_pr__set_monitor whose input turns auto_fix on for that PR, or a non-error
   mcp__ccd_pr__get_status that reports it bound with monitor.auto_fix on, the last such call of the PR winning
   (a get_status that reports nothing bound clears them all). The PR is its repo and its number. bind_pr alone,
   auto_fix off, an errored call and another PR (or the same number in another repo) change nothing; a wait that
   names no repo matches the number in any repo.
   A desktop ready wait that holds a check-in but whose PR has no Auto-fix on blocks too, asking for Auto-fix
-  (CI_REMEDY_DESKTOP_AUTOFIX; owner, 19:37 CST Dec 16, 2026): a timer does not turn Auto-fix on. So does a desktop draft wait
-  that holds its own check-in (owner, 19:17 CST Dec 13, 2026); the ask of a ready wait it replaced comes first. A read wait
-  gets none. It stays silent when the app
+  (CI_REMEDY_DESKTOP_AUTOFIX; owner, 19:37 CST Dec 16, 2026): a timer does not turn Auto-fix on. So does a desktop draft
+  wait that holds its own check-in (owner, 19:17 CST Dec 13, 2026), and a desktop read wait that holds one, on a ready PR too
+  (a session pick, 04:12 CST Dec 20, 2026). The ask of a ready wait that a draft wait replaced comes first, unless its PR is
+  merged or closed by hand: the open wait's own ask then stands. The ask stays silent when the app
   refused set_monitor for that PR as one whose repository does not match the session's folders (AUTO_FIX_REFUSAL), since the
   block could never clear. A get_status error is read as no call: the block stays. A desktop wait with no check-in that names
   a PR number whose PR got that refusal prints nothing too (owner, 10:13 CST Dec 17, 2026: "Print nothing in that case").
@@ -165,14 +166,16 @@ Stop: stall_watch.py --stop
   branch's head (a `gh pr view N --json headRefOid` result, a `git rev-parse origin/<branch>` result, a push result
   `old..new <branch>`), by a prefix of at least 7 characters. Lose: a sha never seen as the branch head stays untied. Closers: a
   later read of the same PR showing completed (it closes a wait a read opened, not a ready wait); a ready call (it opens its own
-  wait); a merge, a close, an undo; any check-in. The block names no process and reads no network or file: the transcript only.
+  wait); a merge, a close, an undo; any check-in. The block that asks for a check-in names no process and reads
+  no network or file: the transcript only.
   Cancel line: a merge of the waited PR (bin/merge N --confirm, gh pr merge N without --auto, MCP merge_pull_request)
   in the current turn, or a PR that one `gh api` read at Stop shows merged by hand, with an unfired check-in left whose
   result gave an id or a fire time (CronCreate, ScheduleWakeup), prints one {"hookSpecificOutput": {"hookEventName":
   "Stop", "additionalContext": ...}} line that names the PR, the tool and the id, and tells the session to delete it. It
   does not block. A gh pr close, a return to draft, a bin/merge with no --confirm and a PR closed by hand print none;
   a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files written. A
-  numbered wait left open with a check-in not yet fired, or with a desktop Auto-fix ask, costs one `gh api` read of the PR's state, at most
+  numbered wait left open with a check-in not yet fired, or with a desktop Auto-fix ask, costs one `gh api` read of the PR's
+  state, and a numbered ready wait that a draft wait replaced and that still owes its ask costs one more. Each takes at most
   PR_STATE_TIMEOUT (2 s), which with BUSY_BUDGET (6 s) is a bound of our own: settings.json gives the Stop entry no timeout, so the app's command-hook limit applies; any other Stop starts no process
   and makes no network call. Any error prints nothing.
   A shell job about to be listed is dropped when a process under it burns CPU, the watcher's rule (posix with
@@ -2047,9 +2050,11 @@ def app_refused(refused, number, repo):
 
 
 def scan_ci_wait(transcript, cloud=True):
-    """(open_ci_wait's answer, cancels, live, desktop, autofix, ask_autofix, ask_now). ask_autofix is the PR of a desktop ready or
-    draft wait that holds a check-in and has no Auto-fix on, unless the app refused Auto-fix for it (app_refusal), else None (''
-    for a bare ready call). A draft wait with its own check-in asks for the ready wait it replaced first. ask_now is the same ask
+    """(open_ci_wait's answer, cancels, live, desktop, autofix, asks, ask_now). asks lists (PR, repo) for each desktop wait
+    (ready, draft, read or coveredread) that holds a check-in and has no Auto-fix on, unless the app refused Auto-fix for it
+    (app_refusal); PR is '' for a bare ready call. A ready wait that a draft wait replaced is listed first, then the open
+    draft or read wait with its own check-in. The caller asks for the first whose PR is not merged or closed by hand.
+    ask_now is the same ask
     for a wait the CI watcher covers (see covered below) that holds no check-in. desktop is true when a record read says the session
     is the desktop app's (its remedy then names Auto-fix first, CI_REMEDY_DESKTOP). autofix is true when the app has Auto-fix on
     for the open wait's PR (app_watches): the block then says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
@@ -2335,9 +2340,9 @@ def scan_ci_wait(transcript, cloud=True):
     if covered:
         open_pr = None
     autofix = bool(wait) and wait[0] != "" and app_watches(watch, wait[0], wait[2])
-    # A desktop ready wait or draft wait that holds a check-in still needs Auto-fix, unless the app refused it for that PR. A
-    # draft wait that holds its own check-in asks first for the ready wait it replaced (parked), then for itself. A read wait
-    # gets none. A bare ready call names no PR number, so its ask names '' and the caller prints "(this branch)": any
+    # A desktop wait of any kind that holds a check-in still needs Auto-fix, unless the app refused it for that PR. A draft or
+    # read wait that holds its own check-in lists the ready wait a draft wait replaced (parked), then itself.
+    # A bare ready call names no PR number, so its ask names '' and the caller prints "(this branch)": any
     # set_monitor or refusal since that ready call clears it.
     def owes(w):  # does the wait w still owe its Auto-fix ask?
         if not (desktop and w and w[1]):
@@ -2348,20 +2353,20 @@ def scan_ci_wait(transcript, cloud=True):
     asking = ()
     if wait and wait[3] == "ready":
         asking = (wait,)
-    elif wait and wait[3] == "draft" and wait[1]:
+    elif wait and wait[1]:  # 'draft', 'read' or 'coveredread'
         asking = (parked, wait)
-    ask_autofix = next((w[0] for w in asking if owes(w)), None)
+    asks = [(w[0], w[2]) for w in asking if owes(w)]
     # A desktop wait with no check-in whose PR the app refused Auto-fix for prints nothing. Only a wait that names a PR number
     # can show the refusal is its own. A later set_monitor that turned Auto-fix on keeps the block.
     if desktop and open_pr is not None and open_pr.isdigit():
         if not app_watches(watch, open_pr, wait[2]) and app_refused(refused, open_pr, wait[2]):
             open_pr = None
     # A covered desktop wait with no check-in asks for Auto-fix first: the watcher wakes on green, Auto-fix wakes on red. A wait
-    # that holds a check-in is ask_autofix's, above.
+    # that holds a check-in is listed in asks, above.
     now_watch, now_refused = (bare_watch, bare_refused) if covered and wait[0] == "" else (watch, refused)
     ask_now = wait[0] if (covered and not wait[1] and desktop and not app_watches(now_watch, wait[0], wait[2])
                           and not app_refused(now_refused, wait[0], wait[2])) else None
-    return open_pr, cancels, live, desktop, autofix, ask_autofix, ask_now
+    return open_pr, cancels, live, desktop, autofix, asks, ask_now
 
 
 def open_ci_wait(transcript):
@@ -2389,8 +2394,8 @@ def cancel_line(cancels, now):
 
 
 # settings.json gives the Stop entry no timeout, so the app's command-hook limit applies, not a short cut. The two bounded
-# reads, the busy check (BUSY_BUDGET, 6 s) and the one gh call (PR_STATE_TIMEOUT), run one after the other, so their sum
-# is 8 s: our own bound on how long a Stop waits.
+# reads, the busy check (BUSY_BUDGET, 6 s) and the gh calls (at most two, PR_STATE_TIMEOUT each), run one after the other,
+# so their sum is 10 s: our own bound on how long a Stop waits.
 PR_STATE_TIMEOUT = 2  # seconds the one gh call may take
 SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR with no named repo
 
@@ -2398,8 +2403,9 @@ SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR wi
 def pr_state(repo, number):
     """'open', 'merged' or 'closed' for a PR, read from GitHub REST with one `gh api` call (a read by number, never a
     search). repo is owner/name, or None for the repo of the session's cwd. Raises when the read fails: no gh, a
-    timeout, a non-zero exit or an answer that is none of the three. stop() calls it at most once per Stop, and only
-    for a numbered CI wait that has an unfired check-in to cancel or a desktop Auto-fix ask to print."""
+    timeout, a non-zero exit or an answer that is none of the three. stop() calls it only for a numbered CI wait that has
+    an unfired check-in to cancel or a desktop Auto-fix ask to print, and at most twice per Stop: for the open wait's PR
+    and for the PR of a ready wait that a draft wait replaced."""
     if not PR_NUMBER.match(str(number)) or (repo is not None and not REPO_SLUG.match(repo)):
         raise ValueError("PR or repo name unreadable")
     cwd = SESSION_CWD if SESSION_CWD and os.path.isdir(SESSION_CWD) else None
@@ -2542,25 +2548,30 @@ def stop():
         SESSION_CWD = call.get("cwd") if isinstance(call.get("cwd"), str) else None
         now = float(os.environ.get("STALL_WATCH_NOW") or time.time())
         if CI_CHECKIN_TOOLS:  # with no tool names no check-in can be seen, so no wait is read
-            pr, cancels, live, desktop, autofix, ask_autofix, ask_now = scan_ci_wait(call["transcript_path"], is_cloud())
-            if live:
-                # The one GitHub read of a Stop. A numbered wait the transcript left open may have been merged by hand:
-                # read it only when a check-in not yet fired could need deleting, or a desktop Auto-fix ask could name a PR
-                # merged or closed by hand. A merged PR with an unfired check-in prints its cancel line; an ask is dropped
-                # for a PR that is not open.
-                number, repo, kept = live
-                unfired = any(not has_fired(c[3], now) for c in kept)
-                asked = number in (ask_autofix, ask_now)  # an ask's read is for a desktop wait only: both are None elsewhere
-                if unfired or asked:
+            pr, cancels, live, desktop, autofix, asks, ask_now = scan_ci_wait(call["transcript_path"], is_cloud())
+            states = {}  # (repo, PR) -> pr_state's answer, None when the read failed
+
+            # The GitHub reads of a Stop. A numbered wait the transcript left open or parked may have been merged by hand.
+            def state_of(repo, number):
+                if (repo, number) not in states:
                     try:
-                        state = pr_state(repo, number)
-                        if state == "merged" and unfired:
-                            cancels = cancels + kept
-                        if state != "open":  # a PR merged or closed by hand has no run to wait on, so no Auto-fix to ask for
-                            ask_autofix = None if ask_autofix == number else ask_autofix
-                            ask_now = None if ask_now == number else ask_now
+                        states[repo, number] = pr_state(repo, number)
                     except Exception:  # a read that failed is unknown: the wait stays as the transcript left it
-                        pass
+                        states[repo, number] = None
+                return states[repo, number]
+
+            def gone(repo, number):  # merged or closed by hand: no run to wait on. A wait with no number is not read.
+                return number.isdigit() and state_of(repo, number) in ("merged", "closed")
+
+            if live:
+                # Read only when a check-in not yet fired could need deleting, or a desktop Auto-fix ask could name the PR.
+                # A merged PR with an unfired check-in prints its cancel line.
+                number, repo, kept = live
+                if any(not has_fired(c[3], now) for c in kept) and state_of(repo, number) == "merged":
+                    cancels = cancels + kept
+                if ask_now == number and gone(repo, number):
+                    ask_now = None
+            ask_autofix = next((number for number, repo in asks if not gone(repo, number)), None)
             if pr is not None:
                 out["decision"] = "block"
                 out["reason"] = "PR %s has a CI run to wait on (it is marked ready, it is a draft this session opened or pushed to, or its checks read as still running) and no check-in is set (decision ci-wait-reads-run-status). %s" % (pr or "(this branch)", (CI_REMEDY_DESKTOP_WATCHED if autofix else CI_REMEDY_DESKTOP) if desktop else CI_REMEDY)

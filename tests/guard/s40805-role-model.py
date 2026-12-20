@@ -2588,19 +2588,40 @@ add("prior-work: a builder spawn whose none found for prune, stale is allowed, w
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE_STALE))
 
 
-# ---- cost (rule outcomes-mechanize-rules): a Prior work line reads the session transcript once, to find the --prior-work run,
-# and starts no process. The probe is guard_probe in section 43860, the one home of the open and start counts. The control proves
-# the probe sees a transcript read on a none, so the pin below is not vacuous. The pin reads one open on the run-two-roots transcript,
-# and was 0 opens before the run was read (red on the old code, the named line reads no transcript). The run is one of two roots
-# of the brief, so it backs the line under the depth rule.
+# ---- cost (rule outcomes-mechanize-rules): a backed builder spawn reads the session transcript once, to find the --prior-work
+# run, and starts one search process when its cwd is in a git repo (the stand-in search tool, reached through
+# CLAUDE_PRIOR_HITS_TOOL). The probe is guard_probe in section 43860, the one home of the open and start counts. The control proves
+# the probe sees a transcript read on a none, so the pin below is not vacuous. The pin reads one open on the run-two-roots
+# transcript. It runs in a fresh git repo: with no repo the guard starts no search, so a pin there would prove nothing about the
+# search. The run is one of two roots of the brief, so it backs the line under the depth rule.
 PW_CONTROL_LABEL = "prior-work: the probe sees the transcript open on a builder spawn whose none is searched"
-PW_PIN_LABEL = "prior-work: a builder spawn whose Prior work line names a PR, after a --prior-work run, opens its transcript once and starts no process"
+PW_PIN_LABEL = ("prior-work: a builder spawn whose Prior work line names a PR, after a --prior-work run, in a git repo, opens its "
+                "transcript once and starts one search process")
 PW_PROBE_LABEL = "prior-work: the probe counts one child start for one child process"
+PW_STUB_OUT = "sources searched: 9/9\nnone (total: 0)\nsources searched: 9/9\n0 hits in docs/decisions for prune stale\n"
+PW_STUB = ("import sys\n"
+           "with open(%r, 'a', encoding='utf-8') as handle:\n"
+           "    handle.write('ran\\n')\n"
+           "sys.stdout.write(%r)\n")
 
 
-def pw_probe(prompt, transcript):
-    """(verdict, reason, opens, starts) of a builder spawn with `prompt`, whose transcript is `transcript`."""
-    return guard_probe("Agent", role_input("builder", "sonnet", prompt), transcript, config=ROLE_REAL_CFG)
+def pw_probe(prompt, transcript, cwd=None, env_extra=None):
+    """(verdict, reason, opens, starts) of a builder spawn with `prompt`, whose transcript is `transcript`, in `cwd`."""
+    return guard_probe("Agent", role_input("builder", "sonnet", prompt), transcript, config=ROLE_REAL_CFG, cwd=cwd,
+                       env_extra=env_extra)
+
+
+def pw_search_repo():
+    """A fresh git repo in a fresh folder, and a stand-in search tool that counts its runs in that folder: (repo, tool, runs).
+    The search is cached in the repo's git folder, so a repo of its own gives each probe a cold run."""
+    folder = tempfile.mkdtemp(dir=ROOT)
+    repo = os.path.join(folder, "pinrepo")
+    os.makedirs(repo)
+    subprocess.run(["git", "init", "-q", repo], check=True, capture_output=True)
+    runs = os.path.join(folder, "searches.txt")
+    tool = os.path.join(folder, "prior_hits_stub.py")
+    write(tool, PW_STUB % (runs, PW_STUB_OUT))
+    return repo, tool, runs
 
 
 def pw_control_check():
@@ -2614,7 +2635,11 @@ def pw_control_check():
 
 
 def pw_pin_check():
-    verdict, reason, opened, started = pw_probe(PW_BUILD_PRUNE + "\n" + PW_PR, pw_path("run-two-roots"))
+    """Cost pin: the backed spawn, in a git repo, is allowed, opens its transcript once, runs the stand-in search once and
+    starts no other child process. The stand-in is the one start the search makes."""
+    repo, tool, runs = pw_search_repo()
+    verdict, reason, opened, started = pw_probe(PW_BUILD_PRUNE + "\n" + PW_PR, pw_path("run-two-roots"), cwd=repo,
+                                               env_extra={"CLAUDE_PRIOR_HITS_TOOL": tool})
     if verdict == "error":
         return False, "the guard run failed under the probe: %s" % reason
     if verdict != "allow":
@@ -2622,9 +2647,13 @@ def pw_pin_check():
     if opened != 1:
         return False, ("a builder spawn whose Prior work line names a PR, after a full run, opened its transcript %d time(s), "
                        "not 1" % opened)
-    if started:
-        return False, "a builder spawn whose Prior work line names a PR started %d child process(es), not 0" % started
-    return True, "a builder spawn whose Prior work line names a PR, after a full run, opens its transcript once and starts no process"
+    searches = _probe_lines(runs)
+    if searches != 1:
+        return False, "a backed builder spawn in a git repo ran the search %d time(s), not 1" % searches
+    if started != 1:
+        return False, "a backed builder spawn in a git repo started %d child process(es), not 1 (the search)" % started
+    return True, ("a builder spawn whose Prior work line names a PR, after a full run, in a git repo, opens its transcript once "
+                  "and starts one search process")
 
 
 def pw_probe_check():

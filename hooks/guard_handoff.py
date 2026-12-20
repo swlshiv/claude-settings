@@ -147,6 +147,7 @@ import time
 
 import cut_list  # the one home of a cut list's total line
 import guard_core
+import guard_inject  # the prior-work block the allow path writes into a spawn's prompt
 import own_session  # the one home of an agent transcript's place
 import reread_check
 from guard_core import (
@@ -387,7 +388,7 @@ def _desc_words(text):
 def handoff_item_desc_lines(text, cwd):
     """The lines of `text` that hold a `step:`, `lane:` or `plan:` id and describe none, in order. A line describes its ids when
     it has ITEM_DESC_WORDS or more words outside them, a pointer (HANDOFF_POINTER), a `step:` id whose step file some
-    branch holds (ruling_home.resolve_values on override.STEP_DIR), or a lead-in: the line directly above is text (no
+    branch holds (ruling_home.resolve_values on ruled_store.step_path), or a lead-in: the line directly above is text (no
     heading, blank line, fence, or line that holds a `step:` or `lane:` id itself), ends with `:` and has ITEM_DESC_WORDS or
     more words. Fenced code is not read, but only a fence that closes: an unclosed fence hides nothing, so the lines after
     it are judged as if it never opened. Each line is judged alone. A git read that fails lets the line pass. Reads no
@@ -421,12 +422,14 @@ def handoff_item_desc_lines(text, cwd):
     if not bare:
         return found
     try:
-        ruling_home, override = importlib.import_module("ruling_home"), importlib.import_module("override")
+        if guard_core.lint_dir() not in sys.path:
+            sys.path.append(guard_core.lint_dir())   # appended: a module already in sys.modules wins
+        ruling_home, ruled_store = importlib.import_module("ruling_home"), importlib.import_module("ruled_store")
     except Exception:
         return found   # an import that fails lets every line pass: a refusal needs a read that worked
     distinct = list(dict.fromkeys(slug for _line, slugs in bare for slug in slugs))[:ITEM_DESC_RESOLVES]
     try:  # one read for every slug; a slug past ITEM_DESC_RESOLVES is not in `resolved` and lets its line pass
-        steps = {slug: override.STEP_DIR + slug + ".json" for slug in distinct}
+        steps = {slug: ruled_store.step_path(slug) for slug in distinct}
         held = ruling_home.resolve_values(list(steps.values()), cwd) if steps else {}
         resolved = {slug: held[path] for slug, path in steps.items()}
     except Exception:
@@ -1197,13 +1200,15 @@ def scratchpad_command_words(tokens):
 AUDIT_SPAWN_PASSED: list = []
 
 
-def audit_flag_clear_after_allow(payload) -> None:
+def audit_flag_clear_after_allow(payload, allowed=True) -> None:
     """Two acts once judge() returned, or main() failed open on a crash in it, so no rule refused the call (a refusal,
     an ask or an override lift all end judge() in sys.exit). When the call was the Audit: spawn, mark the audit flag
     sent: the hold keeps the session until the audit agent ends (audit_hold_judge). A bare `git show` of a
     pointed plan counts as its read here, so a refused one counts for nothing (reread_check.note_plan_show). Then
     print the write's warnings (HANDOFF_WARNINGS) as one systemMessage, with the rules' context lines
-    (guard_core.CALL_CONTEXT) and a spawn's filled input (guard_core.CALL_REWRITE) in the same JSON object.
+    (guard_core.CALL_CONTEXT) and a spawn's rewritten input (guard_core.CALL_REWRITE) in the same JSON object.
+    When judge() let the call through (`allowed`), it first runs guard_inject.inject, which may put a block on the
+    prompt in CALL_REWRITE; an error there is one stderr line and leaves CALL_REWRITE as it was.
     The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
@@ -1211,6 +1216,12 @@ def audit_flag_clear_after_allow(payload) -> None:
         reread_check.note_plan_show(payload)
     except Exception:
         pass
+    if allowed:
+        try:
+            guard_inject.inject(payload)
+        except Exception as error:
+            print("prior-work hits not added: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+                  file=sys.stderr)
     out = {}
     if HANDOFF_WARNINGS:
         out["systemMessage"] = "Handoff: " + " ".join(HANDOFF_WARNINGS)
@@ -1223,6 +1234,7 @@ def audit_flag_clear_after_allow(payload) -> None:
         block["updatedInput"] = guard_core.CALL_REWRITE.pop()
     if block:
         out["hookSpecificOutput"] = dict(block, hookEventName="PreToolUse")
+    out = guard_core.with_judge_alert(out)  # a lost-ask judge that timed out or failed: its alert joins the one object
     if out:
         try:
             print(json.dumps(out))
