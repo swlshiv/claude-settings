@@ -3393,6 +3393,20 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assertEqual([line for line in lines if "did not run" in line], [],
                          "a record fetch killed by the time bound made the refresh print did-not-run: %r" % lines)
 
+    def test_a_local_record_ref_origin_lacks_is_kept_when_the_refresh_runs(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        kept = self.head_sha()
+        vcs(self.primary, "update-ref", "refs/remotes/origin/records-x", kept)
+        self.assertFalse(self.remote_has_ref("refs/heads/records-x"), "scope: origin has records-x")
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        lines = self.run_checked()
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "scope: the refresh did not run, so a kept ref proves nothing: %r" % lines)
+        self.assertEqual(self.resolve("refs/remotes/origin/records-x"), kept,
+                         "the refresh dropped the local origin/records-x that origin lacks: %r" % lines)
+
 
 # The platform's Stop-hook script, trimmed to what the stop-push cases need. The anchor line and the two lines around it
 # are verbatim from the platform text (~/.claude/stop-hook-git-check.sh, lines 172-175); the rest is cut.
