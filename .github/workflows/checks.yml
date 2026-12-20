@@ -3679,9 +3679,10 @@ jobs:
   # It reports the catch share of the changed lines and never fails on it. It fails only when a known defect (.github/known-defects.json)
   # is MISS or UNKNOWN, or a base entry is MISSING from the head list or CHANGED on it.
   # The action passes no budget and no suite timeout: its steps have no time limit, and only the hang stop of their shell ends them
-  # (owner, 11:04 CST Dec 14, 2026, "b) Remove them"; decision hang-stop). The tool's own defaults stay in `hooks/mutate_guard.py` (`--suite-timeout`
-  # 120 s, the install's INSTALL_TIMEOUT 900 s per lockfile hash): they are the tool's, not the action's. `--known-defects` runs its own install
-  # after the `--changed` step removes its deps: one per lockfile hash, install and link. claude_settings has no install.
+  # (owner, 11:04 CST Dec 14, 2026, "b) Remove them"; decision hang-stop). `--suite-timeout` in `hooks/mutate_guard.py` has no default, so only the
+  # hang stop ends a suite. An install is still cut at INSTALL_TIMEOUT, 900 s (`hooks/mutate_shared.py`), for each install command, run once per
+  # lockfile hash, install and link: the tool's bound, not the action's. `--known-defects` runs its own install after the `--changed` step removes
+  # its deps. claude_settings has no install.
   mutation-report:
     name: "Linux: mutation report"
     runs-on: ubuntu-latest

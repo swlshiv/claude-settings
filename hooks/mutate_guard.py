@@ -4647,7 +4647,7 @@ def replay_main(argv) -> int:
     parser.add_argument("--profile", required=True, choices=sorted(REPLAY_PROFILES))
     parser.add_argument("--prs", type=int, default=20, help="how many of the newest merged pull requests")
     parser.add_argument("--limit", type=int, default=20, help="mutants per pull request")
-    parser.add_argument("--suite-timeout", type=float, default=120, help="seconds before a suite run is killed")
+    parser.add_argument("--suite-timeout", type=float, default=None, help="seconds before a suite run is killed (none: only the hang stop ends it)")
     parser.add_argument("--jobs", type=int, default=None)
     parser.add_argument("--pr-budget", type=float, default=None, metavar="SECONDS",
                         help="mutants not started this long after a pull request began count as not_run")
@@ -4714,7 +4714,7 @@ def changed_main(argv) -> int:
     parser.add_argument("--budget", type=float, default=None, metavar="SECONDS",
                         help="a wall deadline: after this long from the start of the run, suites still running are killed and "
                              "mutants not finished count as not_run")
-    parser.add_argument("--suite-timeout", type=float, default=120, help="seconds before a suite run is killed")
+    parser.add_argument("--suite-timeout", type=float, default=None, help="seconds before a suite run is killed (none: only the hang stop ends it)")
     parser.add_argument("--jobs", type=int, default=None)
     parser.add_argument("--log", default=None, metavar="PATH", help="write the totals as one JSON file")
     args = parser.parse_args(argv)
@@ -4810,7 +4810,7 @@ def known_defects_main(argv) -> int:
     add_profile_group(parser)
     parser.add_argument("--base", default=None, metavar="REF",
                         help="a git ref whose list the head list must not drop an id from, unless a commit names it in a trailer")
-    parser.add_argument("--suite-timeout", type=float, default=120, help="seconds before a suite run is killed")
+    parser.add_argument("--suite-timeout", type=float, default=None, help="seconds before a suite run is killed (none: only the hang stop ends it)")
     parser.add_argument("--log", default=None, metavar="PATH", help="write the results as one JSON file")
     args = parser.parse_args(argv)
     if not os.path.exists(args.list_path):
@@ -5772,25 +5772,21 @@ def run_suite(suite: str, variable: str, copy_path: str, config_dir: str, only=N
     if only:
         env["MUTATE_ONLY"] = only  # the suites run just the cases whose name holds this
     # stderr goes to a temp file, not a pipe: test_guard.py leaves a `sleep 300` that holds the suite's
-    # stderr (spawn_live_parent), and run() waits for a pipe's EOF. Measured: every mutant took 306 s.
-    # A file has no EOF to wait for. It is read after the run, only for unittest's ERROR blocks.
+    # stderr (spawn_live_parent), and a pipe's read waits for its EOF. Measured: every mutant took 306 s.
+    # A file has no EOF to wait for. It is read after the run, only for unittest's ERROR blocks. The run
+    # has no time cap: only the hang stop ends a suite (mutate_shared.run_in_group).
     with tempfile.TemporaryFile() as errors:
         started = time.monotonic()
-        try:
-            result = _nowindow.run(
-                # text=True keeps the default decoding: the child inherits env, so both sides share one encoding.
-                [sys.executable, suite], stdout=subprocess.PIPE, stderr=errors, text=True,
-                env=env, timeout=3600,  # interim stopgap, owner 12:11 CST Nov 10, decision ci-job-caps, ends with step time-pinned-tests-go
-            )
-        except subprocess.TimeoutExpired:
-            # A suite past its cap is its mutant's verdict, a timeout: the caller scores it and runs on.
+        code, out, stopped = mutate_shared.run_in_group([sys.executable, suite], None, env=env, stderr=errors)
+        if stopped:
+            # A suite the hang stop ended is its mutant's verdict, a timeout: the caller scores it and runs on.
             return mutate_shared.timed_out_run(time.monotonic() - started)
         errors.seek(0)
         error_text = errors.read().decode("utf-8", "replace")
-    lines = result.stdout.splitlines()
+    lines = out.splitlines()
     red = [line for line in lines if line.startswith("FAIL")]
     ran = mutate_shared.case_lines(lines)
-    return result.returncode, red, ran, mutate_shared.diagnostic_lines(result.stdout + "\n" + error_text)
+    return code, red, ran, mutate_shared.diagnostic_lines(out + "\n" + error_text)
 
 
 def mutation_parts(entry):
