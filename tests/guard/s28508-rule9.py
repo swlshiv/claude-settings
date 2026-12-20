@@ -145,8 +145,8 @@ FIX_VERIFIER_REASON = "Reviewer fix verifier runs on Sonnet."
 FIX_VERIFIER_LACKS = ("Opus", "Spawn it with model")
 add("floor step-up: reviewer fix verifier with no model is denied, and names Sonnet", "deny", STEP_UP,
     tool="Agent", prompt=FIX_BRIEF, subagent_type="reviewer", carries=(FIX_VERIFIER_REASON,), lacks=FIX_VERIFIER_LACKS)
-add("floor step-up: reviewer fix verifier on haiku is denied, and names Sonnet", "deny", STEP_UP,
-    tool="Agent", prompt=FIX_BRIEF, model="haiku", subagent_type="reviewer", carries=(FIX_VERIFIER_REASON,), lacks=FIX_VERIFIER_LACKS)
+add("floor step-up: reviewer fix verifier on haiku is denied, and names Sonnet", "deny", "agent-model-floor",
+    tool="Agent", prompt=FIX_BRIEF, model="haiku", subagent_type="reviewer", carries=("Sonnet is the floor for this role.",), lacks=FIX_VERIFIER_LACKS)
 add("floor step-up: reviewer fix verifier on sonnet is allowed", "allow",
     tool="Agent", prompt=FIX_BRIEF, model="sonnet", subagent_type="reviewer")
 # Opus is not a step-up grant for a fix verifier: the Opus ceiling refuses it under its own rule, as it does today.
@@ -168,7 +168,7 @@ ROUND_TWO_FIX = "Round 2 of 3 (fix check). Re-check the diff."
 add("floor step-up: reviewer Round 2 of 3 fix verifier with no model is denied, with the round-2 reason", "deny",
     STEP_UP, tool="Agent", prompt=ROUND_TWO_FIX, subagent_type="reviewer",
     carries=("Reviewer round 2 runs on Sonnet.",), lacks=("Spawn it with model",))
-add("floor step-up: reviewer Round 2 of 3 fix verifier on haiku is denied", "deny", STEP_UP,
+add("floor step-up: reviewer Round 2 of 3 fix verifier on haiku is denied", "deny", "agent-model-floor",
     tool="Agent", prompt=ROUND_TWO_FIX, model="haiku", subagent_type="reviewer")
 add("floor step-up: reviewer Round 2 of 3 fix verifier on sonnet is allowed", "allow",
     tool="Agent", prompt=ROUND_TWO_FIX, model="sonnet", subagent_type="reviewer")
@@ -281,7 +281,7 @@ FIX_SCRIPT = _step_flow("'%s. Re-check the diff.'" % FIX_VERIFIER, "agentType: '
 add("floor step-up: Workflow reviewer with a literal fix verifier and no model is denied, as round 2 is", "deny",
     STEP_UP, tool="Workflow", script=FIX_SCRIPT, carries=("Spawn it with model sonnet.",),
     lacks=("Drop the model field", "does not fill"))
-add("floor step-up: Workflow reviewer with a literal fix verifier on haiku is denied", "deny", STEP_UP,
+add("floor step-up: Workflow reviewer with a literal fix verifier on haiku is denied", "deny", "agent-model-floor",
     tool="Workflow", script=_step_flow("'%s. Re-check the diff.'" % FIX_VERIFIER, "agentType: 'reviewer', model: 'haiku'"))
 add("floor step-up: Workflow reviewer with a literal fix verifier on sonnet is allowed", "allow",
     tool="Workflow", script=_step_flow("'%s. Re-check the diff.'" % FIX_VERIFIER, "agentType: 'reviewer', model: 'sonnet'"))
