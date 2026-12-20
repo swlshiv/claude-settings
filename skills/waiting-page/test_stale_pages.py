@@ -2650,6 +2650,18 @@ class ParkedStale(FolderCase):
         self.assertEqual(output_lines(out), ["parked-swallowed windows-live-checks"],
                          "a parked line whose step file is gone was not named parked-swallowed: " + out)
 
+    def test_a_parked_step_named_in_another_case_than_its_file_follows_os_path_exists(self):
+        # The step is Foo and its file is foo.json. main judges the file by os.path.exists(Foo.json): on a case-insensitive disk that
+        # finds foo.json, so the step is there with no status and reads unknown; on a case-sensitive disk it is gone, so parked-swallowed.
+        self.store(meta={"writer": "triage", "parked": [dict(SYNC_LINE, step="Foo")]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(codes=(1, 2), steps={"foo": {"status": "open", "updatedAt": BEFORE_PARK}})
+        if os.path.exists(os.path.join(self.tmp.name, "steps", "Foo.json")):
+            self.assertNotIn("parked-swallowed", out, "the step Foo, whose file foo.json exists on this disk, was read as gone: " + out)
+            self.assert_unknown(rc, out, "Foo")
+        else:
+            self.assertEqual(output_lines(out), ["parked-swallowed windows-live-checks"],
+                             "the step Foo, with no Foo.json on this disk, was not named parked-swallowed: " + out)
+
     def test_a_steps_folder_with_no_step_file_is_unknown_not_swallowed(self):
         # An empty folder says nothing about the step: the read is unknown, as for a missing folder.
         self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
