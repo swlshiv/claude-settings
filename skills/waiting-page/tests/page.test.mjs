@@ -11908,6 +11908,21 @@ test("a doing step with a live lane reads In progress, not To do", async (t) => 
   assert.equal(await page.locator("#s-d6").evaluate((li) => li.classList.contains("active")), true);
 });
 
+// The Open items header's mix counts each open step under one state. A doing step listed stalled or paused is not in progress; the plain doing step is.
+test("the Open items header counts only the plain doing step as in progress, beside a stalled and a paused doing step", async (t) => {
+  const steps = stepsOf([["c1", "cleanup", 1, "doing"], ["a2", "cleanup", 2, "doing"], ["a3", "cleanup", 3, "doing"]]);
+  const read = { why: "", steps: [{ id: "a2", fix: "todo" }], paused: ["a3"], badPause: [], items: [], ...NO_ITEMS };
+  const page = await open(t, { pageHtml: withStalled(phasePage(steps), read) }); if (!page) return;
+  await openStatus(page);
+  // Scope: a2 is a Stalled row and a3 a Paused row in Open items, so the header has a stalled and a paused step to count.
+  assert.equal(await page.locator('#s-a2 [aria-label="Stalled"]').count(), 1, "step a2 has no Stalled mark in Open items");
+  assert.equal(await page.locator('#s-a3 [aria-label="Paused"]').count(), 1, "step a3 has no Paused mark in Open items");
+  assert.equal(await page.locator("#svOpen .mix").count(), 1, "the Open items header has no mix");
+  const mix = ((await page.locator("#svOpen .mix").textContent()) || "").replace(/\s+/g, " ").trim();
+  const inProgress = mix.split(", ").filter((s) => /in progress/.test(s));
+  assert.deepEqual(inProgress, ["1 in progress"], `the Open items header does not count only the plain doing step as in progress: "${mix}"`);
+});
+
 test("zero stalled steps with the items not read: Work in progress does not say No stalled step as its items part, and shows the items not-read line", async (t) => {
   const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [], paused: [], badPause: [], items: null, itemsWhy: "unknown (live file rows carry no lane yet)" }) }); if (!page) return;
   await openStatus(page);
