@@ -941,6 +941,58 @@ class CitationTests(unittest.TestCase):
             problem = self.problem(src, "ROWS", filename="tests/guard/s00002-rows.py", exists_only=True)
             self.assertIsNone(problem, "exists_only refused a section file's table cited by its path: %s" % problem)
 
+    # A log-list label is a case a def or a loop joins to LOG_CHECKS or LOG_CHECKS_EXTRA with no registrar call: a def that
+    # prefixes its label, or a literal table a top-level loop appends. The cite is the label as the list holds it.
+    LOG_PREFIXED = ('def lt(name, x):\n    global LOG_CHECKS\n    label = "p: " + name\n'
+                    '    LOG_CHECKS = LOG_CHECKS + ((label, x),)\nlt("a", 1)\n')
+    LOG_TABLE = 'ROWS = (("row label", f),)\nfor _l, _c in ROWS:\n    LOG_CHECKS_EXTRA.append((_l, _c))\n'
+
+    def test_log_list_label_a_prefixing_def_or_a_loop_table_resolves(self):
+        rows = (
+            ("a def that prefixes its label and joins LOG_CHECKS", self.LOG_PREFIXED, "p: a"),
+            ("a literal table that a loop appends to LOG_CHECKS_EXTRA", self.LOG_TABLE, "row label"),
+        )
+        self.assertIn("LOG_CHECKS = LOG_CHECKS +", self.LOG_PREFIXED, "scope: the def joins LOG_CHECKS")
+        self.assertIn("LOG_CHECKS_EXTRA.append", self.LOG_TABLE, "scope: the loop appends to LOG_CHECKS_EXTRA")
+        for label, src, cite in rows:
+            for exists_only in (True, False):
+                with self.subTest(case=label, exists_only=exists_only):
+                    problem = self.problem(src, cite, exists_only=exists_only)
+                    self.assertIsNone(problem, "citation refused %r, a log-list label the file registers: %s" % (cite, problem))
+
+    def test_log_list_label_a_bare_or_unjoined_cite_is_refused(self):
+        # Each cite names no label the file joins to a log list: a bare label, a commented call, a def that rebinds its
+        # name before it prefixes, a prefix that is no literal, a table with no loop, and a loop that appends to another list.
+        rows = (
+            ("a bare label, with the prefix on the def", self.LOG_PREFIXED, "a"),
+            ("a commented call", self.LOG_PREFIXED.replace('lt("a", 1)', '# lt("a", 1)'), "p: a"),
+            ("a def that rebinds its name before it prefixes",
+             'def lt(name, x):\n    global LOG_CHECKS\n    name = "q" + name\n    label = "p: " + name\n'
+             '    LOG_CHECKS = LOG_CHECKS + ((label, x),)\nlt("a", 1)\n', "p: a"),
+            ("a def whose prefix is no literal",
+             'def lt(name, x):\n    global LOG_CHECKS\n    label = PFX + name\n'
+             '    LOG_CHECKS = LOG_CHECKS + ((label, x),)\nlt("a", 1)\n', "p: a"),
+            ("a literal table that no loop appends from", self.LOG_TABLE.split("for")[0], "row label"),
+            ("a literal table that a loop appends to another list", self.LOG_TABLE.replace("LOG_CHECKS_EXTRA", "OTHER"),
+             "row label"),
+        )
+        self.assertIn("LOG_CHECKS = LOG_CHECKS +", self.LOG_PREFIXED, "scope: the def joins LOG_CHECKS")
+        for label, src, cite in rows:
+            for exists_only in (True, False):
+                with self.subTest(case=label, exists_only=exists_only):
+                    problem = self.problem(src, cite, exists_only=exists_only)
+                    self.assertIn("no test", problem or "", "citation accepted %r, which no log list holds: %s" % (cite, label))
+
+    def test_log_list_label_under_if_false_is_not_registered(self):
+        # A loop appends the label only under `if False:`, so the label never reaches the list. Default mode only:
+        # exists_only accepts a dead registration, as it does for add().
+        src = ('CASES = (("row label", f),)\nfor label, check in CASES:\n    if False:\n'
+               '        LOG_CHECKS.append((label, check))\n')
+        self.assertIn("if False:", src, "scope: the append sits under a dead branch")
+        problem = self.problem(src, "row label")
+        self.assertIsNotNone(problem, "citation accepted 'row label', a label that only a dead branch appends")
+        self.assertIn("no test", problem or "", "citation refused for the wrong reason: %s" % problem)
+
     def test_exists_only_resolves_a_non_py_id_by_its_literal_name(self):
         # The scope: the file is a node:test file that registers the name. Default mode starts node to list it.
         src = NODE_TEST + 'test("it works", () => {});\n'
@@ -1166,7 +1218,6 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge:base_config: on origin/: merge.ignoreChecks must be a list": ("refusal-matches-rule", "the merge ignoreChecks on the base is not a list, and the stop names the field"),
     "merge:base_config: on origin/ has an unknown field": ("refusal-matches-rule", "the merge block on the base holds a field the tool does not read, and the stop names it"),
     "merge:base_job_caps: cannot read to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
-    "merge:base_verdict: cannot read origin/ to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
     "merge:confirm: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:confirm: the push of was refused": ("refusal-matches-rule", "a plain push was refused, so nothing reaches origin, and the stop prints only that", 1),
     "merge:confirm: unexpected after the claim was pushed":("refusal-matches-rule", "an error that is not a Stop hit the run after the claim, and the stop prints its name and text"),
@@ -1174,7 +1225,7 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge:ff_main: git fetch origin failed, so the local main": ("refusal-matches-rule", "git fetch failed, so the local main cannot be moved, and the stop prints git's output"),
     "merge:host_default_branch: network error from `gh api repos`": ("refusal-matches-rule", "gh failed on a network error after its retries, and the stop says to run again"),
     "merge:host_default_branch: the default branch cannot be read from gh": ("refusal-matches-rule", "gh could not give the default branch, and the stop prints the error"),
-    "merge:ignore_checks: merge.ignoreChecks entry needs a name": ("refusal-matches-rule", "a merge.ignoreChecks entry has no name or no reason, and the stop names the config entry"),
+    "merge_main_run:ignore_checks: merge.ignoreChecks entry needs a name": ("refusal-matches-rule", "a merge.ignoreChecks entry has no name or no reason, and the stop names the config entry"),
     "merge:load_config: cannot read the config on origin/": ("refusal-matches-rule", "the config file cannot be read on the base, and the stop prints the read's error"),
     "merge:load_config: cannot read origin/ to look for": ("refusal-matches-rule", "the config folder on the base cannot be listed, and the stop prints git's output"),
     "merge:run_main: not in a git checkout": ("refusal-matches-rule", "the run is not in a git checkout, so no merge can start, and the stop names no decision"),

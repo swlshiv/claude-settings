@@ -7,6 +7,7 @@ guard or any sibling hook.
 import os
 import re
 import shlex
+import string
 from typing import Any, Optional
 
 # The two lines the merge tool prints for a pull request that is merged: the merge it made ({n} the pull request, {commit} the
@@ -353,3 +354,22 @@ def route_flags_path(session_id: object) -> Optional[str]:
     if not isinstance(session_id, str) or not re.fullmatch(r"[\w.-]+", session_id) or session_id.startswith("."):
         return None
     return os.path.join(config_dir(), STATE_DIR_NAME, "route-flags", session_id + ".json")
+
+
+PEER_FRAME_TAGS = _PEER_FRAME_TAGS  # the public name hooks/override.py reads a relay frame with
+# The one Grant line of a relayed override or held model (decision owner-override, ruling own-relayed-override-checked-quote): a
+# peer message that opens with a PEER_FRAME_TAGS frame holds it. The sender writes it with RELAY_LINE.format; hooks/override.py
+# grant_relayed reads it with relay_line_re(), built from the same string so the two cannot drift. The `act` text is never read:
+# the owner's own words, found whole in the sender's chat, decide the act.
+RELAY_LINE = 'Grant: "{words}" (owner, {when}) covers {act}'
+
+
+def relay_line_re() -> "re.Pattern[str]":
+    """RELAY_LINE as a compiled pattern with groups `words`, `when` and `act`: `words` runs to the last `" (owner, ` on the line."""
+    fields = {"words": r".+", "when": r"[^)]*", "act": r".*"}
+    parts = []
+    for literal, name, _, _ in string.Formatter().parse(RELAY_LINE):
+        parts.append(re.escape(literal))
+        if name is not None:
+            parts.append("(?P<%s>%s)" % (name, fields[name]))
+    return re.compile("".join(parts))

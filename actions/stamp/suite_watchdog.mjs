@@ -1,18 +1,8 @@
-// The watchdog for test_stamp.mjs. The suite is synchronous, so a timer inside it never fires while a
-// command hangs. Run normally, the suite re-runs itself as a child with piped stdio, so no process
-// under it holds the runner's output pipe, and the timer lives here, in the parent. On expiry the
-// watchdog names the running test, kills the process tree, prints what ran and exits 1. After the
-// child closes, normally or not, it finds each process the suite started that still runs, kills it,
-// names it and exits 1. STAMP_SUITE_CAP_S sets the cap, inside the CI step's own.
-//
-// Budget, against the CI step's 300 s cap (timeout-minutes 5 in checks.yml). The suite's cap is
-// DEFAULT_CAP_S = 180 s. A hard stop fires HARD_STOP_AFTER_CAP_S = 30 s after that. A synchronous
-// call cannot be interrupted, so the hard stop waits for the longest blocking stretch that began
-// before it: 35 s (Windows tree-walk fallback: taskkill 10 + walk 15 + taskkill 10; POSIX: one ps at
-// 5 s for the process group, then up to four ps scans at 5 s each). The hard stop's own kills take at
-// most 10 s (Windows taskkill; POSIX two ps scans), and its output drain 2 s. Worst case:
-// 180 + 30 + 35 + 10 + 2 = 257 s, which leaves 43 s of margin. A normal run on the Windows job path
-// ends far inside it: close, a 3 s grace, then one 20 s bounded request to the helper.
+// The watchdog for test_stamp.mjs. Run normally, the suite re-runs itself as a child with piped stdio,
+// so no process under it holds the runner's output pipe. The watchdog sets no time limit: a hang ends
+// under the hang stop of the CI step (decision time-limits-end-hangs-only). After the child closes,
+// normally or not, the watchdog finds each process the suite started that still runs, kills it, names
+// it and exits 1. On a signal it names the running test, kills the process tree and exits 1.
 //
 // What the suite leaves running. The watchdog finds each process the suite started that still runs,
 // by a mark that survives a detach or a dead parent, never by image name or parent pid:
@@ -49,8 +39,6 @@ const GO_FAIL = "STAMP_SUITE_GO_FAIL"; // "1": Windows: the go-file write fails,
 // the sweep report that result on top of what it really found, and the real leftoverExit wiring then
 // decides the exit. It injects the result only: it kills and lists nothing differently.
 const SWEEP_FAULT = "STAMP_SUITE_SWEEP_FAULT";
-export const DEFAULT_CAP_S = 180; // the slowest normal run took 102 s (run 42456407663); the slowest of 28 earlier runs, 90 s
-export const HARD_STOP_AFTER_CAP_S = 30; // see the budget above
 const LEFTOVER_GRACE_MS = 3000; // a process may still be exiting when the suite closes
 // The go file is written at most ASSIGN_WAIT_MS after the child spawns. The child's go wait (the
 // GO_WAIT_MS default in waitForGo) must stay above it: a longer assign would fail a healthy off-CI run.
@@ -85,7 +73,7 @@ export function leftoverExit(code, { lines = [], alive = [], unknown = [] } = {}
 
 // The child calls it before its first test. Windows: it waits for the go file, which the watchdog
 // writes once this process is in its job, or, off CI with no job, once it has chosen the fallback.
-// A go file that never appears means the watchdog is dead or stuck, so no job, cap or sweep covers
+// A go file that never appears means the watchdog is dead or stuck, so no hang stop or sweep covers
 // this process. It waits GO_WAIT_MS (default 40 s), then exits 1 before any test rather than run
 // tests nothing watches.
 export function waitForGo(env = process.env) {
@@ -314,14 +302,13 @@ const taskkill = (pids) => {
 //   ci          true when the runner is CI (the caller reads GITHUB_ACTIONS before it clears it)
 //   tempPrefix  the start of every fixture dir name, for the Windows tree-walk fallback
 export async function watchdog({ self, ci, tempPrefix }) {
-  const capS = Number(process.env.STAMP_SUITE_CAP_S) || DEFAULT_CAP_S;
   const runId = randomUUID();
   const startedAt = Date.now() - 1000;
   const goFile = POSIX ? null : join(tmpdir(), `stamp-suite-go-${runId}`);
   const env = { ...process.env, [CHILD]: "1", [RUN]: runId };
   if (goFile) env[GO] = goFile; else delete env[GO];
   const child = spawn(process.execPath, [self], { env, stdio: ["ignore", "pipe", "pipe"], detached: POSIX, windowsHide: true });
-  let current = null, pending = "", over = false, closed = false, stopping = false, timer;
+  let current = null, pending = "", over = false, closed = false, stopping = false;
   const forward = (line) => {
     const bare = line.replace(/\r$/, "");
     if (bare.startsWith(START)) current = bare.slice(START.length);
@@ -386,8 +373,6 @@ export async function watchdog({ self, ci, tempPrefix }) {
   const finish = (code) => {
     if (over) return;
     over = true;
-    clearTimeout(timer);
-    clearTimeout(hard);
     flush();
     child.stdout.destroy();
     child.stderr.destroy();
@@ -431,46 +416,10 @@ export async function watchdog({ self, ci, tempPrefix }) {
   };
   const failNoJob = () => failBeforeTests(
     `FAIL - no job object: ${noJob}. On CI the suite must put its tests in one, to find and kill what they leave running.`);
-  // Ends the process once what is queued on stdout and stderr is written, or after 2 s. A pipe on
-  // Windows may write asynchronously, and process.exit would cut the queue.
-  const exitAfterDrain = (code) => {
-    let left = 2;
-    const done = () => { if (--left === 0) process.exit(code); };
-    process.stdout.write("", done);
-    process.stderr.write("", done);
-    setTimeout(() => process.exit(code), 2000);
-  };
-  // The last bound: stop everything and exit, whatever a call above is still waiting on.
-  const hard = setTimeout(() => {
-    if (over) return;
-    over = true;
-    flush();
-    console.error(`FAIL - ${current ?? "(before the first test)"}\nThe watchdog passed its own bound (${capS} s cap + ${HARD_STOP_AFTER_CAP_S} s) and stopped the suite.`);
-    if (POSIX) { try { process.kill(-child.pid, "SIGKILL"); } catch {} sweepMarked(runId, 0, 1); }
-    else { job?.stop(); taskkill([child.pid]); }
-    exitAfterDrain(1);
-  }, (capS + HARD_STOP_AFTER_CAP_S + (process.env[HANG] ? 30 : 0)) * 1000);
-  hard.unref();
-
-  const arm = () => {
-    timer = setTimeout(() => stopTree(
-      `FAIL - ${current ?? "(before the first test)"}\nThe suite ran past its ${capS} s cap (STAMP_SUITE_CAP_S). Processes under it:`,
-    ), capS * 1000);
-  };
-  // The proof's cap counts from the fixture's pid file, so a slow start cannot read red early.
-  if (process.env[HANG]) {
-    const t0 = Date.now();
-    const wait = setInterval(() => {
-      if (existsSync(process.env[HANG]) || Date.now() - t0 > 30_000) { clearInterval(wait); if (!over) arm(); }
-    }, 50);
-    wait.unref();
-  } else arm();
-
   // A close is the normal end, and still a failure when a process the suite started runs on.
   child.on("close", async (code) => {
     if (over || stopping) return;
     closed = true;
-    clearTimeout(timer);
     const r = await sweep(LEFTOVER_GRACE_MS);
     flush();
     if (r.lines.length || r.alive.length) console.error(`FAIL - the suite left processes running:${r.lines.length ? "\n" + r.lines.join("\n") : ""}`);
@@ -479,7 +428,6 @@ export async function watchdog({ self, ci, tempPrefix }) {
   });
   // An exit with no close means a process the suite started still holds its output.
   child.on("exit", (code) => {
-    clearTimeout(timer);
     setTimeout(() => { if (!closed) stopTree(`FAIL - the suite exited ${code}, but a process it started still holds its output:`); }, 5000).unref();
   });
   for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => stopTree(`Stopped by ${sig}. Processes under the suite:`));

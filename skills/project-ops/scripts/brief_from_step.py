@@ -17,7 +17,7 @@ An absent or unreadable store prints `Rulings: unknown (store ...)`, never "no r
 `--role lane` (the default) prints the lane brief above. `--role builder|test-author|reviewer|fix-verifier|plan|explore|designer|design-reviewer|record-writer`
 prints that agent's brief instead: the `## ` headings are BRIEF_FIELDS (hooks/shared_names.py), their bodies the matching
 sections of the same template, and the lane-only lines stay out. An explore brief has Task, Files, Rulings and Report cap
-only; a plan brief adds the premise form (decision premise-format). A template line that starts `[lane] `, `[agent] ` or
+only, and its Task says it writes no file; a plan brief adds the premise form (decision premise-format). A template line that starts `[lane] `, `[agent] ` or
 `[plan] ` prints, tag cut off, only in that kind of brief. A brief's first line is the marker the role needs (`Round N of 3`
 from `--round N` for a builder or reviewer when N is 2 or 3, `Fix check` for a fix verifier). A fix verifier's brief also has a
 finding line after its marker. `--files` lists the paths under Files and puts the suites `mutate_guard.py --tests-for` names
@@ -83,10 +83,10 @@ def default_ref(repo):
     """"origin/<record branch>" of the repo that holds the folder `repo`, the ref a brief reads with no `--ref`. Raises
     NoStep when the record-branch key cannot be read. Starts no git."""
     import question_form  # its root walk; imported here so a run that names its ref does not load it
-    pair, why = ruled_store.record_refs(question_form._git_root_of(repo) or repo)
+    ref, why = ruled_store.store_ref(question_form._git_root_of(repo) or repo)
     if why:
         raise NoStep("the record branch cannot be read (%s)" % why)
-    return pair[0].removeprefix("refs/remotes/")
+    return ref
 
 
 def read_step(slug, repo, ref):
@@ -221,7 +221,8 @@ EXPLORE_FIELDS = ("Task", "Files", "Rulings", "Report cap")  # a read-only searc
 EXPLORE_DROPS = ("Fences:", "For test or merge changes")  # Task lines of a role that changes nothing
 GRANT_PREFIX = "Grant:"  # a line of the step's Why that grants the lane something; a role's brief never carries it
 FINDING_LINE = "Finding: <coordinator names the finding the fix answers>"
-ROLE_TASK_LINE = {  # the line a role's Task adds, for the coordinator to fill
+ROLE_TASK_LINE = {  # the line a role's Task adds; a <...> part is for the coordinator to fill
+    "explore": "You write no file: `agents/explore.md` holds the rule.",
     "test-author": "Old sha for the red run: <coordinator names the base commit>",
     "reviewer": "PR and head: <coordinator names the pull request and its head sha>",
     "fix-verifier": "PR and head: <coordinator names the pull request and its head sha>",

@@ -170,21 +170,24 @@ def _probe_lines(path):
         return len(handle.read().splitlines())
 
 
-def guard_probe(tool_name, tool_input, transcript, config=None):
+def guard_probe(tool_name, tool_input, transcript, config=None, cwd=None, env_extra=None):
     """(verdict, reason, opens, starts) of one call of `tool_name` with `tool_input`, whose transcript_path is `transcript`,
     under the config folder `config` (CFG when None): the guard's verdict, how many times the guard opened that transcript,
-    and how many child processes it started, during one run. The send family, the gripe family (check-before-add) and the
-    prior-work family all read it, so one probe serves them."""
-    materialize_for({"cwd": NOGIT, "transcript": transcript, "tool_input": tool_input, "config": config})
+    and how many child processes it started, during one run. The call's cwd is `cwd` (NOGIT when None) and its environment
+    adds `env_extra`. The send family, the gripe family (check-before-add) and the prior-work family all read it, so one
+    probe serves them."""
+    cwd = cwd or NOGIT
+    materialize_for({"cwd": cwd, "transcript": transcript, "tool_input": tool_input, "config": config})
     folder = tempfile.mkdtemp(dir=ROOT)
     os.makedirs(CFG, exist_ok=True)
     log = os.path.join(folder, "opens.txt")
     starts = os.path.join(folder, "starts.txt")
-    payload = json.dumps({"tool_name": tool_name, "tool_input": tool_input, "cwd": NOGIT, "transcript_path": transcript})
+    payload = json.dumps({"tool_name": tool_name, "tool_input": tool_input, "cwd": cwd, "transcript_path": transcript})
     env = dict(os.environ)
     for name in ("CLAUDE_CODE_SESSION_ID", "CS_SESSION_ROLE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_PROJECT_DIR",
                  "CLAUDE_SCRATCHPAD_BASE", "CLAUDE_CODE_REMOTE"):
         env.pop(name, None)
+    env.update(env_extra or {})
     env["CLAUDE_CONFIG_DIR"] = config or CFG
     env["CLAUDE_GUARD_ROOT_PID"] = str(os.getpid())
     done = subprocess.run([sys.executable, "-c", SC_READ_PROBE, GUARD, log, os.path.basename(transcript), starts],

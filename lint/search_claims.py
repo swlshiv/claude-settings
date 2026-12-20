@@ -65,6 +65,11 @@ Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_s
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
+# Search again, with two more fields after its own, for hooks/guard_inject.py. `literal` is the words a --prior-work run
+# searched, in the order its command gave them. `use` is the tool_use id of the call that ran it, set by prior_run_searches.
+Search = namedtuple("Search", Search._fields + ("literal", "use"),
+                    defaults=(*Search._field_defaults.values(), (), None))
+
 SHEET_LINE_RE = re.compile(
     r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*|__)?Sheet check(?:\*\*|__)?:(?:\*\*|__)?[ \t]*(?P<rest>\S.*)$", re.I)
 CUE_RE = re.compile(r"sheet check(?:\*\*|__)?:|\bno(?:ne)?\b", re.I)  # the cheap first test of a reply or a box: no match, no read
@@ -584,6 +589,13 @@ def _cut_run(pipe):
     return Search(frozenset(), False, False, False, cut=pipe)
 
 
+def query_words(args):
+    """The words a search of `args` matches on: runs of letters and digits in lower case, less the stop words unless they are
+    all there is."""
+    words = re.findall(r"[a-z0-9]+", " ".join(args).lower())
+    return [w for w in words if w not in STOP_WORDS] or words
+
+
 def _item_searches(command, text):
     """The Search of each item-search call in a shell `command` whose output is `text`. The printed last line of each call
     gives its count and its stores: a store that is the open sheet (or the ledger folder) covers the sheet. The calls and
@@ -634,6 +646,8 @@ def _item_searches(command, text):
             first_hit = FIRST_HIT_UNSEEN  # a pipe cut every hit line (`| tail -2`): an unpiped run that counted hits prints them
         labels = tuple(w.strip() for w in stores.split(", "))
         run = {"sources": (int(source[0]), int(source[1])), "unknown": unknown} if prior and source else {}
+        if run:
+            run["literal"] = tuple(query_words(words))
         found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
                             roots_of(words_of(" ".join(words), True)), int(count) == 0, labels, hits=hits, capped=capped,
                             closest=closest if prior else None, first_hit=first_hit if prior else None, **run))
@@ -761,7 +775,8 @@ def prior_run_searches(path, session=""):
                     fresh.append(block["tool_use_id"])
             for tool_id in fresh:
                 if tool_id in uses and tool_id in results:
-                    yield from [s for s in searches([uses.pop(tool_id), results.pop(tool_id)]) if s.sources or s.cut]
+                    yield from [s._replace(use=tool_id) for s in searches([uses.pop(tool_id), results.pop(tool_id)])
+                                if s.sources or s.cut]
 
 
 def prior_run_in(path, backs, session="", found=None):
@@ -1427,8 +1442,9 @@ def _prior_branches(repo, patterns):
     return PriorSource(SRC_BRANCHES, shown, total, None), refs, tips
 
 
-def _git_dir(repo):
-    """The git folder that holds the repo's objects (a worktree's own folder points at it by `commondir`), else None. No process."""
+def _git_dir(repo, own=False):
+    """The git folder that holds the repo's objects (a worktree's own folder points at it by `commondir`), else None. With
+    `own`, a linked worktree's own git folder. No process."""
     dot = os.path.join(repo, ".git")
     try:
         if os.path.isfile(dot):
@@ -1436,12 +1452,12 @@ def _git_dir(repo):
                 text = handle.read().strip()
             if not text.startswith("gitdir:"):
                 return None
-            own = os.path.normpath(os.path.join(repo, text[len("gitdir:"):].strip()))
-            common = os.path.join(own, "commondir")
-            if os.path.isfile(common):
+            own_dir = os.path.normpath(os.path.join(repo, text[len("gitdir:"):].strip()))
+            common = os.path.join(own_dir, "commondir")
+            if not own and os.path.isfile(common):
                 with open(common, encoding="utf-8") as handle:
-                    return os.path.normpath(os.path.join(own, handle.read().strip()))
-            return own
+                    return os.path.normpath(os.path.join(own_dir, handle.read().strip()))
+            return own_dir
     except OSError:
         return None
     return dot if os.path.isdir(dot) else None
@@ -1676,8 +1692,7 @@ def main(argv):
             pass
     prior = PRIOR_FLAG in argv
     extra, rest = _split_in([a for a in argv if a != PRIOR_FLAG])
-    words = re.findall(r"[a-z0-9]+", " ".join(rest).lower())
-    words = [w for w in words if w not in STOP_WORDS] or words
+    words = query_words(rest)
     if not words:
         print("usage: item-search [--prior-work] [--in <path>]... <words...>", file=sys.stderr)
         return 2
