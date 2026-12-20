@@ -37,6 +37,7 @@ import decision_watch as DW  # noqa: E402  the model entries under test (hooks/d
 
 ALERT_HEAD = "Judge call failed"  # the shared lead of the alert (decision_watch.JUDGE_ALERT_HEAD); a literal here, so a change shows
 OUTCOMES = ("timeout", "error")  # the two failure codes, the words log_judge_call writes for them
+LOCAL_TIME = "hooks/local_time.py"  # the prompt-time hook: its failure object also carries the held output, in additionalContext
 
 ENTRY_DEFS = ("invoke_model", "_run_model")  # decision_watch's two model entries: the public call and the process call
 SCAN_DIRS = ("hooks", "lint")  # the folders whose .py files the coverage scan reads
@@ -331,6 +332,13 @@ def check_failure_alert(test, row, mode, stdout, stderr, calls):
     outcome = "error" if mode == "error" else row.outcome
     test.assertIn("%s %s" % (row.judge, outcome), message,
                   "%s: systemMessage does not name %r with the outcome %r (%s mode)" % (row.name, row.judge, outcome, mode))
+    if row.run == LOCAL_TIME:
+        # The prompt-time hook's object holds the held output as additionalContext, beside the alert. A systemMessage check never reads it.
+        hook_out = obj.get("hookSpecificOutput") or {}
+        test.assertEqual(hook_out.get("hookEventName"), "UserPromptSubmit",
+                         "%s: the object's hookSpecificOutput must name the UserPromptSubmit event" % row.name)
+        test.assertIn("Local time:", hook_out.get("additionalContext") or "",
+                      "%s: hookSpecificOutput.additionalContext lacks the Local time line" % row.name)
     if row.fail_closed:
         test.assertEqual(refusal_of(obj), "deny", "%s: a fail-closed judge must still refuse, in the same object" % row.name)
     else:
@@ -636,9 +644,9 @@ ROWS = [
         fail_closed=True),
     # The two prompt-time asks run in hooks/local_time.py, a UserPromptSubmit hook, and reach their judge through override.py.
     Row("model_ask", "hooks/override.py", "local_time", _prompt_stdin(MODEL_ASK_PROMPT), outcome="timeout", fail_closed=False,
-        control_answer='{"ok": true, "model": "opus"}', extra_env={"MAILBOX_REPO": ""}, run="hooks/local_time.py"),
+        control_answer='{"ok": true, "model": "opus"}', extra_env={"MAILBOX_REPO": ""}, run=LOCAL_TIME),
     Row("override_ask", "hooks/override.py", "local_time", _prompt_stdin(OVERRIDE_ASK_PROMPT), outcome="timeout",
-        fail_closed=False, control_answer='{"ok": false}', extra_env={"MAILBOX_REPO": ""}, run="hooks/local_time.py"),
+        fail_closed=False, control_answer='{"ok": false}', extra_env={"MAILBOX_REPO": ""}, run=LOCAL_TIME),
 ]
 
 ROW_MODULES = {row.module for row in ROWS} | {row.run for row in ROWS if row.run}  # a row's run script is covered by its row too
