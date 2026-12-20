@@ -3631,6 +3631,15 @@ class DocGroups(unittest.TestCase):
         for path in ("docs/decisions/x.md", "docs/notes.md"):
             with self.subTest(path=path):
                 self.assertJobFlagsOff(run([path], existing=[path]), path)
+        # Named failure: an added docs/ path on a queue run or a draft pull request. The selector picks a suite for an added file (the real
+        # selector picks every suite that reads ci-scope.sh, and the deriver derives nothing for that set), so a stub picks hooks/test_lease.py,
+        # whose step the deriver turns `code` on for. ci-scope.sh runs no deriver for a docs/ diff, so `code` stays off.
+        lease = successor_tree("docs_pick_lease", "print('hooks/test_lease.py')\n")
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            with self.subTest(event=event, added=True):
+                got = run(["docs/decisions/x.md"], event=event, base="auto", script=lease, **mode)
+                self.assertIn(" hooks/test_lease.py ", got.get("suites", ""), f"precondition: the stub picks the suite for an added file: {got}")
+                self.assertJobFlagsOff(got, "an added docs/ path")
 
     # Empty state: a diff with no paths reads as unreadable, so every doc flag is on (the fail-safe).
     def test_an_empty_diff_sets_every_doc_flag(self):
