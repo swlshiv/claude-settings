@@ -124,7 +124,7 @@ Stop: stall_watch.py --stop
   push (the wait's kind 'ready' or 'draft', or 'coveredread': a running read that replaced its own PR's draft wait). A wait is
   covered only when ci_wake really watches that head, so these are not covered: a ready, create or push call whose result is an
   error (a PostToolUse hook does not run on it), a push to a PR this session marked ready, by gh, MCP or `merge N --ready` (no
-  watch starts), a ready call after such a push while the first ready watch has given no verdict (it holds the PR's lock), a `merge N --ready` that failed after its mark or ran in the background, and a ready or create call that
+  watch starts), a ready call after such a push while the first ready watch (a background `merge N --ready`'s too) has given no verdict (it holds the PR's lock), a `merge N --ready` that failed after its mark or ran in the background, and a ready or create call that
   settings.json starts no watch for (CI_WAKE_READY, CI_WAKE_DRAFT, mcp_watched), a ready call that names its PR by a shell variable
   (variable_ready), and a page commit that `merge N --ready` pushes. A `merge N --ready` run in the background is read as
   not covered even so: ci_wake watches it once the PR reads ready, and the launch result cannot show that it will. A verdict that
@@ -2180,10 +2180,13 @@ def scan_ci_wait(transcript, cloud=True):
                             asked.add(data)
                         act = prs.apply(kind, data, folder, ev[2], ev[3])
                         if act and act[0] == "marked":
-                            # No watch starts for a `merge N --ready` that errored. One that runs in the background is uncovered too:
-                            # hooks/ci_wake.py watches it once the PR reads ready, but its launch result shows no mark and no page
-                            # push, and a page commit that leaves the PR a draft gets no wake.
+                            # No watch starts for a `merge N --ready` that errored. One that runs in the background is uncovered:
+                            # its launch result shows no mark and no page push, and a page commit that leaves the PR a draft
+                            # gets no wake. hooks/ci_wake.py still watches it once the PR reads ready, and takes the PR's lock
+                            # then, so it holds the PR as a foreground call does.
                             res = rec.get("toolUseResult")
+                            if not ev[3]:  # `merge N --ready` starts the same ready watch, with the same lock
+                                watching.append([[act[1], set(), None, "ready", folder, False, None], None, None])
                             if ev[3] or (isinstance(res, dict) and res.get("backgroundTaskId")):
                                 if on_pr(wait, act[1], folder):
                                     wait[5] = True
@@ -2191,8 +2194,6 @@ def scan_ci_wait(transcript, cloud=True):
                                     replaced(wait or last)
                                     marks = []
                                     wait, last = [act[1], set(entry[1]), None, "ready", folder, True, None], None
-                            else:  # `merge N --ready` starts the same ready watch, with the same lock
-                                watching.append([[act[1], set(), None, "ready", folder, False, None], None, None])
                         elif act and act[0] == "anchor":
                             for hold in watching:
                                 if act[3] and on_pr(hold[0], act[1], folder):
