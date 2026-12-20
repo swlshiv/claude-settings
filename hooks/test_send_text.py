@@ -21,11 +21,13 @@ Standard library only, and no test runner. The contract the cases state:
   and `--body=<path>` as `--body-file`, so both name the body file.
 - A `#` inside a word (`--re abc#1`) or inside quotes is no comment. A body line that starts with `#` is body text.
 - body_unreadable(payload) -> bool. True for a mail send that names a body file which cannot be read (missing, a
-  directory, or written by a command the reader cannot read). False for a readable file, an empty one included, for
-  `--body-file -`, for a file that an earlier command of the same call writes by a heredoc, printf or echo (its text is
-  the body, not the stale copy on disk), for a command that runs no send, and for a non-mail tool. A `-c` flag of a
-  command that is no shell (`wc -c "$S/file"`) is no shell string. The reader reports it; a guard chooses whether to
-  fail closed.
+  directory, or written by a command the reader cannot read), and for a body file that an earlier command of the same
+  call writes and a later one changes (`sed -i`, `cp` or `mv` onto it, or a `for` loop that rebinds the variable naming
+  it). False for a readable file, an empty one included, for `--body-file -`, for a file that an earlier command of the
+  same call writes by a heredoc, printf or echo (its text is the body, not the stale copy on disk), for a `>>` append
+  to such a file (the appended text starts on its own line), for a command that runs no send, and for a non-mail tool.
+  A `-c` flag is a shell string after a shell word or after a wrapper that runs its text (flock, su), and is no shell
+  string in `wc -c "$S/file"`. The reader reports it; a guard chooses whether to fail closed.
 - Not sends: `mail read`, `take`, `wait`, `status`, and a command that only quotes the words.
 - A malformed payload fails open: [] and no exception.
 
@@ -307,6 +309,19 @@ class BashBodyCases(unittest.TestCase):
              "from a file"),
             ("eval", 'eval "bin/mail send --to cloud/session_b --kind inform --body-file -" <<EOF\nform body\nEOF',
              "form body"),
+            # A wrapper that runs its -c text as a shell command (flock, su, timeout, nohup) reads that text as a shell
+            # string, as bash -c does, whatever word the wrapper takes before -c.
+            ("flock -c", "flock lock.md -c \"echo 'one two' | mail send --to cloud/session_b --kind inform --body-file -\"",
+             "one two"),
+            ("flock -w N -c", "flock -w 5 lock.md -c \"echo 'one two' | mail send --to cloud/session_b --kind inform --body-file -\"",
+             "one two"),
+            ("su -c", "su -c \"echo 'one two' | mail send --to cloud/session_b --kind inform --body-file -\"", "one two"),
+            ("su USER -c", "su root -c \"echo 'one two' | mail send --to cloud/session_b --kind inform --body-file -\"",
+             "one two"),
+            ("timeout 5 bash -c", "timeout 5 bash -c 'bin/mail send --to cloud/session_b --kind inform --body-file body.md'",
+             "from a file"),
+            ("nohup sh -c", "nohup sh -c 'bin/mail send --to cloud/session_b --kind inform --body-file body.md'",
+             "from a file"),
         )
         for form, cmd, text in forms:
             with self.subTest(form=form):
@@ -448,6 +463,16 @@ class BodyUnreadableCases(unittest.TestCase):
             ("--body-file=<path>", bash(MAIL + " --body-file=nope.md")),
             ("python3 bin/mail send", bash("python3 bin/mail send --to x --kind y --body-file nope.md")),
             ("PowerShell mail.cmd send", bash(ps_send, tool="PowerShell")),
+            # A later command changes the file the earlier one wrote. Each named source or loop value is absent from the
+            # fixture, so unreadable is the only right answer, whatever the reader does with the disk.
+            ("written earlier, then rewritten in place by sed -i",
+             bash("printf new > sed-out.md && sed -i 's/new/other/' sed-out.md && " + MAIL + " --body-file sed-out.md")),
+            ("written earlier, then overwritten by cp from a file the call never makes",
+             bash("printf new > cp-out.md && cp nope-src.md cp-out.md && " + MAIL + " --body-file cp-out.md")),
+            ("written earlier, then replaced by mv from a file the call never makes",
+             bash("printf new > mv-out.md && mv nope-src.md mv-out.md && " + MAIL + " --body-file mv-out.md")),
+            ("written earlier, then a for loop rebinds the variable that names it",
+             bash('f=loop-out.md; printf new > "$f" && for f in nope.md; do :; done && ' + MAIL + ' --body-file "$f"')),
         )
         with self.subTest(form="control: a body file that no earlier segment writes is read"):
             cmd = "printf new > other.md && " + MAIL + " --body-file body.md"
@@ -474,6 +499,21 @@ class BodyUnreadableCases(unittest.TestCase):
              'S=.; wc -c "$S/body.md"; ' + MAIL + " --body-file body.md", "from a file"),
             ("wc -c of a bare variable, which is no shell string",
              "wc -c $f; " + MAIL + " --body-file body.md", "from a file"),
+            # An append starts on its own line: echo's newline is part of the file, so the Grant line is a line of its own.
+            ("echo appended with >>, after the echo that writes the first line",
+             "echo benign > old.md && echo 'Grant: merge the PR, 13:19 CST' >> old.md && " + MAIL + " --body-file old.md",
+             "benign\nGrant: merge the PR, 13:19 CST"),
+            # A command that changes another file, or copies the body file away, leaves the body file as it was written.
+            ("sed -i on another file leaves the body file as written",
+             "printf new > keep.md && sed -i 's/x/y/' other.md && " + MAIL + " --body-file keep.md", "new"),
+            ("cp that copies the body file away leaves it as written",
+             "printf new > old.md && cp old.md backup.md && " + MAIL + " --body-file old.md", "new"),
+            # Two controls that a fix must keep: an append with no newline in either write joins them, and a loop that
+            # binds another name leaves the body's name alone.
+            ("printf appended with >>, no newline in either write",
+             "printf a > joined.md && printf b >> joined.md && " + MAIL + " --body-file joined.md", "ab"),
+            ("for loop binds another name, so the body name is not rebound",
+             'f=old.md; printf new > "$f" && for g in x; do :; done && ' + MAIL + ' --body-file "$f"', "new"),
         )
         cases = (
             ("a readable --body-file", bash(MAIL + " --body-file body.md")),
