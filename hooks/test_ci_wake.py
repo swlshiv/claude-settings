@@ -37,7 +37,7 @@ Decision ci-wait-reads-run-status, section "The CI wake-up":
 - A repo with no active workflow wakes once, exit 2, with one CI line on the head sha7. That line is
   what closes the CI wait in the transcript. An unreadable workflow list writes no such line.
 - `merge N --confirm` on a merged PR watches the push run of the merge commit, not the PR head. The
-  merge tool's verdict on that commit (merge/merge.py main_run_verdict, faked by VERDICT_LAUNCHER here)
+  merge tool's verdict on that commit (merge/merge_main_run.py main_run_verdict, faked by VERDICT_LAUNCHER here)
   decides the wake: exit 2 with the line `main run <sha9>: <outcome>` for green and the five outcomes that need a
   person, exit 0 with no output for no verdict, carried and superseded. An unmerged PR on a base with no merge_queue rule reads
   the PR once and the base's rules once, and starts no run watch. A merge that is not `--confirm` reads
@@ -617,9 +617,9 @@ FAST_SLEEP_LAUNCHER = os.path.join(TMP, "fast_sleep.py")
 with open(FAST_SLEEP_LAUNCHER, "w", encoding="utf-8") as f:
     f.write(FAST_SLEEP_SRC)
 
-# The merge tool's verdict on a merge commit (main_run_verdict, merge/merge.py), faked. The hook reaches the merge tool
-# through guard_merge.merge_module(), which caches one module, so this launcher replaces main_run_verdict on that cached
-# object before the hook runs. Each call is logged (its string arguments, whether the gated run had completed, and the
+# The merge tool's verdict on a merge commit (main_run_verdict, merge/merge_main_run.py, loaded as merge._mr), faked. The
+# hook reaches the merge tool through guard_merge.merge_module(), which caches one module, so this launcher replaces
+# main_run_verdict on merge._mr before the hook runs: main_run_judged reads the name from that module's own globals. Each call is logged (its string arguments, whether the gated run had completed, and the
 # answer). The answer is the outcome from the env, except where the real tool would read unknown:
 # - MAIN_VERDICT_RUN: a run id. Until that run has completed, as the stub reports it, the answer is unknown. The run
 #   completed once the stub has shown it past its in_progress_reads (the same reads the stub counts).
@@ -682,7 +682,7 @@ def fake_main_run_verdict(*args, **kwargs):
                             "ignore": sorted(getattr(host, "ignore", None) or {})}) + "\n")
     return outcome, line
 
-merge.main_run_verdict = fake_main_run_verdict
+merge._mr.main_run_verdict = fake_main_run_verdict
 
 _real_load_config = merge.load_config
 def counted_load_config(*args, **kwargs):
@@ -3783,7 +3783,7 @@ def case_merge_watch_takes_one_lock_file():
 
 
 class MergeToolHost:
-    """The Host seam that merge.py's main_run_verdict reads: `api` for the base branch's runs (one page), `pages` for a
+    """The Host seam that merge_main_run.py's main_run_verdict reads: `api` for the base branch's runs (one page), `pages` for a
     run's jobs. BASE_EVENTS is the merge tool's own map (Host.BASE_EVENTS). A refused read answers with its code and text,
     as Host.api's does, so the verdict reads it as unknown."""
 
@@ -3809,7 +3809,7 @@ def workflow_run(run_id, sha, status="in_progress", conclusion=None):
 
 
 def case_the_still_going_line_is_the_merge_tools_wording():
-    """ci_wake's RUN_STILL_GOING reads the unknown line that merge.py's main_run_verdict gives while a run goes on. The
+    """ci_wake's RUN_STILL_GOING reads the unknown line that merge_main_run.py's main_run_verdict gives while a run goes on. The
     case builds the real lines from the real verdict, on a fake Host, for the three shapes of that line: a run in progress,
     a cancelled run whose covering run is in progress (the verdict recurses into the covering run), and a red run whose
     push run before it is still going (the verdict cannot tell a new red from a carried one). The pattern matches each of

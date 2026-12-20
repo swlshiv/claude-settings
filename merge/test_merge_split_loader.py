@@ -22,6 +22,9 @@ check that file against itself. The cases pin that:
   (h) merge.py loads the lost-work family as _lw, rebinds each of its 19 names from _lw, and binds none of them any other way.
   (i) the audit family's handle `_ap` names its file; its file defines the 19 names of the audit move set, and merge.py rebinds each
       of them from the handle and binds none of them any other way.
+  (j) merge.py binds the main-run family, merge/merge_main_run.py, to the handle `_mr`, which the re-pointed patches read through;
+  (k) every name a family file binds, other than its view `_m`, is rebound on merge as `name = <handle>.name`, so merge.<name> exists;
+  (l) merge.py binds each name it rebinds from the main-run handle `_mr` only that way, so no main-run name has a second bind.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -67,6 +70,8 @@ AUDIT_MOVE_SET = (
     "REPLACED_SINCE", "STATUS_SINCE", "STATUS_LABEL_CITE", "STATUS_WRITE_OPEN", "STATUS_WRITE_HELD", "audit_pulls",
     "audit_type_labels", "STATUS_WHY", "pr_status", "status_of", "audit_status_labels", "audit_prs",
 )
+MAIN_RUN_FAMILY = "merge/merge_main_run.py"  # the third family: the main-run verdict readers (decision merge-split-by-family)
+MAIN_RUN_HANDLE = "_mr"  # the handle merge.py binds that family to: `_mr = load_family("merge_main_run.py")`
 
 
 class Reached(Exception):
@@ -409,6 +414,23 @@ class AuditFamilyMoveSet(unittest.TestCase):
         own = binds_other_than(parse(MERGE_PY), AUDIT_MOVE_SET, AUDIT_HANDLE)
         self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), AUDIT_HANDLE))
 
+    def test_merge_py_binds_the_main_run_family_to_the_mr_handle(self):
+        # The handle is the name the re-pointed patches read the family through (`merge._mr.<name>`), so the name is part of the claim.
+        bound = family_handles(parse(MERGE_PY)).get(MAIN_RUN_HANDLE)
+        self.assertEqual(bound, MAIN_RUN_FAMILY,
+                         "merge.py binds %s to %r, not to %s: the main-run verdict family has not moved out of merge/merge.py"
+                         % (MAIN_RUN_HANDLE, bound, MAIN_RUN_FAMILY))
+
+
+class MainRunFamilyBinds(unittest.TestCase):
+    def test_merge_py_binds_each_main_run_name_only_from_the_mr_handle(self):
+        # Named failure: merge.py binds a main-run name itself as well as from _mr, so the name has two binds and a patch reaches only one.
+        # The names are the ones merge.py rebinds from the handle; case (k) already checks that the family file defines each of them.
+        names = rebound(parse(MERGE_PY), MAIN_RUN_HANDLE)
+        self.assertTrue(names, "merge.py rebinds no name from %s, so the main-run family has no names to check" % MAIN_RUN_HANDLE)
+        own = binds_other_than(parse(MERGE_PY), names, MAIN_RUN_HANDLE)
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), MAIN_RUN_HANDLE))
+
 
 class FamilyLoadsFromSibling(unittest.TestCase):
     def test_import_merge_gives_each_family_function_from_its_file(self):
@@ -447,6 +469,16 @@ class FamilyLoadsFromSibling(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(os.path.realpath(got.get(name, "")) == os.path.realpath(rel),
                                 "by-path merge_tool: %s is defined in %s, not in %s" % (name, got.get(name), rel))
+
+    def test_every_name_a_family_file_binds_is_rebound_on_merge(self):
+        # The reverse of the identity case above: a name a family file binds that merge.py does not rebind is missing on merge, so a
+        # caller's merge.<name> raises AttributeError. `_m` is the family's view of merge.py, bound by the file itself, so it is no name.
+        merge_tree = parse(MERGE_PY)
+        for handle, (rel, tree) in family_map(merge_tree).items():
+            with self.subTest(file=rel):
+                missing = sorted(top_binds(tree) - {"_m"} - set(rebound(merge_tree, handle)))
+                self.assertEqual(missing, [], "%s binds %s, which merge.py does not rebind as `name = %s.name`, so merge.<name> is missing"
+                                 % (rel, ", ".join(missing), handle))
 
 
 class CopiesReachTheirOwnSibling(unittest.TestCase):
