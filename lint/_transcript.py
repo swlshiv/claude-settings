@@ -42,7 +42,7 @@ def send_remedy():
             " tools: %s or %s." % (", ".join(SEND_TOOLS[:-1]), SEND_TOOLS[-1]))
 
 
-# copy-of: bin/mail: the success line `send` prints once the message landed; bin/mail is a script with no constant to import
+# The success line bin/mail `send` prints once the message landed; no failure prints it. The id is token_hex(6).
 MAIL_SENT_RE = re.compile(r"^sent [0-9a-f]{12} to (\S+)[ \t\r]*$", re.M)
 MAIL_CLOUD = "cloud/"  # the address form of a cloud session: `--to cloud/<session id>`
 # A shell result that reports a nonzero exit, which may carry no is_error flag. report_guard reads a failed try by it too.
