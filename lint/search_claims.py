@@ -42,7 +42,7 @@ if HOOKS_DIR not in sys.path:
     sys.path.append(HOOKS_DIR)  # last, so no hooks module shadows a lint one; cut_list is the only one read here
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
-import ruled_store  # noqa: E402  the one home of the ruled store's folder on the record branch
+import ruled_store  # noqa: E402  the one home of the reads of the record branch: its refs, steps and ruled store
 from _transcript import result_text, tool_results, tool_uses
 
 # One search: `words` is the set of word stems its pattern holds (None for a whole Read, which holds every word), `sheet`
@@ -961,6 +961,23 @@ def _text_roots(text):
     return _work_roots(roots_of(w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in PRIOR_STOP_WORDS))
 
 
+# The words of the command a brief tells its agent to run: they say how to search, not what the work is.
+COMMAND_WORDS = frozenset(("claude", "bin", "item-search", "prior-work"))
+
+
+def brief_key_words(text, limit=6):  # time-pinned-ok: a count of words a person reads in one command, no outside timing
+    """The first `limit` distinct words of `text` that name work, in reading order, for a ready `--prior-work` command. A word
+    qualifies by the same test as _text_roots (no stop word, no number, root of three letters or more)."""
+    words = []
+    for word in re.findall(r"[a-z][a-z0-9-]*", text.lower()):
+        if word in words or word in PRIOR_STOP_WORDS or word in COMMAND_WORDS or not _text_roots(word):
+            continue
+        words.append(word)
+        if len(words) == limit:
+            break
+    return words
+
+
 NO_PRIOR_RUN = "this session holds no `bin/item-search --prior-work` run whose result reached the transcript with its sources line"
 
 
@@ -1137,8 +1154,6 @@ HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a h
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
 # The stores a --prior-work run adds to the repo's own: the concept pages, the glossary and the child list, each read when it exists.
 PRIOR_STORES = ("docs/concepts", "GLOSSARY.md", "docs/children.txt")
-ROADMAP_REFS = ("refs/remotes/origin/roadmap", "refs/heads/roadmap")  # the record branch as the checkout holds it, never fetched
-ROADMAP_STEPS = "roadmap/data/steps"
 PRIOR_TIMEOUT = 60  # seconds for one gh or git read of a --prior-work run; a read that runs longer prints `unknown`  # time-pinned-ok: a hang guard on one read; no outside system sets it, and a miss prints `unknown`, never a pass
 PR_LIMIT = 1000  # GitHub search returns at most this many results, whatever --limit says (measured Dec 11, 2026: `gh pr list --state all --search a --limit 5000` printed 1000 of 4657); a search that returns this many is capped, so the source is unknown  # time-pinned-ok: GitHub's own search cap, measured on that date; a run that hits it prints `unknown`, never a pass
 INDEX_FILE = "prior-work-index.json.gz"  # the saved prior-work index, one per repo, in its git folder (never tracked, so never pushed)
@@ -1460,18 +1475,9 @@ def _roadmap_lines(ref, sha, repo, index):
     saved = index.get("roadmap")
     if isinstance(saved, dict) and saved.get("ref") == ref and saved.get("sha") == sha and isinstance(saved.get("lines"), list):
         return saved["lines"], None
-    done = _child(["git", "grep", "-n", "-e", "", sha, "--", ROADMAP_STEPS, ruled_store.STORE_DIR], repo)
-    if isinstance(done, str):
-        # git grep exits 1 when the folders hold no line: that is a read with no hit, not a gap
-        if not done.endswith("exited 1"):
-            return None, done
-        done = None
-    rows = []
-    for line in (done.stdout.splitlines() if done else []):
-        where, _, rest = line.partition(":")  # `<sha>:<path>:<line>:<text>`
-        path, _, rest = rest.partition(":")
-        number, _, text = rest.partition(":")
-        rows.append([path, number, text.strip()])
+    rows, why = ruled_store.record_lines(sha, lambda args: _child(args, repo))
+    if why:
+        return None, why
     index["roadmap"] = {"ref": ref, "sha": sha, "lines": rows}
     return rows, None
 
@@ -1514,11 +1520,10 @@ def _step_units(rows):
     """[(step id, [text line, ...])] of the roadmap step files among `rows` ([path, line number, text] of _roadmap_lines), in the
     order the rows came in. A row of the ruled store is no step."""
     units = {}
-    prefix = ROADMAP_STEPS + "/"
     for path, _, text in rows:
-        if path.startswith(prefix):
-            ident = posixpath.basename(path)
-            units.setdefault(posixpath.splitext(ident)[0], []).append(text)
+        ident = ruled_store.step_slug(path)
+        if ident is not None:
+            units.setdefault(ident, []).append(text)
     return list(units.items())
 
 
@@ -1549,7 +1554,8 @@ def closest_records(words, stores, repo):
 
 def prior_sources(words, repo):
     """The PriorSource of each source of prior work outside the stores, in print order: the pull requests in every state
-    (gh), the branches and the commit messages (git), the roadmap ref when the checkout holds one. The commit messages and the
+    (gh), the branches and the commit messages (git), the roadmap ref: the record branch the repo's layout names, searched
+    when the checkout holds it, and printed `unknown` when that name cannot be read. The commit messages and the
     roadmap lines come from the saved index (_load_index) and the part that changed since. Cost: a run whose refs have not
     moved starts two processes (gh, git for-each-ref) and writes no file; a run with new commits adds a `git log` and a
     `git rev-list --count`, a moved roadmap ref adds a `git grep`, and either writes the index once; a first run starts
@@ -1563,8 +1569,11 @@ def prior_sources(words, repo):
         found.append(_prior_commits(repo, patterns, index, tips))
     else:
         found.append(PriorSource(SRC_COMMITS, [], 0, branches.why or "no ref to read"))
-    ref = next((r for r in ROADMAP_REFS if r in refs), None)
-    if ref:
+    pair, why = ruled_store.record_refs(repo)  # the pair is empty when there is a reason
+    ref = next((r for r in pair if r in refs), None)
+    if why:
+        found.append(PriorSource(SRC_ROADMAP, [], 0, why))
+    elif ref:
         found.append(_prior_roadmap(ref, tips[ref], repo, patterns, index))
     if len(index) > 1 and json.dumps(index, sort_keys=True) != before:
         _save_index(repo, index)  # written only when this run changed it

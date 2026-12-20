@@ -1,0 +1,1 @@
+- layout-branch-name-loose: `record_branch` in lint/layout.py accepts names git refuses (`.roadmap`, `a.lock/b`, `roadmap.`), so a prior-work search then prints no roadmap line and no `unknown`. Needs a bad `record-branch` key. Decision: none. Seen: 2026-12-19 x1

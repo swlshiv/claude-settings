@@ -66,8 +66,8 @@ A refusal prints the remedy as a complete commit message between `--- begin comm
 and Claude-Session lines, which is where git reads trailers), then the command that proves it after the commit.
 `remedy_text` is its one home; the merge tool prints the same text.
 
-A read that cannot run prints UNKNOWN. Exit 0 locally, exit 1 when env CI is set or with
---strict, and exit 1 always when the UNKNOWN carries a finding (ruling: unknown in CI is red).
+A read that cannot run prints UNKNOWN. Exit 0 locally, exit 2 (the repo's unknown code) when env CI is
+set or with --strict, and exit 1, as any finding, when the UNKNOWN carries one (ruling: unknown in CI is red).
 """
 import argparse
 import collections
@@ -1459,7 +1459,7 @@ def main(argv):
     ap.add_argument("--upstream", help="the base to compare against; default: the branch's tracked upstream, else origin/main")
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--window", type=int, default=60, help="history mode only")
-    ap.add_argument("--strict", action="store_true", help="unknown exits 1 (also when env CI is set)")
+    ap.add_argument("--strict", action="store_true", help="unknown exits 2 (also when env CI is set); a finding exits 1")
     ap.add_argument("--history", nargs="?", const="HEAD", metavar="REV")
     ap.add_argument("--repo", default=os.getcwd())
     a = ap.parse_args(argv)
@@ -1482,7 +1482,8 @@ def main(argv):
         if e.problems:
             say_remedy()
         say("silent-undo: UNKNOWN: %s" % e)
-        return 1 if (e.problems or a.strict or os.environ.get("CI")) else 0
+        # a finding is 1; an UNKNOWN alone is 2, the repo's unknown code, so a ready row never reads it as a finding
+        return 1 if e.problems else 2 if (a.strict or os.environ.get("CI")) else 0
     for n in notes:
         say("silent-undo: " + n)
     for p in problems:
