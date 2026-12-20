@@ -1,0 +1,12 @@
+{
+ "id": "session-id-readers-one-home",
+ "title": "One home for the three desktop session id readers",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T03:46:07-06:00",
+ "why": "lease.host_local_id (hooks/lease.py), own_session.local_session_id and own_session.own_body_id (hooks/own_session.py) look like near-duplicate readers of the desktop session id.",
+ "note": "All three defs read on origin/main at 113d786181f on Dec 20. Whether they do duplicate work is not checked.",
+ "source": "messaging lane message to triage, 03:31 CST Dec 20; single-fixes lane finding after PR 5122"
+}
