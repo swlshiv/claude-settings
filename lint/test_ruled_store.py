@@ -2877,7 +2877,7 @@ class RulingRefLinesTests(RepoCase):
         argvs = []
         rows, reason = self.reader()(self.REFS, self.runner(repo, argvs))
         # copy-of: lint/ruled_store.py: the test pins the exact git grep argv
-        self.assertEqual(argvs, [["git", "grep", "-I", "--no-color", "-e", '"ref":', *self.REFS, "--", "roadmap/rulings"]],
+        self.assertEqual(argvs, [["git", "grep", "-I", "--no-color", "-e", '"ref":', *self.REFS, "--", ruled_store.STORE_DIR.rstrip("/")]],
                          "the git grep argv of the one read")
         self.assertIsNone(reason, "a read that holds ref lines gave a reason: %r" % reason)
         self.assertEqual(sorted(rows), sorted([("r1", self.LINE), ("r1", self.LINE),
