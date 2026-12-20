@@ -670,7 +670,7 @@ class Scope(FlagAsserts, unittest.TestCase):
         # edit alike. The arm matches merge/merge_*.py, so a family file the arm left out would fall to the catch-all and lose these flags.
         want = run(["merge/merge.py"])
         self.assertFlags(want, want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
-        for path in ("merge/merge_lane_lint.py", "merge/merge_prose_judge.py", "merge/merge_lost_work.py"):
+        for path in [rel for rel in merge_tool_copy.source_files(os.path.join(HERE, "..")) if rel != "merge/merge.py"]:
             with self.subTest(path=path, existing=False):
                 self.assertEqual(run([path]), want)
             with self.subTest(path=path, existing=True):
