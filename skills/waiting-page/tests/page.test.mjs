@@ -11789,15 +11789,20 @@ async function listedByPhase(page) {
   return out;
 }
 
-// (a) The degen shape: every step in one foreign phase. The tab is not blank, and each step's title is drawn.
-test("the phase list draws a repo whose steps all sit in one foreign phase: the phase shows, and every step title is drawn", async (t) => {
+// (a) Open items, the mockup's list: every step not done, newest updatedAt first. The done step a3 is newer than both, and is not drawn.
+test("Open items draws each step not done, newest updatedAt first, in a repo whose steps all sit in one foreign phase", async (t) => {
   const steps = stepsOf([["c1", "v2", 1, "active"], ["a2", "v2", 2], ["a3", "v2", 3, "done"]]);
+  steps.c1.updatedAt = "2026-10-20T00:00:00Z"; steps.a2.updatedAt = "2026-10-25T00:00:00Z"; steps.a3.updatedAt = "2026-10-30T00:00:00Z";
   const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return;
   await assertBaked(page, steps);
   await openStatus(page);
-  assert.deepEqual(await railNames(page), ["v2"], "the rail does not name the one phase the steps hold, v2: it shows the five known phases only");
-  const titles = await page.locator("#svPhases .ttl").allTextContents();
-  for (const [id, s] of Object.entries(steps)) assert.ok(titles.includes(s.title), `step ${id} (${s.title}) is not drawn in the phase list, though its phase v2 is shown`);
+  const oi = page.locator('section[aria-label="Open items"]');
+  assert.equal(await oi.count(), 1, "the Status tab has no Open items list");
+  const titles = (await oi.locator("li").allTextContents()).map((x) => x.trim());
+  const at = (ttl) => titles.findIndex((x) => x.includes(ttl));
+  assert.ok(at("Step a2") >= 0 && at("Step c1") >= 0, `Open items does not draw every step not done, one line per row: ${JSON.stringify(titles)}`);
+  assert.ok(at("Step a2") < at("Step c1"), `Open items draws Step c1 (updated Oct 20) before Step a2 (updated Oct 25), not newest updatedAt first`);
+  assert.equal(at("Step a3"), -1, "Open items draws Step a3, which is done");
 });
 
 // (b) The home shape: known phases that hold steps, foreign phases by their smallest order, Later last.
@@ -11906,6 +11911,97 @@ for (const [label, phase, status] of [["a number", 5, "active"], ["null", null, 
     assert.ok((await listedIds(page)).includes("c1"), `step c1, whose phase is ${label}, is not drawn under No phase`);
   });
 }
+
+// ---------------------------------------------------------------- the Status tab's three lists: Work in progress, Recently landed, Open items
+// The lists are drawn from the roadmap block (the steps in ROADMAP_DATA, the landed pulls in ROADMAP_BUILD.live), never from the database.
+// Mockup: docs/design/status-tab-three-lists.html on origin/status-tab-three-lists, option Edge and mark (its default).
+
+// The live file's landed pulls. Central time is CDT in June and CST in December, so the rows sit on both offsets: #101 is Jun 30 at 22:30
+// CDT, #102 is Jun 2 at 07:00 CDT and #103 is Dec 15 at 17:10 CST. Newest merged first, the order is 103, 101, 102.
+const LANDED_LIVE = { readAt: "2026-12-20T07:00:00Z", threads: [], pulls: [], landedPulls: [
+  { number: 101, branch: "lane-a", merged: true, title: "Landed title A", mergedAt: "2026-07-01T03:30:00Z" },
+  { number: 102, branch: "lane-b", merged: true, title: "Landed title B", mergedAt: "2026-06-02T12:00:00Z" },
+  { number: 103, branch: "lane-c", merged: true, title: "Landed title C", mergedAt: "2026-12-15T23:10:00Z" },
+] };
+
+test("the Status tab draws Work in progress, Recently landed and Open items as headed lists, in that order", async (t) => {
+  const page = await open(t, { pageHtml: mergedPage() }); if (!page) return;
+  const panel = await openStatus(page);
+  const heads = (await panel.locator("h2").allTextContents()).map((h) => h.trim());
+  const want = ["Work in progress", "Recently landed", "Open items"];
+  assert.deepEqual(heads.filter((h) => want.includes(h)), want, `the Status tab's headings are ${JSON.stringify(heads)}: the three lists are not headed in the order Work in progress, Recently landed, Open items`);
+});
+
+test("Recently landed draws each landed pull's number, title and merge time in US Central, newest merged first", async (t) => {
+  const page = await open(t, { pageHtml: mergedPage("--live", JSON.stringify(LANDED_LIVE)), timezone: "UTC" }); if (!page) return;
+  await openStatus(page);
+  const landed = page.locator('section[aria-label="Recently landed"]');
+  assert.equal(await landed.count(), 1, "the Status tab has no Recently landed list");
+  const rows = await landed.locator("li").allTextContents();
+  const numbers = rows.map((r) => (r.match(/#(\d+)/) || [])[1]).filter(Boolean);
+  assert.deepEqual(numbers, ["103", "101", "102"], `Recently landed draws the pulls ${numbers.join(", ")}, not newest merged first`);
+  const row = (n) => rows.find((r) => r.includes("#" + n)) || "";
+  assert.match(row(101), /Landed title A/, "the row for #101 does not draw its title");
+  assert.match(row(101), /\b22:30\b/, "the row for #101 does not draw its merge time as 22:30 US Central (03:30 UTC on Jul 1)");
+  assert.match(row(102), /\b07:00\b/, "the row for #102 does not draw its merge time as 07:00 US Central (12:00 UTC on Jun 2)");
+  assert.match(row(103), /\b17:10\b/, "the row for #103 does not draw its merge time as 17:10 US Central (23:10 UTC on Dec 15)");
+  const days = (await landed.getByRole("heading", { level: 3 }).allTextContents()).join(" | ");
+  assert.match(days, /Dec 15[\s\S]*Jun 30[\s\S]*Jun 2\b/, `the merge days are "${days}", not Dec 15, Jun 30, Jun 2 in US Central`);
+});
+
+test("a landed row with no title or no merge time keeps its number and says that value is unknown", async (t) => {
+  const live = { readAt: LANDED_LIVE.readAt, threads: [], pulls: [], landedPulls: [
+    { number: 104, branch: "lane-d", merged: true, mergedAt: "2026-12-10T15:00:00Z" },
+    { number: 105, branch: "lane-e", merged: true, title: "Landed title E" },
+  ] };
+  const page = await open(t, { pageHtml: mergedPage("--live", JSON.stringify(live)), timezone: "UTC" }); if (!page) return;
+  await openStatus(page);
+  const landed = page.locator('section[aria-label="Recently landed"]');
+  assert.equal(await landed.count(), 1, "the Status tab has no Recently landed list");
+  const rows = await landed.locator("li").allTextContents();
+  const row104 = rows.find((r) => r.includes("#104")) || "", row105 = rows.find((r) => r.includes("#105")) || "";
+  assert.ok(row104 && row105, `Recently landed does not draw both #104 and #105: ${JSON.stringify(rows)}`);
+  assert.match(row104, /title.*(?:unknown|not read)/i, "the row for #104, with no title, does not say its title is unknown");
+  assert.match(await landed.textContent(), /merge time.*(?:unknown|not read)/i, "Recently landed does not say the merge time of #105 is unknown");
+  assert.doesNotMatch(rows.join(" "), /undefined|null|NaN|Invalid Date/, "a landed row draws an empty value as text");
+});
+
+test("a step whose note is over 260 characters stays in Open items, its note clamped behind Show all", async (t) => {
+  const steps = stepsOf([["c1", "v2", 1, "active"], ["a2", "v2", 2]]);
+  steps.a2.note = "word ".repeat(80) + "END"; // 405 characters, over the 260 a note clamps at
+  const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return;
+  await assertBaked(page, steps);
+  await openStatus(page);
+  const oi = page.locator('section[aria-label="Open items"]');
+  assert.equal(await oi.count(), 1, "the Status tab has no Open items list");
+  const row = oi.locator("li").filter({ hasText: "Step a2" });
+  assert.equal(await row.count(), 1, "Open items drops Step a2 for its long note: no row holds it");
+  assert.equal(await row.getByRole("button", { name: "Show all", exact: true }).count(), 1, "Step a2's note is over 260 characters and has no Show all control");
+});
+
+test("the Open items find box keeps the rows whose id, title or note holds the typed words, and hides the rest", async (t) => {
+  const steps = stepsOf([["c1", "v2", 1, "active"], ["a2", "v2", 2], ["b3", "v2", 3]]);
+  steps.a2.title = "Alpha step"; steps.a2.note = "kestrel";
+  steps.b3.title = "Bravo step"; steps.b3.note = "plain";
+  const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return;
+  await assertBaked(page, steps);
+  await openStatus(page);
+  const oi = page.locator('section[aria-label="Open items"]');
+  assert.equal(await oi.count(), 1, "the Status tab has no Open items list");
+  const find = oi.getByRole("searchbox", { name: "Find" });
+  assert.equal(await find.count(), 1, "the Open items list has no Find box (a searchbox named Find)");
+  const shown = async (ttl) => { const row = oi.locator("li").filter({ hasText: ttl }); return (await row.count()) > 0 && (await row.first().isVisible()); };
+  assert.equal(await shown("Alpha step"), true, "Open items does not draw Alpha step before any word is typed");
+  await find.fill("b3");
+  assert.equal(await shown("Bravo step"), true, "the find box drops Bravo step for its id, b3");
+  assert.equal(await shown("Alpha step"), false, "the find box keeps Alpha step for the id b3, which is not its id");
+  await find.fill("bravo");
+  assert.equal(await shown("Bravo step"), true, "the find box drops Bravo step for a word of its title");
+  assert.equal(await shown("Alpha step"), false, "the find box keeps Alpha step for a word of Bravo step's title");
+  await find.fill("kestrel");
+  assert.equal(await shown("Alpha step"), true, "the find box drops Alpha step for a word of its note, which stays collapsed");
+  assert.equal(await shown("Bravo step"), false, "the find box keeps Bravo step for a word of Alpha step's note");
+});
 
 // ---------------------------------------------------------------- the stalled band on the Status tab (lane doing-needs-live-lane)
 // The build writes window.ROADMAP_BUILD.stalled and the page only draws it. These cases set that key on a built page, so the
@@ -12222,11 +12318,10 @@ test("a stalled or paused row reads Stalled or Paused in its status, label and m
   }
 });
 
-// ---------------------------------------------------------------- the row tint: a stalled row takes the stalled colour, a paused row none (lane nfp-stalled-row-tint)
-// The tint and the edge are on the row's .rrow. A stalled row takes the page's own red tint, --holds mixed 14% into --surface as .dl.bad
-// draws it, and a 3px left edge in --holds. A paused row takes no tint and a 3px left edge in --muted. The in-progress row (a4, with a live
-// lane) keeps --acc-soft and --acc. A to-do row takes neither. Each expected value is computed on the row, in each scheme. Each row's mark is
-// checked first, so a red names the tint or the edge and not the label.
+// ---------------------------------------------------------------- the row tint: edges, not background tints, mark a stalled or a paused row (lane status-tab-lists-rebuild)
+// The Status tab's lists draw no row tint (mockup option Edge and mark): a stalled row carries a 3px left edge in --holds, a paused row a
+// 3px edge in --muted, and an in-progress row no tint. Each row is read where its box is drawn, so these cases do not depend on the list
+// that holds it: rowChains reads every element from a row's state up to its list item.
 // The probe helpers are copied from the roadmap test file, which does not export its own, and no shared test module holds one yet, so this file keeps a copy.
 const probeOf = (loc, prop, value) => loc.evaluate((el, [p, v]) => {
   const s = document.createElement("span");
@@ -12238,43 +12333,78 @@ const probeOf = (loc, prop, value) => loc.evaluate((el, [p, v]) => {
 }, [prop, value]);
 const computedOf = (loc, prop) => loc.evaluate((el, p) => getComputedStyle(el)[p], prop);
 const STALLED_TINT = "color-mix(in srgb, var(--holds) 14%, var(--surface))";
-test("the row tint: a stalled row's background is the stalled tint and its left edge --holds, in light and dark", async (t) => {
+// The value of a CSS property, read through the page's own CSS on a probe element, so no colour or edge is copied into the test.
+const styleProbe = (page, prop, value) => page.evaluate(([p, v]) => {
+  const s = document.createElement("span");
+  s.style[p] = v;
+  document.body.appendChild(s);
+  const out = getComputedStyle(s)[p];
+  s.remove();
+  return out;
+}, [prop, value]);
+// The rows for one step in one state, read where their boxes are drawn: each button labelled with the step and the state, and each list item
+// outside the stalled band that holds the step's title and the state's mark. A row is the list of elements from its state element up to its
+// item (only the element itself where there is no item), each with its computed background and box shadow, so a tint or an edge on any of them shows.
+const rowChains = (page, id, word, title) => page.evaluate(([id, word, title]) => {
+  const chainOf = (el) => {
+    const li = el.closest("li"), out = [];
+    for (let e = el; e; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      out.push({ bg: s.backgroundColor, shadow: s.boxShadow });
+      if (e === li || !li) break;
+    }
+    return out;
+  };
+  const rows = [];
+  for (const b of document.querySelectorAll("button")) {
+    if (!b.closest("#stBand") && (b.getAttribute("aria-label") || "").startsWith(`${id}, ${word}:`)) rows.push(chainOf(b));
+  }
+  for (const li of document.querySelectorAll("li")) {
+    if (li.closest("#stBand") || !li.textContent.includes(title)) continue;
+    const mark = li.querySelector(`[role="img"][aria-label="${word}"]`);
+    if (mark) rows.push(chainOf(mark));
+  }
+  return rows;
+}, [id, word, title]);
+test("the row tint: a stalled row draws no background tint, and a 3px left edge in --holds, in light and dark", async (t) => {
   const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
   await openStatus(page);
-  assert.equal(await page.locator('#s-c1 [aria-label="Stalled"]').count(), 1, "step c1 is not marked Stalled: there is no stalled row to tint");
-  const row = page.locator("#s-c1 .rrow");
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
-    const bg = await computedOf(row, "backgroundColor"), wantBg = await probeOf(row, "backgroundColor", STALLED_TINT);
-    assert.equal(bg, wantBg, `in ${scheme} the stalled row's background is ${bg}, not the stalled tint ${wantBg}`);
-    const edge = await computedOf(row, "boxShadow"), wantEdge = await probeOf(row, "boxShadow", "inset 3px 0 0 var(--holds)");
-    assert.equal(edge, wantEdge, `in ${scheme} the stalled row's left edge is ${edge}, not the 3px --holds edge ${wantEdge}`);
+    const rows = await rowChains(page, "c1", "Stalled", "Step c1");
+    assert.ok(rows.length > 0, `in ${scheme} step c1 is not drawn as a Stalled row: there is no stalled row to check`);
+    const wantTint = await styleProbe(page, "backgroundColor", STALLED_TINT), wantEdge = await styleProbe(page, "boxShadow", "inset 3px 0 0 var(--holds)");
+    assert.ok(wantTint && wantEdge !== "none", `in ${scheme} the stalled tint or the 3px --holds edge does not parse on this page`);
+    const tinted = rows.flat().filter((c) => c.bg === wantTint).length;
+    assert.equal(tinted, 0, `in ${scheme} the stalled row draws the stalled tint ${wantTint} on ${tinted} element(s)`);
+    assert.ok(rows.some((chain) => chain.some((c) => c.shadow === wantEdge)), `in ${scheme} no element of the stalled row has the 3px --holds left edge ${wantEdge}`);
   }
 });
-test("the row tint: a paused row takes no tint and a 3px left edge in --muted, in light and dark", async (t) => {
+test("the row tint: a paused row draws no tint, and a 3px left edge in --muted, in light and dark", async (t) => {
   const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
   await openStatus(page);
-  assert.equal(await page.locator('#s-a3 [aria-label="Paused"]').count(), 1, "step a3 is not marked Paused: there is no paused row to clear");
-  const row = page.locator("#s-a3 .rrow");
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
-    const bg = await computedOf(row, "backgroundColor"), wantBg = await probeOf(row, "backgroundColor", "transparent");
-    assert.equal(bg, wantBg, `in ${scheme} the paused row keeps a tint: its background is ${bg}, not none`);
-    const edge = await computedOf(row, "boxShadow"), wantEdge = await probeOf(row, "boxShadow", "inset 3px 0 0 var(--muted)");
-    assert.equal(edge, wantEdge, `in ${scheme} the paused row's left edge is ${edge}, not the 3px --muted edge ${wantEdge}`);
+    const rows = await rowChains(page, "a3", "Paused", "Step a3");
+    assert.ok(rows.length > 0, `in ${scheme} step a3 is not drawn as a Paused row: there is no paused row to check`);
+    const clear = await styleProbe(page, "backgroundColor", "transparent"), wantEdge = await styleProbe(page, "boxShadow", "inset 3px 0 0 var(--muted)");
+    assert.notEqual(wantEdge, "none", `in ${scheme} the 3px --muted edge does not parse on this page`);
+    const tinted = rows.flat().filter((c) => c.bg !== clear).length;
+    assert.equal(tinted, 0, `in ${scheme} the paused row draws a background on ${tinted} element(s): a paused row takes no tint`);
+    assert.ok(rows.some((chain) => chain.some((c) => c.shadow === wantEdge)), `in ${scheme} no element of the paused row has the 3px --muted left edge ${wantEdge}`);
   }
 });
-test("control: the row tint: an in-progress row keeps the --acc-soft tint and its 3px --acc edge, in light and dark", async (t) => {
+test("the row tint: an in-progress row draws no background tint, in light and dark", async (t) => {
   const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
   await openStatus(page);
-  assert.match(await page.locator("#s-a4 .rrow").getAttribute("aria-label"), /In progress/, "step a4 does not read In progress");
-  const row = page.locator("#s-a4 .rrow");
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
-    const bg = await computedOf(row, "backgroundColor"), wantBg = await probeOf(row, "backgroundColor", "var(--acc-soft)");
-    assert.equal(bg, wantBg, `in ${scheme} the in-progress row's background is ${bg}, not the --acc-soft tint ${wantBg}`);
-    const edge = await computedOf(row, "boxShadow"), wantEdge = await probeOf(row, "boxShadow", "inset 3px 0 0 var(--acc)");
-    assert.equal(edge, wantEdge, `in ${scheme} the in-progress row's left edge is ${edge}, not the 3px --acc edge ${wantEdge}`);
+    const rows = await rowChains(page, "a4", "In progress", "Step a4");
+    assert.ok(rows.length > 0, `in ${scheme} step a4 is not drawn as an In progress row: there is no in-progress row to check`);
+    const wantTint = await styleProbe(page, "backgroundColor", "var(--acc-soft)");
+    assert.ok(wantTint, `in ${scheme} the --acc-soft tint does not parse on this page`);
+    const tinted = rows.flat().filter((c) => c.bg === wantTint).length;
+    assert.equal(tinted, 0, `in ${scheme} the in-progress row draws the --acc-soft tint ${wantTint} on ${tinted} element(s), not a background tint`);
   }
 });
 
@@ -12287,15 +12417,16 @@ const stalledWithTodoPage = () => {
 test("control: the row tint: a to-do row beside a stalled one keeps no tint and no stalled edge, in light and dark", async (t) => {
   const page = await open(t, { pageHtml: stalledWithTodoPage() }); if (!page) return;
   await openStatus(page);
-  assert.equal(await page.locator('#s-c1 [aria-label="Stalled"]').count(), 1, "step c1 is not marked Stalled: there is no stalled row beside the to-do row");
-  assert.match(await page.locator("#s-t7 .rrow").getAttribute("aria-label"), /To do/, "step t7 does not read To do");
-  const row = page.locator("#s-t7 .rrow");
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
-    const bg = await computedOf(row, "backgroundColor"), wantBg = await probeOf(row, "backgroundColor", "transparent");
-    assert.equal(bg, wantBg, `in ${scheme} the to-do row takes a tint: its background is ${bg}, not none`);
-    const edge = await computedOf(row, "boxShadow"), wantEdge = await probeOf(row, "boxShadow", "none");
-    assert.equal(edge, wantEdge, `in ${scheme} the to-do row has a left edge ${edge}, not none`);
+    assert.ok((await rowChains(page, "c1", "Stalled", "Step c1")).length > 0, `in ${scheme} step c1 is not drawn as a Stalled row: there is no stalled row beside the to-do row`);
+    const rows = await rowChains(page, "t7", "To do", "Step t7");
+    assert.ok(rows.length > 0, `in ${scheme} step t7 is not drawn as a To do row: there is no to-do row to check`);
+    const clear = await styleProbe(page, "backgroundColor", "transparent"), none = await styleProbe(page, "boxShadow", "none");
+    const tinted = rows.flat().filter((c) => c.bg !== clear).length;
+    assert.equal(tinted, 0, `in ${scheme} the to-do row draws a background on ${tinted} element(s): a to-do row takes no tint`);
+    const edged = rows.flat().filter((c) => c.shadow !== none).length;
+    assert.equal(edged, 0, `in ${scheme} the to-do row draws a left edge on ${edged} element(s): a to-do row takes no edge`);
   }
 });
 // A paused title keeps the in-progress title's weight: it is read against that title, not against a literal.
