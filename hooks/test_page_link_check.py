@@ -330,7 +330,7 @@ UUID_B = "00000000-0000-4000-8000-00000000000b"  # a fake account UUID; the labe
 
 
 def two_link_repo(name):
-    """A repo whose waiting page has two account links: acct-a holds LINK_A and acct-b holds LINK_B."""
+    """A repo whose page has two account links: acct-a holds LINK_A and acct-b holds LINK_B."""
     links = [{"account": "acct-a", "url": LINK_A}, {"account": "acct-b", "url": LINK_B}]
     return twe.roadmap_repo(name, [(twe.at(17), twe.item(twe.FOLDER, 1)), (twe.at(20), twe.item(twe.FOLDER, 2))],
                             extras=twe.registry(links=links))
@@ -346,13 +346,18 @@ def two_link_env():
     return {"CLAUDE_CODE_ACCOUNT_UUID": UUID_A, "CLAUDE_CONFIG_DIR": cfg}
 
 
+def two_link_scope(name, root):
+    """The scope of an M case, asserted before its subject: this session's link is LINK_A, and LINK_B is a link of the page."""
+    twe.check(name + " scope: the session's link is LINK_A, and LINK_B is a link of the page",
+              layout.waiting_page(root, "acct-a") == LINK_A and layout.is_waiting_page_url(root, LINK_B),
+              layout.waiting_page(root, "acct-a"))
+
+
 def case_m01_refusal_names_the_link_the_write_went_to():
     """The page has two account links, and this session is acct-a. The turn writes to acct-b's link, LINK_B, and its
     last reply names no link. The refusal must name LINK_B, the link written to, not the session's own LINK_A."""
     root = two_link_repo("m01")
-    twe.check("M01 scope: the session's link is LINK_A, and LINK_B is a link of the page",
-              layout.waiting_page(root, "acct-a") == LINK_A and layout.is_waiting_page_url(root, LINK_B),
-              layout.waiting_page(root, "acct-a"))
+    two_link_scope("M01", root)
     expect_link_block("M01", twe.run_stop("m01", root, page_turn("Done.", url=LINK_B), extra_env=two_link_env()),
                       named=LINK_B)
 
@@ -360,20 +365,25 @@ def case_m01_refusal_names_the_link_the_write_went_to():
 def case_m02_control_refusal_names_the_session_link_when_it_is_written_to():
     """M01 with one change: the turn writes to the session's own link, LINK_A, so the refusal names LINK_A."""
     root = two_link_repo("m02")
-    twe.check("M02 scope: the session's link is LINK_A, and LINK_B is a link of the page",
-              layout.waiting_page(root, "acct-a") == LINK_A and layout.is_waiting_page_url(root, LINK_B),
-              layout.waiting_page(root, "acct-a"))
+    two_link_scope("M02", root)
     expect_link_block("M02", twe.run_stop("m02", root, page_turn("Done.", url=LINK_A), extra_env=two_link_env()),
                       named=LINK_A)
+
+
+def case_m03_reply_naming_the_written_link_passes():
+    """M01 with one change: the reply names LINK_B, the link the turn wrote to. The written link answers the write, so
+    nothing blocks. The session is acct-a, so the reply names no link of this session."""
+    root = two_link_repo("m03")
+    two_link_scope("M03", root)
+    twe.expect_pass("M03", twe.run_stop("m03", root, page_turn("Page: " + LINK_B, url=LINK_B),
+                                        extra_env=two_link_env()))
 
 
 def case_m04_reply_naming_another_accounts_link_blocks():
     """M01 with one change: the turn writes to acct-b's link, LINK_B, and the last reply names acct-a's link, LINK_A.
     Another account's link does not answer the write, so the refusal names LINK_B."""
     root = two_link_repo("m04")
-    twe.check("M04 scope: the session's link is LINK_A, and LINK_B is a link of the page",
-              layout.waiting_page(root, "acct-a") == LINK_A and layout.is_waiting_page_url(root, LINK_B),
-              layout.waiting_page(root, "acct-a"))
+    two_link_scope("M04", root)
     expect_link_block("M04", twe.run_stop("m04", root, page_turn("Link: " + LINK_A, url=LINK_B),
                                           extra_env=two_link_env()), named=LINK_B)
 
@@ -388,6 +398,16 @@ def case_m05_two_writes_name_the_newest_writes_link():
     obj = expect_link_block("M05", twe.run_stop("m05", root, records, extra_env=two_link_env()), named=LINK_B)
     reason = obj.get("reason") or ""
     twe.check("M05: the reason names not the earlier write's link", LINK_A not in reason, reason)
+
+
+def case_m06_reply_in_the_other_url_form_of_the_written_link_passes():
+    """M03 with one change: the turn writes to acct-a's link, LINK_A, and the reply names that same link in the
+    /code/artifact/ form. layout.artifact_id compares the id, so the reply answers the write."""
+    root = two_link_repo("m06")
+    two_link_scope("M06", root)
+    code_a = LINK_A.replace("/artifact/", "/code/artifact/")
+    twe.expect_pass("M06", twe.run_stop("m06", root, page_turn("Page: " + code_a, url=LINK_A),
+                                        extra_env=two_link_env()))
 
 
 CASES = (
@@ -425,8 +445,10 @@ CASES = (
     case_b05_receipts_write_with_the_link_passes,
     case_m01_refusal_names_the_link_the_write_went_to,
     case_m02_control_refusal_names_the_session_link_when_it_is_written_to,
+    case_m03_reply_naming_the_written_link_passes,
     case_m04_reply_naming_another_accounts_link_blocks,
     case_m05_two_writes_name_the_newest_writes_link,
+    case_m06_reply_in_the_other_url_form_of_the_written_link_passes,
 )
 
 
