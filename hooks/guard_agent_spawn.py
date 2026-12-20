@@ -85,6 +85,18 @@ def step_up_hit(tool: str, tool_input) -> str:
     return ""
 
 
+def hook_fill_model(pointer, table, subagent_type, prompt) -> str:
+    """The model spawn_fill puts on an Agent or Task call of `subagent_type` that names none, or "" when it puts none
+    there: no subagent_type, no readable record, no row, or Opus with no standing grant. The floor is not read here,
+    since a step-up refusal asks this and the floor holds the step-up."""
+    if table is None or not str(subagent_type or "").strip():
+        return ""
+    model = spawn_row(pointer, role_name(table, subagent_type), prompt)[0]
+    if not model or opus_without_grant({"model": model, "subagent_type": subagent_type, "prompt": prompt}):
+        return ""
+    return model
+
+
 def step_up_remedy(agent_call, role, prompt, want) -> str:
     """The sentence after a step-up reason. An Agent or Task call (`agent_call`) names no model: the sentence says to drop
     the field when the spawn hook fills `want` from a readable record, and else that the hook does not fill it. A Workflow
@@ -92,8 +104,7 @@ def step_up_remedy(agent_call, role, prompt, want) -> str:
     if not agent_call:
         return " Spawn it with model %s." % want
     pointer = pointer_checkout()
-    table = role_model_table(pointer)
-    if table is not None and spawn_row(pointer, role_name(table, role), prompt)[0] == want:
+    if hook_fill_model(pointer, role_model_table(pointer), role, prompt) == want:
         return " Drop the model field: the spawn hook fills it."
     return " The spawn hook does not fill that model for this call."
 
@@ -164,9 +175,12 @@ ROLE_REVIEWER_FREE_ROUNDS = ("2", "3")  # the rounds of ROLE_ROUND_FALLBACK's re
 ROLE_MODEL_ENV = "CLAUDE_CODE_SUBAGENT_MODEL"
 ROLE_WORKFLOW_MODEL_ENV = "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"  # the model a no-model Workflow agent() call is served
 ROLE_MODEL_REASON = (
-    "Rule (configuration): this spawn names a model above the one its role runs on. Remedy: drop the model "
-    "field%s. (decision agent-model-cap)"
+    "Rule (configuration): this spawn names a model above the one its role runs on. Remedy: %s%s. "
+    "(decision agent-model-cap)"
 )
+ROLE_ABOVE_FILLED_REMEDY = "drop the model field"
+# A call the hook does not fill (a Workflow agent(), a call with no subagent_type) may still need its model named.
+ROLE_ABOVE_UNFILLED_REMEDY = "drop the model field, or name the role's model"
 # A reviewer has a second way past its row, so only its refusal names it. Rounds come from the constant at call time.
 ROLE_REVIEWER_ROUND_REMEDY = ", or, when this brief is for review round %s, open its first line with a `Round N of 3` marker (%s)"
 ROLE_REVIEWER_FIX_CHECK_REMEDY = (", or, when this brief is a fix check, open its first line with the `%s` marker, "
@@ -183,7 +197,7 @@ ROLE_BELOW_REASON = (
     "(decision agent-model-cap)"
 )
 ROLE_BELOW_FILLED_REMEDY = "drop the model field, and the spawn hook fills it"
-ROLE_BELOW_UNFILLED_REMEDY = "name the role's model"  # a call with no subagent_type, which the hook does not fill
+ROLE_BELOW_UNFILLED_REMEDY = "name the role's model"  # a call the hook does not fill
 ROLE_NO_MODEL_REASON = (
     "Rule (configuration): this spawn names no model, its role has no model of its own, and no default "
     "model is set, so it would run on its parent's model. Remedy: name the role's model%s, or name an "
@@ -735,6 +749,8 @@ def role_model_one(tool_input, hold=None, agent_call=False, granted=None):
         if tool_input.get(WORKFLOW_ROLELESS):
             return "", "", False  # judged only so the hold could see it: no row refuses a call that names no role
     if model:
+        # What the hook would fill had the call named no model; a Workflow agent() call is never filled.
+        filled = agent_call and hook_fill_model(pointer, table, tool_input.get("subagent_type"), tool_input.get("prompt"))
         if "fable" in model.lower():
             return "", "", False  # the Opus ceiling refuses it with no hold of his (opus_spawn_hit), as it refuses Opus
         top = ROLE_MODEL_RANK.index("opus")
@@ -749,7 +765,6 @@ def role_model_one(tool_input, hold=None, agent_call=False, granted=None):
             want = spawn_row(pointer, role, tool_input.get("prompt"))[0]
             if (want and role_model_rank(want) > named and not owner_holds(hold, role, named)
                     and not (granted and granted(model, role))):
-                filled = str(tool_input.get("subagent_type") or "").strip()
                 remedy = ROLE_BELOW_FILLED_REMEDY if filled else ROLE_BELOW_UNFILLED_REMEDY
                 return ROLE_BELOW_REASON % (want, remedy), model, False
         if role == EXPLORE_ROLE and named < top and ("audit", None) in marker_hits(tool_input.get("prompt")):
@@ -769,7 +784,8 @@ def role_model_one(tool_input, hold=None, agent_call=False, granted=None):
                 extra += ", or " + BRIEF_LITERAL_REMEDY
             if role == "reviewer":
                 extra += ROLE_TEST_AUTHOR_NOTE if "1" in free else ROLE_REVIEWER_FIRST_ROUND_NOTE
-            return ROLE_MODEL_REASON % extra, model, False
+            remedy = ROLE_ABOVE_FILLED_REMEDY if filled else ROLE_ABOVE_UNFILLED_REMEDY
+            return ROLE_MODEL_REASON % (remedy, extra), model, False
         return "", "", False
     if tool_input.get(WORKFLOW_NO_MODEL):
         if role not in table:
