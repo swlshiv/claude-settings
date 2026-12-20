@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit a181d42bf83763836c03129cfde2547498935368
+Built from commit 837876203c1517a6bd5ec13ea9819da1ffb55dbb
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -537,7 +537,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `comment-check-unknown-passes` | When the comment check exits 2, for example because `--base` names a ref that does not exist, `code_check.py` prints "comment check: unknown" and adds no failure. | [`docs/debts/comment-check-unknown-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/comment-check-unknown-passes.md) |
 | `comment-narration-limits` | The check has no suppression marker. | [`docs/debts/comment-narration-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/comment-narration-limits.md) |
 | `comment-only-judge-whitespace` | `lint/comment_only.py` drops whitespace inside a line, so a whitespace-only edit reads as comment-only. | [`docs/debts/comment-only-judge-whitespace.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/comment-only-judge-whitespace.md) |
-| `compacted-agent-handoff-rewrite` | An agent that is compacted is told to rewrite the parent session's handoff. | [`docs/debts/compacted-agent-handoff-rewrite.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/compacted-agent-handoff-rewrite.md) |
 | `compile-queue-empty-start-dead` | When the run's read of its own process start fails (a Mac `ps` that times out), `start_time` returns an empty string and the take writes it as the record's `start`. | [`docs/debts/compile-queue-empty-start-dead.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/compile-queue-empty-start-dead.md) |
 | `comprehension-cut-kept-by-name` | `lint/check_cut_lists.py` passes a list cut inside a comprehension when the comprehension is kept under a name and that name reaches a reader later, as in `lines = [f(r) for r in rows[:5]]` and then `"\n".join(lines)`. | [`docs/debts/comprehension-cut-kept-by-name.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/comprehension-cut-kept-by-name.md) |
 | `confirm-preview-reads-carried` | The `--confirm` preview's records line reads only the carried head. | [`docs/debts/confirm-preview-reads-carried.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/confirm-preview-reads-carried.md) |
