@@ -39,7 +39,7 @@ session transcripts, not a repo.
 | Git | `gh pr list --state merged --limit 20` and `git log --first-parent --no-merges --oneline -20 origin/main` | main moves only by PR |
 | Git | `gh api repos/{owner}/{repo}/branches/main/protection`, and `merge.requiredChecks` in `.github/stamp.json` | the answer is known. A 404 is a known answer: no protection. `"none"` is the right value on main (decision main-branch-protection): the merge tool reads no check, so no comparison. `"protection"` is also valid (the protection holds the list): no comparison. When `requiredChecks` is a list, the protection's `required_status_checks.contexts` equal it, else `merge` refuses. No `stamp.json`: no comparison |
 | Git | records folders, and `$PY $P/lint/compliance_probes.py slugs <child root>` | one file per record, one folder per kind, no added slug over 32 characters |
-| Git | a repo that keeps decision or debt records: `git ls-files docs/records.md`; `git check-ignore docs/records.md`; `grep -rn 'claude-settings/actions/pages@' .github/workflows`; `keepBranches` and `merge.ignoreChecks` in `.github/stamp.json` | the records page is on the branch `pages`, not in the tree (decision records-index-at-merge): the page is untracked and ignored, a workflow named `pages` calls `actions/pages` on each push to the default branch, and, where `stamp.json` exists, both keys name `pages`. No record: n/a. To fix a gap: Records page, below |
+| Git | a repo that keeps decision or debt records: `git ls-files docs/records.md`; `git check-ignore docs/records.md`; `grep -rn 'claude-settings/actions/pages@' .github/workflows`; `merge.keepBranches` and `merge.ignoreChecks` in `.github/stamp.json` | the records page is on the branch `pages`, not in the tree (decision records-index-at-merge): the page is untracked and ignored, a workflow named `pages` calls `actions/pages` on each push to the default branch, and, where `stamp.json` exists, both keys name `pages`. No record: n/a (a repo with no record needs only the ignore line). To fix a gap: Records page, below |
 | Git | `check_silent_undo.py --history` | no lost lines |
 | Verification | `ci-hygiene` skill on `.github/workflows/` | no top finding |
 | Verification | `grep -l -e labeled -e unlabeled .github/workflows/*.y*ml`; for each file it names, read its `concurrency:` group | a workflow whose `pull_request` types include `labeled` or `unlabeled`, with a workflow-level group and `cancel-in-progress: true`, passes when its group key sends label runs to `github.run_id` and every other event to the ref, or when its types leave both actions out (`skills/ci-hygiene/SKILL.md`, step 4). A key that splits other events by action fails. A group that is not workflow-level, or has no `cancel-in-progress: true`, and a file with neither word are `n/a` |
@@ -138,8 +138,9 @@ jobs:
       - uses: swlshiv/claude-settings/actions/pages@stable
 ```
 
-3. Where `.github/stamp.json` exists, add `"pages"` to `keepBranches`, and `{"name": "pages", "reason": "..."}` to `merge.ignoreChecks`.
-4. After the merge, the `pages` run is green and `git show origin/pages:docs/records.md` prints the page.
+3. Where `.github/stamp.json` exists, add `"pages"` to `merge.keepBranches` (inside the `merge` block), and `{"name": "pages", "reason": "..."}` to `merge.ignoreChecks`.
+4. Where the repo's `zizmor.yml` lists each claude-settings action for `ref-pin`, add `swlshiv/claude-settings/actions/pages: ref-pin`.
+5. After the merge, the `pages` run is green and `git show origin/pages:docs/records.md` prints the page.
 
 ## Excel
 
