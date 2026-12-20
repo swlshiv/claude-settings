@@ -1,14 +1,14 @@
 {
  "id": "receipt-reads-clock",
  "title": "The waiting-page receipts case no longer fails on a slow runner",
- "status": "done",
+ "status": "doing",
  "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-20T11:01:33-06:00",
+ "updatedAt": "2026-12-20T14:31:46-06:00",
  "owner": "coordinator",
  "why": "The case \"six comment receipts at rest\" knocks pull requests out of the merge queue: it read 30 layout reads against a limit of 24. Cause as measured by the Coordinator on main: an 8 second Undo timer can expire inside the measured window on a slow runner.\n\nOlder note text (moved Dec 20): Dec 20 08:26 CST: the Coordinator is fixing it on branch receipt-reads-clock. Queue runs 50633615475 (5146, failed) and 50633620070 (5148, reads cancelled on GitHub) hit it; 5148 may re-queue once the fix lands.",
- "note": "Done. PR 5161 merged as 8da8afecf3, 10:05 CST Dec 20 (read on GitHub): the case freezes the clock. PR 5148 can re-queue.",
+ "note": "Done. PR 5161 merged as 8da8afecf3, 10:05 CST Dec 20 (read on GitHub): the case freezes the clock. PR 5148 can re-queue. Dec 20 14:31 (lane layout-newest-link, relayed; run read on GitHub: merge_group run 50672021211, group of PR 5028, failed, job Linux: waiting page suite): the same case failed again after PR 5161 (main 8da8afecf3): 'one more receipt made 30 layout reads, over the 24 allowed'. It is the only failing test; PR 5028 and the other queued PRs touch no page code. Cause unmeasured (the lane's guess: the paused clock does not freeze the page.waitForFunction polling or the Send's own reads on a slow runner). Reopened as doing; nobody holds it.",
  "source": "Coordinator message to triage, 08:26 CST Dec 20",
  "pr": 5161
 }
