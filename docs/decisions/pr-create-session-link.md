@@ -1,20 +1,31 @@
-# A pull request opened by MCP carries its session's link in the body
+# Every pull request names its session in the body
 
 ## The ruling
 
-Question: may a session open a pull request by the GitHub MCP create tool with a body that holds no `Session: https://claude.ai/code/<id>` line for its own session? Ruling: no. Guard rule `pr-create-session-link` refuses the call and gives the line to add (roadmap step `pr-create-session-link`).
+Question: may a session open a pull request whose body does not name that session? Ruling: no, for a session with a known id, in any repo and any folder. Guard rule `pr-create-session-link` refuses the create and prints the line to add (roadmap step `pr-create-session-link`). The owner, typed 20:48 CST Dec 13, 2026: "agreed -- idk how enforceable it can be it'd need a refuter btu then yea agreed". He agreed to this proposal, which is not in his words: "Stamp every pull request. Gain: each one names its session, visible from any machine. Lose: a session that only pushes or comments is not named on it." A refuter ran before the build.
 
-- Every pull request a cloud session creates carries its session link, for attribution (the harness's pull request attribution lines) and because a standing session's merge needs it: the merge tool refuses a standing session's `--confirm` for a body with no link to that session (`own_session_link` in `merge/merge.py`). A lane or batch runner confirm never reads the link, so the refusal here is wider than that one use, on purpose. The guard asks that same reader, and builds the line from the session id `remote_session_id` in `hooks/override.py` reads, so no copy of the link pattern sits in the guard.
+- The line. A cloud session: `Session: https://claude.ai/code/session_<x>`; the link counts anywhere in the body. A desktop session: `Session: local_<uuid>`, on a line of its own; a `claude.ai/code/local_` URL does not count.
+- The id. The cloud id first (`remote_session_id` in `hooks/override.py`), else `CLAUDE_CODE_HOST_SESSION_ID` when it has the local id shape. A host id of another shape is no id, and the create passes.
+- One reader: `own_session_link` in `hooks/own_session.py`, beside the id shapes. The guard and the merge tool both ask it. The merge tool refuses a standing session's `--confirm` in the cloud for a body that does not name that session.
+- Judged: the GitHub MCP create tool, from a cloud or a desktop session. A shell `gh pr create` (Bash or PowerShell), from a desktop session; a cloud session's is refused by rule `gh-write-cloud`.
+- A shell body is read from `-b`, `--body`, `-F`, `--body-file` and a heredoc. A body the guard cannot read holds no line: `--fill`, `--web`, `--template`, a stdin pipe, a shell variable, or a body file that the same call writes.
 - The refusal gives the exact line to add. It names no tool or flag it refuses (rule `git-remedy-never-names-target`).
-- Judged in a repo that uses the merge tool. A call with the link, a local session (no session id in the env), an unloadable merge tool and another tool pass. A body that is missing or not a string reads as a body with no link.
-- Scope: the MCP create tool only. A session id is known only in a cloud session, where a `gh pr create` is already refused (rule `gh-write-cloud`). A local `gh pr create` has no id to check.
 - An override lifts it (decision `owner-override`).
+
+## Not enforced
+
+- A pull request opened on the web page.
+- One opened through `gh api`, GraphQL or `curl`, or by the `gh pr new` alias.
+- A `gh pr create` inside a script file.
+- A later edit of the body that drops the line.
+- A session that only pushes to or comments on a pull request.
+- Whether every guard process sees the host id is unmeasured. A guard with no id passes the create.
 
 ## Incident, risk and cost
 
-Mistake: an agent opens a pull request by MCP and leaves the link out. Harm: the pull request has no link to its session, so attribution is lost, and a standing session's confirm is refused late, after review and CI, until the body is edited. The check moves that refusal to creation, where the fix costs one retry. Risk kind: named incident, count not measured.
+Mistake: an agent opens a pull request and leaves the line out. Harm: the pull request does not name its session, so no one on another machine can find the session that opened it, and a standing session's cloud confirm is refused late, after review and CI, until the body is edited. The check moves that refusal to creation, where the fix costs one retry. Risk kind: named incident, count not measured.
 
-Cost: one env read per create call, not pinned. In a cloud session in a merge-tool repo it also loads the merge tool once, not pinned. A refusal appends one line to the guard log, which `lint/guard_log_report.py` reads, not pinned. No process outlives the call.
+Cost: no `gh` call, and no merge tool load. A create by MCP reads two env variables. A shell call from a desktop session that holds the word `create` is parsed once more, and a create reads its body file. None of these is pinned. A refusal appends one line to the guard log, which `lint/guard_log_report.py` reads, not pinned. No process outlives the call.
 
 Kind: build
 Plan: docs/decisions/pr-create-session-link.md#the-ruling (all)
