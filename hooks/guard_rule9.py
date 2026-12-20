@@ -127,8 +127,8 @@ LANE_EFFORT_REASON = (
 # when no repo reads. A start with no tags is judged by its source_url instead (lane_repo_tag_hit).
 LANE_REPO_TAG_REASON = (
     "A lane carries the full `cs-repo` tag of the checkout that starts it. Add `%s` to the lane's "  # glossary-ok: session-tiers is the decision's file name, and Tier tags its heading
-    "tags. A lane start with no tags carries that repo in its `source_url` instead: `" + LANE_SOURCE_HOST + "<owner>/<name>` "
-    "of the checkout that starts it. A roll-out lane carries this repo's tag beside its target's (decision session-tiers, Tier tags)."
+    "tags. A roll-out lane carries this repo's tag beside its target's (decision session-tiers, Tier tags). "
+    "A lane start with no tags carries that repo in its `source_url` instead: `" + LANE_SOURCE_HOST + "<owner>/<name>` of the checkout that starts it."
 )
 # A lane start names the model and the repo it works in. The reason names both fields and says why.
 LANE_START_SETTINGS_REASON = (
