@@ -1,0 +1,11 @@
+{
+  "id": "own-probe-command-read-as-text",
+  "at": "2026-12-19T18:12:00-06:00",
+  "title": "The guard reads the probe's --command value as text",
+  "ruling": "Item 1193 = b: the guard treats the quoted --command value of hooks/probe.py as text, not as a command. The word does not cover the merge of the change, which loosens a guard.",
+  "quote": "approved",
+  "source": "Owner, about 18:12 CST Dec 19, typed in lane agent-spawn-prompts' chat (relayed by that lane): he quoted option \"(b) Read the probe's --command value as text (recommended). Gain: no prompt from a probe, in any session. Lose: a probe.py edited to run its argument could hide a write, which only someone doing it on purpose would write.\" and typed \"approved\".",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "model-cap-probe-false-alarm"
+}
