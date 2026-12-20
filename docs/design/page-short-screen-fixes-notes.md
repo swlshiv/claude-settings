@@ -117,8 +117,14 @@ list and Send ask stay 100% in view.
 - Gain: one rule covers every press in the list: Edit, Done, Remove and Undo remove. No layout changes.
 - Loss: the list can move up after a press. House rule `ux-press-moves-nothing` is not adopted, and this move is
   the one that brings the answer to the press.
-- Builder: `revealAnswer(el)` replaces the `if (atEnd)` block at the end of `renderStack`. The page cases for Remove
-  at 667 and 640 by 300 and for Edit at 568 by 320 hold; add the 150-character Remove and Edit at 667 by 300.
+- Built: `revealAnswer(el)` runs last in `renderStack` (page.html:4529). The `if (atEnd)` block before it
+  (page.html:4519-4522) is kept, not replaced. The Remove cases at 667 and 640 by 300 use a 50-character last ask, and
+  the Edit case at 568 by 320 holds. No 150-character case is on the branch at 5775eacfb10; those are still to add
+  (see For the builder).
+- The 568 by 320 Remove case (`ask sheet: six queued asks at 568 by 320`, commit 5775eacfb10) expected the form at its
+  end. It now expects the form within one visible band of its end, so the focused Undo remove shows whole. This
+  follows rule `ux-answer-at-press` (docs/design/principles.md). The owner never ruled on "exactly at its end". The
+  cost is the Loss above.
 
 ### 5. A removed ask on one line (option "oneline"). Drawn, not picked.
 
