@@ -67,4 +67,4 @@ Markers: `Fix check` (the fix verifier row), `Round 2 of 3` and `Round 3 of 3` (
 None for product code or docs.
 
 An `Audit:` Explore sets `model` from the `Explore that audits or judges meaning` row of `agent-model-cap`.
-Each spawn but a reader's (such as Explore, reviewer, refuter, design-reviewer) or one the owner asked to be blind needs a `Prior work:` line, backed by a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.
+Each spawn but an exempt role's (Explore, reviewer, refuter, design-reviewer, claude-code-guide, web-fetch, record-writer) or one the owner asked to be blind needs a `Prior work:` line, backed by a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.

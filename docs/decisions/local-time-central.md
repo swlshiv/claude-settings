@@ -15,13 +15,14 @@ In winter the line reads CST and UTC-06:00.
   zoneinfo (Python on Windows often has no tz database) nor the machine zone.
 - The hook is advisory. On an internal error it prints nothing to stdout, writes one `local_time:` line to stderr, and exits 0. It prints
   the time line before it reads stdin to save the owner's message (`owner-feedback-inbox`).
-- A session reads any later time from `~/.claude/bin/now-central` (bare `HH:MM CST`, `--full`, `--iso`), never from memory (owner, 2026-11-08 10:17 CST). A session may write a fill mark instead (see The fill mark). The printed time line ends with that pointer, which names the mark. The stamp it saves does not.
+- A session reads any later time from `~/.claude/bin/now-central` (bare `HH:MM CST`, `--full`, `--iso`), never from memory (owner, 2026-11-08 10:17 CST). In a send, or through `now-central --fill`, a session writes a fill mark instead (see The fill mark). The printed time line ends with that pointer, which names the mark. The stamp it saves does not.
 
 Reason: sessions saw only UTC and answered in UTC, which shows the wrong date for the owner every evening.
 
 Kind: process
 Home: hooks/local_time.py
 Home: bin/now-central
+Home: hooks/send_fill.py
 
 ## The fill mark
 
@@ -45,10 +46,20 @@ Where it lives:
 
 - `fill(text, at)` in `hooks/local_time.py` does the replacement. The marks map to `central_hhmm`, `central_full` and `central_iso` in that file.
 - `fill_stdin()` in `bin/now-central` holds the exit 0 and exit 3 paths. `main()` routes `--fill` to it.
-- `NOW_CENTRAL_POINTER` in `hooks/local_time.py` is the pointer the time line prints. It names `@@NOW@@` and `now-central --fill`.
-- Tests: `lint/test_now_central.py`, `test_fill_replaces_each_token_with_the_pinned_central_time` and `test_fill_with_no_token_in_stdin_exits_3_and_writes_nothing`.
+- `NOW_CENTRAL_POINTER` in `hooks/local_time.py` is the pointer the time line prints. It names `@@NOW@@`, the send tools and `now-central --fill`.
+- `hooks/send_fill.py`, a PreToolUse hook, fills each mark in each string of a send tool's input (`SEND_TOOLS` in `lint/_transcript.py`). It returns `updatedInput` with no permission decision. It fails open with one stderr line.
+- `bin/mail send` fills each mark in the body.
+- Tests: `lint/test_now_central.py`, `hooks/test_send_fill.py`, the `SendFill` cases in `hooks/test_mail.py`, and `SendFillRow` in `lint/test_settings_matcher.py`.
 
-Known miss: a clock time typed by hand still works. The fill does not stop it.
+Why the send path fills: sessions type header times by hand, and the times run ahead of the clock. Owner, 12:03 CST Dec 17, 2026: "can keep for now (since it is an improvement no?) and fix the cause too?".
+
+Cost: at most one Python start and at most one clock read per send tool call, no file, no child process. `bin/mail send` adds at most one clock read in its own process.
+
+Known miss:
+
+- A clock time typed by hand still passes. A guard change to refuse it is a later PR.
+- A message that talks about a mark gets it filled.
+- `send_later` and `create_session` prompts are not filled.
 
 ## A message's own time matches the clock
 

@@ -218,6 +218,7 @@ DESK_TOOLS = (DESKTOP_ARCHIVE_TOOL,)  # a desktop-shaped record is read on the d
 DESK_LANE = "local_5a1e0d10-0000-4000-8000-00000000d501"  # the lane the archive names
 DESK_OTHER = "local_5a1e0d10-0000-4000-8000-00000000d502"  # another desktop session
 DESK_PARENT = "local_5a1e0d10-0000-4000-8000-00000000d503"  # the lane's parent session
+DESK_SELF = "local_5a1e0d10-0000-4000-8000-00000000d504"  # the calling desktop session, named by the host's local id
 DESK_REPO = os.path.join(ROOT, "desk-repo")  # the git tree a desktop record names as its worktree, built by build_desk_repo
 DESK_BRANCH_BEHIND = "claude/desk-behind-x1"  # a branch at main's first commit: origin/main is ahead of it, on no pull request
 DESK_BRANCH_AHEAD = "claude/desk-ahead-x1"    # a branch with one commit on top of origin/main, on no pull request
@@ -264,6 +265,9 @@ ARCH_STEER_FIXTURES = {
     "desk-lane-merged": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681, pr_state="MERGED")),
     "desk-lane-closed": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681, pr_state="CLOSED")),
     "desk-not-lane": desk_call("d1", desk_record(DESK_LANE, branch=ARCH_BRANCH, pr_number=4681, pr_state="OPEN")),
+    # The calling desktop session's own record: a lane whose pull request was MERGED. It is archived as self.
+    "desk-self-merged": desk_call("d1", desk_record(DESK_SELF, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681,
+                                                    pr_state="MERGED"), target=DESK_SELF),
 }
 
 
@@ -624,6 +628,19 @@ archive_allow("a desktop-shaped record of a lane whose pull request was CLOSED i
 # No parentSessionId: the session is not a lane, so its open pull request does not decide the archive.
 archive_allow("a desktop-shaped record of a session with no parentSessionId, not a lane, is allowed though its pull request is OPEN",
               archive_steer_path("desk-not-lane"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS)
+# A desktop app session has no cloud id (CLAUDE_CODE_REMOTE_SESSION_ID unset) and names itself by its local id in
+# CLAUDE_CODE_HOST_SESSION_ID (decision lease, the desktop measure). A self archive of its merged lane is allowed. The guard
+# resolves self to the host's local id when no cloud id is set, so the merged lane's record decides. The control is the
+# explicit-id merged case above, which passes.
+self_archive("a self archive on the desktop tool, by a desktop lane whose pull request was MERGED, with the host's local id and no cloud id, is allowed",
+             "allow", archive_steer_path("desk-self-merged"), fake_gh_path(ARCHCLOSED),
+             env={"CLAUDE_CODE_REMOTE_SESSION_ID": None, "CLAUDE_CODE_HOST_SESSION_ID": DESK_SELF})
+# A cloud id of another shape (no cse_ prefix) gives no own session, and the host's local id does not stand in for it, even
+# where that id names a merged lane. The refusal is the same unresolvable-self refusal.
+self_archive("a self archive on the desktop tool, with a malformed cloud id and the host's local id of a merged lane, is refused",
+             "deny", archive_steer_path("desk-self-merged"), fake_gh_path(ARCHCLOSED),
+             carries=(("self", "resolve", "own session"),),
+             env={"CLAUDE_CODE_REMOTE_SESSION_ID": "5a1e0d10-0000-4000-8000-00000000d504", "CLAUDE_CODE_HOST_SESSION_ID": DESK_SELF})
 archive_refuse("an incident lane: its branch is ahead of main in q_max, on no pull request, and claude-settings has no such branch: refused",
                role_path("archive-inc"), fake_gh_path(ARCHINC_NOPR), carries=ARCHIVE_NOPR_PIN, lacks=ARCHIVE_NO_BRANCH)
 # The numbered copy and the branch tip are two parts of the remedy. This case pins each on its own, so a refusal that

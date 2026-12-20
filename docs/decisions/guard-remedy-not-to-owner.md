@@ -134,6 +134,13 @@ Text: two inline facts in `recovered_problem`. The two line forms below live her
   - `Handoff gave: <facts the handoff supplied that the summary did not>`, or `Handoff gave: none`.
 - If a Recovered item names no source, end it with git, page or digest. Items split on ";" outside parentheses. An item that starts with "none" or "nothing" needs no source.
 
+### Consult guard (any reply with a pick)
+
+Text: `CONSULT_FACT` and `CONSULT_REMEDY` in `hooks/guard_search_claim.py`, in the owner line. Rule `consult-before-ask` (a question with options reaches the owner after a refuter run or a send to the consultant read it; decision `plan-refuter`).
+
+- Spawn a refuter, or send to the consultant, with the question, its options and your lean, word for word. Read the report, cite the refuter's agent id on a `Refuter: <agent id>` line inside the Based on or Problem line, then ask again.
+- A question that only the owner can answer says so with `Owner-only: meaning` or `Owner-only: test`. A grant is no reason.
+
 ### Departs-from guard (any reply with a pick)
 
 Text: the miss from `departs_hit` in `hooks/question_form.py`, in the owner line. `DEPARTS_REASON` is not shown here; it stays for the waiting page and the question box. Rule `question-departs` (a pick says how it departs from main).

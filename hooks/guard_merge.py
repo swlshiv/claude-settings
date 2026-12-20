@@ -3701,8 +3701,8 @@ ARCHIVE_READ_REASON = (
     "records have landed. {remedy} (decision session-tiers, a lane closes only after its records pull request has landed)"  # glossary-ok: session-tiers is the decision's file name
 )
 ARCHIVE_SELF_REASON = (
-    "the archive names the session as self, and the guard cannot resolve self to this session's own id (a local session has "
-    "no remote session id for it to read), so it cannot read the own session's record. Pass the session's explicit id as "
+    "the archive names the session as self, and the guard cannot resolve self to this session's own id (the environment "
+    "names neither a remote session id nor the desktop host's local session id), so it cannot read the own session's record. Pass the session's explicit id as "
     "session_id instead of self: run get_session on that id in one message, then archive it in the next message. " + ARCHIVE_CITE
 )
 ARCHIVE_NO_PR_REASON = (
@@ -4055,10 +4055,12 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
         return None
     target = tool_input.get("session_id") if isinstance(tool_input, dict) else None
     if tool == ARCHIVE_DESKTOP_TOOL and target == ARCHIVE_SELF:
-        # The desktop tool's "self" is the calling session: resolve it as every other own-session read does, else refuse.
+        # The desktop tool's "self" is the calling session: a cloud session by its remote session id, else a desktop
+        # session by the host's local id (lease.host_local_id), else refuse.
         try:
-            from override import remote_session_id
-            target = remote_session_id()
+            from override import LANE_ENV, remote_session_id
+            # A cloud id that is set but malformed gives no id; it never falls through to the host's id (as lease.holder_id).
+            target = remote_session_id() if os.environ.get(LANE_ENV) else lease.host_local_id()
         except Exception:
             target = None
         if not target:
@@ -4428,8 +4430,11 @@ PRIOR_WORK_NONE_REASON = (
     "listing (`gh pr list --state all --search \"<words>\"`), the branches (`git branch -a`, as `git for-each-ref`), the "
     "commit messages (`git log --all --grep \"<words>\"`) and the stores in one run. Read its `sources searched: N/N` "
     "line (N/N is a full read). The run must show every hit: a run that printed `showing K of N` backs no none, so add words until it does. If the "
-    "last line of the run reads `(closest: <id>)`, write the line as `Prior work: none found for <words> (closest: <id>, unrelated because <why>)`; "
-    "else write it as `Prior work: none found for <words>`. A bare `none found` does not "
+    "run printed a hit line, name the FIRST printed hit inside the parenthesis and say why it is unrelated: `Prior work: none found for <words> (hit: <first hit>, unrelated because <why>)`. "
+    "The first hit is the text before `:<line>: ` of a file hit line, `#N` of a pull request, the short hash of a commit, or the name of a branch. If the "
+    "last line of the run reads `(closest: <id>)`, name that id too, in the same parenthesis: `(closest: <id>, hit: <first hit>, unrelated because <why>)`. "
+    "Run it with no pipe: a pipe that cuts the hit lines (such as `| tail -2`) shows no first hit, and backs no none of a run that found hits. "
+    "A run with 0 hits needs no hit: write `Prior work: none found for <words>`. A bare `none found` does not "
     "count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
 PRIOR_WORK_NONE_TEST_REASON = (
@@ -4457,30 +4462,38 @@ _PRIOR_WORK_NOTHING = re.compile(r"(?:|n/?a|-+|\u2013|\u2014|tbd|tba|todo|\?+)$"
 _PRIOR_WORK_NONE = re.compile(r"none(?:\s+found\b|\s*[.!]?$)", re.IGNORECASE)
 
 
-def cut_prior_work_qualifiers(text: str) -> str:
-    """`text` with each parenthesised qualifier (`n/a (new area)`, `none (checked open PRs)`) cut to one space, as it adds no
-    name. A qualifier follows a word, so `(#3560)` alone names the number and stays. It ends at its balancing `)`, so a
+def split_prior_work_qualifiers(text: str) -> tuple:
+    """(the cut text, the qualifiers) of `text`. The cut text has each parenthesised qualifier (`n/a (new area)`, `none (checked
+    open PRs)`) cut to one space, as it adds no name. The qualifiers are the texts those parentheses held, in order, less their outer
+    parentheses. A qualifier follows a word, so `(#3560)` alone names the number and stays. It ends at its balancing `)`, so a
     parenthesis inside it (`(closest: a, unrelated because b (not c))`) stays in the cut; an unclosed one runs to the end.
-    The one home of this cut: lint/search_claims.py `none_claim` calls it."""
-    out, i = [], 0
+    The one home of this cut: cut_prior_work_qualifiers and lint/search_claims.py `prior_none_gap` read it."""
+    out, held, i = [], [], 0
     while i < len(text):
         start = i
         while start < len(text) and text[start] == " ":
             start += 1
         follows_word = i > 0 and text[i - 1] not in " ("
         if start < len(text) and text[start] == "(" and follows_word:
-            depth = 0
+            opened, depth = start, 0
             while start < len(text):
                 depth += (text[start] == "(") - (text[start] == ")")
                 start += 1
                 if depth == 0:
                     break
+            held.append(text[opened + 1:start - 1 if depth == 0 else start])
             out.append(" ")
             i = start
             continue
         out.append(text[i])
         i += 1
-    return "".join(out)
+    return "".join(out), held
+
+
+def cut_prior_work_qualifiers(text: str) -> str:
+    """`text` with each parenthesised qualifier cut to one space (split_prior_work_qualifiers, the one home of this cut):
+    lint/search_claims.py `none_claim` calls it."""
+    return split_prior_work_qualifiers(text)[0]
 
 
 def prior_work_lines(text) -> list:
@@ -4585,6 +4598,13 @@ def _named_gap(held, brief, transcript, session=""):
     return _run_gap(transcript, lambda sc, runs: sc.prior_run_gap(runs, [words], held), session)
 
 
+def ready_command(brief) -> str:
+    """A sentence with the exact command to run, its words read from the brief by search_claims.brief_key_words (the one home of
+    the stop-word and root reader). Empty when the reader cannot load or the brief holds no word that names work."""
+    words = _guarded(lambda sc: sc.brief_key_words(_brief_text(brief)))
+    return " Ready command: `bin/item-search --prior-work %s`." % " ".join(words) if words else ""
+
+
 def _prior_work_verdict(text, what, transcript, test_author, session=""):
     """(matched, reason) when the Prior work line(s) of `text` do not stand, else None. `what` names the call in the
     matched text. A line that names something, and a none, stand on a --prior-work run in the transcript (_named_gap,
@@ -4596,14 +4616,15 @@ def _prior_work_verdict(text, what, transcript, test_author, session=""):
         return None
     nones = [held for kind, held in lines if kind == "none"]
     if named and not nones:
-        return what + " whose Prior work line rests on no --prior-work run", PRIOR_WORK_RUN_REASON + " Missing: " + named_gaps[0] + "."
+        return what + " whose Prior work line rests on no --prior-work run", PRIOR_WORK_RUN_REASON + " Missing: " + named_gaps[0] + "." + ready_command(text)
     if not nones:
-        return what + " with no Prior work line that names anything", PRIOR_WORK_REASON
+        return what + " with no Prior work line that names anything", PRIOR_WORK_REASON + ready_command(text)
     none_gaps = [_none_gap(held, transcript, test_author, session, _brief_text(text)) for held in nones]
     if any(gap is None for gap in none_gaps):
         return None
     return (what + " whose none found rests on no search",
-            (PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON) + " Missing: " + none_gaps[0] + ".")
+            (PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON) + " Missing: " + none_gaps[0] + "."
+            + (ready_command(text) if not test_author else ""))
 
 
 def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session=""):

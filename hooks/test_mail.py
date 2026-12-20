@@ -2445,6 +2445,40 @@ class StatusCommand(MailCase):
         self.assertNotIn("taken", status.stdout, "status of an empty id printed taken: %r" % status.stdout)
 
 
+# The clock the send cases pin is a winter instant: 15:33 UTC is 09:33 CST, so each mark fills to a fixed string.
+MAIL_CLOCK = {"LOCAL_TIME_NOW": "2026-12-02T15:33:00+00:00"}
+MAIL_MARKS = "Shipped @@NOW@@; full @@NOW:full@@; iso @@NOW:iso@@.\n"
+MAIL_FILLED = "Shipped 09:33 CST; full 2026-12-02 09:33 CST; iso 2026-12-02T09:33:00-06:00."
+
+
+class SendFill(MailCase):
+    """bin/mail send fills the clock marks in the body before it builds the message, from --body-file and from stdin alike."""
+
+    def assert_filled_in_store(self, sent, store):
+        self.assertEqual(sent.returncode, 0, "mail send exited %d: %s" % (sent.returncode, combined(sent)))
+        landed = store.files("mail/cloud/sess-b/")
+        self.assertEqual(len(landed), 1, "one send should land one message file: %r" % landed)
+        text = store.read(landed[0])
+        self.assertIn(MAIL_FILLED, text, "bin/mail send did not fill the body's marks: the landed message holds %r" % text)
+        self.assertNotIn("@@NOW", text, "bin/mail send left a clock mark in the landed message: %r" % text)
+
+    def test_body_file_marks_are_filled_in_the_landed_message(self):
+        store = self.store()
+        sender = self.machine("a", store, session="sess-a")
+        path = os.path.join(self.case, "marks-body.md")
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(MAIL_MARKS)
+        sent = run_cli(sender, "send", "--to", "cloud/sess-b", "--kind", "request", "--body-file", path, env_extra=MAIL_CLOCK)
+        self.assert_filled_in_store(sent, store)
+
+    def test_stdin_marks_are_filled_in_the_landed_message(self):
+        store = self.store()
+        sender = self.machine("a", store, session="sess-a")
+        sent = run_cli(sender, "send", "--to", "cloud/sess-b", "--kind", "request", "--body-file", "-",
+                       input_bytes=MAIL_MARKS.encode("utf-8"), env_extra=MAIL_CLOCK)
+        self.assert_filled_in_store(sent, store)
+
+
 class SettingsDefault(unittest.TestCase):
     """The mailbox store is a default of every session: settings.json `env` names it, so no session sets it by hand."""
 
