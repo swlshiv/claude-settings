@@ -1,0 +1,1 @@
+- ci-wait-pr-read-trigger: decision ci-wait-reads-run-status, Cancel line bullet, says the Stop reads a PR state for a merge by hand only when a check-in is left unfired. hooks/stall_watch.py stop() also reads it when a desktop Auto-fix ask names its PR (commit cbbc68f1120). Fix the sentence once PR 5148, which edits the lines beside it, has merged. Seen: 2026-12-20 x1

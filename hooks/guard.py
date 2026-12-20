@@ -252,16 +252,16 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        and the reason names it, unless the brief or prompt says `continues #N` or `replaces #N`, or the
                        target carries the step. A pull request read that fails is a refusal. An override lifts it.
   message-time-matches-clock
-                       deny. A send_message, or a Bash or PowerShell `mail send` body, whose first non-blank line opens
+                       deny. A send tool's message, or a Bash or PowerShell `mail send` body, whose first non-blank line opens
                        with a header stamp: a label of 1 to 4 words, then `,` or `:` or a dash spaced on both sides or a
                        plain space, an optional `[` or `(`, an optional date, then `H:MM` or `HH:MM`, an optional
                        `:SS`, and `CST` or `CDT` in any case, after optional markdown lead characters and an optional
                        list marker (`-`, a bullet, a dash, `N.`). The
                        refusal fires when the zone name is not the clock's own (local_time's DST rule), whatever the
-                       minutes; when a dated stamp is more than 1 minute ahead of the clock (local_time.clock); or
-                       when an undated stamp is 2 to 60 minutes ahead, as a signed minute-of-day offset mod 1440. An
-                       undated stamp more than 60 minutes ahead reads as a quote from an earlier day, and passes; so
-                       does a stamp behind. The reason steers to your own label and prints the real time. No
+                       minutes; when a dated stamp is 1 minute behind the clock (local_time.clock) or later; or
+                       when an undated stamp is from 1 minute behind to 60 ahead, as a signed minute-of-day offset
+                       mod 1440. A header that opens with `Owner` or `Owner's` is refused only more than 1 minute
+                       ahead. The reason says to write `@@NOW@@`, which the clock fills, and prints the real time. No
                        transcript or process; a missing clock module passes the message. A dated limit of 1 minute ahead also judges
                        three written values, each an ISO instant with an offset: `added` in an ArtifactData set,
                        update or batch write to collection items (inline, through `file_path`, one local file read
@@ -424,10 +424,14 @@ Other tools, in `judge` order:
                        only when the session transcript shows a `bin/item-search --prior-work` run of those words that
                        read every source, and the none names that run's first printed hit; a named line needs such a run too, sharing two roots with the brief. A
                        test-author none needs a 0-hit item-search of the test suite instead. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide, a web-fetch and a record-writer pass. An override lifts it.
+                       An Agent or Task spawn that passes gets the hits of that run's words appended to its prompt
+                       (hooks/guard_inject.py), which refuses nothing.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
-                       (haiku < sonnet < opus), or that names no model where the role has no `model:`
-                       pin and no default model is set. An Explore whose brief's first line
+                       (haiku < sonnet < opus), an Agent or Task spawn that names a model below its row,
+                       or a spawn left with no model where the role has no `model:` pin and no default
+                       model is set. Before these checks, spawn_fill gives an Agent or Task call the model
+                       and the effort it does not name, from its row (sent as updatedInput). An Explore whose brief's first line
                        carries the `Audit:` marker, a reviewer on a later-round brief, a reviewer
                        whose brief's first non-blank line starts with `Fix check` (up to Sonnet;
                        owner item 444 a) and every Opus spawn pass it. A reviewer's refusal names
@@ -625,7 +629,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start")
@@ -812,6 +816,8 @@ while True:
         from guard_browser import BROWSER_KEYCHAIN_REASON, BROWSER_SCRIPT_EXTENSIONS, command_hit as browser_command_hit, write_hit as browser_write_hit
         # The family modules a move added (decision guard-split-by-family), loaded in _FAMILY_MODULES order. A
         # module with no rule yet is an empty file that holds its place in the list and the install stamp.
+        _loading = "guard_inject"
+        import guard_inject  # noqa: F401  guard_handoff runs its inject on the allow path
         _loading = "guard_gh_token_print"
         import guard_gh_token_print  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_write"
@@ -1340,6 +1346,7 @@ while True:
             lift_passed_hit,
             opus_spawn_hit,
             loop_where,
+            spawn_fill,
         )
         _loading = "guard_brief"
         import guard_brief  # noqa: F401  its names come in by the from-import below
@@ -2259,6 +2266,17 @@ def judge(payload) -> None:
     cwd = payload.get("cwd", "") or os.getcwd() or ""
     if not isinstance(cwd, str):
         cwd = ""
+    # The fill comes before every check, so each one, the veto below included, judges the input the call will run with.
+    # A fill that fails leaves the input as the call sent it, and every rule still runs.
+    del guard_core.CALL_REWRITE[:]
+    try:
+        filled = spawn_fill(tool, tool_input)
+    except Exception as exc:
+        record(tool, "crash", "guard-crash", cap_safe("spawn_fill " + type(exc).__name__ + ": " + str(exc), 200))
+        filled = None
+    if filled:
+        tool_input = filled
+        guard_core.CALL_REWRITE.append(filled)
     guard_core.set_override_veto(lambda: never_lifted(payload, tool, tool_input, cwd))
     session_home_keep(payload, tool, cwd)  # rule session-home's record, kept before any refusal can end the call
     # 0, handoff-unread. After compaction, no call the guard judges runs from the main session until it reads its handoff.
@@ -2404,7 +2422,8 @@ def judge(payload) -> None:
     # The owner's model hold (his judged word for a model, held_model) is read for a spawn call only, and replaces the row
     # of the roles it covers with his model as the ceiling (role_hold_verdict).
     hold = held_model(payload) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else None
-    role_reason, role_matched, role_unread = role_model_check(tool, tool_input, hold)
+    role_reason, role_matched, role_unread = role_model_check(
+        tool, tool_input, hold, lambda model, role: owner_names_model(payload, model, role))
     if role_unread:
         record(tool, "noted", "agent-role-model-unread", role_matched)
     if role_reason:
@@ -2508,7 +2527,7 @@ def judge(payload) -> None:
         if agent_send and agent_send[0] == "deny":
             refuse(tool, "deny", "sendmessage-session-id", SENDMESSAGE_AGENT_REASON, agent_send[1])
 
-    # A send_message whose header stamp is off the clock (rule message-time-matches-clock).
+    # A send call whose header time is off the clock or typed by hand (rule message-time-matches-clock).
     stamped = header_time_hit(tool, tool_input)
     if stamped:
         refuse(tool, "deny", "message-time-matches-clock", stamped[1], stamped[0])
@@ -2793,7 +2812,8 @@ def main() -> None:
         # Fail open, but never silently: a crash that hides a rule must show in the log.
         record(str(payload.get("tool_name", "")), "crash", "guard-crash",
                cap_safe(type(exc).__name__ + ": " + str(exc), 200))
-        audit_flag_clear_after_allow(payload)  # the failed-open spawn runs, so the audit it owed is sent
+        del guard_core.CALL_REWRITE[:]  # a call that was not judged whole keeps its own input
+        audit_flag_clear_after_allow(payload, allowed=False)  # the failed-open spawn runs, so the audit it owed is sent
         reread_check.agent_rewrite(payload)  # the failed-open write runs, so the main session owes a read of it
         sys.exit(0)  # fail open on a guard defect
     sys.exit(0)

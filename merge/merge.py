@@ -238,8 +238,8 @@
                           with no session URL has no lane PRs, so only --with finds any. A commit or ref target is measured against its base only, and is not cross-measured.
                           A head whose diff against the base touches hooks/mutate_*.py or hooks/mutate_*.mjs also runs, after a passing lint, the command of each of the head's mutation test shard jobs (CI step "Guard mutation test, shard i/M") in that same worktree.
                           The run happens at the hand-off lint; the batch runner's pre-join lint skips it when a hand-off PASS names the live head.
-                          It FAILs on any survivor, on any wrong-cause or unknown mutant (as CI does), on a run past a shard job's
-                          timeout-minutes (stretched by the 5-minute load per CPU, up to four times; a cut-off run reads "stopped at cap under load X"), on a command that cannot start, on a report it cannot read at any exit, and on a tally at a
+                          It FAILs on any survivor, on any wrong-cause or unknown mutant (as CI does), on a shard run the hang stop ends (no new output and no CPU
+                          for 600 s; merge sets no time limit), on a command that cannot start, on a report it cannot read at any exit, and on a tally at a
                           nonzero exit (a table is judged by its counts, not its exit code). It prints its wall time and killed,
                           survived and unknown counts, on the PASS line or in the FAIL text. Extra cost, only then: up to three shard runs
                           one after another (decision lanes-run-no-full-ci-job holds the measured cost); on any other head, one `git diff --name-only`. A pre-join lint that skips
@@ -250,10 +250,9 @@
                           .ps1 tests print `skip <test>: <reason>`. A failing test refuses, with its last output; an
                           unloadable selector or an unreadable diff is an unknown, lifted by --lint-unknown-ok. Each test runs through
                           the tool's own bin/verdict with the hang stop (no output and no CPU for 600 s): a hung test is an unknown that
-                          no --lint-unknown-ok reason lifts, and a test whose path names `mutate` runs with no hang stop. merge sets no
-                          time limit. A step or test that verdict's disk stop ends (a `DISK` line, exit 28; decision machine-load-brake) reads
+                          no --lint-unknown-ok reason lifts, and merge sets no time limit. A step or test that verdict's disk stop ends (a `DISK` line, exit 28; decision machine-load-brake) reads
                           the same way: unknown, and no reason lifts it. The PASS line names the run and skipped counts. Extra cost: the touched tests' own run time, one
-                          bin/verdict start per test, and one read of bin/ci-job.
+                          bin/verdict start per test.
                           A PR number also reads the draft's lane-touched-tests run at the head (Windows and macOS jobs; never a ref or commit), after the cross-measure
                           and before the ci-job run. A failed job FAILs and names its link, never lifted. A run unfinished, or no `touched` job on the head, is an
                           unknown that --lint-unknown-ok lifts, logged. Cost: one check-runs read per call.
@@ -349,7 +348,7 @@ import gh_app  # noqa: E402  the one home of the GitHub App code (hooks/gh_app.p
 from gh_app import APP_TOKEN_FLOOR, net_method  # noqa: E402,F401
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
-from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels read it
+from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402,F401  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels in merge/merge_audit_prs.py read it
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
 import pin_files  # noqa: E402,F401  the one home of the files the ste-lint pin hashes (hooks/pin_files.py); read by merge/merge_lane_lint.py as _m.pin_files
 
@@ -539,13 +538,16 @@ def unattended_git_env(env):
     Dec 17); with both it failed in 1 s."""
     return {**(os.environ if env is None else env), **UNATTENDED_GIT}
 
-def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False):
+def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False, hang=None):
     """-> (code, output): stdout and stderr joined. `stdout_only`: a call that exits 0 gives stdout alone, so a caller that parses the output never reads a
     stderr hint (gh 2.105 prints one with exit 0 in an agent session). A failed call keeps both streams, so a refusal shows the tool's own text.
-    `tree`: on Windows a timeout ends the child's whole process tree (_nowindow.run)."""
+    `tree`: on Windows a timeout ends the child's whole process tree (_nowindow.run).
+    `hang`: N seconds; the run has no time limit and ends early only on a hang (sh_until_hang), and -> (code, stdout)."""
     if os.path.splitext(os.path.basename(args[0]))[0].lower() == "git":
         env = unattended_git_env(env)
     args = [resolve_program(args[0], env), *args[1:]]
+    if hang:
+        return sh_until_hang(args, cwd, env, hang)
     kw = {"tree": True} if tree else {}
     limits = [t for t in (SH_TIMEOUT, timeout) if t is not None]
     timeout = max(0.05, _READ_DEADLINE - time.monotonic()) if _READ_DEADLINE is not None else min(limits) if limits else None
@@ -559,6 +561,12 @@ def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, ra
     if stdout_only and r.returncode == 0:
         return 0, r.stdout.strip()
     return r.returncode, (r.stdout + r.stderr).strip()
+
+def sh_until_hang(args, cwd, env, hang):
+    """A run with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds (_nowindow.run_until_hang, over bin/verdict's
+    check, the one home). stdout is read back from a temp file, and stderr goes straight to ours. -> (code, stdout); HANG_EXIT when the stop ended the run."""
+    code, text, _ = _nowindow.run_until_hang(args, hang, cwd=cwd, env=env)
+    return code, text.strip()
 
 def git(cwd, *a, input=None):
     return sh(["git", "-C", cwd, *a], input=input)
@@ -2235,9 +2243,9 @@ class Host:
     def checks(self, n, warn=True, sha=None):
         """-> {check name: [(bucket, link), ...]}, every entry kept: the check runs of the head AND its commit statuses, all pages of each. A check that
         exists only as a status counts. The combined status is never read: its state says "pending" for a commit with no statuses.
-        `sha` is the head the caller already read; with none, the head of the pull request `n` is read. The same read judges time against each job's cap (`job_caps`, from the workflow files of this checkout). With `warn`, a job over 70% of its cap prints one line.
+        `sha` is the head the caller already read; with none, the head of the pull request `n` is read. The same read judges time against each job's cap (`job_caps`, from the workflow files of this checkout). This repo's workflows set no cap, so there it finds none and warns of none; the read is for a repo that sets `timeout-minutes`. With `warn`, a job over 70% of its cap prints one line.
         A read that must print nothing passes warn=False: the guard's `head_read` shares stdout with the guard's JSON, and the preview builds its lines first.
-        A cancelled check that ran its full cap gets the bucket "timed out ... re-cap or split", so it reads red and apart from a test failure. A pending job has no end time and is skipped.
+        Where a cap is set, a cancelled check that ran its full cap gets the bucket "timed out ... re-cap or split", so it reads red and apart from a test failure. A pending job has no end time and is skipped.
         Per check name the newest run of a workflow is judged: an older run's red row drops when the newest run of that workflow passed or is pending on that name (`superseded`); statuses and rows with no run link stay."""
         sha = sha or self.pr(n)["head"]
         rows = []
@@ -2301,9 +2309,9 @@ class Host:
         for j in self.pages(f"actions/runs/{run['databaseId']}/jobs", "jobs"):  # a re-run's newest attempt counts, as in draft_run_state
             if j.get("name") not in jobs or (j.get("id") or 0) > (jobs[j["name"]].get("id") or 0):
                 jobs[j["name"]] = j
-        read = {}
+        read, names = {}, check_names(getattr(self, "cwd", None))
         for job, group in groups.items():
-            j = jobs.get(job)
+            j = row_of(jobs, names, job)  # the ready rows name a job by its id
             if not j or j.get("conclusion") not in ("success", "failure"):
                 continue
             steps = {st.get("name"): st for st in j.get("steps") or []}
@@ -3296,8 +3304,7 @@ def records_proof(wt, base_ref):
         git(wt, "reset", "--hard", "-q", "HEAD")  # also ends a merge in progress
         git(wt, "clean", "-fdq")
 
-TOOL_CI_JOB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "ci-job")  # the tool's own bin/ci-job file, the home of HANG_DEFAULT_SKIP (hang_default_skip reads it, whatever CI_JOB names)
-CI_JOB = TOOL_CI_JOB  # the lint steps of a job, read from the workflow; the tool brings it
+CI_JOB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "ci-job")  # the lint steps of a job, read from the workflow; the tool brings it
 VERDICT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "verdict")  # the tool's own verdict, which stops a silent touched test (hang stop); never the lane's copy, so a lane cannot switch off its own stop
 PR_BODY_ENV = "PR_BODY"  # the aligned probe's body source (lint/compliance_probes.py); a name copied, as the line below
 CI_JOB_HEAD_SHA_ENV = "CI_JOB_HEAD_SHA"  # ci-job's head.sha when set (bin/ci-job HEAD_SHA_ENV); ci-job is a script, not a module, so the name is copied
@@ -4460,11 +4467,6 @@ def head_holds(root, tip, head):
 
 LANE_SESSION = re.compile(r"claude\.ai/code/(session_[A-Za-z0-9_-]+)")  # the session URL line a lane's PR body carries: the key of "same lane"
 
-def footer_session(body):
-    """The session id (`session_X`) in the attribution footer of a pull request body, the last one a `claude.ai/code/session_X` URL names, or None."""
-    found = LANE_SESSION.findall(body or "")  # glossary-ok: LANE_SESSION is the name of the existing constant above, the one home of the footer pattern
-    return found[-1] if found else None
-
 def parse_with(value, own):
     """-> the PR numbers of a --with comma list, each once, in order. A blank or non-digit item, or the linted PR's own number, is a Stop:
     a lenient parse would drop a named PR from the check and read as a pass."""
@@ -4761,9 +4763,8 @@ MUTATE_HEARTBEAT_SECONDS = 60  # gap between the running lines of one shard run;
 
 def mutate_load_per_cpu():
     """The 5-minute load average per CPU, or None where it cannot be read (Windows has no load average). The one reader is the brake's
-    (hooks/guard_load_brake.py read_load_per_cpu); the cap stretch here is no brake, it
-    refuses nothing. A shard's cap is a wall-clock time measured on an idle machine, so a loaded one needs the load average to size it."""
-    import guard_load_brake  # here, not at the top: it loads part of the guard set, and only the cap stretch and the combine train need it
+    (hooks/guard_load_brake.py read_load_per_cpu); the combine train reads it, and it refuses nothing."""
+    import guard_load_brake  # here, not at the top: it loads part of the guard set, and only the combine train needs it
     return guard_load_brake.read_load_per_cpu()
 
 
@@ -5186,10 +5187,25 @@ def head_check_red(state, draft=False):
     others = [e for e in rest.split("; ") if e and not (e.startswith("workflow ") and e.endswith(NO_JOB_RAN))]
     return "a check is " + state if others else None
 
+def check_names(cwd=None):
+    """{job id: the name its check row carries} from the workflow files of the checkout that holds `cwd` (lint/workflow_steps.py folder_job_names, the one home of the map).
+    {} when no workflow folder is found: a job is then read by its id, as a repo that names no job has it."""
+    flow = workflow_dir(cwd)
+    if flow is None:
+        return {}
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint"))
+    from workflow_steps import folder_job_names
+    return folder_job_names(str(flow))
+
+def row_of(rows, names, job):
+    """-> the value `rows` holds for `job`, a job id: under the name checks.yml gives it (`names`, check_names), else under the id (a head pushed before checks.yml named its jobs), else None."""
+    return rows.get(names.get(job, job)) or rows.get(job)
+
 def ran_job(host, sha, job):
-    """True when the check rows `host` read for `sha` (Host.head_state, no new read) hold a passing row of `job`. A skipped row is no run: checks.yml skips its `checks` job on a
+    """True when the check rows `host` read for `sha` (Host.head_state, no new read) hold a passing row of `job`, a job id (row_of). A skipped row is no run: checks.yml skips its `checks` job on a
     records-only delta, so a green rollup over that skip proves no suite. A host that kept no rows for `sha` (a fake, or a read that failed) is False, so the head stays unproven."""
-    return any(b == "pass" for b, _ in (getattr(host, "head_rows", None) or {}).get(sha, {}).get(job, []))
+    rows = (getattr(host, "head_rows", None) or {}).get(sha, {})
+    return any(b == "pass" for b, _ in row_of(rows, check_names(getattr(host, "cwd", None)), job) or [])
 
 CANCELLED = "cancelled"  # GitHub's conclusion of a cancelled run or job: judge_runs words a cancelled run with it, and it is the key of clear_rule.CONCLUSION_BUCKET
 
@@ -5209,15 +5225,14 @@ def head_check_failed(state):
     return red
 
 CI_SCOPE = ".github/scripts/ci-scope.sh"  # the repo's one home of which jobs read which paths; --express reads it for a prose-only diff
-RULED_STORE_PATH = "roadmap/rulings/{id}.json"  # on origin/roadmap: one file per ruling; --express reads one
 RULING_LINE = re.compile(r"^Ruling:[ \t]*(.*?)[ \t\r]*$", re.M)  # only the first such line counts, so a later valid one cannot rescue an invalid first
 RULING_ID = re.compile(r"[a-z0-9-]+")
 EXPRESS_PATHS_SHOWN = 8
 
 def flags_on(flags, *skip):
-    """-> the sorted names of ci-scope.sh's flags that are on, less `skip`, the lint_* flags and the doc_* flags. A lint or doc flag on is
-    not a job turned on: --express relies on the PR's own CI lint steps, which run every lint, and on the doc steps, which read a prose change."""
-    return sorted(k for k, v in flags.items() if k not in skip and not k.startswith(("lint_", "doc_")) and v != "false")
+    """-> the sorted names of ci-scope.sh's flags that are on, less `skip`, `suites`, the lint_* flags and the doc_* flags. `suites` is a
+    list of suites, not a flag. A lint or doc flag on is not a job turned on: --express relies on the PR's own CI lint and doc steps."""
+    return sorted(k for k, v in flags.items() if k not in (*skip, "suites") and not k.startswith(("lint_", "doc_")) and v != "false")
 
 def express_refusal(root, wt, base_ref, info):
     """--express: -> why this PR may not take the express path, else None. It needs a `Ruling: <id>` line in the body whose entry is on
@@ -5229,7 +5244,6 @@ def express_refusal(root, wt, base_ref, info):
     if not RULING_ID.fullmatch(rid):
         return (f"--express needs a `Ruling: <id>` line in the PR body with an id of lower-case letters, digits and hyphens; the first Ruling line "
                 f"reads {rid!r}" if found else "--express needs a `Ruling: <id>` line in the PR body, and it has none")
-    path = RULED_STORE_PATH.format(id=rid)
     import layout  # lint/layout.py: the one home of the record branch's name
     try:
         record = layout.record_branch(root)
@@ -5238,8 +5252,8 @@ def express_refusal(root, wt, base_ref, info):
         return f"unknown: the ruling store cannot be read, so ruling {rid} is unproven ({' '.join(str(e).split())[:300]})"
     except Stop as e:
         return f"unknown: the ruling store cannot be read, so ruling {rid} is unproven ({str(e).removesuffix(' ' + EXPRESS_CITE)})"
-    if git(root, "cat-file", "-e", f"{tip}:{path}")[0]:
-        return f"ruling {rid} has no entry at origin/{record}:{path}"
+    if not ruled_store.has_ruling(tip, rid, lambda argv: git(root, *argv)):
+        return f"ruling {rid} has no entry at origin/{record}:{ruled_store.ruling_path(rid)}"
     c, script = git(wt, "show", f"{base_ref}:{CI_SCOPE}")
     c2, base_tip = git(wt, "rev-parse", base_ref)
     jobs = re.search(r'^JOBS="([^"]*)"', script, re.M)
@@ -5888,40 +5902,9 @@ def merge_base_in(wt, base, branch):
                    + (f" The abort said: {' '.join(aborted.split())[:200]}" if aborted.strip() else ""))
     return git(wt, "rev-parse", "HEAD")[1]
 
-TYPE_LABELS = ("type:docs", "type:screens", "type:plumbing")  # the only labels the type sync reads or writes; hold and batch labels (PR_HOLD_LABELS, PR_BATCH_LABEL) are never touched
-TYPE_DOCS, TYPE_SCREENS, TYPE_PLUMBING = TYPE_LABELS
 STATUS_LABELS = ("status:wrapped", "status:superseded", "status:dead-end", "status:unknown")  # the labels the status sweep reads or writes; it never writes `parked`, which a person sets; none is in PR_HOLD_LABELS, so none holds a pull request
 STATUS_WRAPPED, STATUS_SUPERSEDED, STATUS_DEAD_END, STATUS_UNKNOWN = STATUS_LABELS
 STATUS_POINTERS = ((STATUS_SUPERSEDED, re.compile(r"Replaced by #\d+\b")), (STATUS_WRAPPED, re.compile(r"Merged in #\d+\b")), (STATUS_DEAD_END, re.compile(r"Dead end:")))  # a whole comment line that starts so names the status of a closed pull request: close_replaced and close_members_after_merge post the first two
-
-def pr_types(paths):
-    """-> the set of type labels of one diff's `paths` (decision pr-ledger): type:docs for a path is_doc reads as a doc, type:screens for a path with a SCREEN_SUFFIXES
-    suffix, type:plumbing for any other path. A diff may hold several types; an empty diff holds none. Pure: it reads no file."""
-    types = set()
-    for p in paths:
-        types.add(TYPE_DOCS if is_doc(p) else TYPE_SCREENS if os.path.splitext(p)[1].lower() in SCREEN_SUFFIXES else TYPE_PLUMBING)
-    return types
-
-def apply_label_diff(host, n, add, remove):
-    """Write a label change to pull request `n`: one write adds the names in `add`, one write removes each name in `remove`; no write for an empty side. The one home of
-    the add and remove calls that sync_type_labels and the status sweep (audit_status_labels) share; a failed write raises Stop, and the caller says so."""
-    if add:
-        host.add_labels(n, add)
-    for x in remove:
-        host.remove_label(n, x)
-
-def sync_type_labels(host, n, info):
-    """The label sync of `merge --ready` and `merge --confirm`: make the type labels of pull request `n` (info["labels"], from the read the run already holds) match
-    its diff's types, diff only. One write adds the missing ones, one write removes each stale one; no write when they match. It reads the diff's paths
-    (host.pr_paths, one paged read of pulls/<n>/files) and touches no label outside TYPE_LABELS. A failed read or write prints one UNKNOWN line and the run goes on:
-    a label is never a reason to stop a ready mark or a merge. A write clears Host's GET memo, so a caller runs it after its last memoised read."""
-    try:
-        changed = info.get("changed_files")
-        paths = host.pr_paths(n, changed)
-        want, have = pr_types(paths), set(info.get("labels") or [])
-        apply_label_diff(host, n, [x for x in TYPE_LABELS if x in want and x not in have], [x for x in TYPE_LABELS if x in have and x not in want])
-    except (Stop, OSError, subprocess.TimeoutExpired, ValueError) as e:
-        say(f"merge: #{n} UNKNOWN: the type labels were not synced: {' '.join(str(e).split())[:300]}. The run goes on.")
 
 def draft_run_verdict(root, host, info, base, head, exempt=waits_on_no_check):
     """-> (state, lines) of the draft run of lane-touched-tests on `head`, from one check-runs read (Host.draft_run_state). A batch integration PR has no draft run of its own
@@ -8060,532 +8043,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
     totals = [f"longest wait from a done record: {longest:.1f}h", f"open PRs with no next act: {sum(1 for a in acts.values() if a[0] == 'none')}"]
     return out + ([f"no record: {', '.join(bare)}"] if bare else []), pulls, totals
 
-REPLACED_SINCE = "2026-11-14T04:01:58Z"  # the commit date of REPLACED_MARKER's first appearance: no pointer comment is older, so the audit's comment read starts here
-STATUS_SINCE = REPLACED_SINCE  # the status sweep's default date floor (the --since flag sets another): a pull request with every time before it gets no row, and the closed-PR pointer read starts here
-STATUS_LABEL_CITE = "(decision pr-ledger, the status labels are set by one rule, and the sweep writes none until the owner opens it)"
-STATUS_WRITE_OPEN = False  # stays False: the owner's answer to question 37 (PRs closed before Nov 14; 08:52 CST Dec 2, 2026) leaves them unknown for now; read at call time, and --write is refused while it is False. 36 answered: no label comes from an idle time (owner, 08:52 CST Dec 2, 2026)
-STATUS_WRITE_HELD = ("the status label write is not open: owner question 37 (the PRs closed before Nov 14) was answered at 08:52 CST Dec 2, and that answer keeps the gate closed. "
-                     "The dry run still works. " + STATUS_LABEL_CITE)
-
-def audit_pulls(h):
-    """-> (pulls, merged): every pull request in any state, as one paged list read (one call per 100), and {number: whether it merged} for each one that is not open. A list
-    row with no merged_at is read singly (pulls/N). The read of audit_type_labels and audit_status_labels; both run it inside bulk_reads."""
-    pulls = h.pages("pulls", fields={"state": "all"})
-    merged = {d["number"]: bool(d["merged_at"]) if "merged_at" in d else h.read_pr(d["number"])["state"] == "MERGED" for d in pulls if d["state"] != "open"}
-    return pulls, merged
-
-def audit_type_labels(h):
-    """-> the lines of `merge --audit-prs --labels`, a dry run: one line per pull request in any state, `#n branch head STATE; types: <type labels of its diff>`, where
-    STATE is open, draft, merged or closed. A closed pull request that is not merged ends `; state: replaced by #m` when a REPLACED_MARKER pointer comment says so
-    (replaced_by), else `; state: no ruling`: no label is chosen for it. The types come from one fetch of the pull heads (fetch_pull_heads) and one
-    `git diff base.sha...head.sha` per pull request, never the base branch's name and never pulls/N/files; a diff git cannot read prints `types: unknown (why)`.
-    GitHub is read with GETs only. The git fetches write refs and objects in the clone, never its work tree or index. Cost: the pulls list (one call per 100), the repo's comments since REPLACED_SINCE
-    when any closed pull request is unmerged, one `git fetch` of the pull heads, one `git fetch` for each base or head commit the clone lacks, one git process per pull request. A list row with no merged_at is read singly (pulls/N). The reads are
-    bulk reads: a budget under a tenth is a Stop."""
-    root = h.cwd or "."
-    with bulk_reads(h):
-        pulls, merged = audit_pulls(h)
-        pointers = h.issue_comments(REPLACED_SINCE)[2] if not all(merged.values()) else {}
-    if not pulls:
-        return ["no pull requests."]
-    h.fetch_pull_heads("cannot read the pull request heads")
-    lines = []
-    for d in sorted(pulls, key=lambda d: d["number"]):
-        n, base, head = d["number"], d["base"]["sha"], d["head"]["sha"]
-        diff = None
-        for _ in range(2):  # a second read after the fetch of a commit the clone lacks
-            c, out = git(root, "diff", "--name-only", "-z", f"{base}...{head}")
-            if not c:
-                diff = out
-                break
-            for x in (base, head):
-                h.fetch_commit(x)
-        if diff is None:
-            types = f"unknown ({' '.join(out.split())[:200]})"
-        else:
-            types = ", ".join(sorted(pr_types(p for p in diff.split("\0") if p))) or "none"
-        state = "open" if d["state"] == "open" and not d.get("draft") else "draft" if d["state"] == "open" else "merged" if merged[n] else "closed"
-        note = ""
-        if state == "closed":
-            by = replaced_by(pointers.get(n))
-            note = f"; state: replaced by #{by}" if by else "; state: no ruling"
-        lines.append(f"#{n} {d['head']['ref']} {head[:9]} {state}; types: {types}{note}")
-    return lines
-
-STATUS_WHY = {STATUS_WRAPPED: "a Merged in pointer", STATUS_SUPERSEDED: "a Replaced by pointer", STATUS_DEAD_END: "a Dead end pointer", STATUS_UNKNOWN: "closed, no pointer"}  # why a closed pull request reads each label; no `;`, so a row's why field holds it
-
-def pr_status(state, merged, pointer, waits, labels):
-    """-> (add, remove, why, judge): the one rule of the status labels (decision pr-ledger, `### Status labels`); add and remove are sets of label names, why is a short reason
-    with no `;`, and judge is a reason a person must read, or "". Pure; it reads no file and makes no call. `state` is draft, open or closed, and `merged` says a closed one merged;
-    `pointer` is the status label the newest pointer comment names (a STATUS_LABELS name) or None; `waits` is the `debt:..` or `page:..` item of the newest Waits on: line, or
-    None; `labels` are the names it carries.
-    Merged: no status label. Closed and unmerged: the pointer's status, else status:unknown, and a hold label it carries is kept and judged. Open: no status label. A draft with
-    no Waits on: line gets no label and no judge: no label comes from an idle time (owner, 08:52 CST Dec 2, 2026). A hold label (held, parked, replaced) is never removed."""
-    have = set(labels)
-    held = [x for x in PR_HOLD_LABELS if x in have]
-    drop, add, judge = {x for x in STATUS_LABELS if x in have}, set(), ""
-    if state == "closed":
-        want = None if merged else pointer if pointer in STATUS_LABELS else STATUS_UNKNOWN
-        why = "merged" if merged else STATUS_WHY[want]
-        add, drop = ({want} - have if want else set()), drop - {want}
-        judge = ", and ".join(x for x in ("closed with no pointer: dead end or unknown?" if want == STATUS_UNKNOWN else "", f"closed and still carries {', '.join(held)}, kept" if held else "") if x)
-    elif state == "draft" and not waits:
-        why = "draft, no Waits on: line"
-    else:
-        why = "draft with a Waits on: line" if state == "draft" else "open, ready"
-    return add, drop, why, judge
-
-def status_of(labels, add, remove):
-    """-> the label a sweep row names as the pull request's status after the change: the first STATUS_LABELS name it carries, else its first hold label, else `none`."""
-    after = (set(labels) - remove) | add
-    return next((x for x in (*STATUS_LABELS, *PR_HOLD_LABELS) if x in after), "none")
-
-def audit_status_labels(h, since, write=False):
-    """-> (lines, failed) of `merge --audit-prs --labels --status`, the sweep of the status labels (decision pr-ledger, `### Status labels`): one line per pull request inside the
-    date floor `since`, `#n STATE; status: <label|none> (why); waits: <item|none>`, plus `; JUDGE: <reason>` where a person must read it (pr_status). STATE is open, draft,
-    merged or closed. A pull request is inside the floor when its newest time is: closed_at or merged_at for a closed one, else the later of created_at and updated_at. The floor limits the pointer read: a pointer comment posted before it is not read. A `Waits on:` line is read for every open draft with a row, whatever
-    its date, by a second read of the repo's comments since the oldest such draft was created (a line cannot predate its pull request). While STATUS_WRITE_OPEN is False, `write` is a Stop
-    with STATUS_WRITE_HELD, before any read or write. Without `write` it is a dry run. With `write` each row's change is applied:
-    one POST for the labels it gains and one DELETE for each it loses (apply_label_diff), none when nothing differs, and `; WROTE: +a -b` ends the row. A failed write prints `; UNKNOWN:`
-    on the row, counts in `failed`, and the sweep goes on. It never closes a pull request, and it touches no type, batch, held, parked or replaced label. A draft with no
-    `Waits on:` line reads `none (draft, no Waits on: line)`: no label, no JUDGE, and no read of a head or its date (no label comes from an idle time).
-    Cost: the pulls list (one GET per 100), one read of the repo's comments per page since `since` (the pointers), a second one per page since the oldest open draft with a row was created,
-    only when that is before `since` (the Waits on: lines: every comment page of the repo since that date, so the cost grows with the oldest draft's age, not with the draft count; a read past PAGE_CEILING pages is a Stop), a read of pulls/N for each closed pull request whose list row has no merged_at,
-    and with `write` one write per changed label call, none when nothing changes; no git process. The GETs are bulk reads:
-    a budget under a tenth is a Stop."""
-    if write and not STATUS_WRITE_OPEN:
-        raise Stop(STATUS_WRITE_HELD)
-    floor = gh_epoch(since)
-    if floor is None:
-        raise Stop(f"{since!r} is not a UTC time like 2026-11-14T00:00:00Z {STATUS_LABEL_CITE}")
-    def latest(d):
-        keys = ("closed_at", "merged_at") if d["state"] != "open" and any(d.get(k) for k in ("closed_at", "merged_at")) else ("created_at", "updated_at")
-        return max((t for t in (gh_epoch(d.get(k)) for k in keys) if t is not None), default=floor)  # a pull request with no readable time cannot be shown to be outside the floor
-    with bulk_reads(h):
-        pulls, merged = audit_pulls(h)
-        inside = sorted((d for d in pulls if latest(d) >= floor), key=lambda d: d["number"])
-        notes, waits = {}, {}
-        if inside:
-            waits = h.issue_comments(since, status=notes)[3]
-            drafts = [d for d in inside if d["state"] == "open" and d.get("draft")]
-            made = min((t for t in (gh_epoch(d.get("created_at")) for d in drafts) if t is not None), default=None)  # a Waits on: line cannot predate its pull request
-            if made is not None and made < floor:
-                wide = h.issue_comments(datetime.datetime.fromtimestamp(made, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))[3]
-                waits = {**waits, **{d["number"]: wide[d["number"]] for d in drafts if d["number"] in wide}}
-    if not inside:
-        return ["no pull requests." if not pulls else f"no pull requests since {since}."], 0
-    lines, failed = [], 0
-    for d in inside:
-        n, labels = d["number"], [x.get("name") for x in d.get("labels") or []]
-        state = "closed" if d["state"] != "open" else "draft" if d.get("draft") else "open"
-        item = pr_waits_item(waits.get(n))
-        add, remove, why, judge = pr_status(state, merged.get(n, False), (notes.get(n) or [None])[-1], item, labels)
-        line = (f"#{n} {'merged' if merged.get(n) else state}; status: {status_of(labels, add, remove)} ({why}); waits: {item or 'none'}"
-                + (f"; JUDGE: {judge}" if judge else ""))
-        if write and (add or remove):
-            try:
-                apply_label_diff(h, n, sorted(add), sorted(remove))
-                line += f"; WROTE: {' '.join([f'+{x}' for x in sorted(add)] + [f'-{x}' for x in sorted(remove)])}"
-            except (Stop, OSError, subprocess.TimeoutExpired, ValueError) as e:
-                failed += 1
-                line += f"; UNKNOWN: the labels were not written: {' '.join(str(e).split())[:300]}"
-        lines.append(line)
-    return lines, failed
-
-def audit_prs(h, labels=False):
-    """-> (lines, counts) of `merge --audit-prs`: one line per open pull request, then the gh calls of each route. Two bulk reads and no per-PR call: the open pull
-    list (one call per 100) and the repo's comments since the oldest open pull request (issue_comments). A line holds the number, branch, head, draft or ready,
-    the mergeable state (UNKNOWN: the list does not carry it, and a read for each pull request is the cost this audit avoids), the newest review record's
-    last round and verdict, and the lane-lint state at that head. Writes nothing, no file and no temp file. A bulk read under a tenth of the budget is a Stop.
-    With `labels` it prints audit_type_labels' lines instead."""
-    if labels:
-        return audit_type_labels(h), [f"{method} {route}: {count}" for (method, route), count in sorted(h.route_counts.items())]
-    with bulk_reads(h):
-        pulls = h.pages("pulls", fields={"state": "open"})
-        made = [d["created_at"] for d in pulls if d.get("created_at")]
-        since = min(made) if made else datetime.datetime.fromtimestamp(h.now(), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if not pulls else "1970-01-01T00:00:00Z"  # no open pull request: nothing to match, so the read is of the newest comments only
-        records, lints, _pointers, _waits = h.issue_comments(since)
-    lines = []
-    for d in sorted(pulls, key=lambda d: d["number"]):
-        n, sha = d["number"], d["head"]["sha"]
-        rows = records.get(n)
-        rec = parse_review(rows[-1][0]) if rows else None
-        rec = rec if rec and rec["n"] == n else None
-        if not rows:
-            review = "none"
-        elif not rec:
-            review = "unreadable" + (f" ({unparsed_note(rows[-1][0])})" if parse_review(rows[-1][0]) is None else "")  # a record for another pull request parses, and is named no further
-        else:  # a record may hold a fix check and no round line (parse_review), so its fix check stands in for the last round
-            i, role, _model, verdict = rec["rounds"][-1] if rec["rounds"] else (None, None, None, None)
-            fix = rec["fix"]
-            review = (f"round {i} {verdict} ({role})" if i else f"fix check {fix[3]} ({fix[1]})" if fix else "no round")
-            review += "" if rec["head"] == sha else ", at an older head"
-        lines.append(f"#{n} {d['head']['ref']} {sha[:9]} {'draft' if d.get('draft') else 'ready'} {(d.get('mergeable_state') or 'unknown').upper()} "
-                     f"review: {review}; lint: {lint_state(lints.get(n, []), sha)}")
-    return lines or ["no open pull requests."], [f"{method} {route}: {count}" for (method, route), count in sorted(h.route_counts.items())]
-
-def review_tally(h, since, split=None):
-    """-> the lines of `merge --review-tally`: the review outcomes in the records posted since `since`, one section per `split` side, or one `all` section.
-    One list read (issue_comments), so the cost is that read: no file, no timer. A pull request starts at its first record that holds a reviewer line for the first round
-    line. A record that parse_review refuses counts as unknown and is skipped: it starts nothing and drops nothing, so a later valid record still counts.
-    A record whose PR line names another pull request is not counted on the thread it is posted on (own_records reads the PR line the same way). Each round
-    counts once per pull request, from the first record at or after the start that holds a reviewer line of it, since a later record reprints the earlier
-    rounds. A design-reviewer line is no round and starts nothing. The section is by the created time of the starting record, or of the first record when
-    none starts; a time the read did not give is unknown. A second round that is PARTIAL or missing reads as none in the follow-up of a first-round FAIL."""
-    records = h.issue_comments(since)[0]
-    cut = iso_time(split) if split else None
-    names = ("before the split", "after the split") if split else ("all",)
-    tallies = {name: {"rounds": {}, "follow": [0, 0, 0], "unknown": 0} for name in names}
-    for n in sorted(records):
-        rows = []  # (the record, or None for a refused one; created time); a record that names another pull request is left out
-        for body, created, _updated in records[n]:
-            own = own_records(n, [body])
-            if own:
-                rows.append((own[0], created))
-            elif parse_review(body) is None:
-                rows.append((None, created))
-        if not rows:
-            continue
-        start = next((i for i, (rec, _c) in enumerate(rows) if rec and any(r[0] == 1 and r[1] == REVIEW_ROLES[0] for r in rec["rounds"])), None)
-        when = iso_time(rows[start or 0][1])
-        if split and when is None:
-            tallies[names[0]]["unknown"] += 1
-            continue
-        t = tallies[names[1] if split and when >= cut else names[0]]
-        t["unknown"] += sum(1 for rec, _c in rows if rec is None)
-        if start is None:
-            continue
-        seen, first = set(), {}
-        for rec, _c in (row for row in rows[start:] if row[0]):
-            mine = [(i, model.lower(), verdict) for i, role, model, verdict in rec["rounds"] if role == REVIEW_ROLES[0]]
-            for i, model, verdict in mine:
-                if i not in seen:
-                    counts = t["rounds"].setdefault((i, model), {})
-                    counts[verdict] = counts.get(verdict, 0) + 1
-                    first.setdefault(i, verdict)
-            seen |= {i for i, _m, _v in mine}
-        if first.get(1) == "FAIL":
-            t["follow"][{"PASS": 0, "FAIL": 1}.get(first.get(2), 2)] += 1
-    out = []
-    for name, t in tallies.items():
-        out.append(name)
-        out += [f"round {i}, {model}: PASS {c.get('PASS', 0)}, FAIL {c.get('FAIL', 0)}" for (i, model), c in sorted(t["rounds"].items())]
-        out.append("round 1 FAIL, then round 2: PASS {}, FAIL {}, none {}".format(*t["follow"]))
-        out.append(f"unknown: {t['unknown']}")
-    return out
-
-def reviewed_lines(h, cfgrel=None, live=None):
-    """-> (lines, ok) of `merge --reviewed` (see reviewed_read, which holds the gh cost of one repo): its lines, then its two number lines, then, with `live`
-    (the publisher's live-work file), the lost-work rows (lost_work_rows); ok is False when a row reads unknown. `--root` runs this once per root, so the
-    gh calls scale with the number of roots; no new process, file or timer."""
-    if live is None:
-        lines, _pulls, totals = reviewed_read(h, cfgrel)
-        return lines + totals, True
-    facts = {}
-    lines, pulls, totals = reviewed_read(h, cfgrel, facts)
-    rows, ok = lost_work_rows(h, pulls, facts, live)
-    return lines + totals + rows, ok
-
-def reviewed_json(h, cfgrel=None):
-    """-> the object `merge --reviewed --json` prints: {readAt, rows}. readAt is the time the read began (ISO, UTC, with a zone); rows are the open pull requests'
-    {number, act, owner, ageHours, red, blockedOn, lint, lintHead} from reviewed_read, the same rows its text lines print. The roadmap publisher puts the whole object under the
-    live file's `ledger` key. Cost: that of reviewed_read, and no more."""
-    read_at = datetime.datetime.fromtimestamp(h.now(), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rows = []
-    reviewed_read(h, cfgrel, ledger=rows)
-    return {"readAt": read_at, "rows": rows}
-
-LOST_WORK_OWNER = {"a": "batch runner", "b": "the lane's own session", "b-archived": "coordinator", "c": "coordinator", "d": "coordinator", "e": "triage", "f": "coordinator"}  # who fixes each state's row
-LOST_WORK_UNKNOWN_OWNER = "coordinator"  # an unread lane has no state to route by; the coordinator wakes the silent lane
-LOST_WORK_DONE_HOURS = 6  # a done or open or bad review log older than this lists state a or b (the roadmap build's STALE_HANDIN_HOURS); also state f's floor on a branch's newest commit, so a branch pushed minutes ago is not lost work
-LOST_WORK_IDLE_HOURS = 12  # a lane idle longer than this with no review log: state c
 LOST_WORK_REFS = "refs/lost-work/"  # a private namespace for the branch list: --prune here cannot reach the refs/remotes/origin/pull/* that holds_head fetches
-
-def lost_work_branches(h, open_refs):
-    """-> (branches, why): each branch of origin that state f lists, as {name, sha, ahead, age_h}, by name; `why` is None, or the reason the list was not read
-    (then no branch). f: ahead of the base, and none of these: the base, an `archive/` branch, a batch integration branch (BATCH_PREFIX), a lease branch (the prefix of hooks/lease.py REF_PREFIX), a branch with an
-    `archive/<name>` copy (its work was filed away), a branch named by an open pull request's head ref (`open_refs`), a branch whose tip a pull request
-    of any state (open, closed or merged) holds, read from its refs/pull/N/head, the repo's record branch (layout.record_branch; an unreadable key is no
-    list, with a `why`), a branch whose newest commit is under LOST_WORK_DONE_HOURS old. One fetch
-    (Host.fetch_lost_work_refs), three for-each-refs (the branches the base does not hold, the archive copies, the pull request heads), one rev-list walk
-    of every pull request head past the base, then one rev-list count per branch left; no gh call. One walk, because a `git branch --contains` per
-    branch timed out on thousands of branches."""
-    import layout  # lint/layout.py: the one home of the record branch's name
-    import lease  # hooks/lease.py, on sys.path from the top of this file: the one home of the lease branch prefix
-    lease_branch_prefix = lease.REF_PREFIX[len("refs/heads/"):]  # a lease branch holds a record with no merge base, so it is never lost work
-    root = h.cwd or "."
-    try:
-        record = layout.record_branch(root)
-    except layout.LayoutError as e:  # BranchNameError names the key; an unreadable extras file names itself
-        return [], f"{' '.join(str(e).split())[:300]} {READ_CITE}"
-    fetched = h.fetch_lost_work_refs()
-    if fetched[0]:
-        return [], f"git fetch of the branches failed: {' '.join(fetched[1].split())[:300]} {READ_CITE}"
-    try:
-        h.fetch_pull_heads("cannot tell which branches an open pull request holds")
-    except Stop as e:
-        return [], ' '.join(str(e).split())[:400]
-    code, out = git(root, "for-each-ref", f"--no-merged={LOST_WORK_REFS}{h.base}", "--format=%(refname)\t%(objectname)\t%(committerdate:unix)", LOST_WORK_REFS)
-    code2, archived = git(root, "for-each-ref", "--format=%(refname)", f"{LOST_WORK_REFS}archive/")
-    if code or code2:
-        return [], f"git could not list the branches ahead of {h.base}: {' '.join((out if code else archived).split())[:300]} {READ_CITE}"
-    copies = {ref[len(f"{LOST_WORK_REFS}archive/"):] for ref in archived.splitlines()}
-    code, listed = git(root, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/pull/")
-    if code:
-        return [], f"git could not list the pull request heads: {' '.join(listed.split())[:300]} {READ_CITE}"
-    pull_heads = [r for r in listed.splitlines() if r.rpartition("/")[2].isdigit()]
-    held = set()  # every commit past the base that a pull request of any state holds: a branch tip in it was already put up for review. One walk, not one read per branch
-    if pull_heads:
-        code, walked = git(root, "rev-list", "--stdin", input="\n".join(pull_heads + [f"^{LOST_WORK_REFS}{h.base}"]) + "\n")
-        if code:
-            return [], f"git could not read the commits the pull requests hold: {' '.join(walked.split())[:300]} {READ_CITE}"
-        held = set(walked.split())
-    found = []
-    for line in out.splitlines():
-        ref, sha, when = line.split("\t")
-        name = ref[len(LOST_WORK_REFS):]
-        age = max(0.0, (h.now() - int(when)) / 3600)
-        if (name == h.base or name == record or name.startswith(("archive/", BATCH_PREFIX, lease_branch_prefix)) or name in open_refs or name in copies or sha in held
-                or age < LOST_WORK_DONE_HOURS):
-            continue  # every skip comes before the count, so a skipped branch costs no git process
-        code, count = git(root, "rev-list", "--count", f"{LOST_WORK_REFS}{h.base}..{sha}")
-        if code or not count.isdigit():
-            return [], f"git could not count the commits of {name} ahead of {h.base}: {' '.join(count.split())[:300]} {READ_CITE}"
-        found.append({"name": name, "sha": sha, "ahead": int(count), "age_h": age})
-    return sorted(found, key=lambda b: b["name"]), None
-
-def lost_work_rows(h, pulls, facts, live, found=None):
-    """-> (lines, ok): one `lost-work #N (STATE): WHY; owner OWNER` row for each open lane pull request in each of five states, and ok False when any row
-    reads unknown. a: a done review log older than 6 h, and neither another open pull request on its base nor the base holds its head (Host.holds_head).
-    b: an open or bad review log older than 6 h at h.now(), so one under normal review lists no row; the owner is the session the footer names, or the
-    coordinator when there is no footer or that lane is archived. A stale log (its head moved) is no b row: it reads under state c.
-    c: no review log, the lane completed or review ready, and its newest thread (`pr` = N) over 12 h before h.now(); a live lane row whose status_bucket
-    is no SESSION_BUCKETS name reads unknown, as the roadmap build's idle-lanes list does. d: the lane in the body's footer is archived.
-    e: the head ref names a doing step (lane_head_refs) whose lane is absent from the live file or archived. A pull request in two states gets a row for each. A batch
-    integration pull request is no lane's and gets none. A lane read that cannot run (a stale live file, no record branch, no thread that names the pull
-    request) is `lost-work #N unknown: WHY; owner coordinator` for each pull request it would judge, never no row. Without `live` nothing is read and no row prints.
-    f: a branch on origin that lost_work_branches lists; its row is `lost-work branch NAME (f): WHY; owner coordinator`, and a branch list that cannot
-    be read is `lost-work branches unknown: WHY; owner coordinator`, with ok False.
-    `facts` is reviewed_read's {number: (state, review log time)}. `found`, when a list is given, gains one {pr, key, step, sha, ahead, age_h} dict for each row
-    but an unknown branch list (pr is the number, or the branch name for state f; step is the step whose head ref the ref names, else ""; ahead and age_h
-    only for f): the one reader the ledger (reviewed_ledger) reads, so it has no second copy of these rules. Cost: the live file and the record branch,
-    read once, holds_head's git reads for a state-a candidate only, and one fetch of the branches with one git read per branch ahead of the base; no gh call."""
-    if live is None:
-        return [], True
-    repo = pathlib.Path(h.cwd or ".").resolve()
-    now = h.now()
-    build = steps = work = None
-    try:
-        build = load_roadmap_build()
-        source, steps, why = build.record_steps(repo)
-        if not why:
-            work = build.live_work(live, steps, h.repo or build.github_slug(repo, build.extras(repo, source)[0]))
-            why = build.live_why(work)
-    except (Exception, SystemExit) as e:
-        why = f"the lane read stopped: {type(e).__name__}: {' '.join(str(e).split())[:200]}"
-    sessions = {r["id"]: r for r in work.get("laneSessions") or []} if not why else {}  # glossary-ok: laneSessions is the key the roadmap build's live_work emits
-    step_ids = steps if not why and steps else {}  # the step each head ref names, for a ledger row
-
-    def step_of(ref):
-        return next((sid for sid in step_ids if ref in build.lane_head_refs(sid)), "")
-
-    heads_by_base = {}
-    for d in pulls:
-        heads_by_base.setdefault(d["base"]["ref"], {})[d["number"]] = d["head"]["sha"]
-
-    def hours_since(iso):
-        try:
-            return (now - datetime.datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()) / 3600
-        except (AttributeError, ValueError):
-            return None
-
-    out, unknown = [], False
-    for d in sorted(pulls, key=lambda d: d["number"]):
-        n, ref, session = d["number"], d["head"]["ref"], footer_session(d.get("body"))
-        if is_integration_pr({"branch": ref, "body": d.get("body")}):
-            continue
-        state, created = facts.get(n, (None, None))
-        rows = []
-
-        def row(key, text, owner=None):
-            rows.append((key, f"lost-work #{n} ({key}): {text}; owner {owner or LOST_WORK_OWNER[key]}"))
-
-        def unread(text):
-            text = text if READ_CITE in text else f"{text} {READ_CITE}"
-            rows.append(("unknown", f"lost-work #{n} unknown: {text}; owner {LOST_WORK_UNKNOWN_OWNER}"))
-
-        lane = sessions.get(session)
-        archived = lane is not None and lane["session_status"] == build.ARCHIVED_SESSION
-        age = hours_since(created) if state in ("done", "open", "bad") else None
-        if state in ("done", "open", "bad") and age is None:
-            unread(f"the {state} review log's time was not read, so its age is unknown")
-        elif state == "done" and age > LOST_WORK_DONE_HOURS:
-            try:
-                others = [sha for m, sha in heads_by_base[d["base"]["ref"]].items() if m != n]
-                head = d["head"]["sha"]
-                if not any(h.holds_head(head, sha) for sha in others) and not h.holds_head(head, d["base"]["ref"]):
-                    row("a", f"done review log {age:.0f} h old, and no other open pull request or the base holds its head")
-            except Stop as e:
-                unread(' '.join(str(e).split())[:300])
-        elif state in ("open", "bad") and age > LOST_WORK_DONE_HOURS:
-            lane_text = "its lane is unknown: the pull request body has no session footer" if session is None else f"its lane is {session}"
-            row("b", f"the {state} review log is {age:.0f} h old and {lane_text}", owner=LOST_WORK_OWNER["b-archived"] if archived or session is None else session)
-        if why:
-            unread(why)
-        else:
-            if archived:
-                row("d", f"its lane ({session}) is archived, pull request open")
-            if state in (None, "stale") and lane is not None and not archived and lane.get("status_bucket") not in build.SESSION_BUCKETS:
-                unread(f"its lane ({session}) row carries no status_bucket enum name, so whether the lane is idle is unread")
-            elif state in (None, "stale") and lane is not None and not archived and lane.get("status_bucket") in build.IDLE_BUCKETS:
-                if work["threads"] is None:
-                    unread(work["threadsWhy"])
-                else:
-                    times = [t["lastActivity"] for t in work["threads"] if t.get("pr") == n and isinstance(t.get("lastActivity"), str)]
-                    ages = [a for a in map(hours_since, times) if a is not None]
-                    if not ages:
-                        unread(f"no thread names #{n}, so how long its lane ({session}) has been idle is unread")
-                    elif min(ages) > LOST_WORK_IDLE_HOURS:
-                        row("c", f"no review log at the live head and its lane ({session}) idle {min(ages):.0f} h")
-            for sid, step in steps.items():
-                if ref in build.lane_head_refs(sid) and str(step.get("status")).strip().casefold() in build.LIVE_STATUS:
-                    owner = step.get("lane").strip() if isinstance(step.get("lane"), str) else ""
-                    held = sessions.get(owner)
-                    if held is None or held["session_status"] == build.ARCHIVED_SESSION:
-                        row("e", f"head ref {ref} names step {sid}, doing, and its lane {owner or '(none)'} is gone")
-            if session is not None and lane is None and not any(key == "e" for key, _text in rows):  # silence would read as a healthy lane
-                unread(f"the footer names {session}, which the live file's lanes do not list, so what its lane is doing is unread")
-            elif session is None and state in (None, "stale"):  # no footer and no log (or a stale one): nothing names a lane to read, and silence would read as a healthy one
-                unread("the pull request body has no session footer and no review log, so its lane is unread")
-        out += [text for _key, text in sorted(rows)]
-        unknown = unknown or any(key == "unknown" for key, _text in rows)
-        if found is not None:
-            found += [{"pr": n, "key": key, "step": step_of(ref), "sha": d["head"]["sha"]} for key, _text in rows]
-    branches, branch_why = lost_work_branches(h, {d["head"]["ref"] for d in pulls})
-    if branch_why:
-        out.append(f"lost-work branches unknown: {branch_why}; owner {LOST_WORK_UNKNOWN_OWNER}")
-        unknown = True
-    for b in branches:
-        out.append(f"lost-work branch {b['name']} (f): {b['ahead']} commit{'' if b['ahead'] == 1 else 's'} ahead of {h.base}, newest {b['age_h']:.0f} h old, "
-                   f"no open pull request; owner {LOST_WORK_OWNER['f']}")
-        if found is not None:
-            found.append({"pr": b["name"], "key": "f", "step": step_of(b["name"]), "sha": b["sha"], "ahead": b["ahead"], "age_h": b["age_h"]})
-    return out, not unknown
-
-VERDICT_COLUMNS = ("PR", "verdict", "kind", "step", "head", "reason")  # the header row of the verdicts file
-LEDGER_VERDICTS = ("keep", "rebuild", "close")  # a verdict word that sorts a row
-LEDGER_UNKNOWN = "unsorted: unknown-read"
-LEDGER_FIELDS = ("pr", "step", "state", "group", "review_log", "age_h", "commits_not_on_main", "subsumed_by", "files", "verdict", "sorted")  # the keys of a ledger row
-
-def read_verdicts(path):
-    """-> ({PR text: (verdict, head, step)}, None), or ({}, why) when the verdicts file cannot be read or its header row is not VERDICT_COLUMNS, tab-separated.
-    A later row for the same PR replaces an earlier one. A row with fewer than five cells names no head and is left out."""
-    try:
-        lines = pathlib.Path(path).read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError) as e:
-        return {}, f"the verdicts file was not read: {type(e).__name__}: {' '.join(str(e).split())[:200]} {READ_CITE}"
-    if not lines or tuple(lines[0].rstrip("\r").split("\t")) != VERDICT_COLUMNS:
-        return {}, f"the verdicts file's first line is not the header {' '.join(VERDICT_COLUMNS)}, tab-separated {READ_CITE}"
-    found = {}
-    for line in lines[1:]:
-        cells = line.rstrip("\r").split("\t")
-        if len(cells) >= 5:
-            found[cells[0].strip()] = (cells[1].strip(), cells[4].strip(), cells[3].strip())
-    return found, None
-
-def read_subsumed(path):
-    """-> ({PR text: [subsumed_by, ...]}, None), or ({}, why) when `path` cannot be read. Each line is `PR step group record age_h n=<count> subsumed_by=<list>`,
-    space-separated, no header; the list is comma-separated, and empty, `-` or `none` is no one. Only subsumed_by is read: the other cells the ledger
-    derives from its own reads. A line that names no `subsumed_by=` is left out."""
-    try:
-        lines = pathlib.Path(path).read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError) as e:
-        return {}, f"the subsumed file was not read: {type(e).__name__}: {' '.join(str(e).split())[:200]} {READ_CITE}"
-    found = {}
-    for line in lines:
-        cells = line.split()
-        tail = [c for c in cells[1:] if c.startswith("subsumed_by=")]
-        if cells and tail:
-            names = [x.strip().lstrip("#") for x in tail[0][len("subsumed_by="):].split(",")]
-            found[cells[0].lstrip("#")] = [int(x) if x.isdigit() else x for x in names if x and x not in ("-", "none")]
-    return found, None
-
-LOST_WORK_UNKNOWN_LINE = re.compile(r"lost-work (#\d+|branches) unknown: ")  # lost_work_rows' unknown lines, which the ledger sends to stderr
-
-def reviewed_ledger(h, live, verdicts, subsumed=None, notes=None, cfgrel=None):
-    """-> (rows, count_line, ok): the ledger of `merge --reviewed --live FILE --ledger`. One row for each pull request that lost_work_rows names (the one reader of
-    the five states and f; the live file is read once), and one for each state-f branch (pr is the branch name), ordered by pr, pull requests first. A
-    pull request in two states is one row, its states joined by a comma. The keys are LEDGER_FIELDS. step is the step whose head ref the ref names,
-    else the verdicts file's step; group is that step (the plan's step group). review_log is the newest review log's state, or `none`. age_h is the hours
-    since the head commit, and commits_not_on_main its commits the base lacks, both from local git; files are the paths it changes against its merge base
-    (`git diff --name-only BASE...HEAD`), or every path of its tip when `git merge-base` exits 1 (no merge base). subsumed_by is read_subsumed's list for the pull request, empty with no `subsumed` file. A pull request row is
-    sorted when `verdicts` (read_verdicts) gives it a verdict in LEDGER_VERDICTS at the first 12 characters of its live head, and its verdict then names
-    that word; a branch row has no verdict row to match, so it is unsorted. count_line is `unsorted: N` over every row, or LEDGER_UNKNOWN when any read
-    stopped: the verdicts file, the subsumed file, the lost-work rows (an unknown row, such as a failed branch fetch), the fetch of the pull request
-    heads, or a git read of a row. A count over rows a read left out would read as clear. ok is False when a read stopped. `notes`, when a list is given,
-    gains the why line of each stopped read. Cost: reviewed_read's gh calls and lost_work_rows' reads, then git only: one fetch of the pull request
-    heads, and three git reads per row (a fourth and fifth only on a failed diff); no gh call, no new file."""
-    facts, found, whys = {}, [], []
-    _lines, pulls, _totals = reviewed_read(h, cfgrel, facts)
-    rows, read_ok = lost_work_rows(h, pulls, facts, live, found)
-    whys += [line for line in rows if LOST_WORK_UNKNOWN_LINE.match(line)]
-    marks, verdicts_why = read_verdicts(verdicts)
-    given, subsumed_why = read_subsumed(subsumed) if subsumed else ({}, None)
-    whys += [why for why in (verdicts_why, subsumed_why) if why]
-    read_ok = read_ok and not verdicts_why and not subsumed_why
-    root, base = h.cwd or ".", f"{LOST_WORK_REFS}{h.base}"
-    try:
-        h.fetch_pull_heads("cannot read the pull request heads")
-    except Stop as e:
-        whys.append(' '.join(str(e).split())[:400])
-        read_ok = False
-    by_pr = {}
-    for f in found:
-        by_pr.setdefault(f["pr"], []).append(f)
-    out = []
-    for pr in sorted(by_pr, key=lambda x: (isinstance(x, str), x)):
-        entries = by_pr[pr]
-        sha = entries[0]["sha"]
-        mark = marks.get(str(pr))
-        step = next((e["step"] for e in entries if e["step"]), "") or (mark[2] if mark else "")
-        if isinstance(pr, int):
-            review_log = facts.get(pr, (None, None))[0] or "none"
-            code, count = git(root, "rev-list", "--count", f"{base}..{sha}")
-            ahead = int(count) if not code and count.isdigit() else None
-            code, when = git(root, "log", "-1", "--format=%ct", sha)
-            age = round(max(0.0, (h.now() - int(when)) / 3600), 1) if not code and when.isdigit() else None
-        else:
-            review_log, ahead, age = "none", entries[0]["ahead"], round(entries[0]["age_h"], 1)
-        # A branch with no merge base (exit 1) has no `base...sha` diff: every path of its tip is what it changes. Any other failed read stays a stop.
-        # A shallow clone cuts history, so there exit 1 may be the cut, not a missing base: only a full clone (is_shallow False) may list the tip.
-        code, names = git(root, "diff", "--name-only", f"{base}...{sha}")
-        cut = False
-        if code and git(root, "merge-base", base, sha)[0] == 1:
-            import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-            if git_reads.is_shallow(root) is False:
-                code, names = git(root, "ls-tree", "-r", "--name-only", sha)
-            else:
-                cut = True
-                whys.append(f"lost-work ledger row {pr}: git found no merge base with {h.base}, and this clone is shallow or could not say, so the cut may hide it {READ_CITE}")
-                read_ok = False
-        if not cut and (code or ahead is None or age is None):
-            whys.append(f"lost-work ledger row {pr}: git could not read its commits ahead of {h.base}, its age or its files {READ_CITE}")
-            read_ok = False
-        word = mark[0] if mark and isinstance(pr, int) and mark[0] in LEDGER_VERDICTS and mark[1] == sha[:12] and not verdicts_why else ""
-        out.append(dict(zip(LEDGER_FIELDS, (pr, step, ",".join(sorted(e["key"] for e in entries)), step, review_log, age, ahead, given.get(str(pr), []),
-                                            names.splitlines() if not code else [], word, bool(word)))))
-    if notes is not None:
-        notes += whys
-    count_line = f"unsorted: {sum(1 for row in out if not row['sorted'])}" if read_ok else LEDGER_UNKNOWN
-    return out, count_line, read_ok
-
-def reviewed_block(h, cfgrel=None, live=None):
-    """-> (lines, ok) of one `--root` block: `repo OWNER/NAME:`, then that repo's reviewed lines and its two number lines. Each lane merges on its own, so no line names a
-    batch to open or build. A Stop in reviewed_read raises; reviewed_roots prints it as the root's unknown line. With `live`, the lost-work rows
-    (lost_work_rows) follow the reviewed lines, and an unknown row makes ok False.
-    Cost: that of reviewed_lines, and no more."""
-    lines, ok = reviewed_lines(h, cfgrel, live)
-    return [f"repo {h.repo}:", *lines], ok
 
 LOG_PREFIX = re.compile(r"^﻿?(?:\d{4}-\d\d-\d\dT[\d:.]+Z\s+)?(?:\x1b\[[0-9;]*m)*")  # a log line's timestamp and colour codes, before its text
 FAILING_LINE = re.compile(r"(?:FAILED|FAIL|ERROR)\b[:\s]*(.*)")
@@ -10000,15 +9458,12 @@ MUTATE_STEP = _ll.MUTATE_STEP
 MUTATE_TEST_FILE = _ll.MUTATE_TEST_FILE
 MUTATE_SKIPPED = _ll.MUTATE_SKIPPED
 mutate_report_counts = _ll.mutate_report_counts
-MUTATE_LOAD_MAX_FACTOR = _ll.MUTATE_LOAD_MAX_FACTOR
-mutate_cap_factor = _ll.mutate_cap_factor
 MUTATE_VERDICT_DIR_ENV = _ll.MUTATE_VERDICT_DIR_ENV
 mutate_verdict_dir = _ll.mutate_verdict_dir
 mutate_run_check = _ll.mutate_run_check
 TOUCHED_SELECTOR = _ll.TOUCHED_SELECTOR
 TOUCHED_RUNNERS = _ll.TOUCHED_RUNNERS
 TOUCHED_TAIL_LINES = _ll.TOUCHED_TAIL_LINES
-hang_default_skip = _ll.hang_default_skip
 run_touched_tests = _ll.run_touched_tests
 LINT_TREE_FILES = _ll.LINT_TREE_FILES
 refuse_incomplete_tree = _ll.refuse_incomplete_tree
@@ -10070,6 +9525,47 @@ where_else_plan = _pj.where_else_plan
 readable_places = _pj.readable_places
 where_else_row = _pj.where_else_row
 where_else_run = _pj.where_else_run
+
+_ap = load_family("merge_audit_prs.py")  # the audit and status-label family: audit_prs, the type labels, the status sweep and the code only they call; each name stays readable as merge.<name>
+TYPE_LABELS = _ap.TYPE_LABELS
+TYPE_DOCS = _ap.TYPE_DOCS
+TYPE_SCREENS = _ap.TYPE_SCREENS
+TYPE_PLUMBING = _ap.TYPE_PLUMBING
+pr_types = _ap.pr_types
+apply_label_diff = _ap.apply_label_diff
+sync_type_labels = _ap.sync_type_labels
+REPLACED_SINCE = _ap.REPLACED_SINCE
+STATUS_SINCE = _ap.STATUS_SINCE
+STATUS_LABEL_CITE = _ap.STATUS_LABEL_CITE
+STATUS_WRITE_OPEN = _ap.STATUS_WRITE_OPEN
+STATUS_WRITE_HELD = _ap.STATUS_WRITE_HELD
+audit_pulls = _ap.audit_pulls
+audit_type_labels = _ap.audit_type_labels
+STATUS_WHY = _ap.STATUS_WHY
+pr_status = _ap.pr_status
+status_of = _ap.status_of
+audit_status_labels = _ap.audit_status_labels
+audit_prs = _ap.audit_prs
+_lw = load_family("merge_lost_work.py")  # the lost-work family: the review tally, the lost-work rows, the ledger and the code only they call; each name stays readable as merge.<name>
+footer_session = _lw.footer_session
+review_tally = _lw.review_tally
+reviewed_lines = _lw.reviewed_lines
+reviewed_json = _lw.reviewed_json
+LOST_WORK_OWNER = _lw.LOST_WORK_OWNER
+LOST_WORK_UNKNOWN_OWNER = _lw.LOST_WORK_UNKNOWN_OWNER
+LOST_WORK_DONE_HOURS = _lw.LOST_WORK_DONE_HOURS
+LOST_WORK_IDLE_HOURS = _lw.LOST_WORK_IDLE_HOURS
+lost_work_branches = _lw.lost_work_branches
+lost_work_rows = _lw.lost_work_rows
+VERDICT_COLUMNS = _lw.VERDICT_COLUMNS
+LEDGER_VERDICTS = _lw.LEDGER_VERDICTS
+LEDGER_UNKNOWN = _lw.LEDGER_UNKNOWN
+LEDGER_FIELDS = _lw.LEDGER_FIELDS
+read_verdicts = _lw.read_verdicts
+read_subsumed = _lw.read_subsumed
+LOST_WORK_UNKNOWN_LINE = _lw.LOST_WORK_UNKNOWN_LINE
+reviewed_ledger = _lw.reviewed_ledger
+reviewed_block = _lw.reviewed_block
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

@@ -2172,6 +2172,50 @@ class ScriptRunSuites(unittest.TestCase):
         self.assertIn(self.NAMER, found, "suites_for_paths does not pick %s, which names %s by path" % (self.NAMER, self.SCRIPT))
 
 
+MUTATE_GUARD_PATH = os.path.join(HERE, "mutate_guard.py")
+
+
+def lint_suites_picks(repo, base):
+    """The suites `--lint-suites base` prints for the diff base...HEAD of the fixture repo: the real selector, run as CI runs it."""
+    done = subprocess.run([sys.executable, MUTATE_GUARD_PATH, "--lint-suites", base], cwd=repo, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise AssertionError("--lint-suites exits %d: %s" % (done.returncode, done.stderr))
+    return set(done.stdout.split())
+
+
+class ChangedNonPySuites(unittest.TestCase):
+    """The lint selector (`--lint-suites BASE`) picks test_*.py suites only. A `.sh` or `.mjs` file is not picked, even when a
+    suite step runs it: such a step has no suites term and runs on every run that is not records-only. The control: a shell
+    helper that no suite name is not a suite, so it is not picked."""
+
+    SHELL_SUITE = "actions/all-jobs-passed/test_action.sh"
+    MJS_SUITE = "actions/stamp/test_stamp.mjs"
+    SHELL_HELPER = "actions/all-jobs-passed/run.sh"
+
+    def base_repo(self):
+        repo = new_repo()
+        put(repo, {self.SHELL_SUITE: "exit 0\n", self.MJS_SUITE: "export {};\n", self.SHELL_HELPER: "exit 0\n"})
+        return repo, commit(repo, "base").strip()
+
+    def test_a_changed_shell_helper_that_no_suite_is_named_by_is_not_picked(self):  # the control
+        repo, base = self.base_repo()
+        put(repo, {self.SHELL_HELPER: "exit 1\n"})
+        commit(repo, "head")
+        self.assertNotIn(self.SHELL_HELPER, lint_suites_picks(repo, base),
+                         "--lint-suites picks %s, which is no suite (its name is not test_*)" % self.SHELL_HELPER)
+
+    def test_a_changed_shell_or_mjs_file_named_like_a_suite_is_not_picked(self):
+        # Named failure: a diff that changes a test_*.sh or test_*.mjs file picks it as a suite, so the lint selector names a file that
+        # no Python suite step runs. The selector maps Python suites only, so a shell or Node file is never a pick.
+        repo, base = self.base_repo()
+        put(repo, {self.SHELL_SUITE: "exit 1\n", self.MJS_SUITE: "throw new Error('changed');\n"})
+        commit(repo, "head")
+        picks = lint_suites_picks(repo, base)
+        for name in (self.SHELL_SUITE, self.MJS_SUITE):
+            with self.subTest(name=name):
+                self.assertNotIn(name, picks, "--lint-suites picks %s, which no Python suite step runs" % name)
+
+
 class AddedFileSuites(unittest.TestCase):
     """The lint selector (`--lint-suites BASE`) picks each suite that reads .github/scripts/ci-scope.sh for a file the diff ADDS
     (git status A): the scope lists the script holds name every file, so a new file changes what those suites see. The suite
