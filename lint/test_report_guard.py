@@ -4559,6 +4559,30 @@ class PickGuardTests(unittest.TestCase):
         self.assertEqual(out.get("decision"), "block", out)
         self.assertIn("consult-before-ask", out.get("reason", ""), out)
 
+    def test_cb_green_numbered_pick_brief_with_both_labels_passes(self):
+        # Control: a finished refuter run whose brief holds both option labels backs the numbered pick.
+        run = tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, "Refute this pick: fold the guard, or add a second hook.")
+        self.assert_not_blocked(self.verdict(self.numbered_pick(), extra=run, repo=self.no_page_repo()),
+                                "a numbered pick whose refuter brief holds both labels was blocked")
+
+    def test_cb_green_numbered_pick_cited_to_a_finished_refuter_passes(self):
+        # Control: the numbered pick whose Based on line cites the finished refuter run, with that run in the turn.
+        cited = self.numbered_pick().replace(PICK_BASED, CITED_BASED)
+        self.assert_not_blocked(self.verdict(cited, extra=refuter_run_records(), repo=self.no_page_repo()),
+                                "a numbered pick citing its finished refuter run was blocked")
+
+    def test_cb_green_numbered_pick_sent_to_the_parent_passes(self):
+        # Control: a turn that relays the numbered pick to its parent is not judged, as a lettered pick is not.
+        sent = [("SendMessage", {"to": "parent", "message": "pick"}, False)]
+        self.assert_not_blocked(self.verdict(self.numbered_pick(), sent, repo=self.no_page_repo()),
+                                "a numbered pick sent to the parent was blocked")
+
+    def test_cb_green_numbered_pick_owner_only_test_passes(self):
+        # Control: a numbered pick whose Problem line declares Owner-only: test. The owner alone runs that test, so no refuter is due.
+        pick = self.numbered_pick().replace("Problem (risk): the pick needs your word",
+                                            "Problem (risk): the pick needs your word (Owner-only: test)")
+        self.assert_not_blocked(self.verdict(pick, repo=self.no_page_repo()), "a numbered pick declaring Owner-only: test was blocked")
+
     def test_cb_green_one_numbered_step_offers_no_pick(self):
         # Control: an Input Needed item with one numbered step offers no pick, so the owner page check and the consult rule
         # both pass it. The word "pick" makes the one step a candidate for the offer check, which it must still fail.
