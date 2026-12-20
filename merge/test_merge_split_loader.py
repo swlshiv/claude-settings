@@ -6,7 +6,8 @@ Run: python3 merge/test_merge_split_loader.py
 A family moves from merge/merge.py into a flat sibling merge/merge_<family>.py. merge.py loads the sibling with load_family, binds
 each name the family defines (`name = <handle>.name`), and the family reads merge.py's names through a view. Each case reads the
 files with ast: merge.py's load_family calls name the family files and its rebinds, and the rest is derived from those files, never
-a list kept here, except the audit move set (case h): no file holds it until the audit family moves. The cases pin that:
+a list kept here, except the audit move set (case i): it stays here on purpose, since reading it from the audit family file would
+check that file against itself. The cases pin that:
   (a) each family file exists, and each name merge.py rebinds from it is defined in it (identity);
   (b) two copies of merge.py loaded by path each keep their own family module, and that module reads its own copy's names;
   (c) no family file imports merge;
@@ -59,8 +60,8 @@ LOST_WORK_NAMES = (  # the 19 names the lost-work cut moves (decision merge-spli
 )
 AUDIT_FAMILY = "merge/merge_audit_prs.py"  # the third family the decision names: the audit and status-label code, which merge.py loads as _ap
 AUDIT_HANDLE = "_ap"
-# The 19 names the audit family moves (decision merge-split-by-family). No file derives them, so case (h) pins them: the file
-# defines each one, and merge.py rebinds each one from the handle.
+# The 19 names the audit family moves (decision merge-split-by-family). No file derives them, so case (i) pins them: the file
+# defines each one, and merge.py rebinds each one from the handle. Reading them from the family file would check it against itself.
 AUDIT_MOVE_SET = (
     "TYPE_LABELS", "TYPE_DOCS", "TYPE_SCREENS", "TYPE_PLUMBING", "pr_types", "apply_label_diff", "sync_type_labels",
     "REPLACED_SINCE", "STATUS_SINCE", "STATUS_LABEL_CITE", "STATUS_WRITE_OPEN", "STATUS_WRITE_HELD", "audit_pulls",
