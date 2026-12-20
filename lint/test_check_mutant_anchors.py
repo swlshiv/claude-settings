@@ -423,6 +423,13 @@ class CensusFindings(unittest.TestCase):
                 code, out = self.run_main([], [mutant(UNREADABLE_LABEL, "return x > 1", "plain", required="a case name")])
                 self.assertNotIn("PASS mutant anchor census", out, "a suite that cannot be read prints a clean read: %s" % out)
 
+    def test_an_unread_suite_with_no_bad_row_exits_two_as_unknown(self):
+        # UNKNOWN exits 2, as the other lint checks read it: a run whose only fault is an unread suite is not clean and not failed.
+        missing = os.path.join(self.tree, "suites", "absent.py")
+        self.targets["plain"] = (self.guard, missing, None, None)
+        code, out = self.run_main([], [mutant(UNREADABLE_LABEL, "return x > 1", "plain", required="a case name")])
+        self.assertEqual(code, 2, "an unread suite with no bad row must exit 2 as UNKNOWN: %s" % out)
+
     def test_a_name_in_a_hash_comment_is_no_case(self):
         self.assertEqual(self.case_reads("# 'a case name'\nCASE = 1\n", REQUIRED), "absent")
 
