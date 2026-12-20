@@ -941,7 +941,7 @@ def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None
             else:
                 if hang:
                     _nowindow.put_in_job(proc)
-                timed_out = _VERDICT["module"].hang_wait(proc, log, hang)[1] is not None
+                timed_out = _VERDICT["module"].hang_wait(proc, log, hang, beat=True)[1] is not None
         except subprocess.TimeoutExpired:
             timed_out = True
             _kill_group(proc.pid, proc)

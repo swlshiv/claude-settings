@@ -1361,8 +1361,9 @@ class SweepTimeoutTests(unittest.TestCase):
 # of silence (bin/verdict Quiet), and each sample adds CPU to the step's tree. The window N is QUIET_TICK plus a margin, so
 # each of the step's windows holds one sample. The driver is silent for GAP s before it starts the suite, so the step's
 # silence begins a tick before the tool's: the step's first compare falls before the tool's stop. On macOS the sample
-# keeps the step from ending the run first. Linux's CI run does not, so the suite's wait must print a beat line at
-# VERDICT_HEARTBEAT to keep the step's output growing; HANG_CASE_HEARTBEAT sets that small, inside each step window.
+# keeps the step from ending the run first. Linux's CI run does not, so run_in_group waits with `hang_wait(..., beat=True)`:
+# every VERDICT_HEARTBEAT s that wait prints a beat line to its own stdout, which keeps the step's output growing.
+# HANG_CASE_HEARTBEAT sets that beat small, inside each step window.
 HANG_CASE_SECONDS = _nowindow.load_verdict().QUIET_TICK + 5  # a window longer than one sample, as the step's stop needs
 HANG_CASE_HEARTBEAT = max(1, HANG_CASE_SECONDS // 4)  # a beat well inside the step's window
 HANG_CASE_GAP = 1.5 * max(1.0, HANG_CASE_SECONDS / 4)  # 1.5 x the wait tick of hang_wait, which is max(1, N / 4)
