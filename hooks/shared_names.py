@@ -15,6 +15,9 @@ from typing import Any, Optional
 MERGE_DEV_FLAG = "--dev"  # the launcher's own flag (merge/launch.py): it runs the checkout's tree and strips the flag before merge.py parses the rest
 MERGED_AS_LINE = "merge: #{n} merged as {commit}."
 MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running the after-merge steps only."
+# The first sentence of the line the merge tool prints when it enqueues a pull request and merges nothing (merge/merge.py builds QUEUED_LINE from it).
+# hooks/stall_watch.py reads it in a bin/merge result: an enqueue hands no check-in to the cancel line.
+MERGE_ENQUEUED_LINE = "merge: enqueued, not merged."
 
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")

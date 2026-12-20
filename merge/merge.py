@@ -341,7 +341,7 @@ except Exception as e:  # a missing or broken module: one line, no traceback whe
     raise ImportError(_why) from e  # an importer, such as the merge guard, must see a failed load, not a process exit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))  # required_check, pin_note and git_reads, loaded below
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGE_ENQUEUED_LINE, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login, the two merged lines and the enqueue line's first sentence (hooks/shared_names.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 from own_session import own_session_link  # noqa: E402  the one reader of a body's session line (hooks/own_session.py)
@@ -431,7 +431,7 @@ STAMP_CFG_CITE = "(decision one-shared-record-stamp, each repo keeps its config 
 HTTP_DENIED = re.compile(r"\bHTTP 40[13]\b")  # GitHub answered a read with a refusal: gh prints "(HTTP 403)" or "HTTP 403:". A proven refusal; any other failed read is unknown
 QUEUE_CITE = "(decision merge-needs-current-base, section The queue (on, standing): delete the ruleset and the tool falls back to its PUT)"
 QUEUE_DEFERRED_JOB = "queue-deferred"  # the marker job of the fast-PR run (build D): it runs only when the scope flag pr_full is false, and the suite jobs are skipped with it
-QUEUED_LINE = ("merge: enqueued, not merged. The merge queue merges the pull request when its group run is green. Run `merge N --confirm` again once it reads MERGED: "
+QUEUED_LINE = (MERGE_ENQUEUED_LINE + " The merge queue merges the pull request when its group run is green. Run `merge N --confirm` again once it reads MERGED: "
                "that run does the after-merge steps. Nothing waits for the group run.")
 AUTO_MERGE_LINE = ("merge: the checks are done and this cloud session has no GraphQL. Arm the queue with the MCP call {call} for pull request {n} of {repo} at head {sha}. "
                    "Once it reads MERGED, run `merge {n} --confirm` again for the after-merge steps.")

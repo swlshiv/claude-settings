@@ -259,6 +259,10 @@ try:
     from shared_names import AGENT_WAITING_TEXT  # the one home of the waiting notice's text
 except ImportError:  # without the text no notice says waiting: an agent's notice closes it, as before
     AGENT_WAITING_TEXT = None
+try:
+    from shared_names import MERGE_ENQUEUED_LINE  # the one home of the enqueue line's first sentence (merge/merge.py builds QUEUED_LINE from it)
+except ImportError:  # without it an enqueue reads as a merge, as before: a cancel line may list a check-in of a PR still open
+    MERGE_ENQUEUED_LINE = None
 # The pre-filter's bytes key: the tag's bare name, so a line with the name in any form passes.
 NOTICE_KEY = (TASK_NOTIFICATION_TAG.strip("<>").encode(),) if TASK_NOTIFICATION_TAG else ()
 
@@ -1964,6 +1968,17 @@ def names_pr(text, pr):
     return re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(pr), text or "") is not None
 
 
+# How a check-in's input text names a PR: "PR 12", "PR #12", "pull request 12", "/pull/12" or "#12".
+CHECKIN_PR_REF = re.compile(r"(?:(?<![\w-])(?:pr|pull request|pull)\s*#?|/pull/|(?<![\w&])#)\d+(?![\w-])", re.I)
+
+
+def checkin_waits_on(text, pr, strict=False):
+    """True when a check-in whose input is text may wait on pr: it names pr, or it names no PR at all. A check-in that
+    names only other PRs waits on them, so a merge of pr must not list it. strict (a wait that names no number) takes only
+    a check-in that names pr."""
+    return names_pr(text, pr) or (not strict and CHECKIN_PR_REF.search(text or "") is None)
+
+
 READY_MARKED = re.compile(r'is marked as "ready for review"')  # gh pr ready's own line
 PR_FULL_URL = re.compile(r"https?://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/([0-9]+)")
 ALREADY_EXISTS = re.compile(r"already exists")  # gh pr create's line before the URL of the PR that was there first
@@ -2129,8 +2144,9 @@ def scan_ci_wait(transcript, cloud=True):
         return w[1] | stale.get(w[0], set())
 
     def owed(ev, w):  # the pending rows that merge ev leaves behind on the wait w
+        strict = not w[0].isdigit()  # a wait that names no number takes only the check-ins that name the merged PR
         return [[ev[2], ev[1] or w[0], c] for c in placed
-                if c in held(w) and (w[0].isdigit() or not ev[1] or names_pr(texts.get(c), ev[1]))]
+                if c in held(w) and ((not ev[1] and strict) or checkin_waits_on(texts.get(c), ev[1] or w[0], strict))]
 
     with open(transcript, "rb") as f:
         for line in f:
@@ -2174,6 +2190,8 @@ def scan_ci_wait(transcript, cloud=True):
                             app_refusal(bare_refused, inp_text, ev[2])
                     if ev[3]:  # an errored or refused ready call started no watch
                         watching = [hold for hold in watching if hold[0][6] != ev[1]]
+                    elif MERGE_ENQUEUED_LINE and MERGE_ENQUEUED_LINE in ev[2]:  # the merge tool enqueued the PR and merged nothing
+                        pending = [row for row in pending if row[0] != ev[1]]
                     entry = tracked.pop(ev[1], None) if isinstance(ev[1], str) else None
                     if entry is None or ev[4]:  # not tracked, or a refused call that never ran
                         continue
@@ -2328,7 +2346,8 @@ def scan_ci_wait(transcript, cloud=True):
     live = None
     if wait is not None and wait[0].isdigit():
         live = (wait[0], wait[2], [(wait[0], kinds.get(c), placed[c][0], placed[c][1]) for c in placed
-                                   if c in held(wait) and placed[c][0] not in gone])
+                                   if c in held(wait) and placed[c][0] not in gone
+                                   and checkin_waits_on(texts.get(c), wait[0])])
     open_pr = wait[0] if wait and not wait[1] else None
     # The CI watcher (hooks/ci_wake.py) wakes a local or desktop session on every verdict of a run that it watches: that of a
     # ready call (kind 'ready') or a draft create or push (kind 'draft'). That wait is covered and needs no check-in. A running read that replaced its
