@@ -545,9 +545,10 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
    Beside an ask receipt the send receipts take at most a quarter of the screen, 5rem where that is less: tuned on the "ask receipt" page tests' screens. */
 @media (max-height: 500px) {
   .bar { max-height: max(40vh, 9.5rem); max-height: max(40dvh, 9.5rem); }
-  /* The open copy box (a refused clipboard, the owner's last way to get the answers out; owner, 13:43 CST Dec 20) lifts that floor by 5.5rem, so the box, the Send row and the ask receipt's first line stay in view.
-     5.5rem = 88px: the box under the Send row added 85px at 360 by 300 (a Send row of 137px against 52px), the widest of the sizes measured (480 by 320 added 85px too, 568 by 320 added 56px). The bar takes only what its content needs. */
-  .bar:has(> .in > #copyBox:not([hidden])) { max-height: calc(max(40vh, 9.5rem) + 5.5rem); max-height: calc(max(40dvh, 9.5rem) + 5.5rem); }
+  /* The open copy box (a refused clipboard, the owner's last way to get the answers out; owner, 13:43 CST Dec 20) lifts only the floor, from 9.5rem to 15rem; the 40% share stays. So the box, the Send row and the ask receipt's first line stay in view.
+     5.5rem = 88px: the box under the Send row added 85px at 360 by 300 (a Send row of 137px against 52px), the widest of the sizes measured (480 by 320 added 85px too, 568 by 320 added 56px). The bar takes only what its content needs.
+     These are outsider-fixed numbers (the screens measured), not derived. */
+  .bar:has(> .in > #copyBox:not([hidden])) { max-height: max(40vh, calc(9.5rem + 5.5rem)); max-height: max(40dvh, calc(9.5rem + 5.5rem)); }
   .bar > .in { padding-block: 8px; }
   .bar .btn.send { min-height: 44px; }
   .bar:has(> #askRcpt:not([hidden])) > #sent { max-height: max(5rem, 25vh); max-height: max(5rem, 25dvh); }
