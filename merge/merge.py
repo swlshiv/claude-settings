@@ -343,6 +343,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+from own_session import own_session_link  # noqa: E402  the one reader of a body's session line (hooks/own_session.py)
 import gh_app  # noqa: E402  the one home of the GitHub App code (hooks/gh_app.py); the gh shim reads it too
 from gh_app import APP_TOKEN_FLOOR, net_method  # noqa: E402,F401
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
@@ -9656,7 +9657,7 @@ def local_batch_runner_record(repo_dir=None):
     session only, {"role": "standing"} when the lease of a hat in lease.STANDING_HATS is. The holder is hooks/lease.py holder_id (session_<x> for a cloud id cse_<x>,
     else CLAUDE_CODE_SESSION_ID; decision lease). A failed read, no id and no checkout are None, which means no lease proof.
     Cost: none with no id; else one rev-parse and, locally, one lease read (at most 5 git starts in all: the rev-parse and the lease read's 4; each read has the one 10 s budget).
-    A cloud session lists the leases with one ls-remote (lease.tips), then reads each of the four hats' leases that is present, at 3 git starts each (ls-remote, fetch, log;
+    A cloud session lists the leases with one ls-remote (lease.listed), then reads each of the four hats' leases that is present, at 3 git starts each (ls-remote, fetch, log;
     a fetch retry adds one): 1 + 3 for one present lease, at most 13 for the four. When no hat lease exists it starts the one ls-remote and nothing else."""
     try:
         import lease  # hooks/lease.py, on sys.path from the top of this file: the one reader of a lease
@@ -9668,7 +9669,7 @@ def local_batch_runner_record(repo_dir=None):
             return None
         hats = [lease.BATCH_HAT]
         if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-            present = lease.tips(root, LOCAL_LEASE_REMOTE, "")
+            present = lease.listed(root, LOCAL_LEASE_REMOTE, "")
             hats = [name for name in (lease.BATCH_HAT, *lease.STANDING_HATS) if name in present]
         for name in hats:
             if lease.holds(root, LOCAL_LEASE_REMOTE, name, holder):
@@ -9692,8 +9693,14 @@ def read_merge_record(repo_dir=None):
         if where not in _lease_reads:
             _lease_reads[where] = local_batch_runner_record(repo_dir)
         record = _lease_reads[where]
-    if record or not sid:
-        return record
+    return record or lane_role_record()
+
+def lane_role_record():
+    """This cloud session's lane role file as {"role": "lane", "step": <step>}, or None: the one reader of that file, which read_merge_record and the guard share.
+    No session id, another session's file, another role, an unreadable or malformed file and a lane with no step are each None."""
+    sid = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
+    if not sid:
+        return None
     try:
         data = json.loads(role_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):  # UnicodeDecodeError and JSONDecodeError are ValueErrors
@@ -9750,13 +9757,6 @@ def write_merge_role(role, step=None):
         with contextlib.suppress(OSError):
             tmp.unlink()
         raise Stop(f"cannot write the merge role to {path} {ROLE_CITE}: {e}.")
-
-def own_session_link(body):
-    """True when `body` holds this cloud session's closing link, https://claude.ai/code/session_<x>. The id is hooks/override.py remote_session_id, the one reader
-    of the session_<x> form. No session id, or a body with another link only, is False."""
-    from override import remote_session_id
-    own = remote_session_id()
-    return bool(own) and own in re.findall(r"https://claude\.ai/code/(session_[A-Za-z0-9_-]+)", body or "", re.ASCII)
 
 def standing_draft_refusal(info):
     """-> why a standing session may not run the records step on `info`'s draft, or "". That step marks the pull request ready, so only the session's own draft passes (own_session_link)."""
