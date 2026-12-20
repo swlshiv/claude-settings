@@ -13,16 +13,26 @@ case's scheduled events and then moves the clock on (P5).
 Contract the builder codes against. The names are pinned in this block, and each case cites them:
 - hooks/mail.py wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=None, pid=None,
   ppid=None, interval=None, max_seconds=None) -> int. clock() gives seconds; sleep(seconds) returns None. The one
-  line (new mail, not started, or ended) goes to stdout or stderr; the cases capture both. Defaults: interval 30 s,
-  max_seconds 6600 s. pid_alive(pid) -> bool. start_time(pid) -> float or None, for the reuse check. pid and ppid
-  are the waiter's own. run_git(args, env, cache=None, timeout=..., input_text=None) -> (code, out, err): when
-  given, every git call of the waiter goes through it. Default: git_bounded.
-- Exit codes: 0 new mail; 2 not started; 3 ended at max_seconds with no mail.
+  line (new mail, not started, or ended) goes to stdout or stderr; the cases capture both. Defaults: interval 30 s.
+  No default time cap: max_seconds ends a run only when a case or the CLI gives it. pid_alive(pid) -> bool.
+  start_time(pid) -> float or None, for the reuse check. pid and ppid are the waiter's own. run_git(args, env,
+  cache=None, timeout=..., input_text=None) -> (code, out, err): when given, every git call of the waiter goes through
+  it. Default: git_bounded.
+- Exit codes: 0 new mail; 2 not started; 3 ended with no mail: its lock is gone, its ppid is dead, or its session is
+  gone (see Session).
 - Lock: <cache>/wait-<address with / as _>.lock, created O_EXCL, JSON {pid, ppid, session, started, deadline}.
   started is start_time(pid) at creation. A lock is stale when its pid is dead, its deadline has passed, or its
-  started differs from start_time(pid); a stale lock is replaced. The waiter exits when its lock is gone or its
-  ppid is dead. It removes its lock on every exit, SIGTERM included. wait() itself installs and restores its
-  SIGTERM handler, so an in-process call gets the same handler the CLI gets.
+  started differs from start_time(pid); a stale lock is replaced. The waiter exits when its lock is gone, its
+  ppid is dead, or its session is gone. It removes its lock on every exit, SIGTERM included. wait() itself installs
+  and restores its SIGTERM handler, so an in-process call gets the same handler the CLI gets.
+- Session. The session is the Claude process that env CLAUDE_PID names (the harness sets it; the Bash tool's shell is
+  its child). The waiter reads that pid's start time at its start. At each poll it exits 3 when that pid is dead, or
+  when its start time reads as another value. A start time that cannot be read (None) counts as alive. With CLAUDE_PID
+  unset, this check is off and the ppid check still applies. The ppid is the wrapper subshell, which lives as long as
+  the waiter does, so it does not stand for the session.
+- Start time. On a Mac it is the `ps -o lstart=` read, and on Windows the GetProcessTimes read. Both go through
+  hooks/git_reads.py `_process_start_ms`, the one home, with its no-window run (hooks/_nowindow.py) and its Windows arm.
+  A read that fails is None, never a stale value.
 - hooks/mail.py git(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None) keeps main's route on every
   platform: its child starts through _nowindow.run. git_bounded takes the same arguments and raises
   MailError("timeout in <git subcommand>") on a timeout. Its Windows branch runs when mail.WINDOWS is True, read at call time, and that
@@ -51,6 +61,8 @@ sys.path.insert(0, HERE)
 import test_mail  # noqa: E402  the mailbox suite's fixtures; only the helpers imported below are used
 from test_mail import (MailCase, PC_BASE, Starts, cli_module, combined, fixture_env, git_subcommand,  # noqa: E402
                        in_folder, program_name, run_cli, snapshot, turn)
+import _nowindow  # noqa: E402  the no-window run that the Mac start-time read goes through
+import git_reads  # noqa: E402  the one home of the process start read (POSIX `ps -o lstart=`, Windows GetProcessTimes)
 
 mail_mod = test_mail.MAIL_MODULE
 MAIL_CLI = test_mail.MAIL_CLI
@@ -64,6 +76,9 @@ PARENT_PID, WAITER_PID, SECOND_PID = 7000, 7001, 7002
 DEAD_PID, REUSED_PID, OLD_PID = 6999, 6998, 6997
 PROCESS_START, REUSED_START = 500.0, 250.0
 FAKE_PID = 4242  # the fake git child's pid: a tree kill names it
+SESSION_PID = 6500  # the Claude process that CLAUDE_PID names in a case's env: alive unless the case kills it
+MAC_PID, MAC_LATER_PID, WIN_PID, WIN_LATER_PID, GONE_PID = 99999981, 99999982, 99999983, 99999984, 99999985
+# pids that no /proc holds, so a Linux read of one is unreadable: a Mac or Windows read is the only one that answers
 FAILED_GIT = (128, "", "fatal: unable to access 'store': Could not resolve host: store")  # one transient git failure
 SKILL_REL =os.path.join("skills", "waiting-page", "reference", "routing-and-sessions.md")
 RECORD_REL = os.path.join("docs", "decisions", "session-messages.md")
@@ -106,7 +121,7 @@ class Procs:
     """The process table behind the waiter's injected checks: which pids are alive, and each one's start time."""
 
     def __init__(self):
-        self.alive = {PARENT_PID, WAITER_PID, SECOND_PID, REUSED_PID, OLD_PID}
+        self.alive = {PARENT_PID, WAITER_PID, SECOND_PID, REUSED_PID, OLD_PID, SESSION_PID}
         self.starts = {REUSED_PID: REUSED_START}
 
     def pid_alive(self, pid):
@@ -129,11 +144,12 @@ def no_build_wait(env, addrs, **kwargs):
 def run_wait(env, fake, procs, pid=WAITER_PID, addrs=None, **extra):
     """One waiter of this session, in process. Returns (exit code, printed text). A SystemExit from a signal handler
     gives its exit code. A run that the fake clock ends returns the code "test-ended"."""
+    kwargs = {"pid_alive": procs.pid_alive, "start_time": procs.start_time, "pid": pid, "ppid": PARENT_PID}
+    kwargs.update(extra)  # start_time=None hands the waiter its own reader, the Mac or Windows read
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         try:
-            code = wait_fn()(env, addrs or [ADDR], clock=fake.clock, sleep=fake.sleep, pid_alive=procs.pid_alive,
-                             start_time=procs.start_time, pid=pid, ppid=PARENT_PID, **extra)
+            code = wait_fn()(env, addrs or [ADDR], clock=fake.clock, sleep=fake.sleep, **kwargs)
         except SystemExit as exit_:
             code = exit_.code
         except HourEnded:
@@ -731,6 +747,135 @@ class Cleanup(WaitCase):
         self.assertLessEqual(after, 1, "the waiter polled %d more times after SIGTERM" % after)
 
 
+class SessionAlive(WaitCase):
+    """The session check: the session is the Claude process that CLAUDE_PID names. The waiter reads its start time at its
+    start, and at each poll it exits 3 when that pid is dead or its start time reads as another value. The ppid does not
+    stand for the session: the wrapper subshell outlives a crashed app for as long as the waiter runs."""
+
+    def run_session(self, change=None, end_at=None):
+        """Run one waiter whose session is SESSION_PID. At its second sleep, `change(procs)` kills or re-dates that
+        session. Returns (probe, fake, exit code, whether the lock file is still there)."""
+        store, machine = self.fixture()
+        env = dict(machine.env, CLAUDE_PID=str(SESSION_PID))
+        procs = Procs()
+        lock = lock_path(machine.cache)
+        probe = {}
+
+        def session_changes(fake):
+            if len(fake.sleeps) == 2:
+                probe["at"] = len(fake.sleeps)
+                if change is not None:
+                    change(procs)
+
+        fake = FakeTime(hook=session_changes, end_at=end_at)
+        code, _ = run_wait(env, fake, procs)
+        return probe, fake, code, os.path.exists(lock)
+
+    def test_control_live_session_keeps_the_waiter_polling(self):
+        probe, fake, code, _ = self.run_session(end_at=150)
+        self.assertIn("at", probe, "the waiter never reached its second sleep")
+        self.assertEqual(code, "test-ended", "the waiter stopped with its session alive: exit %r at %s s"
+                         % (code, fake.now))
+
+    def test_orphaned_waiter_exits_3_one_poll_after_its_session_dies_and_releases_its_lock(self):
+        probe, fake, code, lock_exists = self.run_session(change=lambda procs: procs.alive.discard(SESSION_PID))
+        self.assertIn("at", probe, "the waiter never reached its second sleep, so its session never died under it")
+        after = len(fake.sleeps) - probe["at"]
+        self.assertLessEqual(after, 1, "the waiter polled %d more times after its session died" % after)
+        self.assertEqual(code, 3, "the orphaned waiter exited %r, expected 3" % (code,))
+        self.assertFalse(lock_exists, "the orphaned waiter left its lock behind")
+
+    def test_reused_session_pid_exits_3_one_poll_after_its_start_time_changes(self):
+        probe, fake, code, lock_exists = self.run_session(
+            change=lambda procs: procs.starts.__setitem__(SESSION_PID, REUSED_START))
+        self.assertIn("at", probe, "the waiter never reached its second sleep, so its session pid was never re-dated")
+        after = len(fake.sleeps) - probe["at"]
+        self.assertLessEqual(after, 1, "the waiter polled %d more times after its session pid's start time changed" % after)
+        self.assertEqual(code, 3, "the waiter whose session pid was reused exited %r, expected 3" % (code,))
+        self.assertFalse(lock_exists, "the waiter whose session pid was reused left its lock behind")
+
+    def test_session_whose_start_time_cannot_be_read_counts_as_alive(self):
+        probe, fake, code, _ = self.run_session(
+            change=lambda procs: procs.starts.__setitem__(SESSION_PID, None), end_at=150)
+        self.assertIn("at", probe, "the waiter never reached its second sleep, so its session start was never unread")
+        self.assertEqual(code, "test-ended", "a session whose start time could not be read stopped the waiter: exit %r "
+                         "at %s s" % (code, fake.now))
+
+
+class PsAnswers:
+    """The `ps -o lstart= -p PID` read of the POSIX arm in hooks/git_reads.py, which runs through hooks/_nowindow.run. A pid
+    with no answer in `lstart` raises OSError: an unreadable read. Every other call goes to the real run, so the waiter's
+    git calls are unchanged."""
+
+    def __init__(self):
+        self.lstart = {}
+        self.real_run = _nowindow.run
+
+    def __call__(self, args, *rest, **kwargs):
+        if args and args[0] == "ps":
+            text = self.lstart.get(int(args[-1]))
+            if text is None:
+                raise OSError("no ps answer for pid %s" % args[-1])
+            return subprocess.CompletedProcess(args, 0, stdout=text + "\n", stderr="")
+        return self.real_run(args, *rest, **kwargs)
+
+
+class StartTimeReaders(WaitCase):
+    """The start time a lock records and a reuse check compares. On a Mac it is the `ps -o lstart=` read, on Windows the
+    GetProcessTimes read, and both come from hooks/git_reads.py `_process_start_ms`. The cases inject the no-window run and
+    the Windows arm, so no case makes a real OS call."""
+
+    def mac_start(self, answers, pid):
+        with mock.patch.object(sys, "platform", "darwin"), mock.patch.object(_nowindow, "run", answers):
+            return mail_mod._start_time(pid)
+
+    def test_mac_start_time_reads_the_ps_lstart_form(self):
+        answers = PsAnswers()
+        answers.lstart = {MAC_PID: "Sun Dec 20 09:00:00 2026", MAC_LATER_PID: "Sun Dec 20 09:00:01 2026"}
+        first = self.mac_start(answers, MAC_PID)
+        self.assertIsNotNone(first, "mail's start time of a Mac pid is None: the reader does not read `ps -o lstart=`")
+        self.assertEqual(self.mac_start(answers, MAC_PID), first, "the same Mac pid read twice gave two start times")
+        self.assertNotEqual(self.mac_start(answers, MAC_LATER_PID), first,
+                            "two Mac starts a second apart read as one start time, so a reused pid would pass the reuse check")
+
+    def test_windows_start_time_reads_through_the_windows_arm(self):
+        windows = {WIN_PID: 1700000000000, WIN_LATER_PID: 1700000001000}
+        with mock.patch.object(sys, "platform", "win32"), mock.patch.object(mail_mod, "WINDOWS", True), \
+                mock.patch.object(git_reads, "_process_start_ms_windows", lambda pid: windows.get(pid)):
+            first = mail_mod._start_time(WIN_PID)
+            again = mail_mod._start_time(WIN_PID)
+            later = mail_mod._start_time(WIN_LATER_PID)
+        self.assertIsNotNone(first, "mail's start time of a Windows pid is None: the reader does not read the Windows start")
+        self.assertEqual(again, first, "the same Windows pid read twice gave two start times")
+        self.assertNotEqual(later, first, "two Windows starts a second apart read as one start time")
+
+    def test_unreadable_mac_start_time_is_none(self):
+        self.assertIsNone(self.mac_start(PsAnswers(), GONE_PID),
+                          "an unreadable Mac start time was not None: a failed read must not pass as a start time")
+
+    def test_reused_mac_pid_lock_is_taken_over_through_the_mac_read(self):
+        store, machine = self.fixture()
+        cache = machine.cache
+        procs = Procs()
+        procs.alive.add(MAC_PID)
+        answers = PsAnswers()
+        answers.lstart = {MAC_PID: "Sun Dec 20 09:00:00 2026"}
+        probe = {}
+
+        def take_over(fake):
+            if len(fake.sleeps) == 1:
+                probe["at"] = 1
+                probe["holder"] = (read_lock(lock_path(cache)) or {}).get("pid")
+
+        with mock.patch.object(sys, "platform", "darwin"), mock.patch.object(_nowindow, "run", answers):
+            write_lock(cache, MAC_PID, mail_mod._start_time(MAC_PID), FAR)
+            answers.lstart[MAC_PID] = "Sun Dec 20 09:00:01 2026"  # the pid now belongs to another process
+            code, _ = run_wait(machine.env, FakeTime(hook=take_over, end_at=100), procs, pid=WAITER_PID, start_time=None)
+        self.assertIn("at", probe, "the waiter exited %r without taking over the lock of a reused Mac pid" % (code,))
+        self.assertEqual(probe["holder"], WAITER_PID,
+                         "the reused Mac pid's lock was not replaced: it still names pid %r" % (probe["holder"],))
+
+
 class Cost(WaitCase):
     def measure_hour(self, move_at=None):
         """One simulated hour at the default interval. The first hook marks the end of the baseline, so the baseline's
@@ -890,12 +1035,28 @@ class SkillReads(unittest.TestCase):
                 and re.search(r"\b(not|never)\b", s)]
         self.assertTrue(hits, "%s has no sentence that says a session does not restart after mail wait exits 2" % SKILL_REL)
 
-    def test_skill_says_a_session_restarts_at_most_once_after_exit_3(self):
+    def test_skill_gives_no_time_limit_as_the_reason_for_exit_3(self):
         hits = [s for s in self.skill_sentences()
-                if re.search(r"\bexit 3\b", s) and re.search(r"\bwait\b", s) and re.search(r"\brestart", s)
-                and re.search(r"at most once", s)]
-        self.assertTrue(hits, "%s has no sentence that says a session restarts at most once after mail wait exits 3"
-                        % SKILL_REL)
+                if re.search(r"\bexit 3\b", s) and re.search(r"\b(limit|cap|6600)\b", s)]
+        self.assertEqual(hits, [], "%s gives a time limit as the reason for exit 3, but the waiter has no time limit: %r"
+                         % (SKILL_REL, hits))
+
+
+class DoorbellDecision(unittest.TestCase):
+    """The doorbell section of the decision names no time limit that the waiter no longer has: the 6600 s default, and
+    the wake per 110 min that the default sets. Only that section is read, so a line elsewhere in the record does not count."""
+
+    def doorbell_section(self):
+        text = read_text(os.path.join(REPO, RECORD_REL)) or ""
+        start = text.find("## The doorbell: mail wait")
+        self.assertNotEqual(start, -1, "%s has no 'The doorbell: mail wait' section" % RECORD_REL)
+        end = text.find("\n## ", start + 1)
+        return text[start:] if end == -1 else text[start:end]
+
+    def test_doorbell_section_states_no_default_limit_or_the_wake_rate_it_sets(self):
+        hits = [line[:120] for line in self.doorbell_section().splitlines() if "6600" in line or "110 min" in line]
+        self.assertEqual(hits, [], "the doorbell section still states the 6600 s default limit or the wake per 110 min "
+                         "it sets, and the waiter has no default limit: %r" % hits)
 
 
 class Deadline(WaitCase):
@@ -907,13 +1068,13 @@ class Deadline(WaitCase):
         self.assertTrue(300 <= fake.now <= 330, "the waiter ended at %s s, expected 300 to 330 (max_seconds 300 and one "
                         "interval)" % fake.now)
 
-    def test_default_max_ends_before_the_two_hour_background_cap(self):
+    def test_live_session_keeps_the_waiter_polling_past_the_old_6600_second_cap(self):
         store, machine = self.fixture()
-        fake = FakeTime()
-        code, text = run_wait(machine.env, fake, Procs())
-        self.assert_ended_quiet(code, text)
-        self.assertLess(fake.now, 7200, "the default max ends the waiter at %s s, past the 2 h background cap" % fake.now)
-        self.assertGreaterEqual(fake.now, 6600, "the default max ended the waiter at %s s, expected 6600 s" % fake.now)
+        env = dict(machine.env, CLAUDE_PID=str(SESSION_PID))
+        fake = FakeTime(end_at=7000)
+        code, text = run_wait(env, fake, Procs())
+        self.assertEqual(code, "test-ended", "the waiter exited %r at %s s with its session alive: it stopped empty at "
+                         "its cap" % (code, fake.now))
 
 
 class BaselineRetry(WaitCase):
