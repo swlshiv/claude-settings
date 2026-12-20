@@ -4833,7 +4833,14 @@ def _run_gap(transcript, make_gap, session=""):
     if not isinstance(transcript, str) or not os.path.isfile(transcript):
         return None
 
-    return _guarded(lambda sc: sc.prior_gap_in_transcript(transcript, lambda runs: make_gap(sc, runs), session))
+    def read(sc):
+        def gap(runs):
+            sentence = make_gap(sc, runs)
+            if sentence is None and runs:   # the last run read is the one that backs: hooks/guard_inject.py searches its words
+                guard_core.CALL_BACKING_RUN[:] = runs[-1:]
+            return sentence
+        return sc.prior_gap_in_transcript(transcript, gap, session)
+    return _guarded(read)
 
 
 def _none_gap(held, transcript, test_author, session="", brief=""):
@@ -4899,6 +4906,11 @@ def _prior_work_verdict(text, what, transcript, test_author, session=""):
             + (ready_command(text) if not test_author else ""))
 
 
+def spawn_role_of(tool_input) -> str:
+    """The role word of a spawn's subagent_type: lower case, less a plugin prefix (`my-plugin:reviewer`); "" for the default."""
+    return str(tool_input.get("subagent_type") or "").strip().lower().rsplit(":", 1)[-1]
+
+
 def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session=""):
     """Return (matched, reason) when an Agent or Task spawn (or one Workflow agent() call, shaped as one) to any role but an exempt one names no prior work or rests a
     none on no search (rule spawn-searches-existing-builds), else None. `exempt_roles` is guard_core.PRIOR_WORK_EXEMPT_ROLES,
@@ -4907,7 +4919,7 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", ses
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
     if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict):
         return None
-    role = str(tool_input.get("subagent_type") or "").strip().lower().rsplit(":", 1)[-1]  # plugin prefix: my-plugin:reviewer
+    role = spawn_role_of(tool_input)
     if role in exempt_roles:
         return None
     try:
@@ -5085,9 +5097,12 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
         return None
 
 
-# ---- send_message: a header stamp matches the clock (rule message-time-matches-clock)
+# ---- sends: a header stamp matches the clock (rule message-time-matches-clock)
+# Outside an `Owner` header and a forward target, a stamp is refused from STAMP_LIMIT_MINUTES behind the clock onward: `@@NOW@@` is filled.
 STAMP_LIMIT_MINUTES = 1  # a header stamp this far ahead of the clock passes; one more minute ahead is refused
 STAMP_QUOTE_MINUTES = 60  # an undated stamp more than this far ahead reads as a quote from an earlier day, and passes
+# The send tools the desktop app forwards a filled SendMessage to: there a filled time is not judged as typed.
+FORWARD_TARGETS = (BRIEF_TOOL, "mcp__ccd_session_mgmt__send_message")
 # A header is a label of 1 to 4 words, then an optional `,` or `:` or a dash spaced on both sides (a plain space also
 # separates), an optional `[` or `(` before the time, an optional date, then `H:MM` or `HH:MM`, an optional `:SS`, and
 # `CST` or `CDT` in any case. Anything may follow. The label is lazy so a date after it is read as the date, and its
@@ -5099,16 +5114,18 @@ _STAMP_HEADER = re.compile(
     _MARKDOWN_LEAD + _HEADER_LIST_MARKER + r"(?!\d{4}-\d{2}-\d{2})(?=[^\s,:]*[^\W\d_])[^\s,:]+(?:\s+[^\s,:]+){0,3}?(?:[,:]\s*|\s[-\u2014\u2013]\s*|\s+)[\[(]?"
     r"(?:(?P<date>\d{4}-\d{2}-\d{2})\s+)?"
     r"(?P<hour>\d{1,2}):(?P<minute>\d{2})(?::\d{2})?\s+(?P<zone>CST|CDT)\b", re.IGNORECASE)
+# A header that opens with the word `Owner` or `Owner's` relays a quote, so its time is not the sender's own.
+_OWNER_HEADER = re.compile(_MARKDOWN_LEAD + _HEADER_LIST_MARKER + _MARKDOWN_LEAD + r"Owner(?:'s)?(?=[\s,:*_])", re.IGNORECASE)
 _STAMP_OFFSET_HOURS = {"CST": -6, "CDT": -5}
 STAMP_REASON = (
-    "this message's header stamp is wrong for the clock: {why}. "
-    "The time is {now}: re-stamp your own header with that time, then send it again. Read the time with "
+    "this message's header time is wrong for the clock: {why}. "
+    "Write `@@NOW@@` where your own time goes, and the clock fills it. The time is {now}. Read a later one with "
     "`~/.claude/bin/now-central`, never from memory. If the first line quotes "
     "someone else's time in header form, open the message with your own label first. "
     "If the first line names a future time, such as a deadline or an ETA, move it off the first line. "
     "(decision local-time-central, sessions speak times in US Central)"
 )
-STAMP_AHEAD_WHY = "it is {off} minutes ahead, and the limit is " + str(STAMP_LIMIT_MINUTES)
+OFF_CLOCK_WHY = "it is a typed time {off:+d} minutes from the clock"
 STAMP_ZONE_WHY = "it says {zone}, and the clock's zone now is {name}"
 
 
@@ -5119,24 +5136,35 @@ def _minutes_ahead(then, now) -> int:
 
 
 def header_time_hit(tool: str, tool_input):
-    """Return (matched, reason) when this send_message opens with a header stamp that is wrong for the clock, else
-    None. The text test is header_text_hit."""
-    if tool != BRIEF_TOOL or not isinstance(tool_input, dict):
+    """Return (matched, reason) when this send, a tool in SEND_TOOLS, opens with a header stamp that is wrong for the
+    clock, else None. The text test is header_text_hit. A tool in FORWARD_TARGETS is judged
+    as `forwarded`."""
+    if not isinstance(tool_input, dict) or not isinstance(tool_input.get("message"), str):
         return None
-    return header_text_hit(tool_input.get("message"))
+    try:
+        from guard_core import lint_dir  # lazy: only a call with a message pays for the import
+        if lint_dir() not in sys.path:
+            sys.path.append(lint_dir())
+        from _transcript import SEND_TOOLS
+    except ImportError:
+        return None
+    if tool not in SEND_TOOLS:
+        return None
+    return header_text_hit(tool_input["message"], forwarded=tool in FORWARD_TARGETS)
 
 
-def header_text_hit(message):
+def header_text_hit(message, forwarded=False):
     """Return (matched, reason) when the text opens with a header stamp that is wrong for the clock, else None. The one
-    test both the send_message path and the `mail send` path call. Only the first non-blank line is read, and only
+    test both the send tools and the `mail send` path call. Only the first non-blank line is read, and only
     its header stamp. Wrong means one of three things. The
     zone name is not the clock's own (local_time's DST rule names the current zone), whatever the minutes. A dated
-    stamp is more than STAMP_LIMIT_MINUTES ahead, compared as an instant with its zone's offset, with no upper limit.
-    An undated stamp is between STAMP_LIMIT_MINUTES (exclusive) and STAMP_QUOTE_MINUTES (inclusive) ahead, as a
-    signed minute-of-day offset modulo 1440 in [-720, 720). An undated stamp further ahead is read as a quote from
-    an earlier day and passes, as does any stamp behind the clock.
+    stamp, compared as an instant with its zone's offset, is STAMP_LIMIT_MINUTES behind the clock or later, with no
+    upper limit. An undated stamp is from STAMP_LIMIT_MINUTES behind to STAMP_QUOTE_MINUTES ahead, both inclusive, as
+    a signed minute-of-day offset modulo 1440 in [-720, 720). An undated stamp further ahead is read as a quote from
+    an earlier day and passes, as does a stamp further behind. A header that opens with `Owner` or `Owner's` relays a
+    quote, so it is refused only more than STAMP_LIMIT_MINUTES ahead, as is every header when `forwarded` is true.
     The clock is local_time.clock(), and the reason's time comes from local_time.central_hhmm: one home of the
-    clock and its DST rule. Cost: one clock read, no transcript, no file, no process. Fails open: the stamp is
+    clock and its DST rule. Cost: at most one clock read, no transcript, no file, no process. Fails open: the stamp is
     advice about a time, so a missing clock module or an impossible date lets the message through."""
     first = next((ln.strip() for ln in message.splitlines() if ln.strip()), "") if isinstance(message, str) else ""
     found = _STAMP_HEADER.match(first)
@@ -5153,18 +5181,19 @@ def header_text_hit(message):
         if stamp_zone != clock_zone:
             why = STAMP_ZONE_WHY.format(zone=stamp_zone, name=clock_zone)
         else:
+            earliest = STAMP_LIMIT_MINUTES + 1 if forwarded or _OWNER_HEADER.match(first) else -STAMP_LIMIT_MINUTES  # glossary-ok: the constant's name on main
             zone = timezone(timedelta(hours=_STAMP_OFFSET_HOURS[stamp_zone]))
             if found.group("date"):
                 stamped = datetime.fromisoformat(found.group("date")).replace(hour=hour, minute=minute, tzinfo=zone)
                 off = _minutes_ahead(stamped, now)
-                late = off > STAMP_LIMIT_MINUTES
+                late = off >= earliest
             else:
                 there = now.astimezone(zone)
                 off = (hour * 60 + minute - (there.hour * 60 + there.minute) + 720) % 1440 - 720
-                late = STAMP_LIMIT_MINUTES < off <= STAMP_QUOTE_MINUTES
+                late = earliest <= off <= STAMP_QUOTE_MINUTES  # glossary-ok: the constant's name on main
             if not late:
                 return None
-            why = STAMP_AHEAD_WHY.format(off=off)
+            why = OFF_CLOCK_WHY.format(off=off)
         return "header stamp " + found.group(0).strip(), STAMP_REASON.format(why=why, now=local_time.central_hhmm(now))
     except (ImportError, ValueError, OverflowError):
         return None

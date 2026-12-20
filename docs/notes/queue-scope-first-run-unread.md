@@ -1,0 +1,1 @@
+- queue-scope-first-run-unread: the queue scoping in .github/workflows/checks.yml (draft_proven, queued_ready) has no first GitHub run read yet. Its value must survive there. Unmeasured. Seen: 2026-12-20 x1

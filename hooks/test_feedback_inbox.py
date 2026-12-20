@@ -7295,20 +7295,36 @@ def case_guard_ruling_home_is_judged_in_the_repo_the_session_worked_in():
                   guard(cfg, sid, cwd=elsewhere))
 
 
-def case_step_path_is_derived_from_override_step_dir():
-    """feedback_guard takes the step file template from override.STEP_DIR, not a second spelling (debt
-    step-dir-spelled-twice). With the folder moved, a fresh load of the guard takes the new folder."""
-    override = importlib.import_module("override")
-    saved = override.STEP_DIR
-    try:
-        override.STEP_DIR = "elsewhere/steps/"
-        moved = guard_module().STEP_PATH
-    finally:
-        override.STEP_DIR = saved
-    check("step path: feedback_guard.STEP_PATH follows override.STEP_DIR",
-          moved == "elsewhere/steps/%s.json", "STEP_PATH is %r with STEP_DIR moved" % (moved,))
-    check("step path: the default still names roadmap/data/steps/<slug>.json",
-          guard_module().STEP_PATH == "roadmap/data/steps/%s.json", guard_module().STEP_PATH)
+def case_step_path_is_read_through_ruled_store_at_call_time():
+    """The step file path of a step:<slug> home comes from ruled_store.step_path, read at each call, in both readers:
+    feedback_guard's step_names_template and guard_handoff's handoff_item_desc_lines (debt step-dir-spelled-twice).
+    A step_path that the case patches moves the path each reader asks git for."""
+    from unittest import mock  # patches the module attribute that the readers read at call time
+    store = importlib.import_module("ruled_store")  # lint/ruled_store.py, the module the hooks import
+    ruling = importlib.import_module("ruling_home")
+    moved = lambda slug: "elsewhere/steps/%s.json" % slug  # noqa: E731
+    with mock.patch.object(store, "step_path", moved, create=True):
+        asked = []
+
+        def ask_git(cwd, args, input_text=None, timeout=None):
+            asked.append(list(args))
+            return subprocess.CompletedProcess(args, 1, "", "")
+
+        with mock.patch.object(ruling, "_run_git", ask_git):
+            guard_module().Homes(ROOT).step_names_template(ROOT, "roadmap", "wheel-speed")
+        check("step path: feedback_guard asks git for the file at the path ruled_store.step_path gives",
+              bool(asked) and "refs/remotes/origin/roadmap:elsewhere/steps/wheel-speed.json" in asked[0], asked)
+
+        seen = []
+
+        def resolve(values, cwd):
+            seen.extend(values)
+            return {value: True for value in values}
+
+        with mock.patch.object(ruling, "resolve_values", resolve):
+            importlib.import_module("guard_handoff").handoff_item_desc_lines("- step:wheel-speed", ROOT)
+        check("step path: guard_handoff resolves the file at the path ruled_store.step_path gives",
+              seen == ["elsewhere/steps/wheel-speed.json"], seen)
 
 
 def case_one_shot_home_does_not_pass_a_standing_grant():
@@ -8177,7 +8193,7 @@ CASES = (
     case_task_homes_drop_the_frozen_notes_file_and_keep_the_notes_folder,
     case_one_shot_grant_passes_with_its_home_and_blocks_without_one,
     case_guard_ruling_home_is_judged_in_the_repo_the_session_worked_in,
-    case_step_path_is_derived_from_override_step_dir,
+    case_step_path_is_read_through_ruled_store_at_call_time,
     case_one_shot_home_does_not_pass_a_standing_grant,
     case_closed_once_note_is_no_home_for_a_grant,
     case_guard_home_tracked_in_the_stop_repo_passes_when_the_sidecar_names_another,

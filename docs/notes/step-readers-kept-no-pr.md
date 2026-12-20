@@ -1,0 +1,1 @@
+- step-readers-kept-no-pr: no planned pull request clears the `KEPT` entries for `_STEP_FILE` in `hooks/guard_merge.py`, or for `RULING_ROADMAP_FILES` and `handoff_ruling_hit` in `hooks/guard_handoff.py`. The list cannot empty until they move. See decision `copied-lists-fail` (copied lists fail the check). Seen: 2026-12-20 x1

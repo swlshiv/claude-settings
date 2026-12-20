@@ -16,7 +16,7 @@ Not built, left for the owner to rule on when he is back:
 - an `--append` form
 - an ahead-only check
 
-Known miss, as the option states: a typed clock time still passes until a guard change, which is a later PR.
+Known miss: a typed clock time that rule `message-time-matches-clock` does not read still passes.
 
 Ground: the one-record-per-question rule (`git-one-record-per-question`) opens a record only for a new question. The prose guard's remedy for a second ruling section in a record (`rulings-declare-kind`) is to move that ruling to its own record, with its own Kind, Home and Plan lines. This record is that own record.
 

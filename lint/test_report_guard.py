@@ -1207,6 +1207,29 @@ class DoneNamesModelsTests(unittest.TestCase):
                            [{"subagent_type": "reviewer", "prompt": "Round 1 of 3"}])
         self.assertIn("ran haiku", out["reason"])
 
+    def filled_reviewer_turn(self, served):
+        """A reviewer call with no model field, which the spawn hook fills from its row, and its finished launch: the
+        launch result names the model that served it (toolUseResult.resolvedModel), and the agent file pins haiku."""
+        launch = background_agent_launch({"subagent_type": "reviewer", "prompt": "Round 2 of 3"}, 0)
+        launch[1]["toolUseResult"]["resolvedModel"] = served
+        return [human("do the task")] + launch + [background_agent_done(0)]
+
+    def test_dm_red_filled_reviewer_takes_its_resolved_model_passes(self):
+        # The launch result says the reviewer ran sonnet, so Done naming sonnet is the model that served it. Today the
+        # reader takes the file pin, haiku, and refuses the name.
+        out = self.stop(self.filled_reviewer_turn("claude-sonnet-5-5"),
+                        "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** Unstarted: none")
+        self.assertIsNone(out, "a reviewer that the launch result says ran sonnet, named sonnet in Done, was refused: %s"
+                          % (out and out["reason"]))
+
+    def test_dm_green_filled_reviewer_resolved_haiku_refuses_sonnet(self):
+        # Control for the case above: the same filled reviewer, with the launch result saying haiku. Done naming sonnet
+        # is refused, as the served model is haiku.
+        out = self.stop(self.filled_reviewer_turn("claude-haiku-5-5"),
+                        "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** Unstarted: none")
+        self.assertIsNotNone(out, "a reviewer that the launch result says ran haiku, named sonnet in Done, passed")
+        self.assertIn("'reviewer sonnet' matches no reviewer spawn, which ran haiku", out["reason"])
+
     def test_dm_green_names_match_spawns(self):
         self.assertIsNone(self.verdict(
             "> **Done** BUILT the guard, PR #5 (builder sonnet, reviewer sonnet)\n> **Next** Unstarted: none",
@@ -8115,6 +8138,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.reset_calls()
         out, _ = self.stop(self.decided, RELAY + "\n> " + UNVETTED, model_fail=True, to_writer=True)
         self.assert_question_on_the_page(out, "an unvetted line let the question through with no judge refusal")
+        self.assertIn("Judge call failed: report guard past-ruling check error", out["systemMessage"], out)
         self.assertEqual(len(self.model_calls()), 1)
 
     def test_question_keys_refuse_two_questions_with_the_same_keys(self):
@@ -8227,7 +8251,8 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         for reply in beside:
             self.reset_calls()
             out, _ = self.stop(self.decided, reply, model_fail=True)
-            self.assertEqual(out, {}, reply)
+            self.assertEqual(set(out), {"systemMessage"}, reply)
+            self.assertIn("Judge call failed: report guard past-ruling check error", out["systemMessage"], reply)
 
     def test_a_second_stop_after_a_peer_message_makes_no_call_for_an_old_question(self):
         # The question was asked on the first Stop. A plain reply after a peer message must not ask it again.

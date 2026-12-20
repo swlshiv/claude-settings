@@ -16,7 +16,7 @@ install.sh and .github/scripts/ci-scope.sh read it at run time and hold no list 
            that the install checkout job then failed. This check runs just those cases and reads the suite's own verdict lines.
 
 A case counts as passed only when its own `ok` line is printed. A case with no line (the case list lost it, a name filter matched
-nothing, or the suite crashed first), a `FAIL` or `SKIP` line, a timeout, and a non-zero suite exit all read as failure. The check
+nothing, or the suite crashed first), a `FAIL` or `SKIP` line, a hang stop, and a non-zero suite exit all read as failure. The check
 never reads a read that could not run as a pass.
 
 Run it from the repository root:
@@ -30,6 +30,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -38,7 +39,6 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 
 CASES = ("guardset4", "guardset7", "guardset8")
 SUITE = os.path.join("hooks", "test_install_src.sh")
-TIMEOUT = 280  # the three cases run in about 5 s; this is a hang guard
 MANIFEST = "hooks/guard-set.txt"  # the one list of the guard set's files, beside the guard files it adds to
 COPY_AT = 8  # a line naming this many manifest entries is a copy of the list
 INSTALL_SH, CI_SCOPE = "install.sh", ".github/scripts/ci-scope.sh"
@@ -133,12 +133,15 @@ def run_cases():
     if not os.path.exists(os.path.join(ROOT, SUITE)):
         return ["%s does not exist" % SUITE], ""
     try:
-        done = _nowindow.run(["sh", SUITE, *CASES], cwd=ROOT, capture_output=True, text=True, timeout=TIMEOUT)
+        with tempfile.TemporaryFile() as err:  # no time limit: only the hang stop ends the suite (decision hang-stop); stderr stays apart from the verdict lines
+            code, stdout, hung = _nowindow.run_until_hang(["sh", SUITE, *CASES], cwd=ROOT, stderr=err)
+            err.seek(0)
+            stderr = err.read().decode("utf-8", errors="replace")
     except OSError as e:
         return ["could not run %s: %s" % (SUITE, e)], ""
-    except Exception as e:  # a timeout reads as a failure, never as a pass
-        return ["%s did not finish: %s" % (SUITE, e)], ""
-    lines = done.stdout.splitlines()
+    if hung:  # a hang reads as a failure, never as a pass
+        return ["%s did not finish: it printed nothing and used no CPU for %d s, so the hang stop ended it" % (SUITE, _nowindow.hang_seconds_default())], ""
+    lines = stdout.splitlines()
     failing = []
     for case in CASES:
         line = verdict_line(lines, case)
@@ -147,9 +150,9 @@ def run_cases():
         elif not line.startswith("ok"):
             failing.append(line)
     if failing:
-        return failing, ("\n".join((done.stdout + done.stderr).splitlines()[-30:]) if done.returncode != 0 else "")
-    if done.returncode != 0:
-        return ["every case passed but %s exited %d" % (SUITE, done.returncode)], "\n".join(done.stderr.splitlines()[-30:])
+        return failing, ("\n".join((stdout + stderr).splitlines()[-30:]) if code != 0 else "")
+    if code != 0:
+        return ["every case passed but %s exited %d" % (SUITE, code)], "\n".join(stderr.splitlines()[-30:])
     return [], ""
 
 

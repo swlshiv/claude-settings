@@ -6,8 +6,9 @@ false. A step that reads a .md file stays unscoped. The step lists are the audit
 
 Pinned here:
   1. each NO-MD and NAMES-ONLY step carries the scope condition, exactly.
-  2. each MUST-STAY-UNSCOPED step has no scope output in its `if:`, and each PR-only step keeps its own `if:`.
-  3. each MAIN_STEPS name is a step of the checks job (no rename or drop), and a step outside MAIN_STEPS reads no scope output.
+  2. each MUST-STAY-UNSCOPED step has no scope output in its `if:` (the suites term aside), and each PR-only step keeps its own `if:`.
+  3. each MAIN_STEPS name is a step of the checks job (no rename or drop), and a step outside MAIN_STEPS reads no scope output
+     but the records-only skip and its own suites term (SuiteStepsNameTheirOwnSuite).
   4. a docs-only pull request leaves `code` false, skips each scoped step, and leaves STE lint running.
      The fail-safe flags are not repeated: lint/test_ci_scope.py pins them in Scope.test_push_schedule_and_dispatch_run_everything_even_for_docs,
      Scope.test_unreadable_diff_runs_everything, and Scope.test_merge_change_turns_the_merge_job_on (a .py change sets code).
@@ -17,9 +18,9 @@ Pinned here:
   7. each doc step (DOC_STEPS) carries the scope condition of its doc groups, one constant per group set, and the .md names
      its entry names are under a doc flag its `if:` reads (ALLOWED names aside).
   8. a docs-only change runs exactly the doc steps that list its group, or `any`, with no other step's change.
-  9. the long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, sets its hang seconds and its
-     full-log switch to 1, drops its step cap and keeps its job cap; the short caps, the Windows jobs and the mutation jobs stay as
-     they are.
+  9. the long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, keeps its env, and sets its
+     full-log switch to 1; its hang stop is the 600 s default. No job or step in any workflow or action sets a time cap, the
+     Windows jobs and the mutation jobs included (decision time-limits-end-hangs-only).
   10. each mutation shard job (MutateVerdictCache) keeps its saved verdicts across a rerun of the same run: a restore step before
      its shard step and a save step after it, on the folder the shard step names under runner.temp.
 
@@ -46,7 +47,7 @@ sys.path.insert(0, HERE)
 
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import workflow_steps as ws  # noqa: E402  the one home of the step parser
-from test_ci_scope import DOC_CASES, DOC_FLAGS, doc_groups, suite_steps, run as scope_run  # noqa: E402  ci-scope.sh run in a temp repo, the doc groups, the suite-step reader
+from test_ci_scope import DOC_CASES, DOC_FLAGS, doc_groups, step_runs, suite_steps, run as scope_run  # noqa: E402  ci-scope.sh run in a temp repo, the doc groups, the step `if:` reader, the suite-step reader
 from test_windows_split import (  # noqa: E402  the one home of the `if:` evaluator, the scope conditions and the doc condition builder
     NO_MD_SCOPE_CONDITION, SCOPE_DOC_AGENTS, SCOPE_DOC_ANY, SCOPE_DOC_DECISIONS, SCOPE_DOC_DECISIONS_MAP_OTHER, SCOPE_DOC_DECISIONS_OTHER,
     SCOPE_DOC_DECISIONS_RULES, SCOPE_DOC_DECISIONS_RULES_OTHER, SCOPE_DOC_DECISIONS_RULES_SKILLS, SCOPE_DOC_RULES, SCOPE_DOC_SKILLS,
@@ -55,9 +56,12 @@ from test_windows_split import (  # noqa: E402  the one home of the `if:` evalua
     run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION, eval_value)
 from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disjuncts, yaml_scalar  # noqa: E402  the one home of the splitters, the scalar reader and the ruling
 from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the wrapped steps' commands and env, the verdict prefix, the job readers
-from test_windows_split import MUTATE_JOBS  # noqa: E402  the eight mutation shard jobs, in shard order (shard i/8 runs in job i)
+from test_windows_split import MUTATE_JOBS, CAP_75_JOBS  # noqa: E402  the eight mutation shard jobs, in shard order (shard i/8 runs in job i); the 28 jobs that held the 75-minute cap
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
+from test_windows_split import drop_suites_term, doc_suite_scope  # noqa: E402  the one home of the suites term's reading (the readers take it off), and the doc suite's `if:`
 from test_ci_scope import runs_suite  # noqa: E402  the one home of the test-suite step reader (SUITE_CMD: a step that runs a test_*.py file)
+from test_hang_shell import WRAPPER, job_default_shell, top_default_shell  # noqa: E402  the one home of the hang shell's shell-line readers
+from test_ci_scope import suite_paths  # noqa: E402  the suite path of a step (the suites term itself is read by SUITES_TERM_READ)
 
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "merge"))
@@ -218,6 +222,7 @@ MUST_STAY_UNSCOPED = [
     'Project-ops roles check',  # reads the session-tiers record and the project-ops templates at run time (audit hook, run-time open)
     'Project-ops roles fixture suite',  # its real-repo case reads the same record and templates at run time
     'Reply judge fixture suite',  # reads CLAUDE.md at run time (hooks/test_reply_judge.py), so a CLAUDE.md-only pull request must run it
+    'Judge failure alert contract suite',  # its reply row runs hooks/reply_judge.py, which reads CLAUDE.md at run time, so a CLAUDE.md-only pull request must run it
     'Nightly skip fixture suite',  # not audited yet, so it stays unscoped (fail safe)
     'Proc env read suite',  # not audited yet, so it stays unscoped (fail safe)
     'Stable workflow move job suite',  # not audited yet, so it stays unscoped (fail safe)
@@ -326,6 +331,14 @@ def expected_if(groups):
     return "${{ %s }}" % SCOPE_OF[frozenset(groups)]
 
 
+def doc_step_scope(name, st):
+    """The scope condition step `name` (step `st`) carries before its records-only skip. A doc step that runs a suite takes the suite's
+    own suites term in its code arm (doc_suite_scope); a step that runs no suite keeps SCOPE_OF's condition for its groups."""
+    scope = SCOPE_OF[frozenset(DOC_STEPS[name])]
+    paths = suite_paths(st)
+    return doc_suite_scope(scope, paths[0]) if paths and name in suite_step_names() else scope
+
+
 def doc_flags_of(expr):
     """The doc groups an `if:` reads: the doc_<group> flags it names."""
     return set(DOC_FLAG.findall(expr or ""))
@@ -392,6 +405,7 @@ MAIN_STEPS = [
     'Claude Code compaction check fixture suite',
     'Handoff wave-2 fixture suite',
     'Decision watch fixture suite',
+    'Judge failure alert contract suite',
     'Reply judge fixture suite',
     'Prose judge fixture suite',
     'SendMessage state fixture suite',
@@ -624,10 +638,12 @@ ALLOWED = {
         "skills/waiting-page/reference/republish.md", "skills/waiting-page/reference/routing-and-sessions.md",
         "tests/fixture/docs/map/core.md", "tests/fixture/docs/map/traces/home.md", "docs/records.md",
         "agents/builder.md", "docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "skills/impeccable/SKILL.md",
-        "hooks/precompact_handoff_prompt.md",
+        "hooks/precompact_handoff_prompt.md", "skills/project-ops/templates/brief.md",
+        "docs/decisions/standing-merge-grant.md", "docs/decisions/auto-mode-owner-acts.md", "docs/debts/windows-merge-dead-pid-trees.md",
     ], "paths that run() commits into temp git repos, the doc-group cases' rule and glossary paths and the guard-inputs cases' three modified .md files included; the records-only skip "
        "fixtures name the generated page as the one file a records push changes; the file reads no tracked .md at run time; the sim-suite data-file list and its fixture "
-       "name hooks/precompact_handoff_prompt.md, asserted by name, never read"),
+       "name hooks/precompact_handoff_prompt.md, asserted by name, never read; the data-change case names skills/project-ops/templates/brief.md as a changed path, never read, "
+       "and its three other records are named as data the scope script takes as text, never opened"),
     "lint/test_find_copies.py": ([
         ".github/pull_request_template.md", "reference/document.md", "skills/impeccable/SKILL.md",
         "skills/impeccable/reference/document.md", "skills/plain-english-map/SKILL.md",
@@ -959,7 +975,8 @@ class UnscopedAndPrOnlySteps(ChecksStepBase):
         steps = self.steps()
         for name in MUST_STAY_UNSCOPED:
             with self.subTest(step=name):
-                expr = job_if_without_records(if_of(self.named(steps, name))) or ""
+                # The suites term (SuitesTermRead) is the one more read a suite step takes: it is taken off, and any other scope read fails.
+                expr = without_suites_term(job_if_without_records(if_of(self.named(steps, name))) or "")
                 self.assertNotIn("needs.scope.outputs", expr, "step %r reads a scope output in its if: %r" % (name, expr))
 
     def test_each_pr_only_step_keeps_its_pull_request_if(self):
@@ -1324,7 +1341,8 @@ class DocStepScopeConditions(ChecksStepBase):
         steps = self.steps()
         for name, groups in DOC_STEPS.items():
             with self.subTest(step=name):
-                problems = scope_skip_problems(name, if_of(self.named(steps, name)), SCOPE_OF[frozenset(groups)])
+                st = self.named(steps, name)
+                problems = scope_skip_problems(name, if_of(st), doc_step_scope(name, st))
                 self.assertEqual(problems, [], "the scope condition of %s, with no event fallback (%s): %s" % (groups, PUSH_RULING, problems))
 
     def test_each_doc_step_group_set_has_one_constant_built_from_its_groups(self):
@@ -1431,6 +1449,23 @@ class DocsOnlyPullRequestSteps(ChecksStepBase):
         self.assertEqual(got.get("code"), "false", f"{path} set code: {got}")
         step = self.named(self.steps(), "Landed-directory check fixture suite")
         self.assertFalse(runs_on(if_of(step), got), f"the landed-dirs suite runs for a docs-only edit to {path}: its if is {if_of(step)!r}")
+
+
+class DocsOnlyQueueRunSteps(ChecksStepBase):
+    """A docs-only merge queue run: each doc step of the run's groups runs, whatever the suites list names. A pull request's suites output
+    is `all`, so DocsOnlyPullRequestSteps never reaches the suites term. A queue run's list holds the selector's picks, and a doc step whose
+    `if:` reads the suites term without its doc flag beside it skips its own doc change when no pick names its suite."""
+
+    def test_each_doc_step_of_a_docs_only_queue_run_runs_whatever_the_suites_list_names(self):
+        for path, _ in DOC_CASES:
+            with self.subTest(path=path):
+                got = scope_run([path], existing=[path], event="merge_group", base="auto")
+                self.assertEqual(got.get("code"), "false", f"{path} set code: {got}")
+                steps = self.steps()
+                ran = {name for name in DOC_STEPS if step_runs(if_of(self.named(steps, name)), got, "merge_group")}
+                want = {name for name, groups in DOC_STEPS.items() if set(groups) & doc_groups(path)}
+                self.assertEqual(sorted(ran), sorted(want),
+                                 f"{path} on a queue run: the doc steps that run are not the ones that list its groups; suites {got.get('suites')!r}")
 
 
 # A failed step does not stop the later steps of the `checks` job. Every test and lint step runs, and the job ends red when any step
@@ -1677,16 +1712,8 @@ HANG_WRAP = (
     ("checks-macos", "Guard fixture suite (macOS slice)", MACOS_GUARD, MACOS_SLICE_ENV),
     ("checks-guard-progress", "Guard progress beat suite", "python3 hooks/test_guard_beat.py", {}),
 )
-# The Linux steps set the hang stop to 600 s (decision hang-stop, N); the two macOS install shards and the macOS slice to a floor of 300 s.
-HANG_LINUX_JOBS = ("checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-guard-progress")
-# The short step caps the hang stop does not cover (decision hang-stop, the first build's scope): job, step name, timeout-minutes.
-HANG_SHORT_CAPS = (
-    ("checks", "Code-check tools", "5"),
-    ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1", "3"),
-    ("checks-macos", "Record stamp engine fixture suite", "5"),
-    ("checks-windows", "install.sh Windows cases (session start, no-gap, user PATH) suite", "20"),
-    ("checks-windows-rest-2", "Record stamp engine fixture suite", "5"),
-)
+# The hang stop is 600 s on every job (decision hang-stop): a step sets it to 600, or leaves it to the default.
+HANG_STOP_SECONDS = "600"
 MUTATION_JOBS = (*MUTATE_JOBS, "mutation-report")  # the shard jobs, then the report job (lint/test_windows_split.py)
 
 
@@ -1695,10 +1722,169 @@ def hang_step(text, job, name):
     return next((st for st in ws.step_blocks(ws.job_block(text, job) or "") if identity(st) == name), None)
 
 
+def timeout_lines():
+    """'file:line' for each line that sets timeout-minutes: a job's, a step's, or a composite action's step, in every workflow file
+    and every actions/*/action.yml. A comment that names the key is no setting: the line must start with the key."""
+    rels = [os.path.join(".github", "workflows", n) for n in sorted(os.listdir(os.path.join(ROOT, ".github", "workflows")))]
+    actions = os.path.join(ROOT, "actions")
+    rels += [os.path.join("actions", n, "action.yml") for n in sorted(os.listdir(actions))
+             if os.path.isfile(os.path.join(actions, n, "action.yml"))]
+    found = []
+    for rel in rels:
+        for i, line in enumerate(read_repo(rel).split("\n"), 1):
+            if re.match(r"\s*(?:- )?timeout-minutes:", line):
+                found.append("%s:%d" % (rel, i))
+    return found
+
+
+def workflow_job_caps():
+    """{(workflow file name, job): its job-level timeout-minutes as written, or None} for every job of every file in .github/workflows.
+    A job's block comes from the step parser's one home (ws.job_block); the cap is the one line at four spaces."""
+    folder = os.path.join(ROOT, ".github", "workflows")
+    caps = {}
+    for name in sorted(n for n in os.listdir(folder) if n.endswith((".yml", ".yaml"))):
+        text = read_repo(os.path.join(".github", "workflows", name))
+        m = re.search(r"^jobs:[ \t]*$(.*)", text, re.M | re.S)
+        for job in re.findall(r"^  ([\w-]+):[ \t]*$", m.group(1) if m else "", re.M):
+            cap = re.search(r"^    timeout-minutes:[ \t]*([^\s#]+)", ws.job_block(text, job) or "", re.M)
+            caps[(name, job)] = cap.group(1) if cap else None
+    return caps
+
+
+# The suites term every suite step carries (decision scope-queue-steps; test_ci_scope.suites_term): the step runs when the suites output is
+# `all`, or lists the step's own suite, padded.
+SUITES_TERM_READ = re.compile(r"contains\(needs\.scope\.outputs\.suites, ' ([^']*) '\)")
+
+
+def without_suites_term(expr):
+    """`expr` with its suites term taken off (drop_suites_term, the one home of that read), so a check of the other reads sees only those."""
+    return drop_suites_term(expr) or ""
+
+
+def python_test_suite(path):
+    """True for a Python suite the selector picks: a `test_*.py` file, the name the selector reads (lint_suites_main)."""
+    return re.fullmatch(r"(?:.*/)?test_[^/]*\.py", path) is not None
+
+
+# The suite steps no suites term reaches, each with its reason. Each step's if: names no suites term: it runs on every run that is not
+# records-only, or on its own scope flag, as its reason says. The selector picks only Python test suites (python_test_suite), so a step
+# that runs any other suite is always-on: the selector cannot see its helpers. Each name must be a suite step of a split job that runs a
+# non-Python file; a stale name fails (SuiteStepsNameTheirOwnSuite.test_each_always_on_step_is_a_real_suite_step_of_its_kind).
+ALWAYS_ON_SUITE_STEPS = {
+    "Record stamp engine fixture suite": "a Node suite (actions/stamp/test_stamp.mjs), on every run that is not records-only",
+    "Scanner trap suite": "a Node suite (lint/test_scanner_traps.mjs), on every run that is not records-only",
+    "Record stamp action fixture suite": "a shell suite (actions/stamp/test_action.sh), on every run that is not records-only",
+    "sim-test fixture suite": "a shell suite (lint/test_sim_test.sh), on its own shell_macos flag, not on the suites term",
+    "Opt-in CI template fixture suites": "the selector cannot see their helpers: its shell and Node suites run on every run that is not records-only",
+}
+# The Python suite steps that name no suites term either, each with its reason. A loop-read step: the selector reads a test file's imports
+# and reads (hooks/mutate_guard.py), so it cannot follow the runner files that lint/test_zero_case_runs.py takes from a list in a loop; a
+# term would skip the step on a queue run that changes one of them. A whole-tree CI step: it compares the whole tree against its base commit,
+# so it must run on every run that is not records-only. Each name must be a suite step of a split job that runs only Python test files.
+LOOP_READ_SUITE_STEPS = {
+    "Zero-case runs suite": "its runner files come from the RUNNERS list in a loop, which the selector cannot follow: it runs on every run that is not records-only",
+}
+WHOLE_TREE_SUITE_STEPS = {
+    "Scope differential suite": "it compares the whole tree against its base commit, so it must run on every run that is not records-only",
+}
+UNTERMED_SUITE_STEPS = {**ALWAYS_ON_SUITE_STEPS, **LOOP_READ_SUITE_STEPS, **WHOLE_TREE_SUITE_STEPS}
+
+
+class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
+    """Reading stated here (the brief's literal reading): every suite step of the split jobs, flag-gated or not, names its own suite in
+    its if:, except the UNTERMED_SUITE_STEPS names. The plan's narrower reading (the 65 steps whose only scope read is the records-only
+    skip) is an Input Needed item. A step's own suite is the one its run line names (test_ci_scope.suite_paths)."""
+
+    def suite_steps_of_split_jobs(self):
+        text = read_repo(WORKFLOW)
+        out = []
+        for job in SPLIT_JOBS:
+            block = ws.job_block(text, job)
+            if block is None:
+                continue
+            for st in ws.step_blocks(block):
+                if runs_suite(st):
+                    out.append((job, st))
+        return out
+
+    def test_every_suite_step_names_its_own_suite_and_no_other(self):
+        for job, st in self.suite_steps_of_split_jobs():
+            name = identity(st)
+            if name in UNTERMED_SUITE_STEPS:
+                continue
+            paths = suite_paths(st)
+            with self.subTest(job=job, step=name):
+                raw = value(st, "if") or ""
+                named = SUITES_TERM_READ.findall(raw)
+                self.assertTrue(paths, "%s / %r is a suite step with no suite path" % (job, name))
+                self.assertEqual(sorted(set(named)), sorted(set(paths)),
+                                 "%s / %r runs %s and its if: %r must name exactly that suite in the suites term" % (job, name, paths, raw))
+                self.assertIn("needs.scope.outputs.suites == 'all'", raw, "%s / %r: the term takes every step on suites all" % (job, name))
+                self.assertIn(RECORDS_ONLY_CONDITION, raw, "%s / %r keeps the records-only skip beside its term" % (job, name))
+
+    def test_each_always_on_step_is_a_real_suite_step_of_its_kind(self):
+        """A step in ALWAYS_ON_SUITE_STEPS runs a suite that is not Python. A step in LOOP_READ_SUITE_STEPS or WHOLE_TREE_SUITE_STEPS runs
+        only Python suites. A stale name fails for any of these sets."""
+        found = {identity(st): (job, paths) for job, st in self.suite_steps_of_split_jobs() for paths in [suite_paths(st)]}
+        for name, reason in UNTERMED_SUITE_STEPS.items():
+            with self.subTest(step=name):
+                self.assertTrue(reason.strip(), "the entry %r has no reason" % name)
+                self.assertIn(name, found, "unterminated step %r is no suite step of the split jobs: a stale name" % name)
+                paths = found[name][1]
+                if name in ALWAYS_ON_SUITE_STEPS:
+                    self.assertFalse(all(python_test_suite(p) for p in paths),
+                                     "always-on step %r runs only Python test suites %s: the selector sees those, so it takes the term" % (name, paths))
+                else:
+                    self.assertTrue(all(python_test_suite(p) for p in paths),
+                                    "step %r runs a non-Python suite %s, outside ALWAYS_ON_SUITE_STEPS: it belongs there" % (name, paths))
+
+    def test_every_non_python_suite_step_is_always_on(self):
+        for job, st in self.suite_steps_of_split_jobs():
+            name = identity(st)
+            if not all(python_test_suite(p) for p in suite_paths(st)):
+                with self.subTest(job=job, step=name):
+                    self.assertIn(name, ALWAYS_ON_SUITE_STEPS, "%s / %r runs a non-Python suite %s and has no always-on reason" % (job, name, suite_paths(st)))
+
+    def test_each_always_on_step_carries_no_suites_term(self):
+        """A step in UNTERMED_SUITE_STEPS names no suites term: the selector never picks its suites, so a term would skip them on a queue run."""
+        for job, st in self.suite_steps_of_split_jobs():
+            name = identity(st)
+            if name in UNTERMED_SUITE_STEPS:
+                with self.subTest(job=job, step=name):
+                    raw = value(st, "if") or ""
+                    self.assertNotIn("needs.scope.outputs.suites", raw, "%s / %r is always-on and carries a suites term: %r" % (job, name, raw))
+
+
+class ScopeDifferentialStep(unittest.TestCase):
+    """The Scope differential suite compares the whole tree against its base commit, so its if: is the records-only skip alone (no scope
+    flag, no suites term: WHOLE_TREE_SUITE_STEPS), and its env takes the base from the pull request's base sha."""
+
+    NAME = "Scope differential suite"
+    JOB = "checks-3"
+    IF = "!cancelled() && needs.scope.outputs.records_only_skip != 'true'"
+    BASE_CHAIN = "github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha"
+
+    def step(self):
+        text = read_repo(WORKFLOW)
+        st = next((s for s in ws.step_blocks(ws.job_block(text, self.JOB) or "") if identity(s) == self.NAME), None)
+        self.assertIsNotNone(st, "job %s has no step named %r, so this pin reads nothing" % (self.JOB, self.NAME))
+        return st
+
+    def test_the_step_runs_on_every_run_that_is_not_records_only(self):
+        got = unwrap(value(self.step(), "if"))
+        self.assertEqual(got, self.IF, "the step's if: must be exactly the records-only skip, with no scope flag: %r" % got)
+
+    def test_the_step_takes_its_base_from_the_pull_request_base_sha(self):
+        base = unwrap(ws.step_env(self.step()).get("SCOPE_DIFF_BASE"))
+        self.assertIsNotNone(base, "the step has no SCOPE_DIFF_BASE env, so the differential has no base to compare against")
+        self.assertEqual(base, self.BASE_CHAIN, "the step's SCOPE_DIFF_BASE must take the pull request's base, then the merge group's, then this commit, in that order: %r" % base)
+
+
 class HangStopWrap(unittest.TestCase):
-    """The long CI steps of HANG_WRAP run through bin/verdict, with VERDICT_HANG_SECONDS and VERDICT_FULL_LOG (1) on the step, no step cap, and the
-    job cap kept as the net (decision hang-stop; decision ci-job-caps). The step parser reads the step keys. A job-level key is read by the one-line match
-    lint/test_windows_split.py uses for a job's timeout-minutes, since the step parser has no job-level reader."""
+    """The long CI steps run under the hang shell (test_hang_shell.py): each keeps its command and env, its hang stop is the 600 s
+    default, and no step or job carries a time cap. GitHub's own job limit is a job's net (decision hang-stop).
+    The step parser reads the step keys. A job-level key is read by the one-line match lint/test_windows_split.py uses for a job's
+    timeout-minutes, since the step parser has no job-level reader."""
 
     def setUp(self):
         self.text = read_repo(WORKFLOW)
@@ -1708,12 +1894,13 @@ class HangStopWrap(unittest.TestCase):
         self.assertIsNotNone(st, "%s has no step named %r" % (job, name))
         return st
 
-    def test_each_wrapped_step_runs_its_command_through_verdict(self):
+    def test_each_wrapped_step_runs_its_own_command(self):
+        # The command stays whole, bare or behind bin/verdict: the hang shell (test_hang_shell.py HangShellWiring) is the stop now.
         for job, name, cmd, _env in HANG_WRAP:
             with self.subTest(step=name):
                 got = ws.drop_comment(ws.run_body(self.step(job, name)) or "").strip()
-                self.assertEqual(got, VERDICT_RUN + cmd, "%s: step %r runs %r, want %r (its own command through bin/verdict)"
-                                 % (job, name, got, VERDICT_RUN + cmd))
+                self.assertIn(got, (cmd, VERDICT_RUN + cmd), "%s: step %r runs %r, want its own command %r, bare or behind bin/verdict"
+                              % (job, name, got, cmd))
 
     def test_each_wrapped_step_keeps_its_env_arguments(self):
         for job, name, _cmd, env in HANG_WRAP:
@@ -1723,15 +1910,12 @@ class HangStopWrap(unittest.TestCase):
                     self.assertEqual(got.get(key), want, "%s: step %r env %s is %r, want %r (an argument the wrap must keep)"
                                      % (job, name, key, got.get(key), want))
 
-    def test_each_wrapped_step_sets_the_hang_stop_seconds(self):
+    def test_each_wrapped_step_keeps_the_hang_stop_at_600_seconds(self):
         for job, name, _cmd, _env in HANG_WRAP:
             with self.subTest(step=name):
                 got = ws.step_env(self.step(job, name)).get("VERDICT_HANG_SECONDS")
-                if job in HANG_LINUX_JOBS:
-                    self.assertEqual(got, "600", "%s: step %r VERDICT_HANG_SECONDS is %r, want 600 (a Linux push step)" % (job, name, got))
-                else:
-                    self.assertTrue(got is not None and got.isdigit() and int(got) >= 300,
-                                    "%s: step %r VERDICT_HANG_SECONDS is %r, want a whole number of at least 300" % (job, name, got))
+                self.assertIn(got, (None, HANG_STOP_SECONDS), "%s: step %r VERDICT_HANG_SECONDS is %r, want none (the 600 s default) or %s: "
+                              "every job has the same hang stop" % (job, name, got, HANG_STOP_SECONDS))
 
     def test_each_wrapped_step_sets_the_full_log_switch_to_one(self):
         for job, name, _cmd, _env in HANG_WRAP:
@@ -1755,18 +1939,29 @@ class HangStopWrap(unittest.TestCase):
         self.assertEqual(len(set_lines), len(found), "VERDICT_FULL_LOG is set on %d lines but on %d steps: a job or top-level env sets it"
                          % (len(set_lines), len(found)))
 
-    def test_each_wrapped_step_has_no_step_timeout(self):
+    def test_no_workflow_job_step_or_action_step_carries_a_timeout(self):
+        # Named failure: a workflow job or step, or a composite action's step, still sets timeout-minutes. Decision
+        # time-limits-end-hangs-only removes every time cap. A job with none ends at GitHub's own 360 minutes, and the hang stop ends a hang first.
+        # Scope first: the scan reads checks.yml's jobs, and each of the 28 jobs that held the 75 cap is among them.
+        jobs = workflow_job_caps()
+        self.assertIn((os.path.basename(WORKFLOW), "checks-install-checkout"), jobs, "the scan read no checks.yml job, so it proves nothing")
+        for job in CAP_75_JOBS:
+            with self.subTest(job=job):
+                self.assertIn((os.path.basename(WORKFLOW), job), jobs, "checks.yml has no %s job" % job)
+        found = timeout_lines()
+        self.assertEqual(found, [], "these lines still set a time cap, which decision time-limits-end-hangs-only removes: %s" % ", ".join(found))
+
+    def test_exactly_the_wrapped_steps_run_through_the_hang_shell(self):
+        # The wrapped steps run under the workflow's hang shell (test_hang_shell.py),
+        # so each inherits the default shell, which calls the wrapper, and none names a shell of its own.
+        self.assertIn(WRAPPER, top_default_shell(self.text) or "", "checks.yml's top-level defaults.run.shell does not call %s, "
+                      "so the wrapped steps have no hang stop" % WRAPPER)
         for job, name, _cmd, _env in HANG_WRAP:
             with self.subTest(step=name):
-                got = ws.step_key(self.step(job, name), "timeout-minutes")
-                self.assertIsNone(got, "%s: step %r still has timeout-minutes %s; the hang stop replaces a covered step's cap"
-                                  % (job, name, got))
-
-    def test_each_wrapped_job_keeps_its_job_timeout_as_the_net(self):
-        for job in sorted({job for job, _, _, _ in HANG_WRAP}):
-            with self.subTest(job=job):
-                self.assertRegex(ws.job_block(self.text, job) or "", r"(?m)^    timeout-minutes:[ \t]*\d+",
-                                 "%s has no job-level timeout-minutes, the net under the hang stop (decision ci-job-caps)" % job)
+                self.assertIsNone(ws.step_key(self.step(job, name), "shell"), "%s: step %r names its own shell, which skips the hang shell"
+                                  % (job, name))
+                own = job_default_shell(ws.job_block(self.text, job) or "")
+                self.assertTrue(own is None or WRAPPER in own, "%s sets its own defaults.run.shell %r, which skips the hang shell" % (job, own))
 
     def test_exactly_the_wrapped_steps_run_through_verdict(self):
         routed = set()
@@ -1777,31 +1972,31 @@ class HangStopWrap(unittest.TestCase):
         self.assertEqual(routed, {(job, name) for job, name, _, _ in HANG_WRAP},
                          "the steps that run through bin/verdict are not those of HANG_WRAP (decision hang-stop)")
 
-    def test_the_short_step_caps_keep_their_timeouts(self):
-        for job, name, want in HANG_SHORT_CAPS:
-            with self.subTest(step=name):
-                got = value(self.step(job, name), "timeout-minutes")
-                self.assertEqual(got, want, "%s: step %r timeout-minutes is %r, want %s (a short cap the hang stop does not cover)"
-                                 % (job, name, got, want))
-
-    def test_no_windows_job_step_sets_the_hang_stop(self):
+    def test_no_windows_job_step_sets_a_time_cap_or_a_stop_other_than_the_hang_stop(self):
+        # The Windows steps get the same hang stop as the rest: none sets it, or sets it to 600 (the stop works on Windows through the job object).
         for job in sorted(windows_jobs(self.text)):
             with self.subTest(job=job):
                 for st in ws.step_blocks(ws.job_block(self.text, job) or ""):
-                    self.assertNotIn("VERDICT_HANG_SECONDS", ws.step_env(st),
-                                     "%s: step %r sets VERDICT_HANG_SECONDS; the stop works on Windows, and a Windows CI "
-                                     "step keeps its job cap (decision hang-stop)" % (job, identity(st)))
+                    got = ws.step_env(st).get("VERDICT_HANG_SECONDS")
+                    self.assertIn(got, (None, HANG_STOP_SECONDS), "%s: step %r sets VERDICT_HANG_SECONDS %r, want none or %s, the hang stop on every job"
+                                  % (job, identity(st), got, HANG_STOP_SECONDS))
 
-    def test_no_mutation_step_runs_through_verdict_or_sets_the_hang_stop(self):
+    def test_each_mutation_step_keeps_the_hang_stop_and_the_hang_shell(self):
+        # A mutation step gets the same stop as every step: no output and no CPU for 600 s. Its longest quiet stretch on a full queue run
+        # was 199 s, so the hang stop never reaches it. Named failure: a mutation step sets its own hang stop, or names its own shell,
+        # which skips the hang shell.
         for job in MUTATION_JOBS:
             with self.subTest(job=job):
-                self.assertIsNotNone(ws.job_block(self.text, job), "%s is not a job in %s" % (job, WORKFLOW))
-                for st in ws.step_blocks(ws.job_block(self.text, job)):
-                    run = ws.drop_comment(ws.run_body(st) or "").strip()
-                    self.assertFalse(run.startswith(VERDICT_RUN), "%s: step %r runs through bin/verdict; no mutation step is wrapped yet (decision hang-stop)"
-                                     % (job, identity(st)))
-                    self.assertNotIn("VERDICT_HANG_SECONDS", ws.step_env(st), "%s: step %r sets VERDICT_HANG_SECONDS; no mutation step is stopped yet"
-                                     % (job, identity(st)))
+                body = ws.job_block(self.text, job)
+                self.assertIsNotNone(body, "%s is not a job in %s" % (job, WORKFLOW))
+                wrapper = job_default_shell(body) or top_default_shell(self.text) or ""
+                self.assertIn(WRAPPER, wrapper, "%s runs its steps through %r, not the hang shell %s" % (job, wrapper, WRAPPER))
+                for st in ws.step_blocks(body):
+                    env = ws.step_env(st)
+                    self.assertIn(env.get("VERDICT_HANG_SECONDS"), (None, HANG_STOP_SECONDS),
+                                  "%s: step %r has VERDICT_HANG_SECONDS %r, want none or %s, the hang stop every step has"
+                                  % (job, identity(st), env.get("VERDICT_HANG_SECONDS"), HANG_STOP_SECONDS))
+                    self.assertIsNone(ws.step_key(st, "shell"), "%s: step %r names its own shell, which skips the hang shell" % (job, identity(st)))
 
 
 # The folder a mutation shard saves its verdicts in: the name hooks/mutate_shared.py reads (VERDICT_DIR_ENV).
@@ -2039,7 +2234,8 @@ def is_install(st):
 def pr_can_start(expr):
     """True when a job's if: (unwrapped) can be true on a pull request: some setting of the scope flags it names (each "true" or
     "false") makes it true, with event pull_request. An if: this reader cannot read counts as started."""
-    flags = sorted(set(re.findall(r"needs\.scope\.outputs\.(\w+)", expr)))
+    # The suites output is left out: a pull request reads it as all (eval_value's default), so it never sets a job's if:.
+    flags = sorted(set(re.findall(r"needs\.scope\.outputs\.(\w+)", expr)) - {"suites"})
     for combo in itertools.product(("true", "false"), repeat=len(flags)):
         try:
             if eval_value(expr, "pull_request", "true", results={}, values=dict(zip(flags, combo))):

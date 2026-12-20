@@ -224,7 +224,8 @@ if LINT not in sys.path:
 import _transcript  # noqa: E402  the one home of the transcript readers and the owner-record test
 import local_time  # noqa: E402  the one home of the inbox paths
 import report_guard  # noqa: E402  the one home of the Stop output and its correction line
-import override  # noqa: E402  the one home of the roadmap record ref and folder
+import override  # noqa: E402  the one home of the lane's session ids and the fired-task note
+import ruled_store  # noqa: E402  lint/ruled_store.py, the one home of a step file's path
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
 import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
@@ -257,7 +258,6 @@ REPO_PAUSED = re.compile(
     % (_PAUSE_DATE, _PAUSE_TIME, _PAUSE_TIME, _PAUSE_ZONE, _PAUSE_DATE))
 REPO_PAUSED_FIELD = re.compile(r"(?<!\S)paused:")
 STEP_HOME = re.compile(r"step:([A-Za-z0-9_-]+)")
-STEP_PATH = override.STEP_DIR + "%s.json"  # where a `step:<slug>` home resolves, as a blob on some ref
 NOT_A_GRANT = "not-a-grant"  # the home of a [note] that says its grant word is no grant
 NOT_PAGE_FORM = "not-page-form"  # the home of a [note] that says its waiting-page comment is not page form (rule page-form-to-template)
 # A chat answer to waiting-page item n: `<n> <letter>` (a to h), an optional parenthetical, one per
@@ -691,7 +691,7 @@ class Homes:
         try:
             step = step_home(rest) if kind == "task" else None
             if step:  # steps hold tasks, so only a task may name one; the step file is the proof
-                err, held = self._held(STEP_PATH % step.group(1))
+                err, held = self._held(ruled_store.step_path(step.group(1)))
                 if held:
                     return None
                 return "%s [task] %s" % (item_id, err) if err else (
@@ -777,7 +777,7 @@ class Homes:
                 if it[1].startswith(("[ruling]", "[task]")):
                     kind = it[1][1:it[1].index("]")]
                     step = step_home(it[1]) if kind == "task" else None
-                    path = STEP_PATH % step.group(1) if step else home_path(it[1])
+                    path = ruled_store.step_path(step.group(1)) if step else home_path(it[1])
                     form = not step
                 elif it[3] and it[1].startswith("[note]"):  # a closed note: the file or step a close names
                     word = home_word(it[1])
@@ -785,7 +785,7 @@ class Homes:
                             or ruling_home._unwrap(word) == ruling_home.PROCESS_ONLY):
                         continue
                     step = step_home(it[1])
-                    path, kind, form = STEP_PATH % step.group(1) if step else home_path(it[1]), None, False
+                    path, kind, form = ruled_store.step_path(step.group(1)) if step else home_path(it[1]), None, False
                 else:
                     continue
                 if os.path.isabs(path):  # an absolute path is read in its own repo
@@ -813,7 +813,7 @@ class Homes:
             return self._closed_reason(item_id)
         step = step_home(rest)
         try:
-            err, held = self._held(STEP_PATH % step.group(1) if step else home_path(rest), True)
+            err, held = self._held(ruled_store.step_path(step.group(1)) if step else home_path(rest), True)
             if err:
                 return "%s [note] %s" % (item_id, err)
             if held:
@@ -834,9 +834,10 @@ class Homes:
         so, as filed_numbers does. One cat-file per step, asked once."""
         key = (branch, slug)
         if key not in self._templated:
-            run = ruling_home._run_git(root, ["cat-file", "-p", "refs/remotes/origin/%s:%s" % (branch, STEP_PATH % slug)])
+            path = ruled_store.step_path(slug)
+            run = ruling_home._run_git(root, ["cat-file", "-p", "refs/remotes/origin/%s:%s" % (branch, path)])
             if run.returncode != 0:
-                self.skip_form = "no step file %s at origin/%s" % (STEP_PATH % slug, branch)
+                self.skip_form = "no step file %s at origin/%s" % (path, branch)
                 self._templated[key] = None
             else:
                 self._templated[key] = TEMPLATE_DIR in run.stdout
@@ -1925,6 +1926,9 @@ def judge_stop(homes, inbox, blocks, judged):
         placed = mark_items(inbox, blocks, hits) if hits else set()
     except Exception as e:
         return [], not_checked(" ".join(str(e).split()) or type(e).__name__)
+    home = sys.modules.get("decision_watch")
+    if why is not None and home and home.judge_alert():  # a failed judge call: the shared alert says so, so no second line does
+        why = None
     return [flag_text(*h, h[0] in placed) for h in hits], (None if why is None else not_checked(why))
 
 

@@ -15,11 +15,14 @@ an empty matrix. Any doubt keeps the whole-diff pick below.
 Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files, any                    every test file or unit the Windows or macOS list holds (their union; the Linux leg's tests are in matrix and
                                 commands_linux only, and a guard section entry is in matrix only), and whether it is non-empty
-  files_windows, any_windows    the tests the Windows job runs
+  files_windows, any_windows    the tests the Windows jobs run
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
-  matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
-                                (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
-                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). Edited tests/guard
+  matrix                        {"include": [{"os", "files"}]}, one entry for a macOS leg that has tests, and one per non-empty Windows shard
+                                (WINDOWS_SHARDS) and Linux shard (LINUX_SHARDS); files is a JSON list as text. A shard entry also has "name"
+                                (`ubuntu-latest, shard 1 of 3`, which the run job shows as its name), and a Linux one "commands" ({path: cmd}
+                                over its own files, as JSON text). The Windows shards are balanced by the seconds of SECONDS_TABLE, and a
+                                class unit that the table gives `parts` runs as `unit::i/parts` items (class-shard.py), each with its key in
+                                commands_windows; a table that cannot be read, or a picked entry's bad row, exits 1. Edited tests/guard
                                 section files add one Linux and one Windows entry (`ubuntu-latest, guard sections`), each for GUARD_SUITE
                                 with "env" ({"GUARD_SECTIONS": paths joined by commas} as JSON text) that the run job exports. A diff that
                                 holds MUTATE_GUARD or a .py file directly under MUTANTS_DIR adds one Linux entry, `ubuntu-latest, added
@@ -71,7 +74,7 @@ Each selected test then lands in one of these places, each printed with its reas
                   change to a path it is built from; skipped on each other OS, each skip with its reason
 An unreadable diff (no BASE_SHA on a HEAD with one parent, a base that names no commit, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
-flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
+flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block that is not a hang-shell `run.shell`, or a run line that names a test after anything but
 an interpreter, a leading `bin/verdict` word apart (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
 The exit names the line. A Linux job's line may lead with `VAR=value` words before its interpreter: the leg skips that test
 with a reason, and a line with no interpreter after the words still exits 1. A trailing backslash joins a line to the next. A step with `shell: powershell` or `pwsh` is read
@@ -163,18 +166,21 @@ MUTANTS_DIR = "hooks/mutants"
 # The section files of GUARD_SUITE, which runs them in its own globals.
 SECTION_GLOB = "tests/guard/*"
 
-# The suites checks.yml runs in shard jobs or under a step cap of its own (glob -> reason).
+# The suites checks.yml runs in jobs of their own (glob -> reason).
 HEAVY = {
     GUARD_SUITE: "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
     SECTION_GLOB: "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",
     "merge/test_merge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
     "merge/test_merge_prose_judge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
+    "merge/test_merge_main_run.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
+    "merge/test_merge_audit_prs.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge jobs",
     "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep and checks-windows-sweep-2 jobs",
     "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
 # The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them. A suite whose classes take
 # imported bases belongs here, not in CLASS_UNIT_SUITE: the class narrowing cannot see those classes.
-PLAIN_HEAVY = ("janitor/test_sweep.py", "merge/test_merge_prose_judge.py")
+PLAIN_HEAVY = ("janitor/test_sweep.py", "merge/test_merge_prose_judge.py", "merge/test_merge_audit_prs.py",
+               "merge/test_merge_main_run.py")
 # The legs that run only edited tests: (OS word, the runner of its matrix entries).
 EDITED_LEGS = (("windows", "windows-latest"), ("linux", "ubuntu-latest"))
 # A shard word a checks.yml line may lead with. A draft leg narrows a HEAVY suite by class or section file, so it runs without the word.
@@ -702,6 +708,35 @@ def one_line_scalar(value):
     return value if value and value[0] not in "#[{|>&*!" and "${{" not in value else None
 
 
+def steps_home():
+    """lint/workflow_steps.py, the one reader of a `shell:` line that wraps its shell in bin/hang-shell, loaded from the checkout this script sits in."""
+    lint = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
+    import workflow_steps
+    return workflow_steps
+
+
+def shell_name(value):
+    """The shell a step's `shell:` value names, a hang-shell line read as the shell it wraps."""
+    return steps_home().shell_name(value)
+
+
+def defaults_run_the_hang_shell(lines, start):
+    """True when the `defaults:` block (a workflow's, or a job's) whose key is the line before index `start` holds only `run.shell`, a hang-shell line with no
+    shell name: a step that names no shell then runs the runner's own default shell, as it does without the block. Any other default would change how a step reads."""
+    own = len(lines[start - 1]) - len(lines[start - 1].lstrip(" "))
+    body = []
+    for line in lines[start:]:
+        if line.strip() and not line.lstrip().startswith("#"):
+            if len(line) - len(line.lstrip(" ")) <= own:
+                break
+            body.append(line)
+    if len(body) != 2 or body[0].strip() != "run:" or not body[1].strip().startswith("shell:"):
+        return False
+    return steps_home().is_hang_shell_default(one_line_scalar(body[1].strip()[len("shell:"):]))
+
+
 def ci_jobs(text):
     """{job: (runs-on, [(line, run text, line join)])} for each job under the top-level `jobs:` of a workflow. A hand
     parser: the runner image has no YAML module. `line join` is the step shell's line continuation. A run text is the line's
@@ -722,7 +757,7 @@ def ci_jobs(text):
             fail(f"{CI_PATH} line {i} is indented with a tab")
         m = KEY_LINE.match(line)
         if indent == 0:
-            if m and m["key"] == "defaults":
+            if m and m["key"] == "defaults" and not defaults_run_the_hang_shell(lines, i):
                 fail(f"{CI_PATH} line {i} sets workflow-level defaults, which this cannot read: a default shell would change how a step reads")
             in_jobs = bool(m) and m["key"] == "jobs" and not m["dash"] and one_line_scalar(m["value"]) is None
             job = None
@@ -747,7 +782,7 @@ def ci_jobs(text):
         if indent == prop_indent and m and not m["dash"]:
             in_steps = m["key"] == "steps"
             step_indent, step_col, step_no = None, None, 0
-            if m["key"] == "defaults":
+            if m["key"] == "defaults" and not defaults_run_the_hang_shell(lines, i):
                 fail(f"{CI_PATH} line {i} sets job {job}'s defaults, which this cannot read: a default shell would change how a step reads")
             if in_steps and m["value"] and not m["value"].startswith("#"):
                 fail(f"{CI_PATH} line {i} writes job {job}'s steps on one line, which this cannot read: {line.strip()!r}")
@@ -765,7 +800,7 @@ def ci_jobs(text):
                 fail(f"{CI_PATH} job {job}: cannot read runs-on {m['value']!r}; the OS lists would be unknown")
             jobs[job][0] = runner
         elif m["key"] == "shell" and in_steps and key_col == step_col:
-            jobs[job][2][step_no] = one_line_scalar(m["value"])
+            jobs[job][2][step_no] = shell_name(one_line_scalar(m["value"]))
         elif m["key"] == "run":
             start, body = i, [m["value"] or ""]
             while i < len(lines) and (not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip(" ")) > key_col):
@@ -908,21 +943,74 @@ def command_for(test, runs, env_ok=False):
 LABELS = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}
 
 # The draft run's Linux leg runs its pick in this many shards, one job each. Suite i of the pick, sorted by path, goes to shard i mod
-# LINUX_SHARDS: the split reads only the pick, so no list of suite times can go stale. One leg ran about 70 min against the run job's
-# 60-min cap (decision ci-job-caps); raise this when a shard nears the cap, with the measured shard times in that change. Two shards
-# were not enough: run 47372062971 lost shard 2 of 2 at the cap with 43 of 45 files passed in 57.6 min, while shard 1 took 40 min. Shard 2
+# LINUX_SHARDS: the split reads only the pick, so no list of suite times can go stale. One leg ran about 70 min, so the shards cut the wall
+# time of the run: no job has a time cap (decision hang-stop), and the shard count is a speed choice. Raise it when one shard is the slowest
+# job of the run. Two shards were uneven: run 47372062971 gave shard 2 of 2 57.6 min with 43 of 45 files passed, while shard 1 took 40 min. Shard 2
 # held hooks/test_mutate_ci.py (1058 s), hooks/test_refresh_whole.py (573 s) and hooks/test_checks_never_raise.py (456 s).
 LINUX_SHARDS = 3
 
+# The draft run's Windows pick runs in up to this many shards, one job each (owner, 07:56 CST Dec 14 2026: "yeah split them", and
+# 07:59: "you should for sure split that"). The split is balanced by recorded seconds, since a few class units there run many times
+# longer than the rest: each item, the longest first, goes to the shard with the least so far. A stale number only unbalances the
+# shards, and drops no test.
+WINDOWS_SHARDS = 3
+SECONDS_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "suite-seconds.json")
+
+
+def shard_entries(runner, shards, commands=None):
+    """The matrix entries of one sharded leg: one per shard. A shard's name carries the runner token the merge tool's
+    DRAFT_TEST_JOB reads, and its place among the shards that run. With `commands`, each entry holds the map of its own files."""
+    entries = []
+    for n, shard in enumerate(shards, 1):
+        entry = {"os": runner, "name": f"{runner}, shard {n} of {len(shards)}", "files": json.dumps(shard)}
+        if commands is not None:
+            entry["commands"] = json.dumps({f: commands[f] for f in shard})
+        entries.append(entry)
+    return entries
+
 
 def linux_entries(files, commands):
-    """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map. A shard's name carries
-    the ubuntu token the merge tool's DRAFT_TEST_JOB reads, and its place among the shards that run."""
+    """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map."""
     ordered = sorted(files)
     shards = [shard for shard in (ordered[i::LINUX_SHARDS] for i in range(LINUX_SHARDS)) if shard]
-    return [{"os": "ubuntu-latest", "name": f"ubuntu-latest, shard {n} of {len(shards)}", "files": json.dumps(shard),
-             "commands": json.dumps({f: commands[f] for f in shard})}
-            for n, shard in enumerate(shards, 1)]
+    return shard_entries("ubuntu-latest", shards, commands)
+
+
+def windows_items(files):
+    """{item: (seconds, entry)} for the Windows pick `files`. An item is an entry, or, for a class unit whose `windows_units` row of
+    SECONDS_TABLE has `parts` over 1, each `unit::i/parts` of it, with its share of the seconds; class-shard.py runs one. An entry's
+    seconds are its `windows_units` row's, else its `files` row's, else the table's `windows_unlisted_s`. A table that cannot be read, or a picked
+    entry's row with no positive number of seconds or with `parts` it cannot run, exits 1. No files, and the table is not read."""
+    items = {}
+    if not files:
+        return items
+    try:
+        with open(SECONDS_TABLE, encoding="utf-8") as f:
+            table = json.load(f)
+        units, rows, unlisted = table["windows_units"], table["files"], {"s": table["windows_unlisted_s"]}
+        for entry in files:
+            row = units.get(entry, rows.get(entry, unlisted))
+            seconds, parts = row["s"], row.get("parts", 1)
+            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not seconds > 0:
+                fail(f"{SECONDS_TABLE} gives {entry} the seconds {seconds!r}, so the Windows split is unknown")
+            if type(parts) is not int or parts < 1 or (parts > 1 and not entry.startswith(CLASS_UNIT_SUITE + UNIT_SEP)):
+                fail(f"{SECONDS_TABLE} gives {entry} the parts {parts!r}, so the Windows split is unknown")
+            for i in range(1, parts + 1):
+                items[entry if parts == 1 else f"{entry}{UNIT_SEP}{i}/{parts}"] = (seconds / parts, entry)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        fail(f"cannot read {SECONDS_TABLE}, so the Windows split is unknown ({type(e).__name__}: {e})")
+    return items
+
+
+def windows_entries(items):
+    """The matrix entries of the Windows leg: one per non-empty shard of `items` (windows_items), balanced by their seconds."""
+    shards = [[] for _ in range(WINDOWS_SHARDS)]
+    totals = [0] * WINDOWS_SHARDS
+    for item in sorted(items, key=lambda i: (-items[i][0], i)):
+        lightest = totals.index(min(totals))
+        shards[lightest].append(item)
+        totals[lightest] += items[item][0]
+    return shard_entries("windows-latest", [sorted(shard) for shard in shards if shard])
 
 
 def leg_command(suite, word, texts):
@@ -994,14 +1082,17 @@ def flag(listed):
 def write_outputs(windows, macos, cmds, linux=(), extra=()):
     """`cmds` is {OS word: {test: command}}; a Linux list or command map left out is empty. `extra` is more Linux matrix entries."""
     files = sorted(set(windows) | set(macos))
-    matrix = [{"os": name, "files": json.dumps(sorted(listed))}
-              for name, listed in (("windows-latest", windows), ("macos-latest", macos)) if listed]
+    items = windows_items(windows)
+    commands_windows = {**cmds["windows"], **{item: cmds["windows"][entry] for item, (_, entry) in items.items()}}
+    matrix = windows_entries(items)
+    if macos:
+        matrix.append({"os": "macos-latest", "files": json.dumps(sorted(macos))})
     matrix += linux_entries(linux, cmds.get("linux", {})) + list(extra)
     lines = (f"files={json.dumps(files)}\nany={flag(files)}\n"
              f"files_windows={json.dumps(windows)}\nany_windows={flag(windows)}\n"
              f"files_macos={json.dumps(macos)}\nany_macos={flag(macos)}\n"
              f"matrix={json.dumps({'include': matrix})}\n"
-             f"commands_windows={json.dumps(cmds['windows'])}\ncommands_macos={json.dumps(cmds['macos'])}\n"
+             f"commands_windows={json.dumps(commands_windows)}\ncommands_macos={json.dumps(cmds['macos'])}\n"
              f"commands_linux={json.dumps(cmds.get('linux', {}))}\n")
     target = os.environ.get("GITHUB_OUTPUT")
     if target:
