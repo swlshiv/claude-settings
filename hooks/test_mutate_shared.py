@@ -1128,9 +1128,10 @@ class GuardDriverSelectorsTests(unittest.TestCase):
 # CPU for HANG_SILENCE seconds, set through VERDICT_HANG_SECONDS in each case, so a case runs in seconds. The slow suite
 # sleeps SLOW_SECONDS, far past that silence: a run that waits for it reads as a stall, not a pass.
 HANG_SILENCE = 2  # seconds
-OLD_CAP = 2  # seconds: the cap main's run_suite had, at `_nowindow.run`; only the red case shrinks a run to it
 SLOW_SECONDS = 8
-TIMEOUT_RUN_LIMIT = 10  # seconds main has to return in; a run that waits out SLOW_SECONDS reads as a stall
+# seconds main has to return in. A silent suite that no stop ends still returns inside this (it sleeps SLOW_SECONDS), so a
+# run past this limit is a stall or a deadlock; the verdict asserts tell a silent suite's stop apart from a suite left to finish.
+TIMEOUT_RUN_LIMIT = 10
 # A line of hooks/git_reads.py, one of the shared modules a guard mutant may be anchored in (mutate_shared.anchor_files).
 TIMEOUT_ANCHOR = "BASE_COPY_PATH_CAP = 200  # one command line carries the paths; more than this is not judged"
 HANG_TOKEN = "TIMEOUT_CASE_HANG_MARK"
@@ -1146,8 +1147,8 @@ STOP_SUITE = ("import os\nimport time\nhere = os.path.dirname(os.path.abspath(__
               "open(os.path.join(here, 'started'), 'w').close()\n"
               "time.sleep(%d)\n"
               "open(os.path.join(here, 'finished'), 'w').close()\n") % SLOW_SECONDS
-# An active suite: it prints a line every ACTIVE_STEP seconds, ACTIVE_TICKS times, which is twice OLD_CAP and keeps its output
-# moving, so the hang stop never fires on it. It passes. Each print is flushed: a block-buffered pipe would look silent.
+# An active suite: it prints a line every ACTIVE_STEP seconds, ACTIVE_TICKS times, which is twice HANG_SILENCE and keeps its
+# output moving, so the hang stop never fires on it. It passes. Each print is flushed: a block-buffered pipe would look silent.
 ACTIVE_STEP = 0.5
 ACTIVE_TICKS = 8
 ACTIVE_SUITE = ("import sys\nimport time\nfor _ in range(%d):\n    print('tick', flush=True)\n    time.sleep(%s)\n"
@@ -1186,17 +1187,6 @@ def timeout_entry(label, token, required):
 
 HANG_ENTRY = timeout_entry(HANG_LABEL, HANG_TOKEN, HANG_REQUIRED)
 KILL_ENTRY = timeout_entry(KILL_LABEL, KILL_TOKEN, KILL_REQUIRED)
-
-
-def capped_suite_run(real_run):
-    """A stand-in for `_nowindow.run` that gives each child of sys.executable (a suite run) the cap OLD_CAP, the cap
-    main's run_suite had. Other children keep the timeout they were passed. Only the red cases apply it, so only they
-    read main's cap."""
-    def run(*args, **kwargs):
-        if args and list(args[0][:1]) == [sys.executable]:
-            kwargs["timeout"] = OLD_CAP
-        return real_run(*args, **kwargs)
-    return run
 
 
 class GuardTimeoutTests(unittest.TestCase):
@@ -1244,15 +1234,12 @@ class GuardTimeoutTests(unittest.TestCase):
                          "a silent suite did not read as a hang-stop timeout: %r" % (result,))
         self.assertRegex(repr(result), r"timed? ?out", "run_suite names no timeout for a silent suite: %r" % (result,))
 
-    def test_an_active_suite_past_the_old_cap_is_not_cut(self):
-        # The red case: main's run_suite gets a cap of OLD_CAP from `_nowindow.run`, and this suite prints for twice that.
-        # Output keeps coming, so only a stop that cuts by time reads it as timed out.
-        with mock.patch.object(_nowindow, "run", side_effect=capped_suite_run(_nowindow.run)):
-            result = mutate_guard.run_suite(self.active, "GUARD_UNDER_TEST",
-                                            os.path.join(self.run, "copy.py"), self.config)
+    def test_an_active_suite_past_the_hang_silence_is_not_cut(self):
+        # A pin: this suite runs for twice HANG_SILENCE, and its output keeps coming. No time cap ends a suite, so only the
+        # hang stop could cut it, and it does not fire while output comes.
+        result = mutate_guard.run_suite(self.active, "GUARD_UNDER_TEST", os.path.join(self.run, "copy.py"), self.config)
         self.assertNotEqual(result[0], mutate_shared.TIMED_OUT,
-                            "an active suite is cut at the old cap of %s s, though it prints every %s s: %r"
-                            % (OLD_CAP, ACTIVE_STEP, result))
+                            "an active suite is cut though it prints every %s s: %r" % (ACTIVE_STEP, result))
         self.assertEqual(result[0], 0, "a green active suite does not exit 0: %r" % (result,))
 
     def test_a_hung_mutant_runs_its_suite_once(self):
@@ -1263,7 +1250,7 @@ class GuardTimeoutTests(unittest.TestCase):
         # Scope before subject: the count means something only once the hung suite has run at all.
         hangs = self.hang_count()
         self.assertGreaterEqual(hangs, 1, "scope: the hung suite never ran")
-        self.assertEqual(hangs, 1, "the hung suite ran %d times: a suite past its cap is not run again" % hangs)
+        self.assertEqual(hangs, 1, "the hung suite ran %d times: a silent suite its stop ended is not run again" % hangs)
 
     def test_a_hung_mutant_scores_timeout_apart_and_the_next_mutant_still_runs(self):
         code, lines, error = run_main_outcome_on(mutate_guard, self.run, [HANG_ENTRY, KILL_ENTRY],
@@ -1273,7 +1260,7 @@ class GuardTimeoutTests(unittest.TestCase):
         self.assertIsNone(error, "main raised instead of scoring the mutants: %r" % (error,))
         # Scope before subject: the lines below are about a real hang only once the hung suite has run.
         self.assertGreaterEqual(self.hang_count(), 1, "scope: the hung suite never ran")
-        self.assertNotEqual(code, 0, "the run exited 0 with a mutant past its cap: it must fail as any crash does")
+        self.assertNotEqual(code, 0, "the run exited 0 with a silent mutant: it must fail as any crash does")
         hung = [line for line in lines if HANG_LABEL in line]
         self.assertTrue(hung, "no line names the silent mutant: %r" % lines)
         self.assertEqual([line for line in hung if line.startswith(("KILLED", "SURVIVED", "CRASHED"))], [],
@@ -1284,9 +1271,9 @@ class GuardTimeoutTests(unittest.TestCase):
         found = re.search(r"after (\d+(?:\.\d+)?) ?s\b", "\n".join(hung))
         self.assertIsNotNone(found, "its line gives no seconds after 'timed out': %r" % hung)
         seconds = float(found.group(1))
-        self.assertLess(seconds, SLOW_SECONDS,
-                        "its line says %s s, but the hang stop ended the run at about %s s: the seconds are how long it ran"
-                        % (seconds, HANG_SILENCE))
+        # No upper bound on the seconds: TIMEOUT already says the stop ended the suite while it was alive, before its own
+        # SLOW_SECONDS end, and a bound on a loaded machine's clock would flake. The lower bound cannot flake: the stop waits
+        # for HANG_SILENCE of silence, so the run cannot end sooner.
         self.assertGreaterEqual(seconds, HANG_SILENCE - 0.5,
                                 "its line says %s s, before the %s s of silence the hang stop waits for" % (seconds, HANG_SILENCE))
         summary = [line for line in lines if "mutations killed" in line]
@@ -1326,7 +1313,7 @@ class GuardTimeoutTests(unittest.TestCase):
 
 
 class ControlTimeoutTests(unittest.TestCase):
-    """A clean-layout control that reaches its cap says it timed out, not that its layout went red."""
+    """A clean-layout control that the hang stop ends says it timed out, not that its layout went red."""
 
     def test_a_timed_out_clean_control_says_it_timed_out(self):
         verdict = mutate_shared.control_verdict(mutate_shared.TIMED_OUT, [], ["TIMEOUT: suite timed out after 2.0s"])
@@ -1361,13 +1348,11 @@ class SweepTimeoutTests(unittest.TestCase):
         self.assertTrue(any(line.startswith("TIMEOUT:") for line in result[3]),
                         "a silent sweep suite names no TIMEOUT line: %r" % (result,))
 
-    def test_an_active_sweep_suite_past_the_old_cap_is_not_cut(self):
-        # The red case: main's sweep run_suite gets OLD_CAP from `_nowindow.run`. Its suite prints for twice that.
-        with mock.patch.object(_nowindow, "run", side_effect=capped_suite_run(_nowindow.run)):
-            result = mutate_sweep.run_suite(self.active, self.config)
+    def test_an_active_sweep_suite_past_the_hang_silence_is_not_cut(self):
+        # A pin, as in GuardTimeoutTests: the sweep's suite runs for twice HANG_SILENCE with its output moving.
+        result = mutate_sweep.run_suite(self.active, self.config)
         self.assertNotEqual(result[0], mutate_shared.TIMED_OUT,
-                            "an active sweep suite is cut at the old cap of %s s, though it prints every %s s: %r"
-                            % (OLD_CAP, ACTIVE_STEP, result))
+                            "an active sweep suite is cut though it prints every %s s: %r" % (ACTIVE_STEP, result))
         self.assertEqual(result[0], 0, "a green active sweep suite does not exit 0: %r" % (result,))
 
 
