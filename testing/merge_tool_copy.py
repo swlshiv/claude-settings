@@ -8,6 +8,7 @@ merge.py's own load_family calls, so this file holds no list of its own (decisio
     merge_tool_copy.copy_merge_tool(REPO, folder)     # folder/merge/merge.py and folder/merge/merge_lane_lint.py
 """
 import ast
+import glob
 import os
 import shutil
 
@@ -28,6 +29,23 @@ def family_files(repo):
                 raise ValueError("%s line %d: load_family takes no string literal, so the family files cannot be read" % (path, node.lineno))
             names.append(os.path.join("merge", first.value))
     return sorted(set(names))
+
+
+def source_files(repo):
+    """The merge tool's source files, as repository-relative paths with `/`: merge/merge.py, then each merge/merge_*.py, sorted. A glob and no
+    typed list, so a family file a split adds is read by every source scan at once (decision merge-split-by-family). This is the one home of
+    that list: a source scan calls it and names no family file itself."""
+    names = sorted(os.path.basename(path) for path in glob.glob(os.path.join(repo, "merge", "merge_*.py")))
+    return ["merge/merge.py"] + ["merge/" + name for name in names]
+
+
+def source_texts(repo):
+    """(path, text) of each source_files path, read from the checkout `repo`. A file the checkout lacks raises."""
+    texts = []
+    for rel in source_files(repo):
+        with open(os.path.join(repo, *rel.split("/")), encoding="utf-8") as handle:
+            texts.append((rel, handle.read()))
+    return texts
 
 
 def copy_merge_tool(repo, folder):
