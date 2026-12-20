@@ -16,7 +16,7 @@ A capability has one home. Read this page before you build a helper, and remold 
 - the owner's own words from a transcript, and the handoff quotes of them — `hooks/handoff_extract.py:owner_messages`
 - reading source text with comments and strings blanked — `skills/plain-english-map/scripts/lib/source-text.mjs:blankCommentsAndStrings`
 - taking, giving back and lifting a lease in git — `hooks/lease.py`
-- the list of files that make up the guard set, read by install.sh, install.ps1 and the CI scope script — `hooks/guard-set.txt`
+- the list of files that make up the guard set, read by install.sh and the CI scope script — `hooks/guard-set.txt`
 
 ## Code files
 

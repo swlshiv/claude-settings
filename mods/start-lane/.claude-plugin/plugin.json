@@ -1,0 +1,6 @@
+{
+  "name": "start-lane",
+  "version": "0.1.0",
+  "description": "Adds one tool, start_lane, that starts a session by calling the desktop app's start tool from installed code, so a woken turn can start a lane.",
+  "author": { "name": "swlshiv" }
+}

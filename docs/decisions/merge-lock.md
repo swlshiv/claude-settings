@@ -13,9 +13,9 @@ One lock holds each base branch while a merge run works on it. Without a merge q
   run may take it. `LOCK_MAX_HOLD` (6 h from the take) bounds the extensions only.
 - **Extend.** Before each rate-limit wait, `Lock.extend_for` moves the expiry to now + wait + 300 s
   (`retry_net` calls it through `before_wait`). `confirm` also calls it before each undo check (3600 s,
-  `UNDO_CHECK_LOCK_SECONDS`) and each debt check (one Retire suite's `TIMEOUT`, 1800 s, read from
-  `lint/check_debt_retire.py`), both before the claim and again inside the fresh-base proof. A lock with no `extend_for` is left
-  alone. No lint or suite run extends the lock: they run before the take. On a queue run no lock is held at the undo and debt checks before the claim or in the fresh-base proof, so the calls do nothing there. It does nothing when the expiry already covers that time. It stops (`NetStop`) when
+  `UNDO_CHECK_LOCK_SECONDS`), before the claim and again inside the fresh-base proof. `confirm` runs no debt check, so no
+  debt extension exists: the Retire suite's wall `TIMEOUT` is deleted (decision `debt-close-runs-retire`). A lock with no `extend_for` is left
+  alone. No lint or suite run extends the lock: they run before the take. On a queue run no lock is held at the undo check before the claim or in the fresh-base proof, so the calls do nothing there. It does nothing when the expiry already covers that time. It stops (`NetStop`) when
   the lock has expired, when the new expiry passes 6 h from the take, or when the push fails.
 - **Take over.** A live lock stops the run (`Held`). The exception is a holder whose pid is gone on the
   same host, platform and boot. Then one line says the take goes on. A holder that cannot be checked reads

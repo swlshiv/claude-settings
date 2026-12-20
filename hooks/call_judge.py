@@ -757,6 +757,11 @@ def main():
                 why = guard_search_claim.prior_box_refusal([words for _, words in units], payload.get("transcript_path"))
                 if why:
                     return refuse(payload, tool, args, guard_search_claim.PRIOR_BOX_RULE, why)
+                if not payload.get("agent_id"):  # an agent's box is not this session's question
+                    why = guard_search_claim.consult_refusal(question_form.consult_units(args),
+                                                             payload.get("transcript_path"), payload.get("cwd") or "")
+                    if why:
+                        return refuse(payload, tool, args, guard_search_claim.CONSULT_RULE, why)
         elif tool == DATA_TOOL:
             if args.get("action") not in PAGE_WRITE_ACTIONS or not writes_an_item(args):
                 return 0

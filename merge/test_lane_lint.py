@@ -54,7 +54,7 @@ import test_idle_prs as idle  # noqa: E402  the idle-red fake host (IdleHost) an
 from test_merge import LANE_LINT_MARKER, NOT_OWNER, lint_comment  # noqa: E402  the lint comment's one form, in test_merge.py (decision lanes-run-no-full-ci-job)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import merge  # noqa: E402
-from shared_names import GH_DEFAULT_LOGIN  # noqa: E402  the owner's login (hooks/shared_names.py): the token's login and the name a "will not count" line gives
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN  # noqa: E402  the owner's login and its fallback (hooks/shared_names.py): the tokens' logins, and the name a "will not count" line gives
 from hook_catalog import PAGE as CATALOG_PAGE, CONCEPTS_DIR, CONCEPT_BEGIN, CONCEPT_END, is_concept_page, is_generated_page  # noqa: E402  the generated index page the wide clash read drops, the concept block's markers, and their one list (lint/hook_catalog.py)
 sys.path.append(os.path.join(HERE, "..", "janitor"))  # noqa: E402  janitor/sweep.py: the sweep a lane lint runs under a full floor
 import sweep  # noqa: E402
@@ -67,7 +67,7 @@ import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wa
 import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): the lane lint reads the drives first
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
 import _nowindow  # noqa: E402  the one home of the hang stop's default (HANG_SECONDS_DEFAULT, hooks/_nowindow.py)
-from workflow_steps import CHECKS_SUITE_JOBS, job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
+from workflow_steps import CHECKS_SUITE_JOBS, job_block, job_re, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 import mutate_shared  # noqa: E402  the one home of a mutation test run's report (hooks/mutate_shared.py format_report)
 from test_cheap_lints import ALSO_FAILS_ON_BASE, BASE_NOT_READ, PASSES_ON_BASE  # noqa: E402  the three base phrases, one home: lint/test_cheap_lints.py BaseRun
 
@@ -4618,11 +4618,33 @@ CHEAP_CHECK_SCRIPTS = ("lint/hook_catalog.py", "lint/check_retired_names.py", "l
                        "lint/check_ruling_kind.py", "lint/test_check_skill_model_rows.py", "lint/test_check_project_ops_roles.py")
 
 
+def checks_text():
+    with open(CHECKS_YML, encoding="utf-8") as f:
+        return f.read()
+
+
+def checks_jobs(text):
+    """Each job's name under `jobs:` in checks.yml, in file order. The job pattern is workflow_steps.job_re."""
+    top = re.search(r"^jobs:", text, re.M)
+    return [re.match(r"  ([\w-]+):", m.group(0)).group(1) for m in job_re(r"[\w-]+").finditer(text, top.end() if top else 0)]
+
+
+def steps_named(name):
+    """(job, step block) of each step named `name` in any job of checks.yml. step_blocks and step_key read them, so a commented-out line is no step."""
+    text = checks_text()
+    return [(job, st) for job in checks_jobs(text) for st in step_blocks(job_block(text, job) or "") if step_key(st, "name") == name]
+
+
+def steps_running(script):
+    """(job, step name) of each step in any job of checks.yml whose run: calls `script`, in file order."""
+    text = checks_text()
+    return [(job, step_key(st, "name")) for job in checks_jobs(text) for st in step_blocks(job_block(text, job) or "")
+            if re.search(r"(?m)^\s*python3 %s(\s|$)" % re.escape(script), run_body(st) or "")]
+
+
 def cheap_check_steps(script):
     """The names of job checks' steps whose run: calls `script`, read from checks.yml. The one home of the six's names: the stamp test and the ready cases read it."""
-    with open(CHECKS_YML, encoding="utf-8") as f:
-        block = job_block(f.read(), "checks")
-    return [step_key(st, "name") for st in step_blocks(block) if re.search(r"(?m)^\s*python3 %s(\s|$)" % re.escape(script), run_body(st) or "")]
+    return [name for job, name in steps_running(script) if job == "checks"]
 
 
 # A script that runs in more than one step of job checks: its cheap check is the step named here, by its declared name. The other step runs
@@ -5872,12 +5894,32 @@ class BatchHeadMutation(LaneFixture):
 
 class PreReadyDeclared(unittest.TestCase):
     """The repo's own pre-ready list: merge.readyChecks in .github/stamp.json names the steps the pre-ready run runs, each bare (a step of
-    job checks) or qualified `<job>:<step>`, and bin/ci-job reads each one as a step of its job (`<job> --plan --step NAME`). Reads the repo's files; runs no lint."""
+    job checks) or qualified `<job>:<step>`, and bin/ci-job reads each one as a step of its job (`<job> --plan --step NAME`). Reads the repo's files; runs no lint.
+    The cases name a step by its checks.yml name and take the job from checks.yml (row_for), so a step moved to another job moves its row with it."""
 
     root = os.path.dirname(HERE)
 
     def declared(self):
         return real_ready_checks()
+
+    def row_for(self, name):
+        """The merge.readyChecks row of the checks.yml step `name`: the bare name in job checks, else `<job>:<name>`. Two scope asserts, one cause each:
+        no job holds the step, or more than one does, so no one row is the step's."""
+        found = steps_named(name)
+        self.assertTrue(found, "scope: no job of checks.yml holds a step named %r" % name)
+        self.assertEqual(len(found), 1, "scope: %d steps named %r sit in jobs %s, not one" % (len(found), name, ", ".join(job for job, _ in found)))
+        job = found[0][0]
+        return name if job == "checks" else "%s:%s" % (job, name)
+
+    def cheap_row(self, script):
+        """The row of the cheap check that runs `script`: the step CHEAP_CHECK_STEP names when a script has two, else its only step, in any job."""
+        names = [name for _job, name in steps_running(script)]
+        want = CHEAP_CHECK_STEP.get(script)
+        if want is None:
+            self.assertEqual(len(names), 1, "scope: %d steps of checks.yml run %s (%s), and CHEAP_CHECK_STEP names none of them" % (len(names), script, ", ".join(names)))
+            want = names[0]
+        self.assertIn(want, names, "scope: CHEAP_CHECK_STEP names %r, which does not run %s (the steps that do: %s)" % (want, script, ", ".join(names)))
+        return self.row_for(want)
 
     def assert_ci_job_reads(self, entry):
         job, step = job_and_step(entry)
@@ -5890,34 +5932,32 @@ class PreReadyDeclared(unittest.TestCase):
         declared = self.declared()
         self.assertTrue(declared, "the repo's .github/stamp.json declares no merge.readyChecks, so the pre-ready run has no declared steps")
         for name in DECLARED_READY:
-            self.assertIn(name, declared, "merge.readyChecks does not name the checks step %r" % name)
+            row = self.row_for(name)
+            self.assertIn(row, declared, "merge.readyChecks does not name %r, the row of the checks step %r" % (row, name))
         for entry in declared:
             self.assert_ci_job_reads(entry)
 
-    def test_pre_ready_the_declared_list_names_the_scaffold_suite_under_checks_2(self):
-        live = SCAFFOLD_READY.replace("checks-rest:", "checks-2:")  # the suite lives in a lint job that runs on a draft; the fixtures above keep a synthetic checks-rest job
+    def test_pre_ready_the_declared_list_names_the_scaffold_suite_under_the_job_that_holds_it(self):
+        live = self.row_for(SCAFFOLD_STEP)  # the row checks.yml gives the suite, whichever job holds it
         self.assertIn(live, self.declared(), "merge.readyChecks does not name the scaffold suite as %r, so the pre-ready run does not read it" % live)
         self.assert_ci_job_reads(live)
 
     def test_pre_ready_the_declared_list_names_the_code_check_step_ci_job_reads(self):
         """The code-check step is a ready check, so a ruff error or a pinned tool's bug fails the draft's ready run, not CI after the draft goes ready."""
-        with open(CHECKS_YML, encoding="utf-8") as f:
-            block = job_block(f.read(), "checks")
-        steps = [st for st in step_blocks(block) if step_key(st, "name") == CODE_CHECK_READY]
-        self.assertEqual(len(steps), 1, "scope: checks.yml job checks holds %d steps named %r, not one" % (len(steps), CODE_CHECK_READY))
-        self.assertEqual(step_key(steps[0], "uses"), "$/actions/code-check", "scope: the %r step is not the local code-check action" % CODE_CHECK_READY)
-        self.assertIn(CODE_CHECK_READY, self.declared(), "merge.readyChecks does not name %r, so the ready run never runs the code check" % CODE_CHECK_READY)
-        self.assert_ci_job_reads(CODE_CHECK_READY)
+        row = self.row_for(CODE_CHECK_READY)
+        [(_job, block)] = steps_named(CODE_CHECK_READY)  # row_for asserted one step
+        self.assertEqual(step_key(block, "uses"), "$/actions/code-check", "scope: the %r step is not the local code-check action" % CODE_CHECK_READY)
+        self.assertIn(row, self.declared(), "merge.readyChecks does not name %r, so the ready run never runs the code check" % row)
+        self.assert_ci_job_reads(row)
 
     def test_pre_ready_the_declared_list_names_the_six_cheap_checks_by_their_workflow_step(self):
-        """Each of the six CI-only checks is named in merge.readyChecks under the step name checks.yml gives the step that runs its script, and bin/ci-job reads that name."""
+        """Each of the six CI-only checks is named in merge.readyChecks by the row that checks.yml gives the step running its script, and bin/ci-job reads that row's step in its job."""
         declared = self.declared()
         for script in CHEAP_CHECK_SCRIPTS:
             with self.subTest(script=script):
-                name = cheap_check_step(script)
-                self.assertIsNotNone(name, "no cheap-check step of job checks runs %s: CHEAP_CHECK_STEP names %r, and its steps are %r" % (script, CHEAP_CHECK_STEP.get(script), cheap_check_steps(script)))
-                self.assertIn(name, declared, "merge.readyChecks does not name %r, the step that runs %s, so the draft's ready run never reads it" % (name, script))
-                self.assert_ci_job_reads(name)
+                row = self.cheap_row(script)
+                self.assertIn(row, declared, "merge.readyChecks does not name %r, the row of the step that runs %s, so the draft's ready run never reads it" % (row, script))
+                self.assert_ci_job_reads(row)
 
 
 class PreReadyBaseRun(CiJobStub, unittest.TestCase):
@@ -6532,6 +6572,7 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
     setUp mirrors LaneLint.setUp, because subclassing LaneLint would run its cases again."""
 
     OWNER_TOKEN = "lintpass-owner-token-7c2e91d4"  # a fake token, unique to this suite: the owner's login's token in the fake gh
+    FALLBACK_TOKEN = "lintpass-fallback-token-3d19a7f0"  # a fake token, unique to this suite: the fallback login's token in the fake gh
 
     @classmethod
     def setUpClass(cls):
@@ -6567,6 +6608,10 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         """Seed the fake gh with OWNER_TOKEN for the owner's login, and turn its call labels on (labels.log). `more` is more fake state, such as checks_seq."""
         tm.GhHalf.set(self, auth_tokens={GH_DEFAULT_LOGIN: self.OWNER_TOKEN}, label_calls=True, **more)
 
+    def seed_owner_and_fallback_tokens(self, **more):
+        """Seed the fake gh with OWNER_TOKEN for the owner's login and FALLBACK_TOKEN for the fallback login, and turn the call labels on. `more` is more fake state, such as post_not_found_logins."""
+        tm.GhHalf.set(self, auth_tokens={GH_DEFAULT_LOGIN: self.OWNER_TOKEN, GH_FALLBACK_LOGIN: self.FALLBACK_TOKEN}, label_calls=True, **more)
+
     def call_labels(self):
         """Each gh call the fake answered, with labels on: {argv, label, input_has_token}, oldest first. label is owner, none or other (test_merge.py label_call)."""
         path = os.path.join(self.state, "labels.log")
@@ -6583,6 +6628,10 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
     def post_labels(self):
         """The label of each PASS post the fake answered, oldest first."""
         return [c["label"] for c in self.call_labels() if self.is_pass_post(c["argv"])]
+
+    def post_logins(self):
+        """The login whose token each PASS post carried, oldest first, a refused post too (None when the post carried no seeded token)."""
+        return [c["login"] for c in self.call_labels() if self.is_pass_post(c["argv"])]
 
     def files_with(self, marker):
         """-> the files under this case's folder that hold `marker`, by path from it. The fake gh's state folder is left out: its seed holds the marker, and its logs are read as argv."""
@@ -6689,6 +6738,16 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         lines = [l for l in out.splitlines() if "will not count" in l]
         self.assertEqual(lines, [], "the active login is the owner's, so the PASS counts, and a line still says it will not:\n" + out)
 
+    def test_when_the_token_read_fails_on_the_owners_fallback_login_no_line_says_it_will_not_count(self):  # the fallback login's MEMBER comment counts, so a "will not count" line is false for it; its green control is the case above
+        tm.install_gh_shim(self)
+        tm.GhHalf.set(self, login=GH_FALLBACK_LOGIN, checks_seq=[[("touched", "pass", "")]], label_calls=True)  # the active login is the owner's fallback; no owner token is seeded
+        self.use_ci_job(PASSING, 0)
+        rc, out = self.lane("--lane-lint", "7", host=merge.Host())
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.post_labels(), ["none"], "precondition: the PASS post did not go under the active login with no token:\n" + out)
+        lines = [l for l in out.splitlines() if "will not count" in l]
+        self.assertEqual(lines, [], "the active login is the owner's fallback, so the PASS counts, and a line still says it will not:\n" + out)
+
     def test_the_owner_token_reaches_no_stream_argv_file_or_comment_body(self):  # the scope (the owner-token post) is checked first; the leak checks below it are a guard, green on the old code, which posts with no token
         tm.install_gh_shim(self)
         self.seed_owner_token(checks_seq=[[("touched", "pass", "")]])
@@ -6726,6 +6785,38 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         self.assert_pass_comment(posted, head, out)
         lines = [l for l in out.splitlines() if "will not count" in l]
         self.assertTrue(any(GH_DEFAULT_LOGIN in l for l in lines), "the retried PASS posted under the active login, and no line says it will not count and names %s:\n%s" % (GH_DEFAULT_LOGIN, out))
+
+    def test_a_pass_post_the_owner_login_answers_not_found_posts_once_more_as_the_fallback_login(self):  # red on the old code: the 404 is no retry, so the PASS is not posted
+        tm.install_gh_shim(self)
+        self.seed_owner_and_fallback_tokens(checks_seq=[[("touched", "pass", "")]], post_not_found_logins=[GH_DEFAULT_LOGIN])  # GitHub answers 404 Not Found to a post that carries the owner's token
+        head = self.head("feat")
+        self.use_ci_job(PASSING, 0)
+        rc, out = self.lane("--lane-lint", "7", host=merge.Host())
+        self.assertEqual(self.post_logins(), [GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN], "a post GitHub answered 404 Not Found for the owner's token did not post once more as the fallback login:\n" + out)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("was not posted", out, "the fallback login's post went through, and a line still says the PASS was not posted:\n" + out)
+        posted = [(p["n"], p["body"]) for p in (tm.GhHalf.gh_state(self, "posted") or [])]
+        self.assert_pass_comment(posted, head, out)
+
+    def test_a_pass_post_that_the_owner_login_and_the_fallback_login_both_answer_not_found_stops_after_the_second(self):  # red on the old code: one post is attempted, not two
+        tm.install_gh_shim(self)
+        self.seed_owner_and_fallback_tokens(checks_seq=[[("touched", "pass", "")]], post_not_found_logins=[GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN])
+        self.use_ci_job(PASSING, 0)
+        rc, out = self.lane("--lane-lint", "7", host=merge.Host())
+        self.assertEqual(self.post_logins(), [GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN], "a 404 on the owner's token and then on the fallback's did not make exactly those two posts, in that order:\n" + out)
+        self.assertIn("was not posted", out, "the second 404 did not stop the PASS post with its reason:\n" + out)
+        self.assertEqual(tm.GhHalf.gh_state(self, "posted") or [], [], "a comment was kept though both posts were refused:\n" + out)
+
+    def test_a_rejected_owner_token_retries_under_the_active_login_never_the_fallback_login(self):  # control: green on the old code, since the 401 path is unchanged; the fallback token is seeded, so a retry widened to it would post a second 401 and no comment
+        tm.install_gh_shim(self)
+        self.seed_owner_and_fallback_tokens(checks_seq=[[("touched", "pass", "")]], post_rejects_token=True)  # GitHub answers 401 to a post that carries the owner's token, and to one that carries the fallback's
+        head = self.head("feat")
+        self.use_ci_job(PASSING, 0)
+        rc, out = self.lane("--lane-lint", "7", host=merge.Host())
+        self.assertEqual(self.post_logins(), [GH_DEFAULT_LOGIN, None], "a post GitHub rejected for the owner's token did not retry once under the active login, or the retry went under another login:\n" + out)
+        self.assertEqual(rc, 0, out)
+        posted = [(p["n"], p["body"]) for p in (tm.GhHalf.gh_state(self, "posted") or [])]
+        self.assert_pass_comment(posted, head, out)
 
     def test_the_token_read_takes_no_gh_token_from_the_parent_environment(self):  # red on the old code: `gh auth token --user` inherits the parent's GH_TOKEN
         tm.install_gh_shim(self)

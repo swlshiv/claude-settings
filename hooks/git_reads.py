@@ -54,7 +54,7 @@ def fetch_remote(where: str, remote: str, timeout: int = 10, prune: bool = False
     wants a login fails at once, not at the timeout. `prune` also deletes the tracking refs of branches the remote no
     longer has (`--prune`), for a caller that must not trust a ref the remote dropped. A refused, failed or timed-out
     fetch is False."""
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     for flags in (_FETCH_QUIET_FLAGS, ()):
         try:
             done = _nowindow.run(
@@ -72,7 +72,7 @@ def ls_remote_heads(where: str, remote: str):
     """The branch-head shas of `remote`'s live branches (`git ls-remote --heads <remote>`), read in `where`; the clone
     need not hold them. None when the read failed or timed out, so a caller can tell an empty remote from no answer. A
     prompt is switched off, as in `fetch_remote`. The read takes `_git`'s timeout."""
-    done = _git(where, "ls-remote", "--heads", remote, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    done = _git(where, "ls-remote", "--heads", remote, env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
     if done is None or done.returncode != 0:
         return None
     return [fields[0] for fields in (line.split() for line in done.stdout.splitlines()) if len(fields) == 2]

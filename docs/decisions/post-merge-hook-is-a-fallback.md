@@ -11,7 +11,6 @@ Why: a hook written on 2026-10-15, when symlinks failed, ran after merges on 202
 ## Limits
 
 - A marked hook in a clone that install.ps1 never runs against stays until a run there.
-- The old PowerShell body of install.ps1 still holds the code that wrote the hook. The thin start never reaches it, and migration step 5 deletes it.
 
 Kind: build
 Plan: docs/decisions/post-merge-hook-is-a-fallback.md#the-ruling (windows)

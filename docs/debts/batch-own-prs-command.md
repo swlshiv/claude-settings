@@ -6,6 +6,10 @@
 
 **Decision.** `session-tiers` (the 20:46 CST Dec 13 window rulings, and item 3 of the batch design).
 
+**Plan.** Not built (2026-12-20). A `--own` list on `combine_train.py --build` takes the session's own pull requests. It takes only reviewed ones on a main base. It runs main's `ci-scope.sh` on each member's files (`SCOPE_FILES`) and leaves out one that turns every check on. It refuses a pull request whose body lacks this session's link. It builds a local branch and pushes nothing. A queued pull request past the window may join. A cloud session cannot build where main has a merge queue.
+
+**Measured.** An agent's REST read on 2026-12-20, not checked again: three batches of Dec 13 and 14 took 161, 331 and 82 minutes from ready to merged, against 138, 120 and 55 for single pull requests readied in the same hour. Three batches are too few to settle it.
+
 **Retire.** `merge/test_combine_train.py::BuildControls.test_a_session_builds_a_train_from_the_prs_it_names` (red first, the case does not exist yet): a session names its own ready PRs, and the build takes only those, leaving every other session's lane-lint rows out. A PR the session did not open is refused. Not built.
 
 Seen: 2026-12-17 x1

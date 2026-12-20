@@ -758,7 +758,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         _m.say(f"PASS: lint of {short} against {base} passes{named}{counts}{'; ' + mutate if mutate else ''}. {tail}", *pin_notes, *report_lines)
         if target.isdigit():  # a ref or commit has no pull request to carry the comment
             n = int(target)
-            host.post_as = _m.GH_DEFAULT_LOGIN  # only the owner's login counts as a PASS; a fake host takes the attribute and ignores it
+            host.post_as = _m.GH_DEFAULT_LOGIN  # only the owner's logins count as a PASS; a 404 retries as the fallback login; a fake host takes the attribute and ignores it
             try:
                 host.post_comment(n, _m.lint_body(n, head))
             except _m.Stop as e:  # the lint stands; only the proof on the PR is missing, so say how to get it

@@ -867,6 +867,13 @@ class StepSelect(Job):
         self.assertEqual(rc, 2, out)
         self.assertFalse(os.path.exists(os.path.join(self.root, "ran.txt")), out)
 
+    def test_a_named_run_step_that_exits_two_reads_unknown_and_exits_two(self):
+        """A named run's exit 2 is a read that could not run, as a named local action's probe exit 2 is (bin/ci-job local_action):
+        the row reads unknown and the run exits 2, never FAIL."""
+        rc, lines, out = self.run_job(step("two", "exit 2"), args=("--step", "two"))
+        self.assertEqual(by_step(lines).get("two"), "unknown", "a named run that exits 2 does not read unknown\n" + out)
+        self.assertEqual(rc, 2, "a named run that exits 2 does not exit 2, the unknown code\n" + out)
+
     def test_a_named_pull_request_step_with_no_base_is_one_unknown_line_and_exit_two(self):
         rc, lines, out = self.run_job(step("pr", "echo pr > pr.txt", **{"if": self.PR}), args=("--step", "pr"))
         self.assertEqual(self.verdicts(lines), ["unknown"], out)
@@ -3007,6 +3014,25 @@ class Shallow(Job):
         self.clone()
         rc, lines, out = self.run_job(step("ok", "true"))
         self.assertEqual((rc, self.verdicts(lines), self.shallow()), (0, ["PASS"], "true"), out)
+
+    SILENT_UNDO = "Silent undo check"  # the ready row's declared name (merge.readyChecks in .github/stamp.json)
+    SILENT_UNDO_RUN = 'python3 "%s" --upstream origin/main --head HEAD --strict' % os.path.join(HERE, "check_silent_undo.py")  # checks.yml's step
+
+    def test_a_silent_undo_ready_row_on_a_shallow_clone_reads_unknown_and_exits_two(self):
+        """The ready row (--step, as merge's ready pass runs it) on a clone that stays shallow: the check reads UNKNOWN, a read
+        that could not run, so the row reads unknown and the run exits 2, never FAIL (decision silent-undo-check-design)."""
+        self.clone()
+        self.remove_origin()
+        self.assertEqual(self.shallow(), "true", "premise: the clone is not shallow")
+        rc, lines, out = self.run_job(step(self.SILENT_UNDO, self.SILENT_UNDO_RUN), job="checks",
+                                      args=("--pinned", "--step", self.SILENT_UNDO, "--base", "origin/main", "--scoped"))
+        self.assertEqual(by_step(lines).get(self.SILENT_UNDO), "unknown", "the shallow silent undo row does not read unknown\n" + out)
+        self.assertEqual(rc, 2, "the shallow silent undo row exits %d, not the unknown code 2\n%s" % (rc, out))
+        row = next((ln for ln in lines if ln.startswith("unknown") and self.SILENT_UNDO in ln), "")
+        self.assertIn(" log=", row, "the shallow silent undo row names no log of the step's output\n" + out)
+        with open(row.rpartition(" log=")[2], encoding="utf-8") as f:  # a run step's output goes to the log its row names, not under the row
+            step_output = f.read()
+        self.assertIn("silent-undo: UNKNOWN", step_output, "the exit 2 has no silent undo UNKNOWN line in the step's log, so another cause made it\n" + step_output)
 
 
 def checks_step(name, job="checks"):
@@ -6600,10 +6626,12 @@ class CarryUnmappedDelta(unittest.TestCase):
         return mod.carry_delta_read(root, a_head, a_tree, b_tree)["picked"]
 
     # Named failure: an unmapped delta carries the selector's suite, because an output an unmapped path does not set reads as a flag off:
-    # the skip outputs (UNMAPPED_FLAGS), pr_full (false on a draft pull request), and suites (a list, or `all`, which is not `true`).
+    # the skip outputs (UNMAPPED_FLAGS), pr_full (false on a draft pull request), suites (a list, or `all`, which is not `true`), and
+    # install_pr (false on any path the install suite does not read).
     def test_an_unmapped_delta_with_the_skip_outputs_set_carries_no_suite(self):
         for label, flags in (("the skip outputs", UNMAPPED_FLAGS), ("pr_full false", {**UNMAPPED_FLAGS, "pr_full": "false"}),
-                             ("suites all", {**UNMAPPED_FLAGS, "suites": "all"})):
+                             ("suites all", {**UNMAPPED_FLAGS, "suites": "all"}),
+                             ("install_pr false", {**UNMAPPED_FLAGS, "install_pr": "false"})):
             with self.subTest(label):
                 picked = self.carried(flags)
                 self.assertIsNone(picked, f"an unmapped delta with {label} carries {sorted(picked or ())}: that output is not in SCOPE_APART")
@@ -6646,6 +6674,18 @@ class ProgramNamed(unittest.TestCase):
 
     def test_empty_args_name_no_program(self):
         self.assertFalse(program_named([], "claude"), "empty args name claude")
+
+
+class SuiteLineBehindVerdict(unittest.TestCase):
+    """A CI step that wraps its suite in bin/verdict for the hang stop (decision hang-stop) names the same suite as the bare line, so lane
+    lint still picks and carries it (decision lanes-run-no-full-ci-job)."""
+
+    def test_a_wrapped_suite_line_names_its_suite(self):
+        mod = load_ci_job()
+        wrapped = step("beat", "bin/verdict python3 hooks/test_s.py")
+        self.assertEqual(mod.suite_paths(wrapped), ["hooks/test_s.py"], "lane lint picks the wrapped suite")
+        self.assertEqual(mod.carry_suites(wrapped), ["hooks/test_s.py"], "the wrapped step carries a saved pass as the bare line does")
+        self.assertEqual(mod.suite_paths(step("lint", "bin/verdict python3 lint/test_s.py")), [], "a wrapped lint line is no suite")
 
 
 class SuitesTermCondition(unittest.TestCase):

@@ -109,10 +109,10 @@ deletes it sees no hold), at the next report or the owner's next typed prompt fo
 negate it keeps it. An old model-less file ends on `opus off` and its `until` only.
 A step grant also lifts that spawn, and nothing else: the owner's grant that triage writes on the lane's
 roadmap step (decision agent-model-cap). It lifts the model its `words` field names, Opus or Fable. take() reads it only
-on a spawn refusal that no held model lifted, from the local ref origin/roadmap in the call's cwd, never fetched: one git
-grep for the lane id, one git show per hit. The lane id is session_<x> for env CLAUDE_CODE_REMOTE_SESSION_ID=cse_<x>, else the
+on a spawn refusal that no held model lifted, from the local ref origin/<record branch> in the call's cwd, never fetched: one
+git cat-file --batch read of the step folder (lint/ruled_store.py step_records). The lane id is session_<x> for env CLAUDE_CODE_REMOTE_SESSION_ID=cse_<x>, else the
 payload's session id. Exactly one step must bind the lane, with status not done and a grant whose role
-is null or the spawn's role. A record that names the lane and cannot be read logs STEP_UNREAD.
+is null or the spawn's role. A record that names the lane and has the wrong shape, or a step file that is no JSON object when no record lifts, logs STEP_UNREAD.
 A file that is missing, unreadable or corrupt is no override. take() never raises into the guard: an
 error means no override, so the refusal stands.
 
@@ -1574,47 +1574,48 @@ def _grant_family(grant):
 
 def _take_step(session_id, spawn_role, cwd, family="opus"):
     """STEP_LIFTED when the one step bound to this lane grants a spawn of spawn_role on the model `family`, STEP_UNREAD
-    when a record that names the lane cannot be read or has the wrong shape, else None. A grant lifts the model its words
-    name (_grant_family), Opus or Fable alike. Sets _step_read to the step the decision names."""
+    when a record that names the lane has the wrong shape, or a step file is no JSON object and no record lifts, else
+    None. A grant lifts the model its words name (_grant_family), Opus or Fable alike. Sets _step_read to the step
+    (or the unreadable file) the decision names."""
     global _step_read
     _step_read = None
     lane = _lane_id(session_id)
     if lane is None or not isinstance(cwd, str) or not cwd:
         return None
-    import git_reads  # lazy: only a spawn refusal that no held model lifted needs it
-    hits = git_reads._git(cwd, "grep", "-l", "-F", "-e", lane, STEP_REF, "--", STEP_DIR)
-    if hits is None or hits.returncode != 0:
-        return None  # no ref, no repository, no hit or a git error: no lift
+    from guard_core import lint_dir  # lazy: only a spawn refusal that no held model lifted needs the step reader
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.insert(0, lint)
+    import ruled_store  # lint/ruled_store.py, the one reader of the step folder
+    import ruling_home  # hooks/ruling_home.py, the one home of the git read timeout
+    records, state, bad = ruled_store.step_records(cwd, ruling_home.GIT_TIMEOUT)
+    if state != "ok":
+        return None  # no ref, no repository, no steps folder or a git error: no lift
     bound = []
-    for name in hits.stdout.splitlines():
-        if not name.strip():
-            continue
-        _step_read = name.rsplit("/", 1)[-1]
-        shown = git_reads._git(cwd, "show", name)
+    for slug in sorted(records):
+        step = records[slug]
+        if step.get("lane") != lane:
+            continue  # the id appears in another field or as part of a longer id
+        _step_read = slug + ".json"
         try:
-            if shown is None or shown.returncode != 0:
-                raise ValueError("unread")
-            step = json.loads(shown.stdout)
-            if not isinstance(step, dict):
-                raise ValueError("not a record")
-            if step.get("lane") != lane:
-                continue  # the id appears in another field or as part of a longer id
             grants = step.get("grants", [])
             if not isinstance(grants, list) or not isinstance(step.get("status"), str):
                 raise ValueError("record shape")
             roles = [(_grant_role(grant), _grant_family(grant)) for grant in grants]
         except (ValueError, KeyError, TypeError, AttributeError):
             return STEP_UNREAD
-        bound.append((str(step.get("id") or _step_read), step["status"], roles))
+        bound.append((str(step.get("id") or slug), step["status"], roles))
     _step_read = None
-    if len(bound) != 1:
-        return None  # no step or two steps bind the lane: no lift
-    step_id, status, roles = bound[0]
-    role = str(spawn_role).lower()
-    if status == "done" or not any((r is None or r == role) and held == family for r, held in roles):
-        return None
-    _step_read = step_id
-    return STEP_LIFTED
+    if len(bound) == 1:
+        step_id, status, roles = bound[0]
+        role = str(spawn_role).lower()
+        if status != "done" and any((r is None or r == role) and held == family for r, held in roles):
+            _step_read = step_id
+            return STEP_LIFTED
+    if bad:
+        _step_read = sorted(bad)[0]
+        return STEP_UNREAD  # a step file that is no JSON object may name the lane: refused, and logged as unread
+    return None  # no step or two steps bind the lane, or the grant lifts nothing here
 
 
 def step_read():
