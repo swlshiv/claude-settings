@@ -42,9 +42,6 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies tracked folders into a scratch repo; rm_tree removes the run folder
-
-CLASS_SHARD = os.path.join(HERE, "..", ".github", "scripts", "class-shard.py")  # the Windows step's runner for one shard of a class unit
-SHARDS_PY = os.path.join(HERE, "..", "testing", "shards.py")  # the one shard helper, which class-shard.py and MERGE_SHARD both use
 SCRIPT = os.environ.get("TOUCHED_TESTS") or os.path.join(HERE, "..", ".github", "scripts", "touched-tests.py")
 # The reason keys a skipped line carries: a word from each bucket's reason, never a whole sentence.
 HEAVY_KEY = re.compile(r"heavy|shard", re.IGNORECASE)
@@ -3187,6 +3184,10 @@ def shard_fixture_text(with_main=True):
     if with_main:
         lines += ['if __name__ == "__main__":', "    unittest.main()", ""]
     return "\n".join(lines)
+
+
+CLASS_SHARD = os.path.join(HERE, "..", ".github", "scripts", "class-shard.py")  # the Windows step's runner for one shard of a class unit
+SHARDS_PY = os.path.join(HERE, "..", "testing", "shards.py")  # the one shard helper, which class-shard.py and MERGE_SHARD both use
 
 
 class ClassShardRunner(SelectorBase):
