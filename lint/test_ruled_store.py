@@ -1885,8 +1885,8 @@ INCIDENTS = (  # two readers found out of line once; each replay test checks tha
     ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
 )
 KEPT = {
-    ("hooks/guard_merge.py", "<module>"): "_STEP_FILE, the pattern that matches a step file path in an edit; no pull request moves it yet (docs/notes/step-readers-kept-no-pr.md)",
-    ("hooks/guard_merge.py", "_written_texts"): "matches a written step file path with _STEP_FILE; no pull request moves it yet (docs/notes/step-readers-kept-no-pr.md)",
+    ("hooks/guard_merge.py", "<module>"): "_STEP_FILE, the pattern that matches a step file path in an edit; no pull request moves it yet",
+    ("hooks/guard_merge.py", "_written_texts"): "matches a written step file path with _STEP_FILE; no pull request moves it yet",
     ("skills/project-ops/scripts/check_runner_state.py", "<module>"): "HOME, the runner-state file on origin/roadmap that the runner check reads; the callers item moves it",
     ("skills/project-ops/scripts/check_runner_state.py", "handoff_problems"): "names the runner-state file on origin/roadmap in a message that asks for a pointer line; the callers item moves it",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
