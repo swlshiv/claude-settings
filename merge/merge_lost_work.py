@@ -51,7 +51,7 @@ def review_tally(h, since, split=None):
                     counts = t["rounds"].setdefault((i, model), {})
                     counts[verdict] = counts.get(verdict, 0) + 1
                     first.setdefault(i, verdict)
-            seen |= {i for i, _m, _v in mine}
+            seen |= {i for i, _model, _v in mine}
         if first.get(1) == "FAIL":
             t["follow"][{"PASS": 0, "FAIL": 1}.get(first.get(2), 2)] += 1
     out = []
