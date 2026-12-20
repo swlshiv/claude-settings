@@ -2889,6 +2889,15 @@ def successor_tree(name, selector_text=None):
     return os.path.join(tree, ".github", "scripts", "ci-scope.sh")
 
 
+def readme_pick_run(picked, text, scope_files=None):
+    """A queue run with a proven base whose diff is README.md alone, beside the suite `picked`, a stub whose source is `text`. The real
+    checks.yml is in the base, so the step that runs each suite is there for the script to read. `scope_files` is SCOPE_FILES."""
+    with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+        workflow = f.read()
+    return run(["README.md"], event="merge_group", base="auto", existing=["README.md", picked, ".github/workflows/checks.yml"],
+               base_texts={picked: text, ".github/workflows/checks.yml": workflow}, scope_files=scope_files)
+
+
 @unittest.skipUnless(BASH, "bash not on PATH")
 class SuitesOutput(FlagAsserts, unittest.TestCase):
     """The `suites` output: the space-padded list of the test suites this run runs, or `all` (every suite step runs). Each case names one
@@ -3020,6 +3029,17 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
                     self.assertEqual(self.suites_of(got), "all", f"a changed path that product code may read and no suite names makes a code run run every suite on {event}: {self.suites_of(got)!r}")
             got = run(["hooks/limits.py"], event=event, base="auto", existing=["hooks/limits.py"], **mode)
             self.assertNotEqual(self.suites_of(got), "all", f"control on {event}: a .py change alone narrows the run, so the `all` above is the data path's doing")
+
+    def test_a_picked_suite_whose_step_is_gated_on_code_turns_code_on(self):
+        # Named failure: a queue run on a README.md change picks lint/test_all_jobs_passed.py, because the suite reads README.md. Its step
+        # in checks-3 runs when the suite is picked and `code` is on, and the README row leaves `code` off, so the picked suite is skipped.
+        # Control: the same run with a suite that reads no path picks no suite by name, and `code` stays off.
+        got = readme_pick_run("lint/test_all_jobs_passed.py", 'open("README.md")\n')
+        self.assertIn(" lint/test_all_jobs_passed.py ", self.suites_of(got), f"precondition: the suite that reads README.md is picked: {got}")
+        self.assertEqual(got.get("code"), "true", f"a picked suite whose step is gated on code turns code on for its run: {got}")
+        self.assertFlags(got, want_false=["shell_macos", "pointer_windows"])  # no suite step is gated on either flag, so a pick never sets them
+        got = readme_pick_run("lint/test_all_jobs_passed.py", "import os\n")
+        self.assertEqual(got.get("code"), "false", f"control: no suite is picked by name, so the README row's code stays off: {got}")
 
 
 def suite_steps(text, job):
