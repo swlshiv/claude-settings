@@ -1813,6 +1813,62 @@ class LongPathListTests(RepoCase):
                          "read %r, want (None, 'unreadable')" % (LONG_LIST, listed))
 
 
+class RulingPathTests(unittest.TestCase):
+    def test_ruling_path_is_the_store_folder_then_the_id_and_json(self):
+        ruling_path = getattr(ruled_store, "ruling_path", None)
+        self.assertIsNotNone(ruling_path, "lint/ruled_store.py has no ruling_path, so a ruling file's path has no one home")
+        self.assertEqual(ruling_path("own-12"), ruled_store.STORE_DIR + "own-12.json",
+                         "ruling_path('own-12') is not STORE_DIR, the id and .json joined")
+
+
+class HasRulingTests(unittest.TestCase):
+    def home_has_ruling(self):
+        has_ruling = getattr(ruled_store, "has_ruling", None)
+        self.assertIsNotNone(has_ruling, "lint/ruled_store.py has no has_ruling, so a ruling file's presence has no one home")
+        return has_ruling
+
+    def test_has_ruling_is_true_when_cat_file_exits_0(self):
+        has_ruling = self.home_has_ruling()
+
+        def answer(argv):
+            return (0, "")
+
+        self.assertTrue(has_ruling("c0ffee", "own-12", answer), "has_ruling is not True when cat-file -e exits 0")
+
+    def test_has_ruling_is_false_when_cat_file_exits_nonzero(self):
+        has_ruling = self.home_has_ruling()
+
+        def answer(argv):
+            return (128, "fatal: path not in tree")
+
+        self.assertFalse(has_ruling("c0ffee", "own-12", answer), "has_ruling is not False when cat-file -e exits nonzero")
+
+    def test_has_ruling_asks_cat_file_for_the_commit_and_the_ruling_path(self):
+        has_ruling = self.home_has_ruling()
+        asked = []
+
+        def answer(argv):
+            asked.append(argv)
+            return (0, "")
+
+        has_ruling("c0ffee", "own-12", answer)
+        want = [["cat-file", "-e", "c0ffee:" + ruled_store.ruling_path("own-12")]]
+        self.assertEqual(asked, want, "has_ruling hands run %r, not cat-file -e of the commit and the home's ruling_path" % asked)
+
+
+class ExpressRefusalTests(unittest.TestCase):
+    def test_express_refusal_calls_has_ruling_and_builds_no_cat_file_read(self):
+        with open(os.path.join(REPO, "merge", "merge.py"), encoding="utf-8") as source:
+            tree = ast.parse(source.read())
+        found = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "express_refusal"]
+        self.assertEqual(len(found), 1, "scope: merge/merge.py does not hold one express_refusal to read")
+        attrs = {(node.func.value.id, node.func.attr) for node in ast.walk(found[0])
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)}
+        self.assertIn(("ruled_store", "has_ruling"), attrs, "express_refusal does not call ruled_store.has_ruling")
+        strings = {node.value for node in ast.walk(found[0]) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+        self.assertNotIn("cat-file", strings, "express_refusal still builds its own git cat-file read of a ruling file")
+
+
 # StepReadersOneHome: the roadmap step folder and the ruled store are read in one home, lint/ruled_store.py. Which
 # files count, and what a read is, is in reader_hits. Reads are keyed by (file, function), so a second reader inside a
 # kept file still fails. KEPT holds today's readers; a kept reader names the later item that moves it, or why it stays.
@@ -1843,8 +1899,6 @@ KEPT = {
     ("hooks/ruling_home.py", "_fast_refs"): "picks the ref that holds a step path; the shared-home item moves it",
     ("lint/hook_catalog.py", "_run_concepts"): "names the store ref in a message; the read is ruled_store's; stays",
     ("lint/hook_catalog.py", "render_concept"): "names the store ref in a message; the read is ruled_store's; stays",
-    ("merge/merge.py", "<module>"): "RULED_STORE_PATH, the path of one ruling in the store; the callers item moves it",
-    ("merge/merge.py", "express_refusal"): "reads one ruling file for --express; the callers item moves it",
     ("merge/merge.py", "fetch_store"): "fetches the store ref before a concept write; the session-start fetch item moves it",
     ("skills/project-ops/scripts/check_runner_state.py", "<module>"): "HOME, the runner-state file on origin/roadmap that the runner check reads; the callers item moves it",
     ("skills/project-ops/scripts/check_runner_state.py", "handoff_problems"): "names the runner-state file on origin/roadmap in a message that asks for a pointer line; the callers item moves it",
@@ -1858,6 +1912,7 @@ KEPT = {
     ("skills/waiting-page/stale_pages.py", "read_record_stamp"): "reads the page stamp from RECORD_REF; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "read_steps"): "reads the step files of the folder its caller gives, the one ROADMAP_STEPS_FOLDER names; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "single_page"): "reads the folder ROADMAP_STEPS_FOLDER names, for the found-false lines; the callers item moves it",
+    ("skills/waiting-page/stale_pages.py", "turn_line"): "stats the ref file RECORD_REF names, among the files it watches, to know whether the page-version check must rerun; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "unread_mode"): "lists the folder ROADMAP_STEPS_FOLDER names, for the notify and undelivered lines; the callers item moves it",
 }
 

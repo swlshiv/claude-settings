@@ -1,1 +1,1 @@
-- page-behind-main: a session start said the published page is from an older version than `page.html` on main, and a lane barred from messaging its writer could not pass it on. The writer republishes it. Seen: 2026-12-20 x1
+- page-behind-main: at 02:27 CST Dec 20 a session's prompt said the page was published from another version of `page.html` than main's. The session was limited to messaging triage and did not tell the page writer. Seen: 2026-12-20 x1

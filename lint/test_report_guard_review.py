@@ -50,6 +50,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import test_report_guard as trg  # noqa: E402  the Stop runner, transcript records and run folder (one home)
 import merge as merge_mod  # noqa: E402  the review record's form and parser (one home, merge/merge.py)
+import ruled_store  # noqa: E402  the one reader of the ruling store and its ruling_path (lint/ruled_store.py)
 import report_guard as rg  # noqa: E402  the Stop hook's review check, run in this process for the budget cases (one home)
 import guard_merge  # noqa: E402  the merge tool's loader: the check's merge module is the one the budget cases patch
 import _nowindow  # noqa: E402  the one no-window child start, where every read of the check goes
@@ -983,7 +984,8 @@ class ReviewRecordTests(unittest.TestCase):
     def test_the_guard_and_merge_block_a_negative_record_with_or_without_an_owner_line(self):
         # Catches: the Stop hook passing a PASS claim that merge reads as not done. An owner line is no line of the form and lifts nothing, even
         # with its ruling in the store: the record with the line reads bad, the same record without it reads open. Both block the claim.
-        self.publish_roadmap({merge_mod.RULED_STORE_PATH.format(id="own-12-a"): ruling_json("own-12-a")})
+        self.assertTrue(hasattr(ruled_store, "ruling_path"), "lint/ruled_store.py has no ruling_path, the one home of a ruling file's path")
+        self.publish_roadmap({ruled_store.ruling_path("own-12-a"): ruling_json("own-12-a")})
         for accepted, want in ((True, "bad"), (False, "open")):
             with self.subTest(accepted=accepted):
                 body = self.accepted_body(accepted=accepted)

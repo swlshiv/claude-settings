@@ -2775,14 +2775,14 @@ await test('usage brake /brake load write: a cloud session writes no mode file a
 // ---- the /brake pane (direction A, bar on top): the presses, and the bar. The pane is drawn for requestId BRAKE_PANE. Each Button is
 // found by its key: line-<word> (a tick, opens that line's editor), minus-<word> and plus-<word> (the editor's steppers),
 // save-lines, reset-lines, and mode-light, mode-normal, mode-turbo. A press is the Button's onPress, as the Resume cases make it.
-// The bar is one row of six zone Boxes, each a whole-percent width (the gaps between zones are the ticks). The marker is a Box
-// whose first child is a spacer Box of the level's width and whose next child is a Text glyph.
+// A bar is one row of six zone Boxes, each a whole-percent width (the gaps between zones are the ticks). A zone's empty track is
+// backgroundColor subtle on the terminal and promptBorder on the other surfaces, and its fill child takes the colour of the reading. The pane draws no ▲ marker.
 const BRAKE_PANE = 'session-board-brake'
 const MODE_KEYS = ['mode-light', 'mode-normal', 'mode-turbo']
 const widthOf = w => (typeof w === 'number' ? w : typeof w === 'string' && /^\d+(?:\.\d+)?%$/.test(w) ? Number(w.slice(0, -1)) : null)
 const childrenOf = n => [n.props.children].flat(Infinity).filter(c => c && typeof c === 'object' && c.props)
 // The brake pane's tree. chain, not fire: with no handler for the pane the reply is null, and each step asserts the element it needs.
-const brakeTree = (h, bodyColumns = 80) => chain(h, 'ui.render', { surface: 'terminal', component: 'Pane', requestId: BRAKE_PANE, bodyColumns }, async () => null)
+const brakeTree = (h, bodyColumns = 80, surface = 'terminal') => chain(h, 'ui.render', { surface, component: 'Pane', requestId: BRAKE_PANE, bodyColumns }, async () => null)
 const brakeTexts = async (h, why) => { const t = await brakeTree(h); assert.ok(t, `${why}: the brake pane is not drawn`); return paneTexts(t).map(String).join('\n') }
 // One press, as the host makes it: the Button by key, pressed, then its work settled. why names the step in a failure.
 // optional: a Button the pane does not draw is no press, and the call returns false.
@@ -2796,12 +2796,13 @@ async function pressKey(h, key, why, optional = false) {
   await settle()
   return true
 }
-// The one zone row: a Box whose six children are Boxes with a whole-percent width.
-const zoneRowOf = tree => kids(tree).find(n => n.name === 'Box' && childrenOf(n).length === 6 && childrenOf(n).every(c => c.name === 'Box' && widthOf(c.props.width) !== null))
-// The width of each marker spacer in the tree: a Box whose first child is a Box of a whole-percent width and whose next child is a Text.
-const markersOf = tree => kids(tree)
-  .filter(n => { const c = childrenOf(n); return c.length >= 2 && c[0].name === 'Box' && widthOf(c[0].props.width) !== null && c[1].name === 'Text' })
-  .map(n => widthOf(childrenOf(n)[0].props.width))
+// The zone rows, one per bar: a Box whose six children are Boxes with a whole-percent width.
+const zoneRowsOf = tree => kids(tree).filter(n => n.name === 'Box' && childrenOf(n).length === 6 && childrenOf(n).every(c => c.name === 'Box' && widthOf(c.props.width) !== null))
+const zoneRowOf = tree => zoneRowsOf(tree)[0]
+// Each Text in the tree that holds the marker glyph. The pane draws none.
+const trianglesOf = tree => kids(tree).filter(n => n.name === 'Text' && String(n.props.children).includes('▲'))
+// The colour of each fill child in a zone row: a zone with no fill has no entry.
+const fillsOf = row => childrenOf(row).flatMap(z => childrenOf(z).map(f => f.props.backgroundColor))
 // The zone widths for a set of lines: each zone runs from one line to the next, and the last one to 100.
 const zonesFor = lines => { const e = [0, ...lines, 100]; return e.slice(1).map((v, i) => v - e[i]) }
 const attendedBrake = (opts = {}) => brakeHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG }, hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '1' }, ...opts })
@@ -2955,44 +2956,73 @@ await test('brake pane reset: a Reset press repeated from the tree drawn before 
   assert.ok(await brakeTree(h), 'a repeated Reset press left the pane undrawn')
 })
 
-await test('brake pane bar: one row of six zones at the lines in force, and one marker at the reading, for each reading', async () => {
+await test('brake pane bar: one row of six zones per window at the lines in force, and no marker, at each reading', async () => {
+  const reset = { kind: 'seven_day', percentUsed: 77, resetsAt: new Date(NOW - 60000).toISOString() }
   const rows = [
-    ['default lines at 0%', null, 0],
-    ['default lines at 33%', null, 33],
-    ['default lines at 85%', null, 85],
-    ['default lines at 92%', null, 92],
-    ['default lines at 96%', null, 96],
-    ['default lines at 100%', null, 100],
-    ['saved lines 60 70 80 90 95 at 75%', [60, 70, 80, 90, 95], 75],
+    ['default lines at 0%', null, [win('seven_day', 0)]],
+    ['default lines at 33%', null, [win('seven_day', 33)]],
+    ['default lines at 85%', null, [win('seven_day', 85)]],
+    ['default lines at 92%', null, [win('seven_day', 92)]],
+    ['default lines at 96%', null, [win('seven_day', 96)]],
+    ['default lines at 100%', null, [win('seven_day', 100)]],
+    ['saved lines 60 70 80 90 95 at 75%', [60, 70, 80, 90, 95], [win('seven_day', 75)]],
+    ['five-hour 89 and seven-day 40', null, [win('five_hour', 89), win('seven_day', 40)]],
+    ['seven-day reset beside a five-hour at 40%', null, [reset, win('five_hour', 40)]],
   ]
   const bad = []
-  for (const [name, saved, level] of rows) {
+  for (const [name, saved, wins] of rows) {
     const h = await brakeHost(saved ? { seed: [[LEVELS_KEY, { levels: saved, at: 1 }]] } : {})
-    await measure(h, [win('seven_day', level)])
+    await measure(h, wins)
     const tree = await brakeTree(h)
     if (!tree) { bad.push(`${name}: the brake pane is not drawn`); continue }
+    const bars = zoneRowsOf(tree)
+    if (bars.length !== wins.length) { bad.push(`${name}: ${bars.length} zone rows, want ${wins.length}`); continue }
     const want = zonesFor(saved ?? [82, 85, 88, 92, 96])
-    const row = zoneRowOf(tree)
-    if (!row) bad.push(`${name}: no row of six zone Boxes`)
-    else {
+    for (const row of bars) {
       const got = childrenOf(row).map(c => widthOf(c.props.width))
       if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${name}: zone widths ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
     }
-    const marks = markersOf(tree)
-    if (JSON.stringify(marks) !== JSON.stringify([level])) bad.push(`${name}: markers ${JSON.stringify(marks)}, want [${level}]`)
+    if (trianglesOf(tree).length) bad.push(`${name}: the pane draws a marker`)
   }
-  assert.equal(bad.length, 0, `the bar differs from the lines and the reading at: ${bad.join('; ')}`)
+  assert.equal(bad.length, 0, `the bar differs from the lines, or a marker is drawn, at: ${bad.join('; ')}`)
 })
 
-await test('brake pane bar with no reading: the six zones are inactive, no marker is drawn, and the pane says No reading yet', async () => {
-  const h = await brakeHost()
-  const tree = await brakeTree(h)
-  assert.ok(tree, 'the brake pane is not drawn with no reading')
-  const row = zoneRowOf(tree)
-  assert.ok(row, 'no reading: no row of six zone Boxes')
-  same(childrenOf(row).map(c => c.props.backgroundColor), Array(6).fill('inactive'), 'no reading: the zone colours')
-  same(markersOf(tree), [], 'no reading: a marker is drawn')
-  assert.match(paneTexts(tree).map(String).join('\n'), /no reading yet/i, 'no reading: the pane does not say No reading yet')
+await test('brake pane bar: the empty track of each zone is subtle on the terminal and promptBorder on desktop, vscode and mobile, at no reading and at each reading; no marker is drawn; no reading says No reading yet', async () => {
+  // The control: the fill takes its reading's colour, warning at 85%, where two zones fill.
+  const control = await brakeHost()
+  await measure(control, [win('seven_day', 85)])
+  const controlTree = await brakeTree(control)
+  assert.ok(controlTree && zoneRowOf(controlTree), 'scope: no zone row at 85%')
+  same(fillsOf(zoneRowOf(controlTree)), ['warning', 'warning'], 'control: the filled zones at 85%')
+  const reset = { kind: 'seven_day', percentUsed: 77, resetsAt: new Date(NOW - 60000).toISOString() }
+  const rows = [
+    ['no reading', null, 'terminal', 'subtle'],
+    ['seven-day at 0%', [win('seven_day', 0)], 'terminal', 'subtle'],
+    ['seven-day at 85%', [win('seven_day', 85)], 'terminal', 'subtle'],
+    ['seven-day at 85% on desktop', [win('seven_day', 85)], 'desktop', 'promptBorder'],
+    ['seven-day at 85% on vscode', [win('seven_day', 85)], 'vscode', 'promptBorder'],
+    ['seven-day at 85% on mobile', [win('seven_day', 85)], 'mobile', 'promptBorder'],
+    ['seven-day at 100%', [win('seven_day', 100)], 'terminal', 'subtle'],
+    ['five-hour 89 and seven-day 40', [win('five_hour', 89), win('seven_day', 40)], 'terminal', 'subtle'],
+    ['seven-day reset beside a five-hour at 40%', [reset, win('five_hour', 40)], 'terminal', 'subtle'],
+  ]
+  const bad = []
+  for (const [name, wins, surface, want] of rows) {
+    const h = await brakeHost()
+    if (wins) await measure(h, wins)
+    const tree = await brakeTree(h, 80, surface)
+    if (!tree) { bad.push(`${name}: the brake pane is not drawn`); continue }
+    const bars = zoneRowsOf(tree)
+    const count = wins ? wins.length : 1
+    if (bars.length !== count) { bad.push(`${name}: ${bars.length} zone rows, want ${count}`); continue }
+    for (const row of bars) {
+      const tracks = childrenOf(row).map(c => c.props.backgroundColor)
+      if (JSON.stringify(tracks) !== JSON.stringify(Array(6).fill(want))) bad.push(`${name}: zone tracks ${JSON.stringify(tracks)}, want ${want}`)
+    }
+    if (trianglesOf(tree).length) bad.push(`${name}: the pane draws a marker`)
+    if (!wins && !paneTexts(tree).some(t => /no reading yet/i.test(String(t)))) bad.push('no reading: the pane does not say No reading yet')
+  }
+  assert.equal(bad.length, 0, `the empty track is not the key its surface sets, or a marker is drawn, at: ${bad.join('; ')}`)
 })
 
 // The brake pane's layout and copy: the order of its blocks, the dimming of its status lines, the load section's note, the window
@@ -3056,7 +3086,7 @@ await test('brake pane mode: Mode in force is drawn only when the mode has an en
   assert.doesNotMatch(await brakeTexts(h, 'the pane after the turbo press'), /Mode in force/, 'a mode with no end time repeats the pressed switch in Mode in force')
 })
 
-await test('brake pane window heading: each window reads Five-hour window or Seven-day window, with its percent', async () => {
+await test('brake pane window heading: each window reads Five-hour window or Seven-day window, with its percent used', async () => {
   const h = await brakeHost()
   await measure(h, [win('five_hour', 89), win('seven_day', 40)])
   const tree = await brakeTree(h)
@@ -3064,8 +3094,11 @@ await test('brake pane window heading: each window reads Five-hour window or Sev
   const five = paneNodes(tree).find(n => /^Five-hour window/.test(String(n.props.children)))
   const seven = paneNodes(tree).find(n => /^Seven-day window/.test(String(n.props.children)))
   assert.ok(five && seven, 'the window headings do not read Five-hour window and Seven-day window')
-  assert.match(String(five.props.children), /89%/, 'the Five-hour window heading has no percent')
-  assert.match(String(seven.props.children), /40%/, 'the Seven-day window heading has no percent')
+  assert.match(String(five.props.children), /^Five-hour window: 89% used/, 'the Five-hour window heading does not read 89% used')
+  same(String(seven.props.children), 'Seven-day window: 40% used', 'the Seven-day window heading')
+  const lone = await brakeHost()
+  await measure(lone, [win('seven_day', 31)])
+  same(paneTextsStarting(await brakeTree(lone), 'Seven-day window'), ['Seven-day window: 31% used'], 'a lone window heading')
 })
 
 await test('brake pane window heading: a window that has reset shows no percent', async () => {
@@ -3088,7 +3121,7 @@ await test('brake pane window heading: a tie says (this one sets the level) once
   same(setsCount(await brakeTree(h)), 1, 'a tie says (this one sets the level) on each window')
 })
 
-await test('brake pane ticks: each tick is its number alone, and the open editor titles its line with the word', async () => {
+await test('brake pane ticks: each tick is its number and a percent sign, and the open editor titles its line with the word', async () => {
   const h = await brakeHost()
   await measure(h, [win('seven_day', 84)])
   await pressKey(h, 'line-workflows', 'open the workflows line')
@@ -3096,7 +3129,9 @@ await test('brake pane ticks: each tick is its number alone, and the open editor
   assert.ok(tree, 'scope: the brake pane is not drawn')
   const editor = editorOf(tree)
   assert.ok(editor && kids(editor).some(n => n.name === 'Text' && n.props.children === 'workflows'), 'scope: the open editor does not title its line workflows')
-  same([tickLabel(tree, 'line-workflows'), tickLabel(tree, 'line-sessions')], ['● 82', '○ 85'], 'the tick labels at 84%')
+  // All five default ticks. At 84% only the 82 line is crossed, so only its tick is filled.
+  const keys = ['line-workflows', 'line-sessions', 'line-winddown', 'line-save', 'line-hardstop']
+  same(keys.map(k => tickLabel(tree, k)), ['● 82%', '○ 85%', '○ 88%', '○ 92%', '○ 96%'], 'the tick labels at 84%')
 })
 
 await test('brake pane editor: Not saved yet. is absent when a line opens, and shows after a change', async () => {
