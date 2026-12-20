@@ -234,6 +234,7 @@ def decide(case):
     env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
     # The desktop host's own id would resolve `self` in every case that names none, so it is dropped here too. A case that
     # resolves self by the host id sets it through `env`.
+    # The session-link rule (pr-create-session-link) reads the same id, so a case that names one for it sets it the same way.
     env.pop("CLAUDE_CODE_HOST_SESSION_ID", None)
     # The home clone that other-checkout's stranded-cwd act reads from CLAUDE_PROJECT_DIR. The runner's own
     # value would reach every case, so it is dropped here, and a case that names one sets it through `env`.

@@ -1889,6 +1889,7 @@ PW_OUT_HEAD14 = "\n".join(PW_OUT_LONG_LINES[:14])  # `| cut -c1-300 | head -14`
 PW_OUT_SELECT20 = "".join(line + "\r\n" for line in PW_OUT_LONG_LINES[:20])  # `| Select-Object -First 20`, CRLF ends
 PW_OUT_LAST_LINE = PW_OUT_LONG_LINES[-1]  # `| tail -1`: the last line alone, no sources line
 PW_OUT_TAIL_TWO = "\n".join(PW_OUT_LONG_LINES[-2:])  # `| tail -2`: the second sources line, then the last line
+PW_OUT_PRUNE_TAIL_TWO = "\n".join(PW_OUT_PRUNE.splitlines()[-2:])  # `| tail -2` of a run that printed a hit: the hit line is cut
 
 # Closest matches: a run with no hit prints its closest steps and records, and its last line names the first step. The sources
 # lines stay plain, so an older guard still counts the run (lint/test_item_search.py measures each shape).
@@ -2012,6 +2013,7 @@ PW_LINES = {
     "pipe-cut-select": pw_session(pw_powershell("pw97", "bin/item-search --prior-work prune stale | Select-Object -First 20",
                                                 PW_OUT_SELECT20)),
     "pipe-cut-tail-1": pw_session(pw_bash("pw98", "bin/item-search --prior-work prune stale | tail -1", PW_OUT_LAST_LINE)),
+    "pipe-bare-none-tail-2": pw_session(pw_bash("pw101", "bin/item-search --prior-work prune | tail -2", PW_OUT_PRUNE_TAIL_TWO)),
     "prune-closest": pw_session(pw_bash("pw99", "bin/item-search --prior-work prune", PW_OUT_CLOSEST)),
     "prune-more": pw_session(pw_bash("pw100", "bin/item-search --prior-work prune", PW_OUT_MORE)),
 }
@@ -2550,10 +2552,21 @@ add("prior-work: a builder spawn whose none found for prune is refused when its 
 # ---- the depth rule (decision shared-savings-every-surface, Read A): a none's every term needs its roots in the run, and the run
 # needs two roots of the brief, or every root of a brief with fewer. A stop word is no root. A transcript that exists and cannot
 # be opened backs nothing, and the spawn is allowed with a note that the transcript was unknown.
-# A one-word none backs on a run that holds its word, when the brief has one root.
-add("prior-work: a builder spawn whose none found for prune is allowed when its brief has one root and its --prior-work run holds prune",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+# A one-word none backs on a run that holds its word, when the brief has one root. Over a run that printed a hit, the none must name
+# that hit and say why it is unrelated: a bare none is refused over the run-full hit, docs/decisions/feed.md.
+add("prior-work: a builder spawn whose bare none found for prune is refused when its brief has one root and its --prior-work run printed a hit",
+    "deny", PW_RULE, carries=("docs/decisions/feed.md",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
     **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
+PW_NONE_PRUNE_HIT = ("Prior work: none found for prune (hit: docs/decisions/feed.md, "
+                     "unrelated because it is the feed prune, not this lane)")
+add("prior-work: a builder spawn whose none found for prune names the printed hit and says why it is unrelated is allowed when its brief has one root",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+    **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE_HIT))
+# A pipe into `tail -2` keeps the count line but cuts the hit line, so the run's first hit is not in its output: a bare none is refused,
+# and the refusal gives the remedy, the run with no pipe.
+add("prior-work: a builder spawn whose bare none found for prune is refused when its --prior-work run piped into tail -2 cut the hit line",
+    "deny", PW_RULE, carries=("does not show its first hit",), config=ROLE_REAL_CFG, tool="Agent",
+    transcript=pw_path("pipe-bare-none-tail-2"), **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
 add("prior-work: a builder spawn whose none found for prune is refused when its brief has one root and its --prior-work run lacks prune",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
     **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))

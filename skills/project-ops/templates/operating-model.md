@@ -211,7 +211,7 @@ parent, or miss a message while busy.
   `pr-review-record`). That push makes the record stale, so the lane posts a new review log for the
   new head. When the repo holds a standing merge grant, the batch runner merges under it. The owner is
   not asked.
-- The watcher wakes a session on red or green. Fallback: one-time check-in at the run's expected end and after each red job, never past 55 minutes.
+- The watcher wakes a session on red or green. It covers the run after `gh pr ready`, a draft create or a push to a draft, and in a local or desktop session such a run needs no check-in. Fallback: one-time check-in, never past 55 minutes. Set it at the run's expected end for a run the watcher does not cover, after an unknown verdict, after an app restart and in a cloud session. Set one after each red job too.
 - Stall check: at each wake, a standing session asks whether any lane, PR or batch moved since its last
   turn. When none moved and work is ready, it finds why and acts, or tells the owner what blocks it.
   A turn that ends waiting on a named event sets a one-time check-in for that event. It sets the next one only when a new named event arrives, such as a red job, never on a wake from anything else.

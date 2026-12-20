@@ -43,6 +43,7 @@ def _build_ab():
     ab_brief_transcript(AB_NAMED_T, AB_BRIEF_NAMED)
     ab_brief_transcript(AB_PLAIN_T, AB_BRIEF_PLAIN)
     ab_brief_transcript(AB_SPAWN_T, AB_BRIEF_PLAIN, own=False)
+    ab_brief_transcript(AB_SID_T, AB_BRIEF_SID)
     write(AB_HANDOFF, hs_text())                # on disk, so an Edit of it is an edit of the handoff
     for agent, brief in ((AB_WF_AGENT, AB_BRIEF_PLAIN), (AB_WF_OK_AGENT, AB_BRIEF_NAMED)):
         run = os.path.join(AB_DIR, "wf", "session", "subagents", "workflows", "run1", "agent-%s.jsonl" % agent)
@@ -85,3 +86,55 @@ add("agent-handoff-brief: a workflow agent whose run-folder brief names no hando
 add("agent-handoff-brief: a workflow agent whose run-folder brief names the handoff writes it and passes, silently",
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_WF_OK_AGENT, silent=True,
     transcript=AB_WF_T, file_path=AB_HANDOFF, content=hs_text())
+
+# An agent whose brief cannot be read has no brief that names the handoff, so the rule allows its write and logs one noted
+# row. The row carries AB_UNREAD_AGENT as its agent id, so the check counts its own rows in the guard.log that HS_CFG shares.
+AB_UNREAD_NAME = "agent-handoff-brief: an agent whose brief cannot be read writes its parent handoff, and is allowed"
+AB_NOTED_LABEL = "agent-handoff-brief: an agent whose brief cannot be read logs one noted row for the rule"
+AB_UNREAD_AGENT = "3f8b6d2a0c9e5147"                           # the unread-brief agent's id: field seven of its log rows
+AB_UNREAD_T = os.path.join(AB_DIR, "none", "session.jsonl")     # no such file: no own transcript and no spawn, so no brief
+add(AB_UNREAD_NAME,
+    "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_UNREAD_AGENT, silent=True,
+    transcript=AB_UNREAD_T, file_path=AB_HANDOFF, content=hs_text())
+
+
+def _ab_unread_rows():
+    """This rule's noted rows that the unread-brief agent wrote to the guard.log of the handoff config."""
+    path = os.path.join(HS_CFG, "guard.log")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as handle:
+        rows = [line.split("\t") for line in handle.read().splitlines() if line.strip()]
+    return [row for row in rows if len(row) == 7 and row[2] == "noted" and row[3] == AB_RULE and row[6] == AB_UNREAD_AGENT]
+
+
+def ab_case_noted_row_for_unread_brief():
+    """The unread-brief case is allowed with no reason, and its run adds exactly one noted row for the rule."""
+    case = next(c for c in CASES if c["name"] == AB_UNREAD_NAME)
+    before = len(_ab_unread_rows())
+    got, reason = decide(case)
+    if got != "allow" or reason:
+        return False, "scope: want an allow with no reason, got %s %s" % (got, reason[:110])
+    added = len(_ab_unread_rows()) - before
+    if added != 1:
+        return False, "want one noted %s row from the unread brief, got %d" % (AB_RULE, added)
+    return True, "allowed with no reason, and one noted %s row" % AB_RULE
+
+
+LOG_FAMILY[AB_NOTED_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((AB_NOTED_LABEL, ab_case_noted_row_for_unread_brief),)
+
+# An agent whose brief names no handoff may write another session's handoff: this rule keys on the file's own session id,
+# so the write is not its to refuse. The handoff is whole, so the section rule passes it as well.
+AB_OTHER_HANDOFF = hs_handoff(HS_CFG, HS_OTHER)                 # another session's handoff, in the same config folder
+add("agent-handoff-brief: an agent writes another session handoff, and this rule does not refuse it",
+    "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT, silent=True,
+    transcript=AB_PLAIN_T, file_path=AB_OTHER_HANDOFF, content=hs_text())
+
+# A brief that names the session id but not its `<id>.md` file does not name this session's handoff, so the judge refuses
+# the agent's write. The row is the one the regex's `\.md` decides: dropping it allows the write.
+AB_SID_T = os.path.join(AB_DIR, "sid-only", "session.jsonl")   # the parent transcript whose spawn names the session id, not its .md file
+AB_BRIEF_SID = "Prior work: none. Rewrite the handoff of session %s whole, keeping every section." % HS_SID
+add("agent-handoff-brief: an agent whose brief names its session id without the .md file is refused, naming the handoff",
+    "deny", AB_RULE, tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, agent_id=AB_AGENT,
+    transcript=AB_SID_T, carries=(AB_HANDOFF,), file_path=AB_HANDOFF, content=hs_text())
