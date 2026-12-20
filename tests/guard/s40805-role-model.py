@@ -43,7 +43,7 @@ ROLE_TABLE_RULES = ROLE_TABLE_HEAD + (
     "| test-author | sonnet | low |\n"
     "| reviewer | sonnet | medium |\n"
     "| reviewer, rounds 2 and 3 | sonnet, the ceiling | high |\n"
-    "| builder | sonnet | high |\n"
+    "| builder | sonnet | medium |\n"
     "| builder, try 3 after a FAIL at review round 2 | opus | high |\n"
     "| `planner` (`agents/planner.md`) | sonnet | high |\n"
     "| general-purpose, `claude` | sonnet, by the default | model default |\n")
