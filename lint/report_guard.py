@@ -234,7 +234,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, EXIT_FAIL_RE, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, mail_sends, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -2628,7 +2628,7 @@ def consult_problem(records, turn, text, hook):
     section = reply_input_needed(text)
     if not section.strip() or not reply_offers_a_pick(section):
         return ""
-    uses, sends = _turn_acts(records, turn, _turn_acks(records, hook))
+    uses, sends = _turn_acts(records, turn, _turn_acks(records, hook), mail=True)
     root = repo_root(hook.get("cwd"))
     writes = [u for u in uses if str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(u.get("input"), dict)
               and items_write(u["input"], tool_verb(u.get("name")))]
@@ -2747,15 +2747,17 @@ def _is_page_writer(path):
     return tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags
 
 
-def _turn_acts(records, turn, acks):
+def _turn_acts(records, turn, acks, mail=False):
     """(main-session tool uses, the send targets of each) in the turn. `turn` ends at the last incoming
-    message; when that message is the ack of a send from a session in `acks`, the turn reaches back past it."""
+    message; when that message is the ack of a send from a session in `acks`, the turn reaches back past it. With `mail`,
+    a `mail send` that sent names its targets too: the lane and relay readers ask for it, the page writer checks do not."""
     cut = len(records) - len(turn)
     if cut and peer_sender(records[cut - 1]) in acks:
         idx = last_incoming_index(records, acks)
         turn = records if idx is None else records[idx + 1:]
     uses = [u for r in turn if not r.get("isSidechain") for u in tool_uses(r)]
-    return uses, [send_targets(u) for u in uses]
+    mailed = mail_sends(records) if mail else None
+    return uses, [send_targets(u, mailed) for u in uses]
 
 
 def _queued_to(records, uses, sends, targets, aliases=None):
@@ -2904,7 +2906,7 @@ def _question_route(records, turn, hook, text=None):
     if lane:
         if parent:
             acks[parent] = {parent} | PARENT_TARGETS
-            uses, sends = _turn_acts(records, turn, acks)
+        uses, sends = _turn_acts(records, turn, acks, mail=True)
         wanted = ({parent} if parent else set()) | ({writer} if writer else set()) | PARENT_TARGETS
         # A queued send to the parent counts only once `_queued_to` confirms it, as the writer's does above.
         # The alias @parent, the form the remedy names, is the parent's id there.
@@ -3681,7 +3683,7 @@ CANNOT_TARGET_FIELDS = ("pullNumber", "pull_number", "branch", "head")
 # A failed try: the result's error flag or an exit code above zero as the shell result reports it. An HTTP 4xx or 5xx
 # in an ok result is output text, not a failure; only a relayed agent result, which has no exit of its own, reads it.
 # A loose word such as refused in a successful call's output is none of these.
-CANNOT_FAIL_RE = re.compile(r"^Exit code [1-9]")
+CANNOT_FAIL_RE = EXIT_FAIL_RE  # the pattern's home is lint/_transcript.py
 CANNOT_RELAY_FAIL_RE = re.compile(r"\bHTTP(?:/[\d.]+)?\s+[45]\d\d\b")
 CANNOT_PULLS_RE = re.compile(r"(?:^|/)pulls(/\d+)?(/merge)?/?(?:\?\S*)?$")
 CANNOT_TEXT_ROUTE_RE = re.compile(r"\bgh pr (create|merge|close|comment|ready|edit)\b|\bgit (push)\b")
