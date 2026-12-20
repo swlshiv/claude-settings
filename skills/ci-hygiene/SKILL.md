@@ -27,11 +27,13 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    read its own input exits non-zero in CI, never 0. CI reads the exit code as the verdict (decision
    `ci-unknown-is-red`, an unknown read is red in CI).
 4. **Cancel superseded runs.** Set `concurrency` with `cancel-in-progress`. A new push to a ref then
-   cancels the old run on that ref. Never cancel a run on the default branch. Each merge needs its
-   own verdict. `cancel-in-progress: false` is not enough. A group keeps one pending run, and a newer
-   run replaces it. Give each default-branch run its own group. Put the PR draft state in the group,
-   as `snippets.md`, section 4 shows. A draft run skips every job (step 11), so it must never cancel
-   a ready run. Runners with a low concurrency cap, such as hosted macOS, queue first.
+   cancels the old run on that ref. Never cancel a run on the default branch. `cancel-in-progress: false`
+   is not enough. A group keeps one pending run, and a newer run replaces it. Main's push runs share
+   one group (owner, 2026-11-25 12:38 CST: option a; decision `test-strategy-reset`). A queued push run
+   that a newer push replaces is cancelled before any job starts, so a red is blamed on a span of pull
+   requests until the earlier run finishes. Put the PR draft state in the group, as `snippets.md`,
+   section 4 shows. A draft run skips every job (step 11), so it must never cancel a ready run.
+   Runners with a low concurrency cap, such as hosted macOS, queue first.
    A workflow whose `pull_request` types include `labeled` or `unlabeled` keeps label runs out of the
    push group. This applies to a workflow-level group with `cancel-in-progress: true`. Key label runs
    (`labeled` and `unlabeled`) on `github.run_id`, so each has a group of its own. Key every other event
@@ -42,16 +44,17 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/control-the-concurrency-of-workflows-and-jobs.
    That page does not say whether a run that skips every job joins its group. The draft-run rule above
    assumes that it does. That assumption is unmeasured.
-5. **Cap each job's time.** Caps are generous on purpose, as a stopgap, until the repo's
-   time-pinned tests are gone. Decision `ci-job-caps` (each job's cap)
-   holds the rule, the table and how to measure again. A new job's provisional cap
-   is 60 min. Mark it `# provisional` until it has 5 green runs. The owner may set another
-   provisional cap. Keep `merge.deadlineMinutes` in `.github/stamp.json` at least the largest cap
-   plus 5. The merge tool's `warn` mode flags a job past 70% of its cap. A job that ends at its cap with no red CI
-   step is re-capped or split. It is never left. A timeout stays red, labelled "re-cap or split".
-   Give a network step, such as a browser install, its own short cap. When a job nears its cap,
-   split its slowest suite by family into its own job. Give the measured CI time before and after.
-   Decision `test-strategy-reset` (a test must not fail on runner speed) holds that split.
+5. **Give no job or step a time cap.** No job or step in `.github/workflows` or `actions/` sets `timeout-minutes`
+   (owner, 2026-12-13 23:30 CST: every CI run step has the hang stop and no time cap; decision
+   `hang-stop`, the hang stop). Each workflow sets `defaults.run.shell` to `bin/hang-shell`. It stops a
+   step that has no output and no CPU for 600 s, and the run reads red. A composite action's run step
+   gets the same stop. A third-party `uses:` step gets none. A repo without `bin/hang-shell` gets a
+   `::warning::` and no stop. A silent loop that keeps starting short processes is not stopped. It runs
+   to GitHub's 360-minute job limit, which `merge.deadlineMinutes` in `.github/stamp.json` matches.
+   Decision `ci-job-caps` holds what each cap was. The merge tool's `warn` mode and `job_caps` read a
+   cap only in a repo that sets one. When a job is slow, split its slowest suite by family into its own
+   job (step 15). Give the measured CI time before and after. Decision `test-strategy-reset` (a test
+   must not fail on runner speed) holds that split.
 6. **After a merge, read every run the push starts.** A deploy or nightly workflow is not a required
    check. So its failure shows on no PR. See `snippets.md`, section 6.
    A `merge N --confirm` also starts a watch of its merge commit's push run (the CI wake hook; the CI wait decision, `ci-wait-reads-run-status`). The watch wakes the session only on a verdict that needs a person. On first red, rerun the failed jobs as the line names them (`gh run rerun <id> --failed`), and set one check-in at the rerun's end, by ruling `own-1015-a-rerun-first` (owner, 13:30 CST Dec 6, 2026, page item 1015, option a). A red again on the rerun is a new break: find an open fix with `merge --touches --run <id>`; with none, open a revert PR as a draft through the normal path. The revert-or-fix pick stays the session's. Open, not settled by that ruling: what counts as a flaky job, whether a cancelled attempt counts, and where a flaky list lives.
@@ -80,7 +83,7 @@ any, bumps them is set per repo.
    marks the PR ready after its last review, and again after any return to draft. The PR merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or a `~/.claude/bin/merge --lane-lint <PR number>` PASS on the head, which runs after the draft step's page push. The ready route (`merge <pr> --ready`) runs the records step and the repo's ready checks (`merge.readyChecks`).
    Start each run with no load read of your own: the run waits on the load brake (decision `machine-load-brake`), and refuses at a full disk. Each `merge --lane-lint` run goes through `verdict` in the background, in its own command, with no Bash `timeout`
    (the check-timeout guard rule refuses any `timeout` on it, a pick of the Sim Manager, decision `background-check-through-verdict`); only a hang stops it (decision `hang-stop`). When the disk refuses one, free space first, then retry (decision `lanes-run-no-full-ci-job`).
-   A lane's `merge --lane-lint <pr> --touched-tests` runs each test file the diff touches, once, in the lint worktree, after the lint passes. HEAVY and needs-setup tests skip, each printed as `skip <test>: <reason>`. A test with no output and no CPU for 600 s is stopped by the hang stop and reads unknown, which no `--lint-unknown-ok` reason lifts; a test whose path names `mutate` runs with no hang stop. That catches a test that fails only on that head before the CI run. A ref target posts no comment, so it cannot
+   A lane's `merge --lane-lint <pr> --touched-tests` runs each test file the diff touches, once, in the lint worktree, after the lint passes. HEAVY and needs-setup tests skip, each printed as `skip <test>: <reason>`. A test with no output and no CPU for 600 s is stopped by the hang stop and reads unknown, which no `--lint-unknown-ok` reason lifts; a test whose path names `mutate` gets the same 600 s stop. That catches a test that fails only on that head before the CI run. A ref target posts no comment, so it cannot
    satisfy the join. The integration PR's lint runs the mutation test when the batch touches a mutation test file. A FAIL keeps it a draft. The lint counts a clash between two heads only when both
    merge clean with their base (decision `lanes-run-no-full-ci-job`). A hand list of checks never stands in for that run: `bin/ci-job`
    reads its steps from the workflow, so it cannot miss one. A lane never runs a whole CI job
@@ -111,8 +114,8 @@ any, bumps them is set per repo.
    reads `lint/foo.py`. Lane A's own search lists `lint/foo.py` and lane B's lists nothing. Blame A.
    (At 17:10 CST on Nov 8 two searches printed together, so the runner blamed lane B for lane A's
    red.) Then the red is the top lane: revert the blamed lane's merge as an ordinary PR, or fix it, with no flag on a known red (rule `git-red-main-reverts`). A lane whose merge was reverted re-applies its diff after it merges main, and checks that each
-   file is there. A job that ends at its cap with no red CI step is re-capped or split. That is not a
-   reason to drop the lane.
+   file is there. A job that ends at GitHub's 360-minute limit with no red CI step has a loop that the
+   hang stop does not stop: fix the loop or split the job. That is not a reason to drop the lane.
    A lane that is red on form (record format, version bump, lint) is dropped like any red lane. Its
    fix goes in its own lane, and it joins the next batch.
    A lint red that `bin/ste-changed` passes, while it blames an old `ste-lint` pin, is not a strike
@@ -178,7 +181,7 @@ any, bumps them is set per repo.
    `--ready` step merges main into no head: a clean head is kept and the green draft run stands (owner, 21:53 CST Dec 7, 2026, extending pick 1072 a; decision `merge-needs-current-base`).
    Batches across sessions follow the same situation rule, in every repo (`git-integration-branch-merge`).
 9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`, a draft
-   create or a push to a draft, except a call that starts no watch (a failed call, or a background push in a form that decision `ci-wait-reads-run-status` lists under "Not watched"). A push to a ready PR starts no notice. Where the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route
+   create or a push to a draft, except a call that starts no watch (a failed call, or a background push in a form that decision `ci-wait-reads-run-status` lists under "Not watched"). A push to a ready PR starts no notice. Where the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. A cloud lane sends its role and step in that same call: `merge <pr> --role lane --step <step> --ready` (usage in `merge/merge.py`). When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route
    pr-ready-mcp-cloud). Never mark before `--ready` has run. After the draft run of the pushed head shows, mark ready, then run `merge <pr> --confirm`. The tool's printed hint gives those last two steps (decision `records-index-at-merge`). The same CI-wake notice is meant to follow (decision `ci-wait-reads-run-status`; unmeasured in cloud), so
    also wait on the PR subscription and a check-in. Never run `gh run watch`. One watch made 131 API calls in one minute (decision
    `ci-wait-reads-run-status`, CI waits read the run status). Never poll with a sleep loop. Repeated
@@ -227,8 +230,8 @@ any, bumps them is set per repo.
     in the daily run, except on macOS (R61): every macOS run takes the slice, and a push to main
     starts no macOS job (a job-level `github.event_name != 'push'`, since a step-level skip still starts
     the runner). Slow legs run daily (owner item 880, 11:53 CST Nov 15). A push runs the Linux fast jobs
-    only. The Windows and mutation jobs run in the one daily scheduled run, a pull request and a
-    manual run. The `checks.yml` macOS jobs run on a manual run, and on a daily that runs, never on a pull request or a push (each macOS job's `if:`
+    only. The Windows and mutation jobs skip a push run. Windows guard and merge shards 2 to 5 run on
+    the daily schedule and a manual run only. The `checks.yml` macOS jobs run on a manual run, and on a daily that runs, never on a pull request or a push (each macOS job's `if:`
     names the event). The lane-touched-tests workflow (a separate file, not `checks.yml`) runs on a draft pull request only, with one leg for each of Windows, macOS and Linux that the touched tests list names. `all-jobs-passed` does not need them. The daily skips (the `nightly-skip` job) only when main has not moved since the last green daily; a failed read runs everything. `scope` waits on that job,
     so nothing is cancelled.
 18. **Profile before you refactor test setup.** Compare setup time to test-body time. If the saving is
@@ -240,7 +243,7 @@ any, bumps them is set per repo.
     and decision `main-branch-protection` (the branch protection on main) hold the rule. The rollup fails a
     skipped job it needs, and it does not need the macOS jobs.
     Apart from those three and the push-off jobs (the Windows and mutation jobs, whose job-level `if:` is
-    `github.event_name != 'push'` alone, with the draft guard on a shard), a job-level `if:` holds only the draft guard, or the records-only condition
+    `github.event_name != 'push'` with the records-only conditions, and on the Windows jobs the `pr_full` flag that `scope-skips` names; the draft guard sits on each shard's step), a job-level `if:` holds only the draft guard, or the records-only condition
     `needs.scope.outputs.records_only_skip != 'true'`. That condition stands alone, or joins a shard's
     draft guard as `(draft guard) && it`, or joins the guard of `ci-done`, or joins a push-off job's guard as `(push guard) && it`. A records-only run skips those
     jobs. The rollup reads that all-skipped run as green on the output `true` alone. A job that runs only off pull
@@ -289,7 +292,7 @@ The rollup skips on a draft, and a draft cannot merge (step 11). Read the protec
 `snippets.md`, section 3b.
 
 The branch protection names no required check. `merge.requiredChecks` in
-`.github/stamp.json` says `"protection"` for a repo that names its checks there, so `merge` reads the names from there. On claude-settings `main` it says `"none"`, and `merge` reads no names. A pinned list in
+`.github/stamp.json` says `"protection"` for a repo that names its checks there, so `merge` reads the names from there. On claude-settings `main` it says `"first-proof"`: CI is live on the base, and `merge` names no check and reads neither the ruleset nor the protection. A pinned list in
 `stamp.json` stops `merge` when it differs from a non-empty list in the ruleset, or in classic protection
 when the ruleset names none, and the refusal names both sets. An empty or unreadable list does not stop
 `merge`: the pinned list stays in force, and an unreadable one is said aloud. A rename edits the protection. A PUT on the protection API replaces the whole rule. It drops any field
@@ -368,8 +371,10 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 5. Does every job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`.
 6. Does the top-level `concurrency:` group hold the PR draft state, and never cancel a default-branch
    run? Read the block. Compare it with `snippets.md`, section 4.
-7. Does every job set `timeout-minutes`? Run `grep -c "^    runs-on:"` and
-   `grep -c "^    timeout-minutes:"` on each workflow file. The two counts must match.
+7. Does no job or step set `timeout-minutes`, and does each workflow set `defaults.run.shell` to
+   `bin/hang-shell` (decision `hang-stop`)? Run `grep -n -E "^[[:space:]]*timeout-minutes:"
+   .github/workflows/*.yml actions/*/action.yml`: any hit is a finding. Run `grep -L "bin/hang-shell"
+   .github/workflows/*.yml`: each file it lists is a finding.
 8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and
    `all-jobs-passed` (`@stable`, decision `all-jobs-passed-pins-stable`)? Run
    `grep -n "uses:" .github/workflows/*.yml` and read each line. A local `./` call is a finding under

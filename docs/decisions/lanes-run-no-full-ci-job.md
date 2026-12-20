@@ -54,7 +54,7 @@ Named limits:
 
 - The trigger omits the files the mutation test also covers: the guard, config watch, decision watch, ruling home, override, call judge and sim-lease targets, with their test suites. Widening costs 11 to 16 min on every guard edit: a debt, not built.
 - The skip at the pre-join lint reads the merge role. A local batch runner records no role, so its pre-join lint always runs the mutation test: the safe direction, one extra run. A failed read of the comments also runs it.
-- The lint times the command on the lane machine against the job cap. CI adds setup time, so a run near the cap can pass here and time out in CI.
+- The lint runs the command on the lane machine under the hang stop, the same 600 s stop as CI (decision `hang-stop`; PR 5121, merge fe5e75508, removed the CI job caps).
 
 Mistake it guards: the mutation-test change that timed out on every target. A PR that changed `hooks/mutate_*.py` joined a batch with no CI-sized mutation test run. Its control run (GitHub Actions run 42620238014) timed out on every target: 670 of 694 mutants unknown. One batch run was lost.
 
