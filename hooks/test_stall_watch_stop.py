@@ -6137,11 +6137,12 @@ def CI205_refused_auto_fix_with_no_checkin_prints_nothing():
 
 
 @case
-def CI206_desktop_draft_or_read_wait_with_its_own_checkin_asks_no_auto_fix():
-    """CI206. decision `ci-wait-reads-run-status`, case (a): a desktop draft wait (a draft this session opened) and a desktop read wait
-    (a pending checks read of an opened PR), each with its own CronCreate check-in and no ready wait parked, print no Auto-fix
-    block. Per arm. Scope: the same wait with no check-in blocks for CI_PR. Subject: with the check-in, the Stop prints nothing.
-    The check-in arm runs in process (ci_in_process), so no live gh read runs."""
+def CI206_desktop_draft_wait_with_its_own_checkin_asks_auto_fix_and_read_wait_does_not():
+    """CI206. decision `ci-wait-reads-run-status`, owner ruling 19:17 CST Dec 13, 2026: "give draft PR the same setup as ready PR
+    please". A desktop draft wait (a draft this session opened) with its own CronCreate check-in and no ready wait parked asks for
+    Auto-fix on its PR, as a ready wait does (watched_out_problems). A desktop read wait (a pending checks read of an opened PR)
+    with its own check-in asks for nothing: its Stop prints nothing. Per arm, scope: the same wait with no check-in blocks for
+    CI_PR. The check-in arms run in process (ci_in_process), so no live gh read runs."""
     problems = []
     arms = (("draft", opened("gh", head=OWN_HEAD, check_in=False)),
             ("read", opened("gh", head=OWN_HEAD, check_in=False) + status_read("checks", CI_PR, "pending")))
@@ -6150,8 +6151,11 @@ def CI206_desktop_draft_or_read_wait_with_its_own_checkin_asks_no_auto_fix():
                      for p in desktop_block(desktop([prompt("open the PR")] + wait), pr=CI_PR)]
         recs, _ = cron_set(RET_A)
         out = ci_in_process(desktop([prompt("open the PR")] + wait + recs))
-        problems += expect(out.strip() == "",
-                           f"{label} wait with its own CronCreate check-in, Stop printed: {out[:200]!r}")
+        if label == "draft":
+            problems += ["draft wait with its own CronCreate check-in: " + p for p in watched_out_problems(out, CI_PR)]
+        else:
+            problems += expect(out.strip() == "",
+                               f"read wait with its own CronCreate check-in, Stop printed: {out[:200]!r}")
     return problems
 
 
@@ -6171,6 +6175,42 @@ def CI207_bare_ready_refused_for_another_pr_still_blocks():
     if out.strip() == "":
         return problems + ["refused for another PR: the Stop printed nothing, want the block that names (this branch)"]
     return problems + ["refused for another PR: " + p for p in names_problems(out, THIS_BRANCH)]
+
+
+@case
+def CI208_desktop_draft_wait_with_its_own_checkin_prints_nothing_when_the_app_refused_auto_fix_for_it():
+    """CI208. ruling `ci-wait-reads-run-status` (owner, 2026-12-16 19:37 CST: a refused PR gets no Auto-fix ask), for a draft
+    wait. A desktop draft wait with its own CronCreate check-in, whose set_monitor for CI_PR the app refused (unavailable_text,
+    is_error), prints nothing. Control: the same draft and check-in, with the app's refusal for OTHER_URL instead, asks for
+    Auto-fix on CI_PR (watched_out_problems)."""
+    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    draft = opened("gh", head=OWN_HEAD, check_in=False)
+    recs, _ = cron_set(RET_A)
+    refused = app_call("set_monitor", inp, unavailable_text(PR_REF), is_error=True)
+    out = ci_in_process(desktop([prompt("open the PR")] + draft + refused + recs))
+    problems = expect(out.strip() == "",
+                      f"the app refused Auto-fix for CI_PR, draft wait with a check-in, Stop printed: {out[:200]!r}")
+    refused_other = app_call("set_monitor", dict(inp, url=OTHER_URL), unavailable_text(OTHER_REF), is_error=True)
+    control = ci_in_process(desktop([prompt("open the PR")] + draft + refused_other + recs))
+    return problems + ["control, the app refused another PR: " + p for p in watched_out_problems(control, CI_PR)]
+
+
+@case
+def CI209_desktop_draft_wait_with_its_own_checkin_prints_nothing_when_auto_fix_is_on_for_it():
+    """CI209. decision `ci-wait-reads-run-status`, the ask's rule for a draft wait (owner 19:17 CST Dec 13, 2026, as CI206): a
+    desktop draft wait with its own CronCreate check-in, whose PR the app already watches (set_monitor turns auto_fix on for
+    CI_PR, no error), prints nothing: there is no Auto-fix to ask for. Control: the same draft and check-in, with Auto-fix turned
+    on for OTHER_URL instead, asks for Auto-fix on CI_PR (watched_out_problems)."""
+    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    draft = opened("gh", head=OWN_HEAD, check_in=False)
+    recs, _ = cron_set(RET_A)
+    on = app_call("set_monitor", inp, monitor_text(PR_REF))
+    out = ci_in_process(desktop([prompt("open the PR")] + draft + on + recs))
+    problems = expect(out.strip() == "",
+                      f"Auto-fix on for CI_PR, draft wait with a check-in, Stop printed: {out[:200]!r}")
+    on_other = app_call("set_monitor", dict(inp, url=OTHER_URL), monitor_text(OTHER_REF))
+    control = ci_in_process(desktop([prompt("open the PR")] + draft + on_other + recs))
+    return problems + ["control, Auto-fix on for another PR: " + p for p in watched_out_problems(control, CI_PR)]
 
 
 def paused_job(job_id, command):
