@@ -5209,7 +5209,6 @@ def head_check_failed(state):
     return red
 
 CI_SCOPE = ".github/scripts/ci-scope.sh"  # the repo's one home of which jobs read which paths; --express reads it for a prose-only diff
-RULED_STORE_PATH = "roadmap/rulings/{id}.json"  # on origin/roadmap: one file per ruling; --express reads one
 RULING_LINE = re.compile(r"^Ruling:[ \t]*(.*?)[ \t\r]*$", re.M)  # only the first such line counts, so a later valid one cannot rescue an invalid first
 RULING_ID = re.compile(r"[a-z0-9-]+")
 EXPRESS_PATHS_SHOWN = 8
@@ -5229,7 +5228,6 @@ def express_refusal(root, wt, base_ref, info):
     if not RULING_ID.fullmatch(rid):
         return (f"--express needs a `Ruling: <id>` line in the PR body with an id of lower-case letters, digits and hyphens; the first Ruling line "
                 f"reads {rid!r}" if found else "--express needs a `Ruling: <id>` line in the PR body, and it has none")
-    path = RULED_STORE_PATH.format(id=rid)
     import layout  # lint/layout.py: the one home of the record branch's name
     try:
         record = layout.record_branch(root)
@@ -5238,8 +5236,8 @@ def express_refusal(root, wt, base_ref, info):
         return f"unknown: the ruling store cannot be read, so ruling {rid} is unproven ({' '.join(str(e).split())[:300]})"
     except Stop as e:
         return f"unknown: the ruling store cannot be read, so ruling {rid} is unproven ({str(e).removesuffix(' ' + EXPRESS_CITE)})"
-    if git(root, "cat-file", "-e", f"{tip}:{path}")[0]:
-        return f"ruling {rid} has no entry at origin/{record}:{path}"
+    if not ruled_store.has_ruling(tip, rid, lambda argv: git(root, *argv)):
+        return f"ruling {rid} has no entry at origin/{record}:{ruled_store.ruling_path(rid)}"
     c, script = git(wt, "show", f"{base_ref}:{CI_SCOPE}")
     c2, base_tip = git(wt, "rev-parse", base_ref)
     jobs = re.search(r'^JOBS="([^"]*)"', script, re.M)

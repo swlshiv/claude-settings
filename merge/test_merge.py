@@ -20917,9 +20917,8 @@ class ExpressPath(ScopedRepo, Env):
         for m in markers:
             self.assertIn(m.lower(), out.lower(), "the refusal does not name %r:\n%s" % (m, out))
 
-    def test_the_store_path_is_one_constant(self):
-        self.assertEqual(getattr(merge, "RULED_STORE_PATH", None), "roadmap/rulings/{id}.json",
-                         "merge.RULED_STORE_PATH is not the one store path the express check reads")
+    def test_merge_keeps_no_store_path_constant(self):
+        self.assertFalse(hasattr(merge, "RULED_STORE_PATH"), "merge.RULED_STORE_PATH is a second spelling of the store path")
 
     def test_the_express_usage_text_does_not_say_the_batch_brake_holds(self):
         """The --express block of merge's usage text (its docstring, the block that starts at `merge <pr> --confirm --express`) does not

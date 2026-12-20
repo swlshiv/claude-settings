@@ -1,0 +1,1 @@
+- template-watch-clause-missing: skills/project-ops/templates/operating-model.md ~214 lacks the clause "except a run whose call starts no watch" that CLAUDE.md line 39 holds at the head of branch stop-cover-gaps, d6911b85fc5. Seen: 2026-12-20 x1
