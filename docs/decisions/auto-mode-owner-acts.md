@@ -23,7 +23,7 @@ Each entry keeps `$defaults`, the classifier's built-in exceptions.
 | "Archived Branch Delete" (`settings.json` `autoMode.allow`) | A branch delete after its archive push, or of a merged branch | this record |
 | "Own Branch Lease Push" (`settings.json` `autoMode.allow`) | A lease push to the session's own lane branch, after this session pushed that branch earlier. Its "refspec form" entry allows the same push typed as `origin <src>:<branch>`. Two forms only: `--force-with-lease --force-if-includes origin <branch>`, or a lease pinned to the sha this session last pushed. Never a bare force, a `+refspec`, a delete, or the default branch | this record |
 | Merge confirm (`merge/cloud_allow.json`, cloud only) | `~/.claude/bin/merge ... --confirm` | mechanics in `session-tiers` |
-| "Owner PR Housekeeping" (`settings.json` `autoMode.allow`) | In a `swlshiv` repo: close a PR the coordinator or batch runner named in the visible conversation as replaced, empty or batched. Mark ready only a PR that the visible conversation names as such: the batch's integration PR or a lone lane's, named by the coordinator or batch runner (an integration PR forms when the situation calls for one, decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling); a lane PR the visible conversation names as ready after its last review (Q2, decision `draft-until-reviewed`); or the one PR of a solo or one-lane session that no coordinator started, named by that session | this record |
+| "Owner PR Housekeeping" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Closing a PR" and "Marking a PR ready" | this record |
 | "Owner Session Message" (`settings.json` `autoMode.allow`) | `send_message` to a session in the owner's own account, including the session that started this one (its parent or coordinator). A message that asks for no act is covered. A message that asks is limited to acts the owner already granted. A coordinator may send a batch runner it created a merge go (owner, 2026-11-03 15:58 CST) | this record |
 | "Relayed Merge Yes" (`settings.json` `autoMode.allow`) | `~/.claude/bin/merge <pr> --confirm --head <sha>` by the holder of `lease/batch-runner`, for the one pull request that the holder of `lease/coordinator` named when it relayed the owner's yes to merge it, under every merge check | this record |
 | "Consultant Relayed Merge Yes" (`settings.json` `autoMode.allow`) | The same command and head form as "Relayed Merge Yes", by the holder of `lease/batch-runner`, for the one pull request that the holder of `lease/consultant` named when it relayed the owner's yes, directly or through the holder of `lease/triage` that forwards what the consultant relayed, under every merge check | this record |
@@ -163,12 +163,19 @@ Why: the force-push guard's remedy (`PUSH_REASON` in `hooks/guard_push_delete.py
 - Check: `hooks/test_auto_mode_allow.py` pins this entry and its refspec form. It exists once and quotes both push forms and the guard remedy from `PUSH_REASON`. Its Covers text binds the sha to the tip this session last pushed. Its "Never covers" sentence names each refused act, including a lease with neither `--force-if-includes` nor a named sha.
 - Gap: the classifier sees the command, not whether this session pushed the branch earlier. The guard still refuses a bare force.
 
-### Marking a lone lane's PR ready
+### Closing a PR
+
+In a `swlshiv` repo, the "Owner PR Housekeeping" entry covers closing a PR that the coordinator or batch runner named in the visible conversation as replaced, empty or batched.
+
+### Marking a PR ready
 
 Owner, 2026-11-01 19:19 CST, typed in the pr-acts-grant lane session: `when an operation is occuring solo and/or there is only one "outcome" PR (ie it's not going into an integration branch) then of course they can be marked ready`.
 
-- The entry now covers two cases, each named in the visible conversation:
-  - The batch's integration PR, or a lone lane's PR, named so by the coordinator or batch runner. Skill `ci-hygiene` (CI upkeep), step 8 (Batch lanes), treats a lone lane as its own integration PR. A lane PR goes ready after its review, and again after any return to draft, under decision `draft-until-reviewed`, and an integration PR still forms when the situation calls for one (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling).
+Owner, 2026-12-19 11:08 CST, typed in the cutover-and-brake lane session, asked whether this record's table cell or the `settings.json` entry is right: `the record cell is correct. widen.`
+
+- The classifier reads only the entry's text in `settings.json`. The rulings make it cover three cases, each named in the visible conversation:
+  - The batch's integration PR, or a lone lane's PR, named so by the coordinator or batch runner. Skill `ci-hygiene` (CI upkeep), step 8 (Batch lanes), treats a lone lane as its own integration PR. An integration PR forms when the situation calls for one (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling).
+  - A lane PR named ready after its last review, and again after any return to draft (Q2, decision `draft-until-reviewed`).
   - The one PR of a lane that no coordinator started, named so by that session.
 - A lane PR that joins a batch stays draft. Only the batch's integration PR goes ready, when the situation calls for a batch.
 - The merge itself is not in this entry (see the standing merge grant record).
