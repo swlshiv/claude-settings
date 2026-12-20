@@ -1,0 +1,11 @@
+{
+ "title": "The checks.yml step 'Guard merge-checks summary case' does not end in 'fixture suite' like the other suite steps",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T16:56:13-06:00",
+ "why": "Coordinator, relayed 16:56 CST Dec 20: the new step added by PR 5200 in .github/workflows/checks.yml is named 'Guard merge-checks summary case'. No check reads the name. The test-author's scope guard refused the one-line rename, so it needs a builder or a session whose scope allows CI config.",
+ "note": "Rename it to end in 'fixture suite', as the other suite steps do. Also: debt guard-summary-names-batch-ci was re-filed on main by commit 968897b87aa after bfd9e58474c deleted it, so main's copy has stale text; PR 5200 narrows its Retire check and PR 5172 then deletes it. Not read by triage.",
+ "source": "message from the Coordinator, Dec 20 2026 (relayed)"
+}
