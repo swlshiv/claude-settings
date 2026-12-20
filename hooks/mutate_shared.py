@@ -1377,7 +1377,7 @@ def _replay_row(repo: str, sha: str) -> dict:
             "unusable": {}, "skipped": {}, "notes": []}
 
 
-def replay_pr(repo: str, sha: str, profile: dict, limit: int = 20, seed: int = 0, suite_timeout: float = None,
+def replay_pr(repo: str, sha: str, profile: dict, limit: int, seed: int = 0, suite_timeout: float = None,
               jobs=None, deps=None, pr_budget=None, progress=None, base=None, select_all: bool = False,
               wall_deadline: bool = False) -> dict:
     """Score the suites the pull request merged at `sha` changed against mechanical mutants of the product
