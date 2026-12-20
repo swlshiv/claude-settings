@@ -1699,18 +1699,20 @@ class CompileSlotsTest(CompileCase):
 
 class CompileWaitTest(CompileCase):
     def test_a_wait_past_wait_exits_1_names_each_holder_and_slot_and_never_runs_the_command(self):
-        """Both slots held by live runs; C waits 1 s and gives up. C exits 1, its stderr names each holder's pid and each slot, and
-        its command never runs."""
+        """Both slots held by live runs; C gives --wait 1 and gives up at fake second 1: not at the default wait, and not never. C exits
+        1, its stderr names each holder's pid and each slot, and its command never runs."""
         self.need_queue()
         self.slots(2)
-        a = self.spawn("A", [], self.latch_cmd("A"))
+        quiet = {"COMPILE_QUEUE_LOAD_PER_CPU": "0.5", "COMPILE_QUEUE_PLATFORM": "darwin"}
+        a = self.spawn("A", [], self.latch_cmd("A"), env=quiet)
         self.wait_for("A-start")
-        b = self.spawn("B", [], self.latch_cmd("B"))
+        b = self.spawn("B", [], self.latch_cmd("B"), env=quiet)
         self.wait_for("B-start")
-        c = self.spawn("C", ["--wait", "1"], self.touch_cmd("C"))
+        c = self.spawn("C", ["--wait", "1"], self.touch_cmd("C"), env=quiet, via="main", body=CLOCK_BODY + CLOCK_NOTE_BODY % self.events)
         rc = self.finish(c)
         err = self.text("C")
         self.assertEqual(rc, 1, "a wait past --wait did not exit 1: rc=%s %s" % (rc, err))
+        self.assertEqual(self.clock_at(), 1, "an explicit --wait 1 gave up at fake second %d, not at 1: %s" % (self.clock_at(), err))
         self.assertFalse(os.path.exists(self.mark("C")), "the command ran while every slot was held")
         for holder in (a, b):
             self.assertIn(str(holder.pid), err, "stderr does not name the holder pid %d: %s" % (holder.pid, err))
