@@ -6121,6 +6121,7 @@ def CI200_push_anchored_wait_costs_the_transcript_alone():
 
 CI_CREATED_PR = "4773"  # a draft PR a session opens while CI_PR's ready wait is open (CI201); no fixture holds it
 RET_B = "5c1e0a22"  # the id of the CronCreate check-in on CI_CREATED_PR (CI201)
+RET_C = "5c1e0a33"  # the id of the CronCreate check-in set after a running read of CI_CREATED_PR (CI201)
 THIS_BRANCH = "(this branch)"  # how a wait from a bare ready call, which names no PR number, appears in a block (CI202)
 
 
@@ -6133,9 +6134,33 @@ def names_problems(out, text):
     return problems + expect(text in reason, f"block reason does not name {text!r}: {reason!r}")
 
 
+def read_kind_waits():
+    """The three desktop waits a PR this session opens can take, as (label, the records that build it after the prompt):
+    'draft', a draft this session opened; 'coveredread', a running read of that draft's PR, which replaces its own draft
+    wait; and 'read', a running read of a non-draft PR this session opened, which has no draft wait before it. Shared by
+    CI203, CI206, CI208 and CI209, so each builds these waits one way."""
+    return (("draft", opened("gh", head=OWN_HEAD, check_in=False)),
+            ("coveredread", opened("gh", head=OWN_HEAD, check_in=False) + status_read("checks", CI_PR, "pending")),
+            ("read", opened("gh", head=OWN_HEAD, draft=False, check_in=False) + status_read("checks", CI_PR, "pending")))
+
+
+def uncovered_read_problems(out):
+    """The problems with what a local desktop wait with no check-in printed, when the fixture was meant to build an uncovered
+    read. The timer block of an uncovered wait names a check-in tool. A covered wait prints the Auto-fix ask alone, which
+    names none (autofix_ask_problems), so a named tool shows the read is uncovered and the label is right."""
+    problems = []
+    reason = block_reason(out, problems)
+    if reason is None:
+        return problems
+    return problems + expect(any(word in reason for word in CHECKIN_WORDS),
+                             f"the read wait printed no check-in tool, so the fixture built a covered wait: {reason!r}")
+
+
 @case
 def CI201_draft_create_of_another_pr_keeps_the_ready_wait_auto_fix_ask():
-    """CI201. Finding F1: a draft create of another PR replaces a desktop ready wait and drops its Auto-fix ask."""
+    """CI201. Finding F1: a draft create of another PR replaces a desktop ready wait and drops its Auto-fix ask. A running
+    read of that draft replaces its draft wait, and the ready wait the draft parked keeps its ask through that read too
+    (ruling owner, 19:17 CST Dec 13, 2026: "give draft PR the same setup as ready PR please")."""
     recs, _ = cron_set(RET_A)
     # Scope: the ready wait with its CronCreate check-in alone prints the Auto-fix block naming CI_PR.
     problems = ["scope: " + p for p in watched_out_problems(ci_in_process(desktop_wait(*recs)), CI_PR)]
@@ -6143,7 +6168,13 @@ def CI201_draft_create_of_another_pr_keeps_the_ready_wait_auto_fix_ask():
     # with Auto-fix off, so the block naming CI_PR must still print.
     draft_recs, _ = cron_set(RET_B, pr=CI_CREATED_PR)
     records = desktop(desktop_wait(*recs) + opened("gh", number=CI_CREATED_PR, check_in=False) + draft_recs)
-    return problems + ["after the draft create: " + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
+    problems += ["after the draft create: " + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
+    # Subject, read arm: a running read of CI_CREATED_PR replaces its draft wait. A check-in set before that read does not
+    # cover it, so the check-in comes after the read. The read wait holds it, and the parked ready wait still owes its ask.
+    read_recs, _ = cron_set(RET_C, pr=CI_CREATED_PR)
+    read = desktop(desktop_wait(*recs) + opened("gh", number=CI_CREATED_PR, check_in=False)
+                   + status_read("checks", CI_CREATED_PR, "pending") + read_recs)
+    return problems + ["after a running read of that draft: " + p for p in watched_out_problems(ci_in_process(read), CI_PR)]
 
 
 @case
@@ -6162,16 +6193,20 @@ def CI202_bare_ready_with_checkin_asks_auto_fix_for_this_branch():
 
 @case
 def CI203_fired_checkin_on_a_pr_merged_or_closed_by_hand_prints_no_auto_fix_block():
-    """CI203. Finding F3: a desktop ready wait with fired check-ins still asks for Auto-fix once its PR is merged or closed."""
+    """CI203. Finding F3: a desktop wait with fired check-ins still asks for Auto-fix once its PR is merged or closed. The
+    ready wait and the two read waits of read_kind_waits (coveredread, read) each read the same way."""
     recs, _ = cron_set(RET_A, fires_in=FIRED_AHEAD)
-    records = desktop_wait(*recs)
-    # Scope: with the PR open, the block naming CI_PR prints.
-    problems = ["scope: " + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
-    # Subject: pr_state reads the PR as merged, then as closed. The PR has no run to wait on, so Stop prints nothing.
-    for state in ("merged", "closed"):
-        _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(state, [])}, remote=True)
-        problems += expect(out.strip() == "",
-                           f"PR {CI_PR} is {state} by hand and its check-in has fired, Stop printed: {out[:200]!r}")
+    arms = [("ready", desktop_wait(*recs))]
+    arms += [(label, desktop([prompt("open the PR")] + wait + recs)) for label, wait in read_kind_waits()[1:]]
+    problems = []
+    for label, records in arms:
+        # Scope: with the PR open, the block naming CI_PR prints.
+        problems += ["%s, scope: " % label + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
+        # Subject: pr_state reads the PR as merged, then as closed. The PR has no run to wait on, so Stop prints nothing.
+        for state in ("merged", "closed"):
+            _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(state, [])}, remote=True)
+            problems += expect(out.strip() == "",
+                               f"{label}: PR {CI_PR} is {state} by hand and its check-in has fired, Stop printed: {out[:200]!r}")
     return problems
 
 
@@ -6216,25 +6251,22 @@ def CI205_refused_auto_fix_with_no_checkin_prints_nothing():
 
 
 @case
-def CI206_desktop_draft_wait_with_its_own_checkin_asks_auto_fix_and_read_wait_does_not():
-    """CI206. decision `ci-wait-reads-run-status`: a desktop draft wait (a draft this session opened) with its own CronCreate
-    check-in and no ready wait parked asks for Auto-fix on its PR, as a ready wait does (watched_out_problems). A desktop read
-    wait (a pending checks read of an opened PR) with its own check-in asks for nothing: its Stop prints nothing. Per arm,
-    scope: the same wait with no check-in blocks for CI_PR. The check-in arms run in process (ci_in_process), so no live gh
-    read runs."""
+def CI206_desktop_draft_and_read_waits_with_their_own_checkin_ask_auto_fix():
+    """CI206. decision `ci-wait-reads-run-status`, ruling owner 19:17 CST Dec 13, 2026 ("give draft PR the same setup as ready
+    PR please"), extended to read waits: a desktop wait with its own CronCreate check-in and no ready wait parked asks for
+    Auto-fix on its PR, as a ready wait does (watched_out_problems), whichever wait of read_kind_waits it is. Per wait, scope:
+    the same wait with no check-in blocks for CI_PR. The plain read wait's scope also proves it was built uncovered, since a
+    covered wait prints the Auto-fix ask alone. The check-in arms run in process (ci_in_process), so no live gh read runs."""
     problems = []
-    arms = (("draft", opened("gh", head=OWN_HEAD, check_in=False)),
-            ("read", opened("gh", head=OWN_HEAD, check_in=False) + status_read("checks", CI_PR, "pending")))
-    for label, wait in arms:
+    for label, wait in read_kind_waits():
         problems += ["scope, %s wait with no check-in: " % label + p
                      for p in desktop_block(desktop([prompt("open the PR")] + wait), pr=CI_PR)]
+        if label == "read":
+            probe = ci_in_process(desktop([prompt("open the PR")] + wait), remote=False)
+            problems += ["scope, read wait built uncovered: " + p for p in uncovered_read_problems(probe)]
         recs, _ = cron_set(RET_A)
         out = ci_in_process(desktop([prompt("open the PR")] + wait + recs))
-        if label == "draft":
-            problems += ["draft wait with its own CronCreate check-in: " + p for p in watched_out_problems(out, CI_PR)]
-        else:
-            problems += expect(out.strip() == "",
-                               f"read wait with its own CronCreate check-in, Stop printed: {out[:200]!r}")
+        problems += ["%s wait with its own CronCreate check-in: " % label + p for p in watched_out_problems(out, CI_PR)]
     return problems
 
 
@@ -6258,38 +6290,45 @@ def CI207_bare_ready_refused_for_another_pr_still_blocks():
 
 @case
 def CI208_desktop_draft_wait_with_its_own_checkin_prints_nothing_when_the_app_refused_auto_fix_for_it():
-    """CI208. decision `ci-wait-reads-run-status`: a PR the app refused Auto-fix for gets no Auto-fix ask, for a draft wait.
-    A desktop draft wait with its own CronCreate check-in, whose set_monitor for CI_PR the app refused (unavailable_text,
-    is_error), prints nothing. Control: the same draft and check-in, with the app's refusal for OTHER_URL instead, asks for
-    Auto-fix on CI_PR (watched_out_problems)."""
+    """CI208. decision `ci-wait-reads-run-status`: a PR the app refused Auto-fix for gets no Auto-fix ask. Per wait of
+    read_kind_waits (draft, coveredread, read), a desktop wait with its own CronCreate check-in, whose set_monitor for CI_PR
+    the app refused (unavailable_text, is_error), prints nothing. Control, per wait: the same wait and check-in, with the
+    app's refusal for OTHER_URL instead, asks for Auto-fix on CI_PR (watched_out_problems)."""
     inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
-    draft = opened("gh", head=OWN_HEAD, check_in=False)
     recs, _ = cron_set(RET_A)
     refused = app_call("set_monitor", inp, unavailable_text(PR_REF), is_error=True)
-    out = ci_in_process(desktop([prompt("open the PR")] + draft + refused + recs))
-    problems = expect(out.strip() == "",
-                      f"the app refused Auto-fix for CI_PR, draft wait with a check-in, Stop printed: {out[:200]!r}")
     refused_other = app_call("set_monitor", dict(inp, url=OTHER_URL), unavailable_text(OTHER_REF), is_error=True)
-    control = ci_in_process(desktop([prompt("open the PR")] + draft + refused_other + recs))
-    return problems + ["control, the app refused another PR: " + p for p in watched_out_problems(control, CI_PR)]
+    problems = []
+    for label, wait in read_kind_waits():
+        out = ci_in_process(desktop([prompt("open the PR")] + wait + refused + recs))
+        problems += expect(out.strip() == "",
+                           f"the app refused Auto-fix for CI_PR, {label} wait with a check-in, Stop printed: {out[:200]!r}")
+        control = ci_in_process(desktop([prompt("open the PR")] + wait + refused_other + recs))
+        problems += ["control, the app refused another PR, %s wait: " % label + p
+                     for p in watched_out_problems(control, CI_PR)]
+    return problems
 
 
 @case
 def CI209_desktop_draft_wait_with_its_own_checkin_prints_nothing_when_auto_fix_is_on_for_it():
     """CI209. decision `ci-wait-reads-run-status`, the ask's rule for a draft wait (owner 19:17 CST Dec 13, 2026, as CI206): a
-    desktop draft wait with its own CronCreate check-in, whose PR the app already watches (set_monitor turns auto_fix on for
-    CI_PR, no error), prints nothing: there is no Auto-fix to ask for. Control: the same draft and check-in, with Auto-fix turned
-    on for OTHER_URL instead, asks for Auto-fix on CI_PR (watched_out_problems)."""
+    desktop wait with its own CronCreate check-in, whose PR the app already watches (set_monitor turns auto_fix on for CI_PR,
+    no error), prints nothing: there is no Auto-fix to ask for. Per wait of read_kind_waits (draft, coveredread, read). Control,
+    per wait: the same wait and check-in, with Auto-fix turned on for OTHER_URL instead, asks for Auto-fix on CI_PR
+    (watched_out_problems)."""
     inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
-    draft = opened("gh", head=OWN_HEAD, check_in=False)
     recs, _ = cron_set(RET_A)
     on = app_call("set_monitor", inp, monitor_text(PR_REF))
-    out = ci_in_process(desktop([prompt("open the PR")] + draft + on + recs))
-    problems = expect(out.strip() == "",
-                      f"Auto-fix on for CI_PR, draft wait with a check-in, Stop printed: {out[:200]!r}")
     on_other = app_call("set_monitor", dict(inp, url=OTHER_URL), monitor_text(OTHER_REF))
-    control = ci_in_process(desktop([prompt("open the PR")] + draft + on_other + recs))
-    return problems + ["control, Auto-fix on for another PR: " + p for p in watched_out_problems(control, CI_PR)]
+    problems = []
+    for label, wait in read_kind_waits():
+        out = ci_in_process(desktop([prompt("open the PR")] + wait + on + recs))
+        problems += expect(out.strip() == "",
+                           f"Auto-fix on for CI_PR, {label} wait with a check-in, Stop printed: {out[:200]!r}")
+        control = ci_in_process(desktop([prompt("open the PR")] + wait + on_other + recs))
+        problems += ["control, Auto-fix on for another PR, %s wait: " % label + p
+                     for p in watched_out_problems(control, CI_PR)]
+    return problems
 
 
 def paused_job(job_id, command):
