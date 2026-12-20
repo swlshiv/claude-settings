@@ -1217,7 +1217,7 @@ body.sheet-open { overflow: hidden; }
 /* The one "new since your baseline" mark: an ask's New answer, a card's New reply, a step's Updated. Green, the answered colour. */
 .newmark { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 12px; border: 1.5px solid var(--good); color: var(--good); font-weight: 600; white-space: nowrap; }
 /* Each later mark on a screen: a filled dot in an outline pill wider than tall, so it never reads as a radio button beside the options. */
-.newmark.dot { padding: 0; width: 34px; height: 22px; border-radius: 12px; background: none; justify-content: center; }
+.newmark.dot { flex: none; padding: 0; width: 34px; height: 22px; border-radius: 12px; background: none; justify-content: center; }
 .newmark.dot::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .askc .thread .lhead { margin: 0; font-size: 14px; color: var(--muted); }
 .askc .thread .reply { margin: 0; white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }
