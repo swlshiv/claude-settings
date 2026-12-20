@@ -19,6 +19,9 @@ Decision ci-wait-reads-run-status, section "The CI wake-up":
   reads the head the push printed (git's `old..new branch -> branch` line on stderr), never an older one.
   Any other push starts none, and makes at most one gh call: the PR read by branch. A push git refused
   (`! [rejected]`) starts none.
+- A `git push` run with run_in_background gets no output, so the hook takes the pushed branch's local tip at launch,
+  re-reads the PR's head on the pauses schedule until it equals that tip, then watches as for a foreground push. A
+  refspec whose local source does not resolve starts none.
 - Each `gh pr ready` in one command gets its own watch, in one process. The hook prints one
   verdict line per PR, then exits 2 once. A red line is followed by its detail lines: the failing
   lines of the first red job (at most 12, each at most 200 characters), or one `log unread:` line.
@@ -370,6 +373,30 @@ def pull_number(plain):
     parts = plain[1].split("/")
     return parts[4] if len(parts) == 5 and parts[0] == "repos" and parts[3] == "pulls" else None
 
+def list_branch(plain):
+    """The head branch a `pulls` list read names (its head=OWNER:BRANCH field), else None."""
+    for w in plain:
+        if w.startswith("head="):
+            return w.partition(":")[2]
+    return None
+
+def head_reads(p):
+    """The reads of PR p so far, by its number or by its head branch, this one too (log_call ran first). The first read of a
+    watch is by branch, its re-reads are by number, so both count toward head_until_read."""
+    n = 0
+    for a in read_log(os.environ["GH_STUB_LOG"]):
+        plain = strip_repo(a)
+        if pull_number(plain) == str(p["number"]) or list_branch(plain) == p["headRefName"]:
+            n += 1
+    return n
+
+def pr_head_at(p):
+    """A PR as its head reads at its read count (head_reads): head_before until head_until_read, then headRefOid. A PR with
+    no head_until_read reads its headRefOid at every read."""
+    if p.get("head_until_read") and head_reads(p) < p["head_until_read"]:
+        return dict(p, headRefOid=p["head_before"])
+    return p
+
 def rest(path, full, args, fx):
     """The pulls endpoints: `repos/O/R/pulls/N`, and `repos/O/R/pulls` with fields head=OWNER:BRANCH, state=open.
     And the job log of `repos/O/R/actions/jobs/<id>/logs`."""
@@ -392,7 +419,7 @@ def rest(path, full, args, fx):
             sys.stdout.write('{"message":"Not Found","status":"404"}\n')
             sys.stderr.write("gh: Not Found (HTTP 404)\n")
             return 1
-        hit = hits[0]
+        hit = pr_head_at(hits[0])
         # Every read of this PR counts, in either path form (the placeholder read at launch, then the PR's own repo).
         reads = sum(1 for a in read_log(os.environ["GH_STUB_LOG"]) if pull_number(strip_repo(a)) == parts[4])
         if hit.get("merged_at_read") and reads >= hit["merged_at_read"]:   # the queue merged it at that read
@@ -419,7 +446,9 @@ def rest(path, full, args, fx):
     want = [p for p in mine if p["headRefName"] == branch and query.get("state") == "open"
             and p["state"] == "OPEN" and (owner.startswith("{") or not call_repo(args, fx)
                                     or owner == call_repo(args, fx).split("/")[0])]
-    sys.stdout.write(json.dumps([rest_pr(p) for p in want]) + "\n")
+    # A PR whose head reads as head_before until its head_until_read-th read (the push cases; pr_head_at counts them).
+    seen = [pr_head_at(p) for p in want]
+    sys.stdout.write(json.dumps([rest_pr(p) for p in seen]) + "\n")
     return 0
 
 def main(args):
@@ -968,14 +997,14 @@ def fresh_host_per_read(env):
     return len(hosts) >= 2 and len(set(hosts)) == len(hosts)
 
 
-def reread_sleeps(env):
-    """The sleeps the merge watch's verdict loop asked for, in order (the caller is watch_merge, not wait_for). The
-    argument is what the hook asked for, before the launcher caps it."""
+def reread_sleeps(env, caller="watch_merge"):
+    """The sleeps the launcher logged, in order: those of the caller named (the merge watch's, by default: watch_merge, not
+    wait_for), or every sleep for caller None. The argument is what the hook asked for, before the launcher caps it."""
     path = env["MAIN_VERDICT_SLEEPS"]
     if not os.path.isfile(path):
         return []
     recs = [json.loads(x) for x in read_text(path).splitlines() if x.strip()]
-    return [rec["seconds"] for rec in recs if rec["caller"] == "watch_merge"]
+    return [rec["seconds"] for rec in recs if caller is None or rec["caller"] == caller]
 
 
 def merge_line(outcome, sha=MERGE_SHA):
@@ -1057,9 +1086,11 @@ def checkout_folder(checkout, prefix="checkout-", git=None, stamp=None):
 
 
 def git_run(cwd, *args):
-    """One git command in `cwd`, with the caller's GIT_* variables dropped so the folder is its own repo."""
+    """One git command in `cwd`, with the caller's GIT_* variables dropped so the folder is its own repo. -> its stdout, stripped."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    subprocess.run(["git", *args], cwd=cwd, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    p = subprocess.run(["git", *args], cwd=cwd, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       encoding="utf-8")
+    return p.stdout.strip()
 
 
 def write_origin_main(folder, stamp):
@@ -1271,9 +1302,9 @@ def why(res):
         res.rc, res.hung, res.elapsed, " | ".join(res.lines[:2])[:160], len(res.calls))
 
 
-def expect_verdict(label, res, verdict, names_in=(), names_out=()):
+def expect_verdict(label, res, verdict, names_in=(), names_out=(), sha7=SHA7):
     v = verdict_of(res)
-    sha_ok = verdict == "unknown" or (v is not None and v[1] == SHA7)
+    sha_ok = verdict == "unknown" or (v is not None and v[1] == sha7)
     check("%s: exit 2, one CI %s line" % (label, verdict),
           res.rc == 2 and not res.hung and v is not None and v[0] == verdict and sha_ok, why(res))
     for name in names_in:
@@ -3892,6 +3923,112 @@ def case_push_with_no_open_draft_pr_starts_no_watch_and_reads_one_pr():
     expect_no_gh("PowerShell merge without --confirm starts no watch", res)
 
 
+# A background `git push` (run_in_background). The PostToolUse hook gets no output for it, so the payload names no pushed
+# ref. The hook takes the pushed branch's local tip at launch, re-reads the PR's head on the pauses schedule until the head
+# equals that tip, then watches the tip's run as a foreground push does. In the first case the PR's head lags the push.
+BG_PUSHES = [
+    "git push origin hook-wave-2",
+    "git push -u origin hook-wave-2",
+    "git push origin HEAD:hook-wave-2",
+]
+BG_OLD_READS = 10     # the PR's reads (its first by branch, then by number) show its old head at reads 1 to 10, the tip from 11
+BG_DEADLINE = "200"   # seconds: above the longest pause (BACKOFF_CAP), so no pause is cut short by the deadline
+BG_CUT = "3"          # seconds: a watch that never sees its tip ends at this deadline
+
+
+def tip_checkout(branch="hook-wave-2"):
+    """A checkout (its workflow files, CHECKOUT_DEFINES) that is a git repo, with `branch` naming its one commit: the local
+    tip that a background push reads at launch. -> (folder, the tip's full sha)."""
+    folder = checkout_folder(CHECKOUT_DEFINES, prefix="tip-")
+    git_run(folder, "init", "-q")
+    git_run(folder, "add", ".github")
+    git_run(folder, "-c", "user.name=ci-wake-test", "-c", "user.email=ci-wake-test@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "-q", "-m", "tip")
+    git_run(folder, "branch", branch)
+    return folder, git_run(folder, "rev-parse", "--verify", branch + "^{commit}")
+
+
+def background_push(command, folder):
+    """The PostToolUse payload of `command` run in the background, in `folder`. Its streams are empty, so the payload
+    names no pushed ref."""
+    return dict(bash(command, background=True), cwd=folder,
+                tool_response={"stdout": "", "stderr": "", "interrupted": False})
+
+
+def is_pr_read(plain, number=12, branch="hook-wave-2"):
+    """True for a read of PR `number` by its number, or of the open PR of head `branch` by its list (head=OWNER:BRANCH)."""
+    if plain[:1] != ["api"] or len(plain) < 2:
+        return False
+    parts = plain[1].split("/")
+    if len(parts) == 5 and parts[3] == "pulls":
+        return parts[4] == str(number)
+    return len(parts) == 4 and parts[3] == "pulls" and any(w.startswith("head=") and w.partition(":")[2] == branch for w in plain)
+
+
+def pr_reads_before_watch(res):
+    """The reads of the PR made before the watch's first run call: the first by branch, the re-reads by number."""
+    n = 0
+    for c in map(GH.strip_repo, res.calls):
+        if c[:1] == ["run"]:
+            break
+        n += is_pr_read(c)
+    return n
+
+
+def case_background_push_watches_the_tip_once_the_pr_head_shows_it():
+    """A `git push` run in the background starts its draft PR's watch on the local tip of the pushed branch. The hook takes
+    the tip at launch, re-reads the PR's head on the pauses schedule until the head equals the tip, then watches the tip's
+    run as a foreground push does. The PR's reads show the old head (OLD_PUSH_SHA, with a red run OLD_RED on it) at reads 1
+    to 10 and the tip from read 11, so a watch that takes the first head read wakes red on the old sha7. The sleeps before
+    the re-reads are the first ten gaps of pauses(). Red today: a push with no output starts no watch."""
+    import itertools
+    expected = list(itertools.islice(ci_wake_module().pauses(), BG_OLD_READS))
+    for command in BG_PUSHES:
+        label = "background %s" % command
+        folder, tip = tip_checkout()
+        env = dict(verdict_env("", "", fast=True), CI_WAKE_DEADLINE=BG_DEADLINE)   # the sleep log and cap; no merge verdict asked
+        lagging = dict(pr(12, draft=True, sha=tip), head_before=OLD_PUSH_SHA, head_until_read=BG_OLD_READS + 1)
+        res = run_hook(background_push(command, folder), fixture([lagging], [dict(GREEN, headSha=tip), OLD_RED]),
+                       extra=env, launcher=VERDICT_LAUNCHER)
+        expect_verdict(label, res, "green", sha7=tip[:7])
+        expect_watch(label, res, ["901"])
+        check("%s: the PR is read until it shows the tip, at least %d reads before the watch" % (label, BG_OLD_READS + 1),
+              pr_reads_before_watch(res) >= BG_OLD_READS + 1, why(res))
+        got = reread_sleeps(env, caller=None)
+        check("%s: the pauses asked for are the first %d gaps of pauses()" % (label, BG_OLD_READS),
+              got[:BG_OLD_READS] == expected, "got=%r want=%r" % (got[:BG_OLD_READS], expected))
+
+
+def case_background_push_whose_tip_never_reaches_the_pr_ends_quiet_or_unknown():
+    """Control, green on the old code: a background push whose tip never shows on the PR ends with no output, or with one CI
+    unknown line, and reads no run. The PR keeps its old head (OLD_PUSH_SHA, with the red run OLD_RED on it), and the tip's
+    run is green in the fixture. A watch that took the tip's run without the PR's head showing the tip would wake green on
+    the tip, which the PR does not yet show, so the case goes red for that watch."""
+    folder, tip = tip_checkout()
+    fx = fixture([pr(12, draft=True, sha=OLD_PUSH_SHA)], [OLD_RED, dict(GREEN, headSha=tip)])
+    res = run_hook(background_push("git push origin hook-wave-2", folder), fx, launcher=FAST_SLEEP_LAUNCHER,
+                   extra={"CI_WAKE_DEADLINE": BG_CUT})
+    v = verdict_of(res)
+    quiet = res.rc == 0 and res.lines == []
+    unknown = res.rc == 2 and v is not None and v[0] == "unknown"
+    check("background push, tip never on the PR: exit 0 with no output, or exit 2 with one CI unknown line",
+          not res.hung and (quiet or unknown), why(res))
+    expect_no_watch("background push, tip never on the PR", res)
+
+
+def case_background_push_with_an_unresolvable_refspec_starts_no_watch():
+    """Control, green on the old code: a background push whose source is not a local ref starts no watch, as a refused push
+    does: no output, no run read, and at most one gh call, the PR read by branch."""
+    folder, tip = tip_checkout()
+    for command in ("git push origin no-such-branch:hook-wave-2", "git push -u origin no-such-branch:hook-wave-2"):
+        label = "background %s" % command
+        res = run_hook(background_push(command, folder), fixture([pr(12, draft=True, sha=tip)], [dict(GREEN, headSha=tip)]),
+                       launcher=FAST_SLEEP_LAUNCHER, extra={"CI_WAKE_DEADLINE": BG_CUT})
+        expect_silent(label, res)
+        expect_no_watch(label, res)
+        check("%s: at most one gh call, the PR read by branch" % label, branch_read_only(res), why(res))
+
+
 def case_merge_verdict_host_holds_the_ignore_list_read_from_origin_main():
     """The merge watch's verdict Host carries merge.ignoreChecks from the stamp on origin's main: the fake verdict logs the
     ignore list it was handed, and the list holds `pages`, so a pages run is left out of the verdict (merge/merge.py
@@ -4774,6 +4911,9 @@ def main():
     case_import_error_wakes_unknown()
     case_final_flush_error_wakes_unknown()
     case_background_separator_starts_each_watch()
+    case_background_push_watches_the_tip_once_the_pr_head_shows_it()
+    case_background_push_whose_tip_never_reaches_the_pr_ends_quiet_or_unknown()
+    case_background_push_with_an_unresolvable_refspec_starts_no_watch()
     case_lock_folder_unusable_wakes_unknown()
 
     # Decision ci-wait-reads-run-status: watch_run on fakes.
