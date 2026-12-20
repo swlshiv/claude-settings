@@ -265,6 +265,12 @@ class Denies(Guarded):
     def test_a_redirect_over_a_protected_file_is_denied(self):
         self.assertDenied(self.shell("echo x > fixtures/a"), "echo x > fixtures/a")
 
+    def test_a_redirect_outside_the_quotes_of_a_probe_argument_is_denied(self):
+        # The probe never runs its --command value, but this redirect is outside the quotes and writes the file.
+        self.assertLive()
+        self.assertDeniedBy(self.shell("python3 hooks/probe.py --command 'x' > fixtures/a"), RULE,
+                            "a redirect outside the quotes of a probe --command, onto a protected file")
+
     def test_an_append_to_a_protected_file_is_denied(self):
         self.assertDenied(self.shell("echo x >> fixtures/a"), "echo x >> fixtures/a")
 
@@ -532,6 +538,11 @@ class FalseAlarms(Guarded):
 
     def test_git_show_of_a_protected_file_at_head_is_allowed(self):
         self.assertReadAllowed("git show HEAD:fixtures/a", "git show HEAD:fixtures/a")
+
+    def test_a_probe_argument_quoting_a_write_to_a_protected_file_is_allowed(self):
+        # hooks/probe.py prints one verdict and never runs its single-quoted --command value: the value is data.
+        self.assertReadAllowed("python3 hooks/probe.py --command 'echo x > fixtures/a'",
+                               "a probe --command quoting a redirect onto a protected file")
 
 
 class ListOnlyExtras(Guarded):

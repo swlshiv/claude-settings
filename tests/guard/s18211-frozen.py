@@ -512,6 +512,12 @@ sh("frozen data: a quoted cat-write onto the config settings, piped to python, d
    "echo \"cat > " + CFG_SETTINGS + "\" | python hooks/guard.py", "deny", "frozen-path", cwd=NOGIT)
 sh("frozen: a real cat-write onto the config settings stays denied",
    "cat > " + CFG_SETTINGS, "deny", "frozen-path", cwd=NOGIT)
+# hooks/probe.py never runs its --command value, so a single-quoted value that writes a frozen path is text and
+# allows. A redirect outside the quotes is still a write.
+sh("frozen probe: a single-quoted --command value redirecting onto a frozen hook is allowed",
+   "python3 hooks/probe.py --command 'echo x > " + CFG_HOOK + "'", "allow", cwd=NOGIT)
+sh("frozen probe: a redirect outside the quotes of a probe --command onto a frozen hook still denies",
+   "python3 hooks/probe.py --command 'x' > " + CFG_HOOK, "deny", "frozen-path", cwd=NOGIT)
 # The PowerShell reading of a `\"` stays fail-closed: the quote may open a string, so the write is
 # still judged and denied. The bash reading of the same text is a plain echo and is allowed.
 sh("frozen: a PowerShell call with a backslash-quote before a config write stays denied",
