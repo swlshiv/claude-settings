@@ -123,12 +123,9 @@ Stop: stall_watch.py --stop
   hooks/ci_wake.py wakes the session on every verdict of a run that it watches, that of a ready call or a draft create or
   push (the wait's kind 'ready' or 'draft', or 'coveredread': a running read that replaced its own PR's draft wait). A wait is
   covered only when ci_wake really watches that head, so these are not covered: a ready, create or push call whose result is an
-  error (a PostToolUse hook does not run on it), a push to a PR this session marked ready (no watch starts), and a draft wait
-  whose branch a background git push may be pushing (run_in_background: ci_wake fires at launch with no output, so no watch
-  starts; the command names that branch, or names none and runs in the wait's folder; a background gh pr ready stays covered).
-  A verdict that names another commit is late for a head the PR has left: it is ignored and the wait stays covered; so is
-  any verdict that names a commit, once a background push may have moved the head. A verdict that names a PR or no commit
-  counts. The Stop prints nothing for a covered wait, and in a desktop session with no Auto-fix on it
+  error (a PostToolUse hook does not run on it), a push to a PR this session marked ready (no watch starts), and a wait whose
+  head a verdict names as another commit (such a verdict, late for a head the PR has left, is ignored; a verdict that names a
+  PR or no commit counts). The Stop prints nothing for a covered wait, and in a desktop session with no Auto-fix on it
   asks for Auto-fix instead (CI_REMEDY_DESKTOP_AUTOFIX), with no check-in needed first. The block above stays for a cloud
   session (guard_core.is_cloud), for a wait that wait[5] marks uncovered, and for a wait that a running
   read opened with no draft wait of its PR open before it (kind 'read'). A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the
@@ -1203,7 +1200,7 @@ REPO_SLUG = re.compile(r"[\w.-]+/[\w.-]+\Z")
 PR_URL = re.compile(r"/pull/([0-9]+)")
 CI_VALUE_FLAGS = frozenset(("-R", "--repo", "--hostname", "-C", "--session", "-b", "--body", "-F", "--body-file",
                             "-t", "--subject", "-A", "--author-email", "--match-head-commit", "-c", "--comment"))
-CI_REMEDY = ("No CI watcher covers this run, so nothing wakes this session on red or green. Set one one-time check-in "
+CI_REMEDY = ("This run has no measured CI watcher to wake on. Set one one-time check-in "
              "(%s) at the run's expected end (rule git-ci-wait-checks-in), then stop. Set the next one after each red CI "
              "verdict, never past 55 minutes." % ", ".join(CI_CHECKIN_TOOLS))
 # The remedy for a desktop session. A CronCreate or ScheduleWakeup timer makes the app refuse start_session, so Auto-fix is named
@@ -1494,39 +1491,6 @@ def track_events(command, call_id, cwd, powershell=False):
     return events
 
 
-PUSH_VALUE_FLAGS = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
-
-
-def pushed_branches(args):
-    """The branches the words after `git push` name: the destination of each refspec after the remote. None stands for the
-    current branch (no refspec, or HEAD), and '*' for --all or --mirror."""
-    words, i, found = [], 0, set()
-    while i < len(args):
-        if args[i] in ("--all", "--mirror"):
-            found.add("*")
-        if args[i].startswith("-"):
-            i += 2 if args[i] in PUSH_VALUE_FLAGS else 1
-        else:
-            words.append(args[i])
-            i += 1
-    for spec in words[1:]:
-        dest = spec.lstrip("+").rsplit(":", 1)[-1]
-        found.add(dest[len("refs/heads/"):] if dest.startswith("refs/heads/") else None if dest in ("", "HEAD") else dest)
-    return found or {None}
-
-
-def background_pushes(command, call_id, cwd, powershell=False):
-    """('bgpush', call id, branches, folder) for each git push of a command that runs in the background (not a dry run).
-    ci_wake fires at its launch, when it has no output, so it starts no watch for the push (see pushed_branches)."""
-    events = []
-    for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
-        start = resolve_command(shell_words)
-        git = git_sub(shell_words[start:]) if start is not None else None
-        if git and git[0] == "push" and not {"-n", "--dry-run"} & set(git[1]):
-            events.append(("bgpush", call_id, pushed_branches(git[1]), cwd))
-    return events
-
-
 def same_repo(a, b):
     """False only when both repos are named and differ; a read that names no repo may be of any."""
     a, b = repo_key(a), repo_key(b)
@@ -1798,8 +1762,6 @@ def ci_events(rec):
         elif isinstance(inp.get("command"), str) and name in ("Bash", "PowerShell"):
             powershell = name == "PowerShell"
             events += track_events(inp["command"], b.get("id"), rec.get("cwd"), powershell)
-            if inp.get("run_in_background") is True:
-                events += background_pushes(inp["command"], b.get("id"), rec.get("cwd"), powershell)
             for shell_words in shell_calls(inp["command"], powershell=powershell):
                 start = resolve_command(shell_words)  # `env -u A verdict merge 5 --confirm` runs merge
                 if start is None:
@@ -1987,7 +1949,6 @@ def scan_ci_wait(transcript, cloud=True):
     tracked = {}  # call id -> [its track events (kind, data, folder), the check-ins set since the call], until its result is read
     desktop = False  # true once a record says the session is the desktop app's
     parked = None  # a ready wait that holds a check-in, replaced by a draft wait: it still owes its Auto-fix ask
-    moved = set()  # PRs whose head a background push may have moved: a verdict that names a commit is for the old head
 
     def hits(w, ev):  # does this merge, close or return to draft close the wait w?
         return ev[0] == "mergeany" or (ev[0] in ("merge", "undo") and (not w[0].isdigit() or w[0] == ev[1]))
@@ -2032,14 +1993,6 @@ def scan_ci_wait(transcript, cloud=True):
                         apps[ev[1]] = (ev[2], ev[3])
                         id_marks.add(ev[1].encode())
                     continue
-                if ev[0] == "bgpush":
-                    # A background push's watch never starts: the draft wait it may push to loses the cover now, and an old verdict closes nothing.
-                    if wait is not None and wait[3] in ("draft", "coveredread") and wait[0].isdigit():
-                        branch = prs.opened.get(wait[0], (None,))[0]
-                        if branch in ev[2] or ({None, "*"} & ev[2] and ev[3] == wait[4]):
-                            wait[5] = True
-                            moved.add(wait[0])
-                    continue
                 if ev[0] == "track":
                     if isinstance(ev[1], str):
                         tracked.setdefault(ev[1], [[], []])[0].append(ev[2:])
@@ -2067,7 +2020,6 @@ def scan_ci_wait(transcript, cloud=True):
                                     parked = wait
                                 replaced(wait or last)
                                 marks = []
-                                moved.discard(act[1])
                                 wait, last = [act[1], set(entry[1]), act[2], "draft", folder, unwatched, None], None
                             elif unwatched and on_pr(wait, act[1], folder):
                                 wait[5] = True
@@ -2105,7 +2057,6 @@ def scan_ci_wait(transcript, cloud=True):
                 if ev[0] == "ready":
                     marks.append([ev[2], wait and [wait[0], set(wait[1]), *wait[2:]]])
                     replaced(wait or last)
-                    moved.discard(ev[1])
                     wait, last, parked = [ev[1], set(), ev[3], "ready", ev[4], False, ev[2]], None, None
                     bare_watch.clear()
                     bare_refused.clear()
@@ -2124,7 +2075,7 @@ def scan_ci_wait(transcript, cloud=True):
                     prs.readied.discard(ev[1])
                 if ev[0] == "verdict" and wait is not None and VERDICT_SHA.fullmatch(ev[2]):
                     head = prs.head_of(wait[0], wait[4])
-                    if wait[0] in moved or (head is not None and not sha_ties(ev[2], head)):
+                    if head is not None and not sha_ties(ev[2], head):
                         continue  # a late verdict for a head the PR has left says nothing of this wait
                 if ev[0] in ("merge", "mergeany", "undo", "verdict"):
                     marks = []  # the wait changed for another reason; a late refusal restores nothing
@@ -2134,6 +2085,8 @@ def scan_ci_wait(transcript, cloud=True):
                 if target is None:
                     continue
                 elif ev[0] in ("merge", "mergeany", "undo") and hits(target, ev):
+                    if ev[0] == "mergeany" and target[0].isdigit():
+                        prs.readied.discard(target[0])  # a bare merge or close ends the PR that wait names
                     if ev[0] != "undo" and ev[4] and ev[3] == "now":
                         pending += owed(ev, target)
                     wait, last = None, (target if ev[3] == "dry" else None)  # a wait that names no number closes on any PR
