@@ -841,7 +841,7 @@ NO_POINTER_EXCEPTIONS = (
     ("skills/ci-hygiene/SKILL.md", "reviewer:sonnet:", "the merge tool's `--fix-check` value requires the model word", "round:reviewer:fix verifier", "prose"),
     (".claude/CLAUDE.md", "on the owner's own login with model Haiku", "the owner's grant names the model", "measurement probe", "prose"),
 ) + _words("hooks/call_judge.py", "the Explore spawn judges test a spawn's model field against the models an audit Explore may run and the plain Explore's model",
-           ("explore_off_model", "sonnet", "opus"), ("spawn_judged", "haiku"), ("held_opus_explore", "opus")) \
+           ("explore_off_model", "sonnet", "opus"), ("spawn_judged", "haiku")) \
   + _words("hooks/config_watch.py", "it reads settings files for a cap above Sonnet, the ceiling, and compares the name",
            ("first_sight_silent", "sonnet"), ("cap_lift_value", "sonnet"), ("lift_candidate", "sonnet")) \
   + _words("hooks/guard.py", "the guard refuses a Fable spawn by its name", ("judge", "fable")) \

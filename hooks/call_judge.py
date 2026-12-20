@@ -94,10 +94,10 @@ if HERE not in sys.path:
 # shared_names is standard library only and adds about 2 ms.
 import shared_names  # noqa: E402
 from shared_names import EXPLORE_AUDIT_MARKER  # noqa: E402
-from shared_names import DATA_TOOL, MODEL_FAMILIES, SPAWN_JUDGE_RULE  # noqa: E402  stdlib only: the one home of the tool name and the model list
+from shared_names import DATA_TOOL, MODEL_FAMILIES  # noqa: E402  stdlib only: the one home of the tool name and the model list
 
 OK_SHAPE = {"ok": (True, False)}
-SPAWN_RULE, QUESTION_RULE = SPAWN_JUDGE_RULE, "question-judge"
+SPAWN_RULE, QUESTION_RULE = "spawn-judge", "question-judge"
 # The record each refusal cites. The spawn judge has its own; every other rule here (the model's question verdict
 # and the code rules question_form.chat_hit names) is the question reviewer's.
 SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses an audit Explore on haiku and a brief that orders a page item)"
@@ -608,15 +608,6 @@ def explore_off_model(tool, args):
     return "sonnet" not in model and "opus" not in model and not filled_audit(args)
 
 
-def held_opus_explore(tool, args):
-    """(role, model) of an Explore spawn on Opus, which the owner's held model for Explore lifts (decision agent-model-cap, The
-    owner's model word: his words or `override` raise an audit Explore above Sonnet), else (None, None). guard_core.refuse passes
-    them to override.take, which reads a held model only for a spawn that names its role and model."""
-    if tool == "Agent" and str(args.get("subagent_type")).strip().lower() == "explore" and "opus" in str(args.get("model") or "").lower():
-        return "Explore", "opus"
-    return None, None
-
-
 def refuse(payload, tool, args, rule, reason, verdict=None):
     """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits. A refusal the model
     gave passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations)."""
@@ -635,8 +626,7 @@ def refuse(payload, tool, args, rule, reason, verdict=None):
         if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
             from decision_watch import with_durations
             matched = with_durations(verdict)
-        role, model = held_opus_explore(tool, args)
-        guard_core.refuse(tool, "deny", rule, text, matched, spawn_role=role, spawn_model=model)
+        guard_core.refuse(tool, "deny", rule, text, matched)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
     out = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
