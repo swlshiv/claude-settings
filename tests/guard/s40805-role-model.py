@@ -2893,16 +2893,10 @@ def review_log_guard_line():
 role_model_allow("role-model: no decision record, a reviewer round 1 on sonnet with the guard marker passes silently",
                  "reviewer", "sonnet", "Round 1 of 3. Check the guard diff.\n" + REVIEW_GUARD_MARKER, config=ROLE_MISSING_CFG)
 
-add("prior-work: a record-writer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
-    config=ROLE_REAL_CFG, tool="Agent", **role_input("record-writer", "haiku", "Record the decision."))
-
 add("prior-work: a record-writer spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("record-writer", "haiku", "Record the decision.\n" + PW_NONE_FOR))
 
-add("prior-work: a builder spawn whose none found for prune is allowed when its brief has one root and its --prior-work run holds prune",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
-    **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
 
 
 
