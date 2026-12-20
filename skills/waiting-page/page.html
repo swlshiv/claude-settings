@@ -768,6 +768,8 @@ body.sheet-open { overflow: hidden; }
 .live li .act .tag { margin-right: 6px; vertical-align: 1px; }
 .live li.red { box-shadow: inset 3px 0 0 var(--holds); }
 .live li .tag.redm { color: var(--holds); }
+.live summary .tag.redm { display: inline-flex; align-items: center; gap: 4px; color: var(--holds); vertical-align: -2px; }
+.live summary .tag.redm svg { width: 12px; height: 12px; }
 @container (max-width: 559px) { .live li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
 .tag { font-size: 12.5px; font-weight: 600; padding: 0 8px; border-radius: 999px; border: 1.5px solid currentColor; line-height: 19px; white-space: nowrap; }
 .tag.st-working { color: var(--acc); }
@@ -824,9 +826,9 @@ body.sheet-open { overflow: hidden; }
 .wip li.ws, .wip li.unkrow { grid-template-columns: 16px minmax(0, 1fr); align-items: start; }
 .wip li.wi { grid-template-columns: 130px minmax(0, 1fr); gap: 10px; box-shadow: inset 3px 0 0 var(--holds); }
 .wip li.ws .rg, .wip li.unkrow .rg { margin-top: 3px; }
-.wip li.ws .tx { color: var(--ink); text-align: left; min-height: 32px; overflow-wrap: anywhere; }
-.wip li.ws .tx:hover { text-decoration: underline; }
-.wip li.ws .nm { display: block; margin-top: 1px; font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.wip li.ws .tx { display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start; width: 100%; min-height: 32px; color: var(--ink); text-align: left; overflow-wrap: anywhere; }
+.wip li.ws .tx:hover .ttl { text-decoration: underline; }
+.wip li.ws .nm { margin-top: 1px; font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 .wip li .fx { display: block; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
 .wip li .fx.land { color: var(--good); font-weight: 600; }
 .wip li .fx.bad { color: var(--due); }
@@ -884,6 +886,9 @@ body.sheet-open { overflow: hidden; }
 .ol li.open > .orow { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 44px); z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line); }
 .onote, .obody { padding: 0 14px 8px 40px; font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
 .onote > div, .obody .note { max-width: 72ch; white-space: pre-wrap; }
+/* Clamped, a note runs as one paragraph: a kept blank line would leave the ellipsis alone on the last line. */
+.onote > div.clamp { white-space: normal; }
+.ol li.open > .onote { padding-top: 8px; }
 .obody { display: none; padding-block: 8px 14px; color: var(--muted); }
 .ol li.open > .obody { display: block; }
 .obody dl { margin: 0; display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 6px 10px; }
@@ -5182,8 +5187,8 @@ const byId = new Map(steps.map((s) => [s.id, s]));
 const DECIDES = { owner: "Owner", coordinator: "Coordinator", triage: "Triage" };
 const stall = (() => {
   const r = B && B.stalled && typeof B.stalled === "object" ? B.stalled : null;
-  if (!r) return { steps: null, why: "unknown (this page's build holds no stalled read)", plain: "this page holds no stalled read" };
-  if (!Array.isArray(r.steps)) return { steps: null, why: typeof r.why === "string" && r.why ? r.why : "unknown (the build gave no reason)", plain: "the build could not read the steps" };
+  if (!r) return { steps: null, why: "unknown (this page's build holds no stalled read)" };
+  if (!Array.isArray(r.steps)) return { steps: null, why: typeof r.why === "string" && r.why ? r.why : "unknown (the build gave no reason)" };
   const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
   const rows = r.steps.filter((x) => x && typeof x.id === "string");
   const bad = Object.fromEntries((Array.isArray(r.badPause) ? r.badPause : []).filter((b) => b && typeof b.id === "string").map((b) => [b.id, String(b.why == null ? "" : b.why)]));
@@ -5288,11 +5293,11 @@ function liveWork() {
   const threads = Array.isArray(w.threads) ? w.threads : null;
   const open = (threads || []).filter((t) => t.state !== "done"), done = threads ? threads.length - open.length : 0;
   const counts = Object.keys(THREAD_NAME).filter((k) => k !== "done").map((k) => [k, open.filter((t) => t.state === k).length]).filter(([, n]) => n);
-  const pulls = w.pulls || [], branches = w.branches || [], pr = prActs(w, pulls, day, span);
+  const pulls = w.pulls || [], branches = w.branches || [], pr = prActs(w, pulls, day, span), nred = pr.rows.filter(pr.red).length;
   return `<details class="live"><summary><span class="lh">Live work</span>${counts.map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(THREAD_NAME[k])}</span>`).join("")}`
     // A .tag pill would read as a thread state (failed and stopped share --due), so an unknown count takes the panel's not-read ring.
     + (threads ? "" : '<span class="unk thr-unk"><span class="rg unk" aria-hidden="true"></span>threads unknown</span>')
-    + `<span>${pulls.length} open pull request${pulls.length === 1 ? "" : "s"}</span><span class="asof">read <span class="num">${esc(unknownRead(w.read) ? reason(w.read) : day(w.read))}</span>${pr.asof ? "; " + pr.asof : ""}</span></summary>`
+    + `<span>${pulls.length} open pull request${pulls.length === 1 ? "" : "s"}${nred ? ` <span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span> red</span>` : ""}</span><span class="asof">read <span class="num">${esc(unknownRead(w.read) ? reason(w.read) : day(w.read))}</span>${pr.asof ? "; " + pr.asof : ""}</span></summary>`
     + `<h4>Threads</h4><ul>${!threads ? `<li><span></span><span class="unk"><span class="rg unk" aria-hidden="true"></span> Thread count: ${esc(w.threadsWhy || "unknown (the live file has no threads list)")}</span></li>` : open.length ? open.map((t) => `<li><span><span class="tag st-${esc(t.state)}">${esc(THREAD_NAME[t.state] || t.state)}</span></span><span>${esc(t.title)}<span class="nm">${[t.step ? "step " + t.step : "", t.pr || "", t.lastActivity ? "active " + day(t.lastActivity) : ""].filter(Boolean).map(esc).join(", ")}</span></span></li>`).join("") : "<li><span></span><span>No thread is open.</span></li>"}</ul>`
     + (done ? `<p class="asof" style="padding:4px 14px">${done} done thread${done === 1 ? "" : "s"} not shown.</p>` : "")
     + `${pr.head}<ul>${pulls.length ? pr.rows.map((p) => `<li${pr.red(p) ? ' class="red"' : ""}><span class="num">#${esc(p.number)}${p.draft ? " draft" : ""}</span><span>${link(p.url, esc(p.title))}<span class="nm">${[p.branch || "", p.checks ? "checks " + p.checks : ""].filter(Boolean).map(esc).join(", ")}</span>${pr.line(p)}</span></li>`).join("") : "<li><span></span><span>No pull request is open.</span></li>"}</ul>`
@@ -5300,8 +5305,7 @@ function liveWork() {
     + (w.skipped && w.skipped.length ? `<p class="asof unk" style="padding:4px 14px">Skipped, wrong shape in the live file: ${esc(w.skipped.join(", "))}</p>` : "") + "</details>";
 }
 
-const titleBtn = (id) => `<button type="button" class="tx" data-go="${esc(id)}">${esc(titleOf(byId.get(id)))}</button>`;
-const stepLine = (cls, state, id, sub, more = "") => `<li class="ws ${cls}">${rgl(state)}<span>${titleBtn(id)}<span class="nm">${esc(sub)}</span>${more}</span></li>`;
+const stepLine = (cls, state, id, sub, more = "") => `<li class="ws ${cls}">${rgl(state)}<span><button type="button" class="tx" data-go="${esc(id)}"><span class="ttl">${esc(titleOf(byId.get(id)))}</span><span class="nm">${esc(sub)}</span></button>${more}</span></li>`;
 // A step in progress is a doing or active step the stalled read does not list; a live thread that names it gives its lane and pull request.
 const laneOf = (id) => {
   const threads = B && B.live && Array.isArray(B.live.threads) ? B.live.threads : [];
@@ -5312,7 +5316,7 @@ const laneOf = (id) => {
 function wipSteps() {
   const head = (extra = "") => `<h4 class="prh"><span>Steps</span>${extra}</h4>`;
   if (!hasData) return head() + notRead(D === null && B ? "Steps unknown: this repo has no roadmap yet." : "Steps unknown: this page holds no roadmap build yet.");
-  if (!stall.steps) return head() + notRead(`Stalled steps not read: ${esc(stall.plain)}, so a step in progress cannot be told from a stalled one.`, reason(stall.why));
+  if (!stall.steps) return B && B.live && !Array.isArray(B.live.pulls) ? "" : head() + notRead(`Stalled steps not read, so a step in progress cannot be told from a stalled one: ${esc(reason(stall.why))}.`);
   // A list takes a listed step only when shownState says it is that kind. A listed id with no step in the plan stays.
   const holds = (id, k) => !byId.has(id) || shownState(byId.get(id)) === k;
   const stl = stall.steps.filter((x) => holds(x.id, "stalled")), pzd = stall.paused.filter((id) => holds(id, "paused"));
@@ -5376,7 +5380,7 @@ function renderLanded() {
   const fold = ordered.length > LANDED_SHOWN ? `<button type="button" class="morelink" data-landed-more>${ui.landedAll ? "Show fewer" : `Show the other ${ordered.length - LANDED_SHOWN}`}</button>` : "";
   const read = when(w.read), stampAt = read ? `<span class="asof">read <span class="num">${esc(fmt(read.toISOString()))}</span></span>` : "";
   $("svLanded").innerHTML = head(`<span class="ct">last ${LANDED_KEPT}</span>${stampAt}`)
-    + (ordered.length ? `<p class="bx-lead">Merged pull requests, newest first.</p>${days}${rest}${fold}` : '<p class="bx-lead">No merged pull request is in the live file.</p>')
+    + (ordered.length ? `<p class="bx-lead">Merged pull requests, newest first. An older one drops off as a new one lands.</p>${days}${rest}${fold}` : '<p class="bx-lead">No merged pull request is in the live file.</p>')
     + (noFlag ? `<p class="bx-lead unk">${RING} Not listed: ${noFlag} closed pull request${noFlag === 1 ? "" : "s"} with no merged flag.</p>` : "");
 }
 
