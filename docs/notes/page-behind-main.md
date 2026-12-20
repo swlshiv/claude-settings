@@ -1,0 +1,1 @@
+- page-behind-main: a session start said the published page is from an older version than `page.html` on main, and a lane barred from messaging its writer could not pass it on. The writer republishes it. Seen: 2026-12-20 x1

@@ -13,7 +13,7 @@ Rule for every slice: a new key refuses at least what the tag read refuses. Each
 3. Another session is found by its step lease: `step_dup_hit`, `brief_hit` on send, `archive_hit`. A lease read that cannot finish refuses. First measure whether a cloud payload's id equals the id `lease take` stores.
 4. A session judges itself by branch or lease: `_own_record_is_lane` calls `_lane_branch_proves`, which keeps the repo condition. `_is_page_writer` in `lint/report_guard.py` reads `lease/triage`. `owner_waits_scan` reads the local lease refs, with no new network read on each Stop. After branches `cloud-any-pr-merge` and `cloud-any-pr-merge-2`.
 5. The roadmap build and `merge --idle-lanes`. The live file carries no branch per session, so name who writes it and change the schema in `skills/roadmap/build.py`. After the same two branches.
-6. The remaining docs. Leave the sentences that step `session-tiers-lines-26-178-stale` names. Fold the true parts of #4639's plan first, then close #4639 and #4650.
+6. The remaining docs. Leave the two stale sentences of `session-tiers` that have their own roadmap step. Fold the true parts of #4639's plan first, then close #4639 and #4650.
 7. Remove the tags, once one command prints nothing over non-test code in `hooks lint merge skills bin`: the literals `cs-(build|step|repo|topic|archive-ready)`, `set_session_tags`, `COORDINATOR_TAG` and the reads of a record's `tags` field. The consultant tag waits for step `consultant-tag-retired-readers`.
 
 ## Picks that keep what main does

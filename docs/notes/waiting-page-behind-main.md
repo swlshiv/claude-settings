@@ -1,1 +1,0 @@
-- waiting-page-behind-main: a session start said the published waiting page is from an older version than `page.html` on main, and a lane barred from messaging the page writer could not pass it on. The page writer republishes it (skill `waiting-page`). Seen: 2026-12-20 x1
