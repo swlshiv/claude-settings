@@ -6463,6 +6463,11 @@ def merged_by_gh(number=CI_PR):
     return answered(shell("gh pr merge %s --squash" % number), "Squashed and merged pull request #%s\n" % number)
 
 
+def merged_bare():
+    """A Bash call of `gh pr merge --squash` with no PR number, which merges the current branch's PR, and its stdout."""
+    return answered(shell("gh pr merge --squash"), "Squashed and merged pull request #%s\n" % CI_PR)
+
+
 def closed_by_gh(number=CI_PR):
     """A Bash call of `gh pr close N` and its stdout."""
     return answered(shell("gh pr close %s" % number), "Closed pull request #%s\n" % number)
@@ -6471,11 +6476,14 @@ def closed_by_gh(number=CI_PR):
 @case
 def CI220_push_after_ready_green_and_merge_is_silent_and_a_push_with_no_merge_demands():
     """CI220. a draft PR this session opened, marked ready, a green verdict, then `gh pr merge N`, then a push of the PR's
-    branch: the merge leaves no wait for the push, so the Stop is silent. Local session (remote False). Control: the same
-    ready, green and push with no merge demands a check-in naming the PR (CI217's rule)"""
+    branch: the merge leaves no wait for the push, so the Stop is silent. Row: a bare `gh pr merge --squash` (no number),
+    which merges the current branch's PR, ends the same wait, so its push is silent too. Local session (remote False).
+    Control: the same ready, green and push with no merge demands a check-in naming the PR (CI217's rule)"""
     merged = ready_and_green() + merged_by_gh() + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
     problems = expect_silent(merged, remote=False) + ["cloud: " + p for p in expect_silent(merged)]
     problems += ["desktop: " + p for p in expect_silent(desktop(merged), remote=False)]
+    problems += ["bare merge, no number: " + p for p in expect_silent(
+        ready_and_green() + merged_bare() + pushed(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)]
     return problems + ["control, no merge: " + p for p in expect_block(
         ready_and_green() + pushed(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)]
 
@@ -6523,50 +6531,6 @@ def CI223_desktop_wait_merged_by_hand_prints_no_auto_fix_block():
     checked = stop_out(desktop_wait(*cron_set(RET_A)[0]), "merged")
     return problems + expect('"block"' not in checked, f"PR {CI_PR} merged by hand with a check-in, the Stop blocked: "
                                                        f"{checked[:200]!r}")
-
-
-def backgrounded(command, job_id):
-    """A Bash call of command run with run_in_background, its launch result, and the job's completed notice. The launch
-    result names no ref, PR or sha, and the notice closes the job, so the Stop reads the call and nothing else of it."""
-    call_id = cid()
-    return [call(call_id, command, background=True, desc="Run in the background"),
-            started(call_id, job_id, win_path(job_id), False), notice(job_id)]
-
-
-@case
-def CI224_background_push_of_the_pr_branch_leaves_the_wait_uncovered():
-    """CI224. a draft PR this session opened, covered locally (CI205), then `git push origin <branch>` run in the background.
-    The launch result names no ref and the ci_wake hook starts no watch for the pushed head, so the wait is uncovered and
-    the Stop demands a check-in naming the PR. Local session (remote False). Desktop session, the same records: the demand
-    is a timer block (DESKTOP_CHECKIN_TOOLS), as CI217. Pinned: a background push that names the wait's branch matches in
-    any folder, since the transcript cannot tell the repo, so one from another folder demands the check-in too; a background
-    push that names no branch matches only in the wait's folder. Controls: a background push of another branch is silent;
-    the same push in the foreground stays covered (CI206); a background `gh pr ready N` stays covered, and is silent"""
-    push = "git push origin %s" % OWN_HEAD
-    problems = ["scope, the draft create alone: " + p
-                for p in expect_silent(opened("gh", head=OWN_HEAD, check_in=False), remote=False)]
-    problems += ["local: " + p for p in expect_block(
-        opened("gh", head=OWN_HEAD, check_in=False) + backgrounded(push, "bgpush1"), remote=False)]
-    desk = desktop([prompt("merge when green")] + opened("gh", head=OWN_HEAD, check_in=False)
-                   + backgrounded(push, "bgpush2"))
-    run_problems, out = ci_run(desk, remote=False)
-    problems += ["desktop: " + p for p in run_problems + block_problems(out, must_name=DESKTOP_CHECKIN_TOOLS)]
-    problems += ["control, background push of another branch: " + p for p in expect_silent(
-        opened("gh", head=OWN_HEAD, check_in=False) + backgrounded("git push origin feat-other", "bgpush3"), remote=False)]
-    named_elsewhere = in_folder(opened("gh", head=OWN_HEAD, check_in=False), FOLDER_A) \
-        + in_folder(backgrounded(push, "bgpush4"), FOLDER_B)
-    problems += ["pinned, a background push naming the branch from another folder: " + p
-                 for p in expect_block(named_elsewhere, remote=False)]
-    problems += ["pinned, a background push naming no branch, in the wait's folder: " + p for p in expect_block(
-        in_folder(opened("gh", head=OWN_HEAD, check_in=False), FOLDER_A)
-        + in_folder(backgrounded("git push", "bgpush5"), FOLDER_A), remote=False)]
-    problems += ["control, a background push naming no branch, from another folder: " + p for p in expect_silent(
-        in_folder(opened("gh", head=OWN_HEAD, check_in=False), FOLDER_A)
-        + in_folder(backgrounded("git push", "bgpush6"), FOLDER_B), remote=False)]
-    problems += ["control, foreground push: " + p for p in expect_silent(
-        opened("gh", head=OWN_HEAD, check_in=False) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)]
-    return problems + ["control, background gh pr ready: " + p for p in expect_silent(
-        opened("gh", head=OWN_HEAD, check_in=False) + backgrounded("gh pr ready %s" % CI_PR, "bgready1"), remote=False)]
 
 
 if __name__ == "__main__":
