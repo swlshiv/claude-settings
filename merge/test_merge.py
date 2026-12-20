@@ -4218,6 +4218,11 @@ class ClaimSurvivesUnknown(Env):
                 if claimed and "merge-base" in args and args[-1] == claimed[0]:  # holds_base asks whether the claim holds the base tip: git cannot tell
                     return subprocess.CompletedProcess(args, 128, "", "fatal: simulated")
                 return real_nowindow.run(args, **kwargs)
+            def run_until_hang(self, args, hang=None, **kwargs):  # the ancestry read now runs through the hang stop: the same fault on its seam
+                if claimed and "merge-base" in args and args[-1] == claimed[0]:
+                    kwargs["stderr"].write(b"fatal: simulated")
+                    return 128, "", False
+                return real_nowindow.run_until_hang(args, hang, **kwargs)
         with unittest.mock.patch.object(git_reads, "_nowindow", ClaimReadFails()):
             rc, out = self.run_merge("7", "--confirm")
         assert_unknown_stop_keeps_the_claim(self, rc, out, claimed[0] if claimed else None)
@@ -16037,10 +16042,12 @@ class HoldsBaseCause(unittest.TestCase):
         class NoStart(object):
             def run(self, args, **kwargs):
                 raise FileNotFoundError(2, "No such file or directory", "git")
+            def run_until_hang(self, args, hang=None, **kwargs):
+                raise FileNotFoundError(2, "No such file or directory", "git")
         with unittest.mock.patch.object(git_reads, "_nowindow", NoStart()):
             why, _ = merge.holds_base(self.source, "main", self.side)
         self.assertIsNotNone(why, "a git that cannot start was read as holding the base")
-        self.assertIn("could not start", why, "the UNKNOWN text does not name a git that cannot start: " + why)
+        self.assertIn("could not start: FileNotFoundError", why, "the UNKNOWN text does not name a git that cannot start: " + why)
         self.assertNotIn("shallow", why, "the UNKNOWN text blames a shallow clone for a git that cannot start: " + why)
 
     @contextlib.contextmanager
