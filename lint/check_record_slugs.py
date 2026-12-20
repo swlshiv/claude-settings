@@ -22,10 +22,13 @@ deleted note file passes.
 
 Also fails on the Seen field (decision notes-sightings-expiry, a note counts its sightings and expires). A note's line
 may end with `Seen: YYYY-MM-DD xN`. An added note file needs a valid field: a calendar date no later than today and no
-more than SEEN_EXPIRY_DAYS old, N of 1 or more. N of 2 or more is refused: the note is a debt, so move it to a debt file
-and delete the note file. An edited or renamed note file keeps the count its merge base copy held and may not drop the
-field that copy had; its date is not judged. A debt file's `Seen:` line (column one, or after `- `), when present, must be a
+more than SEEN_EXPIRY_DAYS old, N of 1 or more. N of 2 or more is refused: the note is a debt, so --promote writes its
+debt file and deletes the note. An edited or renamed note file keeps the count its merge base copy held and may not drop
+the field that copy had; its date is not judged. A debt file's `Seen:` line (column one, or after `- `), when present, must be a
 calendar date no later than today with N of 1 or more, at any age. Today is FIXED_TODAY (ISO) when set, else the clock.
+
+Also fails on a note the merge base held that any branch commit raised to 2 or more, unless the branch adds or edits a debt
+file of its slug that exists at HEAD: a revert of the raise, or a delete of the debt, would otherwise lose the sighting.
 
     python3 lint/check_record_slugs.py [file ...]
         # files given: check those, skip git, so only the slug length of a note file is read
@@ -33,7 +36,9 @@ calendar date no later than today with N of 1 or more, at any age. Today is FIXE
         # the slug of the open debt to fix next: highest Seen count, then oldest Seen date, then slug
     python3 lint/check_record_slugs.py --debt-flow START END
         # the debt files opened and closed from the parent of START to END
-        # (both read the git repo of the current directory, never the repo that holds the script)
+    python3 lint/check_record_slugs.py --promote SLUG
+        # write the debt file of the note SLUG, or raise the Seen count of the one it has, and delete the note
+        # (all three read the git repo of the current directory, never the repo that holds the script)
 
 The functions take a repo root, so lint/compliance_probes.py reads a child's records with them.
 """
@@ -53,6 +58,8 @@ import rule_audit  # noqa: E402  section_dir(): the folder hooks/test_guard.py's
 
 MAX = 32
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+SCRIPT = os.path.relpath(os.path.realpath(__file__), ROOT).replace(os.sep, "/")  # as a refusal names it
+SLUG = re.compile(r"[a-z0-9-]+")
 
 
 class Unknown(Exception):
@@ -296,7 +303,7 @@ def expired_notes(root, now):
     return expired, undated
 
 
-def seen_problem(text, now, added=True, floor=0, kept=False):
+def seen_problem(text, now, added=True, floor=0, kept=False, slug="<slug>"):
     """Why the note text `text` fails the Seen rule, else ''. An added note needs a valid field whose date is no older
     than SEEN_EXPIRY_DAYS. An edited one needs none, unless its base copy had one (`kept`): the edit may not drop it. A
     field it carries must be valid (the age is not judged, so an old note is never red for being old). Either way the
@@ -317,7 +324,7 @@ def seen_problem(text, now, added=True, floor=0, kept=False):
     if count < floor:
         return "lowers its sightings from x%d to x%d" % (floor, count)
     if count >= 2:
-        return "has %d sightings, so it is a debt: move it to a debt file, carry its Seen line, and delete the note file" % count
+        return "has %d sightings, so it is a debt: run %s --promote %s" % (count, SCRIPT, slug)
     return ""
 
 
@@ -342,7 +349,8 @@ def note_seen_failures(root, now, files, moved, folder, skip=()):
             held = note_text(show(root, base, old))
         floor = (parse_seen(held) or (None, 0))[1] if held else 0
         kept = bool(held and SEEN_MARK.search(held))
-        why = seen_problem(note_text(show(root, "HEAD", path)), now, added=old is None, floor=floor, kept=kept)
+        why = seen_problem(note_text(show(root, "HEAD", path)), now, added=old is None, floor=floor, kept=kept,
+                           slug=os.path.basename(path)[:-3])
         if why:
             out.append((path, why))
     return out
@@ -367,6 +375,107 @@ def debt_seen_failures(root, now, files, moved):
     debt = debt_file(root)
     paths = [f for f in files if debt(f)] + [new for status, _old, new in moved if status in "MR" and debt(new)]
     return [(path, why) for path in dict.fromkeys(paths) for why in [debt_seen_problem(show(root, "HEAD", path), now)] if why]
+
+
+def raised_notes(root, folder):
+    """The note files of `folder` in which a branch commit raised the count to 2 or more, sorted. One git log.
+    --full-history, because CI tests a synthetic merge commit: history simplification would prune a raise that the branch
+    later reverts. Read as bytes, as show() does. Raises Unknown when git cannot say."""
+    r = _nowindow.run(["git", "log", "--full-history", "--no-merges", "--no-renames", "-p", "-U0", "--no-color",
+                       "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "--format=",
+                       "origin/main..HEAD", "--", folder], cwd=root, capture_output=True)
+    if r.returncode:
+        raise Unknown("git log failed: %s" % r.stderr.decode("utf-8", "replace").strip())
+    found, path, held, hunk = set(), None, 0, False
+    for line in r.stdout.decode("utf-8", "replace").split("\n"):
+        if line.startswith("diff --git "):
+            path, held, hunk = None, 0, False
+        elif line.startswith("@@"):
+            hunk = True
+        elif not hunk:
+            if line.startswith("+++ b/"):
+                path = line[len("+++ b/"):].rstrip("\t\r")
+        elif line[:1] in ("-", "+"):
+            count = (parse_seen(line) or (None, 0))[1]
+            if line[0] == "-":  # a hunk's removed lines come first, so `held` is known at the added ones
+                held = max(held, count)
+            elif path and count >= 2 and count > held:
+                found.add(path)
+    return sorted(note_files(found, folder))
+
+
+def unpromoted_notes(root, folder, files, moved):
+    """The notes of raised_notes that the merge base held and that have no debt the branch adds or edits. `files` and
+    `moved` are changes() of the branch, so a debt they name exists at HEAD. A path with no net change is the base's own
+    when it is in the checkout; one the branch added and later deleted is in neither. Raises Unknown when git cannot say."""
+    debt = debt_file(root)
+    kept = {os.path.basename(f)[:-3] for f in files + [new for status, _old, new in moved if status in "MR"] if debt(f)}
+    gone = {old for _status, old, _new in moved}
+    return [path for path in raised_notes(root, folder)
+            if os.path.basename(path)[:-3] not in kept
+            and (path in gone or (path not in files and os.path.isfile(os.path.join(root, *path.split("/")))))]
+
+
+def raised_debt(text, date):
+    """The debt text `text` with one more sighting, dated `date`: its last valid Seen line is rewritten in place, else one
+    is added at x2 (a debt with no Seen line counts as 1)."""
+    lines = text.split("\n")
+    at = [i for i, line in enumerate(lines) if DEBT_SEEN_LINE.match(line) and parse_seen(line)]
+    if not at:
+        eol = "\r\n" if "\r\n" in text else "\n"
+        return "%s%s%sSeen: %s x2%s" % (text.rstrip("\r\n"), eol, eol, date, eol)
+    line = lines[at[-1]]
+    mark = list(SEEN_MARK.finditer(line))[-1]
+    end = SEEN_BODY.match(line, mark.end()).end()
+    lines[at[-1]] = "%sSeen: %s x%d%s" % (line[:mark.start()], date, parse_seen(line)[1] + 1, line[end:])
+    return "\n".join(lines)
+
+
+def promoted_debt(slug, note, date):
+    """The text of a new debt file for the note text `note` of `slug`: two sightings or more, dated `date`."""
+    text = re.sub(r"^- %s: *" % slug, "", note)
+    seen = parse_seen(text)
+    if seen:  # the Seen field moves to its own line
+        mark = list(SEEN_MARK.finditer(text))[-1]
+        text = text[:mark.start()] + text[SEEN_BODY.match(text, mark.end()).end():]
+    gap = "Unknown: promoted from note %s; fill before the fix." % slug
+    return ("# %s\n\n**What.** %s\n\n**Where.** %s\n\n**Decision.** none\n\n**Retire.** %s\n\nSeen: %s x%d\n"
+            % (slug.replace("-", " "), text.strip(), gap, gap, date, max(seen[1] if seen else 1, 2)))
+
+
+def debt_path(root, slug):
+    """The path from `root` of the debt file of `slug`: in the first folder of debt_dirs that holds it, else in the first
+    that exists, else in the first one."""
+    dirs = list(dict.fromkeys(debt_dirs(root)))
+    held = [d for d in dirs if os.path.isfile(os.path.join(root, *d.split("/"), slug + ".md"))]
+    home = (held or [d for d in dirs if os.path.isdir(os.path.join(root, *d.split("/")))] or dirs)[0]
+    return home + "/" + slug + ".md"
+
+
+def promote(root, slug, date):
+    """Writes the debt file of the note `slug` of the checkout `root` at debt_path, or raises the Seen count of the one it
+    has, then deletes the note. Returns the debt's path from `root`. Writes no git state. Raises Unknown when `slug` names
+    no note, or names a file of the debt folder that is no debt."""
+    def there(rel):
+        return os.path.join(root, *rel.split("/"))
+    folder = note_dir(root)
+    note = there(folder + slug + ".md")
+    if not SLUG.fullmatch(slug) or not os.path.isfile(note):
+        raise Unknown("no note file %s%s.md" % (folder, slug))
+    rel = debt_path(root, slug)
+    if not debt_file(root)(rel) or slug == "readme":  # "readme" is README.md on a filesystem that ignores case
+        raise Unknown("%s is not a debt file, so give the note another slug" % rel)
+    if os.path.isfile(there(rel)):
+        with open(there(rel), encoding="utf-8", errors="surrogateescape", newline="") as handle:
+            text = raised_debt(handle.read(), date)
+    else:
+        with open(note, encoding="utf-8", errors="replace") as handle:  # universal newlines: a CRLF end is not text
+            text = promoted_debt(slug, note_text(handle.read().split("\n")), date)
+        os.makedirs(os.path.dirname(there(rel)), exist_ok=True)
+    with open(there(rel), "w", encoding="utf-8", errors="surrogateescape", newline="") as handle:
+        handle.write(text)
+    os.remove(note)
+    return rel
 
 
 def open_debts(root):
@@ -426,12 +535,13 @@ def cwd_root():
 
 
 def report_command(args):
-    """The exit code of `--next-debt` or `--debt-flow START END` when `args` is one of them, else None. Both read the
-    repo of the current directory, so the installed copy under ~/.claude reads the repo a session works in; outside any
-    repo they print UNKNOWN and exit 1."""
+    """The exit code of `--next-debt`, `--debt-flow START END` or `--promote SLUG` when `args` is one of them, else None.
+    All read the repo of the current directory, so the installed copy under ~/.claude reads the repo a session works in;
+    outside any repo they print UNKNOWN and exit 1."""
     next_flag = args[:1] == ["--next-debt"] and len(args) == 1
     flow_flag = args[:1] == ["--debt-flow"] and len(args) == 3 and not any(a.startswith("-") for a in args[1:])
-    if not (next_flag or flow_flag):
+    promote_flag = args[:1] == ["--promote"] and len(args) == 2 and not args[1].startswith("-")
+    if not (next_flag or flow_flag or promote_flag):
         return None
     try:
         root = cwd_root()
@@ -445,6 +555,14 @@ def report_command(args):
                 print("check_record_slugs: no open debt", file=sys.stderr)
             else:
                 print(slug)
+            return 0
+        if promote_flag:
+            try:
+                rel = promote(root, args[1], today())
+            except (Unknown, OSError, ValueError) as err:  # ValueError: a bad FIXED_TODAY
+                print("check_record_slugs: FAIL: not promoted: %s" % err)
+                return 1
+            print("check_record_slugs: promoted note %s to %s" % (args[1], rel))
             return 0
         opened, closed = debt_flow(root, args[1], args[2])
     except layout.LayoutError as err:
@@ -505,7 +623,7 @@ def main(args):
         print("check_record_slugs: FAIL: guard test section file %s: %s" % (message, f))
     try:
         if args:  # files given: git is not read, so the feel-fix and note checks do not run
-            files, feel, bad_form, new_lines, renamed, seen = args, [], [], [], [], []
+            files, feel, bad_form, new_lines, renamed, seen, unpromoted = args, [], [], [], [], [], []
         else:
             files, moved = changes(ROOT)
             feel = unchecked_feel_debts(ROOT, moved)
@@ -517,6 +635,8 @@ def main(args):
             seen = [("a note", f, why) for f, why in
                     note_seen_failures(ROOT, now, files, moved, folder, skip={f for f, _why in bad_form})]
             seen += [("a debt file", f, why) for f, why in debt_seen_failures(ROOT, now, files, moved)]
+            named = {f for _kind, f, _why in seen} | {f for f, _why in bad_form}  # one refusal for each note
+            unpromoted = [f for f in unpromoted_notes(ROOT, folder, files, moved) if f not in named]
     except layout.LayoutError as err:
         print("check_record_slugs: FAIL: " + str(err))
         return 1
@@ -546,10 +666,15 @@ def main(args):
         print("check_record_slugs: note rule: " + layout.fill_note_paths(ROOT, AGENT_FORM_RULES[0]))
     for kind, f, why in seen:
         print("check_record_slugs: FAIL: %s %s: %s" % (kind, why, f))
+    for f in unpromoted:
+        slug = os.path.basename(f)[:-3]
+        print("check_record_slugs: FAIL: a commit raised a note to two or more sightings, so it is a debt: run %s "
+              "--promote %s (restore the note first if it is gone) and keep the debt: %s"
+              % (SCRIPT, slug, debt_path(ROOT, slug)))
     for f, how in feel:
         print("check_record_slugs: FAIL: feel-fix debt %s with no device check: %s"
               % ("deleted" if how == "deleted" else "lost its Feel line", f))
-    return 1 if bad or bad_form or new_lines or seen or feel or sections else 0
+    return 1 if bad or bad_form or new_lines or seen or unpromoted or feel or sections else 0
 
 
 if __name__ == "__main__":
