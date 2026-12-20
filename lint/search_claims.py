@@ -57,7 +57,8 @@ from _transcript import result_text, tool_results, tool_uses
 # --prior-work run printed `showing K of N`: the tool shows at most SHOWN_MAX (PRIOR_HITS_MAX) lines, so `hits` may leave out a hit.
 # `closest` is the step id a --prior-work run's last line names as its closest step (`(closest: <id>)`), else None.
 # `first_hit` is the id of the first hit line a --prior-work run printed (a file hit's path, a pull request's `#N`, a commit's short
-# hash, a branch's name), None when it printed no hit line, and FIRST_HIT_UNSEEN when the output cannot show it (a pipe cut its top).
+# hash, a branch's name), None when it printed no hit line, and FIRST_HIT_UNSEEN when the output cannot show it (a pipe or redirect cut every hit line, its top is cut, or its first
+# line is of no known hit shape).
 # `cut` is set only on the mark of a --prior-work run that a pipe cut: the filter text after the `|`. The mark is no search:
 # it has no words, roots, stores or sources, so it backs nothing, and a refusal quotes it.
 Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut closest first_hit",
@@ -558,13 +559,18 @@ def _pipe_after(segments, ends, index):
     return " | ".join(stages)
 
 
+# A redirect of stdout, read on a raw token, so a quoted `">"` is a word; `2>file` and `2>&1` leave stdout in the output.
+STDOUT_REDIRECT_RE = re.compile(r"^(?:1|&)?>(?!&[12-])")
+
+
 def _first_hit(body):
     """The id of the first hit line in `body`, the text a --prior-work run printed before its last line: the text before `:<line>: `
     of a file hit line (a drive path keeps its drive), a pull request's `#N`, a commit's short hash, a branch's name. None when the
     body holds no hit line. FIRST_HIT_UNSEEN when it cannot show the first hit: it holds the run's total line (so it is a run's own
     output) but its first sources line is not before that line (a pipe cut the top), or its first line is of no known hit shape. A
     body with no total line, such as a run read by an older guard, gives the first hit line before its sources line. The caller
-    reads None as a first hit not shown when the run was piped and counted hits: a pipe such as `tail -2` cut every hit line."""
+    reads None as a first hit not shown when the run was piped or redirected and counted hits: a pipe such as `tail -2`, or a
+    redirect then a tail, cut every hit line."""
     lines = [line.rstrip("\r") for line in body.splitlines()]
     total = next((i for i, line in enumerate(lines) if cut_list.TOTAL_LINE_RE.fullmatch(line)), None)
     first = next((i for i, line in enumerate(lines) if SOURCES_RE.match(line)), None)
@@ -614,9 +620,10 @@ def _item_searches(command, text):
             continue
         searched, prior = call
         if prior and searched:
-            calls.append((searched, prior, _pipe_after(segments, ends, index)))
+            raw = _tokens(segment.replace("\\", "/"), guard_core).raw or []
+            calls.append((searched, prior, _pipe_after(segments, ends, index), any(map(STDOUT_REDIRECT_RE.match, raw))))
         else:
-            calls.append((searched, prior, "") if _keeps_last_line(segments, ends, index) else None)
+            calls.append((searched, prior, "", False) if _keeps_last_line(segments, ends, index) else None)
     printed, start = [], 0
     for last in ITEM_LAST_RE.finditer(text):  # the hit lines of a call sit between the last line before it and its own
         body = text[start:last.start()]
@@ -638,12 +645,12 @@ def _item_searches(command, text):
     for call, (count, stores, hits, capped, closest, first_hit), source in zip(calls, printed, sources):
         if not call or not call[0]:
             continue
-        words, prior, pipe = call
+        words, prior, pipe, redirected = call
         if pipe and not source:
             found.append(_cut_run(pipe))
             continue
-        if pipe and prior and first_hit is None and int(count):
-            first_hit = FIRST_HIT_UNSEEN  # a pipe cut every hit line (`| tail -2`): an unpiped run that counted hits prints them
+        if (pipe or redirected) and prior and first_hit is None and int(count):
+            first_hit = FIRST_HIT_UNSEEN  # every hit line was cut (`| tail -2`, `> f; tail -2 f`): a whole output prints them
         labels = tuple(w.strip() for w in stores.split(", "))
         run = {"sources": (int(source[0]), int(source[1])), "unknown": unknown} if prior and source else {}
         if run:
@@ -1125,9 +1132,9 @@ def prior_none_gap(claim, found, brief=None):
         named = " ".join(guard_merge.split_prior_work_qualifiers(claim.line)[1])  # an id counts inside a parenthesis, not in the words
         unnamed = [run.closest] if run.closest and not _names_id(named, run.closest) else []
         if run.first_hit == FIRST_HIT_UNSEEN:
-            problem = problem or ("the run's output does not show its first hit (a pipe cut the hit lines or the top of the output, or its first "
-                                  "line is of no hit shape), and the none must name that hit: run `bin/item-search --prior-work` with no pipe, "
-                                  "or with a tail long enough to keep its first hit")
+            problem = problem or ("the run's output does not show its first hit (a pipe or a redirect cut the hit lines or the top of the output, or "
+                                  "its first line is of no hit shape), and the none must name that hit: run `bin/item-search --prior-work` "
+                                  "with no pipe and no redirect")
             continue
         if run.first_hit and not _names_id(named, run.first_hit):
             unnamed.append(run.first_hit)
