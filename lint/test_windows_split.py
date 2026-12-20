@@ -432,6 +432,7 @@ OLD_MAC_JOBS = {
         ("Reply judge fixture suite", MAC_OWN, "python3 hooks/test_reply_judge.py", {}),
         ("Prose judge fixture suite", MAC_OWN, "python3 hooks/test_prose_judge.py", {}),
         ("SendMessage state fixture suite", MAC_OWN, "python3 hooks/test_sendmessage_state.py", {}),
+        ("Send fill fixture suite", MAC_OWN, "python3 hooks/test_send_fill.py", {}),
         ("Refusal note fixture suite", MAC_OWN, "python3 hooks/test_refusal_note.py", {}),
         ("Refusal note agent row suite", MAC_OWN, "python3 hooks/test_refusal_note_agent.py", {}),
         ("Refusal note route row suite", MAC_OWN, "python3 hooks/test_refusal_note_route.py", {}),

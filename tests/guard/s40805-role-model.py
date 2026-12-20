@@ -1525,6 +1525,10 @@ PW_BUILD = "Round 1 of 3. Start the fix."
 PW_SEARCHES = ("--state all", ("git branch", "git for-each-ref", "git ls-remote", "git log --grep", "git grep"))
 add("prior-work: a builder spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD))
+# The refusal prints the exact command, its words read from the brief (the words, not a placeholder).
+add("prior-work: a builder refusal prints the ready --prior-work command with the brief's own words", "deny", PW_RULE,
+    carries="Ready command: `bin/item-search --prior-work start fix`",
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD))
 add("prior-work: a test-author spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("test-author", "haiku", "Write the failing cases."))
 add("prior-work: a builder spawn whose Prior work line is empty is refused", "deny", PW_RULE, carries=PW_LINE,
@@ -1648,6 +1652,7 @@ PW_OUT_HEAD14 = "\n".join(PW_OUT_LONG_LINES[:14])  # `| cut -c1-300 | head -14`
 PW_OUT_SELECT20 = "".join(line + "\r\n" for line in PW_OUT_LONG_LINES[:20])  # `| Select-Object -First 20`, CRLF ends
 PW_OUT_LAST_LINE = PW_OUT_LONG_LINES[-1]  # `| tail -1`: the last line alone, no sources line
 PW_OUT_TAIL_TWO = "\n".join(PW_OUT_LONG_LINES[-2:])  # `| tail -2`: the second sources line, then the last line
+PW_OUT_PRUNE_TAIL_TWO = "\n".join(PW_OUT_PRUNE.splitlines()[-2:])  # `| tail -2` of a run that printed a hit: the hit line is cut
 
 # Closest matches: a run with no hit prints its closest steps and records, and its last line names the first step. The sources
 # lines stay plain, so an older guard still counts the run (lint/test_item_search.py measures each shape).
@@ -1771,6 +1776,7 @@ PW_LINES = {
     "pipe-cut-select": pw_session(pw_powershell("pw97", "bin/item-search --prior-work prune stale | Select-Object -First 20",
                                                 PW_OUT_SELECT20)),
     "pipe-cut-tail-1": pw_session(pw_bash("pw98", "bin/item-search --prior-work prune stale | tail -1", PW_OUT_LAST_LINE)),
+    "pipe-bare-none-tail-2": pw_session(pw_bash("pw101", "bin/item-search --prior-work prune | tail -2", PW_OUT_PRUNE_TAIL_TWO)),
     "prune-closest": pw_session(pw_bash("pw99", "bin/item-search --prior-work prune", PW_OUT_CLOSEST)),
     "prune-more": pw_session(pw_bash("pw100", "bin/item-search --prior-work prune", PW_OUT_MORE)),
 }
@@ -1846,15 +1852,13 @@ add("prior-work: a reviewer spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
 add("prior-work: an Explore spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Explore", "haiku", "Find where X is defined."))
-# The makers beyond builder and test-author: a record-writer and a designer make something, so their spawn names its prior
-# work as a builder's does. The readers below make nothing and pass with no line.
-add("prior-work: a record-writer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
-    config=ROLE_REAL_CFG, tool="Agent", **role_input("record-writer", "haiku", "Record the decision."))
+# A designer makes something, so its spawn names its prior work as a builder's does. A record-writer writes notes, debts and
+# decisions, which get no write-time gate (owner, 08:54 CST Dec 17 2026), so it passes with no line, as the readers below do.
+# Sent raw: decide() adds a default Prior work line to a build spawn sent any other way, which would hide the exemption.
+add("prior-work: a record-writer spawn with no Prior work line is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("record-writer", "haiku", "Record the decision."))
 add("prior-work: a designer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("designer", "opus", "Draw the mockup."))
-add("prior-work: a record-writer spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
-    **role_input("record-writer", "haiku", "Record the decision.\n" + PW_NONE_FOR))
 add("prior-work: a designer spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("designer", "opus", "Draw the mockup.\n" + PW_NONE_FOR))
@@ -1862,7 +1866,7 @@ add("prior-work: a refuter spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(REFUTER, "opus", "Refute the plan."))
 add("prior-work: a design-reviewer spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "sonnet", "Review the mockup."))
-# Only a reader's spawn is exempt (rule spawn-searches-existing-builds). A Plan spawn and a spawn with no subagent_type are
+# Only an exempt role's spawn is exempt (rule spawn-searches-existing-builds). A Plan spawn and a spawn with no subagent_type are
 # judged, since neither is a reader. A `plugin:` prefix does not hide a reader's role, and a `plugin:` builder is still judged.
 add("prior-work: a Plan spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Plan", "opus", "Plan the change."))
@@ -2213,6 +2217,17 @@ add("prior-work: a builder spawn whose Prior work line names a pull request is r
 add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run used words the brief does not share",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+# The unbacked-named and unbacked-none refusals print the ready command too, and it skips the command's own words.
+READY_CMD = "Ready command: `bin/item-search --prior-work "
+add("prior-work: an unbacked named line's refusal prints the ready --prior-work command", "deny", PW_RULE, carries=READY_CMD,
+    config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: an unbacked none's refusal prints the ready --prior-work command", "deny", PW_RULE, carries=READY_CMD,
+    config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
+add("prior-work: the ready command leaves out the command's own words", "deny", PW_RULE, carries=READY_CMD + "start fix run first then edit`",
+    config=ROLE_REAL_CFG, tool="Agent",
+    **role_input("builder", "sonnet", PW_BUILD + "\nRun ~/.claude/bin/item-search --prior-work first, then edit."))
 add("prior-work: a builder spawn whose Prior work line names a branch is refused when its --prior-work run left a source unknown and the line names no pull request",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-gap-two"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\nPrior work: branch lane-step-dup"))
@@ -2300,10 +2315,21 @@ add("prior-work: a builder spawn whose none found for prune is refused when its 
 # ---- the depth rule (decision shared-savings-every-surface, Read A): a none's every term needs its roots in the run, and the run
 # needs two roots of the brief, or every root of a brief with fewer. A stop word is no root. A transcript that exists and cannot
 # be opened backs nothing, and the spawn is allowed with a note that the transcript was unknown.
-# A one-word none backs on a run that holds its word, when the brief has one root.
-add("prior-work: a builder spawn whose none found for prune is allowed when its brief has one root and its --prior-work run holds prune",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+# A one-word none backs on a run that holds its word, when the brief has one root. Over a run that printed a hit, the none must name
+# that hit and say why it is unrelated: a bare none is refused over the run-full hit, docs/decisions/feed.md.
+add("prior-work: a builder spawn whose bare none found for prune is refused when its brief has one root and its --prior-work run printed a hit",
+    "deny", PW_RULE, carries=("docs/decisions/feed.md",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
     **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
+PW_NONE_PRUNE_HIT = ("Prior work: none found for prune (hit: docs/decisions/feed.md, "
+                     "unrelated because it is the feed prune, not this lane)")
+add("prior-work: a builder spawn whose none found for prune names the printed hit and says why it is unrelated is allowed when its brief has one root",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+    **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE_HIT))
+# A pipe into `tail -2` keeps the count line but cuts the hit line, so the run's first hit is not in its output: a bare none is refused,
+# and the refusal gives the remedy, the run with no pipe.
+add("prior-work: a builder spawn whose bare none found for prune is refused when its --prior-work run piped into tail -2 cut the hit line",
+    "deny", PW_RULE, carries=("does not show its first hit",), config=ROLE_REAL_CFG, tool="Agent",
+    transcript=pw_path("pipe-bare-none-tail-2"), **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
 add("prior-work: a builder spawn whose none found for prune is refused when its brief has one root and its --prior-work run lacks prune",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
     **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))

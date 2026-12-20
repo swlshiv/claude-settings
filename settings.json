@@ -362,6 +362,15 @@
         ]
       },
       {
+        "matcher": "mcp__claude-code-remote__send_message|mcp__ccd_session_mgmt__send_message|SendMessage",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/send_fill.py\"; [ -f \"$g\" ] || { echo \"send fill failed open: no script\" >&2; exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; echo \"send fill failed open: no python\" >&2; exit 0"
+          }
+        ]
+      },
+      {
         "matcher": "Bash|mcp__Claude_Code_iOS_Simulator__control",
         "hooks": [
           {

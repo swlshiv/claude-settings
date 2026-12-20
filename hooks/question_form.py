@@ -3964,6 +3964,99 @@ def page_units(judged) -> list:
     return units
 
 
+# ------------------------------------------------------------------ the consult before an ask (rule consult-before-ask)
+#
+# A question with two or more options reaches the owner only after a refuter run or a send to the consultant read it
+# (decision plan-refuter). The evidence is read from the session's transcript by hooks/guard_search_claim.py consult_gap; this
+# home holds what the question itself says: the refuter run it cites, the reason it is the owner's alone, and its option labels.
+CONSULT_EXEMPT_REASONS = ("meaning", "test")  # his meaning, or a test only he can run; a grant is no reason
+# `Owner-only: <reason word>` inside a labelled line, as the whole declaration: a reason with more words after it is free text.
+OWNER_ONLY_LINE = re.compile(r"\bOwner-only:[ \t]*(\w+)[ \t]*(?=[).;,\n]|$)", re.I | re.M)
+REFUTER_CITE = re.compile(r"\bRefuter:[ \t]*([\w-]+)", re.I)  # `Refuter: <agent id>`; the id must be a finished run (consult_gap)
+_TAG_AFTER_KEY = re.compile(r"^([ \t>]*(?:[-*+][ \t]+)?(?:\*\*|\()?\d*[A-Za-z])[ \t]*\((?:my pick|recommended|pick)\)", re.I)
+_NUMBERED_OPTION = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?\d{1,2}[.)][ \t]+(\S.*)$")
+_LABEL_END = re.compile(r"\s+(?:—|--?)\s+|\bGain:|[;.](?:\s|$)")  # where an option line stops being its label
+
+
+def owner_only_reason(text) -> str:
+    """The listed reason (CONSULT_EXEMPT_REASONS) a question declares with `Owner-only: <reason>`, lower case, else ''."""
+    for found in OWNER_ONLY_LINE.finditer(str(text)):
+        if found.group(1).lower() in CONSULT_EXEMPT_REASONS:
+            return found.group(1).lower()
+    return ""
+
+
+def refuter_cites(text) -> set:
+    """The agent ids a question cites with `Refuter: <agent id>`."""
+    return {found.group(1) for found in REFUTER_CITE.finditer(str(text))}
+
+
+def _option_label(text) -> str:
+    """The label of an option line: its text up to the dash, `Gain:` or sentence end that starts its effects, without a
+    (Recommended) tag."""
+    cut = _LABEL_END.search(text)
+    return RECOMMENDED.sub("", text[:cut.start()] if cut else text).strip(" \t.,;:")
+
+
+def consult_units(tool_input) -> list:
+    """(question text, option labels) for each question of a box with 2+ options."""
+    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
+    units = []
+    for q in questions if isinstance(questions, list) else []:
+        options = q.get("options") if isinstance(q, dict) else None
+        options = [o for o in options if isinstance(o, dict)] if isinstance(options, list) else []
+        if len(options) >= 2:
+            labels = [RECOMMENDED.sub("", _option_text(o, "label")).strip() for o in options]
+            units.append((str(q.get("question") or ""), [label for label in labels if label]))
+    return units
+
+
+def reply_option_texts(section) -> list:
+    """The option labels of a reply's Input Needed question: the text after each option key (OPTION_KEY, with a `(my pick)`
+    tag allowed after the key), else after each numbered item, up to the dash or `Gain:` that opens its effects."""
+    plain = reply_lines(section, keep_bullet=True).splitlines()
+    lettered = []
+    for line in plain:
+        line = _TAG_AFTER_KEY.sub(r"\1", line)
+        found = OPTION_KEY.match(line)
+        if found and not (found.group("bullet") and found.group("close") == ":"):
+            lettered.append(_option_label(line[found.end() - 1:]))
+    if len(lettered) >= 2:
+        return [label for label in lettered if label]
+    numbered = [_NUMBERED_OPTION.match(line) for line in str(section).splitlines()]  # reply_lines drops the number
+    return [label for label in (_option_label(m.group(1)) for m in numbered if m) if label]
+
+
+_PHRASE_OPEN = re.compile(r"(?:^|[:,;(\"'/-]\s*|[?.]\s+|\b(?:or|and|vs|either)\s+)$")  # what may stand before a label that is set off
+_PHRASE_CLOSE = re.compile(r"^(?:$|\s*[,;.:)(\"'/?!-]|\s+(?:or|and|vs)\b)")  # what may stand after it
+
+
+def _without_option_key(line) -> str:
+    """`line` without the option key it starts with (`a) `, `(a) `, `a. `, `1. `: OPTION_KEY and _NUMBERED_OPTION, the one reader
+    of a key), else `line`. The key is no word of the label, and what follows it starts the label."""
+    line = _TAG_AFTER_KEY.sub(r"\1", line)
+    found = OPTION_KEY.match(line)
+    if found and not (found.group("bullet") and found.group("close") == ":"):
+        return line[found.end() - 1:]
+    numbered = _NUMBERED_OPTION.match(line)
+    return numbered.group(1) if numbered else line
+
+
+def folded_in(text, label) -> bool:
+    """True when the folded `label` stands in the folded `text` as a phrase: whole words, set off before and after by the
+    text's start or end, a mark (`: , ; ( " ' / -`, or `?` or `.` and a space, before, `, ; . : ) ( " ' / ? ! -` after, each line's end counting as one) or
+    `or`, `and`, `vs`; an option key (`a)`, `1.`) at a line start is no part of the line, or of the label. A keyed label also
+    stands as written, for a list inside one line. The one comparison of an option against a brief: `Yes` is not found in
+    `the yes path`, nor `No` in `no rollback`, nor `No` in `know`."""
+    wants = {_fold(label), _fold(_without_option_key(str(label)))} - {""}
+    flat = " ; ".join(_fold(_without_option_key(line)) for line in str(text).splitlines() if line.strip())
+    for want in wants:
+        for found in re.finditer(r"(?<!\w)%s(?!\w)" % re.escape(want), flat):
+            if _PHRASE_OPEN.search(flat[:found.start()]) and _PHRASE_CLOSE.search(flat[found.end():]):
+                return True
+    return False
+
+
 # ------------------------------------------------------------------ option keys: one letter, one question
 
 # The key of an option line: `a)`, `(a)`, `a.`, `a:`, `**a**`, `**a)**`, with a bullet and a digit prefix (`1a`)
