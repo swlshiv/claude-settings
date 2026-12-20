@@ -2586,7 +2586,7 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/lease.py, the one home of the hat names)
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by a cs-step tag of the own record
-STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
+STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges through the merge tool
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge role; merge.py LANE_MERGE_REPO reads the same constant
 ROLE_TAG_PREFIX = BUILD_TAG
@@ -3319,7 +3319,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
 
 
 # ---- a pull request opened by MCP with no closing link of this session (rule pr-create-session-link, decision pr-create-session-link)
-# The merge tool refuses `--confirm` for a body with no link to the merging session (merge/merge.py own_session_link, the one reader of the link). The agent that opens the
+# The merge tool reads a body's link to the session (merge/merge.py own_session_link, the one reader of the link): a standing session's confirm of a draft and a take-out refuse a body without it. The agent that opens the
 # pull request is the one that can add it, so the refusal comes at creation. Only the MCP create tool is judged: in a cloud session, the only place the session id is
 # known, a `gh pr create` is already refused (rule gh-write-cloud). Cost: one env read, and the merge tool load only in a cloud session.
 # A local session (no session id), a repo with no merge tool and an unloadable merge tool pass.
