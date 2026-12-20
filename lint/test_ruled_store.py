@@ -2832,6 +2832,108 @@ class RecordRefsTests(RepoCase):
         self.assertEqual(self.reader()(repo), ((), "unreadable: BranchNameError"))
 
 
+FORK_BRANCH = "records-fork"  # a fork's record branch: the layout extras key names it, and its origin ref holds the store and steps
+FORK_REF = "refs/remotes/origin/" + FORK_BRANCH
+
+
+class StoreRefTests(RepoCase):
+    """store_ref in lint/ruled_store.py: ("origin/<branch>", None) for the record branch lint/layout.py reads, or
+    (None, "unreadable: <ExcType>") when its key is no branch name. It is the one place the store ref is derived. Cost: reads
+    the layout extras file of its repo, no git start. Writes only into that repo under this run's folder, which teardown removes."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "store_ref", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no store_ref, the one place the store ref is derived")
+        return fn
+
+    def test_the_default_record_branch_gives_its_origin_ref(self):
+        repo = self.make_repo("default")
+        self.assertEqual(self.reader()(repo), ("origin/roadmap", None))
+
+    def test_a_fork_record_branch_key_gives_the_fork_origin_ref(self):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        repo = self.make_repo("fork", record_branch=FORK_BRANCH)
+        self.assertEqual(layout.record_branch(repo), FORK_BRANCH, "scope: the extras file does not name the fork")
+        self.assertEqual(self.reader()(repo), ("origin/" + FORK_BRANCH, None))
+
+    def test_a_record_branch_key_that_is_no_branch_name_gives_a_reason_and_no_ref(self):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        repo = self.make_repo("bad-key", record_branch="records fork")
+        with self.assertRaises(layout.BranchNameError, msg="scope: layout.record_branch must reject the key"):
+            layout.record_branch(repo)
+        self.assertEqual(self.reader()(repo), (None, "unreadable: BranchNameError"))
+
+    def test_the_store_ref_constant_is_gone(self):
+        self.assertFalse(hasattr(ruled_store, "STORE_REF"),
+                         "lint/ruled_store.py still holds STORE_REF: the store ref comes from the record branch key")
+
+
+class ForkRecordBranchReadTests(RepoCase):
+    """The readers that take no ref read the record branch the layout extras key names: read_store, store_commit and
+    step_statuses. Each repo holds a decoy on the default ref and the real content on the fork's origin ref, so a read of
+    the default answers differently. Cost: git starts in its own repo under this run's folder. Writes only there."""
+
+    def test_read_store_with_no_ref_reads_the_fork_store(self):
+        repo = self.make_repo("read", store=fixture.ruling_files({"default-only": fixture.entry("default-only")}),
+                              record_branch=FORK_BRANCH)
+        fixture.point_ref(repo, FORK_REF, fixture.ruling_files({"fork-only": fixture.entry("fork-only")}), self.root)
+        self.assertEqual(ids(ruled_store.read_store(repo, FORK_REF)[0]), ["fork-only"],
+                         "control: the fork ref does not hold fork-only")
+        self.assertEqual(ids(ruled_store.read_store(repo)[0]), ["fork-only"],
+                         "read_store with no ref read the default store, not the record branch the key names")
+
+    def test_store_commit_with_no_ref_names_the_fork_store_commit(self):
+        repo = self.make_repo("commit", store=fixture.ruling_files({"default-only": fixture.entry("default-only")}),
+                              record_branch=FORK_BRANCH)
+        fork = fixture.point_ref(repo, FORK_REF, fixture.ruling_files({"fork-only": fixture.entry("fork-only")}), self.root)
+        self.assertEqual(ruled_store.store_commit(repo, FORK_REF), fork, "control: the fork ref does not name its commit")
+        self.assertEqual(ruled_store.store_commit(repo), fork,
+                         "store_commit with no ref named the default store's commit, not the record branch the key names")
+
+    def test_step_statuses_with_no_ref_reads_the_fork_steps(self):
+        repo = self.make_repo("steps", store=step_file("alpha", "open"), record_branch=FORK_BRANCH)
+        fixture.point_ref(repo, FORK_REF, step_file("alpha", "done"), self.root)
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", FORK_REF + ":" + STEP_FILE % "alpha"), "blob",
+                         "control: the fork ref does not hold the step alpha")
+        self.assertEqual(ruled_store.step_statuses(repo, ["alpha"]), {"alpha": "done"},
+                         "step_statuses with no ref read the default ref's steps, not the record branch the key names")
+
+
+class BadRecordBranchKeyReadTests(RepoCase):
+    """A record-branch key that is no branch name (lint/layout.py BranchNameError) gives each reader that takes no ref its
+    unreadable answer, though the default ref holds a readable store and a done step. Cost: the repo's own git starts only.
+    Writes only under this run's folder."""
+
+    def bad_repo(self, name):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        store = {**fixture.ruling_files({"default-only": fixture.entry("default-only")}), **step_file("alpha", "done")}
+        repo = self.make_repo(name, store=store, record_branch="records fork")
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", fixture.STORE_REF + ":" + RULINGS_DIR + "/default-only.json"),
+                         "blob", "control: the default ref does not hold the ruling")
+        with self.assertRaises(layout.BranchNameError, msg="scope: layout.record_branch must reject the key"):
+            layout.record_branch(repo)
+        return repo
+
+    def test_store_commit_with_no_ref_is_none(self):
+        repo = self.bad_repo("commit")
+        self.assertIsNone(ruled_store.store_commit(repo), "a rejected record-branch key still named the default store's commit")
+
+    def test_read_store_with_no_ref_is_unreadable(self):
+        repo = self.bad_repo("read")
+        self.assertEqual(ruled_store.read_store(repo), ([], "unreadable"),
+                         "a rejected record-branch key still read the default store")
+
+    def test_ruled_entries_with_no_ref_is_empty(self):
+        repo = self.bad_repo("entries")
+        self.assertEqual(ruled_store.ruled_entries(repo), [], "a rejected record-branch key still returned the default store's rulings")
+
+    def test_step_statuses_with_no_ref_is_empty(self):
+        repo = self.bad_repo("steps")
+        self.assertEqual(ruled_store.step_statuses(repo, ["alpha"]), {},
+                         "a rejected record-branch key still read the default ref's step statuses")
+
+
 RULINGS_FULL = 40  # a full-size ruling folder: the count reads every file, not a first page of names
 
 
