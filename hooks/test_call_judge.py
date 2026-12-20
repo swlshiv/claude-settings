@@ -3840,6 +3840,23 @@ def case_yes_no_refusal_keeps_its_reason_and_carries_the_hint():
           detail(r))
 
 
+def case_yes_no_refusal_lifted_keeps_the_hint_on_its_own_line():
+    # A timed owner override lifts the refused page write. guard_core.refuse() prints the lift line: the lift notice on its
+    # first line, and the refusal's hint on its own line after it, so the rule name is never doubled on one line.
+    r = run_hook(page_input("set", good_page_item()), answer=yes_no_answer(False, json.loads(PAGE_FLAG)["reason"]),
+                 pass_=(SID_A, TIMED))
+    check("yes/no lift: a timed override lifts the refused page write (one lift line, no deny, one override log line)",
+          r.code == 0 and lift_line.names_lift(r.out.strip(), "question-judge") and lifted_log(r, "question-judge"),
+          detail(r))
+    check("yes/no lift: the lift line carries the yes/no hint", YES_NO_PHRASE in hint_of(r), detail(r))
+    lines = hint_of(r).split("\n")
+    check("yes/no lift: the hint sits on its own line, after the lift notice on the first line",
+          len(lines) == 2 and lines[0] == "override lifted: question-judge" and lines[1].startswith("question-judge hint:"),
+          detail(r))
+    check("yes/no lift: the lift line does not double the rule name", "question-judge question-judge" not in r.out,
+          detail(r))
+
+
 def case_yes_no_batch_gets_one_hint():
     context_c, options_c = good_page_item(PAGE_MARK_C)["context"], good_page_item(PAGE_MARK_C)["options"]
     writes = [{"op": "set", "collection": PAGE_ITEMS, "doc_id": "p1", "data": good_page_item(PAGE_MARK)},
@@ -3985,6 +4002,7 @@ def main():
                  case_item_true_leaves_the_opener_to_decide,
                  case_yes_no_page_item_gets_the_hint_and_no_refusal, case_yes_no_hint_on_a_past_ruling_pass,
                  case_yes_no_refusal_keeps_its_reason_and_carries_the_hint, case_yes_no_batch_gets_one_hint,
+                 case_yes_no_refusal_lifted_keeps_the_hint_on_its_own_line,
                  case_yes_no_prompt_names_the_key, case_yes_no_box_never_gets_the_hint,
                  case_yes_no_task_write_with_no_options_gets_no_hint, case_yes_no_string_gets_no_hint,
                  case_yes_no_refusal_without_the_key_gets_no_hint, case_judge_call_unknown_row_raises):
