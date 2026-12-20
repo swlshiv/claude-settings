@@ -50,6 +50,7 @@ const ASKED_AFTER_SEND = "2026-10-30T00:00:00Z";
 // failSetText: a write to asks whose text holds it is refused with code denied, so one ask of a batch fails and the rest save.
 // hold: { set: n } or { delete: n }. An asks write or delete after the first n waits at the hold until window.__release() runs; window.__held counts the calls waiting.
 // window.__failAnswers = true, set by a case after load: every write of an answer is refused with denied, so the Send's write fails.
+// window.__failAnswerIds = [id, ...], set by a case after load: only the answers of those ids are refused, so a Send of two answers saves one and refuses the other.
 // A case disarms it with window.__hold = null, since the init script arms it again on every load (a reload).
 function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, failSetText = "", failUpdate = false, comments, meta, groups, receipts, holdReceipts, holdAsks = false, dbExtra = {}, noStore = false, hold = {}, keepItems = false }) {
   const { meta: metaExtra, ...otherExtra } = dbExtra;
@@ -89,7 +90,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
       orderBy: () => ({ onSnapshot: (cb) => listen(name, cb) }),
       doc: (id) => ({
         get: async () => { window.__reads.push([name, id]); return dsnap(name, id); },
-        set: async (body) => { if (name === "asks") await holdFor("set"); if (failSet || (name === "answers" && window.__failAnswers === true) || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
+        set: async (body) => { if (name === "asks") await holdFor("set"); if (failSet || (name === "answers" && (window.__failAnswers === true || (window.__failAnswerIds || []).includes(id))) || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
         // A merge write, as the runtime's update: the fields given are set, the rest of the record stays. It is refused when the record is gone.
         // failUpdate refuses every asks update with permission-denied, as a store that cannot write does.
         update: async (body) => { if (failUpdate && name === "asks") throw { code: "permission-denied" }; if (!(data[name] || {})[id]) throw { code: "not-found" }; window.__log.push(["update", name, id, body]); data[name][id] = { ...data[name][id], ...body }; if (name === "asks") keepAsks(); if (name === "items") keepItemsStore(); setTimeout(() => fire(name, id), 0); },
@@ -7470,6 +7471,24 @@ test("ask sheet: six queued asks at 568 by 320, the form at its end: removing th
 // move the sheet before the Remove runs.
 const LAST_ASK_50 = "Queued ask 6: the owner wants each lane to say wha";
 for (const [w, h] of [[667, 300], [640, 300]]) {
+  test(`ask sheet: six queued asks at ${w} by ${h}, the sheet at its end: Remove on the last ask leaves the focused Undo remove in view`, async (t) => {
+    const page = await open(t, { items: [mk("ask-remove-undo", 1)], viewport: { width: w, height: h } }); if (!page) return;
+    for (let n = 1; n <= 5; n++) await queueAsk(page, `Short ask ${n}`);
+    await queueAsk(page, LAST_ASK_50);
+    assert.equal(await page.locator(ASK.rows).count(), 6, "six queued asks are not all in the list");
+    await installShown(page);
+    await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); f.scrollTop = f.scrollHeight; });
+    await waitFrames(page);
+    const end = await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); return { top: f.scrollTop, max: f.scrollHeight - f.clientHeight }; });
+    assert.ok(end.max > 0 && end.top >= end.max - 2, `before Remove on ask 6 the sheet is at ${end.top}, not at its end ${end.max} at ${w} by ${h}, so the end is not tested`);
+    await mustHaveNamed(page, "Remove ask 6", "Remove control on ask 6");
+    await page.getByRole("button", { name: "Remove ask 6", exact: true }).evaluate((b) => b.click());
+    await waitFrames(page);
+    const focused = await page.evaluate(() => { const a = document.activeElement; return !!a && a.matches('li.gone [data-act="undo"]'); });
+    assert.equal(focused, true, `after Remove on ask 6 at ${w} by ${h}, focus is not on the Undo remove button of its row`);
+    const shown = await page.evaluate(() => window.__shown('li.gone [data-act="undo"]'));
+    assert.ok(shown >= 0.9, `after Remove on ask 6 at ${w} by ${h}, the focused Undo remove is ${Math.round(shown * 100)}% in view`);
+  });
   // Control: the same six asks and the same Remove, with the sheet 40 pixels above its end, so it is not at its end and ask 6 is still in view.
   test(`ask sheet: control: six queued asks at ${w} by ${h}, the sheet above its end: Remove on the last ask leaves the focused Undo remove in view`, async (t) => {
     const page = await open(t, { items: [mk("ask-remove-undo-mid", 1)], viewport: { width: w, height: h } }); if (!page) return;
@@ -7499,24 +7518,27 @@ const askFirstLineShown = (page, sel = "#askText") => page.evaluate((s) => {
   for (let y = r.top + 1; y < r.top + band; y += 1) { all++; const h = document.elementFromPoint(x, y); if (h && (h === el || el.contains(h))) n++; }
   return all ? n / all : 0;
 }, sel);
-// Edit on a queued ask, pressed with the sheet at its end, leaves at least a quarter of the edit box's first line in view, the bar the suite uses for the Ask box. The asks are short. Only the
-// Ask sheet's form is scrolled to its end, and the press goes through the element, so the click does not move the sheet before the Edit runs.
-test("ask sheet: eight queued asks at 568 by 320, the sheet at its end: Edit ask 7 leaves the edit box's first line in view", async (t) => {
-  const page = await open(t, { items: [mk("ask-edit-end", 1)], viewport: { width: 568, height: 320 } }); if (!page) return;
-  for (let n = 1; n <= 8; n++) await queueAsk(page, `Short ask ${n}`);
-  assert.equal(await page.locator(ASK.rows).count(), 8, "eight queued asks are not all in the list");
-  await installShown(page);
-  await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); f.scrollTop = f.scrollHeight; });
-  await waitFrames(page);
-  const end = await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); return { top: f.scrollTop, max: f.scrollHeight - f.clientHeight }; });
-  assert.ok(end.max > 0 && end.top >= end.max - 2, `before Edit ask 7 the sheet is at ${end.top}, not at its end ${end.max}, so the end is not tested`);
-  await mustHaveNamed(page, "Edit ask 7", "Edit control on ask 7");
-  await page.getByRole("button", { name: "Edit ask 7", exact: true }).evaluate((b) => b.click());
-  await waitFrames(page);
-  assert.equal(await page.getByRole("textbox", { name: "Ask 7", exact: true }).count(), 1, "Edit ask 7 did not open an edit box for ask 7");
-  const first = await askFirstLineShown(page, 'textarea[aria-label="Ask 7"]');
-  assert.ok(first >= 0.25,`after Edit ask 7 with the sheet at its end, the edit box's first line is ${Math.round(first * 100)}% in view at 568 by 320`);
-});
+// Edit on a queued ask, pressed with the sheet at its end, leaves at least a quarter of the edit box's first line in view, the bar the suite uses for the
+// Ask box. The asks are about 150 characters, as the control's are. Only the Ask sheet's form is scrolled to its end, and the press goes through the
+// element, so the click does not move the sheet before the Edit runs. The three sizes are at 320 px high or less, the screens the note covers.
+for (const [w, h] of [[568, 320], [667, 300], [640, 300]]) {
+  test(`ask sheet: eight queued asks at ${w} by ${h}, the sheet at its end: Edit ask 7 leaves the edit box's first line in view`, async (t) => {
+    const page = await open(t, { items: [mk("ask-edit-end", 1)], viewport: { width: w, height: h } }); if (!page) return;
+    for (let n = 1; n <= 8; n++) await queueAsk(page, LONG_ASK(n));
+    assert.equal(await page.locator(ASK.rows).count(), 8, "eight queued asks are not all in the list");
+    await installShown(page);
+    await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); f.scrollTop = f.scrollHeight; });
+    await waitFrames(page);
+    const end = await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); return { top: f.scrollTop, max: f.scrollHeight - f.clientHeight }; });
+    assert.ok(end.max > 0 && end.top >= end.max - 2, `before Edit ask 7 the sheet is at ${end.top}, not at its end ${end.max}, so the end is not tested`);
+    await mustHaveNamed(page, "Edit ask 7", "Edit control on ask 7");
+    await page.getByRole("button", { name: "Edit ask 7", exact: true }).evaluate((b) => b.click());
+    await waitFrames(page);
+    assert.equal(await page.getByRole("textbox", { name: "Ask 7", exact: true }).count(), 1, "Edit ask 7 did not open an edit box for ask 7");
+    const first = await askFirstLineShown(page, 'textarea[aria-label="Ask 7"]');
+    assert.ok(first >= 0.25, `after Edit ask 7 with the sheet at its end, the edit box's first line is ${Math.round(first * 100)}% in view at ${w} by ${h}`);
+  });
+}
 // The control for the case above: the same press with the sheet scrolled to Ask 7's row and not to its end, so the first line of its edit box shows
 // on the same code. The sheet is scrolled by the row's own place, so the row is the part in view before the press.
 test("ask sheet: control: eight queued asks at 568 by 320, the sheet at Ask 7's row and not its end: Edit ask 7 leaves the edit box's first line in view", async (t) => {
@@ -7678,10 +7700,12 @@ for (const queued of [0, 6]) {
 // Send receipts and an ask receipt beside them, at a size, with the sheet closed and the frames settled. Returns the page, or null when none opened.
 // `meta` sets the page's meta (its writer's name shows in the ask receipt's line). `extra` adds open()'s options, such as comments, and `sends`
 // (1 by default, up to 3) sets how many card Sends make the send receipts. `askFirst` sends the ask before the card Sends, not after them.
+// Cards left unanswered, so a case can stage two answers in one Send. `spare` (0 by default, up to 2) adds that many of them to the page.
+const SPARE_CARDS = [mk("bar-d", 4), mk("bar-e", 5)];
 async function askAndSendReceipts(t, width, height, meta = null, extra = {}) {
-  const { sends = 1, askFirst = false, ...openExtra } = extra;
+  const { sends = 1, askFirst = false, spare = 0, ...openExtra } = extra;
   const its = [mk("bar-a", 1), mk("bar-b", 2), mk("bar-c", 3)].slice(0, sends);
-  const page = await open(t, { items: [...its, CARD_1130], viewport: { width, height }, meta, ...openExtra }); if (!page) return null;
+  const page = await open(t, { items: [...its, CARD_1130, ...SPARE_CARDS.slice(0, spare)], viewport: { width, height }, meta, ...openExtra }); if (!page) return null;
   const sendAsk = async () => {
     await openAskSheet(page);
     await mustHave(page, ASK.box, "Ask box");
@@ -7750,6 +7774,35 @@ test("ask receipt: with a send receipt beside it and a long writer, at 568 by 32
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await underLimitWithReceipts(page, 568, 320);
 });
+
+// A Send the page refuses, with an ask receipt and three send receipts showing (the known gap failed-send-runs-off-short). One refused answer gives the
+// plain "Not saved (denied)." line. With two answers in the Send, the first saves and the second is refused, which gives the longer line "from No. N".
+// Both lines leave the Send row whole and the bar within its floor, as underLimitWithReceipts asks at rest.
+const REFUSED_SEND_CASES = [[360, 300, 0], [480, 320, 1]];
+for (const [width, height, spare] of REFUSED_SEND_CASES) {
+  const line = spare ? "the longer line, from No. N" : "the plain line";
+  test(`ask receipt: after a refused Send with an ask receipt and 3 send receipts showing, ${line}, the Send row stays in view and the bar within its floor, at ${width} by ${height}`, async (t) => {
+    const page = await askAndSendReceipts(t, width, height, null, { sends: 3, askFirst: true, spare }); if (!page) return;
+    if (spare) await page.evaluate((id) => { window.__failAnswerIds = [id]; }, SPARE_CARDS[0].id);
+    else await page.evaluate(() => { window.__failAnswers = true; });
+    for (const it of [CARD_1130, ...SPARE_CARDS.slice(0, spare)]) await choose(page, it, "a");
+    await send(page);
+    await page.locator("#barStatus", { hasText: "Not saved" }).waitFor({ timeout: 3000 }).catch(() => {});
+    const status = await page.locator("#barStatus").innerText();
+    const want = spare ? /^Not saved \(denied\) from No\. \d+\./ : /^Not saved \(denied\)\./;
+    assert.match(status, want, `after the refused Send at ${width} by ${height} the bar's line is ${JSON.stringify(status.slice(0, 80))}, not the ${spare ? "longer" : "plain"} line`);
+    await installShown(page);
+    await underLimitWithReceipts(page, width, height);
+  });
+}
+
+// The control for the refused Sends above: the same ask receipt and three send receipts at the same sizes, with no Send refused, so the Send row is whole.
+for (const [width, height] of [[360, 300], [480, 320]]) {
+  test(`ask receipt: control: with an ask receipt and 3 send receipts showing and no refused Send, the Send row stays in view and the bar within its floor, at ${width} by ${height}`, async (t) => {
+    const page = await askAndSendReceipts(t, width, height, null, { sends: 3, askFirst: true }); if (!page) return;
+    await underLimitWithReceipts(page, width, height);
+  });
+}
 
 // Three send receipts beside an ask receipt, with the sheet shut: the newest send receipt's Undo is whole at rest. The ask is sent first, then the three
 // card Sends. Each size is its own case, so a red names its size and its share. The one-receipt cases above keep their 90% bar; the newest Undo is asked whole here, at 99%.
