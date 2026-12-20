@@ -2621,12 +2621,16 @@ class ClaudeMdFlag(Env):
         self.assert_flagged(rc, out, ".Claude/claude.md", "Output-Styles/A.md")
 
     PAGE_PATH = "skills/waiting-page/page.html"
-    PAGE_LINE = ('merge: #7 changes skills/waiting-page/page.html: republish each live waiting page now (skill waiting-page, '
-                 '"Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
+    # Decision page-stale-publish: each repo's page writer republishes its own page. The merging session republishes only its
+    # own repo's page, and only when it is that writer. The line is pinned word for word.
+    PAGE_LINE = ('merge: #7 changes skills/waiting-page/page.html: each repo\'s page writer republishes its own waiting page. '
+                 'If this session is that writer, republish only this repo\'s page now (skill waiting-page, "Update a repo\'s pages"), '
+                 'and put "republished: <pages>" or a reason in the report.')
 
     def page_flags(self, out):
-        """The republish lines of the waiting page. A page line is the only line with this text."""
-        return [l for l in out.splitlines() if "republish each live waiting page now" in l]
+        """The republish lines of the waiting page: the line that names page.html and says it changed. The UNKNOWN line names page.html
+        too, but it says UNKNOWN, so it is no republish line."""
+        return [l for l in out.splitlines() if "changes skills/waiting-page/page.html:" in l]
 
     def page_unknowns(self, out):
         """The UNKNOWN lines of the waiting page: a read that could not run, named by its file."""

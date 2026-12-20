@@ -1440,7 +1440,10 @@ def records_page_hit(stripped: str, cwd: str) -> str:
 # default base's reads (once, in `memo`), and a second `git log` without the default base's commits, which a
 # merge or a rebase brings in and which are not the lane's, then one `git rev-parse` of the source, and one
 # `git merge-base --is-ancestor` (one `git rev-parse --is-shallow-repository` more when it says no). The
-# guard passes its own `is_test_rel`, so the lazy import of check_red_run loads no second guard. A commit in the same call as the push lands after the
+# guard passes its own `is_test_rel`, so the lazy import of check_red_run loads no second guard. When the range has no
+# Red-run gap, the Case read (`_case_found`) follows. It costs nothing more for a range with no test line and no Case-fix
+# line. Else it costs the default base's reads, one more `git log` (none when the default base is the range base), and
+# what `case_findings` reads per judged commit. A commit in the same call as the push lands after the
 # guard reads: its `-m` paragraphs are read as its message (an `--amend` with none keeps the commit's own),
 # and the test lines it stages are read the way the marker read reads its tree (`_commit_test_adds`: one
 # `git diff --numstat`, and one `git ls-files --others` for each add that names paths). Only a commit with a
@@ -1495,6 +1498,26 @@ RED_RUN_PUSHED_FIX = (
 RED_RUN_COMMIT_REASON = (
     "Rule (Git, red-run; decision red-run-trailer-on-test-commits): this commit adds lines to {paths} and its -m "
     "message holds no valid Red-run trailer. Remedy: {form} Re-run the commit with the trailer in -m."
+)
+# The Case read of the same push: each fix is made before the push publishes the commit.
+RED_RUN_CASE_REASON = (
+    "Rule (Git, red-run; decision red-run-trailer-on-test-commits): this push would send commits whose Case lines the "
+    "red-run check fails: {flagged}. Remedy, while nothing is published: {fix}"
+)
+RED_RUN_CASE_AMEND = (
+    "The last commit: reword it with `git commit --amend --allow-empty -m <subject> -m \"Red-run: ...\" -m \"Case: ...\"`, "
+    "then `git push`."
+)
+RED_RUN_CASE_BELOW = (
+    "A commit below the tip: `git commit --allow-empty -m \"amend! <sha>\" -m \"<subject>\" -m \"Red-run: ...\" "
+    "-m \"Case: ...\"`, then `git -c sequence.editor=true -c core.editor=false rebase -i --autosquash --rebase-merges "
+    "<sha>~1`, then `git push`."
+)
+RED_RUN_CASE_NEW = "A commit of this call has not landed: run the call again with lines in its -m that pass."
+# A Case-fix line counts only for a commit the remote holds, so no refusal offers one for a commit the push sends.
+RED_RUN_CASE_FIXING = (
+    "A correction commit takes, in place of the Red-run and Case lines, one right `Case-fix:` line per wrong cite of a "
+    "commit the remote holds."
 )
 RED_RUN_SHOWN = 3   # flagged commits a red-run refusal lists, the rest counted
 OCTOPUS_PUSH_REASON = (
@@ -1674,16 +1697,29 @@ def _red_run_present():
     return True
 
 
-def _judge_unsent(check_red_run, where, base, source, exclude, refs, extra):
+def _read_rows(check_red_run, where, base, source, exclude, refs, is_test_rel, memo):
+    """`check_red_run.commits` for one range, kept in `memo` for the push, so the Red-run and Case reads share one
+    `git log`. A read of the same range after the remote's refs were refreshed is a new read."""
+    fetched = bool(refs) and ("fetched", refs.partition("=")[2]) in memo
+    key = ("rows", where, base, source, exclude, refs, fetched)
+    if key not in memo:
+        memo[key] = check_red_run.commits(where, base, source, exclude, is_test_rel, refs)
+    return memo[key]
+
+
+def _judge_unsent(check_red_run, where, base, source, exclude, refs, extra, memo):
     """`check_red_run.judge` for the commits a push sends: the range less every commit a remote-tracking ref in
     `refs` holds (a `--remotes=<name>` option, or '' for none). A read that fails with that exclusion is read once
     more without it, a wider range, so a failed read of the remote refs never lets a commit through."""
+    def read(held):
+        rows = _read_rows(check_red_run, where, base, source, exclude, held, extra["is_test_rel"], memo)
+        return check_red_run.judge(where, base, source, exclude, rows=rows, **extra)
     try:
-        return check_red_run.judge(where, base, source, exclude, remotes=refs, **extra)
+        return read(refs)
     except (check_red_run.Unknown, OSError):
         if not refs:
             raise
-        return check_red_run.judge(where, base, source, exclude, **extra)
+        return read("")
 
 
 def _judge_range(check_red_run, where, base, source, refs, extra, memo):
@@ -1691,7 +1727,7 @@ def _judge_range(check_red_run, where, base, source, refs, extra, memo):
     commits the default base holds, which are not the lane's: a merge or a rebase brings them in. The default base is
     read only then, once per push in `memo`. A default base that cannot be read is no hit, for the push would judge
     main's commits."""
-    found, last = _judge_unsent(check_red_run, where, base, source, "", refs, extra)
+    found, last = _judge_unsent(check_red_run, where, base, source, "", refs, extra, memo)
     if found:
         if "default" not in memo:
             memo["default"] = resolve_default_base(where) or ""
@@ -1699,7 +1735,7 @@ def _judge_range(check_red_run, where, base, source, refs, extra, memo):
         if not default:
             return [], ""
         if default != base.removeprefix("refs/remotes/"):
-            found, last = _judge_unsent(check_red_run, where, base, source, default, refs, extra)
+            found, last = _judge_unsent(check_red_run, where, base, source, default, refs, extra, memo)
     return found, last
 
 
@@ -1720,9 +1756,10 @@ def _pushed_remote(where, remote):
     return ""
 
 
-def _red_run_found(where, source, base, memo, is_test_rel, virtual, remote, tracking=""):
-    """`(found, last)` from check_red_run.judge for the commits a push of `source` sends from `base` (the one the
-    conflict check accepted), else `([], '')`. `virtual` holds the commits of the same call that have not landed.
+def _unsent(check_red_run, ranged, where, source, base, memo, remote, tracking):
+    """`(found, last)` of `ranged(refs)`, a read of the commits a push sends, where `refs` is a `--remotes=<name>`
+    option whose commits are left out, or ''. Each row of `found` starts with a short sha, `new` for a commit that has
+    not landed.
     A commit that a remote-tracking ref of the pushed remote already holds (`refs/remotes/<name>/*`, and no other
     remote's) was sent before, so it is not judged. A push by URL or path names that remote only when the URL equals a
     configured remote's url (`_pushed_remote`); any other URL excludes nothing. The range is read first with no
@@ -1731,10 +1768,35 @@ def _red_run_found(where, source, base, memo, is_test_rel, virtual, remote, trac
     the tracking refs of that configured remote are refreshed once per push in `memo`, with a prune
     (`git_reads.fetch_remote`), and the range is read a third time. A refresh that fails keeps the wide hit when the
     exclusion alone let the push through, as does a range that cannot be read after the refresh. Before the refresh,
-    `memo[("rewritten", tracking)]` takes `_rewritten` of the destination's `tracking` ref: a refresh can move that ref past `source`
-    with other people's commits, which is no rewrite of the branch.
-    A default base that cannot be read is no hit, so is a failed read before the refresh, a message the guard
-    cannot read, and a copy of the hooks with no check_red_run beside it."""
+    `memo[("rewritten", tracking)]` takes `_rewritten` of the destination's `tracking` ref: a refresh can move that ref
+    past `source` with other people's commits, which is no rewrite of the branch."""
+    wide, wide_last = ranged("")
+    name = _pushed_remote(where, remote) if wide else ""
+    if not name or all(row[0] == "new" for row in wide):
+        return wide, wide_last
+    refs = "--remotes=" + name
+    found, last = ranged(refs)
+    key = ("fetched", name)
+    first = key not in memo
+    if first:
+        memo[("rewritten", tracking)] = _rewritten(where, tracking, base, source)
+        import git_reads  # the one home of a git call and its timeout
+        memo[key] = git_reads.fetch_remote(where, name, prune=True)
+    if not memo[key]:
+        return (found, last) if found else (wide, wide_last)
+    if first:
+        try:
+            found, last = ranged(refs)
+        except (check_red_run.Unknown, OSError):
+            return wide, wide_last
+    return found, last
+
+
+def _red_run_found(where, source, base, memo, is_test_rel, virtual, remote, tracking=""):
+    """`(found, last)` from check_red_run.judge for the commits a push of `source` sends from `base` (the one the
+    conflict check accepted), else `([], '')`. `virtual` holds the commits of the same call that have not landed.
+    `_unsent` says which commits are sent. A default base that cannot be read is no hit, so is a failed read before the
+    refresh, a message the guard cannot read, and a copy of the hooks with no check_red_run beside it."""
     if is_test_rel is None or virtual["unreadable"]:
         return [], ""
     try:
@@ -1743,28 +1805,97 @@ def _red_run_found(where, source, base, memo, is_test_rel, virtual, remote, trac
         return [], ""
     extra = {"is_test_rel": is_test_rel, "tip": virtual["tip"], "pending": virtual["pending"]}
     try:
-        wide, wide_last = _judge_range(check_red_run, where, base, source, "", extra, memo)
-        name = _pushed_remote(where, remote) if wide else ""
-        if not name or all(row[0] == "new" for row in wide):
-            return wide, wide_last
-        refs = "--remotes=" + name
-        found, last = _judge_range(check_red_run, where, base, source, refs, extra, memo)
-        key = ("fetched", name)
-        first = key not in memo
-        if first:
-            memo[("rewritten", tracking)] = _rewritten(where, tracking, base, source)
-            import git_reads  # the one home of a git call and its timeout
-            memo[key] = git_reads.fetch_remote(where, name, prune=True)
-        if not memo[key]:
-            return (found, last) if found else (wide, wide_last)
-        if first:
-            try:
-                found, last = _judge_range(check_red_run, where, base, source, refs, extra, memo)
-            except (check_red_run.Unknown, OSError):
-                return wide, wide_last
-        return found, last
+        return _unsent(check_red_run, lambda refs: _judge_range(check_red_run, where, base, source, refs, extra, memo),
+                       where, source, base, memo, remote, tracking)
     except (check_red_run.Unknown, OSError):
         return [], ""
+
+
+def _case_range(check_red_run, where, base, source, refs, is_test_rel, virtual, memo):
+    """`(fails, last)` of check_red_run.case_findings for base..source less the default base (`memo["default"]`) and the
+    commits `refs` holds, with the call's unlanded commits. A Case-fix line that names a commit outside them is resolved
+    over the lane, default base..source, where an already sent commit is read and not judged itself. Those sent commits are
+    `case_findings`' `only`, so a line clears a cite only of a commit outside them, which the remote holds."""
+    default = memo["default"]
+    exclude = "" if default == base.removeprefix("refs/remotes/") else default
+    try:
+        sent = _read_rows(check_red_run, where, base, source, exclude, refs, is_test_rel, memo)
+    except (check_red_run.Unknown, OSError):
+        if not refs:
+            raise
+        sent = _read_rows(check_red_run, where, base, source, exclude, "", is_test_rel, memo)
+    rows = check_red_run.unlanded(where, sent, source, virtual["tip"], virtual["pending"])
+    only = {row[0] for row in rows}
+    named = [sha for row in rows for sha, _cited in check_red_run.case_fixes(row[3])]
+    if any(not any(row[0].startswith(sha) for row in rows) for sha in named):
+        lane = _read_rows(check_red_run, where, default, source, "", "", is_test_rel, memo)
+        rows = check_red_run.unlanded(where, lane, source, virtual["tip"], virtual["pending"])
+    fails, _observes = check_red_run.case_findings(where, rows, source, only)  # an unread Case trailer is no hit
+    return fails, rows[-1][0][:7] if rows else ""
+
+
+def _case_found(where, source, base, memo, is_test_rel, virtual, remote, tracking=""):
+    """The fails check_red_run.case_findings gives the commits a push of `source` sends, else `[]`. It runs after
+    `_red_run_found` found nothing, over the same rows: a range with no test line and no Case-fix line costs nothing
+    more. The default base is left out before any commit is judged, since each judged commit costs git reads. It gives
+    no hit where `_red_run_found` gives none, and when the default base cannot be read."""
+    if is_test_rel is None or virtual["unreadable"]:
+        return []
+    try:
+        check_red_run = _red_run_module()
+    except ImportError:
+        return []
+    try:
+        wide = _read_rows(check_red_run, where, base, source, "", "", is_test_rel, memo)
+        rows = check_red_run.unlanded(where, wide, source, virtual["tip"], virtual["pending"])
+        if not any(row[4] or check_red_run.case_fixes(row[3]) for row in rows):
+            return []
+        if "default" not in memo:
+            memo["default"] = resolve_default_base(where) or ""
+        if not memo["default"]:
+            return []
+        return _unsent(check_red_run,
+                       lambda refs: _case_range(check_red_run, where, base, source, refs, is_test_rel, virtual, memo),
+                       where, source, base, memo, remote, tracking)[0]
+    except (check_red_run.Unknown, OSError):
+        return []
+
+
+def case_reason(matched):
+    """`(reason, shown)` for a Case hit `(fails, tip, rewritten)`, the fails as check_red_run.case_findings gives them.
+    A landed tip is reworded by an amend, a commit below it by the autosquash rebase. A branch rewritten since its push
+    takes no reword, so it names the owner. No flagged commit is on the remote, so none is offered a Case-fix line; a
+    FAIL of a Case-fix line's own commit adds RED_RUN_CASE_FIXING. The Case forms are check_red_run's own."""
+    try:
+        fails, tip, rewritten = matched
+        fails = [tuple(fail) for fail in fails]
+        if not fails or any(len(fail) != 4 for fail in fails):
+            raise ValueError("not a Case hit")
+    except (TypeError, ValueError):
+        # conflict_markers_hit never builds this shape; the deny check still answers, with the remedy and no rows.
+        fails, tip, rewritten = [], "", False
+    check_red_run = _red_run_module()
+    if fails:
+        *rows, total = cut_list.render(["%s %s: %s" % fail[:3] for fail in fails], RED_RUN_SHOWN)
+        flagged = cap_safe("; ".join(rows), 900) + "; " + total
+    else:  # the placeholder is no list, so it takes no total
+        rows = ["a pushed test commit"]
+        flagged = rows[0]
+    landed = [fail for fail in fails if fail[0] != "new"]
+    fix = [RED_RUN_CASE_NEW] if len(landed) < len(fails) else []
+    if rewritten:
+        if landed:
+            fix.append(RED_RUN_PUSHED_FIX)
+    else:
+        if any(fail[0] == tip for fail in landed):
+            fix.append(RED_RUN_CASE_AMEND)
+        if any(fail[0] != tip for fail in landed):
+            fix.append(RED_RUN_CASE_BELOW)
+    if any(fail[3] for fail in fails):
+        fix.append(RED_RUN_CASE_FIXING)
+    line = check_red_run.CASE_REMEDY.removeprefix("check_red_run: ")
+    fix.append(line[:1].upper() + line[1:])
+    return RED_RUN_CASE_REASON.format(flagged=flagged, fix=" ".join(fix)), cap_safe(rows[0], 120)
 
 
 def red_run_reason(matched, commit=False):
@@ -1831,7 +1962,8 @@ def _red_run_base(where, source, base, remote, memo):
 def _push_hit(segment, stripped, cwd, args, is_test_rel=None, virtual=None):
     """Return `("push", file)` for the first file a `git push` would send with all three conflict markers,
     else `("red-run", (found, last, rewritten))` for the first ref that sends a test commit with no valid Red-run trailer
-    (`_red_run_found`), else `("", "")`. For each ref the push names, the range is the merge base with the
+    (`_red_run_found`), or `("red-run-case", (fails, last, rewritten))` for one that sends a Case line the check fails
+    (`_case_found`), else `("", "")`. For each ref the push names, the range is the merge base with the
     destination's remote-tracking tip, else the source's upstream, else the default base, up to the local
     source ref: in the usual case one `git diff --check`, with no read of the top folder, the source or a base
     first. The red-run check then adds one `git log` over the same base (`_red_run_base`: the source's upstream on another
@@ -1858,6 +1990,13 @@ def _push_hit(segment, stripped, cwd, args, is_test_rel=None, virtual=None):
             if rewritten is None:
                 rewritten = _rewritten(where, tracking, base, source)
             return "red-run", (found, tip, rewritten)
+        fails = _case_found(where, source, base, memo, is_test_rel, virtual, remote, tracking)
+        if fails:
+            tip = "new" if virtual["pending"] else _ref_sha(where, source)[:7]
+            rewritten = memo.get(("rewritten", tracking), None)
+            if rewritten is None:
+                rewritten = _rewritten(where, tracking, base, source)
+            return "red-run-case", (fails, tip, rewritten)
     return "", ""
 
 
@@ -2483,7 +2622,8 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
     guard could not judge; the file is then `git push`), or `cd` (a git write, any verb in `GIT_WRITES`, after a `cd`
     into a folder that is missing now and that no earlier segment makes (`_made_folders`), which the shell survives:
     the file is then `git <verb>`; the reason prints no folder, ruling own-476-c-refuse-cd-missing-folder). A push that carries no marker but sends a test
-    commit with no valid Red-run trailer returns `('red-run', (found, last, rewritten))` (`_red_run_found`); a caller that
+    commit with no valid Red-run trailer returns `('red-run', (found, last, rewritten))` (`_red_run_found`), and one that
+    sends a Case line the check fails returns `('red-run-case', (fails, last, rewritten))` (`_case_found`); a caller that
     passes no `is_test_rel` reads no red-run hit. A lone commit (no push after it in the call) that adds test lines with no
     valid trailer in its `-m` returns `('red-run-commit', (found, 'new', False))` (`_commit_red_run`). Each segment is judged from its own command word. `raw` is the
     command before the heredoc strip: a commit's `-m "$(cat <<'EOF' ...)"` message is read from it."""
