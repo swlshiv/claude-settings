@@ -5296,6 +5296,24 @@ def search_claim_problem(records, text, path):
     return SEARCH_CLAIM_REASON + cut_list.bulleted(bad, SEARCH_LISTED_MAX) if bad else ""
 
 
+def mark_turn_landed(records, hook, text):
+    """True when the turn a marked reply closes landed something, read for a lane with no human record and for the
+    stop_hook_active re-check: the turn the last incoming message began, and the records after the last closing reply (a plain
+    peer reply mid-turn counts as incoming, so a commit before it is read from the closing reply). False for an unmarked reply
+    and on any read error, which the caller's own checks then judge."""
+    if not text.lstrip().startswith(QUIET_REPORT_MARK):
+        return False
+    try:
+        first = last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True, notice_frames=QUEUED_NOTICE_FRAMES)
+        if first is not None and landed_in_turn(records, first):
+            return True
+        closing = [i for i, rec in enumerate(records[:-1]) if rec.get("type") == "assistant" and not list(tool_uses(rec))
+                   and any(b.get("type") == "text" for b in (rec.get("message") or {}).get("content") or [] if isinstance(b, dict))]
+        return turn_landed(records[closing[-1] + 1 if closing else 0:])
+    except Exception:
+        return False
+
+
 def main():
     HOOK_STARTED[:] = [time.monotonic()]
     try:
@@ -5333,6 +5351,13 @@ def _stop_hook():
         if marked and marked not in reasons:  # a missing-report block's rewrite checks the markup already
             reasons.append(marked)
         reasons += rewrite_relay(hook)
+        try:  # a rewrite that keeps the mark must still be a clean one-line report
+            reply = last_reply(hook)
+            mark = quiet_mark_problem(reply, mark_turn_landed(records, hook, reply)) if isinstance(reply, str) else ""
+            if mark:
+                reasons.append(mark)
+        except Exception:
+            pass
         if hold and not reasons:
             emit_stop({"decision": "block", "reason": hold_reason(hold)})
             return
@@ -5471,18 +5496,7 @@ def _stop_hook():
         print("search-claim guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
               % type(exc).__name__, file=sys.stderr)
     landed = False
-    mark_landed = False
-    if last_human_idx is None and text.lstrip().startswith(QUIET_REPORT_MARK):
-        try:  # a lane fed by peer notes alone has no human record: judge the turn the last incoming message began
-            first = last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True, notice_frames=QUEUED_NOTICE_FRAMES)
-            mark_landed = first is not None and landed_in_turn(records, first)
-            # A plain peer reply mid-turn counts as incoming, so a commit before it is also read from the last closing reply.
-            closing = [i for i, rec in enumerate(records[:-1]) if rec.get("type") == "assistant" and not tool_uses(rec)
-                       and any(b.get("type") == "text" for b in (rec.get("message") or {}).get("content") or [] if isinstance(b, dict))]
-            if not mark_landed:
-                mark_landed = turn_landed(records[closing[-1] + 1 if closing else 0:])
-        except Exception:
-            mark_landed = False
+    mark_landed = last_human_idx is None and mark_turn_landed(records, hook, text)
     if last_human_idx is not None:
         # Git writes and landing tools are read over the owner's whole turn. A tool result that shows a merge is read only
         # from the start of the turn that the last message after a closing reply began, a queued owner prompt or a notice

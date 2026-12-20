@@ -97,6 +97,9 @@ class QuietReports(unittest.TestCase):
     def test_green_blocked_prefix_with_an_unmarked_reason_passes(self):
         self.assert_passes(note(BLOCKED + " something else."), "blocked prefix, no mark")
 
+    def test_green_a_marked_report_with_a_second_line_passes(self):
+        self.assert_passes(note(MARK + " ok.\nBut the build failed and I need your pick."), "second line")
+
     def test_green_owner_text_with_a_note_passes(self):
         self.assert_passes(note(MARK + " a.") + LINKED + "\n\nplease also check the other lane", "owner text after")
         self.assert_passes("please check this first\n\n" + note(MARK + " a."), "owner text before")

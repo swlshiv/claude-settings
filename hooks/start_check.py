@@ -326,7 +326,7 @@ def quiet_note_reason(prompt) -> str:
         report = quoted[1:cut].strip()
         if report.startswith(names.HOOK_BLOCK_PREFIX):
             report = report[len(names.HOOK_BLOCK_PREFIX):].strip()
-        if not report.startswith(names.QUIET_REPORT_MARK):
+        if not report.startswith(names.QUIET_REPORT_MARK) or "\n" in report:
             return ""
         reports += 1
     return names.QUIET_REPORT_MARK + " quiet child report, dropped." if reports else ""

@@ -88,6 +88,20 @@ class QuietMarkTests(unittest.TestCase):
                    trg.tool_result_msg("tu_0"), trg.peer_msg("answer"), trg.assistant_text(CLEAN)]
         self.assert_refused(records, "commit, then a plain peer reply, then the mark")
 
+    def test_green_an_earlier_turns_commit_does_not_refuse_a_later_clean_mark(self):
+        records = [trg.peer_msg("go"), trg.tool_use_msg("Bash", {"command": "git commit -m x"}), trg.tool_result_msg("tu_0"),
+                   trg.assistant_text("Done. Committed abc."), trg.peer_msg("status?"), trg.assistant_text(CLEAN)]
+        self.assert_passes(records, "earlier turn landed, this turn clean")
+
+    def test_red_a_rewrite_that_keeps_a_bad_mark_is_refused_again(self):
+        records = rl.relay_turn(trg.peer_msg("status?"), MARK + " CI failed, need your pick.")
+        path = trg.write_transcript(records, tempfile.mkdtemp(dir=RUN_FOLDER))
+        run = trg.run_guard(trg.REPORT_GUARD, {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": True})
+        self.assertEqual(run.returncode, 0, run.stderr[-300:])
+        out = json.loads(run.stdout) if run.stdout.strip() else {}
+        self.assertEqual(out.get("decision"), "block", "a rewrite with the mark and a failure passed")
+        self.assertRegex(out.get("reason", ""), NAME_RE)
+
     def test_red_the_check_reads_landed_and_length(self):
         self.assertRegex(RG.quiet_mark_problem(CLEAN, True), NAME_RE)
         self.assertRegex(RG.quiet_mark_problem(CLEAN + "\nMore.", False), NAME_RE)
