@@ -1,1 +1,1 @@
-- hang-case-beat-linux-only: queued PR 5159 (hooks/test_mutate_shared.py, class HangShellTimeoutTests): the case that exercises the beat is skipped on Windows only. Review nit F12 says it pins the beat on Linux only. Not checked beyond the class skip.
+- hang-case-beat-linux-only: queued PR 5159 (hooks/test_mutate_shared.py, class HangShellTimeoutTests): the case that exercises the beat is skipped on Windows only. Review nit F12 says it pins the beat on Linux only. Not checked beyond the class skip. Seen: 2026-12-20 x1
