@@ -275,8 +275,10 @@ add("floor step-up: Workflow builder Round 3 after a role word on line one, on o
 # so the literal form with no model is refused, as the round-2 form is. A brief, a model or an options object the scan
 # cannot read is skipped, so those forms pass.
 FIX_SCRIPT = _step_flow("'%s. Re-check the diff.'" % FIX_VERIFIER, "agentType: 'reviewer'")
+# A Workflow agent() call is never filled, so its step-up names the model to spawn with.
 add("floor step-up: Workflow reviewer with a literal fix verifier and no model is denied, as round 2 is", "deny",
-    STEP_UP, tool="Workflow", script=FIX_SCRIPT)
+    STEP_UP, tool="Workflow", script=FIX_SCRIPT, carries=("Spawn it with model sonnet.",),
+    lacks=("Drop the model field", "does not fill"))
 add("floor step-up: Workflow reviewer with a literal fix verifier on haiku is denied", "deny", STEP_UP,
     tool="Workflow", script=_step_flow("'%s. Re-check the diff.'" % FIX_VERIFIER, "agentType: 'reviewer', model: 'haiku'"))
 add("floor step-up: Workflow reviewer with a literal fix verifier on sonnet is allowed", "allow",

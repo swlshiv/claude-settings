@@ -257,7 +257,15 @@ role_model_allow("role-model: test-author on haiku is allowed (its own row)", "t
 role_model_allow("role-model: test-author on the full haiku id is allowed", "test-author", "claude-haiku-5-5",
            "Write the failing cases.")
 role_model_refuse("role-model: Plan on sonnet is denied (below its opus row)", "Plan", "sonnet", "Plan the change.",
-                  carries=())
+                  carries=("drop the model field, and the spawn hook fills it",))
+# A row the fill cannot give: an opus row with no standing grant, so the fill puts no model (hook_fill_model reads no
+# grant for builder). A sonnet builder is below that row, and its refusal names the role's model where the fillable
+# call above names none. The floor does not reach a sonnet spawn, so this refusal is the agent-role-model one.
+ROLE_BUILDER_OPUS_CFG = role_config("builderopus", role_table("builderopus", ROLE_TABLE_HEAD + "| builder | opus | high |\n"))
+role_model_refuse("role-model: a builder whose row is opus with no grant is spawned on sonnet, denied below its row, and names the role's model",
+                  "builder", "sonnet", "Fix the failing case.", config=ROLE_BUILDER_OPUS_CFG,
+                  carries=("names a model below the one its role runs on (opus)", "Remedy: name the role's model"),
+                  lacks=ROLE_LACKS + ("the spawn hook fills it",))
 role_model_allow("role-model: general-purpose on sonnet is allowed", "general-purpose", "sonnet", "Find the file.")
 role_model_allow("role-model: claude on sonnet is allowed", "claude", "sonnet", "Find the file.")
 role_model_allow("role-model: claude-code-guide on haiku is allowed", "claude-code-guide", "haiku",
@@ -367,7 +375,7 @@ workflow_refuse("role-model: Workflow Explore on opus with no marker is denied u
                 _step_flow("'Find where X is defined.'", "agentType: 'Explore', model: 'opus'"))
 workflow_refuse("role-model: Workflow Explore on sonnet with no marker is denied under agent-role-model",
                 _step_flow("'Find where X is defined.'", "agentType: 'Explore', model: 'sonnet'"),
-                rule=ROLE_MODEL_RULE, carries=(ROLE_REMEDY, EXPLORE_MARKER), lacks=ROLE_LACKS)
+                rule=ROLE_MODEL_RULE, carries=(ROLE_REMEDY, "or name the role's model", EXPLORE_MARKER), lacks=ROLE_LACKS)
 workflow_refuse("role-model: Workflow builder on opus as a prompt key is denied under agent-model-cap",
                 "await agent({prompt: 'Fix the failing case.', agentType: 'builder', model: 'opus'});")
 workflow_refuse("role-model: Workflow builder on opus with a lone quote in its brief is denied",
@@ -1254,8 +1262,9 @@ workflow_allow("role-model: fix check: Workflow reviewer on sonnet with the mark
 # A fix verifier runs Sonnet, set per spawn, so Haiku is refused. The step-up judges it before the role row, and its
 # refusal names Sonnet and not Opus.
 add("role-model: fix verifier: reviewer on haiku with the marker is denied under roles-third-round-steps-up, names Sonnet",
-    "deny", "roles-third-round-steps-up", tool="Agent", config=ROLE_REAL_CFG, carries=(FIX_VERIFIER_REASON,),
-    lacks=("Opus", "Spawn it with model"),
+    "deny", "roles-third-round-steps-up", tool="Agent", config=ROLE_REAL_CFG,
+    carries=(FIX_VERIFIER_REASON, "Drop the model field: the spawn hook fills it."),
+    lacks=("Opus", "Spawn it with model", "does not fill"),
     **role_input("reviewer", "haiku", FIX_MARKER + ". Re-run the cases."))
 role_model_refuse("role-model: fix check: reviewer on sonnet with no marker is denied, and its remedy names the marker",
                   "reviewer", "sonnet", "Check the diff for typos.",
@@ -1432,8 +1441,9 @@ role_model_allow("role-model: no decision record, a reviewer round 1 on sonnet p
 # A missing record must not turn the step-up's refusal of a second-round reviewer on haiku into an allow. The constant
 # refuses it, and the record's absence changes nothing. The round-row reader must keep this refusal.
 add("role-model: no decision record still refuses a round 2 reviewer on haiku at the step-up", "deny", STEP_UP,
-    tool="Agent", config=ROLE_MISSING_CFG, carries=("Reviewer round 2 runs on Sonnet.",),
-    **role_input("reviewer", "haiku", "Round 2 of 3. Re-check the diff."))
+    tool="Agent", config=ROLE_MISSING_CFG,
+    carries=("Reviewer round 2 runs on Sonnet.", "The spawn hook does not fill that model for this call."),
+    lacks=("Drop the model field",), **role_input("reviewer", "haiku", "Round 2 of 3. Re-check the diff."))
 
 
 # ---- L: the spawn hook fills a call's model and effort from its row (owner item 1180, ruling own-spawn-guard-fills-effort;
