@@ -13,7 +13,7 @@ In winter the line reads CST and UTC-06:00.
   JSON and never reads stdin.
 - The hook codes the US rule: DST runs from the second Sunday of March to the first Sunday of November, at 02:00 local. It reads neither
   zoneinfo (Python on Windows often has no tz database) nor the machine zone.
-- The hook is advisory. On an internal error it prints nothing to stdout, writes one `local_time:` line to stderr, and exits 0. It prints
+- The hook is advisory. On an internal error it writes one `local_time:` line to stderr and exits 0; the output held so far still prints. It prints
   its output when the run ends, and saves the owner's message to the feedback log before any judge call.
 - A session reads any later time from `~/.claude/bin/now-central` (bare `HH:MM CST`, `--full`, `--iso`), never from memory (owner, 2026-11-08 10:17 CST). In a send, or through `now-central --fill`, a session writes a fill mark instead (see The fill mark). The printed time line ends with that pointer, which names the mark. The stamp it saves does not.
 

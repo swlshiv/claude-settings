@@ -16,7 +16,7 @@ Owner, 2026-12-16 23:32 CST, typed in the lane's chat, three answers:
 
 owner, 2026-12-20 12:47 CST: chose to add the shared alert to the three prompt-time asks in `hooks/local_time.py` (model ask, scope read, override ask).
 
-On a failure turn, `hooks/local_time.py` prints one JSON object, not plain text. Its `additionalContext` holds the same text it would print, and its `systemMessage` holds the shared alert. On any other turn its output is plain text, unchanged. On-screen display of `systemMessage` for `UserPromptSubmit` is unmeasured. The alert names the row `local_time`, not which ask failed.
+On a failure turn, `hooks/local_time.py` prints one JSON object, not plain text. Its `additionalContext` holds the same text it would print, and its `systemMessage` holds the shared alert. On any other turn its output is plain text, unchanged. On-screen display of `systemMessage` for `UserPromptSubmit` is unmeasured. The alert names the row `local_time`, not which ask failed. An answer the caller cannot use (a model not in the list, a model the owner's words do not name, an odd list of roles) counts as an `error`, the same as a shape mismatch. The hook now prints its output when the run ends, so an app kill before then may drop the time line: unmeasured.
 
 ## What it means
 
