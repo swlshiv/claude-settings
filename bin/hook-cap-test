@@ -13,7 +13,6 @@
 # classify() is pure and importable: load this file with importlib.machinery.SourceFileLoader (it has no .py suffix).
 # Exit 0 on a plan, a classification or a finished run; 1 when the run or its transcript failed; 2 on bad use or no claude binary.
 import argparse
-import glob
 import json
 import os
 import shutil
@@ -25,6 +24,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import limits  # noqa: E402  hooks/limits.py, the one reader of the fixed limits
+import override  # noqa: E402  hooks/override.py, the one home of where a chat file is
 
 CAP_ROW = "hook-text-chars"  # the enforced row that sets the high end of every size
 SAVE_FIELD = "additionalContext"  # the field the save step acts on
@@ -276,9 +276,7 @@ def find_claude():
 
 
 def transcript_for(session_id):
-    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
-    hits = glob.glob(os.path.join(base, "projects", "*", "%s.jsonl" % session_id))
-    return hits[0] if hits else None
+    return override.transcript_for(session_id)  # the one strict reader: a chat not found uniquely is None
 
 
 def run(plan, cap):

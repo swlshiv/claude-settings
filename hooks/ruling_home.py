@@ -438,17 +438,31 @@ def _batch_types(cwd, pairs, timeout=None):
 MAIN_REFS = ("refs/heads/main", "refs/remotes/origin/main")
 
 
-def _fast_refs(git_path):
+def _step_refs(cwd):
+    """(the origin ref of the record branch,) of the repo that holds `cwd`, or () when it cannot be read. The ref is
+    read from its home, lint/ruled_store.py record_refs, which starts no git."""
+    try:
+        from guard_core import _checkout_root_by_stat, lint_dir  # lazy: only a run that reads git pays for it
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.append(lint)  # appended: a module already in sys.modules wins
+        import ruled_store
+        refs, _why = ruled_store.record_refs(_checkout_root_by_stat(cwd) or cwd)
+    except ImportError:
+        return ()  # a hook never dies for a missing helper; the slow path still answers
+    return refs[:1]
+
+
+def _fast_refs(git_path, step_refs):
     """The refs a home is read from first. A home on any of them also sits under the all-refs list the slow
     path searches (`_list_refs` lists every refs/heads and refs/remotes ref except a ledger ref), so a hit here is the answer the
-    slow path would give. A step file lives on the record branch, so a step path reads that ref; the ref is
-    read from its home, hooks/override.py, and never copied here. A path whose home cannot be read there
-    reads only the refs of MAIN_REFS."""
+    slow path would give. A step file lives on the record branch, so a step path reads `step_refs` (_step_refs).
+    A path that is no step path, or an empty `step_refs`, reads MAIN_REFS."""
     try:
-        import override  # lazy: a hook never dies for a missing helper; the slow path still answers
+        import ruled_store  # lazy: _step_refs put lint/ on the path
     except ImportError:
         return MAIN_REFS
-    return (override.STEP_REF,) if git_path.startswith(override.STEP_DIR) else MAIN_REFS
+    return step_refs if step_refs and ruled_store.step_slug(git_path) is not None else MAIN_REFS
 
 
 # The answers a successful git read gave, per (repo folder, git path), for this process. A failed read
@@ -494,7 +508,8 @@ def resolve_values(values, cwd):
     paths = list(pending)
     missed = paths
     if paths:
-        pairs = [(ref, path) for path in paths for ref in _fast_refs(path)]
+        step_refs = _step_refs(cwd)
+        pairs = [(ref, path) for path in paths for ref in _fast_refs(path, step_refs)]
         types = _batch_types(cwd, pairs)
         if types is not None:
             held = {pair[1] for pair, kind in zip(pairs, types) if kind == "blob"}

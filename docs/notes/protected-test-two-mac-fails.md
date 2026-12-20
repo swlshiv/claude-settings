@@ -1,0 +1,1 @@
+- protected-test-two-mac-fails: on macOS, hooks/test_guard_protected.py fails two cases on origin/main too (`test_a_repo_with_no_key_opens_its_extras_file_at_most_once`, `test_a_malformed_protected_key_logs_one_noted_line`, the /var and /private/var spellings); CI runs it on Linux only. Seen: 2026-12-19 x1
