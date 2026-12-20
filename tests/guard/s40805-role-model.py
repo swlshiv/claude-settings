@@ -2405,8 +2405,6 @@ def pw_pin_check():
                                                env_extra={"CLAUDE_PRIOR_HITS_TOOL": tool})
     if verdict == "error":
         return False, "the guard run failed under the probe: %s" % reason
-    if verdict == "unparsable" and '"updatedInput"' in reason:   # an allow that rewrites the prompt has no permissionDecision
-        verdict = "allow"
     if verdict != "allow":
         return False, "a builder spawn whose Prior work line names a PR, after a full run, was not allowed: %s" % reason[:100]
     if opened != 1:

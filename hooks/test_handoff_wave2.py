@@ -98,6 +98,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import fake_claude  # noqa: E402  the one stub claude (testing/fake_claude.py), for a handoff write's model judge
+sys.path.insert(0, os.path.join(HERE, "..", "tests"))
+import lift_line  # noqa: E402  the one reader of a guard's stdout line (tests/lift_line.py)
 from test_precompact_handoff import (  # noqa: E402
     ASK_LINE, ASK_PHRASE, HANDOFF_WITH_PREMISES, KEEP_LINE, KEEP_PHRASE, PLAN_LINE, PLAN_PATH, PLAN_POINTER, PLAN_SLUG,
     PLAN_TITLE,
@@ -1533,6 +1535,17 @@ def judge_stub(c):
     return os.path.join(c.root, "fake-claude")
 
 
+def prior_hits_stub(c):
+    """The stand-in search a guard child reaches through CLAUDE_PRIOR_HITS_TOOL (hooks/guard_inject.py). A spawn whose
+    Prior work line is backed by a run in the transcript starts it. It fails at once, so the spawn gets the not-finished
+    block, and no case starts the real bin/item-search. Written once per case, in the case's own folder."""
+    path = os.path.join(c.root, "prior_hits_stub.py")
+    if not os.path.isfile(path):
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("import sys\nsys.exit(1)\n")
+    return path
+
+
 def guard_proc(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=None, src=None,
                transcript=SESSION_TRANSCRIPT):
     """One PreToolUse payload through hooks/guard.py, as Claude Code sends it: the process result (Result), for a case
@@ -1554,6 +1567,7 @@ def guard_proc(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=Non
     for name in ENV_DROP:
         env.pop(name, None)
     env["CLAUDE_GUARD_ROOT_PID"] = str(os.getpid())
+    env["CLAUDE_PRIOR_HITS_TOOL"] = prior_hits_stub(c)
     if home is not None:
         env[HOME_MARKER_ENV] = home
     env.update(extra_env or {})
@@ -1576,7 +1590,7 @@ def guard_call(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=Non
     out = (proc.stdout or "").strip()
     if proc.returncode != 0:
         return "exit %d" % proc.returncode, tail(proc.stderr)
-    if not out:
+    if not out or lift_line.rewrite_block(out) is not None:   # a spawn's rewritten input has no permissionDecision: an allow
         return "allow", ""
     try:
         block = json.loads(out)["hookSpecificOutput"]
@@ -3580,6 +3594,8 @@ def guard_verdict(proc):
     if not isinstance(obj, dict):
         return "unparsable", out[:120], ""
     msg = str(obj.get("systemMessage", "") or "")
+    if lift_line.rewrite_block(out) is not None:   # a spawn's rewritten input has no permissionDecision: an allow
+        return "allow", "", msg
     block = obj.get("hookSpecificOutput")
     if isinstance(block, dict):
         return str(block.get("permissionDecision", "unparsable")), str(block.get("permissionDecisionReason", "")), msg
