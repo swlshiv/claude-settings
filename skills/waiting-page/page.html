@@ -2328,7 +2328,7 @@ function readyFits(it) {
   if (it.kind === "task") return ["Ready: note, not done."];
   if (!isMulti(it)) return [...(it.options || []).map((o) => endStop("Ready: " + optName(it, o.key))), "Ready: none of these."];
   const all = "Ready: " + namesOf(it, (it.options || []).map((o) => o.key));
-  return [endStop(all + (it.ranked === true ? ", in order" : "")), "Ready: none of these, with your note."];
+  return [endStop(all + (it.ranked === true ? ", in order" : "")), "Ready: none of these."];
 }
 // The AI sparkle: a four-point star with two small ones. It takes the colour of its box.
 // The star on an option card names itself; inside the Recommended line, which says the word, it is decoration.
