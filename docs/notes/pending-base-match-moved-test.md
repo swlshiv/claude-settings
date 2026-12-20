@@ -1,0 +1,1 @@
+- pending-base-match-moved-test: The base-ref match in `nets_to_nothing` (lint/check_red_run.py) can pass a pending test that never ran. That happens when a later `Red-run: none` commit moves it to another file and main changed the old file. Seen: 2026-12-19 x1

@@ -1,0 +1,1 @@
+- workflow-run-unseen-by-watcher: A Workflow launch record carries no agentId, so stall_watch.scan_jobs may not see a running workflow. By reading, not run. Seen: 2026-12-19 x1
