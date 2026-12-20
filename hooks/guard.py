@@ -316,9 +316,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        that cannot be read refuses as unknown. A draft true or body-only update and a pass on the current head pass.
                        A missing or unreadable transcript is not judged here: rule records-page-ready reads that page. (ready-mcp-mark-guard)
   pr-create-session-link
-                       deny. A pull request opened by the MCP create tool whose body has no `Session: https://claude.ai/code/<id>`
-                       line for this cloud session, in a repo that uses the merge tool. The reason gives the line to add. A body with
-                       the link, a local session (no session id), another tool and a repo with no merge tool pass.
+                       deny. A pull request whose body does not name this session, in any repo and folder: by the MCP create tool, or
+                       by a desktop session's shell `gh pr create`. A cloud session's line is `Session: https://claude.ai/code/<id>`,
+                       a desktop session's `Session: local_<uuid>` on a line of its own. The reason gives the line to add. A body
+                       the guard cannot read holds no line. A body with the line, a session with no id and another tool pass.
                        An override lifts it. (pr-create-session-link)
   records-page         deny. A `git commit` whose docs/records.md differs from the base's page.
                        A merge's own page at MERGE_HEAD passes: MERGE_HEAD is on the base's first-parent
@@ -1962,6 +1963,11 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     for text, _in_message in _substitutions(stripped)[0]:
         if any(undrafted_pr_create(seg) for seg in split_segments(text) if seg.strip()):
             refuse(tool, "deny", "draft-pr", DRAFT_PR_REASON, "gh pr create")
+
+    # 6b1. A desktop session's pull request whose body does not name it (rule pr-create-session-link). After draft-pr, which refuses first.
+    unlinked = create_pr_link_hit(tool, {"command": raw}, cite_where)
+    if unlinked:
+        refuse(tool, "deny", "pr-create-session-link", unlinked[0], unlinked[1])
 
     # 6c. A lane commit of the generated records page (decision records-index-at-merge).
     matched = records_page_hit(stripped, cwd)
