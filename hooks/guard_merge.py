@@ -4413,9 +4413,10 @@ BRIEF_STALE_REASON = (
     "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_TOPIC_REASON = (
-    "this brief names a topic the lane does not hold. A lane holds one topic, and a brief's first line is "
+    "this brief names a topic the lane does not hold. A lane holds one topic, and a brief's first line is "  # glossary-ok: the message cites decision session-tiers by its slug
     "`Lane brief: <step>. Topic: <topic>.` with the lane's own cs-topic. Work on another topic goes to a new "
-    "lane: start one with create_session. (decision session-tiers, a lane holds one topic)"
+    "lane: start one with create_session. Also tell the refused lane that its work moved. "
+    "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_STEP_REASON = (
     "this brief names a step the lane does not carry, and the lane has no cs-topic tag to judge its Topic by. "

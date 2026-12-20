@@ -105,6 +105,22 @@ class NoneLaneLint(ScopedRepo, tm.CloudSession):
         self.assertIn("no `touched` job", text, "the unknown refusal does not name the missing touched job: " + text)
         self.assertEqual(self.host.posted, [], "an unknown lint posted a PASS comment")
 
+    def test_a_ready_lane_head_whose_touched_job_was_skipped_names_the_return_to_draft_remedy(self):  # red on the old code: the unknown line names no remedy
+        self.host.draft = False
+        self.lane_head(["checks"], [draft_row("touched", "skipped")])
+        rc, text = self.lane_lint_run()
+        self.assertEqual(rc, 1, text)
+        self.assertIn("was skipped", text, "scope: the unknown line does not name the skipped touched job: " + text)
+        self.assertIn(merge.DRAFT_ROUTES, text, "the unknown line on a ready pull request names no return to draft (DRAFT_ROUTES): " + text)
+
+    def test_a_draft_lane_head_whose_touched_job_was_skipped_prints_no_return_to_draft_remedy(self):  # control: green on the old code
+        self.host.draft = True
+        self.lane_head(["checks"], [draft_row("touched", "skipped")])
+        rc, text = self.lane_lint_run()
+        self.assertEqual(rc, 1, text)
+        self.assertIn("was skipped", text, "scope: the unknown line does not name the skipped touched job: " + text)
+        self.assertNotIn(merge.DRAFT_ROUTES, text, "the unknown line on a draft pull request names a return to draft it is already in: " + text)
+
     def test_a_setup_lane_head_whose_stamp_says_none_takes_the_lint_with_no_draft_run(self):
         # A setup PR (decision private-repos-no-ci) whose own head stamp says "none" lints from that stamp. Main still
         # pins protection, so the lint reads the base's stamp and would wait on a draft run of lane-touched-tests that this head never has.
