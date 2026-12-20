@@ -193,14 +193,14 @@ report label (an agent's report or a pasted refusal), a row that another writer'
 check's regex and the turn's records already in hand; no file, no process, no timer, no log.
 
 One-line relay check (rule output-tracking-turn-one-line; incident: the owner, 16:38 CST Dec 6, "you're typing too much to me man"):
-a turn whose first message is a relay frame (a peer note, a task-notification, or the app's side-sessions-event frame, also behind
-an app block, also queued while the session ran) is refused for a reply of more than one non-blank line, unless the turn landed something (then the report rules
+a turn whose first message is a relay frame (a peer note, or a frame of ONE_LINE_FRAMES, derived from the lists in
+hooks/shared_names.py; also behind an app block, also queued while the session ran) is refused for a reply of more than one non-blank line, unless the turn landed something (then the report rules
 above apply), the reply holds a word that reports something broken (RELAY_BROKEN_RE), or it asks the owner (an Input Needed
 item or a prose line ending in `?`). A message the owner typed (origin.kind human) is never judged, and neither is any
 message that is no relay frame. The turn is the one the cannot-claim check reads: a peer's ack of this turn's send starts none.
 The check runs on an unlanded stop only, and in a pure lane too (a transcript whose input is peer messages alone). A message queued
 while the session ran (a queued_command attachment) counts as a message: the owner's queued prompt makes the turn the owner's, a queued
-task-notification or peer note starts a relay turn; only this check counts a queued message, the other turn readers do not. A wake, a ci-monitor-event and an agent hand-back frame are no relay frame, so such a turn is not judged;
+notice or peer note starts a relay turn; only this check counts a queued message, the other turn readers do not. A frame that NOT_ONE_LINE_HEADS names is no relay frame, so such a turn is not judged;
 "broken" is the word list RELAY_BROKEN_RE, not a reading of the reply. An AskUserQuestion box is no exemption: only the reply's own text counts (an Input Needed item or a line ending in `?`). A relay turn that landed nothing after an earlier landing since the owner's last message
 is judged by the landing rules above, as before. The refusal offers the one-line form and names no act. Cost: a regex read of the
 reply, plus the turn's records already in hand and one `_turn_acks` read; no file, process, timer or log.
@@ -307,7 +307,7 @@ from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model
 from shared_names import (  # noqa: E402  the one home of the machine tag names, so NOTIFICATION_TAGS repeats none of them (TASK_NOTIFICATION_TAG comes in below)
     CI_MONITOR_EVENT_NAME, HAND_BACK_NAME, PEER_FRAME_NAME, SIDE_SESSIONS_EVENT_NAME, SYSTEM_REMINDER_TAG,
     TEAMMATE_MESSAGE_NAME, WAKE_NAME, WEBHOOK_PAYLOAD_NAME)
-from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them, and the turn start reads a queued notice by them
+from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check derives its frames from the lists, and the turn start reads a queued notice by them
 
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 
@@ -4406,7 +4406,9 @@ def _main_tool_calls(records):
 # One-line relay check (rule output-tracking-turn-one-line): a turn that began with a relay frame is a tracking turn, and
 # its reply is one line unless the turn landed something, the reply reports something broken, or it asks the owner.
 QUEUED_NOTICE_FRAMES = tuple(MACHINE_TAGS) + tuple(NOTICE_FRAMES)  # a queued message that opens with one is a machine's, never the owner's typed words
-ONE_LINE_FRAMES = (TASK_NOTIFICATION_TAG,) + tuple(f for f in NOTICE_FRAMES if f.startswith("<side-sessions-event"))
+# Not relay frames: <system-reminder> is the harness's wrapper and no notice; a ci-monitor-event asks for a fix.
+NOT_ONE_LINE_HEADS = (SYSTEM_REMINDER_TAG, "<" + CI_MONITOR_EVENT_NAME)
+ONE_LINE_FRAMES = tuple(f for f in QUEUED_NOTICE_FRAMES if not f.startswith(NOT_ONE_LINE_HEADS))
 RELAY_ONE_LINE_REASON = owner_line(
     "One-line relay guard (rule output-tracking-turn-one-line)",
     "this turn began with a peer note or an app notice, landed nothing, and the reply runs %d lines with nothing broken "
@@ -4419,8 +4421,8 @@ RELAY_BROKEN_RE = re.compile(
 
 
 def one_line_turn_opened(first):
-    """True when message record `first`, the one that began the turn, is a relay frame: a peer note, a task notice, or the
-    app's side-sessions-event frame (also behind an app block). A record the owner typed (origin.kind human) never is."""
+    """True when message record `first`, the one that began the turn, is a relay frame: a peer note or a frame of
+    ONE_LINE_FRAMES (also behind an app block). A record the owner typed (origin.kind human) never is."""
     origin = first.get("origin")
     if isinstance(origin, dict) and origin.get("kind") == "human":
         return False

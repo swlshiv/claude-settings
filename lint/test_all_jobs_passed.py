@@ -33,7 +33,8 @@ from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, D
                                    steps_part, without_short_run)
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
 from test_windows_split import MERGE_CONFIG  # noqa: E402  the one home of the merge config path (.github/stamp.json)
-from all_jobs_passed_rules import FAN_IN  # noqa: E402  the one home of the comment job's name (ci-done)
+from all_jobs_passed_rules import FAN_IN, job_key  # noqa: E402  the one home of the comment job's name (ci-done), and of a job-level key's value
+from test_windows_split import NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, check_row_name  # noqa: E402  the one home of the bookkeeping job names, and of the map from a job id to its check name
 import test_ci_scope as scope  # noqa: E402  the one home of the scope script's run (a scratch repo, then ci-scope.sh)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
@@ -54,7 +55,6 @@ GOOD = """jobs:
   scope:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - run: echo scope
   checks:
@@ -80,8 +80,7 @@ GOOD = """jobs:
     steps:
       - run: echo shard
   all-jobs-passed:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5 # the cap
+    runs-on: ubuntu-latest  # no time cap here
     if: @IF@
     needs:
       - scope
@@ -131,7 +130,7 @@ MUTATIONS = [
      "if: ${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}"),
     ("all-jobs-passed sets a name", "  all-jobs-passed:\n    runs-on", "  all-jobs-passed:\n    name: All jobs passed\n    runs-on"),
     ("all-jobs-passed runs on macOS", "  all-jobs-passed:\n    runs-on: ubuntu-latest", "  all-jobs-passed:\n    runs-on: macos-latest"),
-    ("a timeout that is only a comment", "timeout-minutes: 5 # the cap", "timeout-minutes: # the cap"),
+    ("a time cap on all-jobs-passed", "  all-jobs-passed:\n    runs-on: ubuntu-latest  # no time cap here\n", "  all-jobs-passed:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"),
     ("the checkout is not pinned", "actions/checkout@" + PIN + " # v5.0.0", "actions/checkout@v5"),
     ("the checkout keeps its token", "persist-credentials: false\n      - uses: $/actions", "persist-credentials: true\n      - uses: $/actions"),
     ("all-jobs-passed needs ci-done", "      - checks-macos\n    steps:\n      - uses: actions/checkout",
@@ -217,7 +216,6 @@ SKIPD_SCOPE_IF = ("    if: ${{ always() && (github.event_name != 'pull_request' 
 SKIP_JOB = """  nightly-skip:
     if: ${{ github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       actions: read
       contents: read
@@ -227,6 +225,32 @@ SKIP_JOB = """  nightly-skip:
       - id: gate
         run: echo skip=false >> "$GITHUB_OUTPUT"
 """
+
+
+class JobNames(unittest.TestCase):
+    """Every job of checks.yml but six has a name: "<OS>: <what it tests>", and no two jobs share one. The run page shows that name in
+    place of the id (`checks-2`). The six keep no name. all-jobs-passed is the required check, and shape_problems refuses it a name. The
+    other five are read by their id: queue-deferred, ci-done, scope, push-skip and nightly-skip."""
+    OS_PREFIXES = ("Linux: ", "Windows: ", "macOS: ")
+
+    def test_every_job_but_the_six_has_a_name_in_its_os_and_no_two_share_one(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            text = f.read()
+        exempt = {ALL_JOBS_PASSED_JOB, FAN_IN, QUEUE_DEFERRED_JOB, PUSH_SKIP_JOB, NIGHTLY_SKIP_JOB, "scope"}
+        names, missing = {}, []
+        for key in sorted(all_jobs(text)):
+            if key in exempt:
+                continue
+            name = job_key(job_block(text, key), "name")
+            if name:
+                names[key] = name
+            else:
+                missing.append(key)
+        self.assertEqual(missing, [], "these jobs have no name: in checks.yml, so the run page shows their ids: %s" % ", ".join(missing))
+        for key, name in sorted(names.items()):
+            self.assertTrue(name.startswith(self.OS_PREFIXES), "job %s is named %r, which does not start with Linux:, Windows: or macOS:" % (key, name))
+        shared = sorted({n for n in names.values() if list(names.values()).count(n) > 1})
+        self.assertEqual(shared, [], "two jobs share a name, so a reader cannot tell them apart: %s" % ", ".join(shared))
 
 
 def planned_nightly_skip(text):
@@ -242,7 +266,7 @@ def planned_nightly_skip(text):
 # checks-hooks' header and its job-level if in checks.yml. A case swaps that if line for its own, so the subject is the job's one if.
 # The if is the records-only skip, then the short-run clause (ruling MQa; only the records file's own delta skips it, ruling own-830-c),
 # then the fast-PR clause (checks-hooks is a named scope skip, so its if reads pr_full: all_jobs_passed_rules.PR_FULL_CLAUSE).
-HOOKS_HEAD = "  checks-hooks:\n\n    runs-on: ubuntu-latest\n    needs: scope\n"
+HOOKS_HEAD = "  checks-hooks:\n    name: \"%s\"\n\n    runs-on: ubuntu-latest\n    needs: scope\n" % check_row_name("checks-hooks")  # the job's name line is its check row's name
 HOOKS_IF = "    if: ${{ " + RECORDS_ONLY_CONDITION + SHORT_RUN_CLAUSE + PR_FULL_CLAUSE + " }}\n"
 
 
@@ -526,7 +550,7 @@ class AllJobsPassedFixtures(unittest.TestCase):
         self.assertEqual(all_problems(GOOD), [])
 
     def test_the_fixture_keeps_its_scanner_cases(self):
-        for case in ("# not a comment", "# a comment line in a block body", "Don't stop here", "# the cap"):
+        for case in ("# not a comment", "# a comment line in a block body", "Don't stop here", "# no time cap here"):
             self.assertIn(case, GOOD, case)
 
     def test_each_defect_is_red(self):
@@ -553,7 +577,6 @@ on:
 jobs:
   lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - name: "Lint # quoted, so its hash is text"
         run: |
@@ -573,8 +596,7 @@ jobs:
     steps:
       - run: echo publish
   all-jobs-passed:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5 # the cap
+    runs-on: ubuntu-latest  # no time cap here
     if: ${{ !github.event.pull_request.draft && always() && github.event_name == 'pull_request' }}
     needs:
       - lint
@@ -645,7 +667,7 @@ class ChildWorkflow(unittest.TestCase):
 
     def test_the_child_fixture_keeps_its_scanner_cases(self):
         for case in ('"Lint # quoted', "# a comment line in a block body", "if: not a key", "Don't stop here", "Mac's step",
-                     "# the cap", "# v1.2.0", "# every job above"):
+                     "# no time cap here", "# v1.2.0", "# every job above"):
             self.assertIn(case, CHILD_GOOD, case)
 
     def test_the_harness_runs_this_script_from_its_path(self):
