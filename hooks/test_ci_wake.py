@@ -4000,20 +4000,17 @@ def case_background_push_watches_the_tip_once_the_pr_head_shows_it():
               got[:BG_OLD_READS] == expected, "got=%r want=%r" % (got[:BG_OLD_READS], expected))
 
 
-def case_background_push_whose_tip_never_reaches_the_pr_ends_quiet_or_unknown():
-    """Control, green on the old code: a background push whose tip never shows on the PR ends with no output, or with one CI
-    unknown line, and reads no run. The PR keeps its old head (OLD_PUSH_SHA, with the red run OLD_RED on it), and the tip's
-    run is green in the fixture. A watch that took the tip's run without the PR's head showing the tip would wake green on
-    the tip, which the PR does not yet show, so the case goes red for that watch."""
+def case_background_push_whose_tip_never_reaches_the_pr_ends_silent():
+    """Control, green on the old code: a background push whose tip never shows on the PR ends silent, with no output and no
+    run read, as the CI-wait decision (ci-wait-reads-run-status) says: the watch ends silent when the deadline passes. The PR
+    keeps its old head (OLD_PUSH_SHA, with the red run OLD_RED on it), and the tip's run is green in the fixture. A watch that
+    took the tip's run without the PR's head showing the tip would wake green on the tip, which the PR does not yet show, so
+    the case goes red for that watch."""
     folder, tip = tip_checkout()
     fx = fixture([pr(12, draft=True, sha=OLD_PUSH_SHA)], [OLD_RED, dict(GREEN, headSha=tip)])
     res = run_hook(background_push("git push origin hook-wave-2", folder), fx, launcher=FAST_SLEEP_LAUNCHER,
                    extra={"CI_WAKE_DEADLINE": BG_CUT})
-    v = verdict_of(res)
-    quiet = res.rc == 0 and res.lines == []
-    unknown = res.rc == 2 and v is not None and v[0] == "unknown"
-    check("background push, tip never on the PR: exit 0 with no output, or exit 2 with one CI unknown line",
-          not res.hung and (quiet or unknown), why(res))
+    expect_silent("background push, tip never on the PR", res)
     expect_no_watch("background push, tip never on the PR", res)
 
 
@@ -4925,7 +4922,7 @@ def main():
     case_final_flush_error_wakes_unknown()
     case_background_separator_starts_each_watch()
     case_background_push_watches_the_tip_once_the_pr_head_shows_it()
-    case_background_push_whose_tip_never_reaches_the_pr_ends_quiet_or_unknown()
+    case_background_push_whose_tip_never_reaches_the_pr_ends_silent()
     case_background_push_that_starts_no_watch()
     case_lock_folder_unusable_wakes_unknown()
 
