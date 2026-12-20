@@ -2761,13 +2761,13 @@ await test('usage brake /brake load write: a cloud session writes no mode file a
 // found by its key: line-<word> (a tick, opens that line's editor), minus-<word> and plus-<word> (the editor's steppers),
 // save-lines, reset-lines, and mode-light, mode-normal, mode-turbo. A press is the Button's onPress, as the Resume cases make it.
 // A bar is one row of six zone Boxes, each a whole-percent width (the gaps between zones are the ticks). A zone's empty track is
-// backgroundColor promptBorder, and its fill child takes the colour of the reading. The pane draws no ▲ marker.
+// backgroundColor subtle on the terminal and promptBorder on the other surfaces, and its fill child takes the colour of the reading. The pane draws no ▲ marker.
 const BRAKE_PANE = 'session-board-brake'
 const MODE_KEYS = ['mode-light', 'mode-normal', 'mode-turbo']
 const widthOf = w => (typeof w === 'number' ? w : typeof w === 'string' && /^\d+(?:\.\d+)?%$/.test(w) ? Number(w.slice(0, -1)) : null)
 const childrenOf = n => [n.props.children].flat(Infinity).filter(c => c && typeof c === 'object' && c.props)
 // The brake pane's tree. chain, not fire: with no handler for the pane the reply is null, and each step asserts the element it needs.
-const brakeTree = (h, bodyColumns = 80) => chain(h, 'ui.render', { surface: 'terminal', component: 'Pane', requestId: BRAKE_PANE, bodyColumns }, async () => null)
+const brakeTree = (h, bodyColumns = 80, surface = 'terminal') => chain(h, 'ui.render', { surface, component: 'Pane', requestId: BRAKE_PANE, bodyColumns }, async () => null)
 const brakeTexts = async (h, why) => { const t = await brakeTree(h); assert.ok(t, `${why}: the brake pane is not drawn`); return paneTexts(t).map(String).join('\n') }
 // One press, as the host makes it: the Button by key, pressed, then its work settled. why names the step in a failure.
 // optional: a Button the pane does not draw is no press, and the call returns false.
@@ -2972,7 +2972,7 @@ await test('brake pane bar: one row of six zones per window at the lines in forc
   assert.equal(bad.length, 0, `the bar differs from the lines, or a marker is drawn, at: ${bad.join('; ')}`)
 })
 
-await test('brake pane bar: the empty track of each zone is promptBorder at no reading and at each reading; no marker is drawn; no reading says No reading yet', async () => {
+await test('brake pane bar: the empty track of each zone is subtle on the terminal and promptBorder on desktop, vscode and mobile, at no reading and at each reading; no marker is drawn; no reading says No reading yet', async () => {
   // The control: the fill takes its reading's colour, warning at 85%, where two zones fill.
   const control = await brakeHost()
   await measure(control, [win('seven_day', 85)])
@@ -2981,30 +2981,33 @@ await test('brake pane bar: the empty track of each zone is promptBorder at no r
   same(fillsOf(zoneRowOf(controlTree)), ['warning', 'warning'], 'control: the filled zones at 85%')
   const reset = { kind: 'seven_day', percentUsed: 77, resetsAt: new Date(NOW - 60000).toISOString() }
   const rows = [
-    ['no reading', null],
-    ['seven-day at 0%', [win('seven_day', 0)]],
-    ['seven-day at 85%', [win('seven_day', 85)]],
-    ['seven-day at 100%', [win('seven_day', 100)]],
-    ['five-hour 89 and seven-day 40', [win('five_hour', 89), win('seven_day', 40)]],
-    ['seven-day reset beside a five-hour at 40%', [reset, win('five_hour', 40)]],
+    ['no reading', null, 'terminal', 'subtle'],
+    ['seven-day at 0%', [win('seven_day', 0)], 'terminal', 'subtle'],
+    ['seven-day at 85%', [win('seven_day', 85)], 'terminal', 'subtle'],
+    ['seven-day at 85% on desktop', [win('seven_day', 85)], 'desktop', 'promptBorder'],
+    ['seven-day at 85% on vscode', [win('seven_day', 85)], 'vscode', 'promptBorder'],
+    ['seven-day at 85% on mobile', [win('seven_day', 85)], 'mobile', 'promptBorder'],
+    ['seven-day at 100%', [win('seven_day', 100)], 'terminal', 'subtle'],
+    ['five-hour 89 and seven-day 40', [win('five_hour', 89), win('seven_day', 40)], 'terminal', 'subtle'],
+    ['seven-day reset beside a five-hour at 40%', [reset, win('five_hour', 40)], 'terminal', 'subtle'],
   ]
   const bad = []
-  for (const [name, wins] of rows) {
+  for (const [name, wins, surface, want] of rows) {
     const h = await brakeHost()
     if (wins) await measure(h, wins)
-    const tree = await brakeTree(h)
+    const tree = await brakeTree(h, 80, surface)
     if (!tree) { bad.push(`${name}: the brake pane is not drawn`); continue }
     const bars = zoneRowsOf(tree)
     const count = wins ? wins.length : 1
     if (bars.length !== count) { bad.push(`${name}: ${bars.length} zone rows, want ${count}`); continue }
     for (const row of bars) {
       const tracks = childrenOf(row).map(c => c.props.backgroundColor)
-      if (JSON.stringify(tracks) !== JSON.stringify(Array(6).fill('promptBorder'))) bad.push(`${name}: zone tracks ${JSON.stringify(tracks)}, want promptBorder`)
+      if (JSON.stringify(tracks) !== JSON.stringify(Array(6).fill(want))) bad.push(`${name}: zone tracks ${JSON.stringify(tracks)}, want ${want}`)
     }
     if (trianglesOf(tree).length) bad.push(`${name}: the pane draws a marker`)
     if (!wins && !paneTexts(tree).some(t => /no reading yet/i.test(String(t)))) bad.push('no reading: the pane does not say No reading yet')
   }
-  assert.equal(bad.length, 0, `the empty track is not promptBorder, or a marker is drawn, at: ${bad.join('; ')}`)
+  assert.equal(bad.length, 0, `the empty track is not the key its surface sets, or a marker is drawn, at: ${bad.join('; ')}`)
 })
 
 // The brake pane's layout and copy: the order of its blocks, the dimming of its status lines, the load section's note, the window
