@@ -3836,6 +3836,8 @@ def case_yes_no_refusal_keeps_its_reason_and_carries_the_hint():
           and "plain effect" in r.reason() and r.log.count("\tdeny\tquestion-judge\t") == 1, detail(r))
     check("yes/no refusal: the deny output's additionalContext holds the yes/no hint", YES_NO_PHRASE in hint_of(r),
           detail(r))
+    check("yes/no refusal: the refusal's hint does not say it is not a refusal", "not a refusal" not in hint_of(r),
+          detail(r))
 
 
 def case_yes_no_batch_gets_one_hint():
