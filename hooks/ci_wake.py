@@ -44,6 +44,15 @@ rate-limited read waits to the deadline, then is unknown). A foreground ready ca
 `merge <N> --confirm` on a base with no merge queue waits the same way for MERGED, with no lock (the merge commit's own lock, below,
 decides), then runs the merge watch.
 
+Background push. A backgrounded `git push` has no output at launch, so `background_pushes` reads it from the command and the
+local repo: each pushed branch, the folder, the local tip of the source and the remote's URL. For an open draft PR the watch
+reads the PR with no lock, at launch and then per `pauses` gap, until its head is that tip, then watches it as the draft watch
+does. A ready PR, or no PR, is silent. It ends silent when the PR closes or the deadline passes first (a refused push). An
+up-to-date push matches at once and watches the head again. Not watched: `--all`, `--mirror`, a delete, a tags-only push; a
+folder, branch or source the hook cannot resolve (a variable, a substitution, a glob); a folder move push_target does not
+read (pushd, sl, `cd -`); and, in the same command, a push after a git call that may move the tip (a subcommand in neither
+STILL_GIT nor guard_checkout's READ_ONLY_GIT_WORDS).
+
 Rate limit. Every gh read of the watch but the verdict's own (the merge tool's reads in `main_run_judged`, see the merge watch)
 goes through `gh_read`. A read that GitHub refuses with a primary or secondary rate limit
 (merge.py RATE_LIMIT, the one home of the text) is never the failed read: it is read again on the `pauses` schedule until one
@@ -55,10 +64,11 @@ the colour codes are stripped after the read. Cost: while a rate limit lasts, at
 gh is started through `_nowindow.resolve_program`, so a read goes through the App shim ~/.claude/bin/gh and spends the App
 login's limit (see `gh`).
 
-Draft watch. Three calls start the same watch on an open draft PR (`draft_calls`, `mcp_draft_calls`): a `git push` whose
-output shows a ref moved (`stall_watch.pushed_refs`, stdout and stderr), a `gh pr create --draft` whose stdout names the PR's
-URL, and an MCP `create_pull_request` with `draft` true. A push reads the PR once, by the pushed branch, and a ready or
-absent PR is silent. It watches the sha the push printed, made full by the PR's head or a local `git rev-parse`
+Draft watch. Three calls start the same watch on an open draft PR (`draft_calls`, `mcp_draft_calls`, and `background_pushes`
+above): a `git push` whose output
+shows a ref moved (`stall_watch.pushed_refs`, stdout and stderr), a `gh pr create --draft` whose stdout names the PR's
+URL, and an MCP `create_pull_request` with `draft` true. A foreground push reads the PR once, by the pushed branch; a ready
+or absent PR is silent. It watches the sha the push printed, made full by the PR's head or a local `git rev-parse`
 (`pushed_head`). The rollup job is skipped on a draft, so any run that ran settles the wait: green when every one completed
 and none is red. Its lock is per PR and sha, so a later push gets its own watch. A cancelled verdict for a head the PR no
 longer has prints nothing. Cost: one python start per matched call, one REST read per pushed branch, then the ready watch's
@@ -140,6 +150,10 @@ ESCAPE_FLAG = "--allow-escape-sequences"   # gh 2.105 refuses a response with te
 RUN_FIELDS = "databaseId,name,status,conclusion,workflowName,headSha,event"
 QUEUE_WINDOW = 120        # seconds a foreground confirm's merge_group run may take to show before the watch gives up (a background one waits to the deadline)
 GOOD = ("success", "skipped", "neutral")
+# The git subcommands that move no local branch. Any other git call before a backgrounded push, in the same command, may
+# change the tip after the hook has read it at launch.
+# These and guard_checkout's READ_ONLY_GIT_WORDS.
+STILL_GIT = ("add", "config", "fetch", "ls-remote", PUSH_WORD, "remote")
 REPO_FLAGS = ("-R", "--repo")
 PR_URL = re.compile(r"^https?://([^/]+)/([^/]+/[^/]+)/pull/(\d+)")
 # A word-internal apostrophe (don't) opens no quote. Masked here, so split_segments does not read it as one.
@@ -460,6 +474,46 @@ def draft_calls(command, powershell, reply, cwd):
         calls = [("", repo or "", (branch, sha, folder)) for repo, sha, branch in stall_watch.pushed_refs(err + "\n" + out)]
     urls = [m.group(0) for m in (stall_watch.PR_FULL_URL.fullmatch(line.strip()) for line in out.splitlines()) if m]
     return calls + [(url, "", ("", "", "")) for url in urls[:creates]]
+
+
+def background_pushes(command, powershell, cwd):
+    """-> [("", repo, (branch, tip, folder))], one per branch a backgrounded `git push` sends, in draft_calls' form, tip the
+    full sha of the pushed source. All is read at launch from the command and the local repo, with the guard's push readers.
+    A push that cannot be resolved gives nothing (module docstring, Background push)."""
+    from guard_checkout import READ_ONLY_GIT_WORDS
+    from guard_core import _segment_cd_move, _segment_cd_target, segment_tokens
+    from guard_merge import _UNPLAIN_REV, git_call_of
+    from guard_push_delete import push_destinations, push_refspecs, push_target
+    import stall_watch
+    calls = []
+    for segment in shell_segments(command, powershell):
+        git = git_call_of(segment)
+        if git is None:
+            tokens = segment_tokens(segment) or []
+            if _segment_cd_move(tokens) is not None and _segment_cd_target(tokens) is None:
+                break   # a folder move push_target does not read (pushd, sl, `cd -`): the push's folder is unknown
+            continue
+        if git[0] not in STILL_GIT + READ_ONLY_GIT_WORDS:
+            break
+        if git[0] != PUSH_WORD or {"-n", "--dry-run"} & set(git[1]):
+            continue
+        folder, overrides = push_target(segment, command, cwd or os.getcwd())
+        named = push_refspecs(git[1])
+        if named is None or not folder or not os.path.isdir(folder):
+            continue
+        remote, specs = named
+        for spec, branch in zip(specs or [""], push_destinations(git[1], folder, overrides)):
+            source = spec.lstrip("+").partition(":")[0]
+            source = "HEAD" if source in ("", "@") else source
+            if not branch or _UNPLAIN_REV.search(branch) or _UNPLAIN_REV.search(source):
+                continue
+            tip = git_read(["rev-parse", "--verify", "-q", source + "^{commit}"], folder, "git tip read")
+            if tip.returncode != 0:
+                continue
+            url = git_read(["remote", "get-url", "--push", remote or "origin"], folder, "git remote read")
+            found = stall_watch.GITHUB_REMOTE.match(url.stdout.strip() if url.returncode == 0 else remote)
+            calls.append(("", found.group(1) if found else "", (branch, tip.stdout.strip(), folder)))
+    return calls
 
 
 def mcp_draft_calls(tool_input, reply):
@@ -905,9 +959,10 @@ def read_until(pr, done, repo, cwd, deadline, merge=False):
 
 def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=False):
     """-> one output line, or None when no watch starts. draft is None for a ready call. For a draft watch it is (branch,
-    pushed sha, folder): branch and sha are a push's, "" for a create, whose selector names the PR. background: the ready
-    call ran in the background, so the PR may still read draft: the watch reads the PR again (`read_until`) with no lock until
-    it reads ready, and takes the PR's lock only then. It ends silent when the PR closes, the deadline passes, or the lock is held."""
+    pushed sha, folder): branch and sha are a push's, "" for a create, whose selector names the PR. background: the call ran
+    in the background, so the PR may not show its work yet: the watch reads the PR again (`read_until`) with no lock until it
+    reads ready (a ready call) or its head is the pushed sha (a push), and takes the lock only then. It ends silent when the PR
+    closes, the deadline passes, or the lock is held."""
     branch, pushed, folder = draft or ("", "", None)
     ident = pushed[:7] if pushed else "PR" + selector if selector else "PR"
     try:
@@ -921,6 +976,10 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=Fal
             return None   # a ready PR: a push to it starts no watch
         ident = sha[:7]
         repo = repo_of_url(pr.get("url")) or repo   # the PR's own repo, whatever form named it
+        if draft is not None and background:   # the push may not have landed yet
+            pr = read_until(pr, lambda p: p["headRefOid"] == sha, repo, cwd, deadline)
+            if pr is None or not pr.get("isDraft"):
+                return None
         if draft is None and pr.get("isDraft") and not background:
             return None   # gh pr ready did not take: a draft runs no CI
         if draft is None and pr.get("isDraft"):   # background: wait with no lock, so a foreground retry after a refused ready is not left at it
@@ -1113,14 +1172,16 @@ def main():
     else:
         command, reply = data["tool_input"]["command"], data.get("tool_response")
         background = data["tool_input"].get("run_in_background") is True
-        pushed = PUSH_WORD in command and any("->" in text for text in streams(reply))
+        pushed = PUSH_WORD in command and (background or any("->" in text for text in streams(reply)))
         created = CREATE_WORD in command
         if not (READY_WORD in command or CONFIRM_WORD in command or pushed or created):
             return 0   # no call that starts a watch can hide here: no import, so a broken install wakes no `ls`
         calls = triggers(command, data["tool_name"] == "PowerShell") if READY_WORD in command else []
         ready_merges = merge_ready_calls(command, cwd, data["tool_name"]) if READY_FLAG in command else []
         merges = merge_calls(command, data["tool_name"], cwd) if CONFIRM_WORD in command else []
-        drafts = draft_calls(command, data["tool_name"] == "PowerShell", reply, cwd) if pushed or created else []
+        if pushed or created:
+            powershell = data["tool_name"] == "PowerShell"   # a backgrounded call has no output to read
+            drafts = background_pushes(command, powershell, cwd) if background else draft_calls(command, powershell, reply, cwd)
     calls = [(selector, repo, None) for selector, repo in calls] + drafts
     if not calls and not merges and not ready_merges:
         return 0
@@ -1134,10 +1195,10 @@ def main():
     merge_module()   # load once here, before the threads
     lines = [None] * (len(calls) + len(merges) + len(ready_merges))
 
-    wait = {"background": True} if background else {}   # only a ready or confirm call has a PR that may not have changed yet
+    wait = {"background": True} if background else {}   # the PR may not show the call's work yet
 
     def work(i, selector, repo, draft):
-        lines[i] = watch_pr(selector, repo, cwd, deadline, lock_dir, *([draft] if draft else []), **({} if draft else wait))
+        lines[i] = watch_pr(selector, repo, cwd, deadline, lock_dir, *([draft] if draft else []), **wait)
 
     def work_merge(i, number):
         lines[i] = watch_merge(number, "", cwd, deadline, lock_dir, **wait)
