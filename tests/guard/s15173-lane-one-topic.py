@@ -79,6 +79,13 @@ step_allow("a brief for a new step on the lane's own topic is allowed: one lane,
            role_path("step-topic-lane-listed"), "Lane brief: icon-b. Topic: icons.")
 step_allow("a brief for the lane's own step on its own topic is allowed",
            role_path("step-topic-lane"), "Lane brief: icon-a. Topic: icons.")
+# Refused: a lane brief with no owner-unread line leaves the lane unaware that the owner never reads it. The reason names the line.
+add("lane brief with no owner-unread line is refused, and the reason names the line", "deny", tool=SEND_MESSAGE, cwd=NOGIT,
+    transcript=role_path("step-topic-lane"), env=ROLE_ENV, session_id=ROLE_OTHER,
+    message="Lane brief: icon-a. Topic: icons.\nScope: one check.", carries=("owner never reads a lane",))
+# Passes: the same brief with the owner-unread line is allowed.
+step_allow("a lane brief that carries the owner-unread line is allowed",
+           role_path("step-topic-lane"), "Lane brief: icon-a. Topic: icons.\nThe owner never reads a lane: send each question to your parent.")
 # Passes: an older lane with two cs-step tags and no topic is judged by its steps: the second step is one of them.
 step_allow("an older lane with two cs-step tags: a brief naming its second step is allowed",
            role_path("step-old-lane"), "Lane brief: icon-b. Topic: icons.")
