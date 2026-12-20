@@ -1,0 +1,11 @@
+{
+ "title": "set-waiting-page rewrites the whole extras file pretty-printed",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T13:46:47-06:00",
+ "why": "Builder a5b9283d8e5be797d, Dec 20 2026, adding the outlook2 link: `layout.py set-waiting-page` exits 0 but writes the file with json.dump indent=2 (line 627), turning a one-line change into 319 lines in and 36 out. It restored the file and edited by hand.",
+ "note": "Fix: keep the file's compact format when the tool writes it, so a link change is a one-line diff. Not started.",
+ "source": "builder report, read by triage Dec 20 2026"
+}
