@@ -5098,9 +5098,11 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
 
 
 # ---- sends: a header stamp matches the clock (rule message-time-matches-clock)
-# Outside an `Owner` header, a stamp is refused from STAMP_LIMIT_MINUTES behind the clock onward: `@@NOW@@` is filled.
+# Outside an `Owner` header and a forward target, a stamp is refused from STAMP_LIMIT_MINUTES behind the clock onward: `@@NOW@@` is filled.
 STAMP_LIMIT_MINUTES = 1  # a header stamp this far ahead of the clock passes; one more minute ahead is refused
 STAMP_QUOTE_MINUTES = 60  # an undated stamp more than this far ahead reads as a quote from an earlier day, and passes
+# The send tools the desktop app forwards a filled SendMessage to: there a filled time is not judged as typed.
+FORWARD_TARGETS = (BRIEF_TOOL, "mcp__ccd_session_mgmt__send_message")
 # A header is a label of 1 to 4 words, then an optional `,` or `:` or a dash spaced on both sides (a plain space also
 # separates), an optional `[` or `(` before the time, an optional date, then `H:MM` or `HH:MM`, an optional `:SS`, and
 # `CST` or `CDT` in any case. Anything may follow. The label is lazy so a date after it is read as the date, and its
@@ -5135,7 +5137,8 @@ def _minutes_ahead(then, now) -> int:
 
 def header_time_hit(tool: str, tool_input):
     """Return (matched, reason) when this send, a tool in SEND_TOOLS, opens with a header stamp that is wrong for the
-    clock, else None. The text test is header_text_hit."""
+    clock, else None. The text test is header_text_hit. A tool in FORWARD_TARGETS is judged
+    as `forwarded`."""
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("message"), str):
         return None
     try:
@@ -5145,10 +5148,12 @@ def header_time_hit(tool: str, tool_input):
         from _transcript import SEND_TOOLS
     except ImportError:
         return None
-    return header_text_hit(tool_input["message"]) if tool in SEND_TOOLS else None
+    if tool not in SEND_TOOLS:
+        return None
+    return header_text_hit(tool_input["message"], forwarded=tool in FORWARD_TARGETS)
 
 
-def header_text_hit(message):
+def header_text_hit(message, forwarded=False):
     """Return (matched, reason) when the text opens with a header stamp that is wrong for the clock, else None. The one
     test both the send tools and the `mail send` path call. Only the first non-blank line is read, and only
     its header stamp. Wrong means one of three things. The
@@ -5157,7 +5162,7 @@ def header_text_hit(message):
     upper limit. An undated stamp is from STAMP_LIMIT_MINUTES behind to STAMP_QUOTE_MINUTES ahead, both inclusive, as
     a signed minute-of-day offset modulo 1440 in [-720, 720). An undated stamp further ahead is read as a quote from
     an earlier day and passes, as does a stamp further behind. A header that opens with `Owner` or `Owner's` relays a
-    quote, so it is refused only more than STAMP_LIMIT_MINUTES ahead.
+    quote, so it is refused only more than STAMP_LIMIT_MINUTES ahead, as is every header when `forwarded` is true.
     The clock is local_time.clock(), and the reason's time comes from local_time.central_hhmm: one home of the
     clock and its DST rule. Cost: at most one clock read, no transcript, no file, no process. Fails open: the stamp is
     advice about a time, so a missing clock module or an impossible date lets the message through."""
@@ -5176,7 +5181,7 @@ def header_text_hit(message):
         if stamp_zone != clock_zone:
             why = STAMP_ZONE_WHY.format(zone=stamp_zone, name=clock_zone)
         else:
-            earliest = STAMP_LIMIT_MINUTES + 1 if _OWNER_HEADER.match(first) else -STAMP_LIMIT_MINUTES  # glossary-ok: the constant's name on main
+            earliest = STAMP_LIMIT_MINUTES + 1 if forwarded or _OWNER_HEADER.match(first) else -STAMP_LIMIT_MINUTES  # glossary-ok: the constant's name on main
             zone = timezone(timedelta(hours=_STAMP_OFFSET_HOURS[stamp_zone]))
             if found.group("date"):
                 stamped = datetime.fromisoformat(found.group("date")).replace(hour=hour, minute=minute, tzinfo=zone)
