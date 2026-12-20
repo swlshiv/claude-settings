@@ -359,9 +359,9 @@ def narrowing_problem(where, flag):
 def compare_outputs(where, base, head):
     """-> (problems, narrowings, widenings) for one input: `base` and `head` are the two scripts' output dicts on it, and `where` names it.
     A flag the base sets and the head does not is a narrowing; a flag only the head sets is a widening. `suites` is a list of suites, or
-    `all`: a suite the base picks and the head drops is a problem that no trailer declares (the list is not a flag), and a suite only the
-    head picks is a narrowing (`suite:<path>`) that a Scope-drop-suite trailer may declare. Each other non-flag output must be equal on
-    both sides (F6)."""
+    `all`. Base `all` with a head list is a problem that no trailer declares. Otherwise a suite the base picks and the head drops is a
+    narrowing (`suite:<path>`) that a Scope-drop-suite trailer may declare, and a suite only the head picks, or head `all` over a base
+    list, is a widening. Each other non-flag output must be equal on both sides (F6)."""
     problems, narrowings, widenings = [], [], []
     base_suites, head_suites = base.get("suites", ""), head.get("suites", "")
     base_all, head_all = base_suites.strip() == "all", head_suites.strip() == "all"
@@ -1042,7 +1042,7 @@ class DiffModeLeg(unittest.TestCase):
                          "the base turns the arms on for a new landed file named in SCOPE_FILES")
         self.assert_no_difference(base, head, PROBE_DOC + " (SCOPE_FILES)", [PROBE_DOC])
 
-    # ---- F1 (queue runs), F3 (records-only skip), F11 (drops), F12 (integration runs): the new cases ------------------------------------
+    # ---- queue runs, records-only skips, suite drops and integration runs ------------------------------------------------------------
 
     def test_a_non_python_change_on_a_merge_queue_run_runs_every_suite(self):
         # F1: a change no selector maps (bin/ci-job is no .py file) runs every suite on a queue run; a head that picks a list runs fewer.
