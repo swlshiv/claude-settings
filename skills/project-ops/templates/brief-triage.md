@@ -1,4 +1,4 @@
-Grant: <owner words that set up the standing build, as the coordinator relays them>, <time>
+Grant: "<exact words>" (owner, <time>) covers <act>
 Triage brief: {{repo}}. Record branch: {{record_branch}}.
 
 The coordinator starts triage first, with the batch runner, as a trio, before any lane. Its start message names
