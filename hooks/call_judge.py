@@ -43,8 +43,9 @@ shown), the question is refused with the Unvetted remedy, unless its own text ca
 source allows, with one stderr line.
 
 A judged page write with non-empty `options` adds YES_NO_CLAUSE. When the model answers `yes_no: true`, the hook prints
-YES_NO_HINT as additionalContext, once per call, on an allow and on a refusal. The hint never refuses, and an
-AskUserQuestion box never gets it (decision question-form). Cost: no new process, file or model call.
+YES_NO_HINT as additionalContext, once per call, on an allow only, the past-ruling pass included. A refusal carries
+no hint. The hint never refuses, and an AskUserQuestion box never gets it (decision question-form). Cost: no new
+process, file or model call.
 
 A page reply (question_form.reply_item_writes: an update or str_replace of `reply` on a page item, closed or not, or on an ask;
 a set writes a whole document, such as a restore, and its reply is not judged) is judged beside
@@ -591,10 +592,9 @@ def explore_off_model(tool, args):
     return "sonnet" not in model and "opus" not in model
 
 
-def refuse(payload, tool, args, rule, reason, verdict=None, context=""):
+def refuse(payload, tool, args, rule, reason, verdict=None):
     """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits. A refusal the model
-    gave passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations). `context`
-    rides the deny as additionalContext."""
+    gave passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations)."""
     reason = reason.strip()
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
@@ -610,13 +610,12 @@ def refuse(payload, tool, args, rule, reason, verdict=None, context=""):
         if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
             from decision_watch import with_durations
             matched = with_durations(verdict)
-        guard_core.refuse(tool, "deny", rule, text, matched, context=context)
+        guard_core.refuse(tool, "deny", rule, text, matched)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
-    out = {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": rule + ": " + text}
-    if context:
-        out["additionalContext"] = context
-    print(json.dumps({"hookSpecificOutput": out}))
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                             "permissionDecision": "deny",
+                                             "permissionDecisionReason": rule + ": " + text}}))
     return 0
 
 
@@ -835,7 +834,7 @@ def main():
         reason = verdict.get("reason")
         reason = reason if isinstance(reason, str) and reason.strip() else fallback
         if replies and verdict.get("reply") is True:  # a marked reply miss in a call that also judged a question
-            return refuse(payload, tool, args, REPLY_RULE, reason, verdict, hint)
+            return refuse(payload, tool, args, REPLY_RULE, reason, verdict)
         cite = question_form.ruling_cite(reason, ids) if units else ""
         if cite == "bogus":  # the answer cites a record the model was not shown: no usable verdict
             return unvetted(payload, tool, args, rule, "the review cited a record that was not in the list", units, verdict)
@@ -851,7 +850,7 @@ def main():
                 return allow(hint)
         if units and not past and past_ruling_item(verdict, reason):
             reason = question_form.NO_RULING_NAMED_TEXT  # an item-8 answer that names no listed ruling: none of its words go in
-        return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason, verdict, hint)
+        return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason, verdict)
     return allow(hint)
 
 
