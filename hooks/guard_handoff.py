@@ -564,7 +564,7 @@ def handoff_ruling_hit(result, cwd, before=None):
     record, else "". `result` is the (before, after) pair of texts. A premise counts when it is new, or its kind or Source
     differs from `before`'s (a Write's before is the handoff on disk); a ruling left as it was passes. A Source holds a
     record when one of its tokens (swlshiv_precompaction.source_tokens, plus the slug after a record word) is a file under
-    a record folder (layout.path for decisions, debts and plans, and the roadmap folders) some branch's tree holds, or a slug that is a decision, debt, step or ruling file there
+    a record folder (layout.path for decisions, debts and plans, and ruled_store.step_path and ruling_path for the roadmap files) some branch's tree holds, or a slug that is a decision, debt, step or ruling file there
     (ruling_home.resolve_values, one call for the whole text). A Source that says NO HOME YET and names a branch (not TBD)
     passes. Fails open: a failed import or git read, or a cwd that is no git work tree, allows."""
     if not (isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], str)):
