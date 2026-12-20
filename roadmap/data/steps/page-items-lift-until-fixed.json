@@ -1,0 +1,13 @@
+{
+ "id": "page-items-lift-until-fixed",
+ "title": "Put all page items back in the question area until the code lands",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T18:11:14-06:00",
+ "why": "He asked for it and no record held the ask.",
+ "note": "His words and state are in the ask field. Not re-checked by triage.",
+ "source": "Handoff audit of triage session ac076a47, Dec 19.",
+ "ask": "Owner ask, found by the Dec 19 handoff audit: page items lift: \"can you temporarily lift all the items back to the question area for me to answer in this artifact till the code's landed/fixed\" (20:33 CST Dec 11: lifted; no fix found on main)"
+}

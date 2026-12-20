@@ -1,0 +1,13 @@
+{
+ "id": "account-links-one-home",
+ "title": "Account links have one shared home and a written link (PR 5028)",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T18:11:14-06:00",
+ "why": "He asked for it and no record held the ask.",
+ "note": "His words and state are in the ask field. Not re-checked by triage.",
+ "source": "Handoff audit of triage session ac076a47, Dec 19.",
+ "ask": "Owner ask, found by the Dec 19 handoff audit: PR 5028: \"Require the written link. ... this sounds like the only accurate way\" (11:39 CST Dec 17: #5028 open draft, with the one shared home for account links)"
+}

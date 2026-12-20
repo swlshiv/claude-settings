@@ -1,0 +1,13 @@
+{
+ "id": "relay-opens-shut-guard",
+ "title": "A relayed quote of his words can open a shut guard",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T18:11:14-06:00",
+ "why": "He asked for it and no record held the ask.",
+ "note": "His words and state are in the ask field. Not re-checked by triage.",
+ "source": "Handoff audit of triage session ac076a47, Dec 19.",
+ "ask": "Owner ask, found by the Dec 19 handoff audit: relayed words open a shut guard: \"truly, everything should be permissible via a relay of my message now that i believe we have landed strong relay measuring of my word\" (20:00 CST Dec 11: he still has to name any shut guard a relay may open)"
+}

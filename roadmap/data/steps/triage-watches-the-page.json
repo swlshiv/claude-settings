@@ -1,0 +1,13 @@
+{
+ "id": "triage-watches-the-page",
+ "title": "Triage keeps a mail waiter and a watch on the waiting page",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T18:11:14-06:00",
+ "why": "He asked for it and no record held the ask.",
+ "note": "His words and state are in the ask field. Not re-checked by triage.",
+ "source": "Handoff audit of triage session ac076a47, Dec 19.",
+ "ask": "Owner ask, found by the Dec 19 handoff audit: page watch: \"turn your mail watcher back on too + watching of the artifact page for this repo\" (11:46 CST Dec 10: no watch or mail waiter runs; this login cannot read the page)"
+}

@@ -1,0 +1,13 @@
+{
+ "id": "send-names-missing-record",
+ "title": "Refuse a send that names a commit, PR or record that does not exist (PR 4614)",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T18:11:14-06:00",
+ "why": "He asked for it and no record held the ask.",
+ "note": "His words and state are in the ask field. Not re-checked by triage.",
+ "source": "Handoff audit of triage session ac076a47, Dec 19.",
+ "ask": "Owner ask, found by the Dec 19 handoff audit: PR 4614: \"get a refutrer on the methodology, maybe some rewowrk is needed, then probably close this pr and restart a new one (permitted by me)\" (15:03 CST Dec 11: #4614 still an open draft)"
+}
