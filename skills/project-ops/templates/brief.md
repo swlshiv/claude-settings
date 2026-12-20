@@ -1,4 +1,4 @@
-Grant: <owner words>, <time>
+Grant: "<exact words>" (owner, <time>) covers <act>
 Lane brief: {{slug}}. Topic: {{topic}}.
 
 The coordinator starts the lane and tags `cs-repo:<owner>/<name>`, `cs-build:lane` and `cs-step:<step id>`, plus `cs-topic:<topic-slug>`. Base: <branch and commit>.
