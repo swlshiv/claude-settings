@@ -6,8 +6,8 @@
         [--task-file F --plan-file F]
     python3 brief_from_step.py --role refuter --task-file F --plan-file F [--cap N]
 
-The step is roadmap/data/steps/SLUG.json at REF in DIR (default: the current folder at origin/roadmap). The rulings
-are the store's entries (lint/ruled_store.py) whose step is SLUG, open or closed, plus each entry whose id or alias the
+The step is roadmap/data/steps/SLUG.json at REF in DIR (default: the current folder at origin's record branch).
+The rulings are the store's entries (lint/ruled_store.py) whose step is SLUG, open or closed, plus each entry whose id or alias the
 step note names. Each ruling prints with its quote word for word, its time and its source.
 
 A step file has no field for files or a topic, and an optional `done_check` (text) and `ci_only` (true). The tool prints
@@ -39,7 +39,8 @@ guard passes the printed form. `--json` and the step flags (--repo, --ref, --top
 Exit 0 with the brief on stdout; exit 1 when the step file is missing or unreadable; exit 2 on a bad argument; exit 3
 when the guard's brief checks refuse the brief (the rule and its reason on stderr).
 Cost: four git reads: the two of ruled_store.read_store, one more ls-tree of the ruling folder to count unreadable
-files, and one cat-file --batch for the step. A role brief with `--files` also runs `mutate_guard.py --tests-for` once per
+files, and one cat-file --batch for the step. With no `--ref`, naming the record branch reads the repo's layout extras
+file and starts no git. A role brief with `--files` also runs `mutate_guard.py --tests-for` once per
 path, a subprocess each. No file is written.
 """
 import argparse
@@ -77,11 +78,20 @@ class NoStep(Exception):
     """The step file is missing or is not a JSON object."""
 
 
+def default_ref(repo):
+    """"origin/<record branch>" of the repo that holds the folder `repo`, the ref a brief reads with no `--ref`. Raises
+    NoStep when the record-branch key cannot be read. Starts no git."""
+    import question_form  # its root walk; imported here so a run that names its ref does not load it
+    pair, why = ruled_store.record_refs(question_form._git_root_of(repo) or repo)
+    if why:
+        raise NoStep("the record branch cannot be read (%s)" % why)
+    return pair[0].removeprefix("refs/remotes/")
+
+
 def read_step(slug, repo, ref):
     if not ruled_store.STEP_SLUG.match(slug):
         raise NoStep("not a step slug: %s" % slug)
-    spec = "%s:%s%s.json" % (ref, ruled_store.STEP_DIR, slug)
-    blob = ruled_store._batch_blobs(repo, [spec]).get(spec)
+    blob = ruled_store.step_blob(repo, ref, slug)
     if blob is None:
         raise NoStep("no step file for %s at %s" % (slug, ref))
     try:
@@ -120,9 +130,7 @@ def ruling_line(entry):
 def unreadable_files(repo, ref, read):
     """How many ruling files the folder lists that read_store did not return: read_store skips a file that is not a
     JSON object, so the folder's names less the entries read is the count."""
-    code, listing = ruled_store._git(repo, ["ls-tree", "-z", "--name-only", ref, ruled_store.STORE_DIR])
-    names = [n for n in listing.split(b"\0") if n.endswith(b".json")] if code == 0 else []
-    return max(len(names) - read, 0)
+    return max(ruled_store.ruling_file_count(repo, ref) - read, 0)
 
 
 def rulings_block(slug, step, repo, ref):
@@ -190,8 +198,11 @@ def read_template():
         return f.read()
 
 
-def build(slug, repo=".", ref=ruled_store.STORE_REF, topic=None, cap=None):
-    """The brief text for step `slug`. Raises NoStep when the step file cannot be read."""
+def build(slug, repo=".", ref=None, topic=None, cap=None):
+    """The brief text for step `slug`. A `ref` of None is default_ref(repo). Raises NoStep when the step file cannot
+    be read."""
+    if ref is None:
+        ref = default_ref(repo)
     step = read_step(slug, repo, ref)
     return fill(read_template(), step_values(slug, step, repo, ref, topic, cap), step)
 
@@ -300,8 +311,11 @@ def role_done_check(check, files):
     return "%s\nSuites for the files (`mutate_guard.py --tests-for`): %s" % (check, ", ".join(suites_for(files)) or "none")
 
 
-def role_brief(slug, role, repo=".", ref=ruled_store.STORE_REF, topic=None, cap=None, files=(), rnd=1, prior_work=None):
-    """The brief text for one agent role on step `slug`. Raises NoStep for a missing step."""
+def role_brief(slug, role, repo=".", ref=None, topic=None, cap=None, files=(), rnd=1, prior_work=None):
+    """The brief text for one agent role on step `slug`. A `ref` of None is default_ref(repo). Raises NoStep for a
+    missing step."""
+    if ref is None:
+        ref = default_ref(repo)
     step = read_step(slug, repo, ref)
     values = step_values(slug, step, repo, ref, topic, cap)
     # The lane's grant line is the lane's own; a role's brief drops it from the step's Why.
@@ -419,7 +433,7 @@ def main(argv):
         return 0
     if a.slug is None:
         ap.error("the following arguments are required: slug")
-    repo, ref = "." if a.repo is None else a.repo, ruled_store.STORE_REF if a.ref is None else a.ref
+    repo = "." if a.repo is None else a.repo
     other = ROLES[1:]  # every role but the lane
     flags = (("--files", a.files, other), ("--round", a.rnd, ROUND_ROLES), ("--prior-work", a.prior_work, other),
              ("--transcript", a.transcript, other), ("--json", a.json, other),
@@ -430,9 +444,9 @@ def main(argv):
         return 2
     try:
         if a.role == "lane":
-            out = build(a.slug, repo, ref, a.topic, a.cap)
+            out = build(a.slug, repo, a.ref, a.topic, a.cap)
         else:
-            out = role_brief(a.slug, a.role, repo, ref, a.topic, a.cap, a.files, a.rnd or 1, a.prior_work)
+            out = role_brief(a.slug, a.role, repo, a.ref, a.topic, a.cap, a.files, a.rnd or 1, a.prior_work)
             refused(a.role, out, a.transcript)
     except NoStep as e:
         print("brief_from_step: %s" % e, file=sys.stderr)

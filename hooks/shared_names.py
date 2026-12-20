@@ -186,6 +186,9 @@ LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "my-step" + _FORM_TAIL
 # lane-effort-pin and lane-one-topic).
 LANE_GRANT_MARKER = "Grant:"
 CREATE_SESSION_TOOL = REMOTE_SERVER + "__create_session"
+# The start-lane mod's tool (mods/start-lane/hooks/register.mjs: server start-lane, tool start_lane). It starts a session
+# through the desktop start tool, so each check that reads a start call after it runs reads this name too.
+START_LANE_TOOL = "mcp__start-lane__start_lane"
 # The one lane start: bin/lane-start prints these values and the guard's lane-start rules judge the same ones, so a
 # start the helper prints is never refused for a value it chose. lint/check_agent_models.py reads LANE_EFFORT through
 # hooks/guard.py and checks the lane row of the model table against it.
@@ -251,11 +254,26 @@ def lane_brief_line(slug: str, topic: str) -> str:
     return "%s %s. Topic: %s." % (LANE_BRIEF_MARKER, slug, topic)
 
 
+def lane_switch_line(slug: str) -> str:
+    """The prompt line that follows the Lane brief line (ruling own-1051-a-lane-switches-to-lane-branch): the lane switches its checkout to its lane branch
+    first, since the guard proves a cloud lane by that branch (ruling own-998-b-lane-branch-proof) and the branch is one of lane_head_refs.
+    The worktree comes before the switch: rule pointer-head refuses a switch in the pointer checkout, which a cloud claude-settings checkout is."""
+    return ("Before any other act, call the EnterWorktree tool with `name` set to `%s` and no `path` (when it answers that the session is already "
+            "in a worktree, go on). Then run `git switch -c lane/%s` (`git switch lane/%s` when that branch already exists), "
+            "then run `git branch --show-current` so its output is in the session: this lane's checkout must sit on that branch, which proves the lane "
+            "to the merge guard." % (slug, slug, slug))
+
+
 def lane_head_refs(slug: str) -> tuple[str, str]:
     """The head refs a lane's pull request may carry for its step `slug`: the bare slug and `lane/<slug>`. The one
     home, read by the roadmap build (idle lanes, stalled steps) and by the archive guard, so the two forms cannot
     drift apart."""
     return (slug, "lane/" + slug)
+
+
+def step_lease_name(slug: str) -> str:
+    """The name of the lease on roadmap step `slug`, the NAME that `lease take` is given (decision lease)."""
+    return "step-" + slug
 
 
 def repo_tag_names(tag: object, slug: str) -> bool:

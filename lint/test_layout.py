@@ -153,6 +153,7 @@ class LayoutFile(Tree):
     def test_core_scorecard_and_screen_kinds_sit_where_the_layout_says(self):
         kinds = self.layout.kinds()
         want = {"claude-md": "CLAUDE.md", "agents-md": "AGENTS.md", "rules": ".claude/rules",
+                "claude-agents": ".claude/agents", "claude-skills": ".claude/skills", "claude-output-styles": ".claude/output-styles",  # capability homes, never scored as missing
                 "decisions": "docs/decisions", "debts": "docs/debts", "debt-notes": "docs/debts/notes.md",
                 "notes": "docs/notes",
                 "plans": "docs/plans", "specs": "docs/specs", "records-index": "docs/records.md",

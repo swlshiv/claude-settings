@@ -3617,6 +3617,7 @@ def is_based_line(line) -> bool:
 # A question written in a reply's Input Needed item (decision question-form). The reply lists its lines with bullets, so
 # each line's quote mark, bullet or number is taken off before the form's own patterns read it.
 _NO_BULLET_MARK = re.compile(r"^[ \t>]*(?:\d{1,9}[.)][ \t]*)?")
+_NO_NUMBER_MARK = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?")  # the quote mark and the bullet; a list number stays
 
 
 # A reply may write each form label in bold: `**Goal:**`, `**Goal**:`, `**Problem (rule):**`, `**Problem (rule)**:`,
@@ -3631,11 +3632,11 @@ def _plain_label(match) -> str:
     return "%s%s:" % (match.group(1) or match.group(3), match.group(2) or match.group(4) or "")
 
 
-def reply_lines(section, keep_bullet=False) -> str:
+def reply_lines(section, keep_bullet=False, keep_number=False) -> str:
     """`section` with each line's leading quote mark, bullet or number taken off, and a bold form label made plain
     (Goal, Problem, Based on, Departs from): the text the form patterns read. With `keep_bullet` the bullet stays, so OPTION_KEY can tell a bulleted `a:` from
-    a key."""
-    mark = _NO_BULLET_MARK if keep_bullet else _LIST_MARK
+    a key. With `keep_number` a list number stays, for the reader of numbered options."""
+    mark = _NO_NUMBER_MARK if keep_number else _NO_BULLET_MARK if keep_bullet else _LIST_MARK
     return "\n".join(_BOLD_LABEL.sub(_plain_label, mark.sub("", line, count=1), count=1)
                      for line in str(section).splitlines())
 
@@ -3651,15 +3652,17 @@ def offers_options(section) -> bool:
     return len(keys) >= 2
 
 
-def reply_questions(section) -> list:
+def reply_questions(section, keep_number=False) -> list:
     """The questions of a reply's Input Needed item, each as its own text, in order. A Goal line starts a new question
     when the one before it already holds a Goal line; an option line starts one when its digit prefix differs from the
     last option's (1a, 1b, then 2a; with a colon only `2a:` counts). Lines before the first start stay with the first question, so a single question is
-    one text. Repeated plain keys (a, b, then a, b) start none: the key check refuses those."""
+    one text. Repeated plain keys (a, b, then a, b) start none: the key check refuses those. With `keep_number` each
+    text keeps its list numbers; the questions split the same."""
     plain = reply_lines(section).splitlines()
     kept = reply_lines(section, keep_bullet=True).splitlines()
+    shown = reply_lines(section, keep_number=True).splitlines() if keep_number else plain
     questions, now, digits, has_goal = [], [], "", False
-    for text, line in zip(plain, kept):
+    for text, line, out in zip(plain, kept, shown):
         match = OPTION_KEY.match(line)
         key = match.group("key").lower() if match and not (match.group("bullet") and match.group("close") == ":") else ""
         # A colon after a digit key starts a question only for `a` (`2a:`, the first option, like `2a)`). `2x: slow`
@@ -3669,7 +3672,7 @@ def reply_questions(section) -> list:
         if now and ((goal and has_goal) or (prefix and digits and prefix != digits)):
             questions.append("\n".join(now))
             now, digits, has_goal = [], "", False
-        now.append(text)
+        now.append(out)
         has_goal = has_goal or goal
         digits = prefix or digits
     questions.append("\n".join(now))
