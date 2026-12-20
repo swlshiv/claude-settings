@@ -24,6 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(REPO, "hooks"))
+from shared_names import step_lease_name  # noqa: E402  the one home of the step lease name (decision lease); stdlib only
 
 RUN_FOLDER = _test_temp.run_folder()
 HELPER = os.path.join(REPO, "bin", "lane-start")
@@ -49,6 +51,9 @@ LANE_BRIEF_VALUE = "Lane brief:"
 # Ruling own-998-b-lane-branch-proof: the prompt's line after the Lane brief line tells the lane to switch to its lane branch first.
 # The text is the command with the slug left to fill: the switch creates lane/<slug>, the branch the guard proves the lane by.
 LANE_SWITCH_TEXT = "git switch -c lane/%s"
+# The prompt's fourth line tells the lane to take its step lease with its topic (decision lease). The lease name is
+# step_lease_name's, read from hooks/shared_names.py, never a format copied here.
+LEASE_TAKE_TEXT = "lease take %s --topic %s"
 TITLE_FORM = re.compile(r"Lane <(?:branch )?slug>:")
 LIST_TOOL = "mcp__claude-code-remote__list_sessions"
 CARRIER_ID = "session_LANECARRIER01"  # a live lane that carries the step, in the transcript's whole list read
@@ -260,7 +265,7 @@ class LaneStartHelper(unittest.TestCase):
         self.assertEqual(fields["effort"], LANE_EFFORT_VALUE)
         self.assertEqual(fields["source_url"], ORIGIN_URL)
 
-    def test_the_prompt_is_the_grant_then_the_lane_brief_line_then_the_switch_line_then_the_brief(self):
+    def test_the_prompt_is_the_grant_then_the_lane_brief_line_then_the_switch_line_then_the_lease_line_then_the_brief(self):
         fields = self.start("--repo", OWNER_REPO, brief_text="Do the task.\nTouch only lib/fan.py.\n")
         lines = fields["prompt"].splitlines()
         self.assertEqual(lines[0], GRANT)
@@ -269,8 +274,11 @@ class LaneStartHelper(unittest.TestCase):
         self.assertIn(switch, lines[2], "the prompt's third line does not tell the lane to switch to its lane branch first")
         self.assertIn("EnterWorktree", lines[2], "the prompt's third line does not have the lane call EnterWorktree first")
         self.assertLess(lines[2].index("EnterWorktree"), lines[2].index(switch), "the prompt's third line runs the switch before EnterWorktree")
-        self.assertIn("Do the task.", lines[3:])
-        self.assertIn("Touch only lib/fan.py.", lines[3:])
+        lease = LEASE_TAKE_TEXT % (step_lease_name(SLUG), TOPIC)
+        self.assertGreater(len(lines), 3, "the prompt ends at the switch line: it has no lease line")
+        self.assertIn(lease, lines[3], "the prompt's fourth line does not tell the lane to run %r" % lease)
+        self.assertIn("Do the task.", lines[4:])
+        self.assertIn("Touch only lib/fan.py.", lines[4:])
 
     def test_a_brief_that_opens_with_the_grant_and_the_lane_brief_line_keeps_each_once(self):
         fields = self.start("--repo", OWNER_REPO, brief_text=GRANT + "\n" + LANE_BRIEF + "\nDo the task.\n")
@@ -279,12 +287,15 @@ class LaneStartHelper(unittest.TestCase):
         self.assertEqual(prompt.count("Lane brief:"), 1, "the prompt holds the Lane brief line %d times" % prompt.count("Lane brief:"))
         self.assertIn("Do the task.", prompt)
 
-    def test_an_empty_brief_file_still_prints_the_grant_the_lane_brief_line_and_the_switch_line(self):
+    def test_an_empty_brief_file_still_prints_the_grant_the_lane_brief_line_the_switch_line_and_the_lease_line(self):
         fields = self.start("--repo", OWNER_REPO, brief_text="")
         lines = fields["prompt"].splitlines()
         self.assertEqual(lines[:2], [GRANT, LANE_BRIEF])
         self.assertGreater(len(lines), 2, "the prompt ends at the Lane brief line: it has no switch line")
         self.assertIn(LANE_SWITCH_TEXT % SLUG, lines[2], "an empty brief drops the switch line the prompt's third line holds")
+        lease = LEASE_TAKE_TEXT % (step_lease_name(SLUG), TOPIC)
+        self.assertGreater(len(lines), 3, "an empty brief leaves the prompt at the switch line: it has no lease line")
+        self.assertIn(lease, lines[3], "an empty brief drops the lease line the prompt's fourth line holds")
 
     def test_a_full_size_32_character_slug_prints_its_title(self):
         self.assertEqual(len(FULL_SLUG), 32, "fixture setup failed: FULL_SLUG is %d characters" % len(FULL_SLUG))
@@ -424,6 +435,10 @@ class SharedConstants(unittest.TestCase):
             source = handle.read()
         self.assertIn(LANE_SWITCH_TEXT.split("%")[0], source,
                       "hooks/shared_names.py holds no 'git switch -c lane/' text, so the prompt's switch line has no shared home")
+
+    def test_the_helper_takes_the_step_lease_name_from_shared_names(self):
+        self.assertIn("step_lease_name", imported_from_shared_names(HELPER),
+                      "bin/lane-start does not import step_lease_name from hooks/shared_names.py, so its lease line has no one home")
 
     def test_the_guard_holds_no_literal_lane_effort(self):
         literal = [name for name, value in module_assigns(GUARD_SOURCE)
