@@ -108,7 +108,7 @@ A park closes its item, so a parked entry whose item is closed or missing gets a
 else `parked-pressing`, its step's `updatedAt` is later than `at`. Age alone gives no signal. The steps are read from
 the env ROADMAP_STEPS_FOLDER. When it is unset, or the folder holds no step file, an entry that names a step prints
 `parked-undated` with no `at`, else an `unknown:` line. A steps folder, step file or time that cannot be read prints an
-`unknown:` line.
+`unknown:` line. So does a step folder reader (lint/ruled_store.py) that cannot be loaded, here, in --items and in --unread.
 Cost: one python process, reads 3 files (plus the step files with ROADMAP_STEPS_FOLDER), writes none, starts no git, no timer.
 
 Unread mode, run by the writer at a comment wake, never at turn start (SKILL.md, "Read the answers").
@@ -669,7 +669,10 @@ def load_docs(path, what="items", keyed=False):
     (doc id, data): the file name of a folder doc, None for a bare list entry, whose data alone says which item it answers. A list entry shaped
     {"id": str, "data": dict} (what `ArtifactData list` returns) unwraps to (id, data), as a folder doc does, with or without `keyed`; so `--items`
     reads that shape's data, where it once read the wrapper. Raises ValueError with the cause."""
-    from export_page import MARKER, Stop, docs_in, load_json  # lazy: only --items and --answers read a folder
+    try:
+        from export_page import MARKER, Stop, docs_in, load_json  # lazy: only --items and --answers read a folder
+    except ImportError as err:  # export_page needs lint/
+        raise ValueError("export_page.py could not be loaded (%s)" % err)
     try:
         if os.path.isdir(path):
             found = docs_in(path, path)
@@ -828,15 +831,25 @@ def kept_answer_lines(items, answers, complete=True, answers_complete=True):
     return reopened + lines  # the stale open items lead, as they hold the page's wrong state
 
 
+def step_reader():
+    """lint/ruled_store.py, the one home of the step folder. Lazy: a run that reads no step folder must run without lint/.
+    Raises ValueError with the cause when it cannot be loaded."""
+    try:
+        import ruled_store
+    except ImportError as err:
+        raise ValueError("the step folder reader lint/ruled_store.py could not be loaded (%s)" % err)
+    return ruled_store
+
+
 def listed_step_files(folder):
     """ruled_store.folder_step_files(folder): the step files of the folder ruled_store.step_folder() names. --items reads them for
     found-false and home-not-step, --parked for the parked signals, --unread for notify-step-lane and answer-undelivered; with no
     folder, none of these runs. A listing that fails raises ValueError with the cause."""
-    import ruled_store  # lazy: a run with no --items, --parked or --unread must run without lint/
+    reader = step_reader()
     try:
-        return ruled_store.folder_step_files(folder)
+        return reader.folder_step_files(folder)
     except OSError as err:
-        raise ValueError("%s cannot be read (%s)" % (ruled_store.STEP_FOLDER_ENV, err.strerror or err))
+        raise ValueError("%s cannot be read (%s)" % (reader.STEP_FOLDER_ENV, err.strerror or err))
 
 
 def statuses_of_files(files, updated=False):
@@ -992,14 +1005,13 @@ def single_page(argv):
                 lines += kept_answer_lines(items, answers, complete, answers_complete)
             except ValueError as err:
                 lines.append("kept-answer: unknown (%s)" % err)
-        import ruled_store  # lazy, as in listed_step_files
-        folder = ruled_store.step_folder()
-        if folder:
-            try:
+        try:
+            folder = step_reader().step_folder()
+            if folder:
                 from question_form import _page_repo  # the one reader of a checkout's origin: the page's repo is the checkout that holds the steps
                 lines += found_false_lines(named, statuses_of_files(listed_step_files(folder)), _page_repo(folder))
-            except ValueError as err:
-                lines.append("found-false: unknown (%s)" % err)
+        except ValueError as err:
+            lines.append("found-false: unknown (%s)" % err)
         for line in lines:
             print(line)
     elif args.answers is not None:
@@ -1135,11 +1147,11 @@ def parked_mode(argv):
     lines = ["parked-open %s" % p["id"] for p in parked if isinstance(p, dict) and p.get("id") in open_ids]
     unknown = []
     waiting = [p for p in parked if isinstance(p, dict) and isinstance(p.get("id"), str) and p["id"] not in open_ids]
-    import ruled_store  # lazy, as in listed_step_files
-    folder, steps, slugs = ruled_store.step_folder(), None, set()
-    if folder and waiting:
+    steps, slugs = None, set()
+    if waiting:
         try:
-            files = listed_step_files(folder)
+            folder = step_reader().step_folder()
+            files = listed_step_files(folder) if folder else []
             if files:  # an empty folder says nothing about any step, so none reads as gone
                 steps, slugs = statuses_of_files(files, updated=True), {slug for slug, _data, _error in files}
         except ValueError as err:
@@ -1198,8 +1210,12 @@ def unread_mode(argv):
         reads.setdefault(r.get("id"), []).append(data(r).get("read"))
         receipt_docs.setdefault(r.get("id"), []).append(data(r))
     lines, notify, undelivered, unknown = [], [], [], []
-    import ruled_store  # lazy, as in listed_step_files
-    folder, files, page_repo = ruled_store.step_folder(), {}, None
+    reader, folder, files, page_repo = None, None, {}, None
+    try:
+        reader = step_reader()
+        folder = reader.step_folder()
+    except ValueError as err:
+        unknown.append("unknown: %s" % err)
     if folder:
         from question_form import _page_repo, off_page_repo  # the one reader of a checkout's origin and the one repo compare, as --items uses them
         try:
@@ -1282,8 +1298,8 @@ def unread_mode(argv):
     lines += notify + undelivered
     out = lines + unknown
     print("\n".join(out) if out else "unread: clean")
-    if unchecked:
-        print("note: %s is unset, so no step lane was checked" % ruled_store.STEP_FOLDER_ENV)
+    if unchecked and reader:  # with no reader, the unknown line above says why nothing was checked
+        print("note: %s is unset, so no step lane was checked" % reader.STEP_FOLDER_ENV)
     return 2 if unknown else 1 if lines else 0
 
 
