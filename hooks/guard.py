@@ -258,8 +258,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        `:SS`, and `CST` or `CDT` in any case, after optional markdown lead characters and an optional
                        list marker (`-`, a bullet, a dash, `N.`). The
                        refusal fires when the zone name is not the clock's own (local_time's DST rule), whatever the
-                       minutes; when a dated stamp is 2 minutes behind the clock (local_time.clock) or later; or
-                       when an undated stamp is from 2 minutes behind to 60 ahead, as a signed minute-of-day offset
+                       minutes; when a dated stamp is 1 minute behind the clock (local_time.clock) or later; or
+                       when an undated stamp is from 1 minute behind to 60 ahead, as a signed minute-of-day offset
                        mod 1440. A header that opens with `Owner` or `Owner's` is refused only more than 1 minute
                        ahead. The reason says to write `@@NOW@@`, which the clock fills, and prints the real time. No
                        transcript or process; a missing clock module passes the message. A dated limit of 1 minute ahead also judges

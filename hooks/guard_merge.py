@@ -5086,9 +5086,9 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
 
 
 # ---- sends: a header stamp matches the clock (rule message-time-matches-clock)
-AHEAD_LIMIT_MINUTES = 1  # a written time, or an Owner quote, this far ahead passes; one more minute is refused
-BEHIND_LIMIT_MINUTES = 2  # any other header stamp is refused from this far behind: the clock fills `@@NOW@@`
-QUOTE_AHEAD_MINUTES = 60  # an undated stamp more than this far ahead reads as a quote from an earlier day, and passes
+# Outside an `Owner` header, a stamp is refused from STAMP_LIMIT_MINUTES behind the clock onward: `@@NOW@@` is filled.
+STAMP_LIMIT_MINUTES = 1  # a header stamp this far ahead of the clock passes; one more minute ahead is refused
+STAMP_QUOTE_MINUTES = 60  # an undated stamp more than this far ahead reads as a quote from an earlier day, and passes
 # A header is a label of 1 to 4 words, then an optional `,` or `:` or a dash spaced on both sides (a plain space also
 # separates), an optional `[` or `(` before the time, an optional date, then `H:MM` or `HH:MM`, an optional `:SS`, and
 # `CST` or `CDT` in any case. Anything may follow. The label is lazy so a date after it is read as the date, and its
@@ -5141,11 +5141,11 @@ def header_text_hit(message):
     test both the send tools and the `mail send` path call. Only the first non-blank line is read, and only
     its header stamp. Wrong means one of three things. The
     zone name is not the clock's own (local_time's DST rule names the current zone), whatever the minutes. A dated
-    stamp, compared as an instant with its zone's offset, is BEHIND_LIMIT_MINUTES behind the clock or later, with no
-    upper limit. An undated stamp is from BEHIND_LIMIT_MINUTES behind to QUOTE_AHEAD_MINUTES ahead, both inclusive, as
+    stamp, compared as an instant with its zone's offset, is STAMP_LIMIT_MINUTES behind the clock or later, with no
+    upper limit. An undated stamp is from STAMP_LIMIT_MINUTES behind to STAMP_QUOTE_MINUTES ahead, both inclusive, as
     a signed minute-of-day offset modulo 1440 in [-720, 720). An undated stamp further ahead is read as a quote from
     an earlier day and passes, as does a stamp further behind. A header that opens with `Owner` or `Owner's` relays a
-    quote, so it is refused only more than AHEAD_LIMIT_MINUTES ahead.
+    quote, so it is refused only more than STAMP_LIMIT_MINUTES ahead.
     The clock is local_time.clock(), and the reason's time comes from local_time.central_hhmm: one home of the
     clock and its DST rule. Cost: at most one clock read, no transcript, no file, no process. Fails open: the stamp is
     advice about a time, so a missing clock module or an impossible date lets the message through."""
@@ -5164,7 +5164,7 @@ def header_text_hit(message):
         if stamp_zone != clock_zone:
             why = STAMP_ZONE_WHY.format(zone=stamp_zone, name=clock_zone)
         else:
-            earliest = AHEAD_LIMIT_MINUTES + 1 if _OWNER_HEADER.match(first) else -BEHIND_LIMIT_MINUTES
+            earliest = STAMP_LIMIT_MINUTES + 1 if _OWNER_HEADER.match(first) else -STAMP_LIMIT_MINUTES  # glossary-ok: the constant's name on main
             zone = timezone(timedelta(hours=_STAMP_OFFSET_HOURS[stamp_zone]))
             if found.group("date"):
                 stamped = datetime.fromisoformat(found.group("date")).replace(hour=hour, minute=minute, tzinfo=zone)
@@ -5173,7 +5173,7 @@ def header_text_hit(message):
             else:
                 there = now.astimezone(zone)
                 off = (hour * 60 + minute - (there.hour * 60 + there.minute) + 720) % 1440 - 720
-                late = earliest <= off <= QUOTE_AHEAD_MINUTES
+                late = earliest <= off <= STAMP_QUOTE_MINUTES  # glossary-ok: the constant's name on main
             if not late:
                 return None
             why = OFF_CLOCK_WHY.format(off=off)
@@ -5195,7 +5195,7 @@ _TIME_FRAGMENT = re.compile(r"T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:
 _STEP_FILE = re.compile(r"(?:^|/)roadmap/data/steps/[^/]+\.json$")
 WRITTEN_ITEMS = "items"  # the ArtifactData collection whose `added` is judged
 WRITTEN_REASON = (
-    "this written time ({what}) is {off} minutes ahead of the clock, and the limit is " + str(AHEAD_LIMIT_MINUTES) + ". "
+    "this written time ({what}) is {off} minutes ahead of the clock, and the limit is " + str(STAMP_LIMIT_MINUTES) + ". "
     "The time is {now}, which is {central} and {utc}: write that time, then run the call again. "
     "Read the time with `~/.claude/bin/now-central --iso`, never from memory. "
     "(decision local-time-central, sessions speak times in US Central)"
@@ -5301,7 +5301,7 @@ def _written_texts(tool: str, tool_input: dict, cwd: str = ""):
 
 
 def written_time_hit(tool: str, tool_input, cwd: str = ""):
-    """Return (matched, reason) when a written ISO instant is more than AHEAD_LIMIT_MINUTES ahead of the clock,
+    """Return (matched, reason) when a written ISO instant is more than STAMP_LIMIT_MINUTES ahead of the clock,
     else None. A value behind the clock passes: a kept old value is always behind. Judged: `added` in an
     ArtifactData set, update or batch write to collection items (the document inline or through `file_path`), and
     the new text of a str_replace on `added`, a whole instant or a time fragment such as `T20:24:00Z`. In a
@@ -5327,7 +5327,7 @@ def written_time_hit(tool: str, tool_input, cwd: str = ""):
         now = local_time.clock().replace(second=0, microsecond=0)
         for what, then in judged:
             off = _minutes_ahead(then, now) if isinstance(then, datetime) else _fragment_ahead(then, now)
-            if off is not None and off > AHEAD_LIMIT_MINUTES:
+            if off is not None and off > STAMP_LIMIT_MINUTES:
                 return what, WRITTEN_REASON.format(
                     what=what, off=off, now=local_time.central_hhmm(now), central=local_time.central_iso(now, seconds=False),
                     utc=now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"))
