@@ -60,9 +60,13 @@ button { font: inherit; color: inherit; }
   :root.o-short .bar .st .more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 }
 /* On a phone the note takes a row of its own while Copy answers shows (page.html, "two buttons leave the status too
-   narrow to read"). The short words fit beside the two buttons, so on a short screen they stay in the buttons' row. */
+   narrow to read"). On a short screen the notes that show with Copy answers are short: the words above, "Copied. Paste
+   it in chat." and "Select and copy the text in the box." So there they stay in the buttons' row. */
 @media (max-height: 500px) and (max-width: 520px) {
-  :root.o-short .bar .brow:has(> #copy:not([hidden])) > .st:has(> .more) { flex-basis: 0; }
+  :root.o-short .bar .brow:has(> #copy:not([hidden])) > .st { flex-basis: 0; }
+  /* The two buttons take 8px sides, as the short bar's receipt buttons do, so "Copied. Paste it in chat." keeps to two
+     lines beside them in a wide font (DejaVu Sans at 360 by 300). */
+  :root.o-short .bar .brow:has(> #copy:not([hidden])) > .btn { padding-inline: 8px; }
 }
 /* Fix 1, part "grow": on a short screen the bar's floor grows by what the Send row holds above one button row
    (--note-x, set by fitBarNote), so the Send row is never cut. With no note the row is one button high and the floor is
@@ -194,6 +198,7 @@ button { font: inherit; color: inherit; }
   try {
     await until(() => typeof state !== "undefined" && state.items.length > 0 && q("#item-" + C.items[0].id), "items", 8000);
     await frames();
+    await document.fonts.ready; info("font", getComputedStyle(q("#send")).fontFamily.split(",")[0].replace(/"/g, "") + ([...document.fonts].some((f) => /DejaVu/.test(f.family) && f.status === "loaded") ? ", DejaVu loaded" : ""));
     if (C.fix === 1) {
       await sendAsk("Can the brake wait until the Windows machine is back on?");
       for (let i = 0; i < C.sends; i++) await barSend(C.items[i]);
@@ -204,13 +209,20 @@ button { font: inherit; color: inherit; }
       q("#send").click();
       await until(() => /Not saved/.test(q("#barStatus").textContent), "Not saved");
       await sleep(150); await frames();
+      if (C.copy) {
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: C.copy === "ok" ? async () => {} : async () => { throw new Error("refused"); } } });
+        q("#copy").click();
+        await until(() => /Copied|Select and copy/.test(q("#barStatus").textContent), "copy answered");
+        await sleep(100); await frames();
+      }
       window.__freeze(); await frames();
       const bar = q("#bar"), row = q("#bar > .in"), rc = q("#sentIn .sent-one:last-child");
       info("bar", pct(bar.getBoundingClientRect().height / innerHeight) + " of the screen");
       info("Send row", Math.round(row.getBoundingClientRect().height) + "px");
       check("Send", shown(q("#send")));
       check("Copy answers", shown(q("#copy")));
-      check("Not saved words", shown(q("#barStatus")));
+      check(C.copy ? "Copy's answer" : "Not saved words", shown(q("#barStatus")));
+      if (C.copy === "refused") check("copy box", shown(q("#copyBox")));
       check("ask receipt's first line", firstLine(q("#askLine")));
       check("newest send's headline", firstLine(rc && rc.querySelector(".sent-line")));
       info("newest send's Undo", pct(shown(rc && rc.querySelector(".row .btn"))));
@@ -265,19 +277,21 @@ const scriptTag = (js) => "<script>" + js.replace(/<\/script/gi, "<\\/script") +
 
 /* Options. Each has a hide control; a hidden option's class leaves the frame's root. */
 const OPTS = [
-  ["short", "Failed Send: short words on a short screen", 1],
+  ["short", "Failed Send: short words beside the buttons", 1],
   ["grow", "Failed Send: the bar grows by the note", 1],
   ["reveal", "Ask sheet: the answer scrolls into view", 2],
   ["oneline", "Ask sheet: a removed ask on one line", 2],
 ];
-/* The option not picked starts hidden; "Show" draws it (notes item 6). */
-const DEFAULT_HIDE = ["oneline"];
+/* The options not picked start hidden; "Show" draws each (notes items 2 and 5). */
+const DEFAULT_HIDE = ["grow", "oneline"];
 const ITEMS =[31, 32, 33, 34, 35, 36, 37].map((n, i) => ({ id: "room-" + n, n, kind: "decision", status: "open", added: "2026-12-1" + i + "T15:00:00Z", ref: "c" + n + ", a sample step", title: ["Pick a colour for room 1", "Turn the CPU brake on for Windows lanes?", "Archive old lanes", "Pick a colour for room 2", "Light theme tokens", "Pick a colour for room 3", "Move the merge queue trial"][i], owner: "triage", home: "c" + n, context: "A sample question.", options: [{ key: "a", label: "Red", how: "h", gain: "g", lose: "l" }, { key: "b", label: "Blue", how: "h", gain: "g", lose: "l" }], pick: "a", why: "Red reads at a glance." }));
 const LONG_ASK = "Queued ask 6: the owner wants each lane to say what it is waiting on, in full, before it moves on to the next item in the queue, and to say it once.";
 const STATES = {
   fail: { label: "A failed Send, part saved", fix: 1, sends: 3, msg: "from", sizes: ["360x300", "480x320"], note: "An ask receipt, three send receipts, then a Send of two where the second write is refused: \"Not saved (denied) from No. 35.\" The first write lands as a fourth receipt." },
   failall: { label: "A failed Send, nothing saved", fix: 1, sends: 3, msg: "plain", sizes: ["360x300", "480x320"], note: "An ask receipt, three send receipts, then a Send of one that is refused: \"Not saved (denied).\"" },
   fail1: { label: "A failed Send after one send", fix: 1, sends: 1, msg: "from", sizes: ["360x300", "480x320"], note: "An ask receipt, one send receipt, then a Send of two where the second write is refused." },
+  copied: { label: "After Copy answers", fix: 1, sends: 3, msg: "from", copy: "ok", sizes: ["360x300", "480x320"], note: "The part-saved failure above, then Copy answers is pressed and the clipboard takes the answers: \"Copied. Paste it in chat.\"" },
+  copybox: { label: "After Copy answers, clipboard refused", fix: 1, sends: 3, msg: "from", copy: "refused", sizes: ["360x300", "480x320"], note: "The part-saved failure above, then Copy answers is pressed and the frame refuses the clipboard: the copy box opens under the row. Only \"grow\" keeps the row in view here, and it passes the ruled floor (notes item 2)." },
   rm: { label: "Remove the last ask, sheet at its end", fix: 2, last: LONG_ASK, sizes: ["667x300", "640x300"], note: "Five short asks and one of 150 characters are queued. The sheet is scrolled to its end, then Remove ask 6 is pressed." },
   rm50: { label: "Remove the last ask, a shorter one", fix: 2, last: LONG_ASK.slice(0, 50), sizes: ["667x300", "640x300"], note: "As above, with the last ask cut to 50 characters, as in the page case." },
   edit: { label: "Edit an ask, sheet at its end", fix: 2, edit: true, sizes: ["568x320", "667x300"], note: "Eight short asks are queued. The sheet is scrolled to its end, then Edit ask 7 is pressed." },
