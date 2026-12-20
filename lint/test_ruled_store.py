@@ -1843,8 +1843,6 @@ KEPT = {
     ("hooks/ruling_home.py", "_fast_refs"): "picks the ref that holds a step path; the shared-home item moves it",
     ("lint/hook_catalog.py", "_run_concepts"): "names the store ref in a message; the read is ruled_store's; stays",
     ("lint/hook_catalog.py", "render_concept"): "names the store ref in a message; the read is ruled_store's; stays",
-    ("merge/merge.py", "<module>"): "RULED_STORE_PATH, the path of one ruling in the store; the callers item moves it",
-    ("merge/merge.py", "express_refusal"): "reads one ruling file for --express; the callers item moves it",
     ("merge/merge.py", "fetch_store"): "fetches the store ref before a concept write; the session-start fetch item moves it",
     ("skills/project-ops/scripts/check_runner_state.py", "<module>"): "HOME, the runner-state file on origin/roadmap that the runner check reads; the callers item moves it",
     ("skills/project-ops/scripts/check_runner_state.py", "handoff_problems"): "names the runner-state file on origin/roadmap in a message that asks for a pointer line; the callers item moves it",
