@@ -237,6 +237,15 @@ def _is_claude(argv):
     return isinstance(argv, (list, tuple)) and "-p" in argv and "--output-format" in argv
 
 
+ANSWERS = json.loads(os.environ.get("JFA_ANSWERS") or "[]")  # one answer per model call, in call order; empty: JFA_ANSWER for all
+
+
+def _answer():
+    if not ANSWERS:
+        return os.environ["JFA_ANSWER"]
+    return ANSWERS.pop(0) if len(ANSWERS) > 1 else ANSWERS[0]
+
+
 def _fake_run(argv, **kwargs):
     if not _is_claude(argv):
         return _real_run(argv, **kwargs)
@@ -252,7 +261,7 @@ def _fake_run(argv, **kwargs):
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="stub model failure")
     if mode == "block":
         threading.Event().wait()  # never returns: the caller's join gives up first
-    envelope = dict(json.loads(os.environ.get("JFA_DURATIONS") or "{}"), result=os.environ["JFA_ANSWER"])
+    envelope = dict(json.loads(os.environ.get("JFA_DURATIONS") or "{}"), result=_answer())
     return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(envelope), stderr="")
 
 
@@ -272,13 +281,15 @@ if os.environ.get("JFA_JOIN") == "expire" and os.environ.get("JFA_MODE") == "blo
 '''
 
 
-def run_case(row, mode, answer):
-    """Run the row's hook once with the model stubbed to `mode`. Returns (exit code, stdout, stderr, model calls)."""
+def run_case(row, mode, answer, answers=()):
+    """Run the row's hook once with the model stubbed to `mode`. Returns (exit code, stdout, stderr, model calls). `answers`,
+    when given, is the reply to each model call in turn (the stub's ANSWERS); `answer` serves every call without it."""
     case = new_case(row)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_", "JFA_", "CJ_", "GH_"))}
     env.update({"CLAUDE_CONFIG_DIR": case["config"], "PYTHONPATH": case["stub"], "TMPDIR": case["tmp"],
                 "TMP": case["tmp"], "TEMP": case["tmp"], "JFA_MODE": mode, "JFA_RECORD": case["record"],
-                "JFA_ANSWER": answer, "JFA_DURATIONS": json.dumps({"duration_ms": 1, "duration_api_ms": 1})})
+                "JFA_ANSWER": answer, "JFA_ANSWERS": json.dumps(list(answers)),
+                "JFA_DURATIONS": json.dumps({"duration_ms": 1, "duration_api_ms": 1})})
     env.update(row.extra_env)
     if row.setup:
         row.setup(case)  # first: a fixture can name its repo, session or control answer, which the stdin and the stub then carry
@@ -665,6 +676,60 @@ def unlisted(callers, rows=ROW_MODULES, exempt=EXEMPT):
     return sorted(set(callers) - set(rows) - set(exempt))
 
 _install_row_tests()
+
+
+# ----------------------------------------------------------------- Part D: an odd answer to a prompt-time ask alerts
+
+# A prompt-time judge answer that its reader cannot take is a judge failure: the alert names it as `local_time error`.
+OPUS_ANSWER = '{"ok": true, "model": "opus"}'  # the model ask's valid first answer, for the scope case
+UNKNOWN_MODEL_ANSWER = '{"ok": true, "model": "banana"}'  # a model word that MODEL_FAMILIES does not hold
+UNNAMED_FAMILY_ANSWER = '{"ok": true, "model": "sonnet"}'  # a valid family that "use opus for the reviewers" does not name
+EARLIER_PROMPT = "the builders should do the refactor next"  # the owner's earlier typed prompt: the scope read's context
+OPUS_NO_ROLE_PROMPT = "use opus"  # a plain model ask that names no role, so the scope read runs
+VALID_ROLES_ANSWER = '{"ok": true, "roles": ["builders"]}'  # the scope read's valid answer: the control
+ODD_ROLES_ANSWER = '{"ok": true, "roles": [7]}'  # a roles list that holds a non-string
+
+
+def _scope_setup(case):
+    """A transcript with the owner's earlier typed prompt, the context the scope read takes (override._context_prompts)."""
+    path = os.path.join(case["base"], "transcript.jsonl")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"type": "user", "message": {"role": "user", "content": EARLIER_PROMPT}}) + "\n")
+    case["transcript"] = path
+
+
+def _scope_stdin(case):
+    return _json_line({"hook_event_name": "UserPromptSubmit", "session_id": LOCAL_SESSION, "prompt": OPUS_NO_ROLE_PROMPT,
+                       "cwd": case["cwd"], "transcript_path": case["transcript"]})
+
+
+ODD_MODEL = Row("odd_model", "hooks/override.py", "local_time", _prompt_stdin(MODEL_ASK_PROMPT), outcome="timeout",
+                fail_closed=False, extra_env={"MAILBOX_REPO": ""}, run=LOCAL_TIME)
+ODD_SCOPE = Row("odd_scope", "hooks/override.py", "local_time", _scope_stdin, outcome="timeout", fail_closed=False,
+                extra_env={"MAILBOX_REPO": ""}, setup=_scope_setup, run=LOCAL_TIME)
+
+
+class OddAnswerTests(unittest.TestCase):
+    """Part D: an answer the prompt-time reader cannot take alerts as `local_time error`. The scope case runs its valid
+    roles answer first, as the control, and the odd roles answer second."""
+
+    def test_model_ask_unknown_model_alerts(self):
+        code, stdout, stderr, calls = run_case(ODD_MODEL, "answer", UNKNOWN_MODEL_ANSWER)
+        self.assertEqual(code, 0, "the hook must exit 0 (stderr: %s)" % stderr[-300:])
+        check_failure_alert(self, ODD_MODEL, "error", stdout, stderr, calls)
+
+    def test_model_ask_unnamed_family_alerts(self):
+        code, stdout, stderr, calls = run_case(ODD_MODEL, "answer", UNNAMED_FAMILY_ANSWER)
+        self.assertEqual(code, 0, "the hook must exit 0 (stderr: %s)" % stderr[-300:])
+        check_failure_alert(self, ODD_MODEL, "error", stdout, stderr, calls)
+
+    def test_scope_read_odd_roles_alerts(self):
+        _code, stdout, stderr, calls = run_case(ODD_SCOPE, "answer", OPUS_ANSWER, answers=(OPUS_ANSWER, VALID_ROLES_ANSWER))
+        check_control(self, ODD_SCOPE, stdout, stderr, calls)
+        code, stdout, stderr, calls = run_case(ODD_SCOPE, "answer", OPUS_ANSWER, answers=(OPUS_ANSWER, ODD_ROLES_ANSWER))
+        self.assertEqual(code, 0, "the hook must exit 0 (stderr: %s)" % stderr[-300:])
+        check_failure_alert(self, ODD_SCOPE, "error", stdout, stderr, calls)
+
 
 if __name__ == "__main__":
     unittest.main()
