@@ -11795,6 +11795,8 @@ const STALLED = {
 };
 const stalledPage = (stalled, live) => withStalled(phasePage(stalledFixture()), stalled, live);
 const wip = (page) => page.locator("#svWip");
+// The page built from a fixture and a live file's text, so the build reads that file as it would a real one.
+const phasePageWithLive = (steps, live) => mergedPage("--data", JSON.stringify({ steps, meta: { phases: {} } }), "--live", JSON.stringify(live));
 // The Work in progress list's text on one line. A page with no list fails here by name, before a text read waits out its timeout.
 async function wipText(page) {
   assert.equal(await wip(page).count(), 1, "the Status tab has no Work in progress list (#svWip)");
@@ -11843,19 +11845,26 @@ test("with nothing stalled and nothing paused Work in progress says No step is s
   assert.equal(await wip(page).locator("li.ws.stl, li.ws.pzd").count(), 0, "Work in progress draws a stalled or paused row with nothing stalled or paused");
 });
 
+// The steps part draws its Steps not read line wherever the stalled read is unknown. The first two states are the build's own reads, with no
+// live file and with a live file that has no pulls list; the last two are stand-ins for a null read and for no stalled key. The reason sits
+// behind a closed What the build said.
 test("steps not read: Work in progress says not read and why, never none and never zero", async (t) => {
-  // The live file is read here (its pulls listed): with no live file the steps block is blank by design, so the reason would not show.
   const unread = { why: "unknown (steps unknown)", steps: null, paused: [], badPause: [], items: null, itemsWhy: "unknown (steps unknown)" };
-  for (const [name, html] of [["a null read", stalledPage(unread, LANDED_LIVE)], ["a build with no stalled key", stalledPage(undefined, LANDED_LIVE)]]) {
+  const states = [
+    ["no live file", phasePage(stalledFixture()), /no --live file/],
+    ["a live file with no pulls list", phasePageWithLive(stalledFixture(), liveFile()), /has no pulls list/],
+    ["a null read", stalledPage(unread, LANDED_LIVE), /steps unknown/],
+    ["a build with no stalled key", stalledPage(undefined, LANDED_LIVE), /no stalled read/],
+  ];
+  for (const [name, html, why] of states) {
     const page = await open(t, { pageHtml: html }); if (!page) return;
     await openStatus(page);
     const text = await wipText(page);
-    assert.match(text, /not read/i, name + ": Work in progress does not say not read: " + text);
+    const line = wip(page).locator("div.unkline", { hasText: "Steps not read" });
+    assert.equal(await line.count(), 1, name + ": Work in progress has no Steps not read line, so an unknown steps read reads as absent: " + text);
     assert.doesNotMatch(text, /No step is stalled|\d stalled steps/, name + ": an unread list claims a count: " + text);
+    assert.match(await line.locator("details pre").textContent(), why, name + ": the build's reason is not behind What the build said");
   }
-  const page = await open(t, { pageHtml: stalledPage(unread, LANDED_LIVE) }); if (!page) return;
-  await openStatus(page);
-  assert.match(await wipText(page), /steps unknown/, "Work in progress hides the build's reason");
 });
 
 test("steps not read: the build's reason sits behind a closed What the build said, and the warning line names no reason", async (t) => {
