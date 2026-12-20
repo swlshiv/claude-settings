@@ -22,7 +22,8 @@
 #   checks_windows_rest_2 repeats checks_windows_rest's value (R62). checks-windows-rest-2, -3 and -5 read it in their suite steps; checks-windows-rest and -4 read checks_windows_rest; the merge shards read checks_windows_merge. A ready pull request and a merge queue run run a merge or rest suite step only with its flag set; the scheduled and dispatched runs run them all (a push skips every Windows shard).
 #   windows_guard (the checks-windows-guard shards): a path that matches a glob of .github/guard-inputs.txt, an added file under a landed dir, or a change to this script, the workflow or that list; read in its own pass over the diff, so a .md input counts, and a path the table names nowhere does not set it.
 # On a run that picks suites (the comment above the `suites=all` line), a picked suite that no step of checks.yml would run on the table's
-# flags also gets the flags that start one such step. A failed or hung picker turns every flag on.
+# flags also gets the flags that start one such step. A failed or hung picker turns every flag on. A diff whose every path is under docs/
+# gets no added flag.
 # mutation_report is set apart (the end of this file): true on a pull request whose HEAD_REF starts with `batch-`, and on any other event but a merge_group; false on a records-only skip.
 # Everything is true on schedule and dispatch, on a push or merge_group with no proven base, on an unreadable diff, on a change to this
 # script or the workflow, and on any path the table below does not name. A push or a merge_group with a proven base (BASE_SHA: a full sha
@@ -390,6 +391,10 @@ if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ] && [ -n "$files" ] && [ "$select
     # They are only added. A deriver that fails or hangs prints `all`: every flag is on, and the list stays as picked. SCOPE_FILES mode
     # makes no picks, so it adds none.
     root="$(dirname "${BASH_SOURCE[0]}")/../.."
+    # No deriver for a diff whose every path is under docs/, so it keeps the table's flags: the selector picks each suite that reads this
+    # script for any added file (hooks/mutate_guard.py lint_suites_main), so such a diff would get flags for suites it did not touch.
+    deriver="$root/lint/workflow_steps.py"
+    grep -qv '^docs/' <<< "$files" || deriver=""
     if picked=$(python3 -I -c '
 import ast, os, subprocess, sys
 hooks, base, deriver, workflow, event, names, on = sys.argv[1:]
@@ -411,7 +416,7 @@ except Exception:
 if stopped or code != 0:
     sys.exit(3)
 added = ""
-if picks.split():
+if deriver and picks.split():
     try:
         code, found, stopped = _nowindow.run_until_hang([sys.executable, "-I", deriver, workflow, event, names, on, picks],
                                                         _nowindow.hang_seconds_default(), stdin=subprocess.DEVNULL)
@@ -424,12 +429,13 @@ if picks.split():
 sys.stdout.reconfigure(newline=chr(10))
 print(added)
 print(" " + " ".join(sorted(set(picks.split()) | set(whole))) + " ")
-' "$root/hooks" "$BASE_SHA" "$root/lint/workflow_steps.py" "$root/.github/workflows/checks.yml" "${EVENT:-}" "$ALL windows_guard" "$on" 2>/dev/null); then
+' "$root/hooks" "$BASE_SHA" "$deriver" "$root/.github/workflows/checks.yml" "${EVENT:-}" "$ALL windows_guard" "$on" 2>/dev/null); then
       added=${picked%%$'\n'*}
       suites=${picked#*$'\n'}
     else
       added=all
     fi
+    [ -n "$deriver" ] || added=""
     if [ "$added" = all ]; then
       echo "CI scope: the picks or their flags cannot be read, so every flag is on"
       added="$ALL windows_guard"
