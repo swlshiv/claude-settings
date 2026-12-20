@@ -1,1 +1,1 @@
-- page-behind-main: A lane saw the notice that the published page is behind main's page.html and could not tell the page writer, because the owner had limited its messages. The page writer gets the same notice and republishes. Seen: 2026-12-20 x1
+- page-behind-main: at 02:27 CST Dec 20 a session's prompt said the page was published from another version of `page.html` than main's. The session was limited to messaging triage and did not tell the page writer. Seen: 2026-12-20 x1

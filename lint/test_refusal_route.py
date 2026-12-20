@@ -7,14 +7,15 @@ git-remedy-never-names-target). The launcher, its role file and its batch-runner
 Stdlib and unittest. The reason texts are read with the ast module, so a comment or a docstring that names the route is not a reason.
 """
 import ast
-import glob
 import os
+import sys
 import unittest
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.append(os.path.join(REPO, "testing"))  # append: no testing module shadows one this suite imports
+import merge_tool_copy  # noqa: E402  the merge tool's source files: merge.py and each merge/merge_*.py (testing/merge_tool_copy.py)
 # merge.py and each family file it loads (decision merge-split-by-family): a family file holds refusals too.
-MERGE_TOOL = tuple(os.path.relpath(p, REPO).replace(os.sep, "/") for p in sorted(glob.glob(os.path.join(REPO, "merge", "merge*.py"))))
-SOURCES = ("hooks/guard_merge.py",) + MERGE_TOOL
+SOURCES = ("hooks/guard_merge.py",) + tuple(merge_tool_copy.source_files(REPO))
 REASON_NAMES = ("_REASON", "_REFUSAL", "_CITE")  # a refusal's text, and the citation that closes it
 FORBIDDEN = ("claude-role", "CS_SESSION_ROLE", "batch-runner launcher")
 
