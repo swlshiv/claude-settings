@@ -6356,8 +6356,8 @@ def CI235_desktop_auto_fix_on_silences_a_draft_create_and_a_push():
 
 
 @case
-def CI208_silent_wait_reads_only_the_transcript():
-    """CI208. cost: a Stop that prints nothing for a watched wait starts no process, opens no network, writes no file,
+def CI247_silent_wait_reads_only_the_transcript():
+    """CI247. cost: a Stop that prints nothing for a watched wait starts no process, opens no network, writes no file,
     and reads no file but the transcript, as CI48 holds for a block. Two runs: a local ready with no check-in, and a
     desktop ready with Auto-fix on"""
     problems = reads_only_the_transcript([prompt("merge when green"), ready()], remote=False, silent=True)
@@ -6368,8 +6368,8 @@ def CI208_silent_wait_reads_only_the_transcript():
 
 
 @case
-def CI209_local_ready_is_silent_until_a_verdict_then_demands_again():
-    """CI209. a local ready wait prints nothing, and a CI unknown line (still running) or a red verdict ends that: the
+def CI248_local_ready_is_silent_until_a_verdict_then_demands_again():
+    """CI248. a local ready wait prints nothing, and a CI unknown line (still running) or a red verdict ends that: the
     wait is open again and blocks, and the reason names the PR. Local session (remote False). Control: a local ready
     then a green verdict is silent"""
     problems = expect_silent([ready()], remote=False)
@@ -7006,9 +7006,10 @@ def CI244_page_push_line_of_a_merge_tool_ready_blocks_locally():
 
 @case
 def CI245_merge_tool_ready_that_failed_after_its_mark_or_ran_in_the_background_blocks_locally():
-    """CI245. Two merge-tool ready calls that leave no watch. (a) `merge N --ready && false`: the tool printed its ready
-    line, then the call failed, and no PostToolUse hook runs for a failed call. (b) `merge N --ready` run in the
-    background: its result says so, and no watch covers the ready PR. A local Stop blocks and names CI_PR in each.
+    """CI245. Two merge-tool ready calls whose watch the Stop does not see. (a) `merge N --ready && false`: the tool
+    printed its ready line, then the call failed, and no PostToolUse hook runs for a failed call. (b) `merge N --ready`
+    run in the background: `hooks/ci_wake.py` watches the PR once it reads ready, but the launch result shows no mark
+    and no page push, so the Stop reads the run as not covered. A local Stop blocks and names CI_PR in each.
     Local session (remote False). Controls: (a) the same failure without the ready line, so no mark, is silent; (b) the
     foreground call with its ready line is silent"""
     failed = failed_ready("merge %s --ready && false" % CI_PR, READY_NOW + "Exit code 1")
