@@ -14,7 +14,9 @@ Contract the builder codes against. The names are pinned in this block, and each
 - hooks/mail.py wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=None, pid=None,
   ppid=None, interval=None, max_seconds=None) -> int. clock() gives seconds; sleep(seconds) returns None. The one
   line (new mail, not started, or ended) goes to stdout or stderr; the cases capture both. Defaults: interval 30 s.
-  No default time cap: max_seconds ends a run only when a case or the CLI gives it. pid_alive(pid) -> bool.
+  The time cap: max_seconds ends a run when a case or the CLI gives it. With none given, the run ends at 6600 s when
+  the session check is off (CLAUDE_PID unset or not an integer), and has no cap when the check is on. pid_alive(pid)
+  -> bool.
   start_time(pid) -> float or None, for the reuse check. pid and ppid are the waiter's own. run_git(args, env,
   cache=None, timeout=..., input_text=None) -> (code, out, err): when given, every git call of the waiter goes through
   it. Default: git_bounded.
@@ -28,8 +30,9 @@ Contract the builder codes against. The names are pinned in this block, and each
 - Session. The session is the Claude process that env CLAUDE_PID names (the harness sets it; the Bash tool's shell is
   its child). The waiter reads that pid's start time at its start. At each poll it exits 3 when that pid is dead, or
   when its start time reads as another value. A start time that cannot be read (None) counts as alive. With CLAUDE_PID
-  unset, this check is off and the ppid check still applies. The ppid is the wrapper subshell, which lives as long as
-  the waiter does, so it does not stand for the session.
+  unset or not an integer, this check is off, the ppid check still applies, and the 6600 s cap applies when no
+  max_seconds is given. The ppid is the wrapper subshell, which lives as long as the waiter does, so it does not stand
+  for the session.
 - Start time. On a Mac it is the `ps -o lstart=` read, and on Windows the GetProcessTimes read. Both go through
   hooks/git_reads.py `_process_start_ms`, the one home, with its no-window run (hooks/_nowindow.py) and its Windows arm.
   A read that fails is None, never a stale value.
@@ -1075,6 +1078,20 @@ class Deadline(WaitCase):
         code, text = run_wait(env, fake, Procs())
         self.assertEqual(code, "test-ended", "the waiter exited %r at %s s with its session alive: it stopped empty at "
                          "its cap" % (code, fake.now))
+
+    def test_unset_session_pid_keeps_the_old_6600_second_cap(self):
+        store, machine = self.fixture()
+        env = dict(machine.env)
+        env.pop("CLAUDE_PID", None)  # the session check is off, so the cap is the only end
+        fake = FakeTime(end_at=7000)
+        code, text = run_wait(env, fake, Procs())
+        self.assert_old_cap(code, fake.now, "with CLAUDE_PID unset and no --max-seconds")
+        self.assertIn("mail wait: ended, no mail", text, "the capped waiter printed no 'ended, no mail' line: %r" % text)
+
+    def assert_old_cap(self, code, now, why):
+        self.assertEqual(code, 3, "%s the waiter did not end at the 6600 s cap: exit %r at %s s" % (why, code, now))
+        self.assertTrue(6600 <= now <= 6630, "%s the waiter ended at %s s, expected 6600 to 6630 (the old cap and one "
+                        "interval)" % (why, now))
 
 
 class BaselineRetry(WaitCase):
