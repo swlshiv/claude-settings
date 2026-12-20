@@ -281,26 +281,65 @@ LB_ADD = "lb_add"
 _FORMAT_SPEC = re.compile(r"%(?:\([^)]*\))?[-#0+ ]*(?:\*|\d+)?(?:\.(?:\*|\d+))?[hlL]?([diouxXeEfFgGcrsa%])")
 
 
-def _label_template(arg):
-    """(leading literal, anchored regex) for the text a registrar's label argument renders to, or None.
+def label_pieces(arg, concat=False):
+    """The text a label argument renders to, as a list of pieces (a literal string, or None for a hole), or None when `arg` is no template.
 
-    A `%` BinOp whose left operand is a literal string, or an f-string: literal text is escaped,
-    `%%` is `%`, each %-spec or f-string hole is `.*`. Any other argument is no template.
+    A `%` BinOp whose left operand is a literal string, or an f-string: `%%` is a literal `%`, each %-spec or f-string hole is None.
+    With `concat`, also a `+` chain with a literal string among its operands: each other operand is a hole, or its own pieces when it is
+    a template. Adjacent literals are joined. Any other argument is no template.
     """
+    pieces = []
+
+    def add(text):
+        if pieces and pieces[-1] is not None:
+            pieces[-1] += text
+        else:
+            pieces.append(text)
+
     if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Mod) and isinstance(arg.left, ast.Constant) \
             and isinstance(arg.left.value, str):
-        out, pos, text = [], 0, arg.left.value
+        pos, text = 0, arg.left.value
         for m in _FORMAT_SPEC.finditer(text):
-            out.append(re.escape(text[pos:m.start()]))
-            out.append("%" if m.group(1) == "%" else "(.*)")
+            add(text[pos:m.start()])
+            add("%") if m.group(1) == "%" else pieces.append(None)
             pos = m.end()
-        out.append(re.escape(text[pos:]))
-        return text, re.compile("".join(out), re.S)
+        add(text[pos:])
+        return pieces
     if isinstance(arg, ast.JoinedStr):
-        head = arg.values[0].value if arg.values and isinstance(arg.values[0], ast.Constant) else ""
-        parts = [re.escape(v.value) if isinstance(v, ast.Constant) else "(.*)" for v in arg.values]
-        return head, re.compile("".join(parts), re.S)
+        for v in arg.values:
+            add(v.value) if isinstance(v, ast.Constant) else pieces.append(None)
+        return pieces
+    if concat and isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Add):
+        operands, todo = [], [arg]
+        while todo:
+            node = todo.pop()
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+                todo += [node.right, node.left]
+            else:
+                operands.append(node)
+        if not any(isinstance(o, ast.Constant) and isinstance(o.value, str) for o in operands):
+            return None
+        for operand in operands:
+            if isinstance(operand, ast.Constant) and isinstance(operand.value, str):
+                add(operand.value)
+                continue
+            inner = label_pieces(operand, True)
+            for piece in [None] if inner is None else inner:
+                add(piece) if piece is not None else pieces.append(None)
+        return pieces
     return None
+
+
+def _label_template(arg):
+    """(leading literal, anchored regex) for the text a registrar's label argument renders to, or None. Each hole is `.*`."""
+    pieces = label_pieces(arg)
+    if pieces is None:
+        return None
+    if isinstance(arg, ast.BinOp):
+        head = arg.left.value
+    else:
+        head = arg.values[0].value if arg.values and isinstance(arg.values[0], ast.Constant) else ""
+    return head, re.compile("".join("(.*)" if p is None else re.escape(p) for p in pieces), re.S)
 
 
 def _registers_label(node, cites, wrappers=None) -> bool:

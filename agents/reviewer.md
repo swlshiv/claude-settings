@@ -53,9 +53,9 @@ Check for:
   `eval` or to a command with no check on it. Flag a secret or token written as plain text.
 - Scanner tests: when the diff adds or changes code that scans source text, flag it if its tests lack the cases in building-scanner-respects-strings (scanners respect strings).
 - Agent models: a Done item that agents built or reviewed names each one's role and the model it ran.
-  Check each role and model it names against the spawn calls you can see. A spawn's model is its call's `model` field, else the
-  model the spawn hook fills from its row in `agent-model-cap`, else its agent file's `model:` pin, else
-  `CLAUDE_CODE_SUBAGENT_MODEL`. Flag a named model that no spawn ran. Flag
+  Check each role and model it names against the spawn calls you can see. A spawn's model is the one that served it (the
+  `resolvedModel` of its result, which covers the model the spawn hook fills from its row in `agent-model-cap`), else its call's
+  `model` field, else its agent file's `model:` pin, else `CLAUDE_CODE_SUBAGENT_MODEL`. Flag a named model that no spawn ran. Flag
   a model above the role's row in `agent-model-cap` (the model-per-role table) that no owner override,
   owner grant or standing grant covers.
 - Tests: check each new or changed test against the practices in decision `test-practices`. If the red run is missing or in doubt, make a mutant with `~/.claude/bin/red-run <head sha> --replace <path> <old> <new> -- <test command>` and see the named case go red (P10). The copy holds no `.git` and sits outside every repository. Flag a proxy assert, a clock in an assert, a missing scope assert, or a delete with no mutant. A check or guard is tested on the cases its rule allows, not only the ones it refuses (P11).

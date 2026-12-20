@@ -817,18 +817,24 @@ MODEL_SPAWN_STANDING = (
     ", except Plan, the designer, the refuter and an Explore whose brief's first line carries the "
     "`%s` marker"
 )
+# The remedy ends the tail. The hook fills a model only for a call that names a subagent_type (hook_fill_model).
+MODEL_SPAWN_FILLED = "drop the model field and the spawn hook fills it (a Workflow agent() names it)"
+MODEL_SPAWN_UNFILLED = ("name a subagent_type and drop the model field, since the hook sets a model only for a call that names "
+                        "one (a Workflow agent() names it)")
 MODEL_SPAWN_TAIL = (
     " (decision agent-model-cap). A step grant lifts the model its words name. Remedy: run this spawn on the role's "
-    "model now: drop the model field and the spawn hook fills it (a Workflow agent() names it). Do not ask the owner "
+    "model now: %s. Do not ask the owner "
     "for the model. If he named a model for this work, say in your report that his word did not hold."
 )
 
 
-def model_spawn_reason(model: str) -> str:
+def model_spawn_reason(model: str, role="") -> str:
     """The agent-model-cap refusal for a spawn on `model` (Opus or Fable), built from the parts above so the two share one
-    text. Only an Opus spawn names the standing grants and the Audit: marker; no standing grant lifts Fable."""
+    text. Only an Opus spawn names the standing grants and the Audit: marker; no standing grant lifts Fable. `role` is the
+    spawn's subagent_type: with none, the hook fills no model, so the remedy does not say it does."""
     standing = "" if "fable" in model.lower() else MODEL_SPAWN_STANDING % EXPLORE_AUDIT_MARKER
-    return MODEL_SPAWN_HEAD % model + standing + MODEL_SPAWN_TAIL
+    remedy = MODEL_SPAWN_FILLED if str(role or "").strip() else MODEL_SPAWN_UNFILLED
+    return MODEL_SPAWN_HEAD % model + standing + MODEL_SPAWN_TAIL % remedy
 
 
 WORKFLOW_TOOL = "Workflow"  # the script tool that starts agents; with SPAWN_TOOLS, the call names that spawn one (lint/report_guard.py reads it too)
