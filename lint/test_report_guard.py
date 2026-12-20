@@ -4496,6 +4496,87 @@ class PickGuardTests(unittest.TestCase):
         self.assertEqual(out.get("decision"), "block", out)
         self.assertIn("consult-before-ask", out.get("reason", ""), out)
 
+    def numbered_pick(self, delim=".", bullet="", quoted=True):
+        """A two-option pick whose options are `1<delim> fold the guard` and `2<delim> add a second hook`, each after
+        `bullet`, with the form lines and Departs from line of PICK. The report is quoted or plain."""
+        options = ["%s1%s fold the guard" % (bullet, delim), "%s2%s add a second hook" % (bullet, delim)]
+        lines = (["**Done** OTHER read the code", "**Input Needed** Two ways:"] + PICK_FORM_LINES + options +
+                 [self.DEPARTS_LINE, "**Next** wait"])
+        mark = "> " if quoted else ""
+        return "\n".join(mark + line for line in lines)
+
+    def assert_not_blocked(self, out, why):
+        """A pass for the rule under test: the Stop check gives no block. A no-page note is a systemMessage, never a block."""
+        self.assertNotEqual((out or {}).get("decision"), "block", "%s: %r" % (why, out))
+
+    def test_cb_red_numbered_pick_with_no_consult_blocks(self):
+        # Catches: a two-option pick whose options are numbered (`1. fold`, `2) add`), each unbulleted, in a repo with no waiting
+        # page, with no refuter run and no consultant send, passing. consult_problem reads each question after reply_questions
+        # has stripped the numbers, so the question holds no option and no pick. The lettered form of this pick is refused by
+        # test_cb_red_reply_only_pick_with_no_page_blocks_on_consult.
+        bare = self.no_page_repo()
+        for delim in (".", ")"):
+            for quoted in (True, False):
+                with self.subTest(delim=delim, quoted=quoted):
+                    out = self.verdict(self.numbered_pick(delim, "", quoted), repo=bare)
+                    self.assertIsNotNone(out, "an unbulleted numbered pick with no consult passed")
+                    self.assertEqual(out.get("decision"), "block", out)
+                    self.assertIn("consult-before-ask", out.get("reason", ""), out)
+
+    def test_cb_green_numbered_bulleted_pick_with_no_consult_is_refused(self):
+        # Control: the same pick with each option under a list bullet (`- 1. fold`) is refused today. _LIST_MARK strips one
+        # mark only, so the number stays in the text that consult_problem reads. This pins the form the red row above misses.
+        bare = self.no_page_repo()
+        for delim in (".", ")"):
+            for quoted in (True, False):
+                with self.subTest(delim=delim, quoted=quoted):
+                    out = self.verdict(self.numbered_pick(delim, "- ", quoted), repo=bare)
+                    self.assertEqual((out or {}).get("decision"), "block", out)
+                    self.assertIn("consult-before-ask", out.get("reason", ""), out)
+
+    def test_cb_red_numbered_second_question_with_no_consult_is_named(self):
+        # Catches: one item with two numbered questions, the first backed by its Refuter cite and the second not, passing.
+        # The second question is the unbacked one, so the refusal names it and not the first.
+        first = ["1. fold the guard", "2. add a second hook"]
+        second = ["1. run it in the lint job", "2. run it in CI"]
+        lines = (["**Done** OTHER read the code", "**Input Needed** Two questions:"] + ["Goal: fold the guard",
+                  "Problem (risk): the pick needs your word", CITED_BASED] + first +
+                 ["Goal: run the stamp check in the lint job", "Problem (risk): the pick needs your word", PICK_BASED] + second +
+                 [self.DEPARTS_LINE, "**Next** wait"])
+        out = self.verdict("\n".join("> " + line for line in lines), extra=refuter_run_records(), repo=self.no_page_repo())
+        self.assertIsNotNone(out, "a numbered second question with no consult passed")
+        self.assertEqual(out.get("decision"), "block", out)
+        self.assertIn("consult-before-ask", out.get("reason", ""), out)
+        self.assertIn("run the stamp check in the lint job", out.get("reason", ""), out)
+        self.assertNotIn("fold the guard", out.get("reason", ""), out)
+
+    def test_cb_red_numbered_pick_brief_with_one_label_is_refused(self):
+        # Catches: a finished refuter run whose brief names one option of a numbered pick backing the pick. The brief must
+        # hold both labels, so the pick is refused. Passing today, because the labels of a numbered pick are never read.
+        run = tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, "Refute this: fold the guard, and stop there.")
+        out = self.verdict(self.numbered_pick(), extra=run, repo=self.no_page_repo())
+        self.assertIsNotNone(out, "a numbered pick whose refuter brief holds one label passed")
+        self.assertEqual(out.get("decision"), "block", out)
+        self.assertIn("consult-before-ask", out.get("reason", ""), out)
+
+    def test_cb_green_one_numbered_step_offers_no_pick(self):
+        # Control: an Input Needed item with one numbered step offers no pick, so the owner page check and the consult rule
+        # both pass it. The word "pick" makes the one step a candidate for the offer check, which it must still fail.
+        reply = "\n".join(["> **Done** OTHER read the code", "> **Input Needed** One step is left, the pick is yours:",
+                           "> 1. Run the stamp check in the lint job", "> **Next** wait"])
+        self.assertIsNone(self.verdict(reply))
+
+    def test_cb_green_numbered_evidence_under_a_backed_lettered_pick_passes(self):
+        # Control: a lettered pick backed by its Refuter cite, with numbered evidence lines under it. The numbers are evidence,
+        # not options, so the lettered pick is the only pick and the cite backs it.
+        lines = (["**Done** OTHER read the code", "**Input Needed** Two ways:"] + CITED_FORM_LINES +
+                 ["A (my pick): fold the guard", "B: add a second hook", "Evidence:",
+                  "1. lint/report_guard.py:2491 reads the question", "2. hooks/question_form.py:4014 strips the numbers",
+                  self.DEPARTS_LINE, "**Next** wait"])
+        self.assert_not_blocked(self.verdict("\n".join("> " + line for line in lines), extra=refuter_run_records(),
+                                             repo=self.no_page_repo()),
+                                "a lettered pick backed by its cite, with numbered evidence under it, was blocked")
+
     def test_pk_green_update_and_batch_writes_pass(self):
         batch = ("ArtifactData", {"action": "batch", "url": self.PAGE, "writes": [
             {"op": "set", "collection": "items", "doc_id": "q1", "data": {}}]}, False)
