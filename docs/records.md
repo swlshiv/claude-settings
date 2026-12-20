@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit f9f8bce28d7920800f775c0e824a023a444ebb24
+Built from commit 3e43c5c3adec722cc450f8c77ffa0789dab60ba1
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -818,6 +818,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `stamp-shallow-depth-two` | `stamp.mjs --check` off the default branch needs `fetch-depth: 0`. | [`docs/debts/stamp-shallow-depth-two.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stamp-shallow-depth-two.md) |
 | `stamp-shell-write-counts-read` | `_shell_reads` is a deny list of write forms, so an unlisted write counts as a read when its text holds a premise's Source token. | [`docs/debts/stamp-shell-write-counts-read.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stamp-shell-write-counts-read.md) |
 | `stamp-shell-write-not-judged` | The stamp rule judges only Write, Edit and MultiEdit to a session handoff, the same scope as `handoff-sections` (item 14). | [`docs/debts/stamp-shell-write-not-judged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stamp-shell-write-not-judged.md) |
+| `standin-other-module-silent` | a test that replaces a function in another module is outside the test's paired product module, so the check is silent. | [`docs/debts/standin-other-module-silent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/standin-other-module-silent.md) |
 | `standing-hat-no-lease-off-roster` | In every project-ops repo, a standing session that has not taken its hat lease is off the roster, because the roster is derived from the hat leases. | [`docs/debts/standing-hat-no-lease-off-roster.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/standing-hat-no-lease-off-roster.md) |
 | `start-audit-opus-grant-untested` | The start audit's Opus lane check reads two grants: a held model (the pass file) and a live timed override. | [`docs/debts/start-audit-opus-grant-untested.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-audit-opus-grant-untested.md) |
 | `start-fetch-leaves-refs-stale` | The session start fetches only the refs that `bounded_fetch` names, once, so every other remote-tracking ref ages until a session runs `git fetch origin <branch>`, and a named one, the record branch too, ages after the start. | [`docs/debts/start-fetch-leaves-refs-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-fetch-leaves-refs-stale.md) |
