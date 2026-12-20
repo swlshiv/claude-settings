@@ -1,0 +1,1 @@
+- waiting-page-behind-main: a session hook reported the published waiting page behind main's skills/waiting-page/page.html; its writer republishes it (skill waiting-page). Unverified by the reporting lane. Decision: none. Seen: 2026-12-20 x1
