@@ -811,6 +811,9 @@ _MESSAGE_FLAGS = {"git": ("-m", "--message", "-F"), "gh": ("--title", "--body", 
 _GH_MESSAGE_CALLS = frozenset((
     ("pr", "create"), ("pr", "edit"), ("issue", "create"), ("issue", "edit"),
     ("pr", "comment"), ("issue", "comment"), ("pr", "review")))
+# hooks/probe.py prints the guard's verdict on its --command value and never runs it, so that value is text.
+# Read by the folder name, so only the call with the script right after the python word counts.
+_PROBE_SCRIPT = re.compile(r"(?:^|/)hooks/probe\.py$")
 _UNSAFE_MARK = re.compile(r"""`|\\["']|\$['"(]|[<>]\(|<#""")
 # PowerShell reads these as quote marks. They end or open a quote that the scanner does not see.
 _SMART_QUOTES = frozenset(PS_DOUBLE_QUOTES + PS_SINGLE_QUOTES)
@@ -873,7 +876,7 @@ def _is_redirect(word: str) -> bool:
 
 
 def _kind(words, plain: str) -> str:
-    """'printer', 'message', 'cd' or '' for one segment."""
+    """'printer', 'message', 'probe', 'cd' or '' for one segment."""
     if not words or _GROUP_MARK.search(_FD_DUP.sub("", plain)):
         return ""
     name = _name(words[0])
@@ -888,6 +891,8 @@ def _kind(words, plain: str) -> str:
         return "message" if words[index:index + 1] == ["commit"] else ""
     if name == "gh" and tuple(words[1:3]) in _GH_MESSAGE_CALLS:
         return "message"
+    if _PY_COMMAND.match(name) and words[1:] and _PROBE_SCRIPT.search(_unquoted(words[1]).replace("\\", "/")):
+        return "probe"
     return ""
 
 
@@ -902,11 +907,18 @@ def _writes_a_file(words) -> bool:
 
 
 def _data_words(kind: str, words):
-    """The indexes of the words that are data in a printer or message segment."""
+    """The indexes of the words that are data in a printer, message or probe segment."""
     data = set()
     if kind == "printer":
         for index in range(1, len(words)):
             if ("'" in words[index] or '"' in words[index]) and not _is_redirect(words[index - 1]):
+                data.add(index)
+        return data
+    if kind == "probe":
+        for index, word in enumerate(words):
+            if word == "--command" and index + 1 < len(words) and not _is_redirect(words[index + 1]):
+                data.add(index + 1)
+            elif word.startswith("--command="):
                 data.add(index)
         return data
     name = _name(words[0])
@@ -1148,7 +1160,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
             data.add(found[1])
             # the shell still runs a substitution in a double-quoted script word
             inner += [text for text, _ in _substitutions(raw[found[1]])[0][:-1]]
-        if kinds[number] in ("printer", "message"):
+        if kinds[number] in ("printer", "message", "probe"):
             last = number
             while last + 1 < len(kinds) and ends[last] == "|":
                 last += 1
