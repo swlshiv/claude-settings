@@ -588,16 +588,38 @@ def prior_repo():
     return repo
 
 
-def roadmap_ref(repo, files):
-    """Build refs/remotes/origin/roadmap in `repo` from `files` ({repo path: text}), without a checkout: a temporary index holds
-    the files, so the checkout is left as it is."""
-    index = os.path.join(repo, ".git", "roadmap-index")
+ROADMAP_REF = "refs/remotes/origin/roadmap"  # the default record branch, as the checkout holds it: a ref, never fetched
+
+
+def roadmap_ref(repo, files, ref=ROADMAP_REF):
+    """Build `ref` (refs/remotes/origin/roadmap by default) in `repo` from `files` ({repo path: text}), without a checkout: a
+    temporary index holds the files, so the checkout is left as it is. Each ref has its own index file, so two refs in one repo
+    each hold only their own files."""
+    index = os.path.join(repo, ".git", ref.rsplit("/", 1)[1] + "-index")
     for rel, text in files.items():
         blob = git_run(repo, "hash-object", "-w", "--stdin", stdin=text).strip()
         git_run(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, rel), index=index)
     tree = git_run(repo, "write-tree", index=index).strip()
     roadmap = git_run(repo, "commit-tree", tree, "-m", "roadmap fixture").strip()
-    git_run(repo, "update-ref", "refs/remotes/origin/roadmap", roadmap)
+    git_run(repo, "update-ref", ref, roadmap)
+
+
+EXTRAS_FILE = ".claude/layout-extras.json"  # the layout extras file; its "record-branch" key names the record branch lint/layout.py reads
+FORK_BRANCH = "roadmap-fork"
+FORK_REF = "refs/remotes/origin/" + FORK_BRANCH
+FORK_STEP = "roadmap/data/steps/fork-step.json"  # a step that only the fork branch holds
+FORK_TEXT = '{"why": "Prune the feed, fork-marker-f1."}\n'
+
+
+def record_branch_repo(key, refs):
+    """A fixture repo of FILES and PRIOR_FILES whose layout extras file names `key` as its record branch, with each ref of `refs`
+    ({ref name: {repo path: text}}) built by roadmap_ref."""
+    files = dict(FILES, **PRIOR_FILES)
+    files[EXTRAS_FILE] = json.dumps({"kinds": {}, "record-branch": key}) + "\n"
+    repo = fixture_repo(files)
+    for ref, held in refs.items():
+        roadmap_ref(repo, held, ref=ref)
+    return repo
 
 
 # The closest-match cases: a repo where no line holds all of CLOSEST_WORDS, so the run is a none with no hit. Each record and
@@ -1124,6 +1146,42 @@ class PriorWorkTests(unittest.TestCase):
             nested = "none found for stale queue feed (closest: beta-step, unrelated because it holds the lanes (not the feed))"
             gap = search_claims.prior_none_gap(search_claims.none_claim(nested), found, "Stale queue feed.")
             self.assertIsNone(gap, "the none with an inner parenthesis in its qualifier is refused: %s" % gap)
+
+    def test_prior_work_searches_the_record_branch_the_layout_extras_name(self):
+        # Catches: a --prior-work run that reads origin/roadmap only, so a checkout whose layout extras name a fork record branch
+        # misses the steps and rulings that fork holds. The default branch's line must not print: the run reads the named branch.
+        self.assert_tool()
+        repo = record_branch_repo(FORK_BRANCH, {ROADMAP_REF: {ROADMAP_FILE: ROADMAP_TEXT}, FORK_REF: {FORK_STEP: FORK_TEXT}})
+        self.addCleanup(shutil.rmtree, repo, True)
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        self.assertEqual(layout.record_branch(repo), FORK_BRANCH, "scope: the extras file does not name the fork branch")
+        self.assertEqual(git_run(repo, "cat-file", "-t", "%s:%s" % (FORK_REF, FORK_STEP)).strip(), "blob",
+                         "scope: the fork branch holds no step file")
+        code, lines, _ = run_with(repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertRegex(lines[-1], r"^\d+ hits in .+ for prune$", "scope: the run did not end on its last line: %r" % lines[-1:])
+        self.assertTrue(any("fork-marker-f1" in line and FORK_STEP in line for line in lines),
+                        "the --prior-work run printed no hit from %s, the record branch the extras name: %s" % (FORK_STEP, lines))
+        self.assertFalse(any("roadmap-marker-r1" in line for line in lines),
+                         "the run searched origin/roadmap, not the record branch the extras name: %s" % lines)
+        self.assertTrue(any("decision-marker-d1" in line for line in lines), "the decision hit is gone from the run: %s" % lines)
+
+    def test_prior_work_prints_the_roadmap_source_as_unknown_when_the_record_branch_key_is_no_branch_name(self):
+        # Catches: a run that ignores the record-branch key and reads origin/roadmap, so a key that is no branch name prints the
+        # default branch's hits with no gap. The layout error must print the roadmap source as unknown, with its reason.
+        self.assert_tool()
+        repo = record_branch_repo("roadmap fork", {ROADMAP_REF: {ROADMAP_FILE: ROADMAP_TEXT}})
+        self.addCleanup(shutil.rmtree, repo, True)
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        with self.assertRaises(layout.BranchNameError, msg="scope: layout.record_branch must reject the key"):
+            layout.record_branch(repo)
+        self.assertEqual(git_run(repo, "cat-file", "-t", "%s:%s" % (ROADMAP_REF, ROADMAP_FILE)).strip(), "blob",
+                         "scope: the default branch holds no step file")
+        code, lines, _ = run_with(repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertEqual(code, 0, "a run with a bad record-branch key exited %d, so the other sources did not run" % code)
+        unknown = [line for line in lines if line.startswith("unknown: %s (" % search_claims.SRC_ROADMAP)]
+        self.assertTrue(unknown, "no `unknown` line names the roadmap source for a bad record-branch key: %s" % lines)
+        searched, total = self.sources_line(lines)
+        self.assertLess(searched, total, "the sources line reads %d/%d for a run whose roadmap source did not run" % (searched, total))
 
 
 class WordWeightHomeTests(unittest.TestCase):
