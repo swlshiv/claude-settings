@@ -1,0 +1,11 @@
+{
+ "title": "The page's write checks refuse cards saved in an older format",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T13:05:18-06:00",
+ "why": "A real incident on Dec 20: the merge of the waiting page's copy into a new page could not write old closed cards.",
+ "note": "100 old closed cards were held off the new page (checks: task-names-check, press-link, gh-login-switch, command-in-item, uniform-pick and others), and 5 stale ones could not be refreshed. Reading checks judge a copied record as a new question. Possible false alarms, not recorded with guard-outcome.",
+ "source": "triage and its merge helper, Dec 20 2026"
+}
