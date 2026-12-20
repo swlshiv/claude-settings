@@ -1,0 +1,13 @@
+{
+ "id": "sessions-retitle-as-work-moves",
+ "title": "A session is retitled when its work changes",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T00:54:50-06:00",
+ "why": "He asked for it; nothing renames a session after it is spawned.",
+ "note": "His words are in the ask field. Draft PR 4825 only drops the title form (lane report). Related: steps lane-title-slug, title-status-prefix and session-title-rule-for-every.",
+ "source": "Lane session-tags-unread, Dec 20, relaying his typed ask.",
+ "ask": "Owner, typed 15:11 CST Dec 13 (relayed by the lane): \"we could also start relabeling sessions more dynamically, currently a session is literally never labeled after it is spawned once like i never see it relabeled/retitle?\""
+}
