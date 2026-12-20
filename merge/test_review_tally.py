@@ -37,7 +37,7 @@ import contextlib, io, os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import merge  # noqa: E402  the tally's home (merge/merge.py)
+import merge  # noqa: E402  the tally's home (merge/merge_lost_work.py, reached as merge.review_tally)
 import test_merge as tm  # noqa: E402  the GitHub half (PullsHost) and the review record fixtures (record_text, review_comment)
 
 SINCE = "2026-11-14T00:00:00Z"

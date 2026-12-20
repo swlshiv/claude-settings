@@ -1,0 +1,1 @@
+- claude-md-push-clause-narrow: `CLAUDE.md` rule `git-ci-wait-checks-in` says the watcher covers "a foreground push to a draft"; `hooks/ci_wake.py` also watches a background push to a draft. Fix: delete "foreground" (an agent brief cannot authorise the edit). Seen: 2026-12-20 x1

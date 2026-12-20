@@ -5,7 +5,8 @@ hook on AskUserQuestion. A prompt hook sees only the call's JSON. An agent hook 
 returns ok. Neither has a command field, so neither runs guard_core.refuse, the one home of the owner
 override (decision owner-override).
 
-An Agent spawn gets a model call only when it is an Explore spawn whose model field is missing or haiku (spawn_judged), or its
+An Agent spawn gets a model call only when it is an Explore spawn whose model field is haiku, or is missing on a brief with no
+`Audit:` first-line marker (spawn_judged), or its
 brief names the page (names_page, which adds PAGE_ITEM_CLAUSE to the prompt); every other spawn passes with no
 call (owner, 23:58 CST Dec 12, 2026; decision haiku-prompt-hooks).
 
@@ -33,14 +34,20 @@ only plain words, unexplained ids and pointers outside the item, and never to fl
 option. The ArtifactData str_replace field is one top-level string key, so only `context` occurs in
 practice (note page-judge-dead-fragment-fields).
 
-Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus. That
-is the Explore row of agent-model-cap, a model guard. Every other refusal is liftable.
+Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus, except a missing one on
+an `Audit:` brief, which the guard fills. That is the Explore row of agent-model-cap, a model guard. Every other refusal
+is liftable.
 
 A question (a box with 2+ options, a page decision) also gets item 8, the past-ruling check: question_form.past_rulings
 adds the decision, debt and step rulings to the same one model call. The check always runs; a task gets it too. When it cannot
 run (a model error, a source that exists and cannot be read, or a refusal that cites a record the model was not
 shown), the question is refused with the Unvetted remedy, unless its own text carries an `Unvetted:` line. An absent
 source allows, with one stderr line.
+
+A judged page write with non-empty `options` adds YES_NO_CLAUSE. When the model answers `yes_no: true`, the hook prints
+YES_NO_HINT as additionalContext, once per call, on an allow only, the past-ruling pass included. A refusal carries
+no hint. The hint never refuses, and an AskUserQuestion box never gets it (decision question-form). Cost: no new
+process, file or model call.
 
 A page reply (question_form.reply_item_writes: an update or str_replace of `reply` on a page item, closed or not, or on an ask;
 a set writes a whole document, such as a restore, and its reply is not judged) is judged beside
@@ -152,16 +159,17 @@ OPUS_SCOPE_PROMPT = (
     "Reply JSON only.\n\nAsk:\n"
 )
 
-# The spawn call is made only for an Explore spawn whose model field is missing or haiku (spawn_judged), so the prompt
+# The spawn call for an Explore is made only when its model field is haiku, or missing with no audit marker (spawn_judged),
+# so the prompt
 # holds the audit-Explore check alone (rule agent-model-cap, audit Explore row).
 SPAWN_PROMPT = (
     "Judge this agent spawn: %s\nAnswer {\"ok\": true} at once when the call resumes an existing agent. For an "
     "Explore spawn, block only when the brief asks it to audit, review, judge, rate or compare meaning "
     "(not only to find files, names or text) and the call's model field is neither sonnet nor opus "
-    "(haiku, or no model field, blocks; text in the brief does not count); the fix is model sonnet or "
-    "opus with effort high, and the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line "
-    "so the guard rule agent-role-model passes too (rule agent-model-cap, audit Explore row). The marker is part of "
-    "the fix only, never a reason to block or to allow. Otherwise answer {\"ok\": true}. Block only on "
+    "(haiku, or no model field, blocks; text in the brief does not count). One case passes: no model field and "
+    "the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line, since the spawn hook then fills "
+    "the model; the fix is the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line and no "
+    "model field, since the spawn hook fills the model and effort (rule agent-model-cap, audit Explore row). Otherwise answer {\"ok\": true}. Block only on "
     "a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "
     "{\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"}."
 )
@@ -271,12 +279,23 @@ def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no im
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
 
 
+# A pick that fits yes or no is nudged to that form (rule style-question-form). The clause is appended like
+# WIDENING_RULE; the hint is what the writer reads.
+YES_NO_CLAUSE = (
+    "Apart from `ok`, say whether the pick these writes ask fits a yes-or-no question: when it does, also add "
+    "\"yes_no\": true beside `ok` in your answer. It is never a reason to answer {\"ok\": false}."
+)
+YES_NO_HINT = (
+    "%s hint, not a refusal: this pick fits yes/no. Re-file it as one or more yes/no items. A shown option is never "
+    "dropped from an item (rule option-letters-frozen)." % QUESTION_RULE
+)
+
 # tool name -> (prompt, model row, timeout, rule, fallback reason)
 JUDGES = {
     "Agent": (SPAWN_PROMPT, SPAWN_ROW, None, SPAWN_RULE,  # None: main reads call_timeout() for this call
               "the spawn breaks the Explore row of agent-model-cap or tells a lane to write a page item "
-              "(an audit Explore: model sonnet or opus with effort high, and `" + EXPLORE_AUDIT_MARKER
-              + "` on the brief's first non-blank line)."),
+              "(an audit Explore: `" + EXPLORE_AUDIT_MARKER + "` on the brief's first non-blank line and no model field, "
+              "which the spawn hook fills)."),
     "AskUserQuestion": (QUESTION_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
                         "the question box misses an item of the question format."),
     DATA_TOOL: (PAGE_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
@@ -558,22 +577,35 @@ def names_page(args):
     return bool(NAMES_PAGE.search(brief))
 
 
+def filled_audit(args):
+    """True for a call with no model whose brief's first non-blank line carries the audit marker: the guard fills the audit
+    Explore row's model (spawn_fill), so no model rule is left to judge. Its callers have checked the role."""
+    if str(args.get("model") or "").strip():
+        return False
+    from guard_agent_spawn import marker_hits  # lazy: it imports guard_core, paid for only by an Explore with no model
+    return ("audit", None) in marker_hits(args.get("prompt"))
+
+
 def spawn_judged(args):
-    """True for the one spawn the model reads: an Explore spawn whose model field is missing or names haiku (the audit-Explore
-    row of agent-model-cap). A builder, reviewer, test-author or any other role, and an Explore on sonnet, opus or any other
-    model, pass with no call. explore_off_model is the wider test (neither sonnet nor opus) the override veto uses."""
+    """True for the one spawn the model reads: an Explore spawn whose model field names haiku, or is missing with no audit
+    marker (filled_audit), for the audit-Explore row of agent-model-cap. A builder, reviewer, test-author or any other
+    role, and an Explore on sonnet, opus or any other model, pass with no call. explore_off_model is the wider test
+    (neither sonnet nor opus, a filled audit aside) the override veto uses."""
     if str(args.get("subagent_type")).strip().lower() != "explore":
         return False
     model = str(args.get("model") or "").strip().lower()
+    if filled_audit(args):
+        return False
     return not model or "haiku" in model
 
 
 def explore_off_model(tool, args):
-    """True for an Explore spawn whose model field is neither sonnet nor opus: a model guard."""
+    """True for an Explore spawn whose model field is neither sonnet nor opus, and not left to the fill (filled_audit): a
+    model guard."""
     if tool != "Agent" or str(args.get("subagent_type")).strip().lower() != "explore":
         return False
     model = str(args.get("model") or "").lower()
-    return "sonnet" not in model and "opus" not in model
+    return "sonnet" not in model and "opus" not in model and not filled_audit(args)
 
 
 def refuse(payload, tool, args, rule, reason, verdict=None):
@@ -600,6 +632,13 @@ def refuse(payload, tool, args, rule, reason, verdict=None):
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                              "permissionDecision": "deny",
                                              "permissionDecisionReason": rule + ": " + text}}))
+    return 0
+
+
+def allow(context):
+    """Allow the call. A non-empty `context` is printed as PreToolUse additionalContext."""
+    if context:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": context}}))
     return 0
 
 
@@ -779,7 +818,7 @@ def main():
         if reask:
             full += "\n" + NONE_DIRECTION_RULE  # after `%`, so the rule's text never meets the formatter
         if widening:
-            full += "\n" + widening_rule()
+            full += "\n" + widening_rule() + "\n" + YES_NO_CLAUSE
         full += tail  # the past rulings stay right after the judge items' reply line
         if replies:
             check = REPLY_PROMPT % (ruled, json.dumps(replies, ensure_ascii=False))
@@ -805,6 +844,8 @@ def main():
     if error:
         print("call judge failed open: %s" % " ".join(str(error).split()), file=sys.stderr)
         return 0
+    # `widening` is true only for judged page writes with options, so a box never gets the hint.
+    hint = YES_NO_HINT if widening and verdict.get("yes_no") is True else ""
     if verdict.get("ok") is False:
         reason = verdict.get("reason")
         reason = reason if isinstance(reason, str) and reason.strip() else fallback
@@ -822,11 +863,11 @@ def main():
             reason = question_form.past_ruling_text(reason, ids, candidates, texts, verdict.get("questions"),
                                                     "\n".join(texts))
             if not reason:
-                return 0
+                return allow(hint)
         if units and not past and past_ruling_item(verdict, reason):
             reason = question_form.NO_RULING_NAMED_TEXT  # an item-8 answer that names no listed ruling: none of its words go in
         return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason, verdict)
-    return 0
+    return allow(hint)
 
 
 if __name__ == "__main__":
