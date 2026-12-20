@@ -2295,8 +2295,8 @@ class StepReadersOneHome(unittest.TestCase):
 
     def test_a_second_reader_in_a_kept_file_is_flagged_under_its_own_function(self):
         src = 'STEP_DIR = "roadmap/data/steps"\n\n\ndef _again():\n    return "roadmap/data/steps/x.json"\n'
-        hits, _ = scan({"hooks/override.py": src})
-        self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/override.py", "_again")])
+        hits, _ = scan({"hooks/guard_handoff.py": src})
+        self.assertEqual([pair for pair in hits if pair not in KEPT], [("hooks/guard_handoff.py", "_again")])
 
     def test_a_reader_through_build_load_with_a_bare_origin_roadmap_is_flagged(self):
         src = 'import build\n\n\ndef sync(root):\n    return build.load(build.Ref(root, "origin/roadmap"))\n'
