@@ -1,0 +1,11 @@
+{
+  "id": "own-record-writer-refuse-new-files",
+  "at": "2026-12-19T19:25:00-06:00",
+  "title": "Refuse a new capability file from a record-writer",
+  "ruling": "Item 1191 = a: a record-writer's new capability file is refused, and a builder writes it instead.",
+  "quote": "approved",
+  "source": "Owner, 19:25 CST Dec 19, in lane exempt-record-writer's chat (relayed by that lane), replying to option a: \"Refuse just those new files (recommended). A builder writes them instead, and builders are checked. Gain: a small change that refuses only the rare real case. Lose: a main session or a shell write can still get past it.\"",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "record-writer-prior-work-exempt"
+}
