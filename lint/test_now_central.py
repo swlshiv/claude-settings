@@ -23,7 +23,7 @@ added or dropped: each case's expected bytes hold the carriage returns its input
 
 The pointer cases check that each named file pins the code span it uses for the helper, and that the hook's
 printed line ends with the pointer constant the hook emits (hooks/local_time.py NOW_CENTRAL_POINTER). They also pin the
-whole fill sentence, in the hook's constant and in the time rule line of output-styles/shiv-stylisms.md.
+whole pointer sentence in the hook's constant, and the whole fill sentence in the time rule line of output-styles/shiv-stylisms.md.
 The guard case runs hooks/guard.py with the payload hooks/test_guard.py sends a Bash call. It does not import
 hooks/test_guard.py, whose import runs that suite's whole fixture build.
 
@@ -62,9 +62,12 @@ POINTER_FORMS = (
     ("skills/waiting-page/SKILL.md", "`~/.claude/bin/now-central --iso`"),
     ("agents/record-writer.md", "`~/.claude/bin/now-central --full`"),
 )
-# The fill sentence, pinned whole. The hook's pointer and the time rule line each carry it.
+# The fill sentence, pinned whole. The time rule line in output-styles/shiv-stylisms.md carries it.
 FILL_SENTENCE = "or write `@@NOW@@` through `now-central --fill`, never from memory."
-POINTER_TEXT = " Later times: run ~/.claude/bin/now-central %s" % FILL_SENTENCE
+# The hook's pointer, pinned whole. It names the send tools, which fill the mark themselves, so a session writes the mark in a send.
+POINTER_SENTENCE = ("Later times: run ~/.claude/bin/now-central. In a send_message, SendMessage or `mail send` write `@@NOW@@` "
+                    "and the clock fills it; elsewhere use `now-central --fill`. Never from memory.")
+POINTER_TEXT = " " + POINTER_SENTENCE
 STYLE_LINE = "Read a time from `~/.claude/bin/now-central` %s<!-- rule:style-time-central-24h -->" % FILL_SENTENCE
 # The pinned clock for the fill cases: 15:33 UTC is 09:33 CST, in winter time.
 FILL_INSTANT = "2026-12-02T15:33:00+00:00"

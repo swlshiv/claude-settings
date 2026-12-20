@@ -117,7 +117,6 @@
 - haiku-session-key-copied: the session key line is copied from decision_watch._seen_store_path with no stated reason (Stop reply judge hook) Fix: none — rare and harmless. Until: 2026-11-25
 - handoff-pointer-swept-compact: another session's compact reorient in one directory can sweep a /clear pointer, so clear names the newest handoff (SessionStart hook) Fix: none — rare and harmless. Until: 2026-11-19
 - handoff-pointers-age-out: pointers that have a handoff have no age rule; STALE_AGE is fixed at 30 days despite a raised cleanupPeriodDays (precompact_handoff.py) Fix: none — rare and harmless. Until: 2026-11-20
-- handoff-wake-misses-ready-forms: gh pr re''ady skips the CI wake, and gh pr ready 2>&1 reads the redirect as the selector (hooks/ci_wake.py) Fix: none — rare and harmless. Until: 2026-11-21
 - ci-scope-pipe-regex-quotes: the pipe regex in mods_step_problems ignores quotes and comments (lint/test_ci_scope.py) Fix: none — rare and harmless. Until: 2026-11-22
 - here-string-scan-quadratic: the PowerShell here-string match is quadratic on many unclosed openers; 20000 openers take 9 s (hooks/guard.py _HERE_STRING) Fix: none — rare and harmless. Until: 2026-11-23
 - heredoc-indented-close: _split_heredocs closes on an indented EOF after .strip(); bash does not, so later text is read as commands (guard_core)
@@ -402,7 +401,6 @@
 - ci-wait-failed-ready-opens: a failed ready call (a cloud 403) still opens a wait, since the ready result is not read (hooks/stall_watch.py ci_events). Decision: ci-wait-reads-run-status
 - ci-wait-wrapped-forms-unread: `(gh pr ready 5)`, `env X=1 gh pr ready 5` and `bash -c '...'` open no wait, and the same wrapped merge or close closes none (hooks/stall_watch.py shell_calls). Decision: ci-wait-reads-run-status
 - ci-wait-stop-hook-active-passes: stop_hook_active lets the next Stop through after one block, so a session can end with the wait still open (hooks/stall_watch.py). Decision: ci-wait-reads-run-status
-- ci-wait-ui-merge-closes-nothing: a merge made in the GitHub UI closes no wait, so the Stop blocks until a verdict or a check-in (hooks/stall_watch.py open_ci_wait). Decision: ci-wait-reads-run-status
 - ci-wait-failed-merge-closes: a failed or refused merge or close call still closes the wait, since its result is not read; the CI-wake notice still fires (hooks/stall_watch.py ci_events). Decision: ci-wait-reads-run-status
 - ci-wait-bare-closed-by-other-pr: a wait from a bare `gh pr ready` closes on a merge or close of any PR, so a merge of a different PR or of a branch closes it (hooks/stall_watch.py open_ci_wait). Decision: ci-wait-reads-run-status
 - ci-wait-agent-ready-passes-parent-stop: an agent's own `gh pr ready` sits in its transcript, and SubagentStop is another hook, so the parent's Stop never sees it (hooks/stall_watch.py module docstring; rare, the parent marks ready). Decision: ci-wait-reads-run-status

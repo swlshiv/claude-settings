@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The one home of the failed-run clear: does a run N of another event group clear a failed run R of the same workflow?
 
-merge/merge.py (Host.base_state) loads this file (`load_clear_rule`) and calls `judge`; actions/ci-alarm/alarm.sh calls this file as a command (`--judge`), which calls `judge` too. One rule, two callers.
+merge/merge.py (Host.base_state) loads this file through `load_clear_rule` (merge/merge_main_run.py) and calls `judge`; actions/ci-alarm/alarm.sh calls this file as a command (`--judge`), which calls `judge` too. One rule, two callers.
 
 The judgment of main (`judge`, `judge_main`, `red_jobs`, `red_job_names`, `breaking_run`, `blames`): from the runs of main, one page for each judged event (`within_full_lists`), and the jobs of those it reads, which runs decide, which are red
 and which job names are red. merge.py reads the runs and words the verdict; this file holds the selection. `judge` fetches nothing: the caller passes `jobs_of` and `text_of`, each None on a failed read (merge.py reads through its API client, the `--judge` command through `gh_jobs` and `gh_text`).

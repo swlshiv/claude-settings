@@ -1309,7 +1309,7 @@ MUTATIONS = [
     ("role-model: a reviewer's Round N of 3 line selects no round row, so a round 2 reviewer on sonnet is denied",
      'for kind, n in brief_markers(prompt) if kind.lower() == "round"]',
      'for kind, n in brief_markers("") if kind.lower() == "round"]', "guard",
-     'role-model: reviewer on sonnet with a Round 2 of 3 line is allowed'),
+     'role-model: reviewer on sonnet with a Round 2 of 3 line three is allowed'),
     ("role-model: the round 1 row is fixed to the fallback's round 1 sonnet, so a reviewer on sonnet with Round 1 of 3 walks past",
      'ROLE_REVIEWER_FREE_ROUNDS = ("2", "3")',
      'ROLE_REVIEWER_FREE_ROUNDS = ("1", "2", "3")', "guard",
@@ -1353,21 +1353,39 @@ MUTATIONS = [
      'named == top or row is None:',
      'row is None:', "guard",
      'role-model: builder on opus with no round line is denied under agent-model-cap, not this rule'),
-    ("role-model: the default model is ignored, so a builder with no model is denied under a sonnet default",
+    ("role-model: the default model is always read as set, so a spawn with no role and no model passes when the default is unset",
      '    if os.environ.get(ROLE_MODEL_ENV, "").strip():',
-     '    if False:', "guard", 'role-model: builder with no model is allowed when the default is sonnet'),
-    ("role-model: the agent file pin is ignored, so a reviewer with no model is denied",
+     '    if True:', "guard", 'role-model: a spawn with no role and no model is denied when the default is unset'),
+    ("role-model: the agent file pin is ignored, so a spawn with no role and no model is denied when no row names its role",
      '    if pinned:\n        return "", "", False',
      '    if False:\n        return "", "", False', "guard",
-     'role-model: reviewer with no model is allowed when the default is unset'),
-    ("role-model: the no-model deny is dropped, so a builder with no model and no default passes",
+     'role-model: a spawn with no role and no model is allowed when an agent file pins the role and no row names it'),
+    ("role-model: the no-model deny is dropped, so a spawn with no role and no model passes",
      '    return ROLE_NO_MODEL_REASON %',
      '    return "", "", False; ROLE_NO_MODEL_REASON %', "guard",
-     'role-model: builder with no model is denied when the default is unset'),
+     'role-model: a spawn with no role and no model is denied when the default is unset'),
     ("role-model: an unread table is not logged, so the pass leaves no trace",
      '    if role_unread:\n        record(',
      '    if False:\n        record(', "guard",
      'role-model: a missing decision file logs one unread line'),
+    # The remedy of each refusal branch: a step-up, a Workflow step-up, an above-row and a below-row refusal say what the
+    # fill can and cannot reach (step_up_remedy, role_model_one).
+    ("role-model: the step-up always takes the fill's sentence, so a call the hook cannot fill is told it is filled",
+     '    if hook_fill_model(pointer, role_model_table(pointer), role, prompt) == want:',
+     '    if True:', "guard",
+     "role-model: no decision record still refuses a round 2 reviewer on haiku at the step-up"),
+    ("step-up: a Workflow agent() step-up names no model to spawn with",
+     '        return " Spawn it with model %s." % want',
+     '        return ""', "guard",
+     "floor step-up: Workflow reviewer with a literal fix verifier and no model is denied, as round 2 is"),
+    ("role-model: an above-row refusal always takes the fill's remedy, so a call the hook cannot fill is not told to name a model",
+     '            remedy = ROLE_ABOVE_FILLED_REMEDY if filled else ROLE_ABOVE_UNFILLED_REMEDY',
+     '            remedy = ROLE_ABOVE_FILLED_REMEDY', "guard",
+     "role-model: Workflow Explore on sonnet with no marker is denied under agent-role-model"),
+    ("role-model: a below-row refusal always takes the fill's remedy, so a call the hook cannot fill is not told to name a model",
+     '                remedy = ROLE_BELOW_FILLED_REMEDY if filled else ROLE_BELOW_UNFILLED_REMEDY',
+     '                remedy = ROLE_BELOW_FILLED_REMEDY', "guard",
+     "role-model: a builder whose row is opus with no grant is spawned on sonnet, denied below its row, and names the role's model"),
     ("step-up: the line-start rows read the first line only, so a round line after the first line walks past",
      '            found = list(rx.finditer(brief))',
      '            found = list(rx.finditer(first))', "guard", 'floor step-up: round line after a lone quote on line two is denied'),
@@ -2553,11 +2571,11 @@ MUTATIONS = [
      '            if where and norm(rel).lstrip("/") in merge_route_paths(merge_conflicts(where) or ()):', '            if False:', "guard",
      "test-author: Edit of a product file its merge conflicts is allowed"),
     ("test-author: the merge route is given to a merge with no test path conflicted",
-     '    if not any(is_test_rel(path) or is_mutation_test_rel(path) for path in conflicts):', '    if False:', "guard",
+     '    return any(is_builder_test_rel(path) for path in conflicts)', '    return True', "guard",
      "test-author: Edit of a product file its merge conflicts, with no test path conflicted, is refused"),
     ("test-author: a merge whose only test path is a mutation test is given no merge route",
-     '    if not any(is_test_rel(path) or is_mutation_test_rel(path) for path in conflicts):',
-     '    if not any(is_test_rel(path) for path in conflicts):', "guard",
+     '    return any(is_builder_test_rel(path) for path in conflicts)',
+     '    return any(is_test_rel(path) for path in conflicts)', "guard",
      "test-author: Edit of a product file its merge conflicts, beside a conflicted hooks/mutate_guard.py, is allowed"),
     ("role-diff: a test-author's commit gives the merge route to a merge with no test path conflicted",
      '        if role == AUTHOR_ROLE and all(norm(n) in merge_route_paths(conflicts) for n in names):',
@@ -3465,10 +3483,6 @@ MUTATIONS = [
      '            if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):',
      '            if True or _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):', "guard",
      "a lane's push that names roadmap is refused"),
-    ("roadmap-one-writer: a set_session_tags call after a lane's record is ignored",
-     '            if tags is not None and not tagged_after:',
-     '            if tags is not None:', "guard",
-     "roadmap-one-writer handoff: a lane record with a set_session_tags call after it is refused"),
     ("roadmap-one-writer: a push never counts as reaching the record branch",
      '            if not {record, DEFAULT_RECORD_BRANCH} & set(destinations):',
      '            if not set() & set(destinations):', "guard",
@@ -3492,14 +3506,14 @@ MUTATIONS = [
      "a push two shells down, after a cd in the outer script, is judged by the folder it moved to"),
     ("record-reason: the folder refusal reads the generic record reason",
      '    if matched.startswith(RECORD_FOLDER_MATCH):', '    if False:', "guard", "naming the folder"),
-    ("roadmap-one-writer: a set_session_tags call on another session voids the own proof",
+    ("trust-card-in-build: a set_session_tags call on another session voids the own proof",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if True:', "guard",
-     "a lane's own handoff is allowed after a tag call on another session"),
-    ("roadmap-one-writer: a set_session_tags call with no id list is ignored, so the proof stands",
+     "after an untagged read and then a set_session_tags call on another session allows"),
+    ("trust-card-in-build: a set_session_tags call with no id list is ignored, so the proof stands",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if isinstance(ids, list) and own_id in ids:', "guard",
-     "a lane record with a set_session_tags call that names no sessions is refused"),
+     "after an untagged read and a set_session_tags call that names no sessions is refused"),
     ("roadmap-one-writer: HEAD as a destination is not resolved to the current branch",
      '    if target in ("HEAD", "@"):\n        return _push_current_branch(cwd)',
      '    if False:\n        return _push_current_branch(cwd)', "guard",
@@ -3565,14 +3579,6 @@ MUTATIONS = [
      '    walk = _git(root, "rev-list", "--parents", "refs/remotes/" + remote + "/" + destination + ".." + source, "--")',
      '    walk = _git(root, "rev-list", "--parents", destination + ".." + source, "--")', "guard",
      "roadmap-one-writer handoff: a lane cut from an unpushed local roadmap is refused"),
-    ("roadmap-one-writer handoff: the lane tag is not checked, so a coordinator's push may hand off a lane's slug",
-     '            lane = tags is not None and LANE_TAG in tags',
-     '            lane = tags is not None', "guard",
-     "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
-    ("roadmap-one-writer handoff: the lane-or-local guard reads any tag as a lane, so a coordinator's push may hand off a lane's slug",
-     '            if ((lane or local) and len(destinations) == 1 and root',
-     '            if ((tags is not None or local) and len(destinations) == 1 and root', "guard",
-     "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
     # RULE simulator-boot-bypass (decision sim-test-is-the-one-boot-path, ruling 4). Each mutant breaks one arm.
     ("simulator-boot-bypass: a raw simctl boot is never read",
      '        if _simctl_boot_args(word, rest) is not None:\n            return',
@@ -4328,8 +4334,10 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_branch_worktree.py": ["branch-worktree"],
     # hooks/guard_merge.py reads the commit message that the case-new-searched check reads (guard_search_claim.case_new_hit).
     # The octopus-push reader (octopus_push_hit) holds the drops-lines-trailer push refusal too, so its families meet the
-    # guard_merge mutants.
-    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push", "refuter-line-unread"],
+    # guard_merge mutants. The header-stamp reader (header_text_hit, which send_message and mail send both call) and the lane
+    # SendMessage reader (agent_send_hit) hold the message-time and sendmessage-session-id families.
+    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push", "refuter-line-unread",
+                             "message-time-matches-clock", "sendmessage-session-id"],
     "hooks/guard_mask_script.py": ["mask-script"],
     "hooks/guard_argv.py": ["argv"],
     "hooks/guard_review_log.py": ["review-log"],
@@ -4340,6 +4348,10 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_impeccable.py": ["impeccable"],
     # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
     "hooks/guard_simulator.py": ["simulator"],
+    # hooks/guard_inject.py holds the prior-work block the guard writes into a spawn's prompt (rule spawn-searches-existing-builds,
+    # option C). Its cases are in hooks/test_guard_inject.py, which CI runs whole. The role-model section holds the cost case
+    # for its one search process in a git repo.
+    "hooks/guard_inject.py": ["role-model"],
     # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet these family sections.
     # copy-of: hooks/test_guard.py: keys of FAMILIES, not importable (its cases run on import); test_mutate_ci checks each key
     "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-ruling-home", "handoff-plan-unread",
@@ -4390,6 +4402,8 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_search_claim.py holds the send-time Sheet check rule, the gripe check rule and the case-new-searched rule.
     # Its mutants meet the search-claim-matches-search, check-before-add, case-new-searched and refuter-line-unread sections.
     "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add", "case-new-searched", "refuter-line-unread"],
+    # hooks/guard_pick_cite.py holds the pick-cites-ruling rule: a coordinator's pick cites a ruling or says `no ruling found:`.
+    "hooks/guard_pick_cite.py": ["pick-cites-ruling"],
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
@@ -4400,6 +4414,9 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
+    # hooks/guard_send_verdict.py holds the verdict-claim rule: a send that forecasts a check's verdict needs its run this turn
+    # or a cite. Its mutants meet that family's section (tests/guard/s43896-verdict-claim-send.py).
+    "hooks/guard_send_verdict.py": ["verdict-claim-needs-run"],
 }
 # Suites a row's module never runs (step mutation-tests-for-cost). merge/test_merge.py times out at 180 s on the clean
 # source. The other three assert on guard.py's own text, which the report's ast.unparse copy drops comments from, so each
@@ -4630,7 +4647,7 @@ def replay_main(argv) -> int:
     parser.add_argument("--profile", required=True, choices=sorted(REPLAY_PROFILES))
     parser.add_argument("--prs", type=int, default=20, help="how many of the newest merged pull requests")
     parser.add_argument("--limit", type=int, default=20, help="mutants per pull request")
-    parser.add_argument("--suite-timeout", type=float, default=120, help="seconds before a suite run is killed")
+    parser.add_argument("--suite-timeout", type=float, default=None, help="seconds before a suite run is killed (none: only the hang stop ends it)")
     parser.add_argument("--jobs", type=int, default=None)
     parser.add_argument("--pr-budget", type=float, default=None, metavar="SECONDS",
                         help="mutants not started this long after a pull request began count as not_run")
@@ -4697,7 +4714,7 @@ def changed_main(argv) -> int:
     parser.add_argument("--budget", type=float, default=None, metavar="SECONDS",
                         help="a wall deadline: after this long from the start of the run, suites still running are killed and "
                              "mutants not finished count as not_run")
-    parser.add_argument("--suite-timeout", type=float, default=120, help="seconds before a suite run is killed")
+    parser.add_argument("--suite-timeout", type=float, default=None, help="seconds before a suite run is killed (none: only the hang stop ends it)")
     parser.add_argument("--jobs", type=int, default=None)
     parser.add_argument("--log", default=None, metavar="PATH", help="write the totals as one JSON file")
     args = parser.parse_args(argv)
@@ -4793,7 +4810,7 @@ def known_defects_main(argv) -> int:
     add_profile_group(parser)
     parser.add_argument("--base", default=None, metavar="REF",
                         help="a git ref whose list the head list must not drop an id from, unless a commit names it in a trailer")
-    parser.add_argument("--suite-timeout", type=float, default=120, help="seconds before a suite run is killed")
+    parser.add_argument("--suite-timeout", type=float, default=None, help="seconds before a suite run is killed (none: only the hang stop ends it)")
     parser.add_argument("--log", default=None, metavar="PATH", help="write the results as one JSON file")
     args = parser.parse_args(argv)
     if not os.path.exists(args.list_path):
@@ -5339,6 +5356,34 @@ def _profile_of(item: str, root: str, cache: dict):
 
 
 SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file
+# The suites that read every path, whatever the diff picks: a queue run adds them to the list. ci-scope.sh reads this literal by ast
+# (its wrapper unions it into the padded list), so it stays one plain tuple of strings. lint/test_ci_scope.py WholeTreeCensus keeps it
+# equal to the suites that list the repository's own files, so a suite that reads a folder no import reaches is named here.
+WHOLE_TREE_SUITES = (
+    "actions/code-check/test_action.py", "actions/ste-lint/test_action.py", "hooks/test_agent_brief.py",
+    "hooks/test_call_judge.py", "hooks/test_checks_never_raise.py", "hooks/test_checks_never_raise_reach.py",
+    "hooks/test_daily_note.py", "hooks/test_guard.py", "hooks/test_guard_beat.py",
+    "hooks/test_judge_fail_alert.py", "hooks/test_mutate_ci.py",
+    "hooks/test_mutate_shared.py", "hooks/test_nowindow.py", "hooks/test_precompact_handoff.py",
+    "hooks/test_refresh_whole.py", "hooks/test_session_start.py", "hooks/test_stall_watch_stop.py",
+    "hooks/test_start_check.py", "hooks/test_wrappers.py", "lint/test_check_agent_models.py",
+    "lint/test_check_comment_narration.py", "lint/test_check_glossary.py", "lint/test_check_hook_stubs.py",
+    "lint/test_check_landed_dirs.py", "lint/test_check_mod_versions.py", "lint/test_check_mutant_anchors.py",
+    "lint/test_check_project_ops_roles.py",
+    "lint/test_check_python_floor.py", "lint/test_check_record_slugs.py", "lint/test_check_red_run.py",
+    "lint/test_check_ruling_kind.py", "lint/test_check_silent_undo.py", "lint/test_check_skill_model_rows.py",
+    "lint/test_check_stable_readers.py", "lint/test_checks_step_scope.py", "lint/test_ci_job.py",
+    "lint/test_ci_scope.py", "lint/test_compliance_probes.py", "lint/test_guard_inputs.py", "lint/test_guard_log_report.py",
+    "lint/test_hang_shell.py",
+    "lint/test_hook_catalog.py", "lint/test_lane_touched_fetch.py", "lint/test_layout.py", "lint/test_no_window_spawn.py", "lint/test_ready_rows_lockstep.py",
+    "lint/test_report_guard_cannot.py", "lint/test_report_guard_review.py", "lint/test_report_guard_stamped.py",
+    "lint/test_retired_names.py", "lint/test_retired_repos.py", "lint/test_ruled_store.py",
+    "lint/test_scope_differential.py", "lint/test_stale_cites.py", "lint/test_touched_tests.py", "lint/test_windows_split.py",
+    "merge/test_combine_train.py", "merge/test_lane_lint.py", "merge/test_launch.py", "merge/test_ledger_out.py",
+    "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_review_tally.py",
+    "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
+    "skills/project-ops/tests/test_scaffold.py",
+)
 
 
 def scope_readers(tracked, root: str, cache: dict) -> set:
@@ -5727,25 +5772,21 @@ def run_suite(suite: str, variable: str, copy_path: str, config_dir: str, only=N
     if only:
         env["MUTATE_ONLY"] = only  # the suites run just the cases whose name holds this
     # stderr goes to a temp file, not a pipe: test_guard.py leaves a `sleep 300` that holds the suite's
-    # stderr (spawn_live_parent), and run() waits for a pipe's EOF. Measured: every mutant took 306 s.
-    # A file has no EOF to wait for. It is read after the run, only for unittest's ERROR blocks.
+    # stderr (spawn_live_parent), and a pipe's read waits for its EOF. Measured: every mutant took 306 s.
+    # A file has no EOF to wait for. It is read after the run, only for unittest's ERROR blocks. The run
+    # has no time cap: only the hang stop ends a suite (mutate_shared.run_in_group).
     with tempfile.TemporaryFile() as errors:
         started = time.monotonic()
-        try:
-            result = _nowindow.run(
-                # text=True keeps the default decoding: the child inherits env, so both sides share one encoding.
-                [sys.executable, suite], stdout=subprocess.PIPE, stderr=errors, text=True,
-                env=env, timeout=3600,  # interim stopgap, owner 12:11 CST Nov 10, decision ci-job-caps, ends with step time-pinned-tests-go
-            )
-        except subprocess.TimeoutExpired:
-            # A suite past its cap is its mutant's verdict, a timeout: the caller scores it and runs on.
+        code, out, stopped = mutate_shared.run_in_group([sys.executable, suite], None, env=env, stderr=errors)
+        if stopped:
+            # A suite the hang stop ended is its mutant's verdict, a timeout: the caller scores it and runs on.
             return mutate_shared.timed_out_run(time.monotonic() - started)
         errors.seek(0)
         error_text = errors.read().decode("utf-8", "replace")
-    lines = result.stdout.splitlines()
+    lines = out.splitlines()
     red = [line for line in lines if line.startswith("FAIL")]
     ran = mutate_shared.case_lines(lines)
-    return result.returncode, red, ran, mutate_shared.diagnostic_lines(result.stdout + "\n" + error_text)
+    return code, red, ran, mutate_shared.diagnostic_lines(out + "\n" + error_text)
 
 
 def mutation_parts(entry):
@@ -5838,6 +5879,10 @@ GUARD_READ_FOLDERS = ("lint", "janitor", "skills", "testing")
 # lay_out_guard_reads copies them, and the saved-verdict key digests the same files.
 GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "merge.py"),
                     os.path.join("merge", "merge_lane_lint.py"),
+                    os.path.join("merge", "merge_prose_judge.py"),
+                    os.path.join("merge", "merge_main_run.py"),
+                    os.path.join("merge", "merge_audit_prs.py"),
+                    os.path.join("merge", "merge_lost_work.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),

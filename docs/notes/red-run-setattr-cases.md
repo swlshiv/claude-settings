@@ -1,0 +1,1 @@
+- red-run-setattr-cases: `check_red_run` cannot cite the `RowTests` cases that are generated with `setattr`. Seen: 2026-12-17 x1

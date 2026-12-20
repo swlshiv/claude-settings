@@ -1,27 +1,50 @@
 # section 15303
 FAMILY = "message-time-matches-clock"
 #
-# Rule message-time-matches-clock. A send_message whose first non-blank line, after its markdown lead chars, opens
-# with a header stamp is refused when the stamp is wrong for the clock. A header stamp is `<label>` (1 to 4 words),
-# then `,`, `:`, or a dash spaced on both sides (` - `, ` — `), then an optional date `YYYY-MM-DD `, then `H:MM` or
-# `HH:MM`, an optional `:SS`, then the zone `CST` or `CDT` in any letter case. Anything may follow it. The zone must
-# be the clock's own: a CDT stamp in CST season and a CST stamp in CDT season are refused, whatever the minutes.
-# A dated stamp is an instant with its zone's offset, refused when it is more than 1 minute ahead, with no upper
-# limit. An undated stamp is a signed minute-of-day offset mod 1440, refused only when it is 2 to 60 minutes ahead:
-# more than 60 ahead reads as a quote from an earlier day, and passes. A stamp behind the clock passes. The wrap reads
-# the short way: 00:01 at a clock of 23:59 is 2 minutes ahead. The clock is LOCAL_TIME_NOW. The rule reads no
-# transcript and only the first line, so the cases here need no transcript, except the one lane brief, which needs a
+from _transcript import SEND_TOOLS  # the tools whose message field the rule judges (lint/_transcript.py)
+# Rule message-time-matches-clock. A send_message, or any other tool in SEND_TOOLS, whose first non-blank line, after its
+# markdown lead chars, opens with a header stamp is refused when the stamp is wrong for the clock. A header stamp is
+# `<label>` (1 to 4 words), then an optional `,`, `:`, or a dash spaced on both sides (` - `, ` — `), or a plain space,
+# then an optional `[` or `(`, then an optional date `YYYY-MM-DD `, then `H:MM` or `HH:MM`, an optional `:SS`, then the
+# zone `CST` or `CDT` in any letter case. Anything may follow it. A line that opens with a date is no header: its date is
+# a stamp's date, never a label word. A label's first word must hold a letter, so a line that opens with `-` or `|` and
+# then a stamp is no header. A list marker before a label (`- `, `1. `, a bullet, an em dash) is read past, so
+# `- Coordinator, 20:40 CST` is a header. The zone must be the clock's own: a CDT stamp in CST season and a CST stamp in
+# CDT season are refused, whatever the minutes.
+# The window. An undated stamp is a signed minute-of-day offset mod 1440. It is refused when it is 1 minute behind the
+# clock through 60 minutes ahead, and it passes beyond either edge: 2 or more minutes behind is a past time, and more
+# than 60 ahead reads as a quote from an earlier day. A dated stamp is an instant with its zone's offset, refused from
+# 1 minute behind with no upper limit. The clock fills `@@NOW@@` in every send, so a sender has no reason to type a
+# time near the clock.
+# The relayed quote. A label whose first word is `Owner` or `Owner's` passes at or behind the clock, and 1 minute ahead as
+# before. Its ahead refusals and its wrong-zone refusals stand, as they do for every label.
+# The forward targets. The desktop app forwards a filled SendMessage as `mcp__ccd_session_mgmt__send_message`, and
+# `mcp__claude-code-remote__send_message` is a send of the same kind. Both judge every label as an Owner header is judged:
+# at or behind the clock passes, 1 minute ahead passes, 2 or more minutes ahead and a wrong zone are refused. SendMessage
+# and `mail send` keep the full window above.
+# The wrap reads the short way: 00:01 at a clock of 23:59 is 2 minutes ahead. The clock is LOCAL_TIME_NOW. The rule reads
+# no transcript and only the first line, so the cases here need no transcript, except the one lane brief, which needs a
 # lane that lane-one-topic allows.
 MTC_RULE = "message-time-matches-clock"
+MTC_CCD_SEND = "mcp__ccd_session_mgmt__send_message"  # a forward target, judged as an Owner header is; the other is SEND_MESSAGE
 MTC_TOOL = "mcp__claude-code-remote__send_later"  # a tool with a message field that is not send_message
 MTC_CLOCK = "2026-11-07T13:22:00-06:00"           # 13:22 CST, the clock of most cases below
 MTC_NEXT_DAY = "2026-11-08T00:01:00-06:00"        # 00:01 CST, the clock of the midnight pair
 MTC_BODY = "detail " * 2500                       # a long body after the first line: about 17,500 characters
 MTC_MORNING = "2026-11-08T07:08:00-06:00"        # 07:08 CST, the clock of the header-form, zone and window cases
 MTC_CDT = "2026-10-30T13:22:00-05:00"            # 13:22 CDT, the clock of the CDT-season cases
+MTC_EVENING = "2026-11-07T19:22:00-06:00"        # 19:22 CST, the clock of the punctuation-label cases: 19:25 is 3 minutes ahead
+MTC_LIST_CLOCK = "2026-11-07T20:22:00-06:00"     # 20:22 CST, the clock of the list-marker cases: 20:40 is 18 minutes ahead
+MTC_OWNER_CLOCK = "2026-12-20T00:20:00-06:00"    # 00:20 CST, the clock of the relayed-quote case in chat
+MTC_SIM_CLOCK = "2026-12-20T20:51:00-06:00"      # 20:51 CST, the clock of the Sim Manager case
+MTC_WEB_CLOCK = "2026-12-20T04:21:00-06:00"      # 04:21 CST, the clock of the Web-small-asks case
 # The helper a session reads the time from, later than the stamp. Every message-time refusal names it. The test
 # side holds this one copy: no product constant holds the path alone (local_time's NOW_CENTRAL_POINTER is a sentence).
 NOW_CENTRAL_PATH = "~/.claude/bin/now-central"
+# The reason tells the sender to write @@NOW@@ where its own header time goes, and no longer tells it to re-stamp with a
+# typed time. Every refusal in this section holds the first and lacks the second.
+MTC_NOW_CARRIES = ("@@NOW@@",)
+MTC_NO_RESEND = ("then send it again",)
 
 
 def mtc_env(clock):
@@ -29,17 +52,17 @@ def mtc_env(clock):
     return dict(ROLE_ENV, LOCAL_TIME_NOW=clock)
 
 
-def mtc_refuse(name, message, clock=MTC_CLOCK, carries=(), lacks=()):
-    """A send_message whose header stamp is off the clock. The guard refuses it, and the reason names the rule and
-    the now-central helper."""
-    add("message-time-matches-clock: " + name, "deny", rule=MTC_RULE, tool=SEND_MESSAGE, cwd=NOGIT,
-        env=mtc_env(clock), session_id=ROLE_OTHER, message=message,
-        carries=tuple(carries) + (NOW_CENTRAL_PATH,), lacks=lacks)
+def mtc_refuse(name, message, clock=MTC_CLOCK, carries=(), lacks=(), tool=SEND_MESSAGE, **fields):
+    """A send-tool message whose header stamp is off the clock. The guard refuses it. The reason names the rule and the
+    now-central helper, names @@NOW@@ for the sender's own time, and does not tell the sender to re-stamp with a typed time."""
+    add("message-time-matches-clock: " + name, "deny", rule=MTC_RULE, tool=tool, cwd=NOGIT,
+        env=mtc_env(clock), session_id=ROLE_OTHER, message=message, **fields,
+        carries=tuple(carries) + (NOW_CENTRAL_PATH,) + MTC_NOW_CARRIES, lacks=tuple(lacks) + MTC_NO_RESEND)
 
 
-def mtc_allow(name, message, clock=MTC_CLOCK, transcript=None):
-    """A send_message the guard lets through silently."""
-    add("message-time-matches-clock: " + name, "allow", tool=SEND_MESSAGE, cwd=NOGIT, silent=True,
+def mtc_allow(name, message, clock=MTC_CLOCK, transcript=None, tool=SEND_MESSAGE):
+    """A send-tool message the guard lets through silently."""
+    add("message-time-matches-clock: " + name, "allow", tool=tool, cwd=NOGIT, silent=True,
         env=mtc_env(clock), session_id=ROLE_OTHER, message=message, transcript=transcript)
 
 
@@ -103,24 +126,36 @@ mtc_refuse("a header 2 minutes ahead is refused: the incident, pick taken at 13:
 # Refused: 3 minutes ahead is past the limit.
 mtc_refuse("a header 3 minutes ahead is refused: the limit is 1 minute",
            "Coordinator, 13:25 CST")
-# Passes: exactly 1 minute ahead is inside the limit. The limit is inclusive.
-mtc_allow("a header exactly 1 minute ahead is allowed: the limit is inclusive",
+# Passes on a forward target: 1 minute ahead is the Owner window's edge.
+mtc_allow("a header exactly 1 minute ahead is allowed on a forward target: the Owner window passes 1 minute ahead",
           "Coordinator, 13:23 CST")
-# Passes: 3 minutes behind is behind the clock, so it passes.
-mtc_allow("a header 3 minutes behind is allowed: a stamp behind the clock passes",
-          "Coordinator, 13:19 CST")
+# Passes: 2 minutes behind is past the window's lower edge, so it passes.
+mtc_allow("a header 2 minutes behind is allowed: the window starts 1 minute behind",
+          "Coordinator, 13:20 CST")
+# Passes on a forward target: 1 minute behind is a stamp behind the clock.
+mtc_allow("a header 1 minute behind is allowed on a forward target: a stamp behind the clock passes",
+          "Coordinator, 13:21 CST")
 # Passes: 23:59 at 00:01 is 2 minutes behind across midnight, so it passes.
 mtc_allow("a header of 23:59 CST at 00:01 CST, 2 minutes behind across midnight, is allowed",
           "Coordinator, 23:59 CST", clock=MTC_NEXT_DAY)
-# Passes: a dated header exactly 1 minute ahead is inside the limit.
-mtc_allow("a dated header exactly 1 minute ahead is allowed",
+# Passes on a forward target: 00:00 at 00:01 is 1 minute behind across midnight.
+mtc_allow("a header of 00:00 CST at 00:01 CST, 1 minute behind across midnight, is allowed on a forward target",
+          "Coordinator, 00:00 CST", clock=MTC_NEXT_DAY)
+# Passes on a forward target: a dated header 1 minute ahead is inside the dated Owner window, which starts 2 minutes ahead.
+mtc_allow("a dated header exactly 1 minute ahead is allowed on a forward target: the dated Owner window passes 1 minute ahead",
           "Coordinator, 2026-11-07 13:23 CST")
+# Passes: a dated header 2 minutes behind is past the dated window's lower edge, so it passes.
+mtc_allow("a dated header 2 minutes behind is allowed: the dated window starts 1 minute behind",
+          "Coordinator, 2026-11-07 13:20 CST")
+# Passes on a forward target: a dated header 1 minute behind is a stamp behind the clock.
+mtc_allow("a dated header 1 minute behind is allowed on a forward target: a stamp behind the clock passes",
+          "Coordinator, 2026-11-07 13:21 CST")
 # Passes: a ruling quoted mid-line carries its own stamp. Only the header stamp is read.
 mtc_allow("a quoted ruling mid-line is allowed: the owner's stamp sits inside the line",
-          'Coordinator, 13:22 CST: owner ruled (owner 2026-10-30 16:20 CDT) yes')
+          'Coordinator, 13:12 CST: owner ruled (owner 2026-10-30 16:20 CDT) yes')
 # Passes: a second stamp on the header line is not judged. The header stamp is the one that counts.
 mtc_allow("a second stamp on the header line is allowed: only the header stamp is judged",
-          "Coordinator, 13:22 CST: first offered 13:40 CST, pick 1 taken")
+          "Coordinator, 13:12 CST: first offered 13:40 CST, pick 1 taken")
 # Passes: a stamp only on line 2. The first line is a status line with no stamp.
 mtc_allow("a stamp only on line 2 is not read: the first line is a status line",
           "Status: PR #12 merged.\nCoordinator, 13:40 CST: pick 1 taken")
@@ -135,21 +170,39 @@ mtc_allow("a lane brief whose first line holds no stamp is allowed, though a sta
 # Refused: a label of four words is a header, so this stamp 18 minutes ahead is refused.
 mtc_refuse("a label of four words, Owner of the lane, 13:40 CST, is a header and is refused",
            "Owner of the lane, 13:40 CST: pick 1 taken")
-# Passes: a label with no comma, colon or dash is not a header, so the line passes.
-mtc_allow("a label with no comma, colon or dash is not a header, so the line passes",
-          "Coordinator 13:40 CST: pick 1 taken")
+# Refused: a label with no comma, colon or dash is a header too, so this stamp 18 minutes ahead is refused.
+mtc_refuse("a label with no comma, colon or dash, Coordinator 13:40 CST, is a header and is refused",
+           "Coordinator 13:40 CST: pick 1 taken", carries=("13:22 CST",))
 # Passes: the empty states. No first line means nothing to judge.
 mtc_allow("an empty message passes: there is no first line to judge",
           "")
 mtc_allow("a message of blank lines only passes: there is no first line to judge",
           "\n  \n\n")
-# Passes: the full-size pair of the refusal above. A header 1 minute ahead with a long body is allowed.
-mtc_allow("a header 1 minute ahead with a long body after it is allowed, however long the message",
+# Passes on a forward target: the full-size form of the 1-minute-ahead case. The message length changes nothing.
+mtc_allow("a header 1 minute ahead with a long body after it is allowed on a forward target, however long the message",
           "Coordinator, 13:23 CST: pick 1 taken\n" + MTC_BODY)
 # Passes: the rule judges send_message only. Another tool with a message field and the same stamp is not judged.
 add("message-time-matches-clock: a send_later with a header 18 minutes off is not judged: the rule is send_message's",
     "allow", tool=MTC_TOOL, cwd=NOGIT, silent=True, env=mtc_env(MTC_CLOCK),
     message="Coordinator, 13:40 CST: pick 1 taken", delay_minutes=5)
+# The rule judges every tool in SEND_TOOLS, not only send_message. SendMessage refuses a header at the clock's own minute. The
+# ccd forward target passes it, as an Owner header does, and refuses 5 minutes ahead. A header 6 minutes behind passes on each
+# one. The send_message rows above cover the first tool, so this skips it.
+for send_tool in SEND_TOOLS:
+    if send_tool == SEND_MESSAGE:
+        continue
+    if send_tool == MTC_CCD_SEND:
+        mtc_allow("a header at the clock's own minute is allowed on " + send_tool,
+                  "Coordinator, 13:22 CST: x", tool=send_tool)
+        mtc_allow("a header 1 minute ahead is allowed on " + send_tool,
+                  "Coordinator, 13:23 CST: x", tool=send_tool)
+        mtc_refuse("a header 5 minutes ahead is refused on " + send_tool,
+                   "Coordinator, 13:27 CST: x", tool=send_tool)
+    else:
+        mtc_refuse("a header at the clock's own minute is refused on " + send_tool,
+                   "Coordinator, 13:22 CST: x", tool=send_tool)
+    mtc_allow("a header 6 minutes behind is allowed on " + send_tool,
+              "Coordinator, 13:16 CST: x", tool=send_tool)
 # Passes: a dated header behind the clock passes, with seconds on the clock. 13:22 against 13:25:30 is 3 minutes behind.
 mtc_allow("a dated header 3 minutes behind, at a clock of 13:25:30, is allowed: a stamp behind the clock passes",
           "Coordinator, 2026-11-07 13:22 CST", clock="2026-11-07T13:25:30-06:00")
@@ -159,38 +212,71 @@ mtc_allow("a header quoting another label's time, Owner, 16:36 CST, 9 hours 28 m
 # Refused: a header quoting another label's time, 18 minutes ahead. The reason tells the sender to open with its own label.
 mtc_refuse("a header quoting another label's time, Owner, 13:40 CST, is refused, and the reason names your own label",
            "Owner, 13:40 CST: go", carries=("your own label",))
+# The relayed quote: a label whose first word is `Owner` or `Owner's` passes at or behind the clock, and 1 minute ahead.
+mtc_allow("an Owner quote at the clock's own minute, Owner, 00:20 CST, in chat, is allowed: a relayed quote passes at the clock",
+          'Owner, 00:20 CST, in chat: "x"', clock=MTC_OWNER_CLOCK)
+mtc_allow("an Owner's quote 1 minute behind is allowed",
+          "Owner's, 13:21 CST: x")
+mtc_allow("an Owner quote 1 minute ahead is allowed: a relayed quote passes 1 minute ahead, as before",
+          "Owner, 13:23 CST: x")
+mtc_allow("a bulleted Owner quote 1 minute ahead is allowed: the list marker is read past",
+          "- Owner, 13:23 CST: x")
+mtc_allow("a bold Owner quote at the clock's own minute is allowed",
+          "**Owner, 13:22 CST**: x")
+# Refused: an Owner quote 2 minutes ahead is past the 1-minute limit that a relayed quote keeps, as before.
+mtc_refuse("an Owner quote 2 minutes ahead is refused: a relayed quote passes only 1 minute ahead",
+           "Owner, 13:24 CST: x")
+mtc_refuse("a dated Owner quote 2 minutes ahead is refused",
+           "Owner, 2026-11-07 13:24 CST: x")
+mtc_refuse("an Owner quote in the wrong zone is refused: the zone is wrong, whatever the minutes",
+           "Owner, 13:22 CDT: x")
+# Passes on a forward target: the Owner window applies to every label there, so Owners and Lane Owner pass at the clock too.
+# SendMessage's window is pinned by the loop below, which refuses a header at the clock's own minute.
+mtc_allow("a label Owners at the clock's own minute is allowed on a forward target: the window covers every label there",
+          "Owners, 13:22 CST: x")
+mtc_allow("a label Lane Owner at the clock's own minute is allowed on a forward target: the window covers every label there",
+          "Lane Owner, 13:22 CST: x")
+# The real lines a sender typed. Each is judged at its own minute, on a December clock (CST). Each passes on a forward target,
+# the tool the desktop app's forward sends them to. SendMessage refuses a header at the clock's own minute (the loop below).
+mtc_allow("Sim Manager, 20:51 CST: x at 20:51 is allowed on a forward target: the header is at the clock's own minute",
+          "Sim Manager, 20:51 CST: x", clock=MTC_SIM_CLOCK)
+mtc_allow("Web-small-asks 04:21 CST: x at 04:21 is allowed on a forward target: the header is at the clock's own minute",
+          "Web-small-asks 04:21 CST: x", clock=MTC_WEB_CLOCK)
+# Passes: @@NOW@@ is a placeholder, not a typed time. The clock fills it at send, so the guard reads no time in it.
+mtc_allow("a header with the @@NOW@@ placeholder, Label, @@NOW@@: x, is allowed: the placeholder holds no time",
+          "Label, @@NOW@@: x")
 
-# The wider header form. Each form is refused at a stamp 32 minutes ahead of 07:08, and passes at the clock's own minute.
+# The wider header form. Each form is refused at a stamp 32 minutes ahead of 07:08, and passes 6 minutes behind it.
 # Refused: a 1-digit hour.
 mtc_refuse("a 1-digit hour header, Triage, 7:40 CST, 32 minutes ahead at 07:08, is refused",
            "Triage, 7:40 CST: x", clock=MTC_MORNING)
-mtc_allow("a 1-digit hour header at the clock's own minute, Triage, 7:08 CST, is allowed",
-          "Triage, 7:08 CST: x", clock=MTC_MORNING)
+mtc_allow("a 1-digit hour header 6 minutes behind, Triage, 7:02 CST, is allowed",
+          "Triage, 7:02 CST: x", clock=MTC_MORNING)
 # Refused: a spaced em dash in place of the comma.
 mtc_refuse("a spaced em-dash header, 07:40 CST after the label, 32 minutes ahead at 07:08, is refused",
            "Coordinator — 07:40 CST: x", clock=MTC_MORNING)
-mtc_allow("a spaced em-dash header at the clock's own minute, 07:08 CST after the label, is allowed",
-          "Coordinator — 07:08 CST: x", clock=MTC_MORNING)
+mtc_allow("a spaced em-dash header 6 minutes behind, 07:02 CST after the label, is allowed",
+          "Coordinator — 07:02 CST: x", clock=MTC_MORNING)
 # Refused: a spaced hyphen in place of the comma.
 mtc_refuse("a spaced hyphen header, 07:40 CST after the label, 32 minutes ahead at 07:08, is refused",
            "Coordinator - 07:40 CST: x", clock=MTC_MORNING)
-mtc_allow("a spaced hyphen header at the clock's own minute, 07:08 CST after the label, is allowed",
-          "Coordinator - 07:08 CST: x", clock=MTC_MORNING)
+mtc_allow("a spaced hyphen header 6 minutes behind, 07:02 CST after the label, is allowed",
+          "Coordinator - 07:02 CST: x", clock=MTC_MORNING)
 # Refused: a label of four words.
 mtc_refuse("a four-word label header, Coordinator for the lane, 07:40 CST, 32 minutes ahead at 07:08, is refused",
            "Coordinator for the lane, 07:40 CST: x", clock=MTC_MORNING)
-mtc_allow("a four-word label header at the clock's own minute, Coordinator for the lane, 07:08 CST, is allowed",
-          "Coordinator for the lane, 07:08 CST: x", clock=MTC_MORNING)
+mtc_allow("a four-word label header 6 minutes behind, Coordinator for the lane, 07:02 CST, is allowed",
+          "Coordinator for the lane, 07:02 CST: x", clock=MTC_MORNING)
 # Refused: seconds after the time.
 mtc_refuse("a header with seconds, Coordinator, 07:40:00 CST, 32 minutes ahead at 07:08, is refused",
            "Coordinator, 07:40:00 CST: x", clock=MTC_MORNING)
-mtc_allow("a header with seconds at the clock's own minute, Coordinator, 07:08:00 CST, is allowed",
-          "Coordinator, 07:08:00 CST: x", clock=MTC_MORNING)
+mtc_allow("a header with seconds 6 minutes behind, Coordinator, 07:02:00 CST, is allowed",
+          "Coordinator, 07:02:00 CST: x", clock=MTC_MORNING)
 # Refused: a lowercase zone.
 mtc_refuse("a lowercase zone header, Coordinator, 07:40 cst, 32 minutes ahead at 07:08, is refused",
            "Coordinator, 07:40 cst: x", clock=MTC_MORNING)
-mtc_allow("a lowercase zone header at the clock's own minute, Coordinator, 07:08 cst, is allowed",
-          "Coordinator, 07:08 cst: x", clock=MTC_MORNING)
+mtc_allow("a lowercase zone header 6 minutes behind, Coordinator, 07:02 cst, is allowed",
+          "Coordinator, 07:02 cst: x", clock=MTC_MORNING)
 
 # The zone must be the clock's own. A wrong zone label is refused whatever the minutes.
 # Refused: a CDT stamp at the clock's own minute, in CST season. The instant is an hour behind, so only the label is wrong.
@@ -199,9 +285,9 @@ mtc_refuse("a CDT header at the clock's own minute in CST season, Coordinator, 0
 # Refused: a CST stamp in CDT season. 12:22 CST is the instant 13:22 CDT, so only the zone label is wrong.
 mtc_refuse("a CST header in CDT season at the same instant, Coordinator, 12:22 CST at 13:22 CDT, is refused: the zone is wrong",
            "Coordinator, 12:22 CST: x", clock=MTC_CDT)
-# Passes: the CDT-season pair. A CDT stamp at the clock's own minute in CDT season is allowed.
-mtc_allow("a CDT header at the clock's own minute in CDT season, Coordinator, 13:22 CDT, is allowed",
-          "Coordinator, 13:22 CDT: x", clock=MTC_CDT)
+# Passes: the CDT-season pair. A CDT stamp 6 minutes behind in CDT season is allowed.
+mtc_allow("a CDT header 6 minutes behind in CDT season, Coordinator, 13:16 CDT, is allowed",
+          "Coordinator, 13:16 CDT: x", clock=MTC_CDT)
 
 # The undated window: 2 to 60 minutes ahead is refused, and past 60 it reads as a quote from an earlier day.
 # Refused: 60 minutes ahead at 07:08 is the window's upper edge, and the edge is inside it.
@@ -214,6 +300,66 @@ mtc_allow("a header 61 minutes ahead at 07:08 is allowed: past 60 minutes it rea
 mtc_refuse("a dated header 9 hours 28 minutes ahead at 07:08 is refused: a dated stamp has no window",
            "Coordinator, 2026-11-08 16:36 CST: x", clock=MTC_MORNING)
 
+
+# A label with no separator, a lowercase label, a header in square brackets and a stamp in parens are headers too.
+# Each is refused 18 minutes ahead, and the reason prints the clock. Each form passes 10 minutes behind the clock, and at
+# the clock's own minute.
+mtc_refuse("a lowercase label with no separator, coordinator 13:40 CST, is refused: the reason prints 13:22 CST",
+           "coordinator 13:40 CST", carries=("13:22 CST",))
+mtc_refuse("a header in square brackets, [coordinator 13:40 CST] x, is refused: the reason prints 13:22 CST",
+           "[coordinator 13:40 CST] x", carries=("13:22 CST",))
+mtc_refuse("a stamp in parens, Coordinator (13:40 CST): x, is refused: the reason prints 13:22 CST",
+           "Coordinator (13:40 CST): x", carries=("13:22 CST",))
+# Refused: a Deadline, an ETA and a label with a deadline word after the zone are headers. The stamp names a future time,
+# and anything may follow the zone. The rule is a consultant pick under the owner's 20:18 CST Nov 14 words, not owner-typed.
+# It covers one pull request only, and no other guard change.
+mtc_refuse("a Deadline header 18 minutes ahead, Deadline 13:40 CST: merge, is refused",
+           "Deadline 13:40 CST: merge", carries=("13:22 CST",))
+mtc_refuse("an ETA header 18 minutes ahead, ETA 13:40 CST, is refused",
+           "ETA 13:40 CST", carries=("13:22 CST",))
+mtc_refuse("a label, 13:40 CST, then a deadline word, 18 minutes ahead is refused: anything may follow the zone",
+           "Review 13:40 CST deadline", carries=("13:22 CST",))
+mtc_allow("a label with no separator 10 minutes behind, Coordinator 13:12 CST, is allowed: a stamp behind the clock passes",
+          "Coordinator 13:12 CST: x")
+mtc_allow("a lowercase label with no separator 10 minutes behind, coordinator 13:12 CST, is allowed",
+          "coordinator 13:12 CST")
+mtc_allow("a bracketed header 10 minutes behind, [coordinator 13:12 CST] x, is allowed",
+          "[coordinator 13:12 CST] x")
+mtc_allow("a stamp in parens 10 minutes behind, Coordinator (13:12 CST): x, is allowed",
+          "Coordinator (13:12 CST): x")
+mtc_allow("a label with no separator 6 minutes behind, Coordinator 13:16 CST, is allowed",
+          "Coordinator 13:16 CST: x")
+mtc_allow("a lowercase label with no separator 6 minutes behind, coordinator 13:16 CST, is allowed",
+          "coordinator 13:16 CST")
+mtc_allow("a bracketed header 6 minutes behind, [coordinator 13:16 CST] x, is allowed",
+          "[coordinator 13:16 CST] x")
+mtc_allow("a stamp in parens 6 minutes behind, Coordinator (13:16 CST): x, is allowed",
+          "Coordinator (13:16 CST): x")
+
+# A line that opens with a date is no header: its date is a stamp's date, never a label word. The clock is 01:17 CST,
+# the day after the quoted date, so a quote that opens with the day before's date is a stamp from yesterday, and passes.
+MTC_DATE_CLOCK = "2026-11-15T01:17:00-06:00"  # 01:17 CST, the clock of the two date-led cases below
+mtc_allow("a date-led header dated the day before, 2026-11-14 01:40 CST: go, is allowed: a quote from yesterday",
+          "2026-11-14 01:40 CST: go", clock=MTC_DATE_CLOCK)
+mtc_allow("a date-led header of the same day, 2026-11-15 01:10 CST: go, 7 minutes behind is allowed",
+          "2026-11-15 01:10 CST: go", clock=MTC_DATE_CLOCK)
+mtc_allow("a date-led line of the same day, 2026-11-07 13:40 CST: go, 18 minutes ahead is allowed: no label, no header",
+          "2026-11-07 13:40 CST: go")
+# Passes: a line whose first word is punctuation has no label, so it is no header. A bullet and a table cell each open with
+# a stamp 3 minutes ahead of the clock.
+mtc_allow("a bullet, - 19:25 CST: merge, 3 minutes ahead is allowed: a bullet is no label",
+          "- 19:25 CST: merge", clock=MTC_EVENING)
+mtc_allow("a table cell, | 19:25 CST | merge |, 3 minutes ahead is allowed: a bar is no label",
+          "| 19:25 CST | merge |", clock=MTC_EVENING)
+
+# Refused: a list marker before a label does not hide the header, so the label's first word is judged. Each form is a header
+# 18 minutes ahead of MTC_LIST_CLOCK (20:22 CST), and passes 6 minutes behind it. The reason prints 20:22 CST.
+MTC_LIST_FORMS = (("- ", "a dash"), ("1. ", "a numbered item"), ("• ", "a bullet"), ("— ", "an em dash"))
+for mark, mark_name in MTC_LIST_FORMS:
+    mtc_refuse("a list marker, " + mark_name + ", before a label header 18 minutes ahead is refused",
+               mark + "Coordinator, 20:40 CST: x", clock=MTC_LIST_CLOCK, carries=("20:22 CST",))
+    mtc_allow("a list marker, " + mark_name + ", before a label header 6 minutes behind is allowed",
+              mark + "Coordinator, 20:16 CST: x", clock=MTC_LIST_CLOCK)
 
 # ---- the written values: ArtifactData `added`, a roadmap step's `updatedAt`, a literal `updatedAt` in Bash
 # The same rule on more tools. Only these written values are judged, as ISO-8601 instants with an offset (`Z` or
@@ -560,5 +706,76 @@ mtc_bash("a Bash > compare of updatedAt to 14:30 at -06:00 is allowed: a compare
 mtc_set("an added 14 minutes ahead in items, at a CDT clock of 09:26, is refused: the reason prints -05:00", "deny",
         {"id": "silent-undo-edit-pass", "added": "2026-07-08T14:40:00Z"},
         clock=MTC_CDT_CLOCK, carries=MTC_CDT_CARRIES, lacks=("-06:00",))
+
+# These send cases sit after the Bash write cases: the shape variants (section 43899) take this rule's first
+# plain Bash deny row as its canonical, and that row holds its stamp inline.
+# ---- mail send: a Bash call that runs `mail send` sends its body, and the body's first non-blank line is judged the same
+# way as a send_message's first line, by the one text test both paths call. The body is read by send_texts
+# (hooks/send_text.py): a heredoc, a here-string, a piped echo, or the file of --body-file. A command that only quotes
+# the words sends nothing, so a header inside it passes.
+MTC_SEND_CMD = "bin/mail send --to coordinator --kind inform"
+MTC_SEND_BODY_DIR = os.path.join(ROOT, "mailbody")  # the cwd of the --body-file cases: one file, a header 18 minutes ahead
+
+
+def write_mtc_send_body():
+    """The --body-file folder: body.md, whose first line is a header 18 minutes ahead of the clock."""
+    os.makedirs(MTC_SEND_BODY_DIR, exist_ok=True)
+    with open(os.path.join(MTC_SEND_BODY_DIR, "body.md"), "w", encoding="utf-8") as handle:
+        handle.write("Coordinator 13:40 CST: pick 1 taken\n")
+
+
+lazy_fixture([MTC_SEND_BODY_DIR], write_mtc_send_body)
+
+
+def mtc_send_refuse(name, command, cwd=NOGIT, clock=MTC_CLOCK, carries=("13:22 CST",)):
+    """A Bash call whose `mail send` body is a header off the clock. The guard refuses the call, and the reason names the
+    rule, the clock, @@NOW@@ and the now-central helper, and does not tell the sender to re-stamp. `carries` is the
+    clock's time the reason must print."""
+    sh("message-time-matches-clock: " + name, command, "deny", rule=MTC_RULE, cwd=cwd, env=mtc_env(clock),
+       carries=tuple(carries) + (NOW_CENTRAL_PATH,) + MTC_NOW_CARRIES, lacks=MTC_NO_RESEND)
+
+
+def mtc_send_allow(name, command, cwd=NOGIT, clock=MTC_CLOCK):
+    """A Bash call the guard lets through silently: its send body passes, or the call sends nothing."""
+    sh("message-time-matches-clock: " + name, command, "allow", cwd=cwd, env=mtc_env(clock), silent=True)
+
+
+# Refused: a heredoc, a here-string, a piped echo and a --body-file, each with a header 18 minutes ahead as the body.
+mtc_send_refuse("a mail send heredoc whose body is a header 18 minutes ahead is refused",
+                MTC_SEND_CMD + " --body-file - <<'EOF'\nCoordinator 13:40 CST: pick 1 taken\nEOF")
+mtc_send_refuse("a mail send here-string whose body is a header 18 minutes ahead is refused",
+                MTC_SEND_CMD + " --body-file - <<< 'Coordinator 13:40 CST: pick 1 taken'")
+mtc_send_refuse("a mail send fed by a piped echo whose body is a header 18 minutes ahead is refused",
+                "echo 'Coordinator 13:40 CST: pick 1 taken' | " + MTC_SEND_CMD + " --body-file -")
+mtc_send_refuse("a mail send --body-file whose file opens with a header 18 minutes ahead is refused",
+                MTC_SEND_CMD + " --body-file body.md", cwd=MTC_SEND_BODY_DIR)
+# Refused: the first non-blank line of the body is the one judged, so a blank line above the header does not hide it.
+mtc_send_refuse("a mail send heredoc whose body opens with a blank line still judges its first non-blank line",
+                MTC_SEND_CMD + " --body-file - <<'EOF'\n\nCoordinator 13:40 CST: pick 1 taken\nEOF")
+# Refused: a body header at the clock's own minute is inside the window.
+mtc_send_refuse("a mail send heredoc whose header is at the clock's own minute is refused",
+                MTC_SEND_CMD + " --body-file - <<'EOF'\nCoordinator 13:22 CST: pick 1 taken\nEOF")
+# Passes: a body header 10 minutes behind, and a stamp on line 2 of the body.
+mtc_send_allow("a mail send heredoc whose header is 10 minutes behind is allowed: a stamp behind the clock passes",
+               MTC_SEND_CMD + " --body-file - <<'EOF'\nCoordinator 13:12 CST: pick 1 taken\nEOF")
+mtc_send_allow("a mail send heredoc whose stamp sits on line 2 is allowed: the first line is a status line",
+               MTC_SEND_CMD + " --body-file - <<'EOF'\nStatus: PR 12 merged.\nCoordinator 13:40 CST: pick 1 taken\nEOF")
+mtc_send_allow("a mail send heredoc whose body opens with a date-led line 18 minutes ahead is allowed: no header",
+               MTC_SEND_CMD + " --body-file - <<'EOF'\n2026-11-07 13:40 CST: go\nEOF")
+# Passes: a body whose first line opens with a bullet or a table bar is no header, though a stamp 3 minutes ahead follows.
+mtc_send_allow("a mail send heredoc whose body opens with a bullet, - 19:25 CST: merge, 3 minutes ahead is allowed",
+               MTC_SEND_CMD + " --body-file - <<'EOF'\n- 19:25 CST: merge\nEOF", clock=MTC_EVENING)
+mtc_send_allow("a mail send heredoc whose body opens with a table cell, | 19:25 CST | merge |, 3 minutes ahead is allowed",
+               MTC_SEND_CMD + " --body-file - <<'EOF'\n| 19:25 CST | merge |\nEOF", clock=MTC_EVENING)
+# Refused: the same list-marker forms as the send_message cases above, as the first line of a mail send heredoc.
+for mark, mark_name in MTC_LIST_FORMS:
+    mtc_send_refuse("a mail send heredoc whose body opens with a list marker, " + mark_name + ", before a label is refused",
+                    MTC_SEND_CMD + " --body-file - <<'EOF'\n" + mark + "Coordinator, 20:40 CST: x\nEOF",
+                    clock=MTC_LIST_CLOCK, carries=("20:22 CST",))
+    mtc_send_allow("a mail send heredoc whose body opens with a list marker, " + mark_name + ", before a label 6 minutes behind is allowed",
+                   MTC_SEND_CMD + " --body-file - <<'EOF'\n" + mark + "Coordinator, 20:16 CST: x\nEOF", clock=MTC_LIST_CLOCK)
+# Passes: an echo that only quotes `mail send` runs no send, so the header inside its words is not judged.
+mtc_send_allow("an echo that quotes a mail send with a header in it runs no send and is allowed",
+               'echo "bin/mail send --to coordinator --kind inform <<EOF Coordinator 13:40 CST: pick 1 taken EOF"')
 
 # =========================================================================== 5i. SendMessage to a cloud session

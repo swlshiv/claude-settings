@@ -57,7 +57,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
-from test_windows_split import ALL_JOBS_PASSED_JOB, CHECKS, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_SHARDS, PUSH_SKIP_JOB, all_jobs, eval_if, eval_value, job_outputs_of  # noqa: E402  the one home of the checks.yml reader and the shard list
+from test_windows_split import ALL_JOBS_PASSED_JOB, CHECKS, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_SHARDS, PUSH_SKIP_JOB, all_jobs, check_row_name, eval_if, eval_value, job_outputs_of  # noqa: E402  the one home of the checks.yml reader, of the job id to check name map, and of the shard list
 from all_jobs_passed_rules import FAN_IN, QUEUE_DEFERRED_JOB, needs_of, split_jobs  # noqa: E402  the one home of the needs reader
 from workflow_steps import job_block, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the job parser
 import test_all_jobs_passed as all_jobs_home  # noqa: E402  the one home of the child workflow fixtures (CHILD_GOOD)
@@ -86,6 +86,7 @@ with open(CHECKS, encoding="utf-8") as _handle:
 NEEDED_JOBS, OFF_ON_PR, _SPLIT_PROBLEMS = split_jobs(CHECKS_TEXT)
 BOOKKEEPING = {"scope", ALL_JOBS_PASSED_JOB, FAN_IN, PUSH_SKIP_JOB, NIGHTLY_SKIP_JOB}
 SUITE_JOBS = sorted(name for name in NEEDED_JOBS if name not in BOOKKEEPING)
+SUITE_ROWS = [check_row_name(job) for job in SUITE_JOBS]  # the check names of the suite jobs, as their check rows carry them
 SCOPE_JOB = "scope"  # the job that reads the scope flags; a scope skip needs its run to have succeeded
 ALL_RUN_JOBS = sorted(all_jobs(CHECKS_TEXT))  # every job of checks.yml is one check run on a pull request run
 
@@ -192,8 +193,9 @@ def load_script():
 
 
 def check_run(conclusion="success", status="completed", started_at=EARLY, name=ROLLUP_NAME):
-    """One check run in the shape the GitHub read returns: all-jobs-passed by default, or the job `name` of a suite."""
-    return {"name": name, "status": status, "conclusion": conclusion, "started_at": started_at}
+    """One check run in the shape the GitHub read returns: all-jobs-passed by default, or the job `name` of a suite. `name` is a job id of
+    checks.yml or a check name: a job id is written as the name its check row carries (check_row_name), as GitHub shows it."""
+    return {"name": check_row_name(name), "status": status, "conclusion": conclusion, "started_at": started_at}
 
 
 def off_on_pull_request(name):
@@ -561,7 +563,7 @@ def step(name, conclusion="success"):
 def job_row(name, conclusion="success", steps=None, status="completed"):
     """One job of a run, in the shape the jobs read returns. Its steps default to one that ran, as a job that passed has. `status` is
     completed unless the job is still running."""
-    return {"name": name, "status": status, "conclusion": conclusion, "steps": [step("Run")] if steps is None else steps}
+    return {"name": check_row_name(name), "status": status, "conclusion": conclusion, "steps": [step("Run")] if steps is None else steps}
 
 
 def full_run_jobs(changes=None):
@@ -579,7 +581,7 @@ def full_run_jobs(changes=None):
 
 def skipped_suite_steps(jobs):
     """(job, step) for each step of a suite job that was skipped: a scope flag that is off skips steps this way."""
-    return [(job["name"], s["name"]) for job in jobs if job["name"] in SUITE_JOBS for s in job["steps"] if s["conclusion"] == "skipped"]
+    return [(job["name"], s["name"]) for job in jobs if job["name"] in SUITE_ROWS for s in job["steps"] if s["conclusion"] == "skipped"]
 
 
 def pull_request_run(id_, conclusion="success", status="completed", head=LANE_HEAD, created_at=EARLY, path=RUN_PATH, event="pull_request"):
@@ -624,7 +626,7 @@ class MergedPullRequest(LiveHead):
     def test_a_full_run_whose_only_skipped_steps_are_mutation_report_steps_skips(self):
         # The mutation report is set by head ref (batch-* only), and on a push its action reports nothing, so its skipped steps are no narrowing.
         jobs = full_run_jobs({"mutation-report": {"steps": [step("Checkout", "skipped"), step("Mutation report and known defects", "skipped")]}})
-        self.assertEqual(skipped_suite_steps(jobs), [("mutation-report", "Checkout"), ("mutation-report", "Mutation report and known defects")],
+        self.assertEqual(skipped_suite_steps(jobs), [(check_row_name("mutation-report"), "Checkout"), (check_row_name("mutation-report"), "Mutation report and known defects")],
                          "the fixture must skip only the mutation-report steps, or it proves nothing about the exemption")
         fake = self.lane_fake([pull_request_run(1)], {1: jobs})
         value, text = self.skip_on(fake=fake)
@@ -633,7 +635,7 @@ class MergedPullRequest(LiveHead):
 
     def test_a_narrowed_run_whose_suite_step_was_skipped_by_scope_skips(self):
         jobs = full_run_jobs({"checks-windows-rest": {"steps": [step("Run"), step("Rest tests", "skipped")]}})
-        self.assertEqual(skipped_suite_steps(jobs), [("checks-windows-rest", "Rest tests")], "the fixture must skip one suite step, or it proves nothing")
+        self.assertEqual(skipped_suite_steps(jobs), [(check_row_name("checks-windows-rest"), "Rest tests")], "the fixture must skip one suite step, or it proves nothing")
         value, text = self.skip_on(fake=self.lane_fake([pull_request_run(1)], {1: jobs}))
         self.assertEqual(value, "true", "a green run with a suite step skipped by scope is a passing PR run, so main skips (%s)" % text.strip()[-200:])
 
@@ -644,8 +646,8 @@ class MergedPullRequest(LiveHead):
         changes[ROLLUP_NAME] = {"conclusion": "failure"}
         jobs = full_run_jobs(changes)
         got = {job["name"]: job["conclusion"] for job in jobs}
-        self.assertEqual((got.get(SCOPE_JOB), got.get(ROLLUP_NAME)), ("skipped", "failure"), "the fixture must be a draft: scope skipped, all-jobs-passed failed")
-        self.assertTrue(all(got.get(name) == "skipped" for name in SUITE_JOBS), "the fixture must skip every suite job")
+        self.assertEqual((got.get(check_row_name(SCOPE_JOB)), got.get(check_row_name(ROLLUP_NAME))), ("skipped", "failure"), "the fixture must be a draft: scope skipped, all-jobs-passed failed")
+        self.assertTrue(all(got.get(check_row_name(name)) == "skipped" for name in SUITE_JOBS), "the fixture must skip every suite job")
         value, _ = self.skip_on(fake=self.lane_fake([pull_request_run(1)], {1: jobs}))
         self.assertEqual(value, "false", "the draft run skipped its scope job, so no suite ran and a skipped job proves nothing: skip=false")
 
@@ -799,7 +801,8 @@ class MergeGroupRunProof(LiveHead):
 
     def test_a_suite_job_the_merge_group_run_did_not_pass_leaves_the_push_unproven(self):
         self.assertIn(SUITE_NAME, SUITE_JOBS, "%s is not a suite job of checks.yml, so this case probes the wrong job" % SUITE_NAME)
-        self.assertNotIn(SUITE_NAME, load_script().scope_skips({}), "%s is named by the scope-skips map, so a skip of it is no gap" % SUITE_NAME)
+        self.assertNotIn(check_row_name(SUITE_NAME), load_script().scope_skips({}),
+                         "%s is named by the scope-skips map, so a skip of it is no gap" % check_row_name(SUITE_NAME))  # the map holds check names
         changes = {"skipped": {"conclusion": "skipped", "steps": []}, "failed": {"conclusion": "failure"}, "absent": None}
         for state, change in changes.items():
             with self.subTest(state=state):
@@ -847,7 +850,7 @@ class StrictQueueProof(LiveHead):
         text = CHECKS_TEXT.replace(pr_full_entry, '"%s":["code"]' % PROOF_NAME, 1)
         with open(os.path.join(caller, RUN_PATH), "w", encoding="utf-8") as handle:
             handle.write(text)
-        self.assertIn(PROOF_NAME, load_script()._scope_skips(os.path.join(caller, RUN_PATH)),
+        self.assertIn(check_row_name(PROOF_NAME), load_script()._scope_skips(os.path.join(caller, RUN_PATH)),
                       "the mapped checkout's scope-skips map must name %s, or the case proves nothing" % PROOF_NAME)
         return caller
 
@@ -870,9 +873,9 @@ class StrictQueueProof(LiveHead):
     def test_a_records_only_queue_run_is_a_gap_for_the_daily_and_no_gap_for_the_push(self):
         jobs = full_run_jobs(records_only_changes())
         got = {row["name"]: row["conclusion"] for row in jobs}
-        self.assertEqual({name: got.get(name) for name in SUITE_JOBS}, {name: "skipped" for name in SUITE_JOBS},
+        self.assertEqual({name: got.get(check_row_name(name)) for name in SUITE_JOBS}, {name: "skipped" for name in SUITE_JOBS},
                          "the queue run must skip every suite job, or it is no records-only run")
-        self.assertEqual((got.get(SCOPE_JOB), got.get(ROLLUP_NAME)), ("success", "success"),
+        self.assertEqual((got.get(check_row_name(SCOPE_JOB)), got.get(check_row_name(ROLLUP_NAME))), ("success", "success"),
                          "the queue run's scope and all-jobs-passed must succeed, or it is no records-only run")
         _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
         self.assertIsNotNone(strict_gap, "a records-only merge queue run is no proof for the daily: its suite jobs never ran")
@@ -885,7 +888,7 @@ class StrictQueueProof(LiveHead):
         caller = self.mapped_caller()
         skipped = {PROOF_NAME: {"conclusion": "skipped", "steps": []}}
         got = {row["name"]: row["conclusion"] for row in full_run_jobs(skipped)}
-        self.assertEqual((got.get(PROOF_NAME), got.get(SCOPE_JOB)), ("skipped", "success"),
+        self.assertEqual((got.get(check_row_name(PROOF_NAME)), got.get(check_row_name(SCOPE_JOB))), ("skipped", "success"),
                          "the queue run must skip %s and its scope job must succeed, or it proves nothing about the scope skip" % PROOF_NAME)
         _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs(skipped)}), caller, strict=True)
         self.assertIsNotNone(strict_gap, "%s was scope-skipped on the queue run, so the daily cannot skip on it: a skip is no proof for the daily"
@@ -912,7 +915,7 @@ class StrictQueueProof(LiveHead):
         # Named failure: a job ends success when every one of its steps skipped, so a success alone proves nothing about what ran.
         jobs = full_run_jobs({PROOF_NAME: {"conclusion": "success", "steps": [step("Run", "skipped")]}})
         got = {row["name"]: (row["conclusion"], [s["conclusion"] for s in row["steps"]]) for row in jobs}
-        self.assertEqual(got.get(PROOF_NAME), ("success", ["skipped"]),
+        self.assertEqual(got.get(check_row_name(PROOF_NAME)), ("success", ["skipped"]),
                          "the fixture's %s must end success with its one step skipped, or it proves nothing" % PROOF_NAME)
         _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
         self.assertIsNotNone(strict_gap, "%s ended success with every step skipped, so it ran nothing: the daily cannot skip on it" % PROOF_NAME)
@@ -939,13 +942,13 @@ class StrictQueueProof(LiveHead):
             with self.subTest(steps=shape):
                 rows = full_run_jobs()
                 for row in rows:
-                    if row["name"] == PROOF_NAME:
+                    if row["name"] == check_row_name(PROOF_NAME):
                         if shape == "missing":
                             del row["steps"]
                         else:
                             row["steps"] = None
                 got = {row["name"]: row["conclusion"] for row in rows}
-                self.assertEqual(got.get(PROOF_NAME), "success", "the fixture's %s must end success, or it proves nothing about its steps" % PROOF_NAME)
+                self.assertEqual(got.get(check_row_name(PROOF_NAME)), "success", "the fixture's %s must end success, or it proves nothing about its steps" % PROOF_NAME)
                 _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: rows}), strict=True)
                 self.assertIsNotNone(strict_gap, "%s has %s, so no step of it is proven to have run: the daily cannot skip on it" % (PROOF_NAME, words[shape]))
                 _, lenient_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: rows}), strict=False)
@@ -960,7 +963,7 @@ class StrictQueueProof(LiveHead):
         jobs = full_run_jobs({"checks-debt-retire": {"conclusion": "success", "steps": [step("Set up job"), step("Complete job")]},
                               "mutation-report": {"conclusion": "success", "steps": [step("Run", "skipped")]}})
         got = {row["name"]: (row["conclusion"], [s["name"] for s in row["steps"]]) for row in jobs}
-        self.assertEqual(got.get("checks-debt-retire"), ("success", ["Set up job", "Complete job"]),
+        self.assertEqual(got.get(check_row_name("checks-debt-retire")), ("success", ["Set up job", "Complete job"]),
                          "the fixture's checks-debt-retire must end success with only the runner's steps, or it proves nothing")
         _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
         self.assertIsNone(strict_gap, "checks-debt-retire is a lint job the daily does not judge, so its runner-only steps are no gap (%s)" % strict_gap)
@@ -987,9 +990,9 @@ class MacosJobsOffBatchHead(LiveHead):
     def test_a_batch_head_whose_macos_jobs_never_ran_skips_the_push(self):
         runs = ready_head_runs()
         got = {r["name"]: r["conclusion"] for r in runs}
-        self.assertEqual({name: got.get(name) for name in MACOS_JOBS}, {name: "skipped" for name in MACOS_JOBS},
+        self.assertEqual({name: got.get(check_row_name(name)) for name in MACOS_JOBS}, {name: "skipped" for name in MACOS_JOBS},
                          "the ready run must skip each macOS job, as a pull_request does now")
-        self.assertEqual((got.get(SCOPE_JOB), got.get(ROLLUP_NAME)), ("success", "success"),
+        self.assertEqual((got.get(check_row_name(SCOPE_JOB)), got.get(check_row_name(ROLLUP_NAME))), ("success", "success"),
                          "the fixture's scope and all-jobs-passed runs must succeed")
         value, text = self.skip_on(runs)
         self.assertEqual(value, "true", "the macOS jobs never ran on the head, and every suite job passed: skip=true (%s)"
@@ -1032,7 +1035,7 @@ class MacosJobsCallerWorkspace(LiveHead):
     def test_a_caller_with_no_scope_skips_input_skips_the_push_when_the_macos_jobs_never_ran(self):
         runs = ready_head_runs()
         got = {r["name"]: r["conclusion"] for r in runs}
-        self.assertEqual({name: got.get(name) for name in MACOS_JOBS}, {name: "skipped" for name in MACOS_JOBS},
+        self.assertEqual({name: got.get(check_row_name(name)) for name in MACOS_JOBS}, {name: "skipped" for name in MACOS_JOBS},
                          "the ready run must skip each macOS job, as a pull_request does now")
         value, text = self.skip_on(runs, extra_env={"GITHUB_WORKSPACE": self.caller()})
         self.assertEqual(value, "true", "the caller names no scope-skips map, and no macOS job is a suite job: skip=true (%s)"
@@ -1052,9 +1055,9 @@ class MacosJobsOffMergedPullRequest(LiveHead):
     def test_a_merged_pull_request_whose_macos_jobs_never_ran_skips_the_push(self):
         jobs, fake = self.fake_for({})
         got = {job["name"]: job["conclusion"] for job in jobs}
-        self.assertEqual({name: got.get(name) for name in MACOS_JOBS}, {name: "skipped" for name in MACOS_JOBS},
+        self.assertEqual({name: got.get(check_row_name(name)) for name in MACOS_JOBS}, {name: "skipped" for name in MACOS_JOBS},
                          "the newest run must skip each macOS job, as a pull_request does now")
-        self.assertEqual((got.get(SCOPE_JOB), got.get(ROLLUP_NAME)), ("success", "success"),
+        self.assertEqual((got.get(check_row_name(SCOPE_JOB)), got.get(check_row_name(ROLLUP_NAME))), ("success", "success"),
                          "the fixture's scope and all-jobs-passed jobs must succeed")
         value, text = self.skip_on(fake=fake)
         self.assertEqual(value, "true", "the macOS jobs never ran on the pull request, and every suite job passed: skip=true (%s)"
@@ -1122,9 +1125,9 @@ class RecordsOnlyRun(LiveHead):
     def shape(self, rows, scope, rollup):
         """The fixture's scope and all-jobs-passed conclusions, and every suite job skipped. Asserted before the verdict."""
         got = {row["name"]: row["conclusion"] for row in rows}
-        self.assertEqual((got.get(SCOPE_JOB), got.get(ROLLUP_NAME)), (scope, rollup),
+        self.assertEqual((got.get(check_row_name(SCOPE_JOB)), got.get(check_row_name(ROLLUP_NAME))), (scope, rollup),
                          "the fixture's scope and all-jobs-passed must be %s and %s" % (scope, rollup))
-        self.assertEqual({name: got.get(name) for name in SUITE_JOBS}, {name: "skipped" for name in SUITE_JOBS},
+        self.assertEqual({name: got.get(check_row_name(name)) for name in SUITE_JOBS}, {name: "skipped" for name in SUITE_JOBS},
                          "the fixture must skip every suite job")
 
     def assert_gap(self, scope, rollup, cause, extra=None):
@@ -1137,7 +1140,7 @@ class RecordsOnlyRun(LiveHead):
                 self.shape(rows, scope, rollup)
                 got = {row["name"]: row["conclusion"] for row in rows}
                 for name, change in (extra or {}).items():
-                    self.assertEqual(got.get(name), change["conclusion"], "the fixture's %s must be %s on this run" % (name, change["conclusion"]))
+                    self.assertEqual(got.get(check_row_name(name)), change["conclusion"], "the fixture's %s must be %s on this run" % (name, change["conclusion"]))
                 value, text = self.skip_on(**source)
                 self.assertEqual(value, "false", "%s: %s, so its skipped suite jobs are gaps: skip=false (%s)" % (path, cause, text.strip()[-200:]))
 
@@ -1190,6 +1193,23 @@ class EventRefusal(LiveHead):
         self.assertEqual(value, "false", "a manual run must never skip: skip=false")
 
 
+def named_child(text):
+    """CHILD_GOOD with its jobs named as checks.yml names them: a `name:` line under each id, and a second mac job, so one family has
+    two shards. all-jobs-passed needs both mac shards. Each edit must find its one anchor, or the fixture would prove nothing."""
+    for job, label in (("lint", "Linux: lint (1 of 2)"), ("test-mac", "macOS: mac tests (1 of 2)")):
+        head = "  %s:\n" % job
+        assert text.count(head) == 1, "the child fixture has one %s job" % job
+        text = text.replace(head, '%s    name: "%s"\n' % (head, label))
+    need = "      - test-mac # the mac job\n"
+    assert text.count(need) == 1, "the child fixture needs test-mac once"
+    text = text.replace(need, need + "      - test-mac-2\n")
+    shard = ("  test-mac-2:\n    name: \"macOS: mac tests (2 of 2)\"\n    runs-on: macos-latest\n"
+             "    if: ${{ github.event_name == 'pull_request' }}\n    steps:\n      - name: Mac's step\n        run: echo mac\n")
+    head = "  publish:\n"
+    assert text.count(head) == 1, "the child fixture has one publish job"
+    return text.replace(head, shard + head)
+
+
 class CallerWorkflow(LiveHead):
     """The suite list comes from the calling checkout, GITHUB_WORKSPACE, as all-jobs-passed reads its own workflow. A child repo that pins
     the shared action has its own checks.yml, and the action's copy of this repo's is not that repo's."""
@@ -1204,6 +1224,19 @@ class CallerWorkflow(LiveHead):
         fake = FakeGitHub([check_run(name="lint"), check_run(name="test-mac"), check_run(name=ROLLUP_NAME)])
         value, text = self.skip_on(fake=fake, extra_env={"GITHUB_WORKSPACE": caller})
         self.assertEqual(value, "true", "every suite job of the caller's checks.yml passed, so the push skips: the suite list must come from the caller (%s)"
+                         % text.strip()[-200:])
+
+    def test_a_caller_that_names_its_suite_jobs_is_matched_by_each_name(self):
+        """checks.yml names each job "<OS>: <what it tests> (<i> of <n>)", and the check rows carry those names, not the ids. Two shards of one
+        family are two jobs, so each is matched by its own name; the push still skips when every suite job passed."""
+        caller = os.path.join(RUN_FOLDER, "named-%s" % uuid.uuid4().hex)
+        os.makedirs(os.path.join(caller, ".github", "workflows"))
+        with open(os.path.join(caller, ".github", "workflows", "checks.yml"), "w", encoding="utf-8") as handle:
+            handle.write(named_child(all_jobs_home.CHILD_GOOD))
+        fake = FakeGitHub([check_run(name="Linux: lint (1 of 2)"), check_run(name="macOS: mac tests (1 of 2)"),
+                           check_run(name="macOS: mac tests (2 of 2)"), check_run(name=ROLLUP_NAME)])
+        value, text = self.skip_on(fake=fake, extra_env={"GITHUB_WORKSPACE": caller})
+        self.assertEqual(value, "true", "every suite job of the named checks.yml passed, so the push skips: each job is matched by its name (%s)"
                          % text.strip()[-200:])
 
 
@@ -1244,7 +1277,7 @@ class CancelledRunProof(LiveHead):
         got = {job["name"]: job["conclusion"] for job in full_run_jobs(changes)}
         self.assertEqual(got[FAN_IN], "cancelled", "the fixture's ci-done must be cancelled, or it proves nothing")
         self.assertEqual(got[ROLLUP_NAME], "success", "the fixture's all-jobs-passed must succeed, or it proves nothing")
-        self.assertEqual({name: got[name] for name in SUITE_JOBS}, {name: "success" for name in SUITE_JOBS},
+        self.assertEqual({name: got[check_row_name(name)] for name in SUITE_JOBS}, {name: "success" for name in SUITE_JOBS},
                          "the fixture's every suite job must succeed, or it proves nothing")
         value, text = self.run_on_lane("cancelled", changes=changes)
         self.assertEqual(value, "true", "a cancelled pull request run whose all-jobs-passed and every suite job succeeded proves the head, "
@@ -1465,9 +1498,9 @@ class ProvenBase(LiveHead):
         runs = [push_run(2, NEWER, created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
         jobs = {1: full_run_jobs(), 2: skipped_whole_jobs()}
         got = {job["name"]: job["conclusion"] for job in jobs[2]}
-        self.assertEqual({name: got[name] for name in SUITE_JOBS}, {name: "skipped" for name in SUITE_JOBS},
+        self.assertEqual({name: got[check_row_name(name)] for name in SUITE_JOBS}, {name: "skipped" for name in SUITE_JOBS},
                          "the fixture must skip every suite job of the newer run, or it proves nothing")
-        self.assertEqual(got.get("push-skip"), "success", "the fixture's push-skip must succeed, as a skipped push run's does")
+        self.assertEqual(got.get(check_row_name("push-skip")), "success", "the fixture's push-skip must succeed, as a skipped push run's does")
         base, _ = self.base_on(runs, jobs=jobs)
         self.assert_base(base, OLDER, "the newer run is green but every suite job was skipped whole, so the search goes on to the older run")
 

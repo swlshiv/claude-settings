@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""After a shell ready command, `gh pr ready <N>` or `merge <N> --ready` (Bash or PowerShell), or an `mcp__github__update_pull_request` call with `draft` false, waits for CI on that PR head; a push to an open draft PR's branch, or a create of a draft PR, waits the same way (see Draft watch). Then wakes the session with one line: green, red, cancelled or unknown, with the names of failing jobs. After `merge <N> --confirm` it watches the push run of the commit the merge put on main, and wakes only when the merge tool's verdict on that run needs a person (see Merge watch).
+"""After a shell ready command, `gh pr ready <N>` or `merge <N> --ready` (Bash or PowerShell), or an `mcp__github__update_pull_request` call with `draft` false, waits for CI on that PR head; a push to an open draft PR's branch, or a create of a draft PR, waits the same way (see Draft watch). Then wakes the session with one line: green, red, cancelled or unknown, with the names of failing jobs. After `merge <N> --confirm` it watches the push run of the commit the merge put on main, and wakes when the merge tool's verdict on that run is green or needs a person (see Merge watch).
 
 PostToolUse hook for the Bash and PowerShell tools and for the GitHub MCP `update_pull_request` and `create_pull_request`
 tools, registered with `asyncRewake: true`. Three calls start a ready watch: `gh pr ready <N>`, `merge <N> --ready`, and an MCP `update_pull_request`
@@ -28,16 +28,47 @@ Then it exits 2 once, which wakes the session. A repo with no active workflow, w
 Stop check closes its CI wait on that line from the transcript (stall_watch `open_ci_wait`), and makes one `gh` read of
 the PR's state only when a numbered wait is left open with a check-in not yet fired (stall_watch `stop`). A workflow
 list with stderr output reads unknown, and the watch runs. It prints nothing and exits 0 when no watch starts, for a
-ready call on a draft or when another watcher already holds every PR it would watch. Any error exits 2 with an unknown
+foreground ready call on a draft or when another watcher already holds every PR it would watch. Any error exits 2 with an unknown
 line, never 1. It lists runs, and reads a run's status and jobs (one `gh` child per poll; API requests per poll unmeasured), 30 s apart for the first 4 minutes, then at
 gaps that grow to 120 s (`pauses`). One extra list comes at once after the first judged run, to catch a
 run that shows late (debt ci-wake-lists-runs-once). It never loops on a red run. Cost: no more status reads than that
 schedule, plus one job-log read per watch, made only for a red wake (the first failed job's log).
 
-Draft watch. Three calls start the same watch on an open draft PR (`draft_calls`, `mcp_draft_calls`): a `git push` whose
-output shows a ref moved (`stall_watch.pushed_refs`, stdout and stderr), a `gh pr create --draft` whose stdout names the PR's
-URL, and an MCP `create_pull_request` with `draft` true. A push reads the PR once, by the pushed branch, and a ready or
-absent PR is silent. It watches the sha the push printed, made full by the PR's head or a local `git rev-parse`
+Background ready. A Bash or PowerShell call with `run_in_background: true` runs this hook at launch, when the PR may
+still read draft. For `gh pr ready <N>` and `merge <N> --ready` the watch then waits with no lock: it reads the PR again on
+the `pauses` schedule (`read_until`) until it reads ready, takes the PR's lock then, and watches its head as above. A lock
+already held then ends it silent. Two launches may both poll (the reads are cheap), and a foreground retry after a refused
+ready call is never left at a lock a waiting watch holds. It polls the PR's own repo (the one its URL names), not the folder's. It ends silent when the PR closes, or when the
+watch's own deadline passes with the PR still draft: one PR read at launch, then one per `pauses` gap, the last at the deadline (a
+rate-limited read waits to the deadline, then is unknown). A foreground ready call on a draft stays silent at once. A backgrounded
+`merge <N> --confirm` on a base with no merge queue waits the same way for MERGED, with no lock (the merge commit's own lock, below,
+decides), then runs the merge watch.
+
+Background push. A backgrounded `git push` has no output at launch, so `background_pushes` reads it from the command and the
+local repo: each pushed branch, the folder, the local tip of the source and the remote's URL. For an open draft PR the watch
+reads the PR with no lock, at launch and then per `pauses` gap, until its head is that tip, then watches it as the draft watch
+does. A ready PR, or no PR, is silent. It ends silent when the PR closes or the deadline passes first (a refused push). An
+up-to-date push matches at once and watches the head again. Not watched: `--all`, `--mirror`, a delete, a tags-only push; a
+folder, branch or source the hook cannot resolve (a variable, a substitution, a glob); a folder move push_target does not
+read (pushd, sl, `cd -`); and, in the same command, a push after a git call that may move the tip (a subcommand in neither
+STILL_GIT nor guard_checkout's READ_ONLY_GIT_WORDS).
+
+Rate limit. Every gh read of the watch but the verdict's own (the merge tool's reads in `main_run_judged`, see the merge watch)
+goes through `gh_read`. A read that GitHub refuses with a primary or secondary rate limit
+(merge.py RATE_LIMIT, the one home of the text) is never the failed read: it is read again on the `pauses` schedule until one
+works or the deadline passes, and then the line is unknown and names the rate limit (`RateLimited`). Any other failed read
+keeps its one retry (`watch_run`). The job-log read of a red wake is the one gh read that does not wait: the red line stands,
+and a refused log is one `log unread` line. A log read that gh refuses for terminal escape sequences, naming
+`--allow-escape-sequences`, is read once more with that flag (ESCAPE_FLAG; never sent up front, since an older gh rejects it);
+the colour codes are stripped after the read. Cost: while a rate limit lasts, at most one more read per `pauses` gap, up to the deadline.
+gh is started through `_nowindow.resolve_program`, so a read goes through the App shim ~/.claude/bin/gh and spends the App
+login's limit (see `gh`).
+
+Draft watch. Three calls start the same watch on an open draft PR (`draft_calls`, `mcp_draft_calls`, and `background_pushes`
+above): a `git push` whose output
+shows a ref moved (`stall_watch.pushed_refs`, stdout and stderr), a `gh pr create --draft` whose stdout names the PR's
+URL, and an MCP `create_pull_request` with `draft` true. A foreground push reads the PR once, by the pushed branch; a ready
+or absent PR is silent. It watches the sha the push printed, made full by the PR's head or a local `git rev-list`
 (`pushed_head`). The rollup job is skipped on a draft, so any run that ran settles the wait: green when every one completed
 and none is red. Its lock is per PR and sha, so a later push gets its own watch. A cancelled verdict for a head the PR no
 longer has prints nothing. Cost: one python start per matched call, one REST read per pushed branch, then the ready watch's
@@ -47,8 +78,10 @@ Merge watch. `merge <N> --confirm` (the one recogniser is stall_watch `ci_events
 run. It reads the PR once, by REST, and the base's rules once. A base with a merge_queue rule is watched on the PR's
 merge_group runs (`watch_queue`: one PR read and one run list per `pauses` gap; wakes on a merge during the watch, on a
 red group run with its failed jobs (ejected, when the PR is closed unmerged), and `still queued` at the deadline; ends
-silent when no group run shows in QUEUE_WINDOW). On that base a PR already MERGED at the watch's first read starts no
-watch and says nothing. Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read.
+silent when no group run shows in QUEUE_WINDOW from launch, or, for a background confirm, by the deadline; a foreground confirm takes the
+queue lock at once, a background one when a group run shows). On that base a PR already MERGED at the watch's first read is the after-merge confirm: it starts the main watch below.
+Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read (a backgrounded confirm waits
+for MERGED first, with no lock, see Background ready).
 A checkout with no workflow file starts none either (a local read). The merge commit's sha holds one per-sha lock, so a
 second watcher on it exits at once. It lists that commit's runs with the ready watch's poll schedule and deadline, and
 ends when every push run of the commit has completed, except a run whose name merge.ignoreChecks holds (the pages run: the
@@ -57,12 +90,14 @@ reads no verdict from an incomplete run. The rollup job (`all-jobs-passed`) is s
 this watch. Before the wait it reads merge.ignoreChecks from the merge config on origin's main once (`main_run_ignored`; a merge config that cannot be read wakes at once as
 `main run <sha9>: unknown`). It then calls the merge tool's `main_run_judged` (`main_run_verdict` on a Host that carries that list,
 so a green pages run never stands in for the checks run) in this process and exits 2 with its
-line (`main run <sha9>: <outcome>. <detail>`) for every outcome but green, no verdict, carried and superseded, which exit
-0 with no output. An unknown that says a run is still going (the judged run, its covering run when a newer push cancelled
-it, or the run before it) is read again on the `pauses` schedule until the deadline; any other unknown wakes at once.
-The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR, the run list (on the
+line (`main run <sha9>: <outcome>. <detail>`) for every outcome but no verdict, carried and superseded, which exit
+0 with no output. A green verdict wakes once, with its line. No `CI` line starts it, so the Stop check's CI wait is neither
+closed nor opened by it. An unknown that says a run is still going (the judged run, its covering run when a newer push cancelled
+it, or the run before it) is read again on the `pauses` schedule until the deadline, and so is one whose line is a GitHub rate
+limit (merge.py RATE_LIMIT: the merge tool's own read ran out its retries); any other unknown wakes at once.
+The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR (a background confirm on a base with no queue reads it once per pause until it merges), the run list (on the
 `pauses` schedule until a push run shows, then once more at once), one status read and one view per push run, then the
-verdict's own reads (merge.py `main_run_verdict`), made once, and again on each pause while a run it reads is still going
+verdict's own reads (merge/merge_main_run.py `main_run_verdict`), made once, and again on each pause while a run it reads is still going or a rate limit refused it
 (at most one per pause up to the deadline: 8 at 30 s, then gaps growing to 120 s, about 35 reads in 3300 s). The read of the merge config is one `git fetch` of main and one file read per
 watch, not per verdict read. It reads no job log itself. The process is the one a ready watch is.
 
@@ -99,7 +134,7 @@ CONFIRM_WORD = "confirm"
 # The words the draft route reads, as the `if` filters on its settings.json rows hold them (`Bash(*push*)`, `Bash(*create*)`).
 PUSH_WORD = "push"
 CREATE_WORD = "create"
-# merge.py main_run_verdict words an unknown that a run still going causes `run N (attempt A) is still <status>, so ...`
+# merge/merge_main_run.py main_run_verdict words an unknown that a run still going causes `run N (attempt A) is still <status>, so ...`
 # (the judged run, or the run before it); a covering run's line repeats those words. A refused read says none of it.
 RUN_STILL_GOING = re.compile(r"\bis still \S+, so\b")
 DEFAULT_DEADLINE = 3300   # seconds; the hook timeout in settings.json is 3600
@@ -111,14 +146,20 @@ POLL_FIELDS = "status,jobs"   # one poll: the status, and the jobs that show a f
 MAX_DETAIL = 12           # failing lines after a red line
 DETAIL_WIDTH = 200        # characters of one failing line
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+ESCAPE_FLAG = "--allow-escape-sequences"   # gh 2.105 refuses a response with terminal escapes, naming this flag; an older gh rejects it as unknown
 RUN_FIELDS = "databaseId,name,status,conclusion,workflowName,headSha,event"
-QUEUE_WINDOW = 120        # seconds a queued PR's merge_group run may take to show before the watch gives up
+QUEUE_WINDOW = 120        # seconds a foreground confirm's merge_group run may take to show before the watch gives up (a background one waits to the deadline)
 GOOD = ("success", "skipped", "neutral")
+# The git subcommands that move no local branch. Any other git call before a backgrounded push, in the same command, may
+# change the tip after the hook has read it at launch.
+# These and guard_checkout's READ_ONLY_GIT_WORDS.
+STILL_GIT = ("add", "config", "fetch", "ls-remote", PUSH_WORD, "remote")
 REPO_FLAGS = ("-R", "--repo")
 PR_URL = re.compile(r"^https?://([^/]+)/([^/]+/[^/]+)/pull/(\d+)")
 # A word-internal apostrophe (don't) opens no quote. Masked here, so split_segments does not read it as one.
 APOSTROPHE = re.compile(r"(?<=[A-Za-z])'(?=[A-Za-z])")
 HELD = []   # open lock files, kept until the process ends: the OS drops the locks then, kill included
+READ_DEADLINE = [None]   # the deadline main() sets for every gh read of the process (gh_read); None: a read never waits out a rate limit
 
 
 NO_CI_LINE = "CI none on %s: no active workflow"   # CI_VERDICT in stall_watch closes the Stop wait on it
@@ -126,6 +167,10 @@ NO_CI_LINE = "CI none on %s: no active workflow"   # CI_VERDICT in stall_watch c
 
 class Unknown(Exception):
     """A read that could not run. The message is the reason."""
+
+
+class RateLimited(Unknown):
+    """A read that GitHub's rate limit refused at each try until the deadline. The message names the rate limit."""
 
 
 class NoPR(Exception):
@@ -145,18 +190,23 @@ def emit(lines):
 
 
 def gh(args, cwd, timeout=READ_TIMEOUT):
-    """-> (rc, stdout, stderr). gh is found with shutil.which: a list-form call of a bare "gh"
-    misses a .cmd launcher on Windows. A timeout kills gh and never waits on its pipes."""
+    """-> (rc, stdout, stderr). gh is found with `_nowindow.resolve_program`, the one home of the lookup (stall_watch pr_state
+    reads it too): it returns the App shim ~/.claude/bin/gh when that exists, so a read spends the App login's limit, not the
+    owner's; else it finds a .cmd launcher that a list-form call of a bare "gh" misses on Windows. The shim steps aside when
+    CLAUDECODE is unset, and whether a hook process has it set is unmeasured, so the child gets CLAUDECODE=1 when it is absent.
+    No other variable is changed. A timeout kills gh and never waits on its pipes."""
     try:
         import _nowindow  # the one home of a no-window child start
     except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
         _nowindow = subprocess
-    exe = shutil.which("gh")
-    if exe is None:
+    resolve = getattr(_nowindow, "resolve_program", None)
+    exe = resolve("gh") if resolve else shutil.which("gh")
+    if exe is None or exe == "gh":   # resolve_program gives the bare name back when PATH holds no gh
         raise Unknown("gh is not on PATH")
+    env = None if "CLAUDECODE" in os.environ else dict(os.environ, CLAUDECODE="1")
     try:
         p = _nowindow.Popen([exe, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, cwd=cwd)
+                             stderr=subprocess.PIPE, cwd=cwd, env=env)
         out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         p.kill()
@@ -166,10 +216,53 @@ def gh(args, cwd, timeout=READ_TIMEOUT):
     return p.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
-def gh_json(args, cwd, gone="", timeout=READ_TIMEOUT):
+def rate_limited(out, err):
+    """True when a failed read's text is a GitHub rate limit, primary or secondary. The pattern is merge.py's RATE_LIMIT, the
+    one home of it. An unloadable merge tool names none, so a failed read is then one that keeps its single retry."""
+    from guard_merge import merge_module
+    merge = merge_module()
+    pattern = getattr(merge, "RATE_LIMIT", None) if merge is not None else None
+    return pattern is not None and bool(pattern.search(err) or pattern.search(out))
+
+
+def rate_limited_verdict(line, merge):
+    """True when the merge tool's unknown line (`main_run_judged`) names a GitHub rate limit. The line has its whitespace collapsed
+    and merge.py's UNKNOWN_CITE and its `main run <sha9>: unknown. ` lead added, and RATE_LIMIT is anchored on the read's own text,
+    so both are cut before the search."""
+    pattern = getattr(merge, "RATE_LIMIT", None)
+    if pattern is None:
+        return False
+    detail = line.replace(merge.UNKNOWN_CITE, "").strip()
+    detail = re.sub(r"^main run \S+: %s\. " % re.escape(merge.RUN_UNKNOWN), "", detail)
+    return bool(pattern.search(detail))
+
+
+def gh_read(args, cwd, timeout=READ_TIMEOUT, deadline=None):
+    """-> (rc, stdout, stderr) as gh() gives them, with one difference: a read refused by a rate limit is never the failed
+    read. It is read again after each `pauses` gap until one works or the deadline passes, and then raises RateLimited.
+    The last pause ends at the deadline and no read is made at or past it. deadline: the caller's, else READ_DEADLINE (set by
+    main(), so a read with no deadline of its own waits to the process's); with neither, a rate limit is a failed read.
+    The one helper of the watch's gh reads, so a read of any kind never turns a rate limit into a wrong line."""
+    deadline = READ_DEADLINE[0] if deadline is None else deadline
+    gaps = None
+    while True:
+        rc, out, err = gh(args, cwd, timeout)
+        if rc == 0 or deadline is None or not rate_limited(out, err):
+            return rc, out, err
+        gaps = gaps or pauses()
+        left = deadline - time.monotonic()
+        if left > 0:
+            time.sleep(min(next(gaps), left))
+        if deadline - time.monotonic() <= 0:
+            raise RateLimited("gh %s was refused by a GitHub rate limit until the deadline: %s"
+                              % (" ".join(args[:2]), (err or out).strip()))
+
+
+def gh_json(args, cwd, gone="", timeout=READ_TIMEOUT, deadline=None):
     """-> the JSON gh prints. gone: text in a failed read's output that means the PR does not exist (NoPR).
-    timeout: seconds for the one gh read; swlshiv_precompaction's goal-order reminder passes a short one."""
-    rc, out, err = gh(args, cwd, timeout)
+    timeout: seconds for the one gh read; swlshiv_precompaction's goal-order reminder passes a short one.
+    deadline: see gh_read."""
+    rc, out, err = gh_read(args, cwd, timeout, deadline)
     if rc != 0:
         if gone and gone in (out + err).lower():
             raise NoPR()
@@ -196,16 +289,19 @@ def watch_run(run_id, cwd, deadline, repo="", early=True):
     false), or the deadline passes. -> True when a job failed while the run still goes (the wake need not wait for the
     run's end), else None.
     Reads follow `pauses`, and the last pause ends at the deadline. No `gh run watch` (decision ci-wait-reads-run-status). A failed or non-JSON read
-    gets one retry after the pause (never past the deadline); a second failure raises Unknown."""
+    gets one retry after the pause (never past the deadline); a second failure raises Unknown. A read that a rate limit
+    refused is no failed read: gh_read reads it again on `pauses` until one works, and past the deadline raises RateLimited."""
     def read():
         args = ["run", "view", str(run_id), *(["-R", repo] if repo else []), "--json", POLL_FIELDS]
         try:
-            return gh_json(args, cwd)
+            return gh_json(args, cwd, deadline=deadline)
+        except RateLimited:
+            raise
         except Unknown:
             time.sleep(max(0, min(STATUS_PAUSE, deadline - time.monotonic())))
             if deadline - time.monotonic() <= 0:
                 raise
-            return gh_json(args, cwd)
+            return gh_json(args, cwd, deadline=deadline)
     gaps = pauses()
     while deadline - time.monotonic() > 0:  # at or past the deadline: no read, no pause
         got = read()
@@ -378,6 +474,46 @@ def draft_calls(command, powershell, reply, cwd):
         calls = [("", repo or "", (branch, sha, folder)) for repo, sha, branch in stall_watch.pushed_refs(err + "\n" + out)]
     urls = [m.group(0) for m in (stall_watch.PR_FULL_URL.fullmatch(line.strip()) for line in out.splitlines()) if m]
     return calls + [(url, "", ("", "", "")) for url in urls[:creates]]
+
+
+def background_pushes(command, powershell, cwd):
+    """-> [("", repo, (branch, tip, folder))], one per branch a backgrounded `git push` sends, in draft_calls' form, tip the
+    full sha of the pushed source. All is read at launch from the command and the local repo, with the guard's push readers.
+    A push that cannot be resolved gives nothing (module docstring, Background push)."""
+    from guard_checkout import READ_ONLY_GIT_WORDS
+    from guard_core import _segment_cd_move, _segment_cd_target, segment_tokens
+    from guard_merge import _UNPLAIN_REV, git_call_of
+    from guard_push_delete import push_destinations, push_refspecs, push_target
+    import stall_watch
+    calls = []
+    for segment in shell_segments(command, powershell):
+        git = git_call_of(segment)
+        if git is None:
+            tokens = segment_tokens(segment) or []
+            if _segment_cd_move(tokens) is not None and _segment_cd_target(tokens) is None:
+                break   # a folder move push_target does not read (pushd, sl, `cd -`): the push's folder is unknown
+            continue
+        if git[0] not in STILL_GIT + READ_ONLY_GIT_WORDS:
+            break
+        if git[0] != PUSH_WORD or {"-n", "--dry-run"} & set(git[1]):
+            continue
+        folder, overrides = push_target(segment, command, cwd or os.getcwd())
+        named = push_refspecs(git[1])
+        if named is None or not folder or not os.path.isdir(folder):
+            continue
+        remote, specs = named
+        for spec, branch in zip(specs or [""], push_destinations(git[1], folder, overrides)):
+            source = spec.lstrip("+").partition(":")[0]
+            source = "HEAD" if source in ("", "@") else source
+            if not branch or _UNPLAIN_REV.search(branch) or _UNPLAIN_REV.search(source):
+                continue
+            tip = local_commit(source, folder, "git tip read")
+            if not tip:
+                continue
+            url = git_read(["remote", "get-url", "--push", remote or "origin"], folder, "git remote read")
+            found = stall_watch.GITHUB_REMOTE.match(url.stdout.strip() if url.returncode == 0 else remote)
+            calls.append(("", found.group(1) if found else "", (branch, tip, folder)))
+    return calls
 
 
 def mcp_draft_calls(tool_input, reply):
@@ -570,7 +706,7 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
     seen, viewed, relisted, failed_early = set(), [], False, False
     while True:
         try:
-            listed = gh_json(list_args, cwd)
+            listed = gh_json(list_args, cwd, deadline=deadline)
         except Unknown:
             if viewed and judged_red(viewed):
                 return viewed   # the at-once re-list failed: a red run stays red, whatever the list hid
@@ -585,7 +721,7 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
                 break   # a job failed in a run that goes on: no other run is waited on, each is only read once below
             failed_early = bool(watch_run(r["databaseId"], cwd, deadline, repo, early=not push))
         try:
-            got = [gh_json(["run", "view", str(r["databaseId"]), *extra, "--json", "databaseId,name,status,conclusion,jobs"], cwd)
+            got = [gh_json(["run", "view", str(r["databaseId"]), *extra, "--json", "databaseId,name,status,conclusion,jobs"], cwd, deadline=deadline)
                    for r in fresh]
         except Unknown:
             if viewed and judged_red(viewed):
@@ -669,7 +805,10 @@ def detail_lines(runs, cwd, repo):
     name, job_id = job
     slug, tail = repo_route(repo)
     try:
-        rc, out, err = gh(["api", "-X", "GET", "repos/%s/actions/jobs/%s/logs" % (slug, job_id), *tail], cwd)
+        args = ["api", "-X", "GET", "repos/%s/actions/jobs/%s/logs" % (slug, job_id), *tail]
+        rc, out, err = gh(args, cwd)
+        if rc != 0 and ESCAPE_FLAG in out + err:   # the refusal names the flag: read once more with it, never up front. ANSI is stripped below
+            rc, out, err = gh([args[0], ESCAPE_FLAG, *args[1:]], cwd)
         if rc != 0:
             return ["log unread: reading the log of job %s failed: %s" % (name, (err or out).strip() or "gh exited %d" % rc)]
         if merge is None:
@@ -690,8 +829,10 @@ def no_workflows(cwd, repo):
     with exit 0 and nothing on stderr counts as none. A failed, non-JSON or noisy read is unknown, not
     "no workflows" (the watch runs)."""
     try:
-        rc, out, err = gh(["workflow", "list", *(["-R", repo] if repo else []), "--json", "id"], cwd)
+        rc, out, err = gh_read(["workflow", "list", *(["-R", repo] if repo else []), "--json", "id"], cwd)
         return rc == 0 and (not out.strip() and not err.strip() or bool(out.strip()) and json.loads(out) == [])
+    except RateLimited:
+        raise   # the list was never read, so "no workflow" cannot be told: unknown names the rate limit
     except (Unknown, ValueError):
         return False
 
@@ -709,6 +850,8 @@ def adds_workflow(pr, repo, cwd):
     slug, tail = repo_route(repo)
     try:
         files = gh_json(["api", "--method", "GET", "repos/%s/pulls/%s/files" % (slug, pr["number"]), "-F", "per_page=100", *tail], cwd)
+    except RateLimited:
+        raise   # the file list was never read: unknown names the rate limit
     except (Unknown, NoPR):
         return True
     return not isinstance(files, list) or len(files) >= 100 or any(
@@ -748,13 +891,19 @@ def git_read(args, cwd, what):
         raise Unknown("%s failed: %s" % (what, type(e).__name__))
 
 
+def local_commit(rev, folder, what):
+    """The full sha of the commit `rev` names in `folder`, else "". No `^{commit}` in the argument: a git found as a .cmd
+    starts through cmd.exe, which drops the `^` (_nowindow.resolve_program). `rev-list` peels a tag to its commit."""
+    p = git_read(["rev-list", "-n", "1", rev, "--"], folder, what)
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
 def pushed_head(short, head, folder):
     """The full sha of the commit a push printed as `short`: the PR's read head when it is that commit, else the local
     object (the PR read can lag the push). `gh run list --commit` takes a full sha, so `short` stays only when both miss."""
     if head.startswith(short):
         return head
-    p = git_read(["rev-parse", "--verify", "-q", short + "^{commit}"], folder, "git head read")
-    return p.stdout.strip() if p.returncode == 0 and p.stdout.strip() else short
+    return local_commit(short, folder, "git head read") or short
 
 
 def current_branch(cwd):
@@ -765,11 +914,11 @@ def current_branch(cwd):
     return p.stdout.strip()
 
 
-def read_pr(selector, repo, cwd, merge=False, branch=""):
+def read_pr(selector, repo, cwd, merge=False, branch="", deadline=None):
     """The PR a `gh pr ready` selector names, by REST: `gh pr view` is GraphQL, which the cloud proxy (route
     graphql-gh-api-cloud) refuses. selector: a number, a PR url, a branch, or "" for the folder's branch. repo is
     [HOST/]OWNER/REPO, else gh fills {owner}/{repo} from the folder. branch: read the open PR of that head branch, whatever
-    the name looks like. NoPR when none is found."""
+    the name looks like. NoPR when none is found. deadline: where a rate-limited read stops waiting (gh_read), else the process's."""
     m = PR_URL.match(selector)
     if m:
         repo, selector = repo_of_url(selector), m.group(3)
@@ -778,13 +927,13 @@ def read_pr(selector, repo, cwd, merge=False, branch=""):
     if selector[:1] == "#" and selector[1:].isdigit():
         selector = selector[1:]   # `gh pr ready "#12"` names PR 12, as gh reads it
     if selector.isdigit():
-        return pr_fields(gh_json(["api", base + "/" + selector, *tail], cwd, gone="http 404"), merge)
+        return pr_fields(gh_json(["api", base + "/" + selector, *tail], cwd, gone="http 404", deadline=deadline), merge)
     head = branch or selector or current_branch(cwd)
     if ":" not in head:
         head = slug.split("/")[0] + ":" + head
     # Fields, not a query string: a `&` in an argument is a command separator to cmd.exe behind a .cmd
     # launcher. -F fills a {owner} placeholder inside its value; -f does not.
-    found = gh_json(["api", "-X", "GET", base, "-F", "head=" + head, "-f", "state=open", *tail], cwd)
+    found = gh_json(["api", "-X", "GET", base, "-F", "head=" + head, "-f", "state=open", *tail], cwd, deadline=deadline)
     if not found:
         raise NoPR()
     return pr_fields(found[0], merge)
@@ -796,9 +945,30 @@ def repo_of_url(url):
     return "" if m is None else m.group(2) if m.group(1) == "github.com" else m.group(1) + "/" + m.group(2)
 
 
-def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None):
+def read_until(pr, done, repo, cwd, deadline, merge=False):
+    """-> the PR once `done(pr)` holds, else None: the PR closed unmerged, or the deadline passed. `pr` is the read that did
+    not hold. It is read again by its number in `repo` after each `pauses` gap, and once at the deadline. A closed PR is never
+    returned, whatever `done` says of it. A refused read raises Unknown. A rate-limited one waits (gh_read) only to the
+    deadline, and then raises RateLimited: the PR was never read, so the line is unknown, not silence."""
+    gaps = pauses()
+    while True:
+        if pr["state"] == "CLOSED":
+            return None
+        if done(pr):
+            return pr
+        left = deadline - time.monotonic()
+        if pr["state"] != "OPEN" or left <= 0:
+            return None
+        time.sleep(min(next(gaps), left))
+        pr = read_pr(str(pr["number"]), repo, cwd, merge=merge, deadline=deadline)
+
+
+def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None, background=False):
     """-> one output line, or None when no watch starts. draft is None for a ready call. For a draft watch it is (branch,
-    pushed sha, folder): branch and sha are a push's, "" for a create, whose selector names the PR."""
+    pushed sha, folder): branch and sha are a push's, "" for a create, whose selector names the PR. background: the call ran
+    in the background, so the PR may not show its work yet: the watch reads the PR again (`read_until`) with no lock until it
+    reads ready (a ready call) or its head is the pushed sha (a push), and takes the lock only then. It ends silent when the PR
+    closes, the deadline passes, or the lock is held."""
     branch, pushed, folder = draft or ("", "", None)
     ident = pushed[:7] if pushed else "PR" + selector if selector else "PR"
     try:
@@ -812,8 +982,18 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None):
             return None   # a ready PR: a push to it starts no watch
         ident = sha[:7]
         repo = repo_of_url(pr.get("url")) or repo   # the PR's own repo, whatever form named it
-        if draft is None and pr.get("isDraft"):
+        if draft is not None and background:   # the push may not have landed yet
+            pr = read_until(pr, lambda p: p["headRefOid"] == sha, repo, cwd, deadline)
+            if pr is None or not pr.get("isDraft"):
+                return None
+        if draft is None and pr.get("isDraft") and not background:
             return None   # gh pr ready did not take: a draft runs no CI
+        if draft is None and pr.get("isDraft"):   # background: wait with no lock, so a foreground retry after a refused ready is not left at it
+            pr = read_until(pr, lambda p: not p["isDraft"], repo, cwd, deadline)
+            if pr is None:
+                return None
+            sha = pr["headRefOid"]
+            ident = sha[:7]
         # A ready watch holds its PR. A draft watch holds one head, so a later push is watched while this one waits.
         if not (lock_pr(pr, lock_dir) if draft is None else lock_key("%s-%s" % (pr.get("url") or pr["number"], sha[:7]), lock_dir)):
             return None
@@ -835,10 +1015,11 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir, draft=None):
         return "CI unknown on %s: %s: %s" % (ident, type(e).__name__, e)
 
 
-def watch_merge_ready(number, folder, deadline, lock_dir):
+def watch_merge_ready(number, folder, deadline, lock_dir, background=False):
     """-> the one output line of the watch a `merge <number> --ready` starts, or None when it starts none. It is the ready
-    watch (`watch_pr`), and a green line also says the next step."""
-    line = watch_pr(number, "", folder, deadline, lock_dir)
+    watch (`watch_pr`, background as it takes it), and a green line also says the next step."""
+    line = watch_pr(number, "", folder, deadline, lock_dir, background=True) if background \
+        else watch_pr(number, "", folder, deadline, lock_dir)
     if line and line.startswith("CI green "):
         line += "; run merge %s --confirm" % number
     return line
@@ -860,6 +1041,8 @@ def queues(pr, repo, cwd):
     slug, tail = repo_route(repo)
     try:
         rules = gh_json(["api", "repos/%s/rules/branches/%s" % (slug, pr["baseRefName"]), *tail], cwd)
+    except RateLimited:
+        raise   # the rules were never read: unknown names the rate limit, not a silent end at the deadline
     except Unknown:
         return False   # a refused read leaves the watch as it was before queues: an open PR is silent, a merged one watches its push run
     return isinstance(rules, list) and any(isinstance(r, dict) and r.get("type") == "merge_queue" for r in rules)
@@ -874,23 +1057,31 @@ def queue_runs(number, repo, cwd):
     return [r for r in listed if mine.match(r.get("headBranch") or "")]
 
 
-def watch_queue(pr, number, repo, cwd, deadline, lock_dir):
+def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False):
     """-> the one wake line of a PR on a base with a merge queue, or None when no watch starts. Each poll, on the `pauses`
     schedule, lists the PR's merge_group runs once, then reads the PR again. A PR that merges while watched wakes
-    `merged as <sha>` (`watch_merge` starts no watch on one already merged). A group run that completed red wakes red with
+    `merged as <sha>` (`watch_merge` sends a PR already merged at its first read to the main watch, not here). A group run that completed red wakes red with
     its failed jobs, and says ejected when the PR is closed unmerged. A closed PR with no red
-    run, or an open one with no group run inside QUEUE_WINDOW, ends silent. The deadline wakes `still queued`."""
+    run, or an open one with no group run inside QUEUE_WINDOW, ends silent. background: the confirm ran in the background, so
+    its PR may not be queued yet: a run that never shows is waited on to the deadline, not QUEUE_WINDOW, and then ends silent.
+    The queue lock is taken at the first poll for a foreground confirm, and for a background one only when a group run shows.
+    The deadline wakes `still queued` once a group run has shown."""
     gaps = pauses()
-    window = time.monotonic() + QUEUE_WINDOW
+    window = deadline if background else time.monotonic() + QUEUE_WINDOW
     locked = False
     while True:
         sha = pr.get("mergeCommitSha")
         if pr["state"] == "MERGED" and isinstance(sha, str) and sha:
             return "PR %s merged as %s: run merge %s --confirm" % (number, sha[:9], number)
-        if not locked and not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
-            return None
-        locked = True
+        if not locked and not background:
+            if not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
+                return None
+            locked = True
         runs = queue_runs(number, repo, cwd)
+        if not locked and runs:   # background: nothing is held until a group run shows
+            if not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
+                return None
+            locked = True
         red = max(runs, key=lambda r: r["databaseId"], default=None)   # the newest run only: an older ejection's red run is stale
         if red is not None and red["status"] == "completed" and red["conclusion"] not in GOOD + ("cancelled",):
             viewed = [gh_json(["run", "view", str(red["databaseId"]), *(["-R", repo] if repo else []), "--json",
@@ -909,10 +1100,13 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir):
         pr = read_pr(number, repo, cwd, merge=True)
 
 
-def watch_merge(number, repo, cwd, deadline, lock_dir):
+def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
     """-> the one output line of a merge watch, or None when it starts no watch or the verdict needs no person. The PR is
-    read once by REST. On a base with no merge queue, only a MERGED PR with a merge commit sha is watched (a refused or
-    unlanded confirm reads open). On a queue base, only a PR that is not MERGED is watched (`watch_queue`)."""
+    read once by REST. On a base with no merge queue, a MERGED PR with a merge commit sha is watched (a refused or
+    unlanded confirm reads open). A PR that is not MERGED is not watched, unless the confirm ran in the background: its
+    first read comes at launch, so the watch reads the PR again (`read_until`) with no lock, once per pause to the deadline,
+    until it reads MERGED. The merge commit's own lock then decides. On a queue base, a PR that is not MERGED is watched (`watch_queue`), and one already MERGED
+    at the first read is the after-merge confirm: it starts the main watch."""
     ident = "PR" + number
     try:
         pr = read_pr(number, repo, cwd, merge=True)
@@ -921,12 +1115,18 @@ def watch_merge(number, repo, cwd, deadline, lock_dir):
         if pr["state"] == "MERGED" and not merged:
             return None
         repo = repo_of_url(pr.get("url")) or repo
-        if queues(pr, repo, cwd):
-            # A PR already merged at this first read means this is the after-merge confirm: a PR just enqueued cannot merge
-            # before the read, since the queue runs its group checks first. So nothing is left to wait for.
-            return None if merged else watch_queue(pr, number, repo, cwd, deadline, lock_dir)
+        read_repo = repo
+        if queues(pr, repo, cwd) and not merged:
+            return watch_queue(pr, number, repo, cwd, deadline, lock_dir, background)
+        # On a queue base a PR already merged at this first read is the after-merge confirm (a PR just enqueued cannot merge
+        # before the read: the queue runs its group checks first), so it is watched like a merge on a base with no queue.
         if not merged:
-            return None
+            if not background or pr["state"] != "OPEN":
+                return None
+            pr = read_until(pr, lambda p: p["state"] == "MERGED" and bool(p.get("mergeCommitSha")), read_repo, cwd, deadline, merge=True)
+            if pr is None:
+                return None
+            sha = pr["mergeCommitSha"]
         ident = sha[:9]
         from guard_merge import has_workflows, merge_module
         if not has_workflows(checkout_root(cwd)):
@@ -946,10 +1146,11 @@ def watch_merge(number, repo, cwd, deadline, lock_dir):
             # main_run_judged is how `merge --main-run` reads it: the folder's repo, with the merge config's merge.ignoreChecks (read once above), so a green pages run never stands in for the checks run.
             outcome, line = merge.main_run_judged(sha, cwd, ignore=ignore)
             left = deadline - time.monotonic()
-            if outcome != merge.RUN_UNKNOWN or not RUN_STILL_GOING.search(line) or left <= 0:
+            # the verdict's reads are the merge tool's own: their retries can run out in a rate limit
+            if outcome != merge.RUN_UNKNOWN or left <= 0 or not (RUN_STILL_GOING.search(line) or rate_limited_verdict(line, merge)):
                 break   # any other unknown (a refused read, no run on the page) wakes at once
-            time.sleep(min(next(gaps), left))   # a run the verdict reads (this one, its covering run, the one before) is still going
-        silent = (merge.RUN_GREEN, merge.RUN_NO_VERDICT, merge.RUN_CARRIED, merge.RUN_SUPERSEDED)
+            time.sleep(min(next(gaps), left))   # a run the verdict reads (this one, its covering run, the one before) is still going, or a rate limit refused a read
+        silent = (merge.RUN_NO_VERDICT, merge.RUN_CARRIED, merge.RUN_SUPERSEDED)
         return None if outcome in silent else line
     except NoPR:
         return None
@@ -969,20 +1170,24 @@ def main():
             return 0
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) and os.path.isdir(data["cwd"]) else None
     calls, merges, ready_merges, drafts = [], [], [], []
+    background = False   # a shell call run in the background: its PR is read at launch, before the call has done its work
     if data["tool_name"] == MCP_READY_TOOL:
         calls = mcp_ready_calls(data.get("tool_input"))
     elif data["tool_name"] not in ("Bash", "PowerShell"):   # the MCP create
         drafts = mcp_draft_calls(data.get("tool_input"), data.get("tool_response"))
     else:
         command, reply = data["tool_input"]["command"], data.get("tool_response")
-        pushed = PUSH_WORD in command and any("->" in text for text in streams(reply))
+        background = data["tool_input"].get("run_in_background") is True
+        pushed = PUSH_WORD in command and (background or any("->" in text for text in streams(reply)))
         created = CREATE_WORD in command
         if not (READY_WORD in command or CONFIRM_WORD in command or pushed or created):
             return 0   # no call that starts a watch can hide here: no import, so a broken install wakes no `ls`
         calls = triggers(command, data["tool_name"] == "PowerShell") if READY_WORD in command else []
         ready_merges = merge_ready_calls(command, cwd, data["tool_name"]) if READY_FLAG in command else []
         merges = merge_calls(command, data["tool_name"], cwd) if CONFIRM_WORD in command else []
-        drafts = draft_calls(command, data["tool_name"] == "PowerShell", reply, cwd) if pushed or created else []
+        if pushed or created:
+            powershell = data["tool_name"] == "PowerShell"   # a backgrounded call has no output to read
+            drafts = background_pushes(command, powershell, cwd) if background else draft_calls(command, powershell, reply, cwd)
     calls = [(selector, repo, None) for selector, repo in calls] + drafts
     if not calls and not merges and not ready_merges:
         return 0
@@ -996,23 +1201,29 @@ def main():
     merge_module()   # load once here, before the threads
     lines = [None] * (len(calls) + len(merges) + len(ready_merges))
 
+    wait = {"background": True} if background else {}   # the PR may not show the call's work yet
+
     def work(i, selector, repo, draft):
-        lines[i] = watch_pr(selector, repo, cwd, deadline, lock_dir, *([draft] if draft else []))
+        lines[i] = watch_pr(selector, repo, cwd, deadline, lock_dir, *([draft] if draft else []), **wait)
 
     def work_merge(i, number):
-        lines[i] = watch_merge(number, "", cwd, deadline, lock_dir)
+        lines[i] = watch_merge(number, "", cwd, deadline, lock_dir, **wait)
 
     def work_ready_merge(i, number, folder):
-        lines[i] = watch_merge_ready(number, folder, deadline, lock_dir)
+        lines[i] = watch_merge_ready(number, folder, deadline, lock_dir, **wait)
 
     threads = [threading.Thread(target=work, args=(i, *call), daemon=True) for i, call in enumerate(calls)]
     threads += [threading.Thread(target=work_merge, args=(len(calls) + i, n), daemon=True) for i, n in enumerate(merges)]
     threads += [threading.Thread(target=work_ready_merge, args=(len(calls) + len(merges) + i, *call), daemon=True)
                 for i, call in enumerate(ready_merges)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
+    READ_DEADLINE[0] = deadline   # every gh read of the watch waits out a rate limit to this deadline (gh_read)
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        READ_DEADLINE[0] = None
     return emit([x for x in lines if x])
 
 

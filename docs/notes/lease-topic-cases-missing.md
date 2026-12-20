@@ -1,0 +1,1 @@
+- lease-topic-cases-missing: no test case covers a topic on an act lease, `tips` raising `Unknown` for an act lease on another host, or the path for git older than 2.41 in `_fetched_tips` (`hooks/lease.py`; decision `lease`). Seen: 2026-12-13 x1

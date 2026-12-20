@@ -1,6 +1,6 @@
 # Repo pages
 
-Read this when a repo makes its waiting page, when its roadmap block changes, or when a batch republishes each waiting page.
+Read this when a repo makes its waiting page, when its roadmap block changes, or when `page.html` changes.
 
 ## Make a repo's page
 
@@ -49,7 +49,7 @@ unmeasured.
 
 The roadmap build makes the Status tab's data, the roadmap block. The page writer alone
 publishes the page file, so the repo has one page and one publisher. The skill roadmap publishes nothing.
-The Status tab draws each phase id that its steps use, and a step with no phase goes under "No phase".
+The Status tab shows three lists: work in progress, recently landed and open items.
 
 1. Build the roadmap block: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --block --out <block file>`
    (add `--live <file>` as the skill roadmap says). The live file's pull rows carry `createdAt` (GitHub's
@@ -57,7 +57,7 @@ The Status tab draws each phase id that its steps use, and a step with no phase 
    A pull is `held` when the batch runner's hand-in or hold list names it.
    A pull is `reviewLog` when it has a posted review log. Both are JSON bools, omitted when false or unknown.
    Its item rows carry `lane` when the page item has one. Its `landedPulls` rows are the pull requests
-   closed in the last 14 days with the default branch as base, each with `number`, `branch`, `head` and `merged`, and `replacedBy` on a pull the tool closed as replaced (the number in its newest pointer comment, `Replaced by #N`). Exit 1 with `todo step with an open PR`
+   closed in the last 14 days with the default branch as base, each with `number`, `branch`, `head` and `merged`, `title` and `mergedAt` (GitHub's `merged_at`) on a merged pull, and `replacedBy` on a pull the tool closed as replaced (the number in its newest pointer comment, `Replaced by #N`). Exit 1 with `todo step with an open PR`
    lines still writes a valid block: splice and publish as usual, then set each named step to `doing`. Exit 1
    with `stalled step:` lines does the same: splice, publish, then dispose each one (a step: set it `todo` or
    `done`, or write its `paused` field; an item: re-route it, close it, or resume its lane). The unknown
@@ -80,8 +80,9 @@ Page URL keys and the retired roadmap URL: skill `roadmap`, first paragraph.
 
 ## Update a repo's pages
 
-A batch that changes `page.html` republishes each waiting page this account can reach, before the
-batch report. The pages are every link of the waiting-page entries in the repos' extras files,
+Each repo's page writer republishes its own repo's page after `page.html` changes (owner, 13:17 CST
+Dec 13, 2026; decision `page-stale-publish`). The turn-start line tells it when the page is behind.
+The pages are every link of the waiting-page entries in the repos' extras files,
 else their old `waiting-page` keys, read by `live_pages()` in `~/.claude/lint/layout.py`. Fetch each link:
 `stale_pages.py` judges a repo by the links it could read, and lists an unread link of a read repo as
 `other-account` (a page this account could not read: no re-file line, no exit 1).

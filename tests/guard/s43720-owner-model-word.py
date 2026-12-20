@@ -314,12 +314,34 @@ OMW_REPORT_AFTER = omw_file("omw-report-after-hold", [omw_at(omw_user("Use sonne
                                                       omw_at(omw_asst(OMW_REPORT), ov_clock(120))])
 
 
+def omw_fill_only(reason, tool_input):
+    """True when `reason` is the spawn hook's fill of the call's effort and nothing else: the one object an allow prints,
+    holding only updatedInput, with no lift notice. `tool_input` is the input the guard judges (with_prior_work), so the
+    default Prior work line a build spawn gets is one of its keys and is kept. The fill adds only `effort`
+    (decision agent-model-cap). A lift line or any other key is not a fill, so it is read as the lift it is."""
+    try:
+        parsed = json.loads(reason)
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(parsed, dict) or set(parsed) != {"hookSpecificOutput"}:
+        return False
+    block = parsed["hookSpecificOutput"]
+    if not isinstance(block, dict) or set(block) != {"hookEventName", "updatedInput"}:
+        return False
+    updated = block["updatedInput"]
+    return (isinstance(updated, dict) and set(updated) - set(tool_input) == {"effort"}
+            and all(updated.get(key) == value for key, value in tool_input.items()))
+
+
 def omw_lets_through(name, tool_input, config, session, seconds, rule, transcript=OMW_HOLD_PLAIN, tool="Agent"):
     """A log check: the one guard call, at `seconds` after OV_T0, must be an allow. A hold lifts a refusal in one of two ways,
     silent (the floor and the role row skip their refusal) or with the one lift line that names `rule` (the Opus ceiling
-    goes through take()). ov_want reads both, as the Opus pass cases do. The check runs in every full run."""
+    goes through take()). ov_want reads both, as the Opus pass cases do. A call that names a role also gets its row's effort
+    filled (omw_fill_only), which is no lift, so that allow reads as silent. The check runs in every full run."""
     def call():
-        return ov_call(tool, dict(tool_input), NOGIT, config, session, seconds, transcript=transcript)
+        got, reason = ov_call(tool, dict(tool_input), NOGIT, config, session, seconds, transcript=transcript)
+        judged = with_prior_work(tool, dict(tool_input))  # the input decide() sends the guard (s30130-rule9 does the same)
+        return got, ("" if got == "allow" and omw_fill_only(reason, judged) else reason)
     # This section loads after the LOG_CHECKS_EXTRA join (section 40805), so the check joins LOG_CHECKS directly.
     global LOG_CHECKS
     label = "owner-model-word: " + name
@@ -384,6 +406,15 @@ add("owner-model-word: control, an Agent spawn on haiku is refused after a repor
     session="omw-haiku-report", transcript=OMW_REPORT_AFTER, env={"LOCAL_TIME_NOW": ov_clock(180)})
 
 # ---- A hold ends at the session's next report, and at `until` (2 h after it was set). A plain Opus hold is the same file.
+# The typed word lifts a model below its role's row with no hold: a builder on haiku (its row is sonnet) passes on the owner's
+# latest typed turn alone. A Plan on sonnet (its row is opus) passes under a sonnet hold that names no role, since the Plan
+# row is standing and the hold covers every role.
+omw_lets_through("a builder spawn on haiku is allowed by the owner's typed haiku word, with no hold",
+                 role_input("builder", "haiku", "Fix the failing case."), ROLE_REAL_CFG, "omw-typed-builder-haiku", 60,
+                 ROLE_MODEL_RULE, transcript=OMW_OWNER_HAIKU)
+omw_lets_through("a Plan spawn on sonnet is allowed while the owner's sonnet hold, which names no role, is on",
+                 role_input("Plan", "sonnet", "Plan the change."), omw_hold("sonnet-held-plan", "omw-sonnet-held-plan", "sonnet"),
+                 "omw-sonnet-held-plan", 60, ROLE_MODEL_RULE)
 add("owner-model-word: control, a record-writer spawn on sonnet is refused after the report ends the sonnet hold", "deny",
     ROLE_MODEL_RULE, tool="Agent", config=omw_hold("sonnet-report", "omw-sonnet-report", "sonnet"),
     session="omw-sonnet-report", transcript=OMW_REPORT_AFTER, env={"LOCAL_TIME_NOW": ov_clock(180)},

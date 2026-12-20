@@ -34,7 +34,6 @@ jobs:
   detect:
     if: ${{ !github.event.pull_request.draft }}   # step 11: a draft skips every job
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     outputs:
       slow: ${{ steps.d.outputs.slow }}
     steps:
@@ -55,7 +54,6 @@ jobs:
   slow-check:
     needs: detect
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # provisional, step 5
     steps:
       - name: Slow check
         if: ${{ needs.detect.outputs.slow == 'true' }}   # the scope skip sits on the CI step
@@ -112,11 +110,12 @@ the rule with `gh api` by hand: a PUT to a ruleset replaces its rules. Ask the o
 
 ```yaml
 concurrency:
-  # A main, nightly or manual run gets its own group: GitHub keeps one pending run per group and
-  # replaces it even with cancel-in-progress false, so a shared group can drop a merge's verdict.
-  # The PR draft state is in the group: a draft run (skips every job) must not cancel a ready run.
-  group: ${{ github.workflow }}-${{ (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.run_id || format('{0}-{1}', github.ref, github.event.pull_request.draft) }}
-  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}   # never cancel a main, nightly or manual run
+  # Push runs, main's included, share one group keyed on the ref. GitHub keeps one pending run per group,
+  # so a newer push replaces a queued one (decision test-strategy-reset). cancel-in-progress is on for PR runs only.
+  # The PR draft state is in the PR's key: a draft run (skips every job) must not cancel a ready run.
+  # Scheduled and manual runs key on the run id, so each has its own group.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.ref, github.event.pull_request.draft) || github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
 ## 5a. No CI on a draft
@@ -129,13 +128,11 @@ jobs:
   static:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # provisional, step 5
     steps: []   # the cheap checks, in one job
   shards:
     needs: static   # a red static job stops the shards
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # provisional, step 5
     steps:
       - uses: actions/checkout@<full-sha>  # v4.x.x
         with: {persist-credentials: false}
@@ -147,7 +144,6 @@ jobs:
     needs: [static, shards]
     if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable
         with:
@@ -196,6 +192,7 @@ A new branch at the same commit does not help. It marks the same commit. Decisio
 
 `gh workflow run` needs a `workflow_dispatch` trigger in the workflow. A manual run skips
 `all-jobs-passed`, which runs only on a pull request. In a repo that requires it, run `gh pr ready`
+(in a cloud session, MCP `update_pull_request` with `draft: false`, since `gh` gets 403 there)
 or push anew instead.
 
 ## 6. Read every run after a merge
@@ -257,6 +254,7 @@ ZIZMOR_PATHS=".github/ actions/" bash actions/zizmor/run.sh
 ## 9. Wait without loops
 
 ```sh
+# cloud session: MCP update_pull_request with draft: false (gh gets 403 there)
 gh pr ready <pr-number>                               # the CI-wake hook waits and wakes you
 gh run view <run-id> --json status,conclusion         # one read, after the notice
 ```
@@ -308,7 +306,6 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # provisional, step 5
     steps:
       - uses: actions/checkout@<full-sha>  # v4.x.x
         with: {persist-credentials: false}
@@ -347,7 +344,6 @@ a step-level skip still starts a runner.
   shell-suite:
     needs: scope
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # provisional, step 5
     steps:
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
@@ -373,7 +369,6 @@ needed job fails the rollup unless `scope-skips` names it (step 19).
 ```yaml
   push-skip:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read

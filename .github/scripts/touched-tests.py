@@ -15,11 +15,14 @@ an empty matrix. Any doubt keeps the whole-diff pick below.
 Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files, any                    every test file or unit the Windows or macOS list holds (their union; the Linux leg's tests are in matrix and
                                 commands_linux only, and a guard section entry is in matrix only), and whether it is non-empty
-  files_windows, any_windows    the tests the Windows job runs
+  files_windows, any_windows    the tests the Windows jobs run
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
-  matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
-                                (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
-                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). Edited tests/guard
+  matrix                        {"include": [{"os", "files"}]}, one entry for a macOS leg that has tests, and one per non-empty Windows shard
+                                (WINDOWS_SHARDS) and Linux shard (LINUX_SHARDS); files is a JSON list as text. A shard entry also has "name"
+                                (`ubuntu-latest, shard 1 of 3`, which the run job shows as its name), and a Linux one "commands" ({path: cmd}
+                                over its own files, as JSON text). The Windows shards are balanced by the seconds of SECONDS_TABLE, and a
+                                class unit that the table gives `parts` runs as `unit::i/parts` items (class-shard.py), each with its key in
+                                commands_windows; a table that cannot be read, or a picked entry's bad row, exits 1. Edited tests/guard
                                 section files add one Linux and one Windows entry (`ubuntu-latest, guard sections`), each for GUARD_SUITE
                                 with "env" ({"GUARD_SECTIONS": paths joined by commas} as JSON text) that the run job exports. A diff that
                                 holds MUTATE_GUARD or a .py file directly under MUTANTS_DIR adds one Linux entry, `ubuntu-latest, added
@@ -55,13 +58,13 @@ Each selected test then lands in one of these places, each printed with its reas
   HEAVY           the batch shards it in its own jobs; running it per lane push is a cost blow-up. An edited one runs narrowed on
                   Linux and Windows, as the next four paragraphs say. macOS keeps the skip for each.
                   A touched HEAVY .py suite is read with `ast` first, and the job exits 1 when it uses a POSIX_ONLY name outside a guard
-                  that excludes Windows, on a line the change adds (see posix_offences). No lane run reaches a HEAVY suite on Windows, so this is its only read.
+                  that excludes Windows, on a line the change adds (see posix_offences). In the draft run, a HEAVY suite that no Windows leg runs gets no other Windows read.
                   An edited merge/test_merge.py: the Linux and Windows legs list a unit `merge/test_merge.py::<Class>` for each
                   class the change reaches (reached_test_classes in hooks/mutate_guard.py) and run `merge/test_merge.py <Class>`. A leading
                   MERGE_SHARD word on the job's line is dropped, since the class names are the narrowing.
                   Edited tests/guard section files: each leg runs GUARD_SUITE under GUARD_SECTIONS, which runs the checks those files
                   register and no other. hooks/test_guard.py itself keeps the skip.
-                  An edited janitor/test_sweep.py (PLAIN_HEAVY): listed whole on Linux and Windows.
+                  An edited PLAIN_HEAVY suite: listed whole on Linux and Windows.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
   LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
                   skipped on the Linux leg only, with its reason: the leg installs no Playwright, node_modules or pinned tools, and
@@ -140,6 +143,7 @@ FUZZED_MODULES = (
     "hooks/ci_wait_cap.py",
     "hooks/cut_list.py",
     "hooks/git_reads.py",
+    "hooks/lease.py",
     "hooks/local_time.py",
     "hooks/own_session.py",
     "hooks/reread_check.py",
@@ -162,16 +166,21 @@ MUTANTS_DIR = "hooks/mutants"
 # The section files of GUARD_SUITE, which runs them in its own globals.
 SECTION_GLOB = "tests/guard/*"
 
-# The suites checks.yml runs in shard jobs of their own (glob -> reason).
+# The suites checks.yml runs in jobs of their own (glob -> reason).
 HEAVY = {
     GUARD_SUITE: "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
     SECTION_GLOB: "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",
     "merge/test_merge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
+    "merge/test_merge_prose_judge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
+    "merge/test_merge_main_run.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
+    "merge/test_merge_audit_prs.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge jobs",
     "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep and checks-windows-sweep-2 jobs",
     "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
-# The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them.
-PLAIN_HEAVY = ("janitor/test_sweep.py",)
+# The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them. A suite whose classes take
+# imported bases belongs here, not in CLASS_UNIT_SUITE: the class narrowing cannot see those classes.
+PLAIN_HEAVY = ("janitor/test_sweep.py", "merge/test_merge_prose_judge.py", "merge/test_merge_audit_prs.py",
+               "merge/test_merge_main_run.py")
 # The legs that run only edited tests: (OS word, the runner of its matrix entries).
 EDITED_LEGS = (("windows", "windows-latest"), ("linux", "ubuntu-latest"))
 # A shard word a checks.yml line may lead with. A draft leg narrows a HEAVY suite by class or section file, so it runs without the word.
@@ -940,15 +949,68 @@ LABELS = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}
 # held hooks/test_mutate_ci.py (1058 s), hooks/test_refresh_whole.py (573 s) and hooks/test_checks_never_raise.py (456 s).
 LINUX_SHARDS = 3
 
+# The draft run's Windows pick runs in up to this many shards, one job each (owner, 07:56 CST Dec 14 2026: "yeah split them", and
+# 07:59: "you should for sure split that"). The split is balanced by recorded seconds, since a few class units there run many times
+# longer than the rest: each item, the longest first, goes to the shard with the least so far. A stale number only unbalances the
+# shards, and drops no test.
+WINDOWS_SHARDS = 3
+SECONDS_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "suite-seconds.json")
+
+
+def shard_entries(runner, shards, commands=None):
+    """The matrix entries of one sharded leg: one per shard. A shard's name carries the runner token the merge tool's
+    DRAFT_TEST_JOB reads, and its place among the shards that run. With `commands`, each entry holds the map of its own files."""
+    entries = []
+    for n, shard in enumerate(shards, 1):
+        entry = {"os": runner, "name": f"{runner}, shard {n} of {len(shards)}", "files": json.dumps(shard)}
+        if commands is not None:
+            entry["commands"] = json.dumps({f: commands[f] for f in shard})
+        entries.append(entry)
+    return entries
+
 
 def linux_entries(files, commands):
-    """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map. A shard's name carries
-    the ubuntu token the merge tool's DRAFT_TEST_JOB reads, and its place among the shards that run."""
+    """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map."""
     ordered = sorted(files)
     shards = [shard for shard in (ordered[i::LINUX_SHARDS] for i in range(LINUX_SHARDS)) if shard]
-    return [{"os": "ubuntu-latest", "name": f"ubuntu-latest, shard {n} of {len(shards)}", "files": json.dumps(shard),
-             "commands": json.dumps({f: commands[f] for f in shard})}
-            for n, shard in enumerate(shards, 1)]
+    return shard_entries("ubuntu-latest", shards, commands)
+
+
+def windows_items(files):
+    """{item: (seconds, entry)} for the Windows pick `files`. An item is an entry, or, for a class unit whose `windows_units` row of
+    SECONDS_TABLE has `parts` over 1, each `unit::i/parts` of it, with its share of the seconds; class-shard.py runs one. An entry's
+    seconds are its `windows_units` row's, else its `files` row's, else the table's `windows_unlisted_s`. A table that cannot be read, or a picked
+    entry's row with no positive number of seconds or with `parts` it cannot run, exits 1. No files, and the table is not read."""
+    items = {}
+    if not files:
+        return items
+    try:
+        with open(SECONDS_TABLE, encoding="utf-8") as f:
+            table = json.load(f)
+        units, rows, unlisted = table["windows_units"], table["files"], {"s": table["windows_unlisted_s"]}
+        for entry in files:
+            row = units.get(entry, rows.get(entry, unlisted))
+            seconds, parts = row["s"], row.get("parts", 1)
+            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not seconds > 0:
+                fail(f"{SECONDS_TABLE} gives {entry} the seconds {seconds!r}, so the Windows split is unknown")
+            if type(parts) is not int or parts < 1 or (parts > 1 and not entry.startswith(CLASS_UNIT_SUITE + UNIT_SEP)):
+                fail(f"{SECONDS_TABLE} gives {entry} the parts {parts!r}, so the Windows split is unknown")
+            for i in range(1, parts + 1):
+                items[entry if parts == 1 else f"{entry}{UNIT_SEP}{i}/{parts}"] = (seconds / parts, entry)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        fail(f"cannot read {SECONDS_TABLE}, so the Windows split is unknown ({type(e).__name__}: {e})")
+    return items
+
+
+def windows_entries(items):
+    """The matrix entries of the Windows leg: one per non-empty shard of `items` (windows_items), balanced by their seconds."""
+    shards = [[] for _ in range(WINDOWS_SHARDS)]
+    totals = [0] * WINDOWS_SHARDS
+    for item in sorted(items, key=lambda i: (-items[i][0], i)):
+        lightest = totals.index(min(totals))
+        shards[lightest].append(item)
+        totals[lightest] += items[item][0]
+    return shard_entries("windows-latest", [sorted(shard) for shard in shards if shard])
 
 
 def leg_command(suite, word, texts):
@@ -1020,14 +1082,17 @@ def flag(listed):
 def write_outputs(windows, macos, cmds, linux=(), extra=()):
     """`cmds` is {OS word: {test: command}}; a Linux list or command map left out is empty. `extra` is more Linux matrix entries."""
     files = sorted(set(windows) | set(macos))
-    matrix = [{"os": name, "files": json.dumps(sorted(listed))}
-              for name, listed in (("windows-latest", windows), ("macos-latest", macos)) if listed]
+    items = windows_items(windows)
+    commands_windows = {**cmds["windows"], **{item: cmds["windows"][entry] for item, (_, entry) in items.items()}}
+    matrix = windows_entries(items)
+    if macos:
+        matrix.append({"os": "macos-latest", "files": json.dumps(sorted(macos))})
     matrix += linux_entries(linux, cmds.get("linux", {})) + list(extra)
     lines = (f"files={json.dumps(files)}\nany={flag(files)}\n"
              f"files_windows={json.dumps(windows)}\nany_windows={flag(windows)}\n"
              f"files_macos={json.dumps(macos)}\nany_macos={flag(macos)}\n"
              f"matrix={json.dumps({'include': matrix})}\n"
-             f"commands_windows={json.dumps(cmds['windows'])}\ncommands_macos={json.dumps(cmds['macos'])}\n"
+             f"commands_windows={json.dumps(commands_windows)}\ncommands_macos={json.dumps(cmds['macos'])}\n"
              f"commands_linux={json.dumps(cmds.get('linux', {}))}\n")
     target = os.environ.get("GITHUB_OUTPUT")
     if target:

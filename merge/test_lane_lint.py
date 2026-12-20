@@ -67,7 +67,7 @@ import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wa
 import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): the lane lint reads the drives first
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
 import _nowindow  # noqa: E402  the one home of the hang stop's default (HANG_SECONDS_DEFAULT, hooks/_nowindow.py)
-from workflow_steps import CHECKS_SUITE_JOBS, job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
+from workflow_steps import CHECKS_SUITE_JOBS, job_block, job_re, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 import mutate_shared  # noqa: E402  the one home of a mutation test run's report (hooks/mutate_shared.py format_report)
 from test_cheap_lints import ALSO_FAILS_ON_BASE, BASE_NOT_READ, PASSES_ON_BASE  # noqa: E402  the three base phrases, one home: lint/test_cheap_lints.py BaseRun
 
@@ -4568,11 +4568,33 @@ CHEAP_CHECK_SCRIPTS = ("lint/hook_catalog.py", "lint/check_retired_names.py", "l
                        "lint/check_ruling_kind.py", "lint/test_check_skill_model_rows.py", "lint/test_check_project_ops_roles.py")
 
 
+def checks_text():
+    with open(CHECKS_YML, encoding="utf-8") as f:
+        return f.read()
+
+
+def checks_jobs(text):
+    """Each job's name under `jobs:` in checks.yml, in file order. The job pattern is workflow_steps.job_re."""
+    top = re.search(r"^jobs:", text, re.M)
+    return [re.match(r"  ([\w-]+):", m.group(0)).group(1) for m in job_re(r"[\w-]+").finditer(text, top.end() if top else 0)]
+
+
+def steps_named(name):
+    """(job, step block) of each step named `name` in any job of checks.yml. step_blocks and step_key read them, so a commented-out line is no step."""
+    text = checks_text()
+    return [(job, st) for job in checks_jobs(text) for st in step_blocks(job_block(text, job) or "") if step_key(st, "name") == name]
+
+
+def steps_running(script):
+    """(job, step name) of each step in any job of checks.yml whose run: calls `script`, in file order."""
+    text = checks_text()
+    return [(job, step_key(st, "name")) for job in checks_jobs(text) for st in step_blocks(job_block(text, job) or "")
+            if re.search(r"(?m)^\s*python3 %s(\s|$)" % re.escape(script), run_body(st) or "")]
+
+
 def cheap_check_steps(script):
     """The names of job checks' steps whose run: calls `script`, read from checks.yml. The one home of the six's names: the stamp test and the ready cases read it."""
-    with open(CHECKS_YML, encoding="utf-8") as f:
-        block = job_block(f.read(), "checks")
-    return [step_key(st, "name") for st in step_blocks(block) if re.search(r"(?m)^\s*python3 %s(\s|$)" % re.escape(script), run_body(st) or "")]
+    return [name for job, name in steps_running(script) if job == "checks"]
 
 
 # A script that runs in more than one step of job checks: its cheap check is the step named here, by its declared name. The other step runs
@@ -5822,12 +5844,32 @@ class BatchHeadMutation(LaneFixture):
 
 class PreReadyDeclared(unittest.TestCase):
     """The repo's own pre-ready list: merge.readyChecks in .github/stamp.json names the steps the pre-ready run runs, each bare (a step of
-    job checks) or qualified `<job>:<step>`, and bin/ci-job reads each one as a step of its job (`<job> --plan --step NAME`). Reads the repo's files; runs no lint."""
+    job checks) or qualified `<job>:<step>`, and bin/ci-job reads each one as a step of its job (`<job> --plan --step NAME`). Reads the repo's files; runs no lint.
+    The cases name a step by its checks.yml name and take the job from checks.yml (row_for), so a step moved to another job moves its row with it."""
 
     root = os.path.dirname(HERE)
 
     def declared(self):
         return real_ready_checks()
+
+    def row_for(self, name):
+        """The merge.readyChecks row of the checks.yml step `name`: the bare name in job checks, else `<job>:<name>`. Two scope asserts, one cause each:
+        no job holds the step, or more than one does, so no one row is the step's."""
+        found = steps_named(name)
+        self.assertTrue(found, "scope: no job of checks.yml holds a step named %r" % name)
+        self.assertEqual(len(found), 1, "scope: %d steps named %r sit in jobs %s, not one" % (len(found), name, ", ".join(job for job, _ in found)))
+        job = found[0][0]
+        return name if job == "checks" else "%s:%s" % (job, name)
+
+    def cheap_row(self, script):
+        """The row of the cheap check that runs `script`: the step CHEAP_CHECK_STEP names when a script has two, else its only step, in any job."""
+        names = [name for _job, name in steps_running(script)]
+        want = CHEAP_CHECK_STEP.get(script)
+        if want is None:
+            self.assertEqual(len(names), 1, "scope: %d steps of checks.yml run %s (%s), and CHEAP_CHECK_STEP names none of them" % (len(names), script, ", ".join(names)))
+            want = names[0]
+        self.assertIn(want, names, "scope: CHEAP_CHECK_STEP names %r, which does not run %s (the steps that do: %s)" % (want, script, ", ".join(names)))
+        return self.row_for(want)
 
     def assert_ci_job_reads(self, entry):
         job, step = job_and_step(entry)
@@ -5840,34 +5882,32 @@ class PreReadyDeclared(unittest.TestCase):
         declared = self.declared()
         self.assertTrue(declared, "the repo's .github/stamp.json declares no merge.readyChecks, so the pre-ready run has no declared steps")
         for name in DECLARED_READY:
-            self.assertIn(name, declared, "merge.readyChecks does not name the checks step %r" % name)
+            row = self.row_for(name)
+            self.assertIn(row, declared, "merge.readyChecks does not name %r, the row of the checks step %r" % (row, name))
         for entry in declared:
             self.assert_ci_job_reads(entry)
 
-    def test_pre_ready_the_declared_list_names_the_scaffold_suite_under_checks_2(self):
-        live = SCAFFOLD_READY.replace("checks-rest:", "checks-2:")  # the suite lives in a lint job that runs on a draft; the fixtures above keep a synthetic checks-rest job
+    def test_pre_ready_the_declared_list_names_the_scaffold_suite_under_the_job_that_holds_it(self):
+        live = self.row_for(SCAFFOLD_STEP)  # the row checks.yml gives the suite, whichever job holds it
         self.assertIn(live, self.declared(), "merge.readyChecks does not name the scaffold suite as %r, so the pre-ready run does not read it" % live)
         self.assert_ci_job_reads(live)
 
     def test_pre_ready_the_declared_list_names_the_code_check_step_ci_job_reads(self):
         """The code-check step is a ready check, so a ruff error or a pinned tool's bug fails the draft's ready run, not CI after the draft goes ready."""
-        with open(CHECKS_YML, encoding="utf-8") as f:
-            block = job_block(f.read(), "checks")
-        steps = [st for st in step_blocks(block) if step_key(st, "name") == CODE_CHECK_READY]
-        self.assertEqual(len(steps), 1, "scope: checks.yml job checks holds %d steps named %r, not one" % (len(steps), CODE_CHECK_READY))
-        self.assertEqual(step_key(steps[0], "uses"), "$/actions/code-check", "scope: the %r step is not the local code-check action" % CODE_CHECK_READY)
-        self.assertIn(CODE_CHECK_READY, self.declared(), "merge.readyChecks does not name %r, so the ready run never runs the code check" % CODE_CHECK_READY)
-        self.assert_ci_job_reads(CODE_CHECK_READY)
+        row = self.row_for(CODE_CHECK_READY)
+        [(_job, block)] = steps_named(CODE_CHECK_READY)  # row_for asserted one step
+        self.assertEqual(step_key(block, "uses"), "$/actions/code-check", "scope: the %r step is not the local code-check action" % CODE_CHECK_READY)
+        self.assertIn(row, self.declared(), "merge.readyChecks does not name %r, so the ready run never runs the code check" % row)
+        self.assert_ci_job_reads(row)
 
     def test_pre_ready_the_declared_list_names_the_six_cheap_checks_by_their_workflow_step(self):
-        """Each of the six CI-only checks is named in merge.readyChecks under the step name checks.yml gives the step that runs its script, and bin/ci-job reads that name."""
+        """Each of the six CI-only checks is named in merge.readyChecks by the row that checks.yml gives the step running its script, and bin/ci-job reads that row's step in its job."""
         declared = self.declared()
         for script in CHEAP_CHECK_SCRIPTS:
             with self.subTest(script=script):
-                name = cheap_check_step(script)
-                self.assertIsNotNone(name, "no cheap-check step of job checks runs %s: CHEAP_CHECK_STEP names %r, and its steps are %r" % (script, CHEAP_CHECK_STEP.get(script), cheap_check_steps(script)))
-                self.assertIn(name, declared, "merge.readyChecks does not name %r, the step that runs %s, so the draft's ready run never reads it" % (name, script))
-                self.assert_ci_job_reads(name)
+                row = self.cheap_row(script)
+                self.assertIn(row, declared, "merge.readyChecks does not name %r, the row of the step that runs %s, so the draft's ready run never reads it" % (row, script))
+                self.assert_ci_job_reads(row)
 
 
 class PreReadyBaseRun(CiJobStub, unittest.TestCase):

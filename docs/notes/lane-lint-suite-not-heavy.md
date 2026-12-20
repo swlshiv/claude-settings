@@ -1,0 +1,1 @@
+- lane-lint-suite-not-heavy: merge/test_lane_lint.py (suite-seconds.json row 221 s) is not in HEAVY of touched-tests.py, so a lane whose touched tests hold it runs it whole. Seen: 2026-12-20 x1
