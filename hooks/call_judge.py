@@ -42,6 +42,10 @@ run (a model error, a source that exists and cannot be read, or a refusal that c
 shown), the question is refused with the Unvetted remedy, unless its own text carries an `Unvetted:` line. An absent
 source allows, with one stderr line.
 
+A judged page write with non-empty `options` adds YES_NO_CLAUSE. When the model answers `yes_no: true`, the hook prints
+YES_NO_HINT as additionalContext, once per call, on an allow and on a refusal. The hint never refuses, and an
+AskUserQuestion box never gets it (decision question-form). Cost: no new process, file or model call.
+
 A page reply (question_form.reply_item_writes: an update or str_replace of `reply` on a page item, closed or not, or on an ask;
 a set writes a whole document, such as a restore, and its reply is not judged) is judged beside
 the owner's words, an item's `lastAnswer` or an ask's `text`, for proportion (decision page-reply-in-proportion, rule `page-reply-in-proportion`). The rule text is
@@ -270,6 +274,17 @@ def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no im
         return widening_rule()
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
 
+
+# A pick that fits yes or no is nudged to that form (rule style-question-form). The clause is appended like
+# WIDENING_RULE; the hint is what the writer reads.
+YES_NO_CLAUSE = (
+    "Apart from `ok`, say whether the pick these writes ask fits a yes-or-no question: when it does, also add "
+    "\"yes_no\": true beside `ok` in your answer. It is never a reason to answer {\"ok\": false}."
+)
+YES_NO_HINT = (
+    "%s hint, not a refusal: this pick fits yes/no. Re-file it as one or more yes/no items. A shown option is never "
+    "dropped from an item (rule option-letters-frozen)." % QUESTION_RULE
+)
 
 # tool name -> (prompt, model row, timeout, rule, fallback reason)
 JUDGES = {
@@ -576,9 +591,10 @@ def explore_off_model(tool, args):
     return "sonnet" not in model and "opus" not in model
 
 
-def refuse(payload, tool, args, rule, reason, verdict=None):
+def refuse(payload, tool, args, rule, reason, verdict=None, context=""):
     """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits. A refusal the model
-    gave passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations)."""
+    gave passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations). `context`
+    rides the deny as additionalContext."""
     reason = reason.strip()
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
@@ -594,12 +610,20 @@ def refuse(payload, tool, args, rule, reason, verdict=None):
         if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
             from decision_watch import with_durations
             matched = with_durations(verdict)
-        guard_core.refuse(tool, "deny", rule, text, matched)
+        guard_core.refuse(tool, "deny", rule, text, matched, context=context)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                             "permissionDecision": "deny",
-                                             "permissionDecisionReason": rule + ": " + text}}))
+    out = {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": rule + ": " + text}
+    if context:
+        out["additionalContext"] = context
+    print(json.dumps({"hookSpecificOutput": out}))
+    return 0
+
+
+def allow(context):
+    """Allow the call. A non-empty `context` is printed as PreToolUse additionalContext."""
+    if context:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": context}}))
     return 0
 
 
@@ -779,7 +803,7 @@ def main():
         if reask:
             full += "\n" + NONE_DIRECTION_RULE  # after `%`, so the rule's text never meets the formatter
         if widening:
-            full += "\n" + widening_rule()
+            full += "\n" + widening_rule() + "\n" + YES_NO_CLAUSE
         full += tail  # the past rulings stay right after the judge items' reply line
         if replies:
             check = REPLY_PROMPT % (ruled, json.dumps(replies, ensure_ascii=False))
@@ -805,11 +829,13 @@ def main():
     if error:
         print("call judge failed open: %s" % " ".join(str(error).split()), file=sys.stderr)
         return 0
+    # `widening` is true only for judged page writes with options, so a box never gets the hint.
+    hint = YES_NO_HINT if widening and verdict.get("yes_no") is True else ""
     if verdict.get("ok") is False:
         reason = verdict.get("reason")
         reason = reason if isinstance(reason, str) and reason.strip() else fallback
         if replies and verdict.get("reply") is True:  # a marked reply miss in a call that also judged a question
-            return refuse(payload, tool, args, REPLY_RULE, reason, verdict)
+            return refuse(payload, tool, args, REPLY_RULE, reason, verdict, hint)
         cite = question_form.ruling_cite(reason, ids) if units else ""
         if cite == "bogus":  # the answer cites a record the model was not shown: no usable verdict
             return unvetted(payload, tool, args, rule, "the review cited a record that was not in the list", units, verdict)
@@ -822,11 +848,11 @@ def main():
             reason = question_form.past_ruling_text(reason, ids, candidates, texts, verdict.get("questions"),
                                                     "\n".join(texts))
             if not reason:
-                return 0
+                return allow(hint)
         if units and not past and past_ruling_item(verdict, reason):
             reason = question_form.NO_RULING_NAMED_TEXT  # an item-8 answer that names no listed ruling: none of its words go in
-        return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason, verdict)
-    return 0
+        return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason, verdict, hint)
+    return allow(hint)
 
 
 if __name__ == "__main__":

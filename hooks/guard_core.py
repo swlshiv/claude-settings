@@ -2427,7 +2427,7 @@ COMPLY_TAIL = "If this refusal looks wrong for your task, comply anyway and say 
 
 
 def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn_role=None, on_lift=None,
-           continue_on_lift: bool = False, spawn_model=None):
+           continue_on_lift: bool = False, spawn_model=None, context: str = ""):
     """Print a deny (an ask only for the agent-model cap write) and exit, unless an owner override lifts it (decision
     owner-override). A lifted act prints one context line and no decision, so the normal permission flow runs. The
     veto runs before the override is taken, so a call that also holds a never-lifted act spends no override.
@@ -2437,6 +2437,7 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
     on_lift, when set, runs once when an override lifts the act, so a rule may keep state only for an act that lands.
     continue_on_lift makes a lifted act return True instead of exiting, so the caller can judge the next rule of a
     group (the lane start's rules); any other outcome exits as before.
+    context is the caller's own additionalContext line: it rides the deny, or the lift line. It never changes the decision.
     A reason that ends with COMPLY_TAIL has it read last, after the override line."""
     vetoed = _vetoed()
     if not vetoed:
@@ -2460,8 +2461,9 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
                     return True  # a later refusal of this call carries the notice, so stdout holds one object
                 # Claude never sees the stderr of a hook that exits 0, so the lift goes on stdout as one context line with
                 # no permissionDecision. Compact separators keep it short; it grows by one rule name for each rule lifted in the call.
+                lines = [lift_notice()] + CALL_CONTEXT + ([context] if context else [])
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                                         "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT)}},
+                                                         "additionalContext": " ".join(lines)}},
                                  separators=(",", ":")))
                 sys.exit(0)
     record(tool, decision, rule, matched)
@@ -2479,13 +2481,10 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
         pass
     if comply:
         reason = reason.rstrip() + " " + comply
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": decision,
-            "permissionDecisionReason": rule + ": " + reason,
-        }
-    }))
+    out = {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": rule + ": " + reason}
+    if context:
+        out["additionalContext"] = context
+    print(json.dumps({"hookSpecificOutput": out}))
     sys.exit(0)
 
 
