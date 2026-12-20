@@ -1148,15 +1148,13 @@ async function brakePaneTree($, Box, Text, Button) {
       const a = edges[i]
       const w = b - a
       const fill = pct === null || w <= 0 ? 0 : Math.max(0, Math.min(100, Math.round(((pct - a) / w) * 100)))
-      return box({ width: w + '%', height: 1, backgroundColor: 'inactive' }, fill ? box({ width: fill + '%', height: 1, backgroundColor: colour }) : null)
+      return box({ width: w + '%', height: 1, backgroundColor: 'subtle' }, fill ? box({ width: fill + '%', height: 1, backgroundColor: colour }) : null)
     }))
   }
-  // The marker: a spacer Box of the level's width, then the glyph.
-  const marker = (pct, colour) => box({ width: '100%' }, box({ width: Math.max(0, Math.min(100, Math.round(pct))) + '%' }), text('▲', { color: colour }))
 
   const usage = [text('Usage brake', { bold: true })]
   if (!usageWindows.length) {
-    usage.push(bar(null, 'inactive'), text('No reading yet', { bold: true, dimColor: true }), text('With no reading, the brake refuses no call.', { dimColor: true }))
+    usage.push(bar(null), text('No reading yet', { bold: true, dimColor: true }), text('With no reading, the brake refuses no call.', { dimColor: true }))
   } else {
     let told = false // two windows at one percent: only the first says it sets the level
     for (const w of usageWindows) {
@@ -1166,10 +1164,10 @@ async function brakePaneTree($, Box, Text, Button) {
       if (sets) told = true
       const kind = String(w.kind).replace('_', '-')
       usage.push(
-        text(`${kind[0].toUpperCase()}${kind.slice(1)} window${reset ? '' : `: ${Number(w.percentUsed.toFixed(1))}%`}${sets ? ' (this one sets the level)' : ''}`),
+        text(`${kind[0].toUpperCase()}${kind.slice(1)} window${reset ? '' : `: ${Number(w.percentUsed.toFixed(1))}% used`}${sets ? ' (this one sets the level)' : ''}`),
         ...(Number.isFinite(ms) ? [text(`Resets ${shortTime(ms)}`, { dimColor: true })] : []),
-        reset ? bar(null, 'inactive') : bar(w.percentUsed, colourAt(w.percentUsed)),
-        reset ? text('That window has reset, so it sets no level.', { dimColor: true }) : marker(w.percentUsed, colourAt(w.percentUsed)),
+        reset ? bar(null) : bar(w.percentUsed, colourAt(w.percentUsed)),
+        reset ? text('That window has reset, so it sets no level.', { dimColor: true }) : null,
       )
     }
   }
@@ -1188,7 +1186,7 @@ async function brakePaneTree($, Box, Text, Button) {
   const rows = BRAKE_LEVELS
   const ticks = box({ gap: 'xs', flexWrap: 'wrap' }, rows.map((r, i) => Button({
     key: 'line-' + r.word,
-    label: `${level !== null && level >= lines[i] ? '●' : '○'} ${lines[i]}`,
+    label: `${level !== null && level >= lines[i] ? '●' : '○'} ${lines[i]}%`,
     ...(brakeDraft && brakeDraft.sel === i ? { variant: 'primary' } : {}),
     onPress: () => openLine($, i),
   })))
