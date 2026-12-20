@@ -20,7 +20,7 @@ Cases:
   UNKNOWN: a missing LINK_BASE and a generator that exits 2 are UNKNOWN (exit 2) and push nothing; a rejected push is exit 1 and
     `pages: failed:`.
   Failures: a generator that exits 1 is `pages: failed:` with exit 1 and pushes nothing.
-  Tokens: the generator's environment holds no GH_TOKEN; the token header rides on the push call alone (the git calls are logged by a
+  Tokens: the generator's environment holds no GH_TOKEN; the token header rides on the calls to origin alone (the git calls are logged by a
     shim on PATH, POSIX only).
   Links: the records page's links are absolute; a relative link in a gist is made absolute; a link inside a code span stays.
 """
@@ -400,17 +400,22 @@ class Tokens(Pages):
         self.assertEqual(page, "# env\nNone", "the generator's environment holds a GH_TOKEN: its page reads %r" % page)
 
     @unittest.skipUnless(os.name == "posix", "the git shim is a POSIX shell script")
-    def test_the_token_header_rides_on_the_push_call_alone(self):
+    def test_the_token_header_rides_on_the_calls_to_origin_alone(self):
+        # A private repo refuses a read with no token, so each read of origin carries it, as the push does. No local call does.
         self.origin(files(extra={RECORDS_FILE: RULED}))
         code, out, calls = self.run_logged(GH_TOKEN="ghs_fixture_token_value")
         self.assertEqual(code, 0, "the run exits %d, not 0:\n%s" % (code, out))
-        reads = [line for line in calls if " ls-remote " in line or " fetch " in line]
-        self.assertTrue(reads, "scope: the run made no read of origin:\n%s" % "\n".join(calls))
-        carried = [line for line in calls if "http.extraheader" in line]
-        self.assertEqual(len(carried), 1, "the calls that carry the token header are not one call:\n%s" % "\n".join(carried))
-        self.assertIn(" push origin ", carried[0], "the one call with the token header is not the push:\n%s" % carried[0])
-        for line in reads:
-            self.assertNotIn("http.extraheader", line, "a read of origin carries the token header:\n%s" % line)
+        code, out, second = self.run_logged(GH_TOKEN="ghs_fixture_token_value")  # the branch now stands, so this run fetches its tip
+        self.assertEqual(code, 0, "the second run exits %d, not 0:\n%s" % (code, out))
+        calls += [line for line in second if line not in calls]
+        remote = [line for line in calls if " ls-remote " in line or " fetch " in line or " push origin " in line]
+        for verb in (" ls-remote ", " fetch ", " push origin "):
+            self.assertTrue([line for line in remote if verb in line], "scope: the run made no%scall:\n%s" % (verb, "\n".join(calls)))
+        for line in remote:
+            self.assertIn("http.extraheader", line, "a call to origin carries no token header:\n%s" % line)
+        for line in calls:
+            if line not in remote:
+                self.assertNotIn("http.extraheader", line, "a local call carries the token header:\n%s" % line)
 
 
 class Links(Pages):
