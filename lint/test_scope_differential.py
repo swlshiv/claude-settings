@@ -30,8 +30,10 @@ Run folders: every fixture is made under the run folder of lint/_test_temp.py, w
 """
 import collections
 import concurrent.futures
+import contextlib
 import fnmatch
 import functools
+import io
 import os
 import posixpath
 import re
@@ -383,14 +385,14 @@ def compare_outputs(where, base, head):
     return problems, narrowings, widenings
 
 
-class Verdict(collections.namedtuple("Verdict", "problems narrowings widenings runs notes")):
-    """problems: one message per cause; narrowings and widenings: (path, flag) pairs; runs: how many script runs the check made; notes:
-    one line per trailer that does not parse or matches no narrowing. A note prints and never fails (F7)."""
+class Verdict(collections.namedtuple("Verdict", "problems narrowings widenings runs warnings")):
+    """problems: one message per cause; narrowings and widenings: (path, flag) pairs; runs: how many script runs the check made; warnings:
+    one line per trailer that does not parse or matches no narrowing. differential prints each one to stderr; a warning never fails (F7)."""
 
 
 def differential(base_dir, head_dir, paths, trailers=(), malformed=()):
     """Compare the two fixture folders over `paths`. Each folder is a git repository whose checkout holds the script and its inputs."""
-    notes = ["note: malformed Scope trailer, read as nothing: %s" % line for line in malformed]
+    warnings = ["warning: malformed Scope trailer, read as nothing: %s" % line for line in malformed]
     problems = []
     base = run_all(base_dir, paths, "base")
     head = run_all(head_dir, paths, "head")
@@ -423,8 +425,10 @@ def differential(base_dir, head_dir, paths, trailers=(), malformed=()):
                 problems.extend(proven[key])
     for trailer in trailers:
         if not any(covers(trailer, path, flag) for path, flag in narrowings):
-            notes.append("note: trailer matches no narrowing in this run: %s" % trailer.line)
-    return Verdict(problems, narrowings, widenings, 2 * len(paths) + len(proven), notes)
+            warnings.append("warning: trailer matches no narrowing in this run: %s" % trailer.line)
+    for line in warnings:
+        sys.stderr.write(line + "\n")
+    return Verdict(problems, narrowings, widenings, 2 * len(paths) + len(proven), warnings)
 
 
 # ---- the real checkout's sides ---------------------------------------------------------------------------------------------------
@@ -732,10 +736,12 @@ class FixtureFailureClasses(unittest.TestCase):
         # A declared narrowing the head no longer makes (reverted, or never made): its trailer stays in the history, so it prints.
         base, head = fixture_sides("f2", FIXTURE_FILES)
         trailers, malformed = parse_trailers("Scope-narrow: docs/* -code reads: checks-3/Scope differential suite\n")
-        verdict = differential(base, head, ["bin/ci-job"], trailers, malformed)
+        with contextlib.redirect_stderr(io.StringIO()) as printed:
+            verdict = differential(base, head, ["bin/ci-job"], trailers, malformed)
         self.assertEqual(verdict.problems, [], "a trailer that matches no narrowing is a printed line, not a failure")
-        self.assertEqual(len(verdict.notes), 1, verdict.notes)
-        self.assertTrue(verdict.notes[0].startswith("note: trailer matches no narrowing in this run: "), verdict.notes[0])
+        self.assertEqual(len(verdict.warnings), 1, verdict.warnings)
+        self.assertTrue(verdict.warnings[0].startswith("warning: trailer matches no narrowing in this run: "), verdict.warnings[0])
+        self.assertIn(verdict.warnings[0] + "\n", printed.getvalue(), "the warning is written to stderr: %r" % printed.getvalue())
 
     def test_a_mistyped_trailer_prints_a_line_and_the_correct_one_still_covers(self):
         # The mistyped line does not parse, so it is read as nothing and prints. The correct line after it covers both narrowings, so no
@@ -746,12 +752,14 @@ class FixtureFailureClasses(unittest.TestCase):
             if rel == SCRIPT else text)
         trailers, malformed = parse_trailers("Scope-narrow: bin/ci-job code reads: checks-3/x\n"
                                              "Scope-narrow: bin/ci-job -code,-install_pr reads: checks-3/No such step\n")
-        verdict = differential(base, head, ["bin/ci-job"], trailers, malformed)
+        with contextlib.redirect_stderr(io.StringIO()) as printed:
+            verdict = differential(base, head, ["bin/ci-job"], trailers, malformed)
         self.assertEqual([p for p in verdict.problems if not p.startswith("F3 ")], [], verdict.problems)
         self.assertEqual(len(malformed), 1, "a trailer without a `-flag` is malformed, and it is read as nothing")
-        self.assertEqual(len(verdict.notes), 1, "only the mistyped line prints: the correct one matches a narrowing")
-        self.assertTrue(verdict.notes[0].startswith("note: malformed Scope trailer, read as nothing: Scope-narrow: bin/ci-job code"),
-                        verdict.notes[0])
+        self.assertEqual(len(verdict.warnings), 1, "only the mistyped line prints: the correct one matches a narrowing")
+        self.assertTrue(verdict.warnings[0].startswith("warning: malformed Scope trailer, read as nothing: Scope-narrow: bin/ci-job code"),
+                        verdict.warnings[0])
+        self.assertIn(verdict.warnings[0] + "\n", printed.getvalue(), "the mistyped line is written to stderr: %r" % printed.getvalue())
 
     def test_a_declared_narrowing_whose_step_is_missing_is_f3(self):
         base, head = fixture_sides(
