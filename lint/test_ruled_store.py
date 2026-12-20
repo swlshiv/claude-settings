@@ -3080,6 +3080,77 @@ def growth_cli(argv):
     return 0
 
 
+class StepFolderHomeTests(RepoCase):
+    """step_folder and folder_step_files in lint/ruled_store.py: the step folder that the ROADMAP_STEPS_FOLDER variable names,
+    and each `*.json` file of a folder as (slug, parsed value, error text), in file-name order. Each case gets the reader and
+    the variable's name from the home inside the case, so a home with no such name fails as an assert, not at import.
+    Cost: no process. Writes only under this case's folder, which teardown removes."""
+
+    def reader(self, name):
+        fn = getattr(ruled_store, name, None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no %s, so the step folder is not read through the home" % name)
+        return fn
+
+    def env_name(self):
+        name = getattr(ruled_store, "STEP_FOLDER_ENV", None)
+        self.assertIsInstance(name, str, "lint/ruled_store.py holds no STEP_FOLDER_ENV, the name of the step folder variable")
+        return name
+
+    def steps_folder(self):
+        folder = os.path.join(self.root, "steps")
+        os.makedirs(folder)
+        return folder
+
+    def write(self, folder, name, text):
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def test_step_folder_gives_the_env_folder_when_set(self):
+        fn = self.reader("step_folder")
+        folder = self.steps_folder()
+        with mock.patch.dict(os.environ, {self.env_name(): folder}):
+            self.assertEqual(fn(), folder, "step_folder did not give the folder the variable names")
+
+    def test_step_folder_is_none_when_the_env_is_unset_or_empty(self):
+        fn = self.reader("step_folder")
+        env = self.env_name()
+        with mock.patch.dict(os.environ):
+            os.environ.pop(env, None)
+            self.assertIsNone(fn(), "step_folder gave a folder with the variable unset")
+            os.environ[env] = ""
+            self.assertIsNone(fn(), "step_folder gave a folder with the variable empty")
+
+    def test_folder_step_files_orders_by_file_name_so_a_dash_file_comes_before_its_plain_file(self):
+        fn = self.reader("folder_step_files")
+        folder = self.steps_folder()
+        self.write(folder, "a.json", '{"status": "open"}')
+        self.write(folder, "a-b.json", '{"status": "done"}')
+        self.assertEqual(fn(folder), [("a-b", {"status": "done"}, None), ("a", {"status": "open"}, None)],
+                         "folder_step_files did not list the files in file-name order")
+
+    def test_an_unreadable_or_non_json_file_gives_its_error_text_and_no_value(self):
+        fn = self.reader("folder_step_files")
+        folder = self.steps_folder()
+        self.write(folder, "good.json", '{"status": "open"}')
+        self.write(folder, "broken.json", "{not json")
+        os.makedirs(os.path.join(folder, "gone.json"))  # a folder under a .json name: opening it fails
+        got = {slug: (value, error) for slug, value, error in fn(folder)}
+        self.assertEqual(got.get("good"), ({"status": "open"}, None), "a readable file lost its value beside a bad one")
+        for slug in ("broken", "gone"):
+            self.assertIn(slug, got, "folder_step_files left out %s.json" % slug)
+            value, error = got[slug]
+            self.assertIsNone(value, "%s.json gave a parsed value" % slug)
+            self.assertTrue(error, "%s.json gave no error text" % slug)
+
+    def test_a_missing_folder_or_a_file_in_its_place_raises_oserror(self):
+        fn = self.reader("folder_step_files")
+        with self.assertRaises(OSError, msg="a missing folder gave no OSError"):
+            fn(os.path.join(self.root, "no-such-steps"))
+        self.write(self.root, "a-file", "x")
+        with self.assertRaises(OSError, msg="a file in place of the folder gave no OSError"):
+            fn(os.path.join(self.root, "a-file"))
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--base"]:
         sys.exit(growth_cli(sys.argv[1:]))
