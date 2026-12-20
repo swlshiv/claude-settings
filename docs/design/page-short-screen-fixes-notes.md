@@ -56,7 +56,7 @@ at 480x320, the copy box 17% and 57% in view, and the ask receipt's first line 0
 - Built, while `.crowded` is set and Copy answers shows: the note's own row is dropped, so the note sits beside Copy
   answers and Send (page.html:656), and Copy answers and Send take 8px sides (page.html:657). At 520px wide or less
   without `.crowded`, the note keeps its own row (page.html:651), as today.
-- Design, measured in the mockup (the built page is unmeasured at 360x300 and 480x320): the row keeps its 52px, so
+- Design, measured in the mockup (the page cases assert the Send row and ask line in view at those sizes; the mockup's numbers are not re-measured on the page): the row keeps its 52px, so
   the floor, the ask receipt's first line and the newest send all hold as ruled. Copy answers stays a full 44px
   button. Its press still says "Copied. Paste it in chat." where it was pressed (rule `ux-answer-at-press`). With 16px
   sides, DejaVu Sans at 360x300 made "Copied. Paste it in chat." wrap to three lines (row 71px, ask receipt's first
@@ -80,7 +80,7 @@ at 480x320, the copy box 17% and 57% in view, and the ask receipt's first line 0
   skills/waiting-page/tests/page.test.mjs) runs at 360 by 300 and 390 by 500, with an ask receipt and three send
   receipts showing and a refused answer opening the box. It asserts the box, Send and the status line at 90% or more
   each, and the bar within its cap. The mockup measured the copy box and the ask receipt's first line at 100% in view, with
-  the bar at 76% at 360x300 and 65% at 480x320. The built page is unmeasured at 360x300 and 480x320.
+  the bar at 76% at 360x300 and 65% at 480x320. The page cases assert the cap and 90% in view at those sizes; the mockup's 76% and 65% are not re-measured.
 - Loss, as the owner accepted it: while the box is open, the bar covers most of a screen 500px high or less, and the
   cards above get less room.
 - Builder: none. Decision `outsider-fixed-numbers` applies to the 5.5rem, and its comment is at page.html:548-549.
@@ -123,8 +123,7 @@ list and Send ask stay 100% in view.
   the one that brings the answer to the press.
 - Built: `revealAnswer(el)` runs last in `renderStack` (page.html:4530). The `if (atEnd)` block before it
   (page.html:4520-4523) is kept, not replaced. The Remove cases at 667 and 640 by 300 run with a 50-character last ask
-  and with a 143-character one (commit da12b23f9c8). The Edit case at 568 by 320 holds. No Edit case at 667 by 300 is
-  built yet (see For the builder).
+  and with a 143-character one (commit da12b23f9c8). The Edit case at 568 by 320 holds. The Edit case at 667 by 300 is built (commit cee266841af, a quarter of the edit box's first line in view).
 - The 568 by 320 Remove case (`ask sheet: six queued asks at 568 by 320`) first expected the form at its end (commit
   5775eacfb10). Commit 681a5a08450 changed it. It now passes when the form is at its end (2 px slack), or when the
   focused Undo remove sits flush with the band edge that the reveal moved it to (1 px slack). This follows rule
@@ -144,10 +143,9 @@ list and Send ask stay 100% in view.
 
 - The mockup's harness (store, presses, timer freeze, checks, tags) is not for the page.
 - `#newjs` wraps `renderBar` and `renderStack`. In page.html each part goes into the function it wraps.
-- Page cases to add: a failed Send with an ask receipt and three send receipts at 360 by 300 and 480 by 320, before
-  and after the Copy answers press (Send, Copy answers and the ask receipt's first line in view; the row one button
-  high). Remove of a 143-character last ask at 667 by 300 and 640 by 300 is built (commit da12b23f9c8). Still to add:
-  Edit at 667 by 300 (the answer at least 90% in view).
+- Page cases, all built: a refused Send with an ask receipt and three send receipts at 360 by 300 and 480 by 320
+  (`REFUSED_SEND_CASES`, page.test.mjs), Remove of a 143-character last ask at 667 by 300 and 640 by 300 (commit
+  da12b23f9c8), and Edit at 667 by 300 (commit cee266841af).
 
 ## Critique (impeccable, degraded: one context, no browser overlay)
 
@@ -176,7 +174,7 @@ Findings, and what was done:
 - P2, fixed: "Copied. Paste it in chat." wrapped to three lines in DejaVu Sans at 360x300 and cut the ask receipt.
   The buttons' 8px sides fix it (item 1).
 - P2, built: the refused-clipboard copy box lifts the bar's floor (item 2, under the 13:43 CST Dec 20 ruling). The
-  built page is unmeasured at 360x300 and 480x320.
+  page cases assert the cap and 90% in view at 360x300 and 390x500; the mockup's numbers are not re-measured.
 - P2, open: on a short screen the Not saved note does not name the item (item 1's loss).
 - P3, open, mockup only: the harness tags sit over the buttons in some frames; `&lab=off` removes them.
 - P3, open: item 4 moves the list after a press.
