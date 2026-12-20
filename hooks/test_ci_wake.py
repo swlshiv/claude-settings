@@ -1891,10 +1891,11 @@ T0 = 1000.0   # where the fake clock starts
 
 class FakeTime:
     """The module's `time`. It moves only when the code sleeps. A loop that never ends fails
-    after 400 sleeps, so it cannot hang the run."""
+    after 400 sleeps, so it cannot hang the run. probe(clock), when given, runs before each sleep moves the clock,
+    so a case reads the state the watch holds at that moment."""
 
-    def __init__(self):
-        self.now, self.sleeps = T0, []
+    def __init__(self, probe=None):
+        self.now, self.sleeps, self.probe = T0, [], probe
 
     def monotonic(self):
         return self.now
@@ -1903,6 +1904,8 @@ class FakeTime:
         return self.now
 
     def sleep(self, seconds):
+        if self.probe is not None:
+            self.probe(self)
         self.sleeps.append(seconds)
         if len(self.sleeps) > 400:
             raise AssertionError("runaway wait: 400 sleeps")
@@ -2248,14 +2251,14 @@ def runs_gh(runs, clock, calls, ends_at=None, routes=None):
     return fake_gh
 
 
-def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", ends_at=None, background=False):
+def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", ends_at=None, background=False, probe=None):
     """Run watch_merge(number) in process on the fake clock and the fake gh. states: the PR as each REST read of it finds
     it (the last state repeats). runs: the fixture runs, read as runs_gh reads them. rules: the base's rules, read at
     repos/O/R/rules/branches/main. budget: seconds from the clock's start to the deadline. background: the hook was
-    backgrounded, so the queue wait runs to the deadline. The folder is a checkout with its workflows.
+    backgrounded, so the queue wait runs to the deadline. The folder is a checkout with its workflows. probe: see FakeTime.
     -> (module, the line watch_merge returned or None, clock, gh calls [(time, args)], deadline)."""
     mod = ci_wake_module()
-    clock, calls = FakeTime(), []
+    clock, calls = FakeTime(probe), []
     deadline = clock.now + budget
 
     def pr_and_rules(args):
@@ -2275,6 +2278,66 @@ def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", e
             mock.patch.object(mod, "shutil", fake_shutil):
         line = mod.watch_merge(number, "", folder, deadline, lock_dir, background=background)
     return mod, line, clock, calls, deadline
+
+
+def locks_held(lock_dir):
+    """The names (without .lock) of the lock files in lock_dir that another open handle holds now. A new handle asks for
+    each lock without waiting, so a lock this process holds through its own handle refuses it, as it refuses a second
+    watch. It keeps no lock: the probe drops each one at once."""
+    held = []
+    for name in sorted(os.listdir(lock_dir)) if os.path.isdir(lock_dir) else []:
+        if not name.endswith(".lock"):
+            continue
+        fd = os.open(os.path.join(lock_dir, name), os.O_RDWR)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            held.append(name[:-len(".lock")])
+        finally:
+            os.close(fd)
+    return held
+
+
+def pair_on_fakes(number, pr_at, reads_ready, background_call, foreground_call, lock_dir, runs, ends_at=None, rules=None):
+    """Two watch calls on one PR, in process on the fake clock and the fake gh, as two hook calls run in two processes. The
+    background call starts at the clock's start: background_call(mod, folder, deadline). pr_at(t): the PR that the REST reads
+    of PR `number` find t seconds after the clock's start. reads_ready(pr): True once the foreground call's state holds. The
+    foreground call, foreground_call(mod, folder, deadline), starts inside the first read that finds that state, while the
+    background call waits there, so the foreground takes its lock first. Each call gets WATCH_BUDGET from its own start.
+    runs and ends_at: as runs_gh reads them. rules: the base's rules, read at repos/O/R/rules/branches/main.
+    -> (the background call's result, the foreground call's result or None, the clock, [(seconds, locks held)] at each sleep)."""
+    mod = ci_wake_module()
+    probes = []
+    clock = FakeTime(probe=lambda c: probes.append((c.now - T0, locks_held(lock_dir))))
+    calls, started, out = [], [False], {}
+    folder = checkout_folder(CHECKOUT_DEFINES)
+
+    def route(args):
+        if args[:1] == ["workflow"]:
+            return 0, json.dumps([{"id": 1, "state": "active"}]) + "\n", ""   # no_workflows reads only that the list is not empty
+        if args[:1] != ["api"] or len(args) < 2:
+            return None
+        if args[1].endswith("/rules/branches/main"):
+            return 0, json.dumps(rules or []) + "\n", ""
+        if args[1].endswith("/pulls/" + number):
+            now_pr = pr_at(clock.now - T0)
+            if not started[0] and reads_ready(now_pr):
+                started[0] = True
+                out["foreground"] = foreground_call(mod, folder, clock.now + WATCH_BUDGET)
+            return 0, json.dumps(GH.rest_pr(now_pr)) + "\n", ""
+        return None
+
+    fake_gh = runs_gh(list(runs), clock, calls, ends_at=ends_at, routes=route)
+    with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh):
+        out["background"] = background_call(mod, folder, clock.now + WATCH_BUDGET)
+    return out.get("background"), out.get("foreground"), clock, probes
 
 
 def wait_for_on_fakes(runs, budget, ends_at=None, line=False, checkout=CHECKOUT_DEFINES, cwd=None, sha=SHA, push=False):
@@ -3569,16 +3632,19 @@ def case_failed_job_push_run_waits_for_completion_then_new_break_wakes_with_its_
 
 def case_cancelled_push_run_waits_for_its_covering_run_before_it_speaks():
     """A push run a newer push cancelled, its covering run not yet done. Two kinds of unknown answer: the covering run still
-    going, and the merge tool's own read refused by a rate limit (its line carries the rate-limit text). The watch does
-    not wake on either; it asks again on the pauses schedule. Then the outcome decides: superseded is silent, a new break
-    wakes once with its line."""
+    going, and the merge tool's own read refused by a rate limit (its line carries the rate-limit text, with both rate-limit
+    texts in turn). The watch does not wake on either; it asks again on the pauses schedule. Then the outcome decides:
+    superseded is silent, a new break wakes once with its line."""
     superseded, new = merge_tool_outcome("RUN_SUPERSEDED"), merge_tool_outcome("RUN_NEW_BREAK")
     unknown = merge_tool_outcome("RUN_UNKNOWN")
-    if None in (superseded, new, unknown):
-        check("merge tool loads for the superseded, new break and unknown words", False, "guard_merge.merge_module() is None")
+    primary, secondary = rate_line(RATE_PRIMARY), rate_line(RATE_SECONDARY)
+    if None in (superseded, new, unknown, primary, secondary):
+        check("merge tool loads for the superseded, new break and unknown words and the rate lines", False,
+              "guard_merge.merge_module() is None")
         return
     kinds = (("still going", dict(still_calls=2, still_line=COVER_STILL)),
-             ("read rate limited", dict(rate_calls=2, rate_line=RATE_LINE)))
+             ("read rate limited, primary text", dict(rate_calls=2, rate_line=primary)),
+             ("read rate limited, secondary text", dict(rate_calls=2, rate_line=secondary)))
     for kind, unknown_calls in kinds:
         for final, wakes in ((superseded, False), (new, True)):
             label = "cancelled push run, covering run %s, then %s" % (kind, final)
@@ -4126,6 +4192,38 @@ def case_foreground_queued_confirm_gives_up_at_the_queue_window():
           "ended at %r s" % (clock.now - T0))
 
 
+def case_background_queued_confirm_takes_the_queue_lock_when_a_group_run_shows():
+    """A backgrounded confirm on a base with a merge queue holds no queue lock while no group run has shown. The group run
+    shows at the sixth list (150 s), and the watch takes the queue lock on that list, holding it to the merge. The probe reads
+    the locks at each sleep: none before 150 s, the queue lock from 150 s on."""
+    group = group_run(1801, 4399, "success", [job("unit", "success")])
+    group["appears_at_list"] = 6
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    probes = []
+    _, line, clock, calls, deadline = watch_merge_on_fakes(
+        [pr(4399)] * 9 + [MERGED_PR], [group], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir, background=True,
+        probe=lambda c: probes.append((c.now - T0, locks_held(lock_dir))))
+    before = [held for t, held in probes if t < 150]
+    after = [held for t, held in probes if t >= 150]
+    check("queued PR, backgrounded confirm: no lock is held before the group run shows (%d sleeps before 150 s)" % len(before),
+          bool(before) and all(held == [] for held in before), "held=%r" % (before,))
+    check("queued PR, backgrounded confirm: the queue lock is held from the list that shows the group run (150 s)",
+          bool(after) and all(any(n.startswith("queue-") for n in held) for held in after), "held=%r" % (after,))
+
+
+def case_foreground_queued_confirm_takes_the_queue_lock_at_its_first_poll():
+    """Control for the backgrounded queued confirm: a foreground confirm on a base with a merge queue takes the queue lock at
+    its first poll (0 s), before any group run shows, as the watch always has. No group run here, so the watch gives up at
+    the 120 s window."""
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    probes = []
+    watch_merge_on_fakes([pr(4399)], [], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir,
+                         probe=lambda c: probes.append((c.now - T0, locks_held(lock_dir))))
+    first = probes[0] if probes else (None, [])
+    check("queued PR, foreground confirm: the queue lock is held at the first poll (%r s)" % (first[0],),
+          first[0] == 0 and any(n.startswith("queue-") for n in first[1]), "probes=%r" % (probes[:2],))
+
+
 def case_queued_pr_closed_unmerged_wakes_with_the_eject_cause():
     """PR closed and not merged on a base with a merge_queue rule, and its merge_group run failed (the queue ejected it):
     the watch wakes once, exit 2, on a line that says the PR was ejected and names the group run's failed job. A failed
@@ -4264,7 +4362,18 @@ def case_one_watcher_per_merge_sha():
 # missing from the hook fails a case, not a crash.
 RATE_PRIMARY = "gh: API rate limit exceeded for user ID 1234. (HTTP 403)"
 RATE_SECONDARY = "gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)"
-RATE_LINE = "main run %s: unknown. the read failed: %s" % (SHA9, RATE_PRIMARY)   # the merge tool's line for a rate-limited read
+
+
+def rate_line(text):
+    """The merge tool's verdict line for a main-run read that a rate limit refused: main_run_verdict collapses the refusal's
+    whitespace and ends the line with UNKNOWN_CITE, after the outcome word. Both are read from the merge tool by name.
+    None when the tool does not load."""
+    import guard_merge
+    merge = guard_merge.merge_module()
+    if merge is None:
+        return None
+    return "main run %s: %s. %s %s" % (SHA9, merge.RUN_UNKNOWN, " ".join(text.split()), merge.UNKNOWN_CITE)
+
 
 
 def pr_read_times(calls):
@@ -4439,6 +4548,58 @@ def case_background_merge_confirm_waits_for_the_merge_then_judges_main():
     expect_main_run_wake(label, res, new)
     check("%s: the merge tool judges the merge commit's sha, once" % label,
           len(verdict_calls(env)) == 1 and MERGE_SHA in verdict_calls(env)[0], why(res))
+
+
+def case_background_ready_on_a_draft_holds_no_lock_then_the_foreground_ready_wakes_once():
+    """A backgrounded `gh pr ready 12` on a draft holds no lock while it waits. The PR reads ready at 1300 s, and a foreground
+    `gh pr ready 12` starts then: it takes the PR's lock and watches with its own budget. The background call finds that lock
+    held when it reads ready, so it ends silent. The run is green at 3400 s, past the background call's deadline (3300 s), so
+    only a watch with its own deadline wakes green. One wake in total."""
+    label = "background ready on a draft, foreground ready at 1300 s, run green at 3400 s"
+    lock_dir = tempfile.mkdtemp(prefix="ready-pair-lock-", dir=TMP)
+    bg, fg, clock, probes = pair_on_fakes(
+        "12", lambda t: pr(12, draft=t < 1300), lambda p: not p["isDraft"],
+        lambda mod, folder, deadline: mod.watch_pr("12", "", folder, deadline, lock_dir, background=True),
+        lambda mod, folder, deadline: mod.watch_pr("12", "", folder, deadline, lock_dir),
+        lock_dir, [GREEN], ends_at={GREEN["databaseId"]: 3400})
+    early = [held for t, held in probes if t < 1300]
+    check("%s: no lock is held while the PR reads draft (%d sleeps)" % (label, len(early)),
+          bool(early) and all(held == [] for held in early), "held=%r" % (early,))
+    check("%s: the foreground call wakes the green CI line on sha7" % label,
+          fg is not None and fg.startswith("CI green on %s" % SHA7), "background=%r foreground=%r" % (bg, fg))
+    check("%s: the background call ends silent" % label, bg is None, "background=%r" % (bg,))
+    check("%s: one wake in total" % label, [x is not None for x in (bg, fg)].count(True) == 1,
+          "background=%r foreground=%r" % (bg, fg))
+    check("%s: the foreground watch ran past the background deadline (%d s), on its own budget" % (label, WATCH_BUDGET),
+          clock.now - T0 > WATCH_BUDGET, "ended at %r s" % (clock.now - T0))
+
+
+def case_background_confirm_on_an_open_pr_holds_no_lock_then_the_foreground_confirm_wakes_once():
+    """A backgrounded `merge 4399 --confirm` on a base with no merge queue holds no lock while its PR reads open: the merge
+    commit's lock alone decides. The PR reads merged at 300 s, and a foreground confirm starts then: it takes the merge
+    commit's lock and judges main. The background call finds that lock held, so it ends silent. One wake in total: the
+    foreground call's main-run line. The merge tool's own reads are faked here (green)."""
+    import guard_merge
+    label = "background confirm on an open PR, foreground confirm once the PR reads merged (300 s)"
+    merge = guard_merge.merge_module()
+    if merge is None:
+        check("%s: the merge tool loads" % label, False, "guard_merge.merge_module() is None")
+        return
+    lock_dir = tempfile.mkdtemp(prefix="confirm-pair-lock-", dir=TMP)
+    green_line = "main run %s: green. (the merge tool's verdict, faked for this case)" % SHA9
+    with mock.patch.object(merge, "main_run_ignored", lambda sha, cwd: (set(), None)), \
+            mock.patch.object(merge, "main_run_judged", lambda sha, cwd, ignore=None: (merge.RUN_GREEN, green_line)):
+        bg, fg, clock, probes = pair_on_fakes(
+            "4399", lambda t: MERGED_PR if t >= 300 else pr(4399), lambda p: p["state"] == "MERGED",
+            lambda mod, folder, deadline: mod.watch_merge("4399", "", folder, deadline, lock_dir, background=True),
+            lambda mod, folder, deadline: mod.watch_merge("4399", "", folder, deadline, lock_dir),
+            lock_dir, [PUSH_GREEN])
+    open_probes = [held for t, held in probes if t < 300]
+    check("%s: no lock is held while the PR reads open (%d sleeps)" % (label, len(open_probes)),
+          bool(open_probes) and all(held == [] for held in open_probes), "held=%r" % (open_probes,))
+    check("%s: the foreground call wakes the main-run line" % label, fg == green_line,
+          "background=%r foreground=%r" % (bg, fg))
+    check("%s: the background call ends silent" % label, bg is None, "background=%r" % (bg,))
 
 
 def main():
@@ -4719,6 +4880,8 @@ def main():
     case_queued_pr_with_no_group_run_gives_up_before_the_deadline()
     case_background_queued_confirm_waits_past_the_queue_window_for_the_merge()
     case_foreground_queued_confirm_gives_up_at_the_queue_window()
+    case_background_queued_confirm_takes_the_queue_lock_when_a_group_run_shows()
+    case_foreground_queued_confirm_takes_the_queue_lock_at_its_first_poll()
     case_queued_pr_closed_unmerged_wakes_with_the_eject_cause()
     case_queued_pr_already_merged_at_watch_start_watches_main()
     case_queued_pr_watch_judges_the_newest_group_run_only()
@@ -4746,6 +4909,8 @@ def main():
     case_background_ready_ends_silent_when_the_pr_closes()
     case_background_merge_ready_watches_the_head_then_says_the_next_step()
     case_background_merge_confirm_waits_for_the_merge_then_judges_main()
+    case_background_ready_on_a_draft_holds_no_lock_then_the_foreground_ready_wakes_once()
+    case_background_confirm_on_an_open_pr_holds_no_lock_then_the_foreground_confirm_wakes_once()
 
     if not cost_probe.run_class(CostTests):
         FAILS.append("CostTests")
