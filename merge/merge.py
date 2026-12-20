@@ -5550,12 +5550,15 @@ def draft_run_verdict(root, host, info, base, head, exempt=waits_on_no_check):
     """-> (state, lines) of the draft run of lane-touched-tests on `head`, from one check-runs read (Host.draft_run_state). A batch integration PR has no draft run of its own
     (a lane's run is the proof), so it reads none. A base, or a setup head whose own stamp, has a merge.requiredChecks value that `exempt` accepts reads none either, and the
     local lint steps are the whole proof (decision private-repos-no-ci). Both are a pass with no lines. Lane lint exempts "none" and "first-proof" (the default); the ready pass
-    exempts "none" only, as CI is live under "first-proof"."""
+    exempts "none" only, as CI is live under "first-proof". An unknown run on a ready pull request adds the return-to-draft remedy to its lines: lane-touched-tests skips a ready one."""
     if is_integration_pr(info):
         return "pass", []
     with contextlib.redirect_stdout(io.StringIO()):  # load_config says its defaults; only requiredChecks is read here
         no_draft_run = exempt(load_config(root, base, DEFAULT_CONFIG, " " + LANE_LINT_CITE, head=head)["merge"].get("requiredChecks"))
-    return ("pass", []) if no_draft_run else host.draft_run_state(head)
+    state, lines = ("pass", []) if no_draft_run else host.draft_run_state(head)
+    if state == "unknown" and not info["draft"]:
+        lines = [*lines, f"The pull request is ready, and lane-touched-tests runs only on a draft. {DRAFT_ROUTES}. Mark it ready again with `merge <pr> --ready` after that run."]
+    return state, lines
 
 # Rows the draft run of `checks.yml` never stands for: {bare step name: reason}. Each reason cites an existing decision (lint/test_ready_rows_lockstep.py reads the shape).
 DRAFT_READY_NOT_READ = {
