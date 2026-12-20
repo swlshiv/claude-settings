@@ -880,7 +880,7 @@ def live_work(path, steps, slug=None):
     GitHub: a merged lane branch is gone from the open pulls and may leave no Step trailer on main. `landedPulls` holds
     the kept rows, which pull_landed_marks reads. A row that is not an object, whose number is not an int, whose
     branch is not text, whose `merged` is present and not a JSON bool or whose `replacedBy` is present and not an int is counted in `skipped`; a value that is not a
-    list adds one skipped entry; an absent key adds nothing. Each skipped row makes staleWhy and pullWhy read unknown.
+    list adds one skipped entry and reads as no list (`landedPulls` is None); an absent key adds nothing. Each skipped row makes staleWhy and pullWhy read unknown.
     A pulls row's optional `held` (the batch runner's hand-in or hold list names the pull) and `reviewLog` (the
     pull carries a posted review log) are JSON bools that triage fills; a present non-bool value skips the row.
     stale_drafts skips a draft pull whose `held` or `reviewLog` is true.
@@ -1016,7 +1016,7 @@ def live_work(path, steps, slug=None):
             "branches": branches, "skipped": skipped, "strays": strays,
             "sessionSteps": session_steps, "liveSteps": live_steps, "liveRows": live_rows, "laneTags": lane_tags, "staleWhy": stale_why, "pullWhy": pull_why,
             "pageItems": page_items, "itemsWhy": items_why, "laneSessions": lane_rows,  # glossary-ok: the returned key stays laneSessions, the name its readers use
-            "landedPulls": landed_pulls, "keepSessions": keep, "keepWhy": keep_why,
+            "landedPulls": landed_pulls if isinstance(raw.get("landedPulls"), list) else None, "keepSessions": keep, "keepWhy": keep_why,
             "lastReadAt": raw.get("lastReadAt")}
 
 
