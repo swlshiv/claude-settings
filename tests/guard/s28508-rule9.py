@@ -113,8 +113,7 @@ add("floor step-up: reviewer Round 3 of 3 on opus is denied (the grant is per sp
     model="claude-opus-5-5", subagent_type="reviewer")
 # A granted fourth pass steps a reviewer up to its row's model, sonnet, as the third pass does. The row is read from the rules
 # file's checkout, and the default config holds no pointer, so the case names MERGECFG (its rules file points at this checkout).
-add("floor step-up: reviewer Round 4 of 3 with no model is denied", "deny", STEP_UP, config=MERGECFG,
-    carries=("Reviewer round 4 runs on Sonnet.",), lacks=("Sonnet or Opus",),
+add("floor step-up: reviewer Round 4 of 3 with no model is allowed (the fill gives its sonnet row)", "allow", config=MERGECFG,
     tool="Agent", prompt="Round 4 of 3. Re-check the diff.", subagent_type="reviewer")
 add("floor step-up: builder Try 2 of 3 on sonnet is allowed", "allow",
     tool="Agent", prompt="Try 2 of 3. Continue the fix.", model="sonnet", subagent_type="builder")
