@@ -5422,10 +5422,11 @@ def monitor_off_text(ref):
 
 
 def state_reader(state, log):
-    """A pr_state stand-in that answers state and records each PR number it is asked for in log."""
+    """A pr_state stand-in that answers state and records each PR number it is asked for in log. state is one answer for
+    every PR, or a dict of PR number to answer, where a PR the dict leaves out is open."""
     def read(repo, number):
         log.append(str(number))
-        return state
+        return state.get(str(number), "open") if isinstance(state, dict) else state
     return read
 
 
@@ -5975,11 +5976,12 @@ def in_folder(records, folder):
     return records
 
 
-def ci_in_process(records, remote=True):
+def ci_in_process(records, remote=True, states="open"):
     """The Stop check's output on records, run in this process with pr_state stubbed. A numbered wait that holds an
     unfired check-in would read GitHub with gh api (pr_state), so a case with a check-in runs here, not as a
-    subprocess. A cloud session by default, as ci_run (remote)."""
-    _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader("open", [])}, remote=remote)
+    subprocess. A cloud session by default, as ci_run (remote). states is state_reader's answer: one state for every
+    PR, or a dict of PR number to state."""
+    _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(states, [])}, remote=remote)
     return out
 
 
@@ -6122,6 +6124,7 @@ def CI200_push_anchored_wait_costs_the_transcript_alone():
 CI_CREATED_PR = "4773"  # a draft PR a session opens while CI_PR's ready wait is open (CI201); no fixture holds it
 RET_B = "5c1e0a22"  # the id of the CronCreate check-in on CI_CREATED_PR (CI201)
 RET_C = "5c1e0a33"  # the id of the CronCreate check-in set after a running read of CI_CREATED_PR (CI201)
+RET_D = "5c1e0a44"  # the id of the CronCreate check-in on CI_OTHER_PR, a non-draft PR read while a draft parks CI_PR (CI203)
 THIS_BRANCH = "(this branch)"  # how a wait from a bare ready call, which names no PR number, appears in a block (CI202)
 
 
@@ -6156,6 +6159,30 @@ def uncovered_read_problems(out):
                              f"the read wait printed no check-in tool, so the fixture built a covered wait: {reason!r}")
 
 
+def parked_by_draft(ready_checkin):
+    """The records of a ready wait on CI_PR whose check-in records are ready_checkin, then a draft create of CI_CREATED_PR
+    with no check-in of its own. The draft replaces the ready wait and parks it, so the ready wait still owes its Auto-fix
+    ask (CI201, CI203)."""
+    return desktop_wait(*ready_checkin) + opened("gh", number=CI_CREATED_PR, check_in=False)
+
+
+def parked_routes(fires_in):
+    """The three ways a parked ready wait (parked_by_draft) gets an open wait of its own, as (label, records, the PR that
+    open wait names). 'draft': the draft's own check-in, with no read. 'coveredread': a running read of that draft, then
+    its check-in. 'read': a non-draft PR this session opened (CI_OTHER_PR) and read while running, which replaces the
+    draft wait and holds its own check-in. Every check-in fires at fires_in."""
+    ready = cron_set(RET_A, fires_in=fires_in)[0]
+    draft = cron_set(RET_B, fires_in=fires_in, pr=CI_CREATED_PR)[0]
+    read = cron_set(RET_C, fires_in=fires_in, pr=CI_CREATED_PR)[0]
+    other = cron_set(RET_D, fires_in=fires_in, pr=CI_OTHER_PR)[0]
+    parked = parked_by_draft(ready)
+    other_read = (opened("gh", number=CI_OTHER_PR, head="feat-other", draft=False, check_in=False)
+                  + status_read("checks", CI_OTHER_PR, "pending"))
+    return (("draft", desktop(parked + draft), CI_CREATED_PR),
+            ("coveredread", desktop(parked + status_read("checks", CI_CREATED_PR, "pending") + read), CI_CREATED_PR),
+            ("read", desktop(parked + draft + other_read + other), CI_OTHER_PR))
+
+
 @case
 def CI201_draft_create_of_another_pr_keeps_the_ready_wait_auto_fix_ask():
     """CI201. Finding F1: a draft create of another PR replaces a desktop ready wait and drops its Auto-fix ask. A running
@@ -6167,13 +6194,12 @@ def CI201_draft_create_of_another_pr_keeps_the_ready_wait_auto_fix_ask():
     # Subject: the create opens CI_CREATED_PR, which gets its own check-in. The ready wait on CI_PR is still open,
     # with Auto-fix off, so the block naming CI_PR must still print.
     draft_recs, _ = cron_set(RET_B, pr=CI_CREATED_PR)
-    records = desktop(desktop_wait(*recs) + opened("gh", number=CI_CREATED_PR, check_in=False) + draft_recs)
+    records = desktop(parked_by_draft(recs) + draft_recs)
     problems += ["after the draft create: " + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
     # Subject, read arm: a running read of CI_CREATED_PR replaces its draft wait. A check-in set before that read does not
     # cover it, so the check-in comes after the read. The read wait holds it, and the parked ready wait still owes its ask.
     read_recs, _ = cron_set(RET_C, pr=CI_CREATED_PR)
-    read = desktop(desktop_wait(*recs) + opened("gh", number=CI_CREATED_PR, check_in=False)
-                   + status_read("checks", CI_CREATED_PR, "pending") + read_recs)
+    read = desktop(parked_by_draft(recs) + status_read("checks", CI_CREATED_PR, "pending") + read_recs)
     return problems + ["after a running read of that draft: " + p for p in watched_out_problems(ci_in_process(read), CI_PR)]
 
 
@@ -6194,7 +6220,11 @@ def CI202_bare_ready_with_checkin_asks_auto_fix_for_this_branch():
 @case
 def CI203_fired_checkin_on_a_pr_merged_or_closed_by_hand_prints_no_auto_fix_block():
     """CI203. Finding F3: a desktop wait with fired check-ins still asks for Auto-fix once its PR is merged or closed. The
-    ready wait and the two read waits of read_kind_waits (coveredread, read) each read the same way."""
+    ready wait and the two read waits of read_kind_waits (coveredread, read) each read the same way.
+    Finding F1: a ready wait that a draft parked (parked_routes) asks for nothing once its PR is merged or closed by hand.
+    The open wait that replaced the draft still owes its own Auto-fix ask (CI206), so the subject names that wait's PR and
+    no block names CI_PR. Each parked route has two controls: every PR open, which names CI_PR; and the open wait's PR
+    merged by hand, which still names CI_PR."""
     recs, _ = cron_set(RET_A, fires_in=FIRED_AHEAD)
     arms = [("ready", desktop_wait(*recs))]
     arms += [(label, desktop([prompt("open the PR")] + wait + recs)) for label, wait in read_kind_waits()[1:]]
@@ -6207,6 +6237,22 @@ def CI203_fired_checkin_on_a_pr_merged_or_closed_by_hand_prints_no_auto_fix_bloc
             _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(state, [])}, remote=True)
             problems += expect(out.strip() == "",
                                f"{label}: PR {CI_PR} is {state} by hand and its check-in has fired, Stop printed: {out[:200]!r}")
+    for label, records, open_pr in parked_routes(FIRED_AHEAD):
+        # Scope: every PR open, so the block names CI_PR, the parked ready PR.
+        problems += ["parked, %s route, scope: " % label + p
+                     for p in watched_out_problems(ci_in_process(records), CI_PR)]
+        # Subject: CI_PR merged or closed by hand. The block names the open wait's PR, and no block names CI_PR.
+        for state in ("merged", "closed"):
+            out = ci_in_process(records, states={CI_PR: state})
+            problems += ["parked, %s route, PR %s %s by hand, the open wait: " % (label, CI_PR, state) + p
+                         for p in watched_out_problems(out, open_pr)]
+            named = block_reason(out, []) or ""
+            problems += expect(re.search(r"\b%s\b" % CI_PR, named) is None,
+                               f"parked, {label} route: PR {CI_PR} is {state} by hand, the block still names it: {named[:200]!r}")
+        # Control: the open wait's PR merged by hand, CI_PR open: the block still names CI_PR.
+        out = ci_in_process(records, states={CI_PR: "open", open_pr: "merged"})
+        problems += ["parked, %s route, PR %s merged by hand, control: " % (label, open_pr) + p
+                     for p in watched_out_problems(out, CI_PR)]
     return problems
 
 
