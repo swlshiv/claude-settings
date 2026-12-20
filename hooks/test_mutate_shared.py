@@ -1360,9 +1360,11 @@ class SweepTimeoutTests(unittest.TestCase):
 # and run_in_group ends its suite the same way, at the same N. The tool's wait samples the suite's tree every QUIET_TICK s
 # of silence (bin/verdict Quiet), and each sample adds CPU to the step's tree. The window N is QUIET_TICK plus a margin, so
 # each of the step's windows holds one sample. The driver is silent for GAP s before it starts the suite, so the step's
-# silence begins a tick before the tool's: the step's first compare falls before the tool's stop. Only the sample keeps
-# the step from ending the run first.
+# silence begins a tick before the tool's: the step's first compare falls before the tool's stop. On macOS the sample
+# keeps the step from ending the run first. Linux's CI run does not, so the suite's wait must print a beat line at
+# VERDICT_HEARTBEAT to keep the step's output growing; HANG_CASE_HEARTBEAT sets that small, inside each step window.
 HANG_CASE_SECONDS = _nowindow.load_verdict().QUIET_TICK + 5  # a window longer than one sample, as the step's stop needs
+HANG_CASE_HEARTBEAT = max(1, HANG_CASE_SECONDS // 4)  # a beat well inside the step's window
 HANG_CASE_GAP = 1.5 * max(1.0, HANG_CASE_SECONDS / 4)  # 1.5 x the wait tick of hang_wait, which is max(1, N / 4)
 HANG_CASE_CHILD_SECONDS = 600  # the hung suite: the tool's stop ends it, long after the run ends
 HANG_CASE_LIMIT = 120  # a guard around the whole run, well above its ~35 s
@@ -1427,7 +1429,7 @@ class HangShellTimeoutTests(unittest.TestCase):
                     pass
 
     def test_the_tool_scores_its_timeout_before_the_step_stops_the_run(self):
-        env = dict(os.environ, VERDICT_HANG_SECONDS=str(HANG_CASE_SECONDS))
+        env = dict(os.environ, VERDICT_HANG_SECONDS=str(HANG_CASE_SECONDS), VERDICT_HEARTBEAT=str(HANG_CASE_HEARTBEAT))
         self.proc = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(HOOKS), "bin", "hang-shell"), "bash", self.step],
                                      cwd=self.run, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         try:
