@@ -214,7 +214,8 @@ exit 1
 def run(paths, event="pull_request", base="auto", existing=(), landed=None, head_ref="", green=None,
         green_sibling=False, green_head=None, contents=None, green_contents=None, facts=None, merged=None, moves=None,
         guard_inputs=REAL_GUARD_INPUTS, scope_files=None, proven=False, modes=(), guard_set=None, rules=PLAIN_RULES, draft=False,
-        queue_proven=None, pr_action=None, runs=None, jobs=None, base_texts=None, script=None, selector_limit=None, timeout=None):
+        queue_proven=None, pr_action=None, runs=None, jobs=None, base_texts=None, script=None, selector_limit=None, hang_seconds=None,
+        timeout=None):
     """-> {name: 'true'|'false'} the script wrote. `pr_action` is PR_ACTION (a ready run's `ready_for_review`) and sets PR_HEAD to HEAD. `runs`
     is the checks workflow's run list for the reads of draft_proven (a run whose head_sha is `HEAD` gets this case's head), and `jobs` maps a
     run id to {job: conclusion}; the run that asks is GITHUB_RUN_ID 9, and PR is 7. Without `runs` that read fails. `paths` are committed on top of one base commit. `scope_files` (a list of paths), when
@@ -246,7 +247,8 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
     given; a caller's QUEUE_PROVEN never reaches the script.
     `base_texts` maps a path in `existing` to its base text, in place of "old\\n". `script` is the ci-scope.sh to run (a successor tree's
     copy, with its own hooks/mutate_guard.py stub: successor_tree). `selector_limit` sets CI_SCOPE_SELECTOR_LIMIT, the seconds the
-    selector may run; `timeout` is the test's own hang guard on the run, not a setting of the script."""
+    selector may run; `hang_seconds` sets VERDICT_HANG_SECONDS, the seconds of silence the hang stop allows (a caller's value never
+    reaches the script). `timeout` is the test's own hang guard on the run, not a setting of the script."""
     contents = contents or {}
     green_texts = {**contents, **(green_contents or {})}  # the earlier head's text: its own, else the head's
     moves = moves or {}
@@ -360,6 +362,9 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
         env.pop("CI_SCOPE_SELECTOR_LIMIT", None)  # a caller's value never reaches the script; only `selector_limit` sets it
         if selector_limit is not None:
             env["CI_SCOPE_SELECTOR_LIMIT"] = str(selector_limit)
+        env.pop("VERDICT_HANG_SECONDS", None)  # a caller's value never reaches the script; only `hang_seconds` sets it
+        if hang_seconds is not None:
+            env["VERDICT_HANG_SECONDS"] = str(hang_seconds)
         # The scope job's rules read: a stub gh first on PATH answers it from a fixture file, and the workflow's REPO and GH_TOKEN are set.
         # The stub folder sits beside the scratch repo, under the run folder, and is removed after the script runs.
         stub_dir = os.path.join(d, "..", f"gh-stub-{os.getpid()}")
@@ -2947,15 +2952,30 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
                 got = run(["decisions/some-record.md"], event=event, base="auto", script=quiet, **mode)
                 self.assertNotEqual(self.suites_of(got), "all", "control: a selector that exits 0 with no picks gives no `all` by itself")
 
-    def test_a_selector_past_its_time_limit_gives_all(self):
-        # Named failure: a selector that hangs holds the queue run until the job's timeout. The script caps it at CI_SCOPE_SELECTOR_LIMIT
-        # seconds (1 here) and then runs every suite. The stub sleeps 60 s; `timeout=120` is this test's hang guard, well above the run.
-        slow = successor_tree("slow", "import time\ntime.sleep(60)\n")
+    def test_a_silent_selector_stopped_as_a_hang_gives_all(self):
+        # Named failure: a selector that hangs (no output, no CPU) is stopped by the hang stop at VERDICT_HANG_SECONDS, never by a time
+        # cap (decision hang-stop), and a stopped selector gives every suite. The stub is silent for 20 s, then prints a pick: the hang
+        # stop ends it at 2 s and the run is `all`. A script that lets the selector run on reads the pick instead. `timeout=120` is this
+        # test's hang guard, well above the run. The control is a selector that prints its pick at once: that pick is used.
+        quiet = successor_tree("quiet", "print('hooks/test_late.py')\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=quiet, hang_seconds=2, timeout=120)
+        self.assertIn(" hooks/test_late.py ", self.suites_of(got), "control: a selector that prints its pick at once gives that pick")
+        silent = successor_tree("silent", "import time\ntime.sleep(20)\nprint('hooks/test_late.py')\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=silent, hang_seconds=2, timeout=120)
+        self.assertEqual(self.suites_of(got), "all", "a silent selector must be stopped by the hang stop at 2 s and give all; this one ran "
+                         "its 20 s to the end and its pick was used, so no hang stop ended it")
+
+    def test_a_selector_past_the_old_one_second_limit_keeps_its_pick(self):
+        # Named failure: a time cap on the selector gives every suite once the selector runs past it. CI_SCOPE_SELECTOR_LIMIT is the cap
+        # the script read before. It is set to 1 here and must do nothing: the stub is silent for 3 s, far under the default hang seconds,
+        # so no hang stop ends it, and its pick is used. The control is the same run with a selector that prints its pick at once.
+        quick = successor_tree("quick", "print('hooks/test_late.py')\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=quick, selector_limit=1, timeout=120)
+        self.assertIn(" hooks/test_late.py ", self.suites_of(got), "control: a selector that answers at once gives its pick")
+        slow = successor_tree("slow", "import time\ntime.sleep(3)\nprint('hooks/test_late.py')\n")
         got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=slow, selector_limit=1, timeout=120)
-        self.assertSuitesAll(got)
-        fast = successor_tree("fast", "import sys\nsys.exit(0)\n")
-        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=fast, selector_limit=1, timeout=120)
-        self.assertNotEqual(self.suites_of(got), "all", "control: a selector that answers inside the limit gives no `all`")
+        self.assertIn(" hooks/test_late.py ", self.suites_of(got), "a selector past the old 1 s limit must keep its pick, not give all "
+                      "(no time cap)")
 
     def test_a_change_to_the_selector_or_any_file_it_imports_gives_all(self):
         # Named failure: an edit to the selector, or to a module it loads, changes what the selector picks, so the run can no longer
