@@ -298,7 +298,7 @@ const STATES = {
 };
 const q = new URLSearchParams(location.hash.slice(1));
 const S = { s: q.get("s") in STATES ? q.get("s") : "fail", v: ["new", "today", "both"].includes(q.get("v")) ? q.get("v") : "both", t: ["light", "dark", "both"].includes(q.get("t")) ? q.get("t") : "auto",
-  w: q.get("w") || "all", lab: q.get("lab") !== "off", hide: (q.has("hide") ? q.get("hide") : DEFAULT_HIDE.join(",")).split(",").filter((x) => OPTS.some(([k]) => k === x)), focus: q.get("focus") || "" };
+  w: q.get("w") || "all", lab: q.get("lab") !== "off", hide: (q.has("hide") ? q.get("hide") : DEFAULT_HIDE.join(",")).split(",").filter((x) => OPTS.some(([k]) => k === x)) };
 document.documentElement.toggleAttribute("data-theme", false);
 if (S.t === "light" || S.t === "dark") document.documentElement.dataset.theme = S.t;
 
@@ -355,7 +355,6 @@ function render() {
     rows.push(h("section", { class: "wrow" }, h("h2", {}, size.replace("x", " by "), " ", h("small", {}, theme ? theme : "system theme")), pair));
   }
   $("rows").replaceChildren(...rows);
-  if (S.focus) requestAnimationFrame(() => { const f = $(S.focus); if (f) f.scrollIntoView({ block: "start" }); });
 }
 render();
 </script>
