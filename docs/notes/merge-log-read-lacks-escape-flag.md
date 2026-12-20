@@ -1,0 +1,1 @@
+- merge-log-read-lacks-escape-flag: gh 2.105.0 refuses a job log that holds terminal escape sequences unless `--allow-escape-sequences` is passed. `hooks/ci_wake.py` reads once more with the flag; the job-log read in `merge/merge.py` (`actions/jobs/<id>/logs`) does not, so its failing lines can be missing. Unmeasured in the merge tool. Decision: none. Seen: 2026-12-19 x1

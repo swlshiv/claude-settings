@@ -14,6 +14,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 - record: start-checks-after-call
 - record: checks-share-the-clause-parser
 - record: haiku-prompt-hooks
+- record: judge-fail-alert
 - record: reply-judge-samples-never-refuses
 - record: stop-guardrail-became-a-command-hook
 - record: cloud-start-hooks-run-fresh

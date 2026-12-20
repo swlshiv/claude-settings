@@ -12,9 +12,8 @@ FAMILY = "agent-full-lint"
 # background call is judged the same as a foreground one. Not judged: text that only names a command, since no command
 # word runs it (a quoted string, a heredoc body, a comment, a grep for the name).
 #
-# Block E: the same rule refuses an agent's whole-file run of a HEAVY suite (the HEAVY dict of
-# .github/scripts/touched-tests.py): hooks/test_guard.py, merge/test_merge.py, janitor/test_sweep.py and
-# hooks/test_install_src.sh. A run passes when its command segment names a narrowing: GUARD_FAMILY or MUTATE_ONLY for
+# Block E: the same rule refuses an agent's whole-file run of a HEAVY suite (any path the HEAVY dict of
+# .github/scripts/touched-tests.py names). A run passes when its command segment names a narrowing: GUARD_FAMILY or MUTATE_ONLY for
 # hooks/test_guard.py, a class or a test for the unittest suites, a case or --list for the shell suite. An earlier
 # segment that exports the word counts too, `export GUARD_FAMILY=stream && ...`, but a bare assignment does not. A shard
 # (GUARD_SHARD, INSTALL_SRC_SHARD) is a slice of the whole, so it is no narrowing. The suite is the file the run names.
@@ -499,7 +498,7 @@ def al_draft_answer(selector, texts, path, kept):
 
 
 def al_long_family_text_check():
-    """The agent-full-lint text (FAMILIES, this file's runner) names a LONG suite that is no HEAVY member, beside the four HEAVY ones."""
+    """The agent-full-lint text (FAMILIES, this file's runner) names a LONG suite that is no HEAVY member, beside the HEAVY suites."""
     selector = al_load_selector()
     text = FAMILIES["agent-full-lint"]
     named = [path for path in sorted(al_long_rows()) if path in text and path not in selector.HEAVY]
@@ -618,7 +617,7 @@ def al_long_bad_row_check():
 
 
 AL_LONG_CHECKS = (
-    ("agent-full-lint: the family's text names a LONG suite beside its four HEAVY suites", al_long_family_text_check),
+    ("agent-full-lint: the family's text names a LONG suite beside its HEAVY suites", al_long_family_text_check),
     ("agent-full-lint: an unreadable suite-seconds table adds no refusal and keeps the HEAVY refusals", al_long_unreadable_check),
     ("agent-full-lint: one suite-seconds row whose s is text is skipped alone, and the row beside it is still refused", al_long_bad_row_check),
     ("agent-full-lint: no HEAVY member is listed in suite-seconds.json", al_long_no_heavy_check),

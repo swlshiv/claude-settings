@@ -104,11 +104,11 @@ OPEN_REFUSED_TODAY = {
         "agent-tree-scratch", "background-end", "browser-keychain", "builder-test-edit", "destructive-delete",
         "detached-launch", "draft-pr", "fg-bash-while-bg", "force-push", "frozen-path", "gh-write-cloud", "git-env-set",
         "handoff-unread", "hook-bypass", "impeccable-review-only", "linked-node-modules", "live-stream", "machine-wide-kill",
-        "merge-bare-call", "merge-confirm-repo", "merge-role-proof", "message-time-matches-clock", "playwright-browsers-path",
-        "playwright-install", "pr-body-empty-edit-guard",
+        "merge-bare-call", "merge-confirm-repo", "merge-role-proof", "message-time-matches-clock", "pick-cites-ruling",
+        "playwright-browsers-path", "playwright-install", "pr-body-empty-edit-guard", "pr-create-session-link",
         "process-args", "push-agent-branch", "push-all-main", "readonly-shell-write", "ready-pr-push",
         "rm-var-unguarded", "roadmap-one-writer", "simulator-boot-bypass", "simulator-boot-cap", "simulator-boot-route",
-        "simulator-boot-twin", "wsl-allow-list"}),
+        "simulator-boot-twin", "verdict-claim-needs-run", "wsl-allow-list"}),
 }
 
 # Measured on origin/main: handoff-shell-write refuses a shell or eval wrap of a session-handoff write before the rule the

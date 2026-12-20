@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Prose judge cases of the merge tool (decision merge-split-by-family): the classes that run the prose judge and the where-else judge,
-and their prompts, moved out of merge/test_merge.py. Their bodies are unchanged.
+and their prompts.
 
 Run: python3 merge/test_merge_prose_judge.py
 One class: python3 merge/test_merge_prose_judge.py ProseJudge
@@ -38,6 +38,10 @@ def setUpModule():
     install_model_guard()
     cpu_wait.start_quiet()  # the stand-ins test_merge's setUpModule stands in, for the same reasons
     disk_floor.start_clear()
+
+
+class ModelGuard(tm.ModelGuard):
+    """Inherits the test base's model guard case (test_merge.py), so this file's setUpModule is checked by it."""
 
 
 # The report-only model judge at merge. The merge reads each governed Markdown file at head, selects a file whose line

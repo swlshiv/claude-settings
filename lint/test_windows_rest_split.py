@@ -18,13 +18,12 @@ from test_windows_split import (CHECKS, RECORDS_ONLY_CONDITION, SPEC_JOBS, SUITE
                                 condition_problem, job_if_without_records, spec_conditioned, suite_names)
 from all_jobs_passed_rules import needs_of  # noqa: E402  the one home of the needs reader
 from test_windows_split import CHECKS_JOB, SUITE_FLAG, WINDOWS_GUARD_JOBS, WINDOWS_MERGE_JOBS, eval_with  # noqa: E402  the one home of the merge and rest flags, the shard families and the flag evaluator
-from test_windows_split import GUARD_JOB, GUARD_SLICE, SHARD_CMD, SLICE, key, shard_base  # noqa: E402  the one home of the step keys, the slice commands and the shard bases
+from test_windows_split import FULL_OFF_READY_PR, GUARD_JOB, GUARD_SLICE, SHARD_CMD, SLICE, WINDOWS_SHARDED_CMDS, key, shard_base  # noqa: E402  the one home of the step keys, the slice commands, the shard bases and the sharded family steps
 from workflow_steps import job_block  # noqa: E402  the one home of the job parser
 
 REST_PREFIX = "checks-windows-rest"
 ALL_JOBS_PASSED = "all-jobs-passed"
 CI_DONE = "ci-done"
-PROVISIONAL_CAP = 60
 # The Windows full shards that must stay in checks.yml: every shard past the first of the guard and merge families (SHARD_COUNTS).
 # The held-shard case fails if one is dropped, which would leave its untagged cases unrun.
 HELD_SHARDS = WINDOWS_GUARD_JOBS[1:] + WINDOWS_MERGE_JOBS[1:]
@@ -53,15 +52,15 @@ def pull_request_lint_steps():
 
 def open_events(name, st):
     """The events run step `st` of job `name` runs on with the records-only condition open, read after the Nov 24 cut (owner, 21:19 CST
-    Nov 24 2026). A base job's Windows slice runs on a ready pull request alone. A base job's full shard-1 step runs on a push, a schedule
-    and a dispatch, never on a ready pull request. A pull-request lint step of `checks` runs on a pull request alone: it reads base..HEAD
+    Nov 24 2026). A base job's Windows slice runs on a ready pull request alone. A base job's full suite step, its sharded family steps
+    (the prose judge and the main-run cases) and its whole-file step (FULL_OFF_READY_PR), run on a push, a schedule and a dispatch, never on a ready pull request. A pull-request lint step of `checks` runs on a pull request alone: it reads base..HEAD
     through the base ref, which a push has none of. Every other step keeps all four events: a shard job past the first gates its start at
     the job level, which the held-shard case pins."""
     if name in (GUARD_JOB, "checks-windows-merge"):
         k = key(st)
         if k in (SLICE, GUARD_SLICE):
             return ("pull_request",)
-        if k == SHARD_CMD[name]:
+        if k in (SHARD_CMD[name], *WINDOWS_SHARDED_CMDS) or (name in FULL_OFF_READY_PR and k == FULL_OFF_READY_PR[name]):
             return ("push", "schedule", "workflow_dispatch")
     if name == CHECKS_JOB and st.get("name") in pull_request_lint_steps():
         return ("pull_request",)
@@ -79,14 +78,6 @@ class WindowsRestSplit(unittest.TestCase):
         # Named failure: the rest suites run in fewer than five jobs, so the Stop-hook guard suite (745 s) still shares a job with other suites.
         self.assertEqual(len(self.rest), 5, f"the Windows rest suites run in {self.rest}, want five parallel jobs")
 
-    def test_each_windows_rest_job_has_a_provisional_sixty_minute_cap(self):
-        for name in self.rest:
-            block = job_block(self.text, name)
-            m = re.search(r"^    timeout-minutes:\s*(\d+)", block, re.M)
-            self.assertIsNotNone(m, f"{name} has no timeout-minutes cap")
-            self.assertEqual(int(m.group(1)), PROVISIONAL_CAP,
-                             f"{name} is capped at {m.group(1)} minutes, want the provisional {PROVISIONAL_CAP}")
-            self.assertIn("# provisional", block, f"{name} has a cap with no `# provisional` marker")
 
     def test_each_rest_command_runs_in_one_windows_rest_job(self):
         runs = [st["run"] for name in self.rest for st in self.jobs[name]["steps"] if "run" in st]
@@ -253,8 +244,8 @@ class MergeAndRestScopeFlags(unittest.TestCase):
                     self.assertFalse(runs, f"{name} / {label} runs on a ready pull_request with {flag} false: if {st.get('if')}")
 
     # The Nov 24 cut (owner, 21:19 CST Nov 24 2026): a ready pull_request starts no daily-only shard (checks-windows-merge-2 to -10), so its
-    # flag alone runs nothing there. The base job's full shard-1 step is off on a ready pull_request, and its Windows slice runs with the
-    # flag alone. Named failure: a daily-only shard or a full Windows step runs on a ready pull_request with only its flag set.
+    # flag alone runs nothing there. The base job's full suite step and its prose judge step are off on a ready pull_request, and its Windows
+    # slice runs with the flag alone. Named failure: a daily-only shard or a full Windows step runs on a ready pull_request with only its flag set.
     def test_with_its_flag_alone_true_a_ready_pull_request_runs_the_slice_and_no_shard(self):
         for name, flag in SUITE_FLAG.items():
             self.assertIn(name, self.jobs, f"{name} is not a job in checks.yml, so its flag gates nothing")
@@ -263,7 +254,8 @@ class MergeAndRestScopeFlags(unittest.TestCase):
                 label = st.get("name") or st["run"]
                 with self.subTest(job=name, step=label):
                     runs = runs_flagged(job, st, {"records_only_skip": "false", flag: "true"}, default="false")
-                    if shard_base(name) or key(st) == SHARD_CMD.get(name):
+                    full_off = name in FULL_OFF_READY_PR and key(st) == FULL_OFF_READY_PR[name]
+                    if shard_base(name) or key(st) in (SHARD_CMD.get(name), *WINDOWS_SHARDED_CMDS) or full_off:
                         self.assertFalse(runs, f"{name} / {label} runs on a ready pull_request with only {flag} true: if {st.get('if')}")
                     else:
                         self.assertTrue(runs, f"{name} / {label} does not run on a ready pull_request with only {flag} true: if {st.get('if')}")

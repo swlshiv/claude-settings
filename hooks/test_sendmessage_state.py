@@ -488,14 +488,15 @@ def case_busy_receiver_never_starts_a_holding_reader():
 
 def case_model_failures_fail_open_with_no_deny():
     # The wording judge is the only model call a send makes. A failure of it fails open, and no busy call runs.
+    # A failed wording call prints the shared alert (decision judge-fail-alert, owner 23:32 CST Dec 16, 2026).
     r = run_hook(hook_input(), rows=[row(SID_A, PEER, "busy")], model_fail=True)
-    check("busy receiver + model exits non-zero: exit 0, no deny, wording failed-open line, no busy call",
-          r.code == 0 and r.out == "" and "failed open" in r.err and len(r.wording_calls) == 1
-          and not r.model_calls, detail(r))
+    check("busy receiver + model exits non-zero: exit 0, no deny, wording failed-open line, no busy call, shared alert",
+          r.code == 0 and "Judge call failed: sendmessage wording judge error" in r.out and "failed open" in r.err
+          and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
     r = run_hook(hook_input(), rows=[row(SID_A, PEER, "busy")], wording='{"verdict": "FLAG"}')
-    check("busy receiver + off-shape wording answer: exit 0, no deny, failed-open line, no busy call",
-          r.code == 0 and r.out == "" and "failed open" in r.err and len(r.wording_calls) == 1
-          and not r.model_calls, detail(r))
+    check("busy receiver + off-shape wording answer: exit 0, no deny, failed-open line, no busy call, shared alert",
+          r.code == 0 and "Judge call failed: sendmessage wording judge error" in r.out and "failed open" in r.err
+          and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
 
 
 def case_model_row_names_the_call():
@@ -696,6 +697,8 @@ SLUG = "action-pins-follow-sessions"  # the decision R44 supersedes: the inciden
 KEPT = "kept-decision"  # cited by no ruling's ref line
 FREE = "free-text-decision"  # named only in r46's free ruling text
 PREFIX = "action-pins"  # a true prefix of SLUG, cited by no ruling
+FORK = "roadmap-fork"  # a fork worktree's record branch, which the layout extras key record-branch names
+BAD_KEY = "roadmap fork"  # a record-branch key that is no branch name: it has a space
 R44_PATH = "roadmap/rulings/r44.json"
 R44_REF = ('docs/decisions/%s.md: "Pins stay current on demand: the session that runs the tool sees the drift '
            'and moves the pin. No bot and no schedule."' % SLUG)
@@ -785,10 +788,12 @@ def ref_resolves(repo, ref):
     return git_out(repo, "rev-parse", "--verify", "--quiet", ref, check=False).returncode == 0
 
 
-def make_repo(name, rulings=None, ref="roadmap", origin_extra=None, record=None, leases=None):
+def make_repo(name, rulings=None, ref="roadmap", origin_extra=None, record=None, leases=None, branch="roadmap", extras=None):
     """A repo under the run folder, with a main commit. `rulings` (file name -> JSON text) makes a store commit
-    under roadmap/rulings/. `ref` names the store commit: "roadmap" (the local branch), "origin" (the
-    remote-tracking ref refs/remotes/origin/roadmap) or None (no store ref). With no rulings, the store commit
+    under roadmap/rulings/. `ref` names the store commit: "roadmap" (the local branch `branch`, roadmap unless a
+    case names its record branch), "origin" (the remote-tracking ref refs/remotes/origin/roadmap) or None (no store
+    ref). `extras` (a dict) is written, uncommitted, as .claude/layout-extras.json, the file lint/layout.py reads.
+    With no rulings, the store commit
     is the main commit, so the ref holds no rulings. `origin_extra` (file name -> JSON text) is committed on top
     of the store as origin/roadmap, so the local ref can lack a ruling that origin has. `record` (the text of
     CLAUDE.md) is committed on top of the store as origin/roadmap: its stale Standing sessions rows, which no send reads (decision
@@ -813,7 +818,7 @@ def make_repo(name, rulings=None, ref="roadmap", origin_extra=None, record=None,
         tree = git_out(repo, "write-tree").stdout.strip()
         store = git_out(repo, "commit-tree", tree, "-p", main, "-m", "store").stdout.strip()
     if ref == "roadmap":
-        git_out(repo, "update-ref", "refs/heads/roadmap", store)
+        git_out(repo, "update-ref", "refs/heads/%s" % branch, store)
     elif ref == "origin":
         git_out(repo, "update-ref", "refs/remotes/origin/roadmap", store)
     if origin_extra:
@@ -833,6 +838,10 @@ def make_repo(name, rulings=None, ref="roadmap", origin_extra=None, record=None,
         tree = git_out(repo, "write-tree").stdout.strip()
         origin = git_out(repo, "commit-tree", tree, "-p", store, "-m", "record").stdout.strip()
         git_out(repo, "update-ref", "refs/remotes/origin/roadmap", origin)
+    if extras is not None:
+        os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
+        with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as f:
+            json.dump(extras, f)
     for hat, text in (leases or {}).items():
         sha = git_out(repo, "commit-tree", lease_fixture.EMPTY_TREE, "-m", text).stdout.strip()
         git_out(repo, "update-ref", lease_fixture.lease_ref(hat), sha)
@@ -864,6 +873,10 @@ def store(kind):
                                      ref="roadmap", origin_extra={"r44.json": full["r44.json"]})
         elif kind == "roster":  # the rulings store, the stale hand rows on origin/roadmap, and each hat's lease ref
             STORES[kind] = make_repo("roster", store_files(), ref=None, record=ROSTER_MD, leases=LEASES)
+        elif kind == "fork":  # the store on the record branch the extras key names; the default branch roadmap has no ref
+            STORES[kind] = make_repo("fork", store_files(), branch=FORK, extras={"kinds": {}, "record-branch": FORK})
+        elif kind == "bad-key":  # a record-branch key that is no branch name, over a roadmap that holds the full store
+            STORES[kind] = make_repo("bad-key", store_files(), extras={"kinds": {}, "record-branch": BAD_KEY})
         elif kind == "broken":
             STORES[kind] = make_repo("broken", store_files())
             drop_blob(STORES[kind], "roadmap", R44_PATH)
@@ -1020,6 +1033,39 @@ def case_broken_store_fails_open_with_one_stderr_line():
     check("broken store: allow (exit 0, no output, no deny)", r.code == 0 and r.out == "", detail(r))
     check("broken store: exactly one stderr line", len(r.err.strip().splitlines()) == 1, detail(r))
     check("broken store: the send reaches the wording judge once", len(r.wording_calls) == 1, detail(r))
+
+
+def extras_key(repo):
+    """The record-branch value of the layout extras file in a fixture repo, None when the file or the key is absent."""
+    with open(os.path.join(repo, ".claude", "layout-extras.json"), encoding="utf-8") as f:
+        return json.load(f).get("record-branch")
+
+
+def case_record_branch_key_names_the_store_read():
+    """The rulings are read on the record branch the layout extras key names, and roadmap is not read in its place."""
+    repo = store("fork")
+    check("fixture: the extras key names %s, which holds the full store, and roadmap has no ref" % FORK,
+          extras_key(repo) == FORK and ref_resolves(repo, "refs/heads/%s" % FORK) and not ref_resolves(repo, "refs/heads/roadmap"),
+          "key=%r" % extras_key(repo))
+    r = past_run(settled_text(SETTLING[0][1], "`decision %s`" % SLUG), "fork")
+    reason = denied(r)
+    check("record branch %s holds r44: deny naming %s and r44" % (FORK, SLUG),
+          reason is not None and SLUG in reason and "r44" in reason, detail(r))
+    check("record branch %s: the store is read by one git start, on that branch" % FORK,
+          len(r.rulings_reads) == 1 and "refs/heads/%s" % FORK in r.rulings_reads[0], detail(r) + " git=%r" % r.git_starts)
+
+
+def case_bad_record_branch_key_allows_with_one_stderr_line():
+    """A record-branch key that is no branch name reads no store: the send allows with one stderr line, and roadmap, which
+    holds the superseded ruling, is not read in its place."""
+    repo = store("bad-key")
+    check("fixture: the extras key is %r, which is no branch name, and roadmap holds r44" % BAD_KEY,
+          extras_key(repo) == BAD_KEY and '"ref": "docs/decisions/%s.md' % SLUG in store_text(repo, "roadmap", R44_PATH),
+          "key=%r" % extras_key(repo))
+    r = past_run(settled_text(SETTLING[0][1], "`decision %s`" % SLUG), "bad-key")
+    check("bad record-branch key: allow (exit 0, no output, no deny)", r.code == 0 and r.out == "", detail(r))
+    check("bad record-branch key: exactly one stderr line", len(r.err.strip().splitlines()) == 1, detail(r))
+    check("bad record-branch key: the send reaches the wording judge once", len(r.wording_calls) == 1, detail(r))
 
 
 def case_free_text_decision_is_not_superseded():
@@ -1257,6 +1303,8 @@ def case_hook_runs():
                  case_cite_forms_are_caught,
                  case_absent_store_allows_silently,
                  case_broken_store_fails_open_with_one_stderr_line,
+                 case_record_branch_key_names_the_store_read,
+                 case_bad_record_branch_key_allows_with_one_stderr_line,
                  case_free_text_decision_is_not_superseded,
                  case_prefix_slug_does_not_match,
                  case_second_slug_in_a_list_is_caught,

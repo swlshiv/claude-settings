@@ -32,8 +32,8 @@ lines and each step's log lines in workflow order, and treats an install step as
 LocalActionUnderLint: --lint runs a local uses: action only when the read of its action.yml before any step runs accepts it; FAIL beats unknown, and each refusal
 names its file, line or value and runs no step. A plain run never runs one.
 OwnLogPrune: ci-job removes its own ci-job-* logs over one day old when it starts, and keeps the rest.
-HangStopDefault: a step with no VERDICT_HANG_SECONDS of its own runs with 600 (the caller's value and the step's own win); the
-  quiet mutation fixture suite gets none. HangLineFromVerdict: a real bin/verdict hang stop reads as ci-job's hang line.
+HangStopDefault: a step with no VERDICT_HANG_SECONDS of its own runs with 600 (the caller's value and the step's own win), and the
+  quiet mutation fixture suite runs with 600 too. HangLineFromVerdict: a real bin/verdict hang stop reads as ci-job's hang line.
   HangExitsOne: a HANG-shaped line with exit 1 is no hang: with no verdict line the step reads unknown, with a FAIL line it reads FAIL.
 RerunCache: a rerun at the same key runs no passing step and prints PASS (cached); a failed, unknown, unrun, edited, renamed or
   corrupt step runs again. The control case is a first run, which runs every step and prints no cached line. A changed ambient
@@ -83,7 +83,7 @@ from _test_standin import program_named, write_standin  # noqa: E402  the one ho
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
-from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, drop_condition, eval_value, unwrap, yaml_scalar  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, of the debt job's name, and of the if: reader
+from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, SUITES_TERM, drop_condition, drop_suites_term, eval_value, unwrap, yaml_scalar  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, of the debt job's name, and of the if: reader
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
 from pin_note import ENV as PIN_NOTE_ENV  # noqa: E402  the one home of the pin note's variable (hooks/pin_note.py)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
@@ -99,7 +99,6 @@ ENV = _test_git.apply(dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_
                            GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t"))
 ENV.pop("VERDICT_LOG", None)
 ENV.pop("CI_JOB_LINT_WORKERS", None)
-ENV.pop("CI_JOB_SELECTOR_LIMIT", None)  # the selector's limit: the hang case sets it, and every other case needs the 60 s default
 ENV.pop("CI_JOB_HEAD_SHA", None)  # the lane lint's pushed head: a case sets it, and the unset case needs it absent
 ENV.pop("CI_JOB_NO_CACHE", None)  # the rerun cache's knob: a case sets it, and the cache cases need it absent
 ENV["XDG_CACHE_HOME"] = os.path.join(RUN_FOLDER, "xdg-cache")  # the rerun cache's store: no case writes the real ~/.cache
@@ -580,9 +579,9 @@ class Unknowns(Job):
 
 
 class HangStopDefault(Job):
-    """ci-job gives each step's verdict the hang stop's 600 s default (decision hang-stop, lane code-caps-hang-stop). The caller's value
-    and the step's own value win. The mutation fixture suite gets none: checks.yml's checks-rest step runs it, its quiet time is 462-615 s
-    in 10 of 10 runs (consultant facts: never wrap it at 600 s), and decision hang-stop's scope leaves mutation steps out."""
+    """ci-job gives each step's verdict the hang stop's 600 s default (decision hang-stop). The caller's value and the step's own value
+    win. A mutation fixture suite is no exception: it gets the same default as every step (owner, 23:30 CST Dec 13, 2026: every CI run
+    step takes the hang stop, and no time cap is left)."""
 
     PROBE = 'echo "${VERDICT_HANG_SECONDS-unset}" > hang-env.txt'  # the value the step sees, written into the run's folder
 
@@ -605,12 +604,12 @@ class HangStopDefault(Job):
         self.run_job(step("probe", self.PROBE, env={"VERDICT_HANG_SECONDS": "900"}))
         self.assertEqual(self.seen(), "900", "a step's own VERDICT_HANG_SECONDS was replaced: it ran with %r" % self.seen())
 
-    def test_the_quiet_mutation_fixture_suite_gets_no_default(self):
+    def test_the_quiet_mutation_fixture_suite_gets_the_600_second_default(self):
         os.makedirs(os.path.join(self.root, "hooks"))
         with open(os.path.join(self.root, "hooks", "test_mutate_ci.py"), "w", encoding="utf-8", newline="\n") as f:
             f.write("import os\nwith open('hang-env.txt', 'w') as g:\n    g.write(os.environ.get('VERDICT_HANG_SECONDS', 'unset'))\n")
         self.run_job(step("Mutation CI report fixture suite", "python3 hooks/test_mutate_ci.py"))
-        self.assertEqual(self.seen(), "unset", "the mutation fixture suite got the hang stop default %r; its quiet time is above 600 s, so it takes none" % self.seen())
+        self.assertEqual(self.seen(), "600", "the mutation fixture suite ran with VERDICT_HANG_SECONDS %r, not the hang stop's 600 s default, so its hang stop is off" % self.seen())
 
 
 class HangLineFromVerdict(Job):
@@ -680,28 +679,41 @@ class DiskStopStep(Job):
         self.assertEqual(rc, 1, "a DISK-shaped line with exit 1 beside a FAIL line does not exit 1: " + out)
 
 
-def checks_hooks_ifs():
-    """The `if:` text of each step of the checks-hooks job, read from checks.yml: the one read the samplers below share."""
+def checks_hooks_if(name):
+    """The `if:` of the checks-hooks step called `name`, read from checks.yml: the one read the samplers below share. A sampler names its
+    step, so a step added to the job cannot change which one it samples."""
     with open(CHECKS, encoding="utf-8") as f:
         steps = step_blocks(job_block(f.read(), "checks-hooks"))
-    return [step_key(st, "if") or "" for st in steps]
+    named = [st for st in steps if step_key(st, "name") == name]
+    assert len(named) == 1, "scope: checks-hooks has %d steps named %r, want one" % (len(named), name)
+    return step_key(named[0], "if") or ""
+
+
+# The Linux suite step the samplers below read: a code-only step (its if: is the code flag, the records-only skip and a suites term).
+CODE_ONLY_SAMPLE = "Config watch fixture suite"
+# The doc suite step the `||` sampler reads: its if: is the code arm with its suites term, or the doc flag, and the records-only skip.
+DOC_OR_SAMPLE = "SendMessage state fixture suite"
 
 
 def checks_hooks_condition():
-    """The `if:` of the first checks-hooks step that holds both `records_only_skip != 'true'` and `needs.scope.outputs.code == 'true'`,
-    read from checks.yml so the case runs the form CI writes, never a copy of it. A Linux suite step obeys its scope flag on
-    every event, so this form has no `||` with the event."""
-    conds = [c for c in checks_hooks_ifs() if "records_only_skip != 'true'" in c and "needs.scope.outputs.code == 'true'" in c]
-    assert conds, "scope: checks-hooks has no step whose if: holds both records_only_skip != 'true' and needs.scope.outputs.code == 'true'"
-    return conds[0]
+    """The `if:` of the checks-hooks step CODE_ONLY_SAMPLE, read from checks.yml so the case runs the form CI writes, never a copy of it.
+    A Linux suite step obeys its scope flag on every event, so this form has no `||` with the event."""
+    cond = checks_hooks_if(CODE_ONLY_SAMPLE)
+    assert "records_only_skip != 'true'" in cond and "needs.scope.outputs.code == 'true'" in cond, "scope: %s is no code-only step: %s" % (CODE_ONLY_SAMPLE, cond)
+    return cond
+
+
+def wiring_suite_condition():
+    """The `if:` of the picked suite step of a sibling job, hooks/test_wiring.py: the records-only gate of checks-hooks (checks_hooks_condition)
+    with the suites term that names this step's own suite, as CI writes each suite step. sibling_repo's suites output names that suite too."""
+    return "${{ %s && %s }}" % (drop_suites_term(unwrap(checks_hooks_condition())), suites_term("hooks/test_wiring.py"))
 
 
 def checks_hooks_or_condition():
-    """The `if:` of the first checks-hooks step that holds `||` and names no github.event_name, read from checks.yml the same way, with
-    its records-only skip taken off: the case samples the scope disjunction the step gates on. The skip must be there to come off."""
-    conds = [c for c in checks_hooks_ifs() if "||" in c and "github.event_name" not in c]
-    assert conds, "scope: checks-hooks has no step whose if: holds || and no github.event_name"
-    expr = unwrap(conds[0])
+    """The `if:` of the checks-hooks step DOC_OR_SAMPLE, read from checks.yml the same way, with its records-only skip taken off: the case
+    samples the scope disjunction the step gates on. Its code arm carries the step's suites term, which the case reads as a suites value."""
+    expr = unwrap(checks_hooks_if(DOC_OR_SAMPLE))
+    assert "||" in expr and "github.event_name" not in expr, "scope: %s holds no || over scope flags: %s" % (DOC_OR_SAMPLE, expr)
     assert RECORDS_ONLY_CONDITION in expr and drop_condition(expr) != expr, "scope: the sampled checks-hooks || step has no records-only skip: " + expr
     return "${{ %s }}" % drop_condition(expr)
 
@@ -798,12 +810,14 @@ class Conditions(Job):
 
     def test_a_checks_hooks_or_step_runs_when_only_its_second_arm_holds(self):  # the real if: of a checks-hooks step with ||
         cond = checks_hooks_or_condition()
-        names = re.findall(r"needs\.scope\.outputs\.([\w-]+) == 'true'", cond)
-        self.assertTrue(len(names) >= 2 and cond.count("needs.scope.outputs.") == len(names),
-                        "scope: the sampled checks-hooks if: is not an || of scope flags == 'true': " + cond)
+        flat = re.sub(" && " + SUITES_TERM, "", cond)  # the suites term reads the suites output, not a scope flag: the flags are read without it
+        names = re.findall(r"needs\.scope\.outputs\.([\w-]+) == 'true'", flat)
+        self.assertTrue(len(names) >= 2 and flat.count("needs.scope.outputs.") == len(names),
+                        "scope: the sampled checks-hooks if: is not an || of scope flags == 'true' (its suites term aside): " + cond)
         flags = {name: "false" for name in names}
         flags[names[-1]] = "true"  # only the last arm holds: the scope script gives every flag the sampled if: reads
         script = "".join('echo "%s=%s" >> "$GITHUB_OUTPUT"\n' % kv for kv in flags.items())
+        script += 'echo "suites= hooks/test_other.py " >> "$GITHUB_OUTPUT"\n'  # the suites term reads this value; the step is no suite it lists
         rc, lines, out = self.scope_lint(script, step("hooks gate", "python3 %s sample" % ScopeLint.PROBE, **{"if": cond}))
         self.assertNotIn("UNKNOWN scope", out, "scope: the scope script gave no value for a flag the sampled if: reads\n" + out)
         self.assertEqual(by_step(lines).get("hooks gate"), "PASS",
@@ -866,6 +880,13 @@ class StepSelect(Job):
         self.assertIn("act", lines[0], out)
         self.assertEqual(rc, 2, out)
         self.assertFalse(os.path.exists(os.path.join(self.root, "ran.txt")), out)
+
+    def test_a_named_run_step_that_exits_two_reads_unknown_and_exits_two(self):
+        """A named run's exit 2 is a read that could not run, as a named local action's probe exit 2 is (bin/ci-job local_action):
+        the row reads unknown and the run exits 2, never FAIL."""
+        rc, lines, out = self.run_job(step("two", "exit 2"), args=("--step", "two"))
+        self.assertEqual(by_step(lines).get("two"), "unknown", "a named run that exits 2 does not read unknown\n" + out)
+        self.assertEqual(rc, 2, "a named run that exits 2 does not exit 2, the unknown code\n" + out)
 
     def test_a_named_pull_request_step_with_no_base_is_one_unknown_line_and_exit_two(self):
         rc, lines, out = self.run_job(step("pr", "echo pr > pr.txt", **{"if": self.PR}), args=("--step", "pr"))
@@ -1519,10 +1540,10 @@ class OtherJobEnv(unittest.TestCase):
         self.ci = load_ci_job()
         self.values = {"base": "", "github.base_ref": "", "github.event.pull_request.head.sha": "0" * 40, "github.token": ""}
 
-    def plan_env(self, raw):
-        """(state, env) that plan gives a step whose one env is `raw`, planned as a pull-request run."""
+    def plan_env(self, raw, values=None):
+        """(state, env) that plan gives a step whose one env is `raw`, planned as a pull-request run over `values`."""
         step = "      - name: probe\n        run: true\n        env:\n          X: %s\n\n" % raw
-        state, _detail, _argv, env, _cwd = self.ci.plan(step, True, self.values, os.path.join(HERE, ".."))
+        state, _detail, _argv, env, _cwd = self.ci.plan(step, True, self.values if values is None else values, os.path.join(HERE, ".."))
         return state, env
 
     def test_a_an_env_over_a_needs_or_steps_result_plans_as_a_run_and_reads_empty(self):
@@ -1580,6 +1601,19 @@ class OtherJobEnv(unittest.TestCase):
         """Text that names a needs result inside a string literal is no read of that result, so it never reads the proof."""
         _state, env = self.plan_env("${{ 'needs.%s.result' == 'success' && 'hooks/test_guard.py' || '' }}" % LINUX_GUARD_JOBS[0])
         self.assertNotEqual((env or {}).get("X"), self.PROOF, "a quoted literal naming a needs result reads as the guard proof")
+
+    # GitHub reads an `a || b` chain as its first term with a value, else its last term. The base sha is the chain's first term.
+    BASE_CHAIN = "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}"
+
+    def test_h_a_base_sha_chain_with_a_base_plans_as_a_run_with_the_base_sha(self):
+        base = "b" * 40
+        values = {**self.values, "github.event.pull_request.base.sha": base}
+        self.assertEqual(self.plan_env(self.BASE_CHAIN, values), ("run", {"X": base}),
+                         "a base-sha chain with a base does not plan as a run with the base sha")
+
+    def test_i_a_base_sha_chain_with_no_base_sha_reads_unknown(self):
+        self.assertEqual(self.plan_env(self.BASE_CHAIN), ("unknown", None),
+                         "a base-sha chain with no base sha reads as something other than unknown")
 
 
 class TokenValue(unittest.TestCase):
@@ -2095,8 +2129,8 @@ class SuiteSteps(Job):
 
     PREP_WIRING = step("Wiring suite", "echo prep\npython3 hooks/test_wiring.py")
     WIRING_WITH_ARG = step("Wiring suite", "python3 hooks/test_wiring.py -v")
-    SELECTOR_ENV_LIMIT = "2"  # CI_JOB_SELECTOR_LIMIT in the hang case: the selector's limit in seconds, far under bin/ci-job's 60 s default
-    SELECTOR_BOUND = 30  # seconds the job may run before the case fails: the limit plus load margin, under the 60 s default a setting that is ignored would wait out
+    SELECTOR_HANG_SECONDS = "2"  # VERDICT_HANG_SECONDS in the hang case: the hang stop ends the silent selector after 2 s
+    SELECTOR_BOUND = 30  # seconds the job may run before the case fails: the 2 s stop plus load margin, under the 600 s default a setting that is ignored would wait out
 
     def stub_ci_job(self, selector):
         """A copy of bin/ci-job in its own root, with `selector` as its hooks/mutate_guard.py: ci-job asks for the selector
@@ -2216,7 +2250,7 @@ class SuiteSteps(Job):
                        {"hooks/bridge.py": "V = 2\n"})
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
         argv, env = self.job_call(self.WIRING, args=self.LINT,
-                                  env={"PYTHONDONTWRITEBYTECODE": "1", "CI_JOB_SELECTOR_LIMIT": self.SELECTOR_ENV_LIMIT},
+                                  env={"PYTHONDONTWRITEBYTECODE": "1", "VERDICT_HANG_SECONDS": self.SELECTOR_HANG_SECONDS},
                                   script=self.stub_ci_job("import time\ntime.sleep(3600)\n"))
         # Its own session, so the hung selector, a child of ci-job, is killed with it on every path.
         proc = subprocess.Popen(argv, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
@@ -2233,34 +2267,13 @@ class SuiteSteps(Job):
                 pass
             proc.wait()
         if out is None:
-            self.fail("ci-job ran past %d s with CI_JOB_SELECTOR_LIMIT=%s: the setting did not stop the hung selector"
-                      % (self.SELECTOR_BOUND, self.SELECTOR_ENV_LIMIT))
+            self.fail("ci-job ran past %d s with VERDICT_HANG_SECONDS=%s: the hang stop did not end the hung selector"
+                      % (self.SELECTOR_BOUND, self.SELECTOR_HANG_SECONDS))
         lines = [ln for ln in out.splitlines() if not ln.startswith("log=")]
         self.assertEqual((proc.returncode, by_step(lines)), (2, {"Wiring suite": "unknown"}),
                          "a selector that hangs must read as unknown on the CI step, and the job must exit 2\n" + out + err)
-        self.assertIn("ran past %s s" % self.SELECTOR_ENV_LIMIT, out + err,
-                      "the unknown must be the selector's own stop at CI_JOB_SELECTOR_LIMIT, not another exit\n" + out + err)
-
-    def test_the_selector_limit_is_60_when_the_env_setting_is_unset_or_invalid(self):  # the default, read from the module and from the selector's timeout: no case waits 60 s
-        for value in (None, "", " ", "abc", "0", "-5"):
-            with self.subTest(CI_JOB_SELECTOR_LIMIT=value):
-                limit, timeout = self.selector_limit_under(value)
-                self.assertEqual(limit, 60, "CI_JOB_SELECTOR_LIMIT=%r: bin/ci-job's SELECTOR_LIMIT is not the 60 s default" % (value,))
-                self.assertEqual(timeout, 60, "CI_JOB_SELECTOR_LIMIT=%r: the selector runs with a timeout other than the 60 s default" % (value,))
-
-    def selector_limit_under(self, value):
-        """(SELECTOR_LIMIT of bin/ci-job loaded with CI_JOB_SELECTOR_LIMIT set to value, None: unset; and the timeout its selector
-        runs with). The selector is a fake, so no case waits out a limit. The env is restored on exit."""
-        with mock.patch.dict(os.environ):
-            os.environ.pop("CI_JOB_SELECTOR_LIMIT", None)
-            if value is not None:
-                os.environ["CI_JOB_SELECTOR_LIMIT"] = value
-            mod = load_ci_job()
-            fake = subprocess.CompletedProcess([], 0, stdout="", stderr="")
-            with mock.patch.object(mod._nowindow, "run", return_value=fake) as run:
-                mod.select_suites(self.root, "origin/main")
-        self.assertEqual(run.call_count, 1, "scope: the selector ran once, so the timeout it got is the one read")
-        return mod.SELECTOR_LIMIT, run.call_args.kwargs["timeout"]
+        self.assertIn("the selector printed nothing and used no CPU for %s s, so the hang stop ended it" % self.SELECTOR_HANG_SECONDS, out + err,
+                      "the unknown must be the selector's own hang stop at VERDICT_HANG_SECONDS, not another exit\n" + out + err)
 
     @staticmethod
     def counted(text):
@@ -2279,12 +2292,13 @@ class SuiteSteps(Job):
     def sibling_repo(self, code=0, records_only_skip=None, lint_jobs=None, extra=None):
         """The repo of the sibling-pass cases: the diff holds only hooks/bridge.py, which the counted suite hooks/test_wiring.py
         opens, so the selector picks that suite and LINT_STEP runs and passes. The suite exits `code`. `records_only_skip`,
-        when given ("true" or "false"), adds the scope script of ScopeLint.SCOPE to the base: it gives code=true and that
-        flag, so a step gated on them reads the flag's value, not the no-flags default. `lint_jobs`, when given, is the base's
-        merge.lintJobs (the lint family). `extra` adds more base files, path -> text."""
+        when given ("true" or "false"), adds the scope script of ScopeLint.SCOPE to the base: it gives code=true, that flag, and
+        suites=all, the value the script writes on a pull request, so a step gated on them reads the value, not the no-flags default. `lint_jobs`,
+        when given, is the base's merge.lintJobs (the lint family). `extra` adds more base files, path -> text."""
         base = {"hooks/bridge.py": "V = 1\n", "hooks/test_wiring.py": self.counted(suite_text(("bridge.py",), code=code))}
         if records_only_skip is not None:
-            base[ScopeLint.SCOPE] = 'echo "code=true" >> "$GITHUB_OUTPUT"\necho "records_only_skip=%s" >> "$GITHUB_OUTPUT"\n' % records_only_skip
+            base[ScopeLint.SCOPE] = ('echo "code=true" >> "$GITHUB_OUTPUT"\necho "records_only_skip=%s" >> "$GITHUB_OUTPUT"\n'
+                                     'echo "suites=all" >> "$GITHUB_OUTPUT"\n') % records_only_skip
         if lint_jobs is not None:
             base[".github/stamp.json"] = merge_config_text({"lintJobs": lint_jobs})
         base.update(extra or {})
@@ -2412,7 +2426,7 @@ class SuiteSteps(Job):
 
     def test_a_sibling_jobs_picked_suite_step_gated_on_records_only_skip_not_true_runs_when_the_flag_is_false(self):
         self.sibling_repo(records_only_skip="false")
-        gated = step("Wiring suite", "python3 hooks/test_wiring.py", **{"if": checks_hooks_condition()})
+        gated = step("Wiring suite", "python3 hooks/test_wiring.py", **{"if": wiring_suite_condition()})
         rc, lines, out = self.run_job(self.DOCS, self.LINT_STEP, job="checks", other=[gated], args=self.LINT)
         self.assertNotIn("UNKNOWN scope", out, "scope: the fixture's script gave no flag the step reads\n" + out)
         self.assertEqual(by_step(lines).get("Wiring suite"), "PASS",
@@ -2421,7 +2435,7 @@ class SuiteSteps(Job):
 
     def test_a_sibling_jobs_picked_suite_step_gated_on_records_only_skip_not_true_is_skipped_when_the_flag_is_true(self):
         self.sibling_repo(records_only_skip="true")
-        gated = step("Wiring suite", "python3 hooks/test_wiring.py", **{"if": checks_hooks_condition()})
+        gated = step("Wiring suite", "python3 hooks/test_wiring.py", **{"if": wiring_suite_condition()})
         rc, lines, out = self.run_job(self.DOCS, self.LINT_STEP, job="checks", other=[gated], args=self.LINT)
         self.assertNotIn("UNKNOWN scope", out, "scope: the fixture's script gave no flag the step reads\n" + out)
         self.assertEqual(by_step(lines).get("Wiring suite"), "skipped",
@@ -3007,6 +3021,25 @@ class Shallow(Job):
         self.clone()
         rc, lines, out = self.run_job(step("ok", "true"))
         self.assertEqual((rc, self.verdicts(lines), self.shallow()), (0, ["PASS"], "true"), out)
+
+    SILENT_UNDO = "Silent undo check"  # the ready row's declared name (merge.readyChecks in .github/stamp.json)
+    SILENT_UNDO_RUN = 'python3 "%s" --upstream origin/main --head HEAD --strict' % os.path.join(HERE, "check_silent_undo.py")  # checks.yml's step
+
+    def test_a_silent_undo_ready_row_on_a_shallow_clone_reads_unknown_and_exits_two(self):
+        """The ready row (--step, as merge's ready pass runs it) on a clone that stays shallow: the check reads UNKNOWN, a read
+        that could not run, so the row reads unknown and the run exits 2, never FAIL (decision silent-undo-check-design)."""
+        self.clone()
+        self.remove_origin()
+        self.assertEqual(self.shallow(), "true", "premise: the clone is not shallow")
+        rc, lines, out = self.run_job(step(self.SILENT_UNDO, self.SILENT_UNDO_RUN), job="checks",
+                                      args=("--pinned", "--step", self.SILENT_UNDO, "--base", "origin/main", "--scoped"))
+        self.assertEqual(by_step(lines).get(self.SILENT_UNDO), "unknown", "the shallow silent undo row does not read unknown\n" + out)
+        self.assertEqual(rc, 2, "the shallow silent undo row exits %d, not the unknown code 2\n%s" % (rc, out))
+        row = next((ln for ln in lines if ln.startswith("unknown") and self.SILENT_UNDO in ln), "")
+        self.assertIn(" log=", row, "the shallow silent undo row names no log of the step's output\n" + out)
+        with open(row.rpartition(" log=")[2], encoding="utf-8") as f:  # a run step's output goes to the log its row names, not under the row
+            step_output = f.read()
+        self.assertIn("silent-undo: UNKNOWN", step_output, "the exit 2 has no silent undo UNKNOWN line in the step's log, so another cause made it\n" + step_output)
 
 
 def checks_step(name, job="checks"):
@@ -5434,6 +5467,7 @@ class ScopeLint(Job):
     SCOPE_ENV = ("EVENT", "BASE_SHA", "HEAD_REF", "GREEN_HEAD", "PR_HEAD", "GITHUB_OUTPUT")  # the script's inputs and its output
     EXPECT = {"true": "PASS", "false": "skipped"}  # a flag's value, and the verdict of a step gated on it
     FAILS = "echo 'scope: the script broke' >&2\nexit 1\n"
+    HANGS = "exec sleep 600\n"  # silent and idle: the hang stop ends it at the 1 s VERDICT_HANG_SECONDS that the case sets
     OMITS_CODE = 'echo "guard=false" >> "$GITHUB_OUTPUT"\n'
     STUB_CODE_FALSE = 'touch scope-stub-ran.txt\necho "code=false" >> "$GITHUB_OUTPUT"\n'
 
@@ -5527,7 +5561,8 @@ class ScopeLint(Job):
         """Each flag the workflow reads is computed, so no flag defaults to true. A docs-only diff and an empty one (the
         script sets every flag on) are both checked: each probe step runs or skips as the script's value says."""
         with open(CHECKS, encoding="utf-8") as f:
-            names = sorted(set(re.findall(r"needs\.scope\.outputs\.([\w-]+)", f.read())))
+            # `suites` is the padded list of suites, not a boolean flag: SuitesTermCondition reads its term instead.
+            names = sorted(set(re.findall(r"needs\.scope\.outputs\.([\w-]+)", f.read())) - {"suites"})
         self.commit_base(self.real_script())
         for label, files in (("docs-only", {"docs/notes/x.md": "a note\n"}), ("empty", {})):
             self.lane(files, name="lane-" + label)
@@ -5554,6 +5589,14 @@ class ScopeLint(Job):
         rc, lines, out = self.lint(self.probe("code"))
         self.assertTrue(self.ran("code"), "scope: a step gated on a flag the script omits did not run\n" + out)
         self.assertIn("UNKNOWN scope", out, "scope: the log does not say UNKNOWN scope for a flag the script omits\n" + out)
+
+    def test_a_scope_script_the_hang_stop_ends_runs_the_step_and_logs_unknown_scope_with_the_hang(self):
+        self.commit_base(self.HANGS)
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.run_job(self.probe("code"), args=("--lint", "--base", "main"), env={"VERDICT_HANG_SECONDS": "1"})
+        self.assertTrue(self.ran("code"), "scope: a step gated on a flag from the hung script did not run\n" + out)
+        self.assertIn("UNKNOWN scope", out, "scope: the log does not say UNKNOWN scope when the script hangs\n" + out)
+        self.assertIn("used no CPU", out, "scope: the UNKNOWN scope line does not say the hang stop ended the script\n" + out)
 
     def test_ci_job_takes_its_flags_from_the_scope_script_the_repo_holds(self):
         # The stub says code false for a hooks/guard.py change, which the real script calls true, so only a run of the stub skips the step.
@@ -6075,6 +6118,21 @@ class ScopeLint(Job):
 
     def test_a_suite_line_in_a_multi_line_run_block_with_other_commands_is_still_a_suite_step(self):  # the control
         self.assert_suite_step_reads_unknown("echo prep\nsh hooks/test_install_src.sh")
+
+    def test_the_scope_script_gets_no_draft_from_a_draft_runners_environment(self):
+        """Named failure: a runner whose environment holds DRAFT=true hands it to the scope script, which then picks suites for a
+        pull request as a draft does, so the lint runs fewer suites than CI's ready run (suites all). bin/ci-job clears DRAFT from
+        the environment it gives the script (scope_flags). The probe script reports the DRAFT and EVENT it receives; EVENT is the
+        control that the script ran as a pull request run."""
+        probe = 'echo "draft=${DRAFT:-unset}" >> "$GITHUB_OUTPUT"\necho "event=${EVENT:-unset}" >> "$GITHUB_OUTPUT"\n'
+        self.commit_base(probe)
+        head = subprocess.run(["git", "-C", self.root, "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
+                              env=ENV).stdout.strip()
+        with mock.patch.dict(os.environ, {"DRAFT": "true"}):
+            flags, why = load_ci_job().scope_flags(self.root, head, "lane", head)
+        self.assertIsNone(why, f"scope: the probe script did not run: {why}")
+        self.assertEqual(flags.get("event"), "pull_request", f"control: the script ran as a pull request run: {flags}")
+        self.assertEqual(flags.get("draft"), "unset", f"bin/ci-job hands the scope script the runner's DRAFT, so it picks as a draft: {flags}")
 
 
 class LintListedSuites(Job):
@@ -6648,6 +6706,18 @@ class ProgramNamed(unittest.TestCase):
 
     def test_empty_args_name_no_program(self):
         self.assertFalse(program_named([], "claude"), "empty args name claude")
+
+
+class SuiteLineBehindVerdict(unittest.TestCase):
+    """A CI step that wraps its suite in bin/verdict for the hang stop (decision hang-stop) names the same suite as the bare line, so lane
+    lint still picks and carries it (decision lanes-run-no-full-ci-job)."""
+
+    def test_a_wrapped_suite_line_names_its_suite(self):
+        mod = load_ci_job()
+        wrapped = step("beat", "bin/verdict python3 hooks/test_s.py")
+        self.assertEqual(mod.suite_paths(wrapped), ["hooks/test_s.py"], "lane lint picks the wrapped suite")
+        self.assertEqual(mod.carry_suites(wrapped), ["hooks/test_s.py"], "the wrapped step carries a saved pass as the bare line does")
+        self.assertEqual(mod.suite_paths(step("lint", "bin/verdict python3 lint/test_s.py")), [], "a wrapped lint line is no suite")
 
 
 class SuitesTermCondition(unittest.TestCase):

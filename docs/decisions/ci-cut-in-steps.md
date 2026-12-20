@@ -4,7 +4,7 @@
 
 Owner, 2026-10-27 12:07 CDT (waiting page item 31, pick e), roadmap step c95: trust first, then cut CI in steps. Each step starts only past its measured bar. A miss sends the step back.
 
-- Step 1: the full run is trustworthy. Red means broken, not out of time. It landed in app batch #725 (main commit 0fb91de, Oct 28). Its job caps follow `ci-job-caps`.
+- Step 1: the full run is trustworthy. Red means broken, not out of time. It landed in app batch #725 (main commit 0fb91de, Oct 28). Its job caps were set under `ci-job-caps`; no job has a cap now (decision `hang-stop`).
 - Step 2: quick checks on each branch, and the full suite on main. This is the CI shape of q_max. Its bar is in `ci-step2-bar`. Step 2 stays off in claude-settings.
 - Step 3: milestone runs. The full suite runs at milestones, not on every merge. A milestone is a set number of app batches or a named milestone. The owner restated this on Nov 2 (closed item `swift-tests-ci`, see `swift-tests-at-milestones`). Step 3 is its own step, c95-milestone-runs, which holds its bar.
 - Part 2 of step c95 (pull request #896) merged Oct 31 (main commit d657e1da). Step 3's bar is measured after that. It is not set in this record.
