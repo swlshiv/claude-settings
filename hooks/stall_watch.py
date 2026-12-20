@@ -125,8 +125,7 @@ Stop: stall_watch.py --stop
   covered only when ci_wake really watches that head, so these are not covered: a ready, create or push call whose result is an
   error (a PostToolUse hook does not run on it), a push to a PR this session marked ready, by gh, MCP or `merge N --ready` (no
   watch starts), a ready call after such a push while the first ready watch has given no verdict (it holds the PR's lock), a `merge N --ready` that failed after its mark or ran in the background, and a ready or create call that
-  settings.json starts no watch for (CI_WAKE_READY, CI_WAKE_DRAFT, mcp_watched), a ready call that names its PR by a shell variable
-  (variable_ready), and a page commit that `merge N --ready` pushes. A verdict that
+  settings.json starts no watch for (CI_WAKE_READY, CI_WAKE_DRAFT, mcp_watched), and a page commit that `merge N --ready` pushes. A verdict that
   names a commit the transcript shows as another head is ignored; one that names a commit it never shows counts (with another
   opened PR, its green closes nothing), as does one that names a PR or no commit. The Stop prints nothing for a covered wait, and in a desktop session with no Auto-fix on it
   asks for Auto-fix instead (CI_REMEDY_DESKTOP_AUTOFIX), with no check-in needed first. The block above stays for a cloud
@@ -1465,25 +1464,6 @@ def git_sub(words):
     return (words[i], words[i + 1:]) if i < len(words) else None
 
 
-def variable_ready(command, powershell=False):
-    """'gh' for each `gh pr ready` and 'merge' for each `merge --ready` that names its PR by a shell variable or
-    substitution: hooks/ci_wake.py starts no watch for one. keep_quoted keeps "$n" a word, and a quoted number a number."""
-    for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
-        start = resolve_command(shell_words)
-        if start is None:
-            continue
-        words = shell_words[start:]
-        gh = gh_pr_call(words)
-        if gh and gh[0] == "ready" and "--undo" not in gh[1]:
-            how, args = "gh", gh[1]
-        elif words and merge_word(words[0]) and "--ready" in words and not lookup_prefix(shell_words[:start]):
-            how, args = "merge", words[1:]
-        else:
-            continue
-        if not PR_NUMBER.match(pr_ref(args)) and any("$" in w or "`" in w for w in flag_free(args)):
-            yield how
-
-
 def track_events(command, call_id, cwd, powershell=False):
     """The ('track', call id, kind, data, cwd) events of a shell command: the calls whose result shows an opened PR, a
     status read, or the branch and head sha that tie a read to a PR. The kinds and their data: 'create' (head branch,
@@ -1899,11 +1879,6 @@ def ci_events(rec):
             events += [("blind", b.get("id"), route) for route, watched_call in (("ready", CI_WAKE_READY), ("draft", CI_WAKE_DRAFT))
                        if not watched_call.search(shown)]
             events += track_events(inp["command"], b.get("id"), rec.get("cwd"), powershell)
-            for how in variable_ready(inp["command"], powershell):
-                events.append(("blind", b.get("id"), "ready"))
-                if how == "merge":  # it opens a wait as `gh pr ready "$n"` does, since no watch covers it
-                    events.append(("track", b.get("id"), "draft", ("", False), rec.get("cwd")))
-                    events.append(("ready", "", b.get("id"), None, rec.get("cwd")))
             for shell_words in shell_calls(inp["command"], powershell=powershell):
                 start = resolve_command(shell_words)  # `env -u A verdict merge 5 --confirm` runs merge
                 if start is None:
