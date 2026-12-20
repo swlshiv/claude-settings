@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit f83bfe45b167da432073529978cca2c3c4847059
+Built from commit 2ff3796264e3fdb5551cdc45fd02f6e4a237b133
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -465,6 +465,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `stale-cites-whole-tree` | `lint/stale_cites.py --tree [REV]` reads every tracked Markdown file at REV. | [`docs/decisions/stale-cites-whole-tree.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stale-cites-whole-tree.md) |
 | `stalled-steps` | Nobody types a step's `doing` status. | [`docs/decisions/stalled-steps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stalled-steps.md) |
 | `start-checks-after-call` | Every started session runs two checks on itself. | [`docs/decisions/start-checks-after-call.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/start-checks-after-call.md) |
+| `start-lane-mod` | Owner ruling, 16:41 CST Dec 10, 2026 (ruling `own-4481-start-lane-open-to-any-session`), typed in chat to the remote-control-start lane. | [`docs/decisions/start-lane-mod.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/start-lane-mod.md) |
 | `start-session-not-pretooluse` | Owner, typed in the triage chat 00:12 CST Nov 14, 2026 (ruling `own-809-reopen-hook-card`, item 809 reopened): "Reopen 809." No PreToolUse matcher in `settings.json` lists `mcp__ccd_session__start_session`, and none is a regex or `*` that matches it. | [`docs/decisions/start-session-not-pretooluse.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/start-session-not-pretooluse.md) |
 | `two-worktrees-one-branch` | Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now. | [`docs/decisions/two-worktrees-one-branch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/two-worktrees-one-branch.md) |
 | `usage-brake` | Owner, 2026-12-13 21:47 CST: "Yes, build them", the five lines: 82, 85, 88, 92 and 96. | [`docs/decisions/usage-brake.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/usage-brake.md) |
@@ -692,6 +693,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `nowindow-ctrl-c-orphans` | With CREATE_NO_WINDOW the child gets its own hidden console, so Ctrl-C may not reach grandchildren. | [`docs/debts/nowindow-ctrl-c-orphans.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-ctrl-c-orphans.md) |
 | `nowindow-fallback-silent` | A hook that falls back to plain subprocess says nothing, so the popups return unseen. | [`docs/debts/nowindow-fallback-silent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-fallback-silent.md) |
 | `nowindow-scan-misses-os-system` | lint/check_no_window_spawn.py reads subprocess and Node child_process calls only. | [`docs/debts/nowindow-scan-misses-os-system.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-scan-misses-os-system.md) |
+| `numbered-steps-read-as-pick` | A numbered Input Needed list reads as a pick when it has two or more numbers and a pick word such as `pick`, `options`, `ways` or `A or B`: owner steps, or evidence lines under such a question. | [`docs/debts/numbered-steps-read-as-pick.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/numbered-steps-read-as-pick.md) |
 | `old-merge-tool-refuses-stamp` | A merge tool older than this change refuses main's `stamp.json`, which has the unknown fields `keepBranches` and `lintSuites`. | [`docs/debts/old-merge-tool-refuses-stamp.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/old-merge-tool-refuses-stamp.md) |
 | `one-line-guard-vs-pace-report` | The one-line relay guard (rule `output-tracking-turn-one-line`) refused the after-merge report four times on Dec 15. | [`docs/debts/one-line-guard-vs-pace-report.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/one-line-guard-vs-pace-report.md) |
 | `option-freeze-no-backfill` | Guard rule `option-letters-frozen` refuses every write of an open decision that carries `options` but no `shown` and no option ids. | [`docs/debts/option-freeze-no-backfill.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/option-freeze-no-backfill.md) |

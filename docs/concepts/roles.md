@@ -1,6 +1,6 @@
 # Concept: roles
 
-Built from commit f83bfe45b167da432073529978cca2c3c4847059
+Built from commit 2ff3796264e3fdb5551cdc45fd02f6e4a237b133
 
 Roles covers the session roles: coordinator, triage, batch runner, consultant, lane, and the owner's own sessions. It says what each role may do and what it may not do, how a session picks its hats, who spawns whom, and how roles hand work and words to each other. Agent roles, such as builder and reviewer, are not on this page. Each ruling or record that governs those roles is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -76,7 +76,7 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 <!-- concept-rulings:begin -->
 Built from store commit f2cc8d8b4c10cddabdeb52e69c876318ba33b3f1
 
-Built from records commit f83bfe45b167da432073529978cca2c3c4847059
+Built from records commit 2ff3796264e3fdb5551cdc45fd02f6e4a237b133
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
@@ -181,7 +181,7 @@ Built from records commit f83bfe45b167da432073529978cca2c3c4847059
 - record, no date: "The coordinator starts each lane." — lanes-start-as-agents, no step
 - record, no date: "An agent is not a lane." — lanes-start-as-agents, no step
 - record, no date: "A keep-going follow-up." — lanes-start-as-agents, no step
-- record, no date: "A session starts another only on the owner's words." — lanes-start-as-agents, no step
+- record, no date: "A session starts another on the owner's words, via `start_session`." — lanes-start-as-agents, no step
 - record, no date: "A Mac start, until the probe answers." — lanes-start-as-agents, no step
 - record, no date: "The probe." — lanes-start-as-agents, no step
 - record, 2026-11-13: The batch runner's working state lives in one file on the record branch, sent by message to triage, ruling text: `` The batch runner's working state (merge queue order, folds and their members, gos, holds with their end events, archive pass) lives in one file, `plans/runner-s… `` — runner-state-on-record, no step
