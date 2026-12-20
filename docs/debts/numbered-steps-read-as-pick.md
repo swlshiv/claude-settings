@@ -1,6 +1,6 @@
-# A numbered list of steps can read as a pick
+# A numbered list can read as a pick
 
-- **What.** A report's Input Needed list of the owner's steps reads as a pick when it has two or more numbers and a word such as `pick`, `options` or `ways`. The pick, form and consult checks then refuse it.
-- **Where.** `lint/report_guard.py` `section_offers_a_pick` (the `PICK_WORD_RE` context check).
+- **What.** A numbered Input Needed list reads as a pick when it has two or more numbers and a pick word such as `pick`, `options`, `ways` or `A or B`: owner steps, or evidence lines under such a question. The pick and form checks refused it before; the consult check now refuses it too.
+- **Where.** `lint/report_guard.py` `section_offers_a_pick` (the `PICK_WORD_RE` context check) and `consult_problem`.
 - **Decision.** question-form (one question form and one guard, for the chat box and the waiting page).
-- **Retire.** A numbered list of steps that names "options" passes; the case goes red on the old code, then green.
+- **Retire.** A case in `lint/test_report_guard.py` where numbered owner steps name "options" passes; it goes red on the old code, then green.
