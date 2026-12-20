@@ -36,6 +36,10 @@ def setUpModule():
     disk_floor.start_clear()
 
 
+class ModelGuard(tm.ModelGuard):
+    """Inherits the test base's model guard case (test_merge.py), so this file's setUpModule is checked by it."""
+
+
 LINKS_PATH = ".github/workflows/links.yml"  # one job, run on a schedule and by dispatch: the two event groups of one file
 
 
