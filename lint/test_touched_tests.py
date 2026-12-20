@@ -2697,6 +2697,12 @@ class AuditFamilySelection(PlainHeavyEntry, SelectorBase):
     TEST = "merge/test_merge_audit_prs.py"
 
 
+class MainRunFamilySelection(PlainHeavyEntry, SelectorBase):
+    """merge/test_merge_main_run.py is a MERGE_SHARD suite of checks.yml, so it is HEAVY and PLAIN_HEAVY (MergeShardSuitePins reads that)."""
+
+    TEST = "merge/test_merge_main_run.py"
+
+
 class MergeShardSuitePins(SelectorBase):
     """A suite that a checks.yml step runs with MERGE_SHARD is HEAVY, and is CLASS_UNIT_SUITE or PLAIN_HEAVY. The steps are read from
     checks.yml by lint/workflow_steps.py and the lists from the selector, so a sharded family file added later with no entry goes red here."""
