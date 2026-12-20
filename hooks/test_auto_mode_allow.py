@@ -345,6 +345,8 @@ LANE_OWN_REFUSED = REASON_FLAGS_REFUSED + (("--express", "--express"), ("a draft
 # The Covers text quotes the owner's any-PR ruling with its time, and says the pull request may be another session's.
 LANE_OWN_RULING = 'Owner, 2026-12-17 13:01 CST: "any PR, correct."'
 LANE_OWN_SCOPE = r"(?i)pull request may be another session's"
+# The Covers text bounds the merge to repos the swlshiv org owns, as the owner's everyone-merges ruling does.
+LANE_OWN_REPO_BOUND = "A session may merge a pull request, in any repo owned by the swlshiv org"
 # The own-pull-request limit and its two proofs are gone, so each pattern must stay absent from the Covers text.
 LANE_OWN_OWN_LIMIT = r"(?i)pull request is the session's own"
 LANE_OWN_BODY_LINK = r"(?i)(?:pull request|PR) body[^.]*\blink\b|\blink\b[^.]*(?:pull request|PR) body"
@@ -1400,6 +1402,8 @@ class LaneOwnMergeIsAllowed(unittest.TestCase):
             self.assertIn(LANE_OWN_RULING, covers, "Covers text does not quote the owner's any-PR ruling with its time")
         with self.subTest(cause="no sentence says the pull request may be another session's"):
             self.assertRegex(covers, LANE_OWN_SCOPE, "Covers text does not say the pull request may be another session's")
+        with self.subTest(cause="the repo bound is missing or widened"):
+            self.assertIn(LANE_OWN_REPO_BOUND, covers, "Covers text does not bound the merge to repos owned by the swlshiv org")
         with self.subTest(cause="the own-pull-request limit is back"):
             self.assertNotRegex(covers, LANE_OWN_OWN_LIMIT, "Covers text limits the merge to the session's own pull request")
         with self.subTest(cause="a body link is a proof again"):
