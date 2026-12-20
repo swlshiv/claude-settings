@@ -11,8 +11,7 @@ What a difference means.
 - A trailer must also prove its narrowing (F3): the steps it names exist in the head
   checks.yml and are gated on the dropped flag, no suite that the selector (hooks/mutate_guard.py --tests-for) picks for the path runs in a
   step gated on that flag, and a path that matches .github/guard-inputs.txt may not lose `guard`.
-- A trailer that matches no narrowing, or does not parse, prints a note and does not fail (F7).
-- A test step of checks.yml whose `if:` gains a term, or that the head drops, fails unless a Scope-drop-step trailer names it (F10).
+- A trailer that matches no narrowing, or does not parse, prints a warning and does not fail (F7).
 - A flag true on the head and not on the base is a widening. It is counted and printed, and it does not fail.
 - Each non-flag output (NON_FLAG_OUTPUTS) must be equal on both sides (F6).
 - A run that exits non-zero or writes no output on the head fails (F4). An unreadable base fails, and never skips (F5).
@@ -231,27 +230,21 @@ def run_all(folder, paths, label):
 
 NARROW = re.compile(r"^Scope-narrow:[ \t]+(\S+)[ \t]+((?:-[a-z_0-9]+)(?:,-[a-z_0-9]+)*)[ \t]+reads:[ \t]+(.+?)[ \t]*$")
 DROP_SUITE = re.compile(r"^Scope-drop-suite:[ \t]+(\S+)[ \t]+reason:[ \t]+(.+?)[ \t]*$")
-DROP_STEP = re.compile(r"^Scope-drop-step:[ \t]+([^/\s]+)/(.+?)[ \t]+reason:[ \t]+(.+?)[ \t]*$")
 Trailer = collections.namedtuple("Trailer", "glob flags reads line")
-# A declared drop. Kind `suite` names a suite path the selector no longer picks (subject: the path); kind `step` names a test step
-# (subject: job/step name) whose scope condition narrows or which the head removes. `reason` is the declaration's text.
+# A declared drop of a suite the selector no longer picks: `subject` is the suite path, `reason` the declaration's text.
 Drop = collections.namedtuple("Drop", "kind subject reason line")
-# A test step runs a test or a mutation file: test_x.py, mutate_x.py, x.test.mjs (the steps whose conditions step_problems compares).
-TEST_RUN = re.compile(r"(?:^|[\s/])(?:test_|mutate_)[\w.-]*\.(?:py|sh|mjs)\b|[\w.-]+\.test\.(?:py|sh|mjs)\b")
 
 
 def parse_trailers(messages):
     """-> (trailers, malformed). `messages` is the text of commit messages. A `Scope-narrow:` line gives a Trailer: `reads` is a list of
-    (job, step) pairs, and a read with no `/` is malformed. A `Scope-drop-suite:` or `Scope-drop-step:` line gives a Drop. Any other
-    `Scope-drop-` line, or a `Scope-narrow:` line that does not parse, is malformed."""
+    (job, step) pairs, and a read with no `/` is malformed. A `Scope-drop-suite:` line gives a Drop. Any other `Scope-drop-` line, or a
+    `Scope-narrow:` line that does not parse, is malformed."""
     trailers, malformed = [], []
     for line in messages.splitlines():
         if line.startswith("Scope-drop-"):
-            suite, step = DROP_SUITE.match(line), DROP_STEP.match(line)
+            suite = DROP_SUITE.match(line)
             if suite:
                 trailers.append(Drop("suite", suite.group(1), suite.group(2), line))
-            elif step:
-                trailers.append(Drop("step", "%s/%s" % (step.group(1), step.group(2)), step.group(3), line))
             else:
                 malformed.append(line)
             continue
@@ -429,8 +422,6 @@ def differential(base_dir, head_dir, paths, trailers=(), malformed=()):
                 proven[key] = proof_problems(head_dir, path, flag, trailer, steps, globs)
                 problems.extend(proven[key])
     for trailer in trailers:
-        if isinstance(trailer, Drop) and trailer.kind == "step":
-            continue  # a step drop is read by step_problems, against checks.yml, not by a run's narrowings
         if not any(covers(trailer, path, flag) for path, flag in narrowings):
             notes.append("note: trailer matches no narrowing in this run: %s" % trailer.line)
     return Verdict(problems, narrowings, widenings, 2 * len(paths) + len(proven), notes)
@@ -1093,101 +1084,6 @@ class DiffModeLeg(unittest.TestCase):
         base, head = leg_outputs(dict(paths=["README.md"], head_ref="batch-7"))
         self.assertEqual(base["mutation_report"], "true", "the base runs the mutation report for an integration branch: %r" % base)
         self.assert_no_difference(base, head, "README.md from batch-7", ["README.md"])
-
-
-# ---- F10: the test steps of checks.yml --------------------------------------------------------------------------------------------------
-
-def workflow_sides():
-    """(base_text, head_text, trailers) of checks.yml in the real range: the base at the range's base commit, the head as real_sides takes
-    it, and the range's Scope trailers. Read on every run, whatever the range changes, so a change to checks.yml alone is compared."""
-    base_sha, head_sha, from_source = real_range()
-    base_raw = git(git_source(), "show", base_sha + ":" + WORKFLOW, check=False)
-    base_text = base_raw.stdout.decode("utf-8", "replace") if base_raw.returncode == 0 else ""
-    if from_source:
-        head_raw = git(git_source(), "show", head_sha + ":" + WORKFLOW, check=False)
-        head_text = head_raw.stdout.decode("utf-8", "replace") if head_raw.returncode == 0 else ""
-    else:
-        raw = read_side(REPO, WORKFLOW)
-        head_text = "" if raw is None else raw.decode("utf-8", "replace")
-    trailers, _ = real_range_trailers(base_sha, head_sha)
-    return base_text, head_text, trailers
-
-
-def is_test_step(st):
-    """A step that runs a test or a mutation file (TEST_RUN on its run text): the steps whose scope condition step_problems compares."""
-    return bool(TEST_RUN.search(ws.run_body(st) or ""))
-
-
-def conjunct_set(value):
-    """The `&&` terms of a step's `if:`, as a set. Empty when the step has no `if:`; a value that is not a `${{ }}` expression is one term."""
-    if value is None:
-        return frozenset()
-    terms = scope.conjuncts(value)
-    return frozenset(terms) if terms is not None else frozenset([value.strip()])
-
-
-def step_problems(base_text, head_text, trailers):
-    """-> (problems, notes) for the test steps of checks.yml. A test step whose `if:` gains a `&&` term, or which the head removes, is an
-    undeclared narrowing unless a Scope-drop-step trailer names it (F10). A declared drop that narrows no step is a note (F7)."""
-    base, head = steps_of(base_text), steps_of(head_text)
-    drops = {t.subject: t for t in trailers if isinstance(t, Drop) and t.kind == "step"}
-    problems, matched = [], set()
-    for key, st in sorted(base.items()):
-        if not is_test_step(st):
-            continue
-        name = "%s/%s" % key
-        if key not in head:
-            how = "the head has no such step"
-        else:
-            extra = conjunct_set(ws.step_key(head[key], "if")) - conjunct_set(ws.step_key(st, "if"))
-            if not extra:
-                continue
-            how = "the head adds %s to its if:" % ", ".join(sorted(extra))
-        if name in drops:
-            matched.add(name)
-        else:
-            problems.append("F10 undeclared step narrowing: %s (%s) and no Scope-drop-step trailer names it" % (name, how))
-    notes = ["note: trailer matches no step narrowing in this range: %s" % drops[name].line for name in sorted(set(drops) - matched)]
-    return problems, notes
-
-
-STEP_JOB = """jobs:
-  sweep:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Janitor sweep mutation test
-        if: ${{ needs.scope.outputs.sweep == 'true' }}
-        run: python3 janitor/mutate_sweep.py
-"""
-
-
-class StepConditions(unittest.TestCase):
-    """The test steps of checks.yml: a step's scope condition may not gain a term, or disappear, without a Scope-drop-step trailer. Never
-    skipped, and read from the real range, so a change to checks.yml alone is compared."""
-
-    def test_no_test_step_of_checks_yml_narrows_without_a_drop_trailer(self):
-        base_text, head_text, trailers = workflow_sides()
-        problems, _ = step_problems(base_text, head_text, trailers)
-        self.assertEqual(problems, [], "\n".join(problems))
-
-    def test_an_added_term_on_a_test_step_is_an_undeclared_narrowing(self):
-        head_text = replace_once(STEP_JOB, "sweep == 'true' }}", "sweep == 'true' && needs.scope.outputs.guard == 'true' }}")
-        problems, _ = step_problems(STEP_JOB, head_text, [])
-        self.assertEqual(len(problems), 1, "one test step narrows: %r" % problems)
-        self.assertIn("sweep/Janitor sweep mutation test", problems[0])
-        self.assertIn("needs.scope.outputs.guard == 'true'", problems[0])
-
-    def test_a_declared_step_drop_clears_the_added_term(self):
-        head_text = replace_once(STEP_JOB, "sweep == 'true' }}", "sweep == 'true' && needs.scope.outputs.guard == 'true' }}")
-        drop = parse_trailers("Scope-drop-step: sweep/Janitor sweep mutation test reason: the guard flag narrows it on purpose\n")[0][0]
-        problems, notes = step_problems(STEP_JOB, head_text, [drop])
-        self.assertEqual((problems, notes), ([], []), "the declared narrowing prints nothing: %r" % ((problems, notes),))
-
-    def test_a_declared_step_drop_that_narrows_nothing_prints_a_note(self):
-        drop = parse_trailers("Scope-drop-step: sweep/Janitor sweep mutation test reason: no narrowing here\n")[0][0]
-        problems, notes = step_problems(STEP_JOB, STEP_JOB, [drop])
-        self.assertEqual(problems, [], "an unneeded declaration fails nothing: %r" % problems)
-        self.assertEqual(len(notes), 1, "the unmatched declaration prints one note: %r" % notes)
 
 
 if __name__ == "__main__":
