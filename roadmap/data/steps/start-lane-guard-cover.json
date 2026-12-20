@@ -1,13 +1,13 @@
 {
  "id": "start-lane-guard-cover",
  "title": "Cover start_lane in the start-session guards (PR 4481)",
- "status": "todo",
+ "status": "done",
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-19T18:11:14-06:00",
+ "updatedAt": "2026-12-20T01:18:44-06:00",
  "why": "He asked for it and no record held the ask.",
- "note": "His words and state are in the ask field. Not re-checked by triage.",
+ "note": "Dec 20: landed with PR 4481, merged 01:15 CST. His words and state are in the ask field. Not re-checked by triage.",
  "source": "Handoff audit of triage session ac076a47, Dec 19.",
  "ask": "Owner ask, found by the Dec 19 handoff audit: PR 4481: \"it's intentional to be allowed for any session, not a coordinator, anything, goes hand in hand with my \"Hats\" rules\" (16:41 CST Dec 10: #4481 still an open draft)"
 }
