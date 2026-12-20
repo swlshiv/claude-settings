@@ -47,6 +47,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: no hook module shadows one this suite imports
 import tracked_tree  # noqa: E402  copies the script under test into a scratch tree; rm_tree removes the run folder
 import test_nowindow  # noqa: E402  the one home of the whole-repo walk's skip list (SKIP_DIRS)
+import mutate_guard  # noqa: E402  the one home of the path-call names the selector reads (_PATH_NAMES, hooks/mutate_guard.py)
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser
 import test_green_head as green_reader  # noqa: E402  the one home of a checks run as the runs read lists it (checks_run)
 import test_windows_split as split  # noqa: E402  the one home of the checks.yml reader and the `if:` evaluator (eval_with)
@@ -518,27 +519,127 @@ def data_file_names():
     return sorted(n for n in os.listdir(os.path.join(REPO, "hooks")) if n.endswith((".json", ".md", ".txt")))
 
 
+def path_literals(tree, paths):
+    """-> {Constant node: [path, ...]}: each string literal of `tree` that names a path in `paths`. A literal names a path when it is
+    the path itself, the bare basename (os.path.join(d, "nightly-skip.py")), or a path that ends in /<path>. A path inside a longer
+    literal (a message that says "the installed precompact_handoff_prompt.md") names none. A docstring is skipped: it names a file,
+    and the module need not open it. Found by ast, so a name in a comment is never seen."""
+    docs = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body \
+                and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
+            docs.add(node.body[0].value)
+    found = {}
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or node in docs:
+            continue
+        for path in paths:
+            if node.value in (path, path.rsplit("/", 1)[-1]) or node.value.endswith("/" + path):
+                found.setdefault(node, []).append(path)
+    return found
+
+
+def _parsed(root, rel):
+    with open(os.path.join(root, rel), encoding="utf-8") as f:
+        return ast.parse(f.read())
+
+
 def literal_reads(root, rels, paths):
-    """-> {path: [module, ...]}: each repo path in `paths` that a .py module in `rels` names in a string literal. A literal counts
-    when it is the path itself, the bare basename (os.path.join(d, "nightly-skip.py")), or a path that ends in /<path>. A path inside
-    a longer literal (a message that says "the installed precompact_handoff_prompt.md") does not count. Found by ast, so a name in a
-    comment is never seen. A docstring is skipped: it names a file, and the module need not open it."""
+    """-> {path: [module, ...]}: each repo path in `paths` that a .py module in `rels` names in a string literal (path_literals).
+    It serves the data files (literal_data_reads). The by-path loaders take loaded_reads."""
     found = {}
     for rel in sorted(rels):
-        if not rel.endswith(".py"):
-            continue
-        with open(os.path.join(root, rel), encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        docs = set()
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body \
-                    and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
-                docs.add(node.body[0].value)
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or node in docs:
-                continue
-            for path in paths:
-                if node.value in (path, path.rsplit("/", 1)[-1]) or node.value.endswith("/" + path):
+        if rel.endswith(".py"):
+            for names in path_literals(_parsed(root, rel), paths).values():
+                for path in names:
+                    found.setdefault(path, []).append(rel)
+    return {k: sorted(set(v)) for k, v in found.items()}
+
+
+# A literal whose path reaches one of LOAD_CALLS is opened or imported by its module. PATH_CALLS build a path from their arguments,
+# so a literal inside one reaches a load through it. A copy list that joins a path and hands it to shutil.copy reaches none.
+LOAD_CALLS = ("open", "Path", "spec_from_file_location")
+PATH_CALLS = mutate_guard._PATH_NAMES
+
+
+def _callee(call):
+    """-> the last name of a call's function: `open`, `join` for os.path.join, `Path` for pathlib.Path, else ''."""
+    f = call.func
+    return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+
+
+def _scoped(tree):
+    """-> (scope, node) for each node of `tree`: the scope is the def that runs the node, None at module level."""
+    stack = [(tree, None)]
+    while stack:
+        node, scope = stack.pop()
+        yield scope, node
+        inner = node if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) else scope
+        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+
+
+def _carried(expr, scope, names, seeds):
+    """-> the literals of `seeds` that `expr` carries as a path: the literal itself, a name bound to one (in `scope`, else at module
+    level), a tuple, list, starred or subscript holding one, a PATH_CALLS call over one, or a method call on one (`TOUCHED.split("/")`)."""
+    if isinstance(expr, ast.Constant):
+        return {expr} if expr in seeds else set()
+    if isinstance(expr, ast.Name):
+        return names.get((scope, expr.id)) or names.get((None, expr.id)) or set()
+    if isinstance(expr, (ast.Tuple, ast.List, ast.Set)):
+        return set().union(*(_carried(e, scope, names, seeds) for e in expr.elts))
+    if isinstance(expr, (ast.Starred, ast.Subscript)):
+        return _carried(expr.value, scope, names, seeds)
+    if isinstance(expr, ast.BinOp):
+        return _carried(expr.left, scope, names, seeds) | _carried(expr.right, scope, names, seeds)
+    if isinstance(expr, ast.Call):
+        if _callee(expr) in PATH_CALLS:
+            return set().union(*(_carried(a, scope, names, seeds) for a in expr.args))
+        if isinstance(expr.func, ast.Attribute):
+            return _carried(expr.func.value, scope, names, seeds)
+    return set()
+
+
+def _loaded_literals(tree, seeds):
+    """-> the literals of `seeds` whose value reaches a LOAD_CALLS call in `tree`. A name carries what its assignments and loop
+    iterations carry, found to a fixed point, in its own def and at module level."""
+    names, binds, calls = {}, [], []
+    for scope, node in _scoped(tree):
+        if isinstance(node, ast.Assign):
+            binds += [(scope, t.id, node.value) for t in node.targets if isinstance(t, ast.Name)]
+        elif isinstance(node, ast.AnnAssign) and node.value is not None and isinstance(node.target, ast.Name):
+            binds.append((scope, node.target.id, node.value))
+        elif isinstance(node, ast.For) and isinstance(node.target, ast.Name):
+            binds.append((scope, node.target.id, node.iter))
+        elif isinstance(node, ast.Call) and _callee(node) in LOAD_CALLS:
+            calls.append((scope, node))
+    grew = True
+    while grew:
+        grew = False
+        for scope, name, value in binds:
+            got = _carried(value, scope, names, seeds) - names.get((scope, name), set())
+            if got:
+                names[(scope, name)] = names.get((scope, name), set()) | got
+                grew = True
+    reached = set()
+    for scope, call in calls:
+        for arg in call.args + [k.value for k in call.keywords]:
+            reached |= _carried(arg, scope, names, seeds)
+    return reached
+
+
+def loaded_reads(root, rels, paths):
+    """-> {path: [module, ...]}: each repo path in `paths` that a .py module in `rels` loads by its path. A literal that names the path
+    (path_literals) counts when its value reaches a LOAD_CALLS call in that module: as an argument, through a PATH_CALLS call
+    (`os.path.join(root, *TAIL)`), a method on it, a tuple, a starred argument, or a name bound to one of these. Not followed: a
+    literal passed to a helper function, a call's return value, a module imported by name. So a message, a copy list (a join
+    handed to shutil.copy) and an unused constant name no load. Found by ast, as literal_reads is."""
+    found = {}
+    for rel in sorted(rels):
+        if rel.endswith(".py"):
+            tree = _parsed(root, rel)
+            seeds = path_literals(tree, paths)
+            for node in _loaded_literals(tree, seeds):
+                for path in seeds[node]:
                     found.setdefault(path, []).append(rel)
     return {k: sorted(set(v)) for k, v in found.items()}
 
@@ -570,11 +671,9 @@ class FlagAsserts:
 # (existing), so a landed-dir rule never sets a flag for it. Named failure: a row sets a flag no reader of its path needs, or leaves
 # one off that a reader needs. The comment on each row names the reader that sets the flag.
 HOT_PATH_ROWS = (
-    (".github/scripts/touched-tests.py", "code guard checks_guard"),  # GUARD_READ_FILES (hooks/mutate_guard.py) lists it
     (".github/scripts/suite-seconds.json", "code guard checks_guard"),  # GUARD_READ_FILES lists it
     (".github/workflows/lane-touched-tests.yml", "checks_windows_merge code guard checks_guard"),  # tests/guard/s43885 reads it
     (".github/guard-inputs.txt", "checks_windows_merge code guard checks_guard"),  # merge/test_merge.py reads it
-    (".github/scripts/nightly-skip.py", "code"),  # actions/push-skip/test_action.sh copies it
     (".github/workflows/cancel-on-close.yml", "code"),  # lint/test_cancel_on_close.py reads it
     (".github/scripts/cancel_closed_pr_runs.py", "checks_windows_rest checks_windows_sweep code"),  # hooks/test_nowindow.py names it
     ("tests/lift_line.py", "checks_windows checks_windows_rest checks_windows_sweep checks_macos code guard checks_guard"),  # hooks suites and tests/guard import it
@@ -1371,11 +1470,11 @@ class DerivedRows(unittest.TestCase):
             misses += step_misses(rel, row_flags(rel), steps)
         self.assertEqual(misses, [], "a whole-tree step reads every non-test .py file, so each row must start it:\n  " + "\n  ".join(misses))
 
-    # Check 2: a non-test .py file that names a row by path loads it, so the loader's suites must be picked for the row too. A miss
-    # means the row goes back to `*)`. Named failure: actions/push-skip/push-skip.py loads nightly-skip.py, and lint/test_push_skip.py
-    # is picked for the loader but not for the row.
+    # Check 2: a non-test .py file that loads a row by its path (loaded_reads: the literal reaches an open, a Path or a spec in that
+    # module) loads it, so the loader's suites must be picked for the row too. A miss means the row goes back to `*)`. Named failure:
+    # actions/push-skip/push-skip.py loads nightly-skip.py, and lint/test_push_skip.py is picked for the loader but not for the row.
     def test_each_python_row_a_loader_names_gets_the_loaders_suites(self):
-        loaders = literal_reads(REPO, test_nowindow.repo_python_files(REPO), test_nowindow.repo_python_paths(scope_rows()))
+        loaders = loaded_reads(REPO, test_nowindow.repo_python_files(REPO), test_nowindow.repo_python_paths(scope_rows()))
         self.assertTrue(loaders, "no non-test .py file names a row by path, so the check would pass with nothing to check")
         mods = {m for ms in loaders.values() for m in ms}
         picks = selector_picks(set(loaders) | mods)
@@ -4120,6 +4219,63 @@ class DataFileReads(unittest.TestCase):
         self.assertEqual(reads, {"hooks/limits.json": ["hooks/m.py"], "hooks/route_rows.json": ["hooks/m.py"],
                                  "hooks/precompact_handoff_prompt.md": ["hooks/m.py"]},
                          "a name in a comment, a docstring, a longer message or a multi-line string counted as a read")
+
+
+class LoaderReads(unittest.TestCase):
+    """loaded_reads: a module loads a row by its path when the literal reaches an open, a Path or a spec in that module. A literal in
+    a message, a copy list, an unused name or another def's name is no load. The shapes are the repo's own: push-skip's join named
+    then handed to a spec, guard_stream's starred tuple, merge_lane_lint's split string, sweep's direct join, and mutate_guard's copy list."""
+
+    NIGHTLY, TOUCHED = ".github/scripts/nightly-skip.py", ".github/scripts/touched-tests.py"
+
+    def loaded(self, files, paths):
+        with tempfile.TemporaryDirectory(dir=RUN_DIR) as d:
+            for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                with open(os.path.join(d, rel), "w", encoding="utf-8") as f:
+                    f.write(text)
+            return loaded_reads(d, list(files), paths)
+
+    def test_a_literal_that_reaches_an_open_or_a_spec_counts_as_loaded(self):
+        files = {
+            "actions/push-skip/push-skip.py": ('import importlib.util\n'
+                                               'NIGHTLY_SKIP = os.path.join(ROOT, ".github", "scripts", "nightly-skip.py")\n'
+                                               'spec = importlib.util.spec_from_file_location("nightly_skip", NIGHTLY_SKIP)\n'),
+            "hooks/guard_stream.py": ('TAIL = (".github", "scripts", "touched-tests.py")\n'
+                                      'def heavy(root):\n'
+                                      '    path = os.path.join(root, *TAIL)\n'
+                                      '    if os.path.isfile(path):\n'
+                                      '        with open(path, encoding="utf-8") as f:\n'
+                                      '            return f.read()\n'),
+            "merge/merge_lane_lint.py": ('SELECTOR = ".github/scripts/touched-tests.py"\n'
+                                         'def load(wt):\n'
+                                         '    return spec_from_file_location("sel", os.path.join(wt, *SELECTOR.split("/")))\n'),
+            "janitor/sweep.py": ('spec = spec_from_file_location("t", os.path.join(root, ".github", "scripts", "touched-tests.py"))\n'),
+        }
+        got = self.loaded(files, [self.NIGHTLY, self.TOUCHED])
+        self.assertEqual(got, {self.NIGHTLY: ["actions/push-skip/push-skip.py"],
+                               self.TOUCHED: ["hooks/guard_stream.py", "janitor/sweep.py", "merge/merge_lane_lint.py"]},
+                         "a path that reaches an open or a spec in its own module was not counted as loaded")
+
+    def test_a_message_a_copy_list_an_unused_name_and_another_defs_name_are_no_load(self):
+        files = {
+            "hooks/message.py": ('EXPECTED = "touched-tests.py"\n'
+                                 'def explain():\n'
+                                 '    print("run touched-tests.py again")\n'
+                                 '    return "the selector is " + EXPECTED\n'),
+            "hooks/copy_list.py": ('COPY = (os.path.join(".github", "scripts", "touched-tests.py"),)\n'
+                                   'def lay_out(root, checkout):\n'
+                                   '    for rel in COPY:\n'
+                                   '        shutil.copy(os.path.join(checkout, rel), os.path.join(root, os.path.dirname(rel)))\n'),
+            "hooks/scoped.py": ('def named():\n'
+                                '    name = "touched-tests.py"\n'
+                                '    return name\n'
+                                'def read(name):\n'
+                                '    with open(name) as f:\n'
+                                '        return f.read()\n'),
+        }
+        self.assertEqual(self.loaded(files, [self.TOUCHED]), {},
+                         "a message, a copy list, an unused name or another def's name was counted as a load")
 
 
 @unittest.skipUnless(BASH, "bash not on PATH")
