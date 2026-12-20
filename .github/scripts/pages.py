@@ -130,7 +130,7 @@ def stands(repo, branch):
 
 
 def fetch_tip(repo, branch):
-    """Fetch the tip of origin's `branch` (depth 1, no token) and return its commit, or None when origin has no such branch."""
+    """Fetch the tip of origin's `branch` (depth 1) and return its commit, or None when origin has no such branch."""
     if not stands(repo, branch):
         return None
     fetched = repo.git("fetch", "--no-tags", "--depth", "1", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch), net=True)
