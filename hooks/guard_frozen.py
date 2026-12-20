@@ -9,7 +9,7 @@ import shlex
 
 import guard_core
 from guard_core import (
-    HEREDOC_HEADER, PS_DOUBLE_QUOTES, PS_SINGLE_QUOTES, PS_STRAIGHT_QUOTES, REDIRECT, SCRIPT_HEADERS,
+    CD_WORDS, HEREDOC_HEADER, POP_WORDS, PS_DOUBLE_QUOTES, PS_SINGLE_QUOTES, PS_STRAIGHT_QUOTES, REDIRECT, SCRIPT_HEADERS,
     PowerShellScript, _expanded, _resolved, _split_heredocs, _strip_heredoc_bodies_unconditionally, basename,
     dir_before_segment, heredoc_delimiter, interpreter_bodies, is_powershell, nested_script, norm, resolve_command,
     segment_tokens, split_segments, strip_heredoc_bodies,
@@ -811,9 +811,10 @@ _MESSAGE_FLAGS = {"git": ("-m", "--message", "-F"), "gh": ("--title", "--body", 
 _GH_MESSAGE_CALLS = frozenset((
     ("pr", "create"), ("pr", "edit"), ("issue", "create"), ("issue", "edit"),
     ("pr", "comment"), ("issue", "comment"), ("pr", "review")))
-# hooks/probe.py prints the guard's verdict on its --command value and never runs it, so that value is text.
-# Read by the folder name, so only the call with the script right after the python word counts.
-_PROBE_SCRIPT = re.compile(r"(?:^|/)hooks/probe\.py$")
+# This guard's probe prints a verdict on its --command value and never runs it, so that value is text. The probe is a
+# probe.py whose hooks/ folder also holds these files.
+_PROBE_FILES = ("probe.py", "guard.py", "guard_core.py")
+_FOLDER_MOVES = frozenset(CD_WORDS + POP_WORDS + ("sl",))
 _UNSAFE_MARK = re.compile(r"""`|\\["']|\$['"(]|[<>]\(|<#""")
 # PowerShell reads these as quote marks. They end or open a quote that the scanner does not see.
 _SMART_QUOTES = frozenset(PS_DOUBLE_QUOTES + PS_SINGLE_QUOTES)
@@ -891,8 +892,8 @@ def _kind(words, plain: str) -> str:
         return "message" if words[index:index + 1] == ["commit"] else ""
     if name == "gh" and tuple(words[1:3]) in _GH_MESSAGE_CALLS:
         return "message"
-    if _PY_COMMAND.match(name) and words[1:] and _PROBE_SCRIPT.search(_unquoted(words[1]).replace("\\", "/")):
-        return "probe"
+    if _PY_COMMAND.match(name) and words[1:] and _unquoted(words[1]).replace("\\", "/").endswith("probe.py"):
+        return "probe"   # by its name only: `_data_words` asks whose probe it is
     return ""
 
 
@@ -906,7 +907,21 @@ def _writes_a_file(words) -> bool:
     return False
 
 
-def _data_words(kind: str, words):
+def _own_probe(script: str, cwd: str, earlier) -> bool:
+    """True when the script word, read from `cwd`, is this guard's probe. A relative path after a folder move in
+    the `earlier` segments, or with no `cwd`, names no known file, so it is not."""
+    if any(_unquoted(word).lstrip("({").lower() in _FOLDER_MOVES for words in earlier for word in words):
+        cwd = ""
+    path = _expanded(script, cwd)
+    if not os.path.isabs(path):
+        return False
+    real = os.path.realpath(path)
+    folder = os.path.dirname(real)
+    return (os.path.basename(real) == _PROBE_FILES[0] and os.path.basename(folder) == "hooks"
+            and all(os.path.isfile(os.path.join(folder, name)) for name in _PROBE_FILES))
+
+
+def _data_words(kind: str, words, cwd: str, earlier):
     """The indexes of the words that are data in a printer, message or probe segment."""
     data = set()
     if kind == "printer":
@@ -915,6 +930,8 @@ def _data_words(kind: str, words):
                 data.add(index)
         return data
     if kind == "probe":
+        if not _own_probe(_unquoted(words[1]).replace("\\", "/"), cwd, earlier):
+            return data
         for index, word in enumerate(words):
             if word == "--command" and index + 1 < len(words) and not _is_redirect(words[index + 1]):
                 data.add(index + 1)
@@ -1168,7 +1185,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
             runs_nowhere = all(kinds[k] == "printer" for k in chain[1:])
             to_file = any(_writes_a_file(parsed[k]) for k in chain)
             if runs_nowhere and (quiet or not to_file):
-                data = data | _data_words(kinds[number], raw)
+                data = data | _data_words(kinds[number], raw, cwd, parsed[:number])
         words, shown, script = [], [], []
         for index, word in enumerate(raw):
             if index in data:
