@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-20T06:16:46-06:00",
+ "context": "Goal: sessions you run wake each other only when there is something to act on.\nProblem (money): each time a session that a session started ends a turn, the app wakes the parent for a full turn, and only your word can let a hook hide a report.\nBased on (notes): the messaging lane's plan g1-g2-plan-v2.md counts 96 of 100 such wakes with no action by the parent, at a median of 271k tokens of context each, from 14:30 CST Dec 19 to 00:01 CST Dec 20, a count I did not re-run.\nDeparts from: main \u2014 every finished turn of a child session wakes its parent; the first option stops the wake for a report the child marks as nothing to act on.\nWaiting on: nothing stopped; the messaging lane runs the test after your pick.",
+ "home": "step messaging-via-git-goes-to-the-ro",
+ "id": "child-no-act-reports",
+ "kind": "decision",
+ "n": 1200,
+ "options": [
+  {
+   "gain": "Most of these wakes stop, and so do the status lines they put in your chat.",
+   "how": "The child marks its one-line report, and the parent skips the wake only when every report in it is marked, so errors, questions, finished tasks and unmarked reports still wake it.",
+   "id": "hide-marked-after-test",
+   "key": "a",
+   "label": "Hide marked reports, if a test in throwaway sessions passes",
+   "lose": "A child that marks real news by mistake hides it until the parent's next turn, and a stalled child shows only in the sidebar."
+  },
+  {
+   "gain": "You see every step of every child session in the parent's chat.",
+   "how": "No build.",
+   "id": "leave-as-is",
+   "key": "b",
+   "label": "Leave it as it is",
+   "lose": "Parents keep spending a full turn on each status line."
+  }
+ ],
+ "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+ "port": false,
+ "rank": 103,
+ "rankWhy": "Nothing is stopped.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Quiet child reports",
+ "shown": [
+  {
+   "id": "hide-marked-after-test",
+   "key": "a",
+   "label": "Hide marked reports, if a test in throwaway sessions passes"
+  },
+  {
+   "id": "leave-as-is",
+   "key": "b",
+   "label": "Leave it as it is"
+  }
+ ],
+ "status": "open",
+ "title": "May a session's \"nothing for you to do\" report stop waking the session that started it?",
+ "why": "The test comes before any build, and a report with news or an error still wakes the parent."
+}
