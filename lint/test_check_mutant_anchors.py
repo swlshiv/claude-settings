@@ -450,7 +450,7 @@ class CensusFindings(unittest.TestCase):
         self.assertEqual(self.case_reads(suite, "push to: fast"), "held")
         self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
 
-    # Limits, pinned as read today. A hole's text that no suite string holds is read by its 3-character slices, so a name
+    # Limits, pinned as read today. A slot's text that no suite string holds is read by its 3-character slices, so a name
     # built from slices of other strings counts as held.
     def test_limit_a_middle_slot_is_read_by_the_slices_of_a_suite_string(self):
         suite = 'WORDS = ("fast", "sloth")\nPUSH = "push to: %s, done" % word\n'
