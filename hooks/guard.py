@@ -1030,7 +1030,7 @@ while True:
             disables_tests,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BUILDER_TEST_REASON,
             AUTHOR_SCOPE_REASON,
-            WRITER_SCOPE_REASON,
+            WRITER_NEW_CAPABILITY_REASON, WRITER_SCOPE_REASON,
             DESIGNER_SCOPE_REASON,
             is_test_rel,
             SPEC_DOC_EXTENSIONS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -2663,6 +2663,8 @@ def judge(payload) -> None:
                              WRITER_ROLE: ("record-writer-scope", WRITER_SCOPE_REASON),
                              DESIGNER_ROLE: ("designer-scope", DESIGNER_SCOPE_REASON)}.get(
                     role, ("builder-test-edit", BUILDER_TEST_REASON))
+                if role == WRITER_ROLE and matched.lower().endswith(".md"):  # a Markdown refusal is a new capability file
+                    why = WRITER_NEW_CAPABILITY_REASON
                 refuse(tool, "deny", code, why, matched)
 
         # 5. The environment file. Every writing tool is refused. A read is not judged here: no hook

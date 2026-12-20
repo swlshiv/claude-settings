@@ -917,7 +917,7 @@ def mockup_home_problem(root, file, home=None):
 
 
 def folders(root, flag):
-    """The paths in `root` of each kind whose `flag` (record, listed) is true, in layout order."""
+    """The paths in `root` of each kind whose `flag` (record, listed, capability) is true, in layout order."""
     return tuple(path(root, name) for name, kind in kinds(root).items() if kind.get(flag))
 
 
