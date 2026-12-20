@@ -46,6 +46,10 @@ Home of the measurement: roadmap step `mailbox-wake-routes` (the wake-route meas
 State: the code still sends cloud to cloud by `send_message` until a build lands. No build is started.
 Timed check-ins: Q4, see its bullet.
 
+## Exception for `/intercom`: local sessions only
+
+The mailbox stays the route for every message between sessions, as "One route" above says. One command is the exception: the typed `/intercom` command reaches local sessions on this computer through the session-board store. It does not use the mailbox. Its ruling, route and limits are in decision `intercom`.
+
 ## The doorbell: mail wait
 
 Ruling: owner, 2026-11-12 14:17 CST, "I'm okay with A for Q1"; plan R57 (the mail doorbell is a background mail-wait) in plans/restart-plan.md on origin/restart-plan. Wake routes (a) `send_message` doorbell and the trusted-device route are rejected (owner, 14:14 CST); (b) and (c) are not built.
@@ -227,6 +231,10 @@ Design:
   The proxy served the store only after `add_repo` for the measuring session; such a session needs the
   repo attached by that account's Claude GitHub connection. Measure with one `mail read`.
 - No code change is expected.
+
+## The git-mailbox part waits
+
+The git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may resume from main. See decision `mailbox-core-waits`.
 
 ## Build in work order
 

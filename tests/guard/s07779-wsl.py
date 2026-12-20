@@ -12,7 +12,7 @@ sh("wsl: two node test paths in one call",
 sh("wsl: a node test file at a repo path",
    "wsl -e node --test testing/skip-locally-fail-in-ci.test.mjs", "allow", cwd=NOGIT)
 sh("wsl: a pwsh test file at the repo root",
-   "wsl -e pwsh -NoProfile -File install.test.ps1", "allow", cwd=NOGIT)
+   "wsl -e pwsh -NoProfile -File sample.test.ps1", "allow", cwd=NOGIT)
 sh("wsl: a python test file under hooks",
    "wsl -e python3 hooks/test_guard.py", "allow", cwd=NOGIT)
 sh("wsl: --exec in place of -e",

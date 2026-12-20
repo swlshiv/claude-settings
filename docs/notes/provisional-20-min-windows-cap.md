@@ -1,0 +1,1 @@
+- provisional-20-min-windows-cap: The 20-minute cap on the step "install.sh Windows cases" (.github/workflows/checks.yml line 3101) is provisional and unmeasured. The step's own comment says so (line 3096). Decision ci-job-caps names the cap at docs/decisions/ci-job-caps.md line 12, but not as unmeasured. Seen: 2026-12-18 x1

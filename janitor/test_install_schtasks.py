@@ -31,6 +31,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come from the run folder (lint/_test_temp.py)
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 import guard  # noqa: E402
+import install_launchd  # noqa: E402
 import install_schtasks  # noqa: E402
 
 VCS = "g" + "it"
@@ -64,12 +65,12 @@ def make_repo(where, branch="main"):
             "first commit in %r" % where)
 
 
-def run_installer(args, env_extra=None):
+def run_installer(args, env_extra=None, script=INSTALLER):
     env = dict(os.environ)
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
-        [sys.executable, INSTALLER] + args, capture_output=True, text=True, timeout=20, env=env,
+        [sys.executable, script] + args, capture_output=True, text=True, timeout=20, env=env,
     )
 
 
@@ -335,6 +336,56 @@ class BothInstallersUseTheOneSharedCore(unittest.TestCase):
         require(run_vcs(primary, "worktree", "add", "-b", "core-refusal", linked).returncode == 0, "worktree add")
         self.assertEqual(install_job.refuse_if_not_main_checkout(linked), 1)
         self.assertIsNone(install_job.refuse_if_not_main_checkout(primary))
+
+
+class RejectsAnOutOfRangeHourOrMinute(unittest.TestCase):
+    """`--hour` takes 0-23 and `--minute` takes 0-59, for both installers (`add_common_args` in
+    janitor/install_job.py). An out-of-range value exits 2 (argparse's own error), names the flag and
+    its range on stderr, and writes no job file. The boundary values still install. Before the check,
+    `--hour 99 --minute -4` exited 0 and wrote `2024-01-01T99:-4:00` into the task XML."""
+
+    # Each installer, the flag that points it at a testing output folder, and the job file it writes there.
+    INSTALLERS = (
+        ("schtasks", INSTALLER, "--output-dir",
+         lambda folder: os.path.join(folder, install_schtasks.TASK_NAME + ".xml")),
+        ("launchd", os.path.join(HERE, "install_launchd.py"), "--library-dir",
+         lambda folder: os.path.join(folder, "LaunchAgents", install_launchd.LABEL + ".plist")),
+    )
+    BAD = (("--hour", "24"), ("--hour", "-1"), ("--minute", "60"), ("--minute", "-1"))
+    BOUNDARY = (["--hour", "0", "--minute", "0"], ["--hour", "23", "--minute", "59"])
+    RANGE = {"--hour": (0, 23), "--minute": (0, 59)}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repo = os.path.join(ROOT, "range_checkout")
+        make_repo(cls.repo)
+
+    def run_at(self, script, output_flag, folder, flags):
+        """One install into FOLDER. CLAUDE_CONFIG_DIR points into FOLDER too: the launchd installer
+        writes its log folder under the config folder, and that must stay out of the owner's ~/.claude."""
+        return run_installer(["--repo-root", self.repo, output_flag, folder] + flags,
+                             env_extra={"CLAUDE_CONFIG_DIR": os.path.join(folder, "config")}, script=script)
+
+    def test_out_of_range_is_refused_and_boundaries_still_install(self):
+        for name, script, output_flag, job_of in self.INSTALLERS:
+            for index, (flag, value) in enumerate(self.BAD):
+                with self.subTest(installer=name, flag=flag, value=value):
+                    folder = os.path.join(ROOT, "range_%s_bad_%d" % (name, index))
+                    result = self.run_at(script, output_flag, folder, [flag, value])
+                    self.assertEqual(result.returncode, 2,
+                                     "%s %s must exit 2; stderr: %s" % (flag, value, result.stderr))
+                    self.assertIn(flag, result.stderr, "stderr must name the flag")
+                    low, high = self.RANGE[flag]
+                    self.assertRegex(result.stderr, r"\b%d\s*(?:-|to|\.\.)\s*%d\b" % (low, high),
+                                     "stderr must name the allowed range %d-%d" % (low, high))
+                    self.assertFalse(os.path.exists(job_of(folder)), "a refused install writes no job file")
+            for index, flags in enumerate(self.BOUNDARY):
+                with self.subTest(installer=name, flags=flags):
+                    folder = os.path.join(ROOT, "range_%s_edge_%d" % (name, index))
+                    result = self.run_at(script, output_flag, folder, flags)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertTrue(os.path.isfile(job_of(folder)),
+                                    "a boundary value still writes its job file")
 
 
 if __name__ == "__main__":

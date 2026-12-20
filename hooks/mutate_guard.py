@@ -2553,11 +2553,11 @@ MUTATIONS = [
      '            if where and norm(rel).lstrip("/") in merge_route_paths(merge_conflicts(where) or ()):', '            if False:', "guard",
      "test-author: Edit of a product file its merge conflicts is allowed"),
     ("test-author: the merge route is given to a merge with no test path conflicted",
-     '    if not any(is_test_rel(path) or is_mutation_test_rel(path) for path in conflicts):', '    if False:', "guard",
+     '    return any(is_builder_test_rel(path) for path in conflicts)', '    return True', "guard",
      "test-author: Edit of a product file its merge conflicts, with no test path conflicted, is refused"),
     ("test-author: a merge whose only test path is a mutation test is given no merge route",
-     '    if not any(is_test_rel(path) or is_mutation_test_rel(path) for path in conflicts):',
-     '    if not any(is_test_rel(path) for path in conflicts):', "guard",
+     '    return any(is_builder_test_rel(path) for path in conflicts)',
+     '    return any(is_test_rel(path) for path in conflicts)', "guard",
      "test-author: Edit of a product file its merge conflicts, beside a conflicted hooks/mutate_guard.py, is allowed"),
     ("role-diff: a test-author's commit gives the merge route to a merge with no test path conflicted",
      '        if role == AUTHOR_ROLE and all(norm(n) in merge_route_paths(conflicts) for n in names):',
@@ -3465,10 +3465,6 @@ MUTATIONS = [
      '            if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):',
      '            if True or _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):', "guard",
      "a lane's push that names roadmap is refused"),
-    ("roadmap-one-writer: a set_session_tags call after a lane's record is ignored",
-     '            if tags is not None and not tagged_after:',
-     '            if tags is not None:', "guard",
-     "roadmap-one-writer handoff: a lane record with a set_session_tags call after it is refused"),
     ("roadmap-one-writer: a push never counts as reaching the record branch",
      '            if not {record, DEFAULT_RECORD_BRANCH} & set(destinations):',
      '            if not set() & set(destinations):', "guard",
@@ -3492,14 +3488,14 @@ MUTATIONS = [
      "a push two shells down, after a cd in the outer script, is judged by the folder it moved to"),
     ("record-reason: the folder refusal reads the generic record reason",
      '    if matched.startswith(RECORD_FOLDER_MATCH):', '    if False:', "guard", "naming the folder"),
-    ("roadmap-one-writer: a set_session_tags call on another session voids the own proof",
+    ("trust-card-in-build: a set_session_tags call on another session voids the own proof",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if True:', "guard",
-     "a lane's own handoff is allowed after a tag call on another session"),
-    ("roadmap-one-writer: a set_session_tags call with no id list is ignored, so the proof stands",
+     "after an untagged read and then a set_session_tags call on another session allows"),
+    ("trust-card-in-build: a set_session_tags call with no id list is ignored, so the proof stands",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if isinstance(ids, list) and own_id in ids:', "guard",
-     "a lane record with a set_session_tags call that names no sessions is refused"),
+     "after an untagged read and a set_session_tags call that names no sessions is refused"),
     ("roadmap-one-writer: HEAD as a destination is not resolved to the current branch",
      '    if target in ("HEAD", "@"):\n        return _push_current_branch(cwd)',
      '    if False:\n        return _push_current_branch(cwd)', "guard",
@@ -3565,14 +3561,6 @@ MUTATIONS = [
      '    walk = _git(root, "rev-list", "--parents", "refs/remotes/" + remote + "/" + destination + ".." + source, "--")',
      '    walk = _git(root, "rev-list", "--parents", destination + ".." + source, "--")', "guard",
      "roadmap-one-writer handoff: a lane cut from an unpushed local roadmap is refused"),
-    ("roadmap-one-writer handoff: the lane tag is not checked, so a coordinator's push may hand off a lane's slug",
-     '            lane = tags is not None and LANE_TAG in tags',
-     '            lane = tags is not None', "guard",
-     "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
-    ("roadmap-one-writer handoff: the lane-or-local guard reads any tag as a lane, so a coordinator's push may hand off a lane's slug",
-     '            if ((lane or local) and len(destinations) == 1 and root',
-     '            if ((tags is not None or local) and len(destinations) == 1 and root', "guard",
-     "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
     # RULE simulator-boot-bypass (decision sim-test-is-the-one-boot-path, ruling 4). Each mutant breaks one arm.
     ("simulator-boot-bypass: a raw simctl boot is never read",
      '        if _simctl_boot_args(word, rest) is not None:\n            return',
@@ -4329,8 +4317,10 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_branch_worktree.py": ["branch-worktree"],
     # hooks/guard_merge.py reads the commit message that the case-new-searched check reads (guard_search_claim.case_new_hit).
     # The octopus-push reader (octopus_push_hit) holds the drops-lines-trailer push refusal too, so its families meet the
-    # guard_merge mutants.
-    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push", "refuter-line-unread"],
+    # guard_merge mutants. The header-stamp reader (header_text_hit, which send_message and mail send both call) and the lane
+    # SendMessage reader (agent_send_hit) hold the message-time and sendmessage-session-id families.
+    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push", "refuter-line-unread",
+                             "message-time-matches-clock", "sendmessage-session-id"],
     "hooks/guard_mask_script.py": ["mask-script"],
     "hooks/guard_argv.py": ["argv"],
     "hooks/guard_review_log.py": ["review-log"],
@@ -4391,6 +4381,8 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_search_claim.py holds the send-time Sheet check rule, the gripe check rule and the case-new-searched rule.
     # Its mutants meet the search-claim-matches-search, check-before-add, case-new-searched and refuter-line-unread sections.
     "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add", "case-new-searched", "refuter-line-unread"],
+    # hooks/guard_pick_cite.py holds the pick-cites-ruling rule: a coordinator's pick cites a ruling or says `no ruling found:`.
+    "hooks/guard_pick_cite.py": ["pick-cites-ruling"],
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
@@ -4401,6 +4393,9 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
+    # hooks/guard_send_verdict.py holds the verdict-claim rule: a send that forecasts a check's verdict needs its run this turn
+    # or a cite. Its mutants meet that family's section (tests/guard/s43896-verdict-claim-send.py).
+    "hooks/guard_send_verdict.py": ["verdict-claim-needs-run"],
 }
 # Suites a row's module never runs (step mutation-tests-for-cost). merge/test_merge.py times out at 180 s on the clean
 # source. The other three assert on guard.py's own text, which the report's ast.unparse copy drops comments from, so each
@@ -5839,6 +5834,7 @@ GUARD_READ_FOLDERS = ("lint", "janitor", "skills", "testing")
 # lay_out_guard_reads copies them, and the saved-verdict key digests the same files.
 GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "merge.py"),
                     os.path.join("merge", "merge_lane_lint.py"),
+                    os.path.join("merge", "merge_prose_judge.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),

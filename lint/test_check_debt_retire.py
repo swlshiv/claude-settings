@@ -4,10 +4,10 @@
 Every case builds a throwaway git repo in its own folder under this run's temp root (decision test-temp-standard),
 commits a base and a head, and asks the check for its findings. A fixture test script appends its own name and its
 working folder to the file named by RETIRE_MARKS, so a case shows that a Retire check ran, or did not, from that file.
-No case waits on a clock. The Retire-run cases pass a fake run_state, so no case reads the network.
+No assert reads a clock. The one wait is the join wall in bounded_span, a hang guard. The Retire-run cases pass a fake run_state, so no case reads the network.
 The CI entry cases (CiEntry, CiWorkflow) run the CLI on a PATH with no gh, and read checks.yml by its steps.
 """
-import atexit, json, os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock
+import atexit, csv, inspect, json, os, re, shutil, subprocess, sys, tempfile, threading, unittest, unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -19,6 +19,7 @@ from workflow_steps import CHECKS_SUITE_JOBS, gating_text, job_block, run_body, 
 from test_windows_split import CHECKS_DEBT_JOB, eval_with  # noqa: E402  the one home of the job that holds the Debt retire check, and of the `if:` evaluator (lint/test_windows_split.py)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py); a bare "bash" can be the WSL launcher on Windows
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 RUN = os.path.realpath(_test_temp.run_folder())
 atexit.register(shutil.rmtree, RUN, True)
@@ -577,12 +578,12 @@ class Closes(Case):
         self.change(write={"tests/test_noisy.py": noisy}, rm=["docs/debts/d-noisy.md"])
         self.assertEqual(pairs(self.findings()), [], "a case that printed its own `Ran 0 tests` line made a passing named run read as a finding")
 
-    def test_n9_a_whole_file_span_that_times_out_is_unknown_and_names_the_case_form(self):
+    def test_n9_a_whole_file_span_silent_past_the_hang_value_is_unknown(self):
         self.repo(debts={"d-hang": retire_naming("tests/test_hang.py")})
         self.change(write={"tests/test_hang.py": "import threading\nthreading.Event().wait()\n"}, rm=["docs/debts/d-hang.md"])
-        found = D.check(self.dir, self.base, head=self.head, timeout=1)  # the hang guard's cap: the child is killed at 1 s
-        self.assertEqual(pairs(found), [("d-hang", "unknown")], "a whole-file span past its timeout did not read as unknown")
-        self.assertRegex(found[0].text, r"tests/test_hang\.py::\S", "the timeout finding does not name the case form: %s" % found[0].text)
+        found = D.check(self.dir, self.base, self.head, 1)  # the 4th argument is the hang value in seconds: this span is silent, so it is stopped after 1 s
+        self.assertEqual(pairs(found), [("d-hang", "unknown")], "a whole-file span silent past the hang value did not read as unknown")
+        self.assertIn(_nowindow.HANG_WORDS, found[0].text, "the finding does not say the hang stop ended the silent span: %s" % found[0].text)
 
     def test_n8_a_named_span_that_is_not_a_runnable_span_is_prose_and_runs_nothing(self):
         debts = {
@@ -1142,6 +1143,150 @@ class ChildEnv(Case):
         with open(marks, encoding="utf-8") as f:
             seen = f.read().strip()
         self.assertEqual(seen, "test_seen.py", "the PR head's check test read a token from the CLI environment: %s" % seen)
+
+
+# The tree-kill cases. On Windows subprocess.run kills only its direct child on a timeout, then reads the pipes to EOF, so a grandchild
+# that still holds them keeps the check waiting.
+TREE_HANG = 2  # the hang value of these cases, in seconds: a suite silent and idle this long is stopped (decision hang-stop)
+TREE_WALL = 60  # the hard wall of the hang guard: a call still running past it is a hang, and the case fails instead of hanging the suite
+TREE_SUITE = (  # with RETIRE_GRANDCHILD=1 the suite starts a grandchild that inherits its pipes, and writes the grandchild's pid to RETIRE_PID
+    "import os, subprocess, sys, time\n"
+    "if os.environ.get('RETIRE_GRANDCHILD') == '1':\n"
+    "    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"  # 30 s: the grandchild's own cap, far past a run
+    "    with open(os.environ['RETIRE_PID'], 'w', encoding='utf-8') as f:\n"
+    "        f.write(str(child.pid))\n"
+    "    child.wait()\n"
+    "else:\n"
+    "    time.sleep(30)\n")
+
+
+def alive(pid):
+    """True while process `pid` runs. Windows asks tasklist, and never os.kill: there its signal 0 ends the process. On POSIX a zombie
+    (dead, not yet reaped by its parent) is not running, and os.kill would still signal it, so ps reads the state."""
+    if os.name == "nt":
+        r = _nowindow.run(["tasklist", "/FI", "PID eq %d" % pid, "/FO", "CSV", "/NH"], capture_output=True, encoding="utf-8", errors="replace")
+        if r.returncode:
+            raise RuntimeError("tasklist exited %d: %s" % (r.returncode, " ".join((r.stdout + r.stderr).split())[:200]))
+        return any(len(row) > 1 and row[1] == str(pid) for row in csv.reader(r.stdout.splitlines()))
+    r = _nowindow.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, encoding="utf-8", errors="replace")
+    state = r.stdout.strip()  # empty when no process has this pid; "Z" for a zombie
+    return bool(state) and not state.startswith("Z")
+
+
+def bounded_span(wt, span, hang, env, wall):
+    """(returned, got, error) for run_span on `span` with the hang value `hang` and the variables `env` set. `returned` is False when the
+    call has not returned within `wall` s: a hard thread-join wall that only guards a hang, so a case fails instead of hanging the suite."""
+    out = {}
+
+    def go():
+        try:
+            out["got"] = D.run_span(wt, span, hang)
+        except BaseException as e:  # a crash in the call is the case's failure, not lost in the thread
+            out["error"] = e
+
+    with unittest.mock.patch.dict(os.environ, env):
+        t = threading.Thread(target=go, daemon=True)  # a daemon: a hung call cannot keep the suite's process alive
+        t.start()
+        t.join(wall)
+    return not t.is_alive(), out.get("got"), out.get("error")
+
+
+class RetireTree(Case):
+    """A Retire suite that stays silent past the hang value is stopped with its whole tree: a grandchild that holds the pipes cannot hold the check past its stop."""
+
+    def setUp(self):
+        super().setUp()
+        self.wt = os.path.join(self.folder, "wt")
+        put(os.path.join(self.wt, "tests", "test_retire_grandchild.py"), TREE_SUITE)
+        self.pid_file = os.path.join(self.folder, "grandchild.pid")
+        patch = unittest.mock.patch.dict(os.environ, {"RETIRE_PID": self.pid_file})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def run_suite(self, grandchild):
+        """run_span on the suite with the hang value TREE_HANG: (kind, text), or None when it has not returned by the hard wall TREE_WALL."""
+        returned, got, error = bounded_span(self.wt, "tests/test_retire_grandchild.py", TREE_HANG, {"RETIRE_GRANDCHILD": grandchild}, TREE_WALL)
+        if not returned:
+            return None
+        self.assertIsNone(error, "run_span raised instead of returning a result: %r" % error)
+        return got
+
+    def test_t1_a_silent_suite_with_a_grandchild_holding_its_pipes_is_unknown_and_takes_the_grandchild_down(self):
+        got = self.run_suite("1")
+        self.assertIsNotNone(got, "run_span did not return within %d s with a %d s hang value: the silent suite was not stopped, "
+                                  "and its grandchild still holds the pipes" % (TREE_WALL, TREE_HANG))
+        kind, text = got
+        self.assertEqual(kind, "unknown", "a silent suite did not read as unknown: %s: %s" % (kind, text))
+        self.assertIn(_nowindow.HANG_WORDS, text, "the unknown does not say the hang stop ended the silent suite: %s" % text)
+        self.assertTrue(os.path.exists(self.pid_file), "the suite never started its grandchild, so the grandchild cannot be checked")
+        with open(self.pid_file, encoding="utf-8") as f:
+            pid = int(f.read())
+        self.assertTrue(alive(os.getpid()), "scope: alive() reads this running process as gone, so a gone grandchild proves nothing")
+        self.assertFalse(alive(pid), "the grandchild %d still runs after run_span returned: the hang stop did not kill the suite's tree" % pid)
+
+    def test_t2_control_a_silent_suite_with_no_grandchild_is_unknown(self):
+        got = self.run_suite("")
+        self.assertIsNotNone(got, "run_span did not return within %d s with a %d s hang value, with no grandchild" % (TREE_WALL, TREE_HANG))
+        kind, text = got
+        self.assertEqual(kind, "unknown", "a silent suite with no grandchild did not read as unknown: %s: %s" % (kind, text))
+        self.assertIn(_nowindow.HANG_WORDS, text, "the unknown does not say the hang stop ended the silent suite: %s" % text)
+
+
+# A suite that prints every PRINT_TICK s keeps running past the hang value: the hang stop, not a wall clock, ends a Retire run.
+PRINT_TICKS = 12  # lines the printing suite prints
+PRINT_TICK = 0.5  # seconds between them
+PRINT_HANG = 3  # the hang value of the printing cases, in seconds: the printing suite is never silent this long
+PRINTING = ("import sys, time\n"
+            "for i in range(%d):\n"
+            "    print('tick %%d' %% i, flush=True)\n"  # flush: a block-buffered pipe would look silent to the hang stop
+            "    time.sleep(%s)\n"
+            "print('FAIL the suite ended on its own', flush=True)\n"
+            "sys.exit(1)\n") % (PRINT_TICKS, PRINT_TICK)
+QUICK = ("import sys\n"
+         "print('FAIL the suite ended before the hang value', flush=True)\n"
+         "sys.exit(1)\n")
+
+
+class HangStop(Case):
+    """A Retire suite that keeps printing is not stopped by a wall clock: the hang value stops a suite only when it is silent and idle."""
+
+    def setUp(self):
+        super().setUp()
+        self.wt = os.path.join(self.folder, "wt")
+        put(os.path.join(self.wt, "tests", "test_retire_printing.py"), PRINTING)
+        put(os.path.join(self.wt, "tests", "test_retire_quick.py"), QUICK)
+
+    def test_h1_a_suite_that_prints_past_the_hang_value_keeps_its_own_verdict(self):
+        self.assertGreater(PRINT_TICKS * PRINT_TICK, PRINT_HANG, "scope: the printing suite ends before the hang value, so it never runs past it")
+        returned, got, error = bounded_span(self.wt, "tests/test_retire_printing.py", PRINT_HANG, {}, TREE_WALL)
+        self.assertTrue(returned, "run_span did not return within %d s: the hard guard ended the call, not the suite" % TREE_WALL)
+        self.assertIsNone(error, "run_span raised instead of returning a result: %r" % error)
+        self.assertIsNotNone(got, "run_span returned no verdict for a suite that exits 1")
+        kind, text = got
+        self.assertEqual(kind, "red", "a suite that printed every %s s past a %d s hang value did not keep its own verdict: %s: %s" % (PRINT_TICK, PRINT_HANG, kind, text))
+        self.assertIn("FAIL the suite ended on its own", text, "the red does not come from the suite's own end: %s" % text)
+
+    def test_h0_control_a_suite_that_ends_before_the_hang_value_keeps_its_verdict(self):
+        returned, got, error = bounded_span(self.wt, "tests/test_retire_quick.py", PRINT_HANG, {}, TREE_WALL)
+        self.assertTrue(returned, "run_span did not return within %d s: the hard guard ended the call, not the suite" % TREE_WALL)
+        self.assertIsNone(error, "run_span raised instead of returning a result: %r" % error)
+        self.assertIsNotNone(got, "run_span returned no verdict for a suite that exits 1")
+        kind, text = got
+        self.assertEqual(kind, "red", "a suite that ended before the hang value did not keep its verdict: %s: %s" % (kind, text))
+        self.assertIn("FAIL the suite ended before the hang value", text, "the red does not come from the suite's own end: %s" % text)
+
+
+class NoWallBound(unittest.TestCase):
+    """The run path has no wall clock: no TIMEOUT constant, and no timeout parameter on the functions that run a Retire suite.
+    A Retire suite is stopped by the hang value alone, so a suite that is still making output is never cut short."""
+
+    def test_w1_the_module_holds_no_wall_timeout_constant(self):
+        self.assertFalse(hasattr(D, "TIMEOUT"), "lint/check_debt_retire.py still holds a wall TIMEOUT (%r), which bounds each Retire suite" % getattr(D, "TIMEOUT", None))
+
+    def test_w2_no_run_path_function_takes_a_timeout_parameter(self):
+        for fn in (D.check, D.retired, D.judge_close, D.run_span, D.run_suite):
+            with self.subTest(fn=fn.__name__):
+                self.assertNotIn("timeout", inspect.signature(fn).parameters, "%s still takes a wall timeout argument" % fn.__name__)
 
 
 if __name__ == "__main__":

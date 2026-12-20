@@ -2,17 +2,15 @@
 """CI check: the guard set is one list, the manifest hooks/guard-set.txt, and each flat module a guard file imports is in it.
 
 The manifest is one file name per line, sorted, none twice, each a file in hooks/, in the form of landed-dirs.txt.
-install.sh, install.ps1 (its PowerShell set loop and the post-merge hook it writes) and .github/scripts/ci-scope.sh read it at
-run time and hold no list of their own. This check holds four things:
+install.sh and .github/scripts/ci-scope.sh read it at run time and hold no list of their own. This check holds four things:
 
   form     the manifest exists, has an entry, is sorted, repeats none, and names a file in hooks/ for each entry.
-  copies   no line of install.sh, install.ps1 or ci-scope.sh names eight or more of its entries: that is a copy, and a copy
+  copies   no line of install.sh or ci-scope.sh names eight or more of its entries: that is a copy, and a copy
            drifts (the old copies had: ci-scope.sh lacked lease.py, the comments lacked answered_claims.py). The scan reads
-           text, never the language, so a name in a comment, in a string after a `#`, after a lone quote or in the here-string
-           that holds the hook is counted. A line that sets the `shoot` flag is no copy: ci-scope.sh's shoot arm names the
+           text, never the language, so a name in a comment, in a string after a `#`, or after a lone quote
+           is counted. A line that sets the `shoot` flag is no copy: ci-scope.sh's shoot arm names the
            page export suite's own import list, which lint/test_ci_scope.py walks.
-  readers  install.sh, install.ps1 outside the here-string, and the here-string (the post-merge hook) each name the manifest
-           in a line that is no comment. Without that a file holds no list and reads none.
+  readers  install.sh names the manifest in a line that is no comment. Without that it holds no list and reads none.
   cases    hooks/test_install_src.sh guardset4, guardset7 and guardset8 name each flat module a guard file imports in the
            manifest. Only job checks-install-checkout runs that file, so lane lint (job checks alone) passed a short manifest
            that the install checkout job then failed. This check runs just those cases and reads the suite's own verdict lines.
@@ -43,10 +41,8 @@ SUITE = os.path.join("hooks", "test_install_src.sh")
 TIMEOUT = 280  # the three cases run in about 5 s; this is a hang guard
 MANIFEST = "hooks/guard-set.txt"  # the one list of the guard set's files, beside the guard files it adds to
 COPY_AT = 8  # a line naming this many manifest entries is a copy of the list
-INSTALL_SH, INSTALL_PS1, CI_SCOPE = "install.sh", "install.ps1", ".github/scripts/ci-scope.sh"
-COPY_SCAN = (INSTALL_SH, INSTALL_PS1, CI_SCOPE)
-HOOK_OPEN = re.compile(r'^\s*\$hook\s*=\s*@"\s*$')  # install.ps1 opens the post-merge hook's here-string with this line
-HOOK_CLOSE = re.compile(r'^"@\s*$')
+INSTALL_SH, CI_SCOPE = "install.sh", ".github/scripts/ci-scope.sh"
+COPY_SCAN = (INSTALL_SH, CI_SCOPE)
 NAME_CHARS = re.compile(r"[^A-Za-z0-9_.\-]+")  # a file name holds none of these, so splitting at them leaves whole names
 
 
@@ -98,7 +94,7 @@ def check_form(entries):
 
 
 def check_copies(entries):
-    """Failures for a line that names COPY_AT or more manifest entries, in install.sh, install.ps1 or ci-scope.sh."""
+    """Failures for a line that names COPY_AT or more manifest entries, in install.sh or ci-scope.sh."""
     failing = []
     names = set(entries)
     for rel in COPY_SCAN:
@@ -122,31 +118,13 @@ def reads_manifest(lines):
 
 
 def check_readers():
-    """Failures: install.sh, install.ps1 outside its here-string, and the here-string each read the manifest."""
+    """Failures: install.sh does not read the manifest."""
     failing = []
     sh = read_text(INSTALL_SH)
     if sh is None:
         failing.append("%s: cannot be read, so it is not known to read %s" % (INSTALL_SH, MANIFEST))
     elif not reads_manifest(sh.splitlines()):
         failing.append("%s: never names %s outside a comment, so it reads no guard set" % (INSTALL_SH, MANIFEST))
-    ps = read_text(INSTALL_PS1)
-    if ps is None:
-        failing.append("%s: cannot be read, so it is not known to read %s" % (INSTALL_PS1, MANIFEST))
-        return failing
-    inside, outside, in_hook = [], [], False
-    for line in ps.splitlines():
-        if in_hook and HOOK_CLOSE.match(line):
-            in_hook = False
-        elif in_hook:
-            inside.append(line)
-        else:
-            outside.append(line)
-            if HOOK_OPEN.match(line):
-                in_hook = True
-    if not reads_manifest(outside):
-        failing.append("%s: never names %s in PowerShell (outside the post-merge hook's here-string)" % (INSTALL_PS1, MANIFEST))
-    if not reads_manifest(inside):
-        failing.append("%s: the post-merge hook it writes never names %s outside a comment" % (INSTALL_PS1, MANIFEST))
     return failing
 
 

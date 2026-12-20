@@ -55,13 +55,13 @@ Each selected test then lands in one of these places, each printed with its reas
   HEAVY           the batch shards it in its own jobs; running it per lane push is a cost blow-up. An edited one runs narrowed on
                   Linux and Windows, as the next four paragraphs say. macOS keeps the skip for each.
                   A touched HEAVY .py suite is read with `ast` first, and the job exits 1 when it uses a POSIX_ONLY name outside a guard
-                  that excludes Windows, on a line the change adds (see posix_offences). No lane run reaches a HEAVY suite on Windows, so this is its only read.
+                  that excludes Windows, on a line the change adds (see posix_offences). In the draft run, a HEAVY suite that no Windows leg runs gets no other Windows read.
                   An edited merge/test_merge.py: the Linux and Windows legs list a unit `merge/test_merge.py::<Class>` for each
                   class the change reaches (reached_test_classes in hooks/mutate_guard.py) and run `merge/test_merge.py <Class>`. A leading
                   MERGE_SHARD word on the job's line is dropped, since the class names are the narrowing.
                   Edited tests/guard section files: each leg runs GUARD_SUITE under GUARD_SECTIONS, which runs the checks those files
                   register and no other. hooks/test_guard.py itself keeps the skip.
-                  An edited janitor/test_sweep.py (PLAIN_HEAVY): listed whole on Linux and Windows.
+                  An edited PLAIN_HEAVY suite: listed whole on Linux and Windows.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
   LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
                   skipped on the Linux leg only, with its reason: the leg installs no Playwright, node_modules or pinned tools, and
@@ -72,7 +72,7 @@ Each selected test then lands in one of these places, each printed with its reas
 An unreadable diff (no BASE_SHA on a HEAD with one parent, a base that names no commit, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
 flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
-an interpreter (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
+an interpreter, a leading `bin/verdict` word apart (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
 The exit names the line. A Linux job's line may lead with `VAR=value` words before its interpreter: the leg skips that test
 with a reason, and a line with no interpreter after the words still exits 1. A trailing backslash joins a line to the next. A step with `shell: powershell` or `pwsh` is read
 with each backslash as a slash, and a trailing backtick joins its line to the next.
@@ -140,6 +140,7 @@ FUZZED_MODULES = (
     "hooks/ci_wait_cap.py",
     "hooks/cut_list.py",
     "hooks/git_reads.py",
+    "hooks/lease.py",
     "hooks/local_time.py",
     "hooks/own_session.py",
     "hooks/reread_check.py",
@@ -167,11 +168,13 @@ HEAVY = {
     GUARD_SUITE: "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
     SECTION_GLOB: "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",
     "merge/test_merge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
+    "merge/test_merge_prose_judge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
     "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep and checks-windows-sweep-2 jobs",
     "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
-# The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them.
-PLAIN_HEAVY = ("janitor/test_sweep.py",)
+# The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them. A suite whose classes take
+# imported bases belongs here, not in CLASS_UNIT_SUITE: the class narrowing cannot see those classes.
+PLAIN_HEAVY = ("janitor/test_sweep.py", "merge/test_merge_prose_judge.py")
 # The legs that run only edited tests: (OS word, the runner of its matrix entries).
 EDITED_LEGS = (("windows", "windows-latest"), ("linux", "ubuntu-latest"))
 # A shard word a checks.yml line may lead with. A draft leg narrows a HEAVY suite by class or section file, so it runs without the word.
@@ -837,7 +840,7 @@ def line_command(start, text, match, join, env_ok=False):
     """The command the run line that names the path `match` found starts with: a word of INTERPRETERS, or `node --test`
     for node's test runner. `start` is the line number of text's first line. The line is the logical line, so a
     trailing `join` (a backslash, or a backtick in a powershell step) joins the next line. Anything else before the
-    interpreter (an env prefix, `cd a &&`, `if`, the path itself), or a chain between the interpreter and the path,
+    interpreter, a leading `bin/verdict` word apart (an env prefix, `cd a &&`, `if`, the path itself), or a chain between the interpreter and the path,
     exits 1 naming the line: the run could not be reproduced from its command word alone.
     Returns (command, env words). `env_ok` (a Linux job's lines, whose shell reads `VAR=value command`): leading `VAR=value`
     words are read past and returned, and the command is the interpreter after them. A line with no interpreter after them
@@ -858,6 +861,8 @@ def line_command(start, text, match, join, env_ok=False):
     if env_ok:
         while words and ENV_ASSIGNMENT.fullmatch(words[0]):
             env.append(words.pop(0))
+    if words[:1] == ["bin/verdict"]:  # the hang-stop wrapper; every leg runs its files through bin/verdict itself, so the command is what follows
+        words = words[1:]
     interpreter = interpreter_word(words[0]) if words else None
     if interpreter is None:
         fail(f"{CI_PATH} line {start + first} names a test after {words[0] if words else 'nothing'!r}, not an interpreter "
