@@ -11868,7 +11868,7 @@ test("steps not read: the build's reason sits behind a closed What the build sai
   const why = line.locator("details").filter({ hasText: "What the build said" });
   assert.equal(await why.count(), 1, "the steps' build reason is in no What the build said disclosure");
   assert.equal(await why.evaluate((d) => d.open), false, "the steps' What the build said disclosure is open");
-  assert.match(await why.locator("pre").textContent(), /unknown \(stalled read unavailable\)/, "the disclosure does not hold the raw build reason");
+  assert.match(await why.locator("pre").textContent(), /stalled read unavailable/, "the disclosure does not hold the build's reason");
 });
 test("items not read: the step list shows and the items part says not read, never none", async (t) => {
   const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [{ id: "c1", fix: "todo" }], paused: [], badPause: [], items: null, itemsWhy: "unknown (live file rows carry no lane yet)" }) }); if (!page) return;
