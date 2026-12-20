@@ -1,0 +1,1 @@
+- verdict-quiet-record-own-log: bin/verdict line 4 says no stderr line goes out when stderr is the log. The quiet-stretch record (class Quiet, `record()`, lines 287-296) prints to stderr with no such check, and Quiet is built whenever the hang stop is on (line 352). Which one is right is unmeasured. The beat half of this gap is in nested-verdict-own-log-beats. Seen: 2026-12-20 x1
