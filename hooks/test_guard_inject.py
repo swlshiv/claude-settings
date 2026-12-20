@@ -194,6 +194,18 @@ def block_lines(prompt):
     return block_of(prompt).splitlines()
 
 
+def fill_only(hook, sent, fill):
+    """Problems with a hook that rewrites a spawn to its row's fill and nothing more: its updatedInput is the spawn's input
+    `sent` with `fill` set, and its prompt holds no prior-work marker line. A block, or any other changed field, fails."""
+    updated = hook.get("updatedInput")
+    if not isinstance(updated, dict):
+        return ["no updatedInput: the row's fill %r was not written" % (fill,)]
+    return expect(MARK not in str(updated.get("prompt", "")),
+                  "the prompt holds the prior-work marker line: %r" % str(updated.get("prompt", ""))[-160:]) \
+        + expect(updated == dict(sent, **fill),
+                 "updatedInput is %r, want the spawn's input with the row's fill %r" % (updated, dict(sent, **fill)))
+
+
 def spawn(transcript, repo, prompt, role="builder", model="sonnet", tool="Agent"):
     """A PreToolUse payload for one spawn in `repo`, its transcript at `transcript`."""
     tool_input = {"prompt": prompt, "description": "build the prune feed"}
@@ -748,14 +760,16 @@ def one_json_object_when_call_context_also_exists():
 
 @case
 def inject_error_prints_no_rewrite_and_one_stderr_line():
-    """I18. An error inside the inject step: the spawn still goes through with no rewrite, and the guard prints one
-    stderr line about it"""
+    """I18. An error inside the inject step: the spawn still goes through with the row's fill and no prior-work block, and
+    the guard prints one stderr line about it"""
     with Case() as c:
         c.stub(RUN_OUT)
-        out, err = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF), pre=BROKEN_INJECT)
+        c.role_table(ROLE_TABLE)
+        payload = spawn(c.transcript([BACKING]), c.repo, BRIEF)
+        out, err = c.run(payload, pre=NO_DEFAULT_MODEL + "\n" + BROKEN_INJECT)
         hook = hook_of(out)
         problems = expect(not denied(hook), "the spawn is denied because the inject step raised")
-        problems += expect("updatedInput" not in hook, "the inject error still rewrote the prompt")
+        problems += fill_only(hook, payload["tool_input"], {"effort": "high"})
         lines = [line for line in err.splitlines() if line.strip()]
         return problems + expect(len(lines) == 1,
                                  "the inject error printed %d stderr lines, want exactly one: %r" % (len(lines), lines[:3]))
@@ -763,26 +777,36 @@ def inject_error_prints_no_rewrite_and_one_stderr_line():
 
 @case
 def exempt_role_spawn_gets_no_rewrite_and_no_search():
-    """C1. Control: a reviewer, on the exempt list, gets no rewrite and starts no search"""
+    """C1. Control: a reviewer, on the exempt list, gets no prior-work block and starts no search. Under the role table it
+    is rewritten to its row's fill and nothing more"""
     with Case() as c:
         c.stub(RUN_OUT)
-        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, "Read the diff for bugs.", role="reviewer"))
+        c.role_table(ROLE_TABLE)
+        # The Prior work line is one the guard would back and block for, so the exemption alone decides this case.
+        payload = spawn(c.transcript([BACKING]), c.repo, "Read the prune stale feed diff for bugs.\nPrior work: #3285 (open) | "
+                        "branch lane-step-dup", role="reviewer", model=None)
+        out, _ = c.run(payload, pre=NO_DEFAULT_MODEL)
         hook = hook_of(out)
         return expect(not denied(hook), "the exempt reviewer spawn is denied") \
-            + expect("updatedInput" not in hook, "the exempt reviewer spawn was rewritten") \
+            + fill_only(hook, payload["tool_input"], {"model": "haiku", "effort": "xhigh"}) \
             + expect(c.starts() == [], "the exempt reviewer spawn started a search: %r" % c.starts())
 
 
 @case
 def blind_spawn_gets_no_rewrite_and_no_search():
-    """C2. Control: a blind builder (its brief opens with the Blind tag) gets no rewrite and starts no search"""
+    """C2. Control: a blind builder (its brief opens with the Blind tag) gets no prior-work block and starts no search.
+    Under the role table it is rewritten to its row's fill (effort) and nothing more"""
     with Case() as c:
         c.stub(RUN_OUT)
-        prompt = "Blind: fresh read of the copy with no prior context.\nRound 1 of 3. Prune the stale feed."
-        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, prompt))
+        c.role_table(ROLE_TABLE)
+        # The Prior work line is what the guard would back and block for, so the Blind tag alone decides this case.
+        prompt = ("Blind: fresh read of the copy with no prior context.\nRound 1 of 3. Prune the stale feed.\n"
+                  "Prior work: #3285 (open) | branch lane-step-dup")
+        payload = spawn(c.transcript([BACKING]), c.repo, prompt)
+        out, _ = c.run(payload, pre=NO_DEFAULT_MODEL)
         hook = hook_of(out)
         return expect(not denied(hook), "the blind spawn is denied") \
-            + expect("updatedInput" not in hook, "the blind spawn was rewritten") \
+            + fill_only(hook, payload["tool_input"], {"effort": "high"}) \
             + expect(c.starts() == [], "the blind spawn started a search: %r" % c.starts())
 
 

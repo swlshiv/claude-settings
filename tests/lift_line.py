@@ -26,8 +26,9 @@ def context_block(text):
 
 def rewrite_block(text):
     """The hookSpecificOutput of `text` when `text` is one PreToolUse JSON object that rewrites a spawn's input: a dict
-    updatedInput and no permissionDecision, with or without context lines (hooks/guard_core.py CALL_INPUT, printed by
-    hooks/guard_handoff.py). The harness reads that object as an allow, so a reader of a guard run takes it as an allow.
+    updatedInput and no permissionDecision, with or without context lines (hooks/guard_core.py CALL_REWRITE, printed by
+    hooks/guard_handoff.py on an allow and by hooks/guard_core.py refuse() on a lift). The harness reads that object as an
+    allow, so a reader of a guard run takes it as an allow.
     None when `text` is no such object."""
     try:
         parsed = json.loads(text)
