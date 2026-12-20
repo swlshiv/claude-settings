@@ -221,7 +221,7 @@ Each of these waits for its own record or for the owner:
 
 Mistake: we set time, size and count numbers ourselves, and spread them across files. Each one stops or
 refuses a run that no outsider asked us to stop. Restart plan item R37 (no fixed word cap) lists about 45 of them. Two contradict
-their own decisions: `merge/merge.py` warns at 70% of a job cap where decision `ci-job-caps` (the CI job caps) says 80%, and
+their own decisions: `merge/merge.py` warns at 70% of a job cap, in a repo that sets one, where decision `ci-job-caps` (the CI job caps) says 80%, and
 `bin/sim-lease` refuses on load average, which decision `machine-load-brake` (the machine load brake) forbids.
 
 Harm: a run stops or refuses on a number we chose, and the owner did not pick it. He said he does not want to

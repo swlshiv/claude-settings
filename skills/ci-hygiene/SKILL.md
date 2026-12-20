@@ -45,8 +45,8 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    That page does not say whether a run that skips every job joins its group. The draft-run rule above
    assumes that it does. That assumption is unmeasured.
 5. **Give no job or step a time cap.** No job or step in `.github/workflows` or `actions/` sets `timeout-minutes`
-   (owner, 2026-12-13 23:30 CST: every CI run step has the hang stop and no time cap; decision
-   `hang-stop`, the hang stop). Each workflow sets `defaults.run.shell` to `bin/hang-shell`. It stops a
+   (owner, 2026-12-13 23:30 CST: remove all time caps and give every CI step the same hang detection;
+   decision `hang-stop`). Each workflow sets `defaults.run.shell` to `bin/hang-shell`. It stops a
    step that has no output and no CPU for 600 s, and the run reads red. A composite action's run step
    gets the same stop. A third-party `uses:` step gets none. A repo without `bin/hang-shell` gets a
    `::warning::` and no stop. A silent loop that keeps starting short processes is not stopped. It runs
@@ -204,7 +204,7 @@ any, bumps them is set per repo.
     `gh pr create --draft` then `gh pr ready` fires two runs. Keep the draft state in the concurrency
     group (step 4). Otherwise the skipped draft run cancels an in-progress ready run. A label run
     is the same case: keep a label run out of the main run's group (step 4).
-    Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", mark ready by hand (`gh pr ready`, or in cloud MCP `update_pull_request`) and only after the draft run shows in `gh run list`. A ready sent seconds after the
+    Run `merge <pr> --ready` first. A cloud lane sends its role and step in that same call: `merge <pr> --role lane --step <step> --ready` (usage in `merge/merge.py`). When it exits 0 with the line "stays a draft (", mark ready by hand (`gh pr ready`, or in cloud MCP `update_pull_request`) and only after the draft run shows in `gh run list`. A ready sent seconds after the
     PR opens can give both runs `draft=false`. One then cancels the other. Its cancelled check runs
     can stop the merge, even for an admin (PR 381, Sonnet prompt judges).
     After `gh pr ready`, a run of only skipped jobs proves nothing. Wait for a run on the head that
@@ -230,8 +230,9 @@ any, bumps them is set per repo.
     in the daily run, except on macOS (R61): every macOS run takes the slice, and a push to main
     starts no macOS job (a job-level `github.event_name != 'push'`, since a step-level skip still starts
     the runner). Slow legs run daily (owner item 880, 11:53 CST Nov 15). A push runs the Linux fast jobs
-    only. The Windows and mutation jobs skip a push run. Windows guard and merge shards 2 to 5 run on
-    the daily schedule and a manual run only. The `checks.yml` macOS jobs run on a manual run, and on a daily that runs, never on a pull request or a push (each macOS job's `if:`
+    only. The Windows and mutation jobs skip a push run. Windows guard shards 2 to 5 and merge shards 2 to 10
+    run on the daily schedule and a manual run only. Windows guard shard 1 and merge shard 1 run on a pull
+    request when `pr_full` is not `false`. The `checks.yml` macOS jobs run on a manual run, and on a daily that runs, never on a pull request or a push (each macOS job's `if:`
     names the event). The lane-touched-tests workflow (a separate file, not `checks.yml`) runs on a draft pull request only, with one leg for each of Windows, macOS and Linux that the touched tests list names. `all-jobs-passed` does not need them. The daily skips (the `nightly-skip` job) only when main has not moved since the last green daily; a failed read runs everything. `scope` waits on that job,
     so nothing is cancelled.
 18. **Profile before you refactor test setup.** Compare setup time to test-body time. If the saving is
@@ -243,7 +244,7 @@ any, bumps them is set per repo.
     and decision `main-branch-protection` (the branch protection on main) hold the rule. The rollup fails a
     skipped job it needs, and it does not need the macOS jobs.
     Apart from those three and the push-off jobs (the Windows and mutation jobs, whose job-level `if:` is
-    `github.event_name != 'push'` with the records-only conditions, and on the Windows jobs the `pr_full` flag that `scope-skips` names; the draft guard sits on each shard's step), a job-level `if:` holds only the draft guard, or the records-only condition
+    `github.event_name != 'push'` with the records-only conditions. The Windows jobs that run on a pull request also carry the `pr_full` flag that `scope-skips` names. Windows guard shards 2 to 5 and merge shards 2 to 10 carry no `pr_full` flag. The draft guard sits on each shard's step), a job-level `if:` holds only the draft guard, or the records-only condition
     `needs.scope.outputs.records_only_skip != 'true'`. That condition stands alone, or joins a shard's
     draft guard as `(draft guard) && it`, or joins the guard of `ci-done`, or joins a push-off job's guard as `(push guard) && it`. A records-only run skips those
     jobs. The rollup reads that all-skipped run as green on the output `true` alone. A job that runs only off pull
