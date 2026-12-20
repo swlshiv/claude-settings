@@ -39,6 +39,16 @@ Session pick under rule `parallelism-keep-going` (keep working on what does not 
 7. A marked file blocks each later prompt until an override lifts that prompt. A timed override lifts every prompt until it ends. A one-act override lifts one prompt. A lifted prompt leaves the file marked, so the next prompt is blocked again unless an override lifts it. A restart starts a new session with its own file.
 8. `owner_names_family` is the one reader of an owner-typed model word, for any family in `MODEL_FAMILIES`. `owner_names_model` calls it for the Haiku floor.
 
+## Quiet child reports
+
+Owner, about 12:27 CST Dec 20, 2026, in the messaging lane's chat, relayed by that lane (ruling `own-quiet-child-reports`): "Yes, if it tests OK" to "May marked 'nothing for you to do' reports stop waking the parent session?" (page item 1200, option a). The test passed at 12:51 CST: 13 child wake notes in a row were blocked by a user-level UserPromptSubmit hook and none gave the parent a model turn. Measured before: 96 of 100 wakes, Dec 19 14:30 to Dec 20 00:01 CST, led to no action, at a median of 271k tokens of context.
+
+- Parent half, `hooks/start_check.py` `quiet_note_reason`. It runs on every UserPromptSubmit, after the model check. A prompt that is only the app's side-session note (reminder blocks, "Linked sessions now" blocks, `side-sessions-event` frames) is blocked when every quoted report opens with `QUIET_REPORT_MARK` (`hooks/shared_names.py`). A report that opens with `HOOK_BLOCK_PREFIX` and then the mark counts: a blocked turn still wakes the parent's own parent with that wording. The hook prints `decision` block, `suppressOriginalPrompt` true and a one-line reason that opens with the mark. Left alone: owner text in the prompt, an unmarked report, a note of another shape (failed, stopped, archived, waiting on the user), a note that does not parse, and any error.
+- Child half, rule `output-quiet-report-mark` in the output style. The Stop guard (`lint/report_guard.py` `quiet_mark_problem`) refuses the mark on a turn that landed something, a reply with a broken word, a question or an Input Needed item, and a reply of more than one non-blank line. It cannot add the mark, and it cannot judge whether the parent has something to do.
+- Not tested in the app: how the chat looks with `suppressOriginalPrompt` set, and that an unmarked report still wakes the parent after blocked ones. The post-merge live proof covers the second. If it fails, revert.
+- What this hides: the child's progress lines in the parent, and the app's "none of your sessions is working" notice, so a stalled child shows only in the sidebar or at the parent's next turn. Debt `lane-idle-shows` is still open. A blocked report is dropped in the parent and stays in the child's transcript.
+- Cost: no process start, no file written, no log. Per prompt of every session: a substring test. A prompt that holds the app's turn-end wording also gets regex passes over the prompt, in the process that already runs. The Stop guard adds a regex read of the reply.
+
 ## Departs from main
 
 Departs from: main stops no `start_session` at full. The load brake does not reach that tool (`machine-load-brake`; since PR 3501). Main still refuses Agent, Task and Workflow starts at full. This hook flags every local startup at full load. Main blocks no started session's first prompt above Sonnet. This check does.
@@ -97,6 +107,7 @@ Per `outcomes-mechanize-rules` (the rule that each hook states its cost):
 ## Tests
 
 - `hooks/test_start_check.py` runs the hook as a subprocess (`run_hook`), with the load reading and process starts patched. Its classes: `StartupLoadBrake`, `BrakeOnlyAtStartup`, `CloudSession`, `HaikuAtStartup`, `OwnersWordForHaiku`, `StartSessionAudit`, `StartedSessionFirstPrompt`, `FailOpen`, `CostProof` and `HarnessControls`. It passes on this branch.
+- `hooks/test_start_check_quiet.py` pins the parent half (red: marked notes blocked; controls: mixed, unmarked, failed, owner text, malformed). `lint/test_report_guard_quiet_mark.py` pins the child half's refusals and its clean passes.
 - `lint/test_start_check_wiring.py` pins the `settings.json` wiring: one SessionStart command with matcher `startup`, and one UserPromptSubmit command with no matcher. It passes on this branch.
 
 ## Related

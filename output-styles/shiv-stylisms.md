@@ -18,6 +18,9 @@ Short and plain are one goal. Never trade one for the other.
   tracks running work gets one line, or none.<!-- rule:output-tracking-turn-one-line -->
 - A turn that lands a commit, push, merge or opened PR is not a tracking turn: it ends with the
   report.<!-- rule:output-landing-turn-ends-with-report -->
+- A started session whose parent has nothing to do opens its one-line report with
+  `Nothing for you to do:`. It never uses the mark when it is finished, stuck, asking something,
+  or reporting something broken or landed.<!-- rule:output-quiet-report-mark -->
 - Never echo an agent's report or describe a screenshot.<!-- rule:output-never-echo-agent-report -->
 - Answer in proportion to what was asked: the answer first, no list unless steps were asked for, no evidence or background nobody asked for.<!-- rule:style-simple-answer-short -->
 - If the user asks for full detail, give it.<!-- rule:style-full-detail-on-request -->

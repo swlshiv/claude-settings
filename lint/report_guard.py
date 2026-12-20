@@ -304,6 +304,7 @@ def _hooks_on_path():
 _hooks_on_path()
 from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
+from shared_names import QUIET_REPORT_MARK  # noqa: E402  the one home of the quiet-report mark, shared with hooks/start_check.py
 from shared_names import (  # noqa: E402  the one home of the machine tag names, so NOTIFICATION_TAGS repeats none of them (TASK_NOTIFICATION_TAG comes in below)
     CI_MONITOR_EVENT_NAME, HAND_BACK_NAME, PEER_FRAME_NAME, SIDE_SESSIONS_EVENT_NAME, SYSTEM_REMINDER_TAG,
     TEAMMATE_MESSAGE_NAME, WAKE_NAME, WEBHOOK_PAYLOAD_NAME)
@@ -4420,6 +4421,30 @@ RELAY_BROKEN_RE = re.compile(
     r"conflicts?|regress(?:ed|es|ion)|timed out|cannot|can't|refused)\b", re.I)
 
 
+QUIET_MARK_REASON = owner_line(
+    "Quiet-report guard (rule output-quiet-report-mark)",
+    "this reply opens with the quiet-report mark, and %s; the mark means the parent has nothing to do, and the parent's "
+    "hook drops a report that opens with it")
+
+
+def quiet_mark_problem(text, landed):
+    """The refusal for a reply that opens with the quiet-report mark and is not a clean one-line report, else ''. Not clean:
+    the turn landed something, the reply holds a broken word, a question or an Input Needed item, or it runs past one
+    non-blank line (a line after the mark would be dropped with it). Cost: a regex read of the reply."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines or not lines[0].lstrip().startswith(QUIET_REPORT_MARK):
+        return ""
+    if landed:
+        return QUIET_MARK_REASON % "the turn landed something"
+    if len(lines) > 1:
+        return QUIET_MARK_REASON % ("it runs %d lines" % len(lines))
+    if RELAY_BROKEN_RE.search(text):
+        return QUIET_MARK_REASON % "it reports something broken"
+    if has_input_needed(text) or prose_questions(text):
+        return QUIET_MARK_REASON % "it asks a question"
+    return ""
+
+
 def one_line_turn_opened(first):
     """True when message record `first`, the one that began the turn, is a relay frame: a peer note or a frame of
     ONE_LINE_FRAMES (also behind an app block). A record the owner typed (origin.kind human) never is."""
@@ -5479,6 +5504,10 @@ def _stop_hook():
             except Exception as exc:
                 print_unknown(name, exc, "the Input Needed pick went unchecked")
         pick += relay
+        try:
+            pick.append(quiet_mark_problem(text, False))
+        except Exception:
+            pass
         try:  # the turn the cannot-claim check reads, with a queued message counted: a peer's ack of this turn's send left out. A pure lane (no owner message) is judged too.
             pick.append(relay_reply_problem(
                 records, last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True, notice_frames=QUEUED_NOTICE_FRAMES), text))
@@ -5555,6 +5584,12 @@ def _stop_hook():
         except Exception as exc:
             print("mistake check failed open: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
     reasons += [r for r in relay if r]
+    try:
+        mark = quiet_mark_problem(text, landed)
+        if mark:
+            reasons.append(mark)
+    except Exception:
+        pass
     if hand_off:
         reasons.append(hand_off)
     if cannot:
