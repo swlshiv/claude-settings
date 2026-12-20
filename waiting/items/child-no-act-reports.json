@@ -1,6 +1,6 @@
 {
  "added": "2026-12-20T06:16:46-06:00",
- "context": "Goal: sessions you run wake each other only when there is something to act on.\nProblem (money): each time a session that a session started ends a turn, the app wakes the parent for a full turn, and only your word can let a hook hide a report.\nBased on (notes): the messaging lane's plan g1-g2-plan-v2.md counts 96 of 100 such wakes with no action by the parent, at a median of 271k tokens of context each, from 14:30 CST Dec 19 to 00:01 CST Dec 20, a count I did not re-run.\nDeparts from: main \u2014 every finished turn of a child session wakes its parent; the first option stops the wake for a report the child marks as nothing to act on.\nWaiting on: nothing stopped; the messaging lane runs the test after your pick.",
+ "context": "Goal: sessions you run wake each other only when there is something to act on.\nProblem (money): the app wakes a session for a full turn when sessions it started finish a turn, and hiding their reports changes what you see in your chat.\nBased on (notes): the messaging lane's plan g1-g2-plan-v2.md counts 96 of 100 such wakes with no action by the parent, at a median of 271k tokens of context each, from 14:30 CST Dec 19 to 00:01 CST Dec 20, a count I did not re-run.\nDeparts from: main \u2014 every finished turn of a child session wakes its parent; the first option stops the wake for a report the child marks as nothing to act on.\nWaiting on: nothing stopped; the messaging lane first says which turns caused the wakes, then you are asked.",
  "home": "step messaging-via-git-goes-to-the-ro",
  "id": "child-no-act-reports",
  "kind": "decision",
@@ -12,7 +12,7 @@
    "id": "hide-marked-after-test",
    "key": "a",
    "label": "Hide marked reports, if a test in throwaway sessions passes",
-   "lose": "A child that marks real news by mistake hides it until the parent's next turn, and a stalled child shows only in the sidebar."
+   "lose": "A report a child marks by mistake may never reach the parent, and is then readable only in the child's session."
   },
   {
    "gain": "You see every step of every child session in the parent's chat.",
