@@ -4521,8 +4521,8 @@ STEP_DUP_UNKNOWN_REASON = (
     "this session's transcript does not prove that no other live session carries cs-step:%s in this repo: it holds "
     "no whole list_sessions read (a read with no cursor, then reads that each pass the last session id of the page "
     "before as after_id, the last with has_more false, none with tags or mine), the brief's target has no current "
-    "record, or the subject has no cs-repo tag. Run list_sessions in its own turn that way, run get_session on the "
-    "target alone, check that the target or the new lane carries a cs-repo tag, then retry." + STEP_DUP_TAIL
+    "record, or the subject has no repo (no cs-repo tag and no source_url). Run list_sessions in its own turn that way, run get_session on the "
+    "target alone, check that the target or the new lane carries a cs-repo tag or a source_url, then retry." + STEP_DUP_TAIL
 )
 
 

@@ -4,8 +4,8 @@
 # Four readers take the brief line where they took only the tag: lane_repo_tag_hit reads the repo of a start with no tags
 # from its source_url; _step_call and _step_subject read the step of a start with no step tag; created_sessions records the
 # step of each start a transcript made. Each case calls its reader straight, as lane_settings_direct_case does (section
-# 30130). Each case asserts the brief-line reading first. The readers do not take the brief line yet, so that assert
-# fails until they do. The controls after it are the readings of the tag, which must hold beside the new key.
+# 30130). Each case asserts the brief-line reading first. The controls after it are the readings of the tag, which
+# must hold beside the new key.
 FAMILY = "rule9"  # the lane_repo_tag_hit case; the step cases below set lane-step-dup
 
 LBS_TOKEN = "lane-brief-start"  # every label carries it, so MUTATE_ONLY=lane-brief-start runs these cases alone
