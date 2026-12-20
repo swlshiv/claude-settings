@@ -4,6 +4,10 @@
 send_texts(payload) -> list[str]. The payload is a PreToolUse hook payload (tool_name, tool_input, cwd). The result is
 the text each send in the call carries, else []. Standard library only; a payload it cannot read gives [] and no raise.
 
+addressed_sends(payload) -> list[(to, texts)] gives each mail send of a shell call apart: its `--to` value as the command
+writes it ("" when it gives none; argparse takes `--t` and `--to=` too) and the body texts of that send. lint/_transcript.py
+reads it, to pair each address with the success line of the call's result.
+
 Sends it reads:
 - SendMessage and the two send_message tools: the text field named in answered_claims.TEXT_FIELDS, the one home. The
   create_session prompt is in that table too, and is no message to a running session, so it is left out.
@@ -32,7 +36,7 @@ except the TEXT_ONLY ones.
 
 The command is split with shlex, so a quoted `mail send` or `<<EOF` is one word and no command. A `--body-file` path is
 read against the payload's cwd, only when it is a regular file, and at most BODY_LIMIT bytes, so a hook never reads a
-large file, a FIFO or the wrong tree. Neither function raises.
+large file, a FIFO or the wrong tree. No function raises.
 """
 import os
 import re
@@ -65,6 +69,7 @@ SEGMENT_CHARS = frozenset(";&|()\n")  # shlex joins a run of these into one toke
 STDOUT_REDIRECTS = (">", ">>", ">&", "&>", "&>>")
 STDIN_PATHS = ("-", "/dev/stdin", "/dev/fd/0")  # a --body-file value that means the heredoc or pipe, not a file
 BODY_FLAG = "--body-file"
+TO_FLAG = "--to"
 PRINTF_SPEC = re.compile(r"%(?:%|[-+ #0]*\d*(?:\.\d+)?[a-zA-Z])")
 ESCAPE = re.compile(r"\\(x[0-9a-fA-F]{1,2}|[0-7]{1,3}|.)", re.S)
 # copy-of: hooks/guard_core.py: the printf subset (no E, no ?) of ANSI_C_SIMPLE; importing guard_core would load the whole guard family and git_reads into a reader
@@ -246,18 +251,28 @@ def _inner_commands(words):
         yield " ".join(words[1:])
 
 
-def _is_body_flag(word):
-    """argparse allow_abbrev (bin/mail does not turn it off) takes any prefix of the flag from `--b` up."""
-    return len(word) >= 3 and BODY_FLAG.startswith(word)
+def _is_flag(word, flag):
+    """argparse allow_abbrev (bin/mail does not turn it off) takes any prefix of a flag from its first letter up."""
+    return len(word) >= 3 and flag.startswith(word)
+
+
+def _to_arg(args):
+    """The value of `--to` (or an argparse prefix of it) in the send's arguments, the last one as argparse keeps it, else ""."""
+    to = ""
+    for n, word in enumerate(args):
+        name, equals, value = word.partition("=")
+        if _is_flag(name, TO_FLAG):
+            to = value if equals else (args[n + 1] if n + 1 < len(args) else "")
+    return to
 
 
 def _body_file_arg(args):
     """The value of `--body-file` (or an argparse prefix of it) in the send's arguments, else None."""
     for n, word in enumerate(args):
         name, equals, value = word.partition("=")
-        if equals and _is_body_flag(name):
+        if equals and _is_flag(name, BODY_FLAG):
             return value
-        if _is_body_flag(word):
+        if _is_flag(word, BODY_FLAG):
             return args[n + 1] if n + 1 < len(args) else None
     return None
 
@@ -424,17 +439,18 @@ def _names_a_send(command):
 
 
 def _send_bodies(command, cwd, powershell, outer=None, depth=0, written=frozenset()):
-    """For each `mail send` in the command, its body texts; a None among them is a body that cannot be read. A
+    """For each `mail send` in the command, (the words after `send`, its body texts); a None among the texts is a body
+    that cannot be read, and None for the words is a send that cannot be resolved. A
     `--body-file` path wins over a heredoc, here-string or pipe, because the mail script reads that file; `--body-file -`
     (or /dev/stdin) takes the heredoc, the redirected file or the pipe. A send inside a `-c` string or `eval` takes the
     input of the command that runs the string when the string feeds it none (`outer` reads that input). `written` holds
     the files that commands before this text write: a send that reads one gets None, as the disk holds the old text.
-    A text that names a send it cannot resolve gives one [None]: quoting that never closes, a command word held in a
+    A text that names a send it cannot resolve gives one (None, [None]): quoting that never closes, a command word held in a
     variable, a `-c` text from a variable, or a send nested past MAX_NESTING."""
     segments, sends = _segments(_powershell_command(command) if powershell else command), []
     unresolved = _names_a_send(command)
     if not segments and command.strip() and unresolved:
-        return [[None]]
+        return [(None, [None])]
     written = set(written)
     for n, seg in enumerate(segments):
         args = _send_args(seg["words"])
@@ -445,16 +461,16 @@ def _send_bodies(command, cwd, powershell, outer=None, depth=0, written=frozense
                 for inner in inners:
                     sends.extend(_send_bodies(inner, cwd, False, feed, depth + 1, written))
             elif inners and unresolved:
-                sends.append([None])
+                sends.append((None, [None]))
             if unresolved and _dynamic_command(seg["words"]):
-                sends.append([None])
+                sends.append((None, [None]))
         else:
             path = _body_file_arg(args)
             if path and path not in STDIN_PATHS:
                 body_path = _body_path(path, cwd)
-                sends.append([None if body_path in written else _read_body_file(path, cwd)])
+                sends.append((args, [None if body_path in written else _read_body_file(path, cwd)]))
             else:
-                sends.append(_stdin_texts(segments, n, cwd) or (outer() if outer else []))
+                sends.append((args, _stdin_texts(segments, n, cwd) or (outer() if outer else [])))
         written.update(p for p in map(lambda f: _body_path(f, cwd), _written_by(seg["words"], seg["writes"])) if p)
     return sends
 
@@ -473,11 +489,19 @@ def _shell_command(payload):
 
 def mail_send_bodies(command, cwd, powershell=False):
     """The body text of each `mail send` the command runs, an empty body left out."""
-    return [text for body in _send_bodies(command, cwd, powershell) for text in body if text]
+    return [text for _, body in _send_bodies(command, cwd, powershell) for text in body if text]
+
+
+def addressed_sends(payload):
+    """(to, texts) of each `mail send` the call runs, in order: its `--to` value and the texts send_texts gives for it.
+    [] for no send or a payload that cannot be read. A send that cannot be resolved has no address and is left out."""
+    call = _shell_command(payload)
+    return [(_to_arg(args), [text for text in body if text])
+            for args, body in (_send_bodies(*call) if call else []) if args is not None]
 
 
 def body_unreadable(payload):
     """True when a mail send in the call has a body that cannot be given whole (see the module docstring)."""
     call = _shell_command(payload)
     return bool(call) and any(text is None or isinstance(text, _Clipped)
-                              for body in _send_bodies(*call) for text in body)
+                              for _, body in _send_bodies(*call) for text in body)
