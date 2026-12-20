@@ -46,10 +46,10 @@ Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; tha
 [lane] The lane can run it.
 [ci_only] A check marked `proved at batch CI` is proved only there; the lane does not fail on it.
 
-First re-check on main each dated Finding or Checked step-note claim; stop at a failure. Report each: "Checked <Mon D> on main <commit>: <result>".
-Before hand-in, report `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci-job`); red never hands in. Run `merge --lane-lint` from the main checkout, never from a worktree: Claude Code's worktree check can refuse it there.
-A PR changing a rule sentence or its cited decision record, not both, carries `Rules checked: <record> — no change` in its body per record, once the citing sentences are read and hold (`child-cites-not-copies`).
-Coordinator-started lanes hand in a draft PR to the batch runner; only claude-settings lanes merge their own (`session-tiers`, merge path).
+First re-run on main the check behind each dated Finding or Checked claim in the step note. Stop and report a failed claim. Report each: "Checked <Mon D> on main <commit>: <result>".
+Before hand-in, run `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci-job`) and report its verdict; a red lane never hands in. Run `merge --lane-lint` from the main checkout, never from a session or agent isolated in a worktree: Claude Code's worktree check can refuse it there.
+When a PR changes a rule sentence or the decision record it cites, but not both, its body carries `Rules checked: <record> — no change` for each record, once the author has read the citing sentences and they still hold (decision `child-cites-not-copies`).
+A coordinator-started lane hands in a draft PR to the batch runner. Only in claude-settings does it merge its own PR (decision `session-tiers`, merge path).
 
 ## Report cap
 
