@@ -1,0 +1,1 @@
+- empty-word-read-as-punctuation: `hooks/stall_watch.py` and `hooks/guard_paths.py` test a token against a punctuation set without first testing that it is not empty, so `''` can pass as punctuation. Read, not run (decision relayed-grant-read-from-page, found beside the send reader's same fault). Seen: 2026-12-20 x1

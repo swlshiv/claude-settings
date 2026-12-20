@@ -1,0 +1,1 @@
+- send-text-mail-send-in-quoted-body: a command that sends nothing is refused when a heredoc argument holds the words `mail send` and an odd double quote (`hooks/send_text.py`, rule relay-grant-words). Seen: 2026-12-20 x1
