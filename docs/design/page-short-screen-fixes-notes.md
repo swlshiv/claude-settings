@@ -9,7 +9,9 @@ Rulings that bind: decision `page-ask-sheet-bar`.
 - owner, 2026-12-19 13:56 CST: on a screen 500px high or less the bar keeps its 9.5rem floor, the ask receipt's first
   line stays whole, and the newest send receipt still shows.
 - owner, 2026-12-20 13:43 CST: the open copy box lifts the bar's floor by 5.5rem, on a screen 500px high or less, and
-  nothing else. This is the one exception to the 13:56 floor. It closes at the next Send or answer change.
+  nothing else. This is the one exception to the 13:56 floor. The owner's priced cost runs until a Send succeeds. Lane
+  choice, not the owner's words: the page closes the box when a Send starts (page.html:3771, `sendAll`) and on any
+  change to an answer (`edited()`, page.html:2186). It does not wait for the Send to succeed.
 Built: item 1 ("short", pick; the words are hidden only when the bar is crowded), item 2 ("grow", under the 13:43 CST
 ruling) and item 4 ("reveal", pick). Item 3 is not drawn.
 
@@ -56,7 +58,7 @@ at 480x320, the copy box 17% and 57% in view, and the ask receipt's first line 0
 - Built, while `.crowded` is set and Copy answers shows: the note's own row is dropped, so the note sits beside Copy
   answers and Send (page.html:656), and Copy answers and Send take 8px sides (page.html:657). At 520px wide or less
   without `.crowded`, the note keeps its own row (page.html:651), as today.
-- Design, measured in the mockup (the page cases assert the Send row and ask line in view at those sizes; the mockup's numbers are not re-measured on the page): the row keeps its 52px, so
+- Design, measured in the mockup (the refused-Send page cases, `REFUSED_SEND_CASES` at 360x300 and 480x320, run `underLimitWithReceipts`: the bar's cap, the Send row at 99% or more in view, and receipt parts that scroll inside their boxes. They do not assert the ask receipt's first line; a test-author is adding that assert, and it is not on the branch yet. The mockup's numbers are not re-measured on the page): the row keeps its 52px, so
   the floor, the ask receipt's first line and the newest send all hold as ruled. Copy answers stays a full 44px
   button. Its press still says "Copied. Paste it in chat." where it was pressed (rule `ux-answer-at-press`). With 16px
   sides, DejaVu Sans at 360x300 made "Copied. Paste it in chat." wrap to three lines (row 71px, ask receipt's first
@@ -73,14 +75,15 @@ at 480x320, the copy box 17% and 57% in view, and the ask receipt's first line 0
 
 - Built (page.html:547-551, 2186). At 500px high or less the bar's height limit is `max(40dvh, 9.5rem)`. While the copy
   box is open it is `max(40dvh, calc(9.5rem + 5.5rem))` (page.html:551), so the cap is 15rem (240px at a 16px root
-  size) and the 40% share stays. `edited()` closes the box at the next Send or answer change. The comment at
+  size) and the 40% share stays. `edited()` closes the box. It runs when a Send starts (`sendAll`, page.html:3771) and
+  on any change to an answer. The comment at
   page.html:548-549 says what the 5.5rem keeps in view. The mockup's `--note-x` version is not the built code, and
   page.html has no `--note-x`.
 - Gain: the open copy box fits in the bar with the Send row and the status line. The page test (the copy box cases in
   skills/waiting-page/tests/page.test.mjs) runs at 360 by 300 and 390 by 500, with an ask receipt and three send
   receipts showing and a refused answer opening the box. It asserts the box, Send and the status line at 90% or more
   each, and the bar within its cap. The mockup measured the copy box and the ask receipt's first line at 100% in view, with
-  the bar at 76% at 360x300 and 65% at 480x320. The page cases assert the cap and 90% in view at those sizes; the mockup's 76% and 65% are not re-measured.
+  the bar at 76% at 360x300 and 65% at 480x320. The page cases assert the cap and 90% in view at 360x300 and 390x500; the mockup's 76% and 65% are not re-measured.
 - Loss, as the owner accepted it: while the box is open, the bar covers most of a screen 500px high or less, and the
   cards above get less room.
 - Builder: none. Decision `outsider-fixed-numbers` applies to the 5.5rem, and its comment is at page.html:548-549.
