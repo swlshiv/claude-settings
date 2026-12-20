@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 113d786181ffc682001078d441bf3fcf1a0d4c2d
+Built from commit 96a2129c4a149a9ceb838f889bfb171898e20de4
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -699,6 +699,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `naming-cut-first-mark` | `_naming_cut` names the first cut mark in the session's run list. | [`docs/debts/naming-cut-first-mark.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/naming-cut-first-mark.md) |
 | `no-rm-xcode-library` | Between 02:19 and 02:27 CST on 2026-11-29, a builder probing the DerivedData reap ran a real `xcodebuild -list` on a scratch project. | [`docs/debts/no-rm-xcode-library.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/no-rm-xcode-library.md) |
 | `not-slugs-owner-compounds` | `NOT_SLUGS` lists four owner compounds: `owner-typed`, `owner-approved`, `owner-ruled` and `owner-picked`. | [`docs/debts/not-slugs-owner-compounds.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/not-slugs-owner-compounds.md) |
+| `note-claims-checked-late` | A lane can merge a note that says a check is missing when it exists. | [`docs/debts/note-claims-checked-late.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/note-claims-checked-late.md) |
 | `nowindow-bin-no-fallback` | bin/verdict, bin/ste-changed, bin/ci-job and merge/launch.py import hooks/_nowindow.py with no fallback, so a copy-mode install that lands bin/ before hooks/ makes them fail. | [`docs/debts/nowindow-bin-no-fallback.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-bin-no-fallback.md) |
 | `nowindow-ctrl-c-orphans` | With CREATE_NO_WINDOW the child gets its own hidden console, so Ctrl-C may not reach grandchildren. | [`docs/debts/nowindow-ctrl-c-orphans.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-ctrl-c-orphans.md) |
 | `nowindow-fallback-silent` | A hook that falls back to plain subprocess says nothing, so the popups return unseen. | [`docs/debts/nowindow-fallback-silent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-fallback-silent.md) |
