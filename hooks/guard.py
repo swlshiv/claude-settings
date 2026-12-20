@@ -237,7 +237,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        with no cs-topic is judged by its cs-step tags: the brief's step must be one. The marker matches
                        without case, after optional markdown lead characters. A set_session_tags call on the target after
                        its record, and a marker brief with no record of the target, are refusals. A `Grant:` line before the marker
-                       that holds a `<` or no letter or digit is a refusal. A `Grant:` line is also judged by relay-grant-words.
+                       that holds a `<` or no letter or digit is a refusal. A sent `Grant:` line is also judged by relay-grant-words.
                        A lane `create_session` whose prompt has the marker
                        line is judged the same way against its own tags, with no transcript read. A message without the marker reads no transcript. An
                        override lifts it.

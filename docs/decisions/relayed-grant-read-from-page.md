@@ -41,7 +41,7 @@ Never covers wins over Covers. A label that names one of these acts grants nothi
 
 ## What a relay message carries
 
-Owner ruling R18, 2026-11-10 16:55 CST (roadmap step page-wakes-and-relays, item 5): a relay counts when it carries the owner's own words.
+Owner ruling R18, 2026-11-10 16:55 CST (roadmap step page-wakes-and-relays, item 5): a relay counts when it carries the owner's own words. Owner, 13:27 CST Dec 11, page item 1095 option a: that point is a words check, and the guard stays as built.
 
 - A line that opens `Grant:` and reads `Grant: "<exact words>" (owner, <time>) covers <act>`. The words are the owner's, copied from the owner's message on one line. The time is that message's time, with H:MM and CST or CDT, as the receiver reads a grant line (`feedback_guard.GRANT_LINE`). The act is the one the owner's words cover.
 - The page URL, the item id and the act.
