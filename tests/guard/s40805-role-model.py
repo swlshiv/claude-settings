@@ -609,7 +609,8 @@ def workflow_opus_override_check():
 # ---- D: no model. A call that names no model gets its row's model (section L, the fill), so the default env decides only a
 # spawn with no row: a spawn with no role has none, and is refused whatever the default is.
 role_model_refuse("role-model: a spawn with no role and no model is denied when the default is unset",
-          None, None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
+          None, None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), lacks=ROLE_LACKS,
+          env=UNSET_DEFAULT)
 role_model_allow("role-model: a Task builder with no model is allowed when the default is unset, its row fills sonnet",
           "builder", None, "Fix the failing case.", tool="Task", config=ROLE_UNPINNED_CFG, env=UNSET_DEFAULT)
 role_model_allow("role-model: builder with no model is allowed when the default is empty, its row fills sonnet",
