@@ -5187,8 +5187,8 @@ const byId = new Map(steps.map((s) => [s.id, s]));
 const DECIDES = { owner: "Owner", coordinator: "Coordinator", triage: "Triage" };
 const stall = (() => {
   const r = B && B.stalled && typeof B.stalled === "object" ? B.stalled : null;
-  if (!r) return { steps: null, why: "unknown (this page's build holds no stalled read)", plain: "this page holds no stalled read" };
-  if (!Array.isArray(r.steps)) return { steps: null, why: typeof r.why === "string" && r.why ? r.why : "unknown (the build gave no reason)", plain: "the build could not read the steps" };
+  if (!r) return { steps: null, why: "unknown (this page's build holds no stalled read)", plain: "this page's build holds no stalled read" };
+  if (!Array.isArray(r.steps)) return { steps: null, why: typeof r.why === "string" && r.why ? r.why : "unknown (the build gave no reason)", plain: "the live work could not be read" };
   const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
   const rows = r.steps.filter((x) => x && typeof x.id === "string");
   const bad = Object.fromEntries((Array.isArray(r.badPause) ? r.badPause : []).filter((b) => b && typeof b.id === "string").map((b) => [b.id, String(b.why == null ? "" : b.why)]));
@@ -5316,7 +5316,7 @@ const laneOf = (id) => {
 function wipSteps() {
   const head = (extra = "") => `<h4 class="prh"><span>Steps</span>${extra}</h4>`;
   if (!hasData) return head() + notRead(D === null && B ? "Steps unknown: this repo has no roadmap yet." : "Steps unknown: this page holds no roadmap build yet.");
-  if (!stall.steps) return B && B.live && !Array.isArray(B.live.pulls) ? "" : head() + notRead(`Stalled steps not read: ${esc(stall.plain)}, so a step in progress cannot be told from a stalled one.`, reason(stall.why));
+  if (!stall.steps) return B && B.live && !Array.isArray(B.live.pulls) ? "" : head() + notRead(`Steps not read: ${esc(stall.plain)}, so a step in progress cannot be told from a stalled one.`, reason(stall.why));
   // A list takes a listed step only when shownState says it is that kind. A listed id with no step in the plan stays.
   const holds = (id, k) => !byId.has(id) || shownState(byId.get(id)) === k;
   const stl = stall.steps.filter((x) => holds(x.id, "stalled")), pzd = stall.paused.filter((id) => holds(id, "paused"));
