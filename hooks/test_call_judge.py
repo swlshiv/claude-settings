@@ -3815,13 +3815,14 @@ def case_yes_no_hint_on_a_past_ruling_pass():
     check("yes/no past ruling: the pass still prints the yes/no hint", YES_NO_PHRASE in hint_of(r), detail(r))
 
 
-def case_yes_no_refusal_keeps_its_reason_and_the_hint():
+def case_yes_no_refusal_keeps_its_reason_and_no_hint():
     reason = json.loads(PAGE_FLAG)["reason"]
     r = run_hook(page_input("set", good_page_item()), answer=yes_no_answer(False, reason))
     check("yes/no refusal: the item is denied by question-judge with the judge's reason, in one deny line",
           len(r.calls) == 1 and denied_by_hook(r) and r.reason().startswith("question-judge: ")
           and "plain effect" in r.reason() and r.log.count("\tdeny\tquestion-judge\t") == 1, detail(r))
-    check("yes/no refusal: the same deny output carries the yes/no hint", YES_NO_PHRASE in hint_of(r), detail(r))
+    check("yes/no refusal: the deny output carries no yes/no hint", YES_NO_PHRASE not in r.out and hint_of(r) == "",
+          detail(r))
 
 
 def case_yes_no_batch_gets_one_hint():
@@ -3968,7 +3969,7 @@ def main():
                  case_item_true_is_no_mark_keeps_the_judge_reason,
                  case_item_true_leaves_the_opener_to_decide,
                  case_yes_no_page_item_gets_the_hint_and_no_refusal, case_yes_no_hint_on_a_past_ruling_pass,
-                 case_yes_no_refusal_keeps_its_reason_and_the_hint, case_yes_no_batch_gets_one_hint,
+                 case_yes_no_refusal_keeps_its_reason_and_no_hint, case_yes_no_batch_gets_one_hint,
                  case_yes_no_prompt_names_the_key, case_yes_no_box_never_gets_the_hint,
                  case_yes_no_task_write_with_no_options_gets_no_hint, case_yes_no_string_gets_no_hint,
                  case_yes_no_refusal_without_the_key_gets_no_hint, case_judge_call_unknown_row_raises):
