@@ -1417,6 +1417,19 @@ class Selector(SelectorBase):
         self.assertEqual(self.commands_of(outputs, "commands_macos"), {a: "python3"},
                          "commands_macos does not read /usr/bin/python3 as python3")
 
+    def test_a_run_line_through_bin_verdict_is_read_as_the_command_it_wraps(self):
+        # The legs run every file through bin/verdict themselves, so the wrapper is read past and the interpreter after it is the command.
+        a = "lint/test_a.py"
+        text = ("name: fixture checks\non: pull_request\njobs:\n  linux:\n    runs-on: ubuntu-latest\n"
+                f"    steps:\n      - run: bin/verdict python3 {a}\n")
+        outputs, _ = self.run_outputs(with_checks({a: "old\n"}, text), {a: "new\n"})
+        entries = [e for e in json.loads(outputs["matrix"])["include"] if e.get("os") == "ubuntu-latest"]
+        self.assertEqual([json.loads(e["commands"]) for e in entries], [{a: "python3"}],
+                         "the Linux leg does not run the file a bin/verdict step runs, with the interpreter after the wrapper")
+
+    def test_a_bin_verdict_line_with_no_interpreter_exits_1_naming_its_line(self):
+        self.run_line_exits_1("bin/verdict lint/test_a.py")
+
     # Controls: a path that names no interpreter, or a basename that only starts with one, still exits 1 naming its line.
     def test_an_absolute_path_that_is_not_an_interpreter_exits_1_naming_its_line(self):
         self.run_line_exits_1("/tmp/evil lint/test_x.sh", a="lint/test_x.sh")

@@ -162,9 +162,9 @@ def case_pointer_constant():
     check("local_time has NOW_CENTRAL_POINTER: a leading space, then a sentence that names now-central",
           isinstance(POINTER, str) and POINTER.startswith(" ") and "now-central" in POINTER,
           "NOW_CENTRAL_POINTER is %r (module %s)" % (POINTER, LOAD_ERROR or "loaded"))
-    # The pointer also names the fill mark. The whole sentence is pinned in lint/test_now_central.py.
-    check("local_time NOW_CENTRAL_POINTER names the fill: or write `@@NOW@@` through `now-central --fill`",
-          isinstance(POINTER, str) and "or write `@@NOW@@` through `now-central --fill`" in POINTER,
+    # The pointer also says the send tools fill the mark. The whole sentence is pinned in lint/test_now_central.py.
+    check("local_time NOW_CENTRAL_POINTER says the send tools fill the mark: In a send_message, SendMessage or `mail send` write `@@NOW@@` and the clock fills it",
+          isinstance(POINTER, str) and "In a send_message, SendMessage or `mail send` write `@@NOW@@` and the clock fills it" in POINTER,
           "NOW_CENTRAL_POINTER is %r (module %s)" % (POINTER, LOAD_ERROR or "loaded"))
 
 

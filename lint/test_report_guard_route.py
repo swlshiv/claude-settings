@@ -152,12 +152,15 @@ class RouteTests(RouteFixture, unittest.TestCase):
                           "the box and the writer send were blocked with a remote id")
 
     def test_rt_green_box_alone_in_a_repo_with_no_page_passes(self):
-        # Catches: a box alone refused in a repo with no waiting page. That repo asks in the reply or the box.
+        # Catches: a box alone refused in a repo with no waiting page. That repo asks in the reply or the box. The box's pick
+        # cites a finished refuter run its turn holds, so the consult rule (decision consult-before-ask) passes it too.
         bare = self.make_repo("bare", page=False)
-        self.assertIsNone(self.stop([human("decide"), *self.box(), assistant_text(self.reply(self.PICK))], repo=bare),
+        cited = trg.QuestionReachesPageTests.CITED
+        refuter = trg.refuter_run_records()
+        self.assertIsNone(self.stop([human("decide"), *refuter, *self.box(), assistant_text(self.reply(cited))], repo=bare),
                           "the box alone was blocked with no remote id")
         self.assertIsNone(self.stop([human("decide"), *self.lane_record(tags=("coordinator",), parent=None),
-                                     *self.box(), assistant_text(self.reply(self.PICK))],
+                                     *refuter, *self.box(), assistant_text(self.reply(cited))],
                                     env_id=self.LANE_ENV, repo=bare),
                           "the box alone was blocked with a remote id")
 

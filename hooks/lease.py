@@ -19,6 +19,7 @@ take    one force-with-lease push that names the sha it expects (empty when the 
         loses. The holder taking again is `own` and pushes nothing. Another holder's live lease is `held`.
         A take of a hat (`coordinator`, `triage`, `consultant`, `batch-runner`) that ends `taken` or `own` also prints the paths of the hat's
         role text (the operating model's bullet for it) and its brief template, so the session that took the hat reads them. It reads no file and starts no process.
+        A take of `coordinator` then prints one delegate-first line (`DELEGATE_FIRST`).
 give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there.
 lift    the owner's release. It reads only the ref's sha, never the commit message, so a corrupt record can still be lifted.
 show    prints the state and the holder.
@@ -68,6 +69,7 @@ STANDING_HATS = ("coordinator", "triage", "consultant")  # the hats whose lease 
 HATS = (BATCH_HAT, *STANDING_HATS)  # the hats that name a session role: a take of one prints that role's text and brief paths
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
 ROLE_TEXT_FILE = "operating-model.md"
+DELEGATE_FIRST = "Delegate first: send independent reads and checks to agents, and a read-only sweep to Explore."
 LOCAL_ENV = "CLAUDE_CODE_SESSION_ID"
 HOST_ID_ENV = "CLAUDE_CODE_HOST_SESSION_ID"  # the desktop host's name for the session: `local_<uuid>`, the id a send_message takes
 READ_REF_PREFIX = "refs/lease-read/"  # the dry-run fetch names a ref it never writes; the old-git fallback writes and deletes one
@@ -104,6 +106,12 @@ def holder_id(env, payload_session_id=None):
     if env.get(override.LANE_ENV):
         return override.session_id_in(env)
     return env.get(LOCAL_ENV) or payload_session_id or None
+
+
+def host_local_id():
+    """The desktop host's id for this session (`local_<uuid>`, the id a send_message takes), or None when the env sets none or sets one of another shape. The one reader of HOST_ID_ENV. It reads os.environ only, so a fuzzed call has no argument to mistype."""
+    value = os.environ.get(HOST_ID_ENV, "")
+    return value if re.fullmatch(own_session._LOCAL_ID, value) else None
 
 
 def _git(repo, args, timeout, input=None):
@@ -350,8 +358,8 @@ def _taken_message(repo, remote, name, holder, roster, pid=None, child=None):
              "taken: " + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())]
     if roster:
         lines.append("roster: " + _line(roster))
-    host_id = os.environ.get(HOST_ID_ENV, "")
-    if re.fullmatch(own_session._LOCAL_ID, host_id):  # the holder line stays the bare uuid; this line is the id a send names
+    host_id = host_local_id()
+    if host_id:  # the holder line stays the bare uuid; this line is the id a send names
         lines.append("local: " + host_id)
     if pid is not None:  # an act's lease: it ends with the process that named it
         lines += ["pid: %d" % pid, "host: " + _host()]
@@ -649,6 +657,8 @@ def main(argv=None):
         print("lease %s: %s by %s" % (args.name, got.status, got.holder))
         for line in _role_lines(args.name):
             print(line)
+        if args.name == "coordinator":
+            print(DELEGATE_FIRST)
         return 0
     except Unknown as err:
         print("lease: UNKNOWN: %s" % err, file=sys.stderr)

@@ -481,9 +481,10 @@ def workflow_builder_refused(old_text: str, new_text: str) -> bool:
 def without_conflict_hunks(text: str, keep_bodies: bool = False) -> str:
     """`text` with each conflict hunk, from its `<<<<<<<` line to its `>>>>>>>` line, cut out; an unclosed hunk
     runs to the end. The lines left are the ones git merged clean: both sides agree on them, or only one side changed them.
-    With `keep_bodies`, the marker lines go (`<<<<<<<`, `=======`, `>>>>>>>` at column 0, as git writes them) and the base
-    section of a diff3 hunk goes (its `|||||||` line down to the `=======` line: it is neither side). Each side's other
-    lines stay, so a step that a hunk boundary splits reads as one step."""
+    With `keep_bodies`, every marker line at column 0 goes, wherever it sits (`<<<<<<<`, `=======`, `>>>>>>>` or `|||||||`,
+    as git writes them: none is workflow content, and a stray one kept would end a step read), and the base section of a
+    diff3 hunk goes (its `|||||||` line down to the `=======` line: it is neither side). Each side's other lines stay, so a
+    step that a hunk boundary splits reads as one step."""
     kept, inside, base = [], False, False
     for line in lf_text(text).splitlines(keepends=True):
         if not inside and line.startswith("<<<<<<<"):
@@ -496,6 +497,10 @@ def without_conflict_hunks(text: str, keep_bodies: bool = False) -> str:
             base = True
         elif keep_bodies and inside and base:
             pass
+        elif keep_bodies and inside and line.startswith("<<<<<<<"):
+            pass  # a stray opener inside a hunk
+        elif keep_bodies and not inside and (line.rstrip("\n") == "=======" or line.startswith((">>>>>>>", "|||||||"))):
+            pass  # a stray marker line outside every hunk
         elif keep_bodies or not inside:
             kept.append(line)
     return "".join(kept)
@@ -968,21 +973,26 @@ def merge_tree(root: str, ours: str, theirs: str):
     return tree.strip(), sorted(conflicts)
 
 
+def has_test_conflict(conflicts) -> bool:
+    """True when a test path or a mutation test is among `conflicts`: the test-author's merge route is open."""
+    return any(is_builder_test_rel(path) for path in conflicts)
+
+
 def merge_route_paths(conflicts):
     """The paths a test-author owns in a merge that left `conflicts` (decision builders-cannot-edit-tests).
     The route needs a test path or a mutation test (`AUTHOR_MUTATION_TESTS`) among the conflicts, and covers
     product paths only: a workflow, test config or manifest is no product path. Test config and manifests pass by
     path, and only package.json and pyproject.toml have a content check (`role_offences`). A conflicted workflow of such a merge is `merge_workflow_paths`'s."""
-    if not any(is_test_rel(path) or is_mutation_test_rel(path) for path in conflicts):
+    if not has_test_conflict(conflicts):
         return []
     return [path for path in conflicts if not (is_workflow_rel(path) or author_path_ok(path))]
 
 
 def merge_workflow_paths(conflicts):
     """The conflicted workflow paths a test-author may write in a merge that left `conflicts` (decision
-    builders-cannot-edit-tests, ruling B). Like `merge_route_paths`, it needs a test path or a mutation test among
-    the conflicts. A workflow git merged clean is no conflict, so it is none of these."""
-    if not [path for path in conflicts if is_test_rel(path) or is_mutation_test_rel(path)]:
+    builders-cannot-edit-tests, ruling B). Like `merge_route_paths`, it needs `has_test_conflict`. A workflow git merged
+    clean is no conflict, so it is none of these."""
+    if not has_test_conflict(conflicts):
         return []
     return [path for path in conflicts if is_workflow_rel(path)]
 
