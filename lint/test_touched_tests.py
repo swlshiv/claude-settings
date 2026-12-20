@@ -39,6 +39,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies tracked folders into a scratch repo; rm_tree removes the run folder
+from workflow_steps import job_re, run_body, step_blocks, step_env  # noqa: E402  the one home of the step parser
 SCRIPT = os.environ.get("TOUCHED_TESTS") or os.path.join(HERE, "..", ".github", "scripts", "touched-tests.py")
 # The reason keys a skipped line carries: a word from each bucket's reason, never a whole sentence.
 HEAVY_KEY = re.compile(r"heavy|shard", re.IGNORECASE)
@@ -2629,20 +2630,21 @@ class ShardedFamilySelection(PlainHeavyEntry, SelectorBase):
 
 class MergeShardSuitePins(SelectorBase):
     """A suite that a checks.yml step runs with MERGE_SHARD is HEAVY, and is CLASS_UNIT_SUITE or PLAIN_HEAVY. The steps are read from
-    checks.yml and the lists from the selector, so a sharded family file added later with no entry goes red here."""
+    checks.yml by lint/workflow_steps.py and the lists from the selector, so a sharded family file added later with no entry goes red here."""
 
-    STEP_START = re.compile(r"^      - ", re.MULTILINE)  # a step of a job: six spaces, then a dash, as checks.yml writes each one
-    SHARD_WORD = re.compile(r"MERGE_SHARD[:=]")  # the step's env key, or a word a run line leads with
     SUITE = re.compile(r"[\w./-]+\.(?:py|sh|ps1|mjs|js)\b")
 
     def sharded_suites(self):
-        """The suites a checks.yml step runs with MERGE_SHARD, sorted. The case fails by name when the scan finds none, so it never passes empty."""
+        """The suites a checks.yml step runs with MERGE_SHARD, sorted. Only a step's own env key counts, so a comment that names the word is no step.
+        The case fails by name when the scan finds none, so it never passes empty."""
         with open(os.path.join(REPO_ROOT, *CI_PATH.split("/")), encoding="utf-8") as f:
-            steps = self.STEP_START.split(f.read())[1:]
+            text = f.read()
+        top = re.search(r"^jobs:", text, re.M)
         suites = set()
-        for step in steps:
-            if self.SHARD_WORD.search(step):
-                suites.update(self.SUITE.findall(step))
+        for job in job_re(r"[\w-]+").finditer(text, top.end() if top else 0):
+            for step in step_blocks(job.group(1)):
+                if "MERGE_SHARD" in step_env(step):
+                    suites.update(self.SUITE.findall(run_body(step) or ""))
         self.assertTrue(suites, f"no step of {CI_PATH} runs a suite with MERGE_SHARD, so the pins below probe nothing")
         return sorted(suites)
 
