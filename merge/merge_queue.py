@@ -6,9 +6,8 @@ A name defined here is called here by its own name, so a test patches it as merg
 This file never imports merge: under the guard the merge module is named merge_tool, so that import would load a second copy.
 """
 _m = globals()["_m"]  # set by merge.py's load_family before this file runs; read as a global so that a static check sees it bound
-from shared_names import MERGE_ENQUEUED_LINE  # noqa: E402  the one home of the enqueue line's first sentence (hooks/shared_names.py); merge.py has put hooks/ on sys.path
 
-QUEUED_LINE = (MERGE_ENQUEUED_LINE + " The merge queue merges the pull request when its group run is green. Run `merge N --confirm` again once it reads MERGED: "
+QUEUED_LINE = (_m.MERGE_ENQUEUED_LINE + " The merge queue merges the pull request when its group run is green. Run `merge N --confirm` again once it reads MERGED: "
                "that run does the after-merge steps. Nothing waits for the group run.")
 AUTO_MERGE_LINE = ("merge: the checks are done and this cloud session has no GraphQL. Arm the queue with the MCP call {call} for pull request {n} of {repo} at head {sha}. "
                    "Once it reads MERGED, run `merge {n} --confirm` again for the after-merge steps.")

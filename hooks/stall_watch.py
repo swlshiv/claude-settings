@@ -260,7 +260,7 @@ try:
 except ImportError:  # without the text no notice says waiting: an agent's notice closes it, as before
     AGENT_WAITING_TEXT = None
 try:
-    from shared_names import MERGE_ENQUEUED_LINE  # the one home of the enqueue line's first sentence (merge/merge.py builds QUEUED_LINE from it)
+    from shared_names import MERGE_ENQUEUED_LINE  # the one home of the enqueue line's first sentence (merge/merge_queue.py builds QUEUED_LINE from it)
 except ImportError:  # without it an enqueue reads as a merge, as before: a cancel line may list a check-in of a PR still open
     MERGE_ENQUEUED_LINE = None
 # The pre-filter's bytes key: the tag's bare name, so a line with the name in any form passes.
