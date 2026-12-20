@@ -2488,6 +2488,50 @@ def based_source_problem(records, text):
     return owner_line("Based-on guard (rule question-form)", "the Input Needed premise has a problem (%s)" % miss) if miss else ""
 
 
+def consult_problem(records, turn, text, hook):
+    """The refusal text when Input Needed asks a pick and the session holds no consult for it (rule `consult-before-ask`),
+    else ''. The reply is an ask, with a question box in the turn or none, in a repo with a waiting page or with none. A
+    consult is a refuter run that the pick cites by agent id or whose brief holds its options, or a delivered send to the
+    consultant (hooks/guard_search_claim.py consult_gap, the one reader, shared with the box). A turn that relays the pick
+    is not judged: a send to the page writer or the parent, or a write of the waiting page's items, hands the question to
+    another session; a send to any other session does not. A peer's ack of this turn's send starts no turn (_turn_acks),
+    so that send stays in it. A pick that declares `Owner-only: meaning` or `Owner-only: test` passes. Cost: one regex
+    read of the item; the records are read only for such a pick, plus the reads of _turn_acks. Only when no refuter run
+    backs it: the lease reads (one local git start each), and, for a turn that sent something, one read of the session's
+    own record for a lane's parent id."""
+    section = reply_input_needed(text)
+    if not section.strip() or not reply_offers_a_pick(section):
+        return ""
+    uses, sends = _turn_acts(records, turn, _turn_acks(records, hook))
+    root = repo_root(hook.get("cwd"))
+    writes = [u for u in uses if str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(u.get("input"), dict)
+              and items_write(u["input"], tool_verb(u.get("name")))]
+    if writes:
+        page = layout.waiting_page(root) if root else "unknown"
+        if any(page == "unknown" or layout.is_waiting_page_url(root, str(u["input"].get("url", ""))) for u in writes):
+            return ""
+    if any(t & ({page_writer_id(records)} - {None, ""} | PARENT_TARGETS) for t in sends):
+        return ""
+    _hooks_on_path()
+    import guard_search_claim
+    import question_form
+    units = [(q, question_form.reply_option_texts(q)) for q in question_form.reply_questions(section) if reply_offers_a_pick(q)]
+    if not guard_search_claim.consult_gap(records, units):  # a refuter run backs it: no git read
+        return ""
+    if any(sends):  # a send to a lane's parent id, or to the lease or key writer, is a relay too
+        from override import remote_session_id
+        own_id = remote_session_id()
+        _, parent = _own_lane_read(hook.get("transcript_path"), own_id) if own_id else (False, None)
+        writers = {_triage_send_id(root), layout.page_writer_key(root)} if root else set()
+        relay = (writers | {parent}) - {None, ""}
+        if any(t & relay for t in sends):
+            return ""
+    if not guard_search_claim.consult_gap(records, units, root or ""):  # the consultant's lease: one local git read
+        return ""
+    return owner_line("Consult guard (rule consult-before-ask)",
+                      "the Input Needed pick %s. %s" % (guard_search_claim.CONSULT_FACT, guard_search_claim.CONSULT_REMEDY))
+
+
 # building-mistake-names-its-guard: a Deviations admission ("I broke ...") must name the guard that would
 # have stopped it. Quoted text, fences and URLs are blanked first so a report can quote the owner. A clause
 # admits only when a first-person word comes before its fault word, so "The test was wrong so I re-pointed it"
@@ -5161,7 +5205,8 @@ def _stop_hook():
         except Exception:
             pass
         for name, check in (("question-form guard", form_problem),
-                            ("based-on guard", lambda t: based_source_problem(records, t))):
+                            ("based-on guard", lambda t: based_source_problem(records, t)),
+                            ("consult guard", lambda t: consult_problem(records, turn, t, hook))):
             try:
                 pick.append(check(text))
             except Exception as exc:
@@ -5224,7 +5269,8 @@ def _stop_hook():
     except Exception:
         pass
     for name, check in (("question-form guard", form_problem),
-                        ("based-on guard", lambda t: based_source_problem(records, t))):
+                        ("based-on guard", lambda t: based_source_problem(records, t)),
+                        ("consult guard", lambda t: consult_problem(records, turn, t, hook))):
         try:
             found = check(text)
             if found:
