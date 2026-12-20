@@ -424,6 +424,8 @@ Other tools, in `judge` order:
                        only when the session transcript shows a `bin/item-search --prior-work` run of those words that
                        read every source, and the none names that run's first printed hit; a named line needs such a run too, sharing two roots with the brief. A
                        test-author none needs a 0-hit item-search of the test suite instead. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide, a web-fetch and a record-writer pass. An override lifts it.
+                       An Agent or Task spawn that passes gets the hits of that run's words appended to its prompt
+                       (hooks/guard_inject.py), which refuses nothing.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), an Agent or Task spawn that names a model below its row,
@@ -626,7 +628,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_inject", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start")
@@ -813,6 +815,8 @@ while True:
         from guard_browser import BROWSER_KEYCHAIN_REASON, BROWSER_SCRIPT_EXTENSIONS, command_hit as browser_command_hit, write_hit as browser_write_hit
         # The family modules a move added (decision guard-split-by-family), loaded in _FAMILY_MODULES order. A
         # module with no rule yet is an empty file that holds its place in the list and the install stamp.
+        _loading = "guard_inject"
+        import guard_inject  # noqa: F401  guard_handoff runs its inject on the allow path
         _loading = "guard_write"
         import guard_write  # noqa: F401  its names come in by the from-import below
         from guard_write import (
@@ -2806,7 +2810,7 @@ def main() -> None:
         record(str(payload.get("tool_name", "")), "crash", "guard-crash",
                cap_safe(type(exc).__name__ + ": " + str(exc), 200))
         del guard_core.CALL_REWRITE[:]  # a call that was not judged whole keeps its own input
-        audit_flag_clear_after_allow(payload)  # the failed-open spawn runs, so the audit it owed is sent
+        audit_flag_clear_after_allow(payload, allowed=False)  # the failed-open spawn runs, so the audit it owed is sent
         reread_check.agent_rewrite(payload)  # the failed-open write runs, so the main session owes a read of it
         sys.exit(0)  # fail open on a guard defect
     sys.exit(0)

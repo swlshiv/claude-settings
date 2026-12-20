@@ -69,10 +69,15 @@ def _run_copy(folder, command, name, pythonpath=None):
                           capture_output=True, text=True, env=_copy_env(name, pythonpath), timeout=120)
 
 
+sys.path.insert(0, os.path.join(REPO, "tests"))
+import lift_line  # noqa: E402,F401  the one reader of a guard's stdout line (tests/lift_line.py)
+
+
 def _decision(run):
-    """(decision, reason) of one guard run. An empty stdout is an allow."""
+    """(decision, reason) of one guard run. An empty stdout is an allow, and so is the one object that rewrites a spawn's
+    input (lift_line.rewrite_block): it has no permissionDecision, and the harness reads it as an allow."""
     out = run.stdout.strip()
-    if not out:
+    if not out or lift_line.rewrite_block(out) is not None:
         return "allow", ""
     try:
         block = json.loads(out)["hookSpecificOutput"]

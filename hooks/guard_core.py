@@ -2324,15 +2324,16 @@ LOG_LOCK_WAIT = 2.0  # seconds; then the line is written unlocked, never dropped
 LOG_LOCK_OFFSET = 1 << 40  # a byte past any log data, so a reader never meets the lock
 
 
-def _log_lock(handle) -> bool:
-    """Take a short exclusive lock on the open log. False if it cannot: the caller writes anyway.
+def _log_lock(handle, wait=None) -> bool:
+    """Take a short exclusive lock on the open log. False if it cannot: the caller writes anyway. `wait` is how many seconds
+    to try, LOG_LOCK_WAIT when None; hooks/guard_inject.py passes its own to lock a file of its own.
 
     Two processes appending to one file can lose lines on Windows, where an append seeks and then
     writes. The lock makes each line land whole. Stdlib only: msvcrt on Windows, fcntl elsewhere.
     """
     try:
         fd = handle.fileno()
-        deadline = time.monotonic() + LOG_LOCK_WAIT
+        deadline = time.monotonic() + (LOG_LOCK_WAIT if wait is None else wait)
         while True:
             try:
                 if os.name == "nt":
@@ -2410,7 +2411,11 @@ _service_lifts: list = []  # the names an in service grant lifted in this call (
 CALL_CONTEXT: list = []
 # The filled tool input of the call judged, at most one (guard_agent_spawn.spawn_fill). It goes out as `updatedInput`, with no
 # permissionDecision, in the same object as CALL_CONTEXT: on the allow path and on a lift. A refusal or an ask drops it.
+# On the allow path guard_inject.inject puts the prior-work block on its prompt.
 CALL_REWRITE: list = []
+# The --prior-work run that backed this call's Prior work line (a search_claims.Search), left by guard_merge._run_gap for
+# guard_inject. At most one item.
+CALL_BACKING_RUN: list = []
 
 
 def lift_notice() -> str:
