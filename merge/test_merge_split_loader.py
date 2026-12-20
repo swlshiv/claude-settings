@@ -25,7 +25,7 @@ check that file against itself. The cases pin that:
   (j) merge.py binds the main-run family, merge/merge_main_run.py, to the handle `_mr`, which the re-pointed patches read through;
   (k) every name a family file binds, other than its view `_m`, is rebound on merge as `name = <handle>.name`, so merge.<name> exists;
   (l) merge.py binds each name it rebinds from the main-run handle `_mr` only that way, so no main-run name has a second bind.
-  (m) merge.py loads the queue family through its handle `_q`. Red until that family moves.
+  (m) merge.py loads the queue family through its handle `_q`, and binds each queue name only from `_q`.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -451,6 +451,11 @@ class QueueFamilyMoveSet(unittest.TestCase):
                          "merge.py loads no queue family through _q, so no family defines the moved names")
         missing = [name for name in QUEUE_MOVED if name not in top_defines(parse(os.path.join(REPO, QUEUE_FAMILY)))]
         self.assertEqual(missing, [], "%s does not define %s" % (QUEUE_FAMILY, ", ".join(missing)))
+
+    def test_merge_py_binds_each_queue_name_only_from_the_queue_handle(self):
+        # Named failure: merge.py binds a queue name itself as well as from _q, so the name has two binds and a patch reaches only one.
+        own = binds_other_than(parse(MERGE_PY), QUEUE_MOVED, "_q")
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from _q" % ", ".join(own))
 
 
 class AuditFamilyMoveSet(unittest.TestCase):
