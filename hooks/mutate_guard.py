@@ -1309,7 +1309,7 @@ MUTATIONS = [
     ("role-model: a reviewer's Round N of 3 line selects no round row, so a round 2 reviewer on sonnet is denied",
      'for kind, n in brief_markers(prompt) if kind.lower() == "round"]',
      'for kind, n in brief_markers("") if kind.lower() == "round"]', "guard",
-     'role-model: reviewer on sonnet with a Round 2 of 3 line is allowed'),
+     'role-model: reviewer on sonnet with a Round 2 of 3 line three is allowed'),
     ("role-model: the round 1 row is fixed to the fallback's round 1 sonnet, so a reviewer on sonnet with Round 1 of 3 walks past",
      'ROLE_REVIEWER_FREE_ROUNDS = ("2", "3")',
      'ROLE_REVIEWER_FREE_ROUNDS = ("1", "2", "3")', "guard",
@@ -1353,21 +1353,39 @@ MUTATIONS = [
      'named == top or row is None:',
      'row is None:', "guard",
      'role-model: builder on opus with no round line is denied under agent-model-cap, not this rule'),
-    ("role-model: the default model is ignored, so a builder with no model is denied under a sonnet default",
+    ("role-model: the default model is always read as set, so a spawn with no role and no model passes when the default is unset",
      '    if os.environ.get(ROLE_MODEL_ENV, "").strip():',
-     '    if False:', "guard", 'role-model: builder with no model is allowed when the default is sonnet'),
-    ("role-model: the agent file pin is ignored, so a reviewer with no model is denied",
+     '    if True:', "guard", 'role-model: a spawn with no role and no model is denied when the default is unset'),
+    ("role-model: the agent file pin is ignored, so a spawn with no role and no model is denied when no row names its role",
      '    if pinned:\n        return "", "", False',
      '    if False:\n        return "", "", False', "guard",
-     'role-model: reviewer with no model is allowed when the default is unset'),
-    ("role-model: the no-model deny is dropped, so a builder with no model and no default passes",
+     'role-model: a spawn with no role and no model is allowed when an agent file pins the role and no row names it'),
+    ("role-model: the no-model deny is dropped, so a spawn with no role and no model passes",
      '    return ROLE_NO_MODEL_REASON %',
      '    return "", "", False; ROLE_NO_MODEL_REASON %', "guard",
-     'role-model: builder with no model is denied when the default is unset'),
+     'role-model: a spawn with no role and no model is denied when the default is unset'),
     ("role-model: an unread table is not logged, so the pass leaves no trace",
      '    if role_unread:\n        record(',
      '    if False:\n        record(', "guard",
      'role-model: a missing decision file logs one unread line'),
+    # The remedy of each refusal branch: a step-up, a Workflow step-up, an above-row and a below-row refusal say what the
+    # fill can and cannot reach (step_up_remedy, role_model_one).
+    ("role-model: the step-up always takes the fill's sentence, so a call the hook cannot fill is told it is filled",
+     '    if hook_fill_model(pointer, role_model_table(pointer), role, prompt) == want:',
+     '    if True:', "guard",
+     "role-model: no decision record still refuses a round 2 reviewer on haiku at the step-up"),
+    ("step-up: a Workflow agent() step-up names no model to spawn with",
+     '        return " Spawn it with model %s." % want',
+     '        return ""', "guard",
+     "floor step-up: Workflow reviewer with a literal fix verifier and no model is denied, as round 2 is"),
+    ("role-model: an above-row refusal always takes the fill's remedy, so a call the hook cannot fill is not told to name a model",
+     '            remedy = ROLE_ABOVE_FILLED_REMEDY if filled else ROLE_ABOVE_UNFILLED_REMEDY',
+     '            remedy = ROLE_ABOVE_FILLED_REMEDY', "guard",
+     "role-model: Workflow Explore on sonnet with no marker is denied under agent-role-model"),
+    ("role-model: a below-row refusal always takes the fill's remedy, so a call the hook cannot fill is not told to name a model",
+     '                remedy = ROLE_BELOW_FILLED_REMEDY if filled else ROLE_BELOW_UNFILLED_REMEDY',
+     '                remedy = ROLE_BELOW_FILLED_REMEDY', "guard",
+     "role-model: a builder whose row is opus with no grant is spawned on sonnet, denied below its row, and names the role's model"),
     ("step-up: the line-start rows read the first line only, so a round line after the first line walks past",
      '            found = list(rx.finditer(brief))',
      '            found = list(rx.finditer(first))', "guard", 'floor step-up: round line after a lone quote on line two is denied'),
@@ -4316,8 +4334,10 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_branch_worktree.py": ["branch-worktree"],
     # hooks/guard_merge.py reads the commit message that the case-new-searched check reads (guard_search_claim.case_new_hit).
     # The octopus-push reader (octopus_push_hit) holds the drops-lines-trailer push refusal too, so its families meet the
-    # guard_merge mutants.
-    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push", "refuter-line-unread"],
+    # guard_merge mutants. The header-stamp reader (header_text_hit, which send_message and mail send both call) and the lane
+    # SendMessage reader (agent_send_hit) hold the message-time and sendmessage-session-id families.
+    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "case-new-searched", "octopus-push", "refuter-line-unread",
+                             "message-time-matches-clock", "sendmessage-session-id"],
     "hooks/guard_mask_script.py": ["mask-script"],
     "hooks/guard_argv.py": ["argv"],
     "hooks/guard_review_log.py": ["review-log"],
@@ -4378,6 +4398,8 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_search_claim.py holds the send-time Sheet check rule, the gripe check rule and the case-new-searched rule.
     # Its mutants meet the search-claim-matches-search, check-before-add, case-new-searched and refuter-line-unread sections.
     "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add", "case-new-searched", "refuter-line-unread"],
+    # hooks/guard_pick_cite.py holds the pick-cites-ruling rule: a coordinator's pick cites a ruling or says `no ruling found:`.
+    "hooks/guard_pick_cite.py": ["pick-cites-ruling"],
     # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
     # finished, or on the default branch. Its mutants meet that family's section.
     "hooks/guard_run_cancel.py": ["run-cancel"],
@@ -4388,6 +4410,9 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
+    # hooks/guard_send_verdict.py holds the verdict-claim rule: a send that forecasts a check's verdict needs its run this turn
+    # or a cite. Its mutants meet that family's section (tests/guard/s43896-verdict-claim-send.py).
+    "hooks/guard_send_verdict.py": ["verdict-claim-needs-run"],
 }
 # Suites a row's module never runs (step mutation-tests-for-cost). merge/test_merge.py times out at 180 s on the clean
 # source. The other three assert on guard.py's own text, which the report's ast.unparse copy drops comments from, so each
@@ -5827,6 +5852,7 @@ GUARD_READ_FOLDERS = ("lint", "janitor", "skills", "testing")
 GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "merge.py"),
                     os.path.join("merge", "merge_lane_lint.py"),
                     os.path.join("merge", "merge_prose_judge.py"),
+                    os.path.join("merge", "merge_lost_work.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),

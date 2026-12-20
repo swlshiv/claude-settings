@@ -65,8 +65,10 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: brief-ids-in-roster
 - record: start-session-not-pretooluse
 - record: answered-needs-source
+- record: no-self-written-notification
 - record: answered-claims-match-page
 - record: claims-carry-backing
+- record: verdict-claim-on-send
 - record: rewrite-cite-predates-ruling
 - record: cant-claim-needs-probe
 - record: item-field-rendered
