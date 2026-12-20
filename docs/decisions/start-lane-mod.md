@@ -10,7 +10,7 @@ Scope: the start-lane mod (`mods/start-lane`, tool `start_lane`) is offered to e
 - Initiation: Always `user_asked`. It is not an input, and no input can change it.
 - Result: A started session returns the app's text, as it came, as `{ result: <string> }`. An error returns `{ deny: <text> }`, which the model reads as an error result. Whether the audit and the session board count it as a failed call is unmeasured, as is whether PostToolUse fires for a mod's tool at all. An error is a result the app marks `isError`, a result text that begins "Not started:", or a thrown error (text "start_lane: the call threw: <message>. A session may have started; check the session list before you call again.").
 - One call: The tool never retries on a refusal, and never retries after an error, because an error can follow a start. It never throws.
-- Cost, as this lane reads the scope above; the ruling covers the scope only. Any session that loads the mod can start a session on a turn the owner's message did not open, because the app's turn-origin gate does not stop a start made by installed code. That cause was measured once (one probe, 18:09 CST Dec 6, 2026). Every such start is labelled `user_asked`.
+- Cost, as this lane reads the scope above; the ruling covers the scope only. Any session that loads the mod can start a session on a turn the owner's message did not open, because the app's turn-origin gate does not stop a start made by installed code. That cause was measured twice (one probe, 18:09 CST Dec 6, 2026; one lane call, 13:43 CST Dec 20, 2026). Every such start is labelled `user_asked`.
 
 ## Owner pick
 
@@ -25,8 +25,11 @@ The app refuses a start on a turn the owner's own message did not open (the turn
 - 18:09 CST Dec 6, 2026: a throwaway probe mod made one start through `$.mcp.call` on a turn that another session's message had opened. The app started the session. One run.
 - 16:35 CST Dec 6, 2026: the Coordinator's own `start_session` was refused on a turn a peer opened.
 - 2 of 2 starts passed on turns the owner typed (16:38 and 17:02 CST Dec 6, 2026).
+- 13:43 CST Dec 20, 2026: a throwaway probe, "start-lane live probe (throwaway)", made one `start_lane` call from a lane session, not the Coordinator. The turn was opened by a background command's end, not by a message. The owner had typed in that lane's chat about a minute before, but not on that turn. The start went through: no refusal, no card. The started session was model sonnet, effort low. The app reported `remoteControlActive: true` for it. Whether the app's check counted the call as over Remote Control is unknown. The probe was archived. One run.
 
-The probe's control came from another session at another time. The result is one data point for the mod route.
+Unmeasured: the Coordinator's `start_lane` call, and the Remote Control case.
+
+The 18:09 CST Dec 6 probe's control came from another session at another time. The two probes are two data points for the mod route.
 
 ## What this relies on
 
@@ -39,7 +42,7 @@ Not covered:
 - The machine load brake (`machine-load-brake`) and the model floor read a start only at PreToolUse. No PreToolUse matcher lists `start_session` (decision `start-session-not-pretooluse`), and none lists `start_lane`: a hook on it may raise a card or prompt, unmeasured. A full machine is flagged in the started session, as for `start_session`.
 - The app's lineage reason (a session started by another session cannot start one) may or may not apply to a start made by installed code. Unmeasured.
 - The host's handling of `{ deny }` returned from `tool.run` is unmeasured: the shape the audit (`hooks/start_session_audit.py`) and the session board (`mods/session-board/hooks/lib.mjs`, `answered`) receive for a refused or failed start. Both read a `deny` key, an `isError` or an `is_error` as no start.
-- `permission_mode` passes through unchanged. The harm: a session starts under a looser mode than the caller's. No app cap is measured when installed code skips the gate, so none is known to hold.
+- `permission_mode` passes through unchanged. The harm: a session starts under a looser mode than the caller's. Measured 13:43 CST Dec 20, 2026: a start with no `permission_mode` argument ran in `bypassPermissions`. The caller's own mode is not known, and no app cap is measured when installed code skips the gate, so whether the app caps a start to the caller's mode is unmeasured.
 
 ## Why
 
