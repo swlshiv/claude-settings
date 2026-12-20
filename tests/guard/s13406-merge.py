@@ -989,6 +989,7 @@ ROLE_LINES = {
     "untagged-then-other-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", session=ROLE_OTHER),
     "untagged-then-both-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", session=ROLE_OTHER)
     + role_tag_call("t2"),
+    "untagged-then-tags-no-ids": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", ids=False),
     "triage-title": role_call("g1", LANE_TAGS, title="handed to cs-build:triage"),
     "other-triage": role_call("g1", TRIAGE_TAGS, session=ROLE_OTHER),
     "triage-then-lane": role_call("g1", TRIAGE_TAGS) + role_call("g2", LANE_TAGS),
@@ -1944,6 +1945,8 @@ for _trust_tool in TRUST_TOOLS:
                 _trust_tool, role_path("untagged-then-other-tags"))
     trust_refuse(_trust_word + " after an untagged read and set_session_tags calls on another session and on this one is refused",
                _trust_tool, role_path("untagged-then-both-tags"), carries=("get_session",))
+    trust_refuse(_trust_word + " after an untagged read and a set_session_tags call that names no sessions is refused",
+               _trust_tool, role_path("untagged-then-tags-no-ids"), carries=("get_session",))
     trust_refuse(_trust_word + " after a set_session_tags call and then a newer coordinator read is refused",
                _trust_tool, role_path("tags-then-coordinator"))
     trust_refuse(_trust_word + " after an untagged read and then a newer lane read is refused",
