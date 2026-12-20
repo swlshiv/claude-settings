@@ -2568,15 +2568,22 @@ def case_widening_rule_carries_the_shared_widening_definition():
 
 
 def case_fail_open():
-    for label, inp, kwargs in (
-        ("a model failure on a spawn", spawn_input("Explore", model="haiku"), {"model_fail": True}),
-        ("an odd answer", spawn_input("Explore", model="haiku"), {"answer": '{"ok": "maybe"}'}),
-        ("unreadable stdin", "not json", {}),
-        ("an empty payload", "{}", {}),
+    # A failed spawn call and an odd answer print the shared alert (decision judge-fail-alert, owner 23:32 CST Dec 16, 2026).
+    # The unreadable and empty inputs never reach the model, so they print nothing.
+    for label, inp, kwargs, alert in (
+        ("a model failure on a spawn", spawn_input("Explore", model="haiku"), {"model_fail": True}, "agent spawn judge error"),
+        ("an odd answer", spawn_input("Explore", model="haiku"), {"answer": '{"ok": "maybe"}'}, "agent spawn judge error"),
+        ("unreadable stdin", "not json", {}, None),
+        ("an empty payload", "{}", {}, None),
     ):
         r = run_hook(inp, **kwargs)
         errs = failed_open_lines(r)
-        check("fail open: %s allows" % label, r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+        check("fail open: %s allows" % label, r.code == 0 and "\tdeny\t" not in r.log, detail(r))
+        if alert:
+            check("fail open: %s prints the shared alert, naming %r" % (label, alert),
+                  "Judge call failed: %s" % alert in r.out, detail(r))
+        else:
+            check("fail open: %s prints nothing on stdout" % label, r.out == "", detail(r))
         if label != "an empty payload":
             check("fail open: %s prints one stderr line, from the hook" % label,
                   len(errs) == 1 and "can't open file" not in errs[0] and r.code == 0, detail(r))
@@ -2795,7 +2802,8 @@ def case_unvetted_marker():
     marked["questions"][0]["question"] += "\n" + UNVETTED_LINE
     r = run_hook(question_input(box=marked, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True)
     check("unvetted box: the same question with an Unvetted: line passes after one model attempt, the check always runs",
-          r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+          r.code == 0 and "Judge call failed: question reviewer error" in r.out and len(r.calls) == 1
+          and "\tdeny\t" not in r.log, detail(r))
     # A limits file that cannot be read leaves the judge no time it can answer in: the question is refused as Unvetted too.
     for kind in ("import", "json"):
         r = run_hook(question_input(box=box, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True,
@@ -2813,7 +2821,8 @@ def case_unvetted_page_marker():
     marked = good_page_item(context=item["context"] + "\n" + UNVETTED_LINE)
     r = run_hook(page_input("set", marked, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True)
     check("unvetted page: the same item with an Unvetted: line in context passes after one model attempt",
-          r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+          r.code == 0 and "Judge call failed: question reviewer error" in r.out and len(r.calls) == 1
+          and "\tdeny\t" not in r.log, detail(r))
     # A limits file that cannot be read leaves the page reviewer no time it can answer in: the write is refused as Unvetted too.
     for kind in ("import", "json"):
         r = run_hook(page_input("set", item, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True,

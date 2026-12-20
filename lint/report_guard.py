@@ -396,6 +396,13 @@ def emit_stop(payload, missing_report=False):
         reason = str(payload.get("reason") or "")
         if CORRECTION_TAIL not in reason:
             payload = dict(payload, reason=(reason + " " + CORRECTION_TAIL).strip())
+    if "decision_watch" in sys.modules:  # a judge call of this hook ran: a failed one adds the shared alert (decision_watch.with_judge_alert)
+        try:
+            _hooks_on_path()
+            import guard_core
+            payload = guard_core.with_judge_alert(payload)
+        except Exception:  # no guard_core: the output prints as it is
+            pass
     if payload:
         print(json.dumps(payload))
 

@@ -173,14 +173,19 @@ def _flags(kwargs):
     return kwargs
 
 
-_REAL_RUN = subprocess.run
+def _run_is_patched():
+    """True when `subprocess.run` is not the standard library's own function. The real run's globals are the subprocess module's dict. A wrapper
+    made with functools.wraps copies `__module__` but keeps the globals of the module that defined it, and a Mock or partial has none. Read when
+    the call runs, not against a copy taken at import: a stand-in in place before this module loads would otherwise be taken for the real run, and
+    the tree path would start the real program past it."""
+    return getattr(subprocess.run, "__globals__", None) is not vars(subprocess)
 
 
 def run(*args, tree=False, **kwargs):
     """subprocess.run through the wrappers. `tree=True`, on Windows and with a timeout, ends the child's whole process tree when the timeout
     fires: subprocess.run kills the child alone, and its own children then point at a dead parent that taskkill /T can no longer walk from.
     Elsewhere, with no timeout, and while `subprocess.run` is patched, `tree` changes nothing: a faked run sees every call."""
-    if tree and os.name == "nt" and kwargs.get("timeout") is not None and subprocess.run is _REAL_RUN:
+    if tree and os.name == "nt" and kwargs.get("timeout") is not None and not _run_is_patched():
         return _run_tree(*args, **kwargs)
     return subprocess.run(*args, **_flags(kwargs))
 

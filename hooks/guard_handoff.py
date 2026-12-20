@@ -1223,6 +1223,7 @@ def audit_flag_clear_after_allow(payload) -> None:
         block["updatedInput"] = guard_core.CALL_REWRITE.pop()
     if block:
         out["hookSpecificOutput"] = dict(block, hookEventName="PreToolUse")
+    out = guard_core.with_judge_alert(out)  # a lost-ask judge that timed out or failed: its alert joins the one object
     if out:
         try:
             print(json.dumps(out))

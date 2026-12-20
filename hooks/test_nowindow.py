@@ -24,6 +24,7 @@ Pins the contract that lint/check_no_window_spawn.py relies on:
 """
 import ast
 import contextlib
+import functools
 import importlib.util
 import json
 import os
@@ -282,6 +283,50 @@ class HelperContract(unittest.TestCase):
                     self.h.run(["x"], tree=True, timeout=2)
             self.assertEqual(taskkill.call_count, 1,
                              "taskkill_tree ran %d times for a timed-out tree call" % taskkill.call_count)
+
+    def test_a_stand_in_in_place_before_the_helper_loads_gets_the_tree_call(self):
+        """A stand-in on subprocess.run that is in place when hooks/_nowindow.py imports (a sitecustomize stand-in on Windows) gets a
+        tree=True call with a timeout. The helper reads the patch when the call runs: a run captured at import would send the call down
+        the tree path, which starts the real program past the stand-in. Simulated Windows, with the helper loaded fresh."""
+        stand_in = mock.Mock(name="run", return_value="ret-run")
+        popen = self.stand_in_popen(("", ""), returncode=0)  # stood in so a red is an assert, not a missing program
+        saved = sys.modules.pop("_nowindow", None)
+
+        def restore():
+            sys.modules.pop("_nowindow", None)
+            if saved is not None:
+                sys.modules["_nowindow"] = saved
+        self.addCleanup(restore)
+        with mock.patch.object(subprocess, "run", stand_in), mock.patch.object(subprocess, "Popen", popen):
+            fresh = importlib.import_module("_nowindow")  # imported while the stand-in is in place
+            with on_platform(True):
+                fresh.run(["x"], tree=True, timeout=2)
+        self.assertEqual(stand_in.call_count, 1,
+                         "subprocess.run got %d calls: a tree=True call with a timeout did not reach the stand-in in place at import"
+                         % stand_in.call_count)
+        self.assertNotIn("tree", stand_in.call_args.kwargs, "tree= reached the stand-in")
+        self.assertEqual(stand_in.call_args.kwargs.get("timeout"), 2)
+
+    def test_a_wrapper_of_run_installed_after_the_helper_loads_gets_the_tree_call(self):
+        """A functools.wraps wrapper of subprocess.run, installed after hooks/_nowindow.py loads, gets a tree=True call with a timeout.
+        functools.wraps copies the wrapped function's __module__ ("subprocess"), so the helper must tell the patch apart another way:
+        a reading of __module__ takes the wrapper for the real run and starts the real program past it. Simulated Windows."""
+        calls = []
+
+        @functools.wraps(subprocess.run)
+        def wrapper(*args, **kwargs):
+            calls.append(kwargs)
+            return "ret-run"
+
+        popen = self.stand_in_popen(("", ""), returncode=0)  # stood in so a red is an assert, not a missing program
+        with mock.patch.object(subprocess, "run", wrapper), mock.patch.object(subprocess, "Popen", popen):
+            with on_platform(True):
+                self.h.run(["x"], tree=True, timeout=2)
+        self.assertEqual(len(calls), 1,
+                         "the wrapper of subprocess.run got %d calls: a tree=True call with a timeout did not reach it" % len(calls))
+        self.assertNotIn("tree", calls[0], "tree= reached the wrapper of subprocess.run")
+        self.assertEqual(calls[0].get("timeout"), 2)
+        self.assertEqual(popen.call_count, 0, "Popen started a program past the wrapper of subprocess.run")
 
 
 class BashLookupOnWindows(unittest.TestCase):

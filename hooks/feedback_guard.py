@@ -1925,6 +1925,9 @@ def judge_stop(homes, inbox, blocks, judged):
         placed = mark_items(inbox, blocks, hits) if hits else set()
     except Exception as e:
         return [], not_checked(" ".join(str(e).split()) or type(e).__name__)
+    home = sys.modules.get("decision_watch")
+    if why is not None and home and home.judge_alert():  # a failed judge call: the shared alert says so, so no second line does
+        why = None
     return [flag_text(*h, h[0] in placed) for h in hits], (None if why is None else not_checked(why))
 
 

@@ -2429,6 +2429,17 @@ def lift_notice() -> str:
 COMPLY_TAIL = "If this refusal looks wrong for your task, comply anyway and say so in your report."
 
 
+def with_judge_alert(out):
+    """`out`, a hook's one stdout object, with the shared judge failure alert in its systemMessage when a judge call of this process
+    failed (decision_watch.with_judge_alert, the one home). decision_watch is read only when it is already loaded: a hook that made
+    no judge call pays no import, and a hook that made one has loaded it. Any failure here returns `out` as it came."""
+    try:
+        home = sys.modules.get("decision_watch")
+        return home.with_judge_alert(out) if home else out
+    except Exception:
+        return out
+
+
 def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn_role=None, on_lift=None,
            continue_on_lift: bool = False, spawn_model=None):
     """Print a deny (an ask only for the agent-model cap write) and exit, unless an owner override lifts it (decision
@@ -2466,7 +2477,7 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
                 block = {"hookEventName": "PreToolUse", "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT)}
                 if CALL_REWRITE:
                     block["updatedInput"] = CALL_REWRITE[0]
-                print(json.dumps({"hookSpecificOutput": block}, separators=(",", ":")))
+                print(json.dumps(with_judge_alert({"hookSpecificOutput": block}), separators=(",", ":")))
                 sys.exit(0)
     record(tool, decision, rule, matched)
     # A reason that ends with COMPLY_TAIL keeps it last: the notice and the override line go before it.
@@ -2483,13 +2494,13 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
         pass
     if comply:
         reason = reason.rstrip() + " " + comply
-    print(json.dumps({
+    print(json.dumps(with_judge_alert({
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": decision,
             "permissionDecisionReason": rule + ": " + reason,
         }
-    }))
+    })))
     sys.exit(0)
 
 
