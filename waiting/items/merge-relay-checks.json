@@ -1,8 +1,7 @@
 {
  "added": "2026-12-20T06:28:49-06:00",
- "context": "Goal: when one session passes your word to another, the words are really yours.\nProblem (rule): your ruling says nothing from the messaging lanes merges to main without your approval, and it has no exception for these two.\nBased on (measured): https://github.com/swlshiv/claude-settings/pull/5151 is a draft with 23 checks passed and none failed at 838a1ac186, and PR 5155, a draft stacked on it, has 24 passed and none failed at 41bda5f0d1, read on Dec 20.\nDeparts from: main \u2014 a session can send a made-up `Grant:` line unchecked; these refuse a send whose quoted words are not in the sender's feedback log.\nWaiting on: your pick; then the messaging lane queues what you allow.",
- "holds": "PR #5151 and PR #5155 wait to merge.",
- "holdsLane": true,
+ "closed": "2026-12-20T12:30:49-06:00",
+ "context": "Goal: when one session passes your word to another, the words are really yours.\nProblem (rule): your ruling says nothing from the messaging lanes merges to main without your approval, and it has no exception for these two.\nBased on (measured): https://github.com/swlshiv/claude-settings/pull/5151 is a draft with 23 checks passed and none failed at 838a1ac186, and PR 5155, a draft stacked on it, has 24 passed and none failed at 41bda5f0d1, read on Dec 20.\nDeparts from: main — a session can send a made-up `Grant:` line unchecked; these refuse a send whose quoted words are not in the sender's feedback log.\nWaiting on: your pick; then the messaging lane queues what you allow.",
  "home": "step page-wakes-and-relays",
  "id": "merge-relay-checks",
  "kind": "decision",
@@ -65,6 +64,8 @@
  "rank": 80,
  "rankWhy": "Two pull requests wait.",
  "recommended": "a",
+ "replied": "2026-12-20T12:30:49-06:00",
+ "reply": "Filed: you typed \"You can merge\" in the relay lane's chat. It merges the relay check first, then the reader fix.",
  "repo": "swlshiv/claude-settings",
  "short": "Merge two relay checks",
  "shown": [
@@ -84,11 +85,7 @@
    "label": "Merge neither"
   }
  ],
- "status": "open",
- "stops": [
-  "PR #5151",
-  "PR #5155"
- ],
+ "status": "closed",
  "title": "May the two checks on passing your word along merge to main?",
  "why": "Both only refuse more, and on Dec 11 you called fixing the reader then blocking \"kind of an obvious right answer\", worded as a question."
 }

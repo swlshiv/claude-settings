@@ -1,0 +1,11 @@
+{
+  "id": "own-relay-checks-merge",
+  "at": "2026-12-20T12:28:00-06:00",
+  "title": "Merge the two relay checks, PR 5151 then PR 5155, to main",
+  "ruling": "Owner, 12:28 CST Dec 20, typed in the relay lane's chat (local_0a3998e0), answering \"Say 'yes' and I merge both, the relay check (#5151) first, then the reader fix (#5155)\": \"You can merge\". The same message told him a mail send whose body the reader cannot read is refused, about 8% of his last 250, and that a body written by a script can still pass unchecked. So page item 1201 is answered a, and page item 1135 with it: fix the reader, then block what stays unreadable. It covers these two pull requests only.",
+  "quote": "You can merge",
+  "source": "The relay lane's transcript, read by triage with list_events on Dec 20; reported by the messaging lane at 12:29 CST.",
+  "status": "open",
+  "supersedes_none": "a grant for PR 5151 and PR 5155 only; ruling own-1073-a-route-22-five-lanes stands for every other piece",
+  "step": "page-wakes-and-relays"
+}
