@@ -416,6 +416,23 @@ class BashBodyCases(unittest.TestCase):
             self.assertEqual(bodies(heredoc_send("# heading\n# second line")), ["# heading\n# second line"],
                              "a body line that starts with # is body text")
 
+    def test_an_empty_quoted_argument_keeps_the_body(self):
+        # shlex reads `''` as an empty word. A reader that takes it for a command separator loses the send's body.
+        with self.subTest(form="control: a non-empty --subject before a heredoc"):
+            cmd = MAIL + " --subject x --body-file - <<EOF\nform body\nEOF"
+            self.assertEqual(bodies(bash(cmd)), ["form body"],
+                             "control: a --subject with a value before a heredoc body is sent")
+        with self.subTest(form="an empty --subject before a heredoc"):
+            cmd = MAIL + " --subject '' --body-file - <<EOF\nform body\nEOF"
+            self.assertEqual(bodies(bash(cmd)), ["form body"],
+                             "an empty quoted --subject before a heredoc body does not drop the heredoc body")
+        with self.subTest(form="control: a non-empty --subject before a body file"):
+            self.assertEqual(bodies(bash(MAIL + " --subject x --body-file body.md")), ["from a file"],
+                             "control: a --subject with a value before a --body-file is sent")
+        with self.subTest(form="an empty --subject before a body file"):
+            self.assertEqual(bodies(bash(MAIL + " --subject '' --body-file body.md")), ["from a file"],
+                             "an empty quoted --subject before a --body-file does not drop the file's body")
+
 
 class NonSendCases(unittest.TestCase):
     def test_commands_that_run_no_mail_send_send_nothing(self):
@@ -471,6 +488,13 @@ class BodyUnreadableCases(unittest.TestCase):
             # fixture, so unreadable is the only right answer, whatever the reader does with the disk.
             ("written earlier, then rewritten in place by sed -i",
              bash("printf new > sed-out.md && sed -i 's/new/other/' sed-out.md && " + MAIL + " --body-file sed-out.md")),
+            # BSD sed takes `-i ''`: the empty word is an operand of the command, not the end of its segment.
+            ("written earlier, then rewritten in place by BSD sed -i ''",
+             bash("printf new > sed-out.md && sed -i '' 's/new/other/' sed-out.md && "
+                  + MAIL + " --body-file sed-out.md")),
+            ("written earlier through a VAR=literal path, then rewritten in place by BSD sed -i ''",
+             bash('f=sed-out.md; printf new > "$f" && sed -i \'\' \'s/new/other/\' "$f" && '
+                  + MAIL + ' --body-file "$f"')),
             ("written earlier, then overwritten by cp from a file the call never makes",
              bash("printf new > cp-out.md && cp nope-src.md cp-out.md && " + MAIL + " --body-file cp-out.md")),
             ("written earlier, then replaced by mv from a file the call never makes",
@@ -518,6 +542,8 @@ class BodyUnreadableCases(unittest.TestCase):
             # A command that changes another file, or copies the body file away, leaves the body file as it was written.
             ("sed -i on another file leaves the body file as written",
              "printf new > keep.md && sed -i 's/x/y/' other.md && " + MAIL + " --body-file keep.md", "new"),
+            ("BSD sed -i '' on another file leaves the body file as written",
+             "printf new > keep.md && sed -i '' 's/x/y/' other.md && " + MAIL + " --body-file keep.md", "new"),
             ("cp that copies the body file away leaves it as written",
              "printf new > old.md && cp old.md backup.md && " + MAIL + " --body-file old.md", "new"),
             # Two controls that a fix must keep: an append with no newline in either write joins them, and a loop that
