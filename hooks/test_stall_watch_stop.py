@@ -5119,17 +5119,18 @@ def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
 
 
 RET_GLUED, RET_GLUED_LOWER = "5c1e0a26", "5c1e0a27"  # the ids of check-ins whose text names CI_PR glued to its letters (CI126)
-RET_BARE, RET_SHORT, RET_LONG = "5c1e0a28", "5c1e0a29", "5c1e0a2a"  # CI126's controls: a check-in with no PR number, PR 45, PR 4525
+RET_BARE, RET_SHORT, RET_LONG = "5c1e0a28", "5c1e0a29", "5c1e0a2a"  # CI126's controls: a check-in with no PR number, one naming the short number, one naming the longer number that starts with it
 PR_SHORT, PR_LONG = "45", "4525"  # PR_SHORT is a token of no text that names PR_LONG, so only the number boundary tells them apart
 
 
 @case
 def CI126_checkin_naming_the_merged_pr_glued_to_its_letters_is_listed():
-    """CI126. a check-in whose text names the merged PR glued to its letters ("CI check on PR4217", "pr4217") waits on that
-    PR, so a merge of PR 4217 lists it as it lists a spaced "PR 4217" check-in. names_pr needs a non-word character before
-    the digits, so the glued form reads as a PR the check-in waits on instead, and it is not listed. The controls are green
-    on the head: the spaced form is listed; a check-in that names no PR is listed; and on a merge of PR 45 the check-in that
-    names PR 4525 is not listed while the one that names PR 45 is"""
+    """CI126. a check-in whose text names the merged PR glued to its letters ("CI check on PR<n>", "pr<n>", with <n> the
+    merged number) waits on that PR, so a merge of that PR lists it as it lists a spaced "PR <n>" check-in. names_pr needs
+    a non-word character before the digits, so the glued form reads as a PR the check-in waits on instead, and it is not
+    listed. The controls also hold: the spaced form is listed; a check-in that names no PR is listed; and on a
+    merge of the short number, the check-in that names the longer number is not listed while the one that names the short
+    number is"""
     problems = []
     glued, glued_call = cron_set(RET_GLUED, text="CI check on PR%s" % CI_PR)
     lower, lower_call = cron_set(RET_GLUED_LOWER, text="pr%s" % CI_PR)
