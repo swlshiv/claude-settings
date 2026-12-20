@@ -1,0 +1,11 @@
+{
+ "title": "The page's send bar grows on a short screen while the copy box shows",
+ "status": "doing",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T13:41:27-06:00",
+ "why": "Lane waiting-page (local_4aa1613c-99b4-4895-be05-19d6f2909b6f), relayed 13:40 CST Dec 20: after a failed Send the copy box runs off a short screen; the only drawn fix passes the 9.5rem floor he ruled at 13:56 CST Dec 19.",
+ "note": "Draft PR 5175 (build/page-short-screen, read on GitHub 13:41 CST Dec 20) builds the other two fixes and skips this one until his pick. Question is page card 1205. Design notes: docs/design/page-short-screen-fixes-notes.md on branch design/page-short-screen.",
+ "source": "message from lane waiting-page, Dec 20 2026 (relayed)"
+}
