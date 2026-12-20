@@ -7443,12 +7443,15 @@ test("ask sheet: with an ask receipt showing at 667 by 375, Add to list and Send
   assert.ok(at.send >= 0.9, `with an ask receipt showing, Send ask is ${Math.round(at.send * 100)}% in view at 667 by 375`);
 });
 // Removing the last of six queued asks keeps the form where it was scrolled: the fit toggles .tight, which clamps the form's scroll, and fitSheet
-// puts the scroll back. The form still overflows after the removal, so its end is a real end. A resize keeps it there too.
-test("ask sheet: six queued asks at 568 by 320, the form at its end: removing the last ask keeps the form at its end, and so does a resize", async (t) => {
+// puts the scroll back. The form still overflows after the removal and stays within one visible band of its end, not at the top. The focused
+// Undo remove must sit whole in view, which can leave the form short of its end (a taller last row), so the end is not the bar. A resize keeps
+// the form where the removal left it.
+test("ask sheet: six queued asks at 568 by 320: removing the last ask keeps the form near its end with the focused Undo remove in view, and a resize keeps the form where it was", async (t) => {
   const page = await open(t, { items: [mk("ask-remove", 1)], viewport: { width: 568, height: 320 } }); if (!page) return;
   for (let n = 1; n <= 6; n++) await queueAsk(page, LONG_ASK(n));
   assert.equal(await page.locator(ASK.rows).count(), 6, "six queued asks are not all in the list");
-  const formEnd = () => page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); return { top: f.scrollTop, max: f.scrollHeight - f.clientHeight, tight: document.getElementById("askSheet").classList.contains("tight") }; });
+  await installShown(page);
+  const formEnd = () => page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); return { top: f.scrollTop, max: f.scrollHeight - f.clientHeight, band: f.clientHeight, tight: document.getElementById("askSheet").classList.contains("tight") }; });
   await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); f.scrollTop = f.scrollHeight; });
   await waitFrames(page);
   const before = await formEnd();
@@ -7459,12 +7462,22 @@ test("ask sheet: six queued asks at 568 by 320, the form at its end: removing th
   await page.getByRole("button", { name: "Remove ask 6", exact: true }).evaluate((b) => b.click());
   await waitFrames(page);
   const removed = await formEnd();
-  assert.ok(removed.max > 0, `after the removal the form no longer overflows (max ${removed.max}), so its end is not tested`);
-  assert.ok(removed.top >= removed.max - 2, `removing the last of six asks left the form at ${removed.top}, not at its end ${removed.max}`);
+  const undoOf = () => page.evaluate(() => window.__shown('li.gone [data-act="undo"]'));
+  const undoFocused = () => page.evaluate(() => { const a = document.activeElement; return !!a && a.matches('li.gone [data-act="undo"]'); });
+  assert.equal(removed.tight, true, "after the removal the sheet is not .tight, so the form does not scroll as one");
+  assert.ok(removed.max > 0, `after the removal the form no longer overflows (max ${removed.max}), so its near end is not tested`);
+  assert.ok(removed.top > 0, `after removing the last of six asks the form is back at the top`);
+  assert.ok(removed.max - removed.top < removed.band, `after removing the last of six asks the form is ${removed.max - removed.top} short of its end, more than one visible band of ${removed.band}`);
+  assert.equal(await undoFocused(), true, "after Remove on ask 6, focus is not on the Undo remove button of its row");
+  const shown = await undoOf();
+  assert.ok(shown >= 0.9, `after Remove on ask 6, the focused Undo remove is ${Math.round(shown * 100)}% in view at 568 by 320`);
   await page.evaluate(() => window.dispatchEvent(new Event("resize")));
   await waitFrames(page);
   const resized = await formEnd();
-  assert.ok(resized.top >= resized.max - 2, `after a resize the form is at ${resized.top}, not at its end ${resized.max}`);
+  assert.equal(resized.tight, true, "after a resize the sheet is not .tight, so the form does not scroll as one");
+  assert.ok(Math.abs(resized.top - removed.top) <= 2, `after a resize the form is at ${resized.top}, not where the removal left it at ${removed.top}`);
+  const shownResized = await undoOf();
+  assert.ok(shownResized >= 0.9, `after a resize, the focused Undo remove is ${Math.round(shownResized * 100)}% in view at 568 by 320`);
 });
 // Remove on the last of six queued asks leaves the focused Undo remove in view, with the sheet above its end. The first five asks are short.
 // The last starts with the first 50 characters of a longer ask, so its row is taller. The press goes through the element, so the click does not
