@@ -50,6 +50,7 @@ import io
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1368,6 +1369,96 @@ class SweepTimeoutTests(unittest.TestCase):
                             "an active sweep suite is cut at the old cap of %s s, though it prints every %s s: %r"
                             % (OLD_CAP, ACTIVE_STEP, result))
         self.assertEqual(result[0], 0, "a green active sweep suite does not exit 0: %r" % (result,))
+
+
+# The step's stop and the tool's stop both end a silent run: bin/hang-shell ends a CI step with no output and no CPU for N s,
+# and run_in_group ends its suite the same way, at the same N. The tool's wait samples the suite's tree every QUIET_TICK s
+# of silence (bin/verdict Quiet), and each sample adds CPU to the step's tree. The window N is QUIET_TICK plus a margin, so
+# each of the step's windows holds one sample. The driver is silent for GAP s before it starts the suite, so the step's
+# silence begins a tick before the tool's: the step's first compare falls before the tool's stop. Only the sample keeps
+# the step from ending the run first.
+HANG_CASE_SECONDS = _nowindow.load_verdict().QUIET_TICK + 5  # a window longer than one sample, as the step's stop needs
+HANG_CASE_GAP = 1.5 * max(1.0, HANG_CASE_SECONDS / 4)  # 1.5 x the wait tick of hang_wait, which is max(1, N / 4)
+HANG_CASE_CHILD_SECONDS = 600  # the hung suite: the tool's stop ends it, long after the run ends
+HANG_CASE_LIMIT = 120  # a guard around the whole run, well above its ~35 s
+HANG_CASE_CHILD = """\
+import os
+import time
+
+here = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(here, "started"), "w", encoding="utf-8") as handle:
+    handle.write(str(os.getpid()))
+time.sleep(%d)
+""" % HANG_CASE_CHILD_SECONDS
+HANG_CASE_DRIVER = """\
+import os
+import sys
+import time
+
+sys.path.insert(0, %(hooks)r)
+import mutate_shared
+
+here = %(here)r
+print("DRIVER start", flush=True)
+time.sleep(%(gap)r)
+code, output, timed_out = mutate_shared.run_in_group([sys.executable, os.path.join(here, "hung_child.py")], here, None)
+print("DRIVER timed_out=%%s" %% (timed_out,), flush=True)
+"""
+
+
+@unittest.skipIf(os.name == "nt", "the step's shell here is bash, and the hung suite's process group is POSIX")
+class HangShellTimeoutTests(unittest.TestCase):
+    """A silent suite run by a driver inside a CI step's hang shell. The tool's stop must score the suite TIMEOUT before the
+    step's stop ends the run: the step's stop would end the run with one HANG line, and the tool's verdict would never print."""
+
+    def setUp(self):
+        self.run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, self.run, True)
+        self.started = os.path.join(self.run, "started")
+        driver = os.path.join(self.run, "driver.py")
+        write_files(self.run, {
+            "hung_child.py": HANG_CASE_CHILD,
+            "driver.py": HANG_CASE_DRIVER % {"hooks": HOOKS, "here": self.run, "gap": HANG_CASE_GAP},
+            "step.sh": '"%s" "%s"\n' % (sys.executable, driver),
+        })
+        self.step = os.path.join(self.run, "step.sh")
+        self.proc = None
+        self.addCleanup(self.end_leftovers)
+
+    def end_leftovers(self):
+        # A failed run can leave the wrapper's group and the hung suite (its own group) running: end both.
+        if self.proc is not None and self.proc.poll() is None:
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        if os.path.isfile(self.started):
+            with open(self.started, encoding="utf-8") as handle:
+                pid = handle.read().strip()
+            if pid.isdigit():
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                except OSError:
+                    pass
+
+    def test_the_tool_scores_its_timeout_before_the_step_stops_the_run(self):
+        env = dict(os.environ, VERDICT_HANG_SECONDS=str(HANG_CASE_SECONDS))
+        self.proc = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(HOOKS), "bin", "hang-shell"), "bash", self.step],
+                                     cwd=self.run, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            out, _ = self.proc.communicate(timeout=HANG_CASE_LIMIT)
+        except subprocess.TimeoutExpired:
+            self.fail("the run did not end within %s s: neither stop ended it" % HANG_CASE_LIMIT)
+        text = out.decode("utf-8", "replace")
+        # Scope before subject: the driver ran, and its silent suite started.
+        self.assertIn("DRIVER start", text, "scope: the driver never started: %r" % text[-500:])
+        self.assertTrue(os.path.isfile(self.started), "scope: the silent suite never started: %r" % text[-500:])
+        # The subject: the step's stop ends the run with rc HANG_EXIT and one HANG line, and no verdict line.
+        self.assertNotEqual(self.proc.returncode, _nowindow.HANG_EXIT,
+                            "the step's hang stop ended the run before the tool scored its TIMEOUT: %r" % text[-500:])
+        self.assertIsNone(_nowindow.HANG_LINE.search(text), "the step's hang stop named the run a HANG: %r" % text[-500:])
+        self.assertIn("DRIVER timed_out=True", text, "the tool did not score its silent suite TIMEOUT: %r" % text[-500:])
+        self.assertEqual(self.proc.returncode, 0, "the run exited %r, not 0, after the tool's TIMEOUT" % self.proc.returncode)
 
 
 class ErrorBlockReportTests(unittest.TestCase):
