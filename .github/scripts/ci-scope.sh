@@ -21,8 +21,8 @@
 #     doc_any (every .md path, so a path in no group sets this flag only). A deleted or moved .md path counts through its old name (--no-renames).
 #   checks_windows_rest_2 repeats checks_windows_rest's value (R62). checks-windows-rest-2, -3 and -5 read it in their suite steps; checks-windows-rest and -4 read checks_windows_rest; the merge shards read checks_windows_merge. A ready pull request and a merge queue run run a merge or rest suite step only with its flag set; the scheduled and dispatched runs run them all (a push skips every Windows shard).
 #   windows_guard (the checks-windows-guard shards): a path that matches a glob of .github/guard-inputs.txt, an added file under a landed dir, or a change to this script, the workflow or that list; read in its own pass over the diff, so a .md input counts, and a path the table names nowhere does not set it.
-# On a run that picks suites (the comment above the `suites=all` line), each step of checks.yml that runs a picked suite also gets the flags
-# that start it, on top of the table's. A failed or hung picker turns every flag on.
+# On a run that picks suites (the comment above the `suites=all` line), a picked suite that no step of checks.yml would run on the table's
+# flags also gets the flags that start one such step. A failed or hung picker turns every flag on.
 # mutation_report is set apart (the end of this file): true on a pull request whose HEAD_REF starts with `batch-`, and on any other event but a merge_group; false on a records-only skip.
 # Everything is true on schedule and dispatch, on a push or merge_group with no proven base, on an unreadable diff, on a change to this
 # script or the workflow, and on any path the table below does not name. A push or a merge_group with a proven base (BASE_SHA: a full sha
@@ -385,8 +385,8 @@ if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ] && [ -n "$files" ] && [ "$select
     # The wrapper prints two lines: the flags the picks add, then the padded list. It exits 3 when the selector fails (an unreadable
     # selector, a non-zero exit, a hang): every flag and suite is then on. It runs the selector and the deriver under the hang stop
     # (hooks/_nowindow.py run_until_hang), as bin/ci-job select_suites does.
-    # The added flags are those that start each step of checks.yml that runs a picked suite (lint/workflow_steps.py picked_flags), so
-    # a picked suite is not skipped for a flag the table above left off. Only picks count, not the whole-tree suites the list adds.
+    # The added flags give each picked suite that no step of checks.yml would run one step that runs it (lint/workflow_steps.py
+    # picked_flags), so a picked suite is not skipped for a flag the table above left off. Only picks count, not the whole-tree suites.
     # They are only added. A deriver that fails or hangs prints `all`: every flag is on, and the list stays as picked. SCOPE_FILES mode
     # makes no picks, so it adds none.
     root="$(dirname "${BASH_SOURCE[0]}")/../.."

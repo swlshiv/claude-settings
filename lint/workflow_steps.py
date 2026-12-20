@@ -2,11 +2,12 @@
 
 The one home of the step parser. lint/test_windows_split.py reads the Windows split with it, and
 bin/ci-job runs a job's steps locally with it. It is also the one home of the reader of an `if:` and of
-the step-to-flag derivation: .github/scripts/ci-scope.sh runs it as a command (main) for the flags of
-the steps that run a picked suite. It reads the layout checks.yml keeps: jobs at 2 spaces,
+the step-to-flag derivation: .github/scripts/ci-scope.sh runs it as a command (main) for the flags a
+picked suite needs to run. It reads the layout checks.yml keeps: jobs at 2 spaces,
 `      - ` steps, step keys at 8 spaces, `env:` keys and `run: |` bodies at 10.
 """
 import ast
+import collections
 import os
 import re
 import sys
@@ -404,10 +405,10 @@ class _IfParser:
         return self.env.get(tok, "")
 
 
-def if_env(outs, event, results=None):
+def if_env(outs, event, results=None, draft=False):
     """The names an if: reads: the event, the pull request's draft flag, each scope output of the run, and each job's result.
     The scope job succeeded unless `results` says otherwise. A name the env does not hold reads as empty."""
-    env = {"github.event_name": event, "github.event.pull_request.draft": False if event == "pull_request" else None}
+    env = {"github.event_name": event, "github.event.pull_request.draft": draft if event == "pull_request" else None}
     env.update({f"needs.scope.outputs.{name}": value for name, value in outs.items()})
     env.update({f"needs.{job}.result": result for job, result in {"scope": "success", **(results or {})}.items()})
     return env
@@ -423,17 +424,17 @@ def job_if(text, job):
     return (wrapped.group(1) if wrapped else raw).strip()
 
 
-def job_runs(expr, outs, event, results=None):
+def job_runs(expr, outs, event, results=None, draft=False):
     """True when the job starts on this run: it has no job-level if, or its if: is true on the run's outputs and job results."""
-    return True if expr is None else _IfParser(expr, if_env(outs, event, results)).parse()
+    return True if expr is None else _IfParser(expr, if_env(outs, event, results, draft)).parse()
 
 
-def step_runs(raw, outs, event):
+def step_runs(raw, outs, event, draft=False):
     """True when a step whose if: is `raw` (with its ${{ }}) runs on this run. A step with no if: runs, as success() is its default."""
     if raw is None:
         return True
     wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", raw.strip())
-    return _IfParser((wrapped.group(1) if wrapped else raw).strip(), if_env(outs, event)).parse()
+    return _IfParser((wrapped.group(1) if wrapped else raw).strip(), if_env(outs, event, draft=draft)).parse()
 
 
 # A suite step runs a test file with python, node or bash: `python3 <path>/test_<name>.py`, `node <path>/test_<name>.mjs`,
@@ -453,43 +454,93 @@ def suite_paths(step):
     return [m.group(1) for m in (SUITE_CMD.search(line) for line in step_commands(step)) if m]
 
 
-def starting_flags(job_expr, step_if, flags, names, event="pull_request"):
+def starting_flags(job_expr, step_if, flags, names, event="pull_request", draft=False):
     """-> the smallest tuple of the off flags in `names` that starts the step on an `event` run, or None when no set of them does. A
     step that no flag starts on that event (a schedule or dispatch job) has no flag to set, so it is no miss."""
     off = [n for n in sorted(names) if flags.get(n) == "false"]
     for size in range(1, len(off) + 1):
         for combo in combinations(off, size):
             trial = dict(flags, **{n: "true" for n in combo})
-            if job_runs(job_expr, trial, event) and step_runs(step_if, trial, event):
+            if job_runs(job_expr, trial, event, draft=draft) and step_runs(step_if, trial, event, draft=draft):
                 return combo
     return None
 
 
-def picked_flags(text, picks, flags, event):
-    """-> the set of off flags that start each step of the workflow `text` that runs a suite of `picks` on an `event` run. `flags`
-    maps each job and suite flag to "true" or "false"; no other name is set. checks_windows_rest_2 repeats checks_windows_rest, so
-    it is read from that flag and asked for as that flag. Raises on a text with no job, or an if: this reader does not know."""
+PLATFORMS = ("ubuntu", "windows", "macos")  # a job's runs-on, the cheapest first
+SLICE_ENV = ("GUARD_TESTS", "GUARD_FAMILY", "MERGE_TESTS")  # a step with one of these in its env runs a part of its suite
+SuiteStep = collections.namedtuple("SuiteStep", "platform job_if step_if suites sliced")
+
+
+def suite_step_rows(text):
+    """-> a SuiteStep for each step of the workflow `text` that runs a suite, in file order. Raises on a text with no job, or a job
+    with such a step whose runs-on names no platform of PLATFORMS."""
     jobs = job_names(text)
     if not jobs:
         raise ValueError("the workflow holds no job")
-    outs = dict(flags, checks_windows_rest_2=flags.get("checks_windows_rest", "false"), suites=" %s " % " ".join(sorted(picks)))
-    found = set()
+    rows = []
     for job in jobs:
-        expr = job_if(text, job)
-        for step in step_blocks(job_block(text, job)):
-            if not set(suite_paths(step)) & set(picks):
-                continue
-            step_if = step_key(step, "if")
-            if job_runs(expr, outs, event) and step_runs(step_if, outs, event):
-                continue
-            reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{step_if or ''} {expr or ''}"))
-            found.update(starting_flags(expr, step_if, outs, reads, event) or ())
-    return {"checks_windows_rest" if name == "checks_windows_rest_2" else name for name in found}
+        block = job_block(text, job)
+        for step in step_blocks(block):
+            suites = set(suite_paths(step))
+            if suites:
+                runs_on = re.search(r"^    runs-on: ([a-z]+)", block, re.M)
+                rows.append(SuiteStep(PLATFORMS.index(runs_on.group(1) if runs_on else None), job_if(text, job), step_key(step, "if"),
+                                      suites, bool(set(step_env(step)) & set(SLICE_ENV))))
+    return rows
+
+
+def step_starts(row, outs, event):
+    """True when a SuiteStep starts, job and step, on a run that picks: a pull request picks only while it is a draft."""
+    draft = event == "pull_request"
+    return job_runs(row.job_if, outs, event, draft=draft) and step_runs(row.step_if, outs, event, draft=draft)
+
+
+def picked_outs(picks, flags, event):
+    """-> the scope outputs the `if:` lines read on a run that picks `picks` with `flags`. checks_windows_rest_2 repeats
+    checks_windows_rest, and a draft's pr_full is false."""
+    outs = dict(flags, checks_windows_rest_2=flags.get("checks_windows_rest", "false"), suites=" %s " % " ".join(sorted(picks)))
+    if event == "pull_request":
+        outs["pr_full"] = "false"
+    return outs
+
+
+def picked_flags(text, picks, flags, event):
+    """-> the off flags to set so that each suite of `picks` has a step of the workflow `text` that runs it on an `event` run. `flags`
+    maps each job and suite flag to "true" or "false". A suite that some step already runs on those flags adds none. A step on any
+    platform counts, so a suite that only Windows or macOS jobs run counts only there. A step that runs a part of a suite (SLICE_ENV)
+    does not count. A suite no step runs gets the flags of one step: a Linux step before a Windows one before a macOS one, then the
+    fewest flags, then the flags that start the fewest suite steps. Raises on a text or an if: this reader cannot read."""
+    rows = suite_step_rows(text)
+    outs = picked_outs(picks, flags, event)
+    own = {pick: [row for row in rows if pick in row.suites and not row.sliced] for pick in picks}
+    found = set()
+
+    def started(combo):
+        trial = dict(outs, **{name: "true" for name in combo})
+        return sum(step_starts(row, trial, event) and not step_starts(row, outs, event) for row in rows)
+
+    # The suites with the fewest steps go first, so a flag one of them needs can serve a suite that has a choice.
+    for pick in sorted(own, key=lambda name: (len(own[name]), name)):
+        if any(step_starts(row, outs, event) for row in own[pick]):
+            continue
+        choices = []
+        for row in own[pick]:
+            reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{row.step_if or ''} {row.job_if or ''}"))
+            combo = starting_flags(row.job_if, row.step_if, outs, reads, event, draft=event == "pull_request")
+            if combo is not None:
+                choices.append((row.platform, len(combo), combo))
+        if choices:
+            combo = min(choices, key=lambda choice: (choice[0], choice[1], started(choice[2]), choice[2]))[2]
+            combo = {"checks_windows_rest" if name == "checks_windows_rest_2" else name for name in combo}
+            found |= combo
+            outs.update({name: "true" for name in combo})
+            outs["checks_windows_rest_2"] = outs.get("checks_windows_rest", "false")
+    return found
 
 
 def main(argv):
-    """`WORKFLOW EVENT FLAGS ON PICKS`, the last three space-separated lists: print the flags of FLAGS, off in ON, that start the
-    steps of WORKFLOW that run a suite of PICKS (picked_flags), on one line. An unreadable workflow or if: raises, so the exit is not 0."""
+    """`WORKFLOW EVENT FLAGS ON PICKS`, the last three space-separated lists: print the flags of FLAGS, off in ON, that a suite of
+    PICKS needs to run in WORKFLOW (picked_flags), on one line. An unreadable workflow or if: raises, so the exit is not 0."""
     workflow, event, names, on, picks = argv
     flags = {name: "true" if name in on.split() else "false" for name in names.split()}
     with open(workflow, encoding="utf-8") as f:
