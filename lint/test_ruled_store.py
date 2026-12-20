@@ -3150,6 +3150,15 @@ class StepFolderHomeTests(RepoCase):
         with self.assertRaises(OSError, msg="a file in place of the folder gave no OSError"):
             fn(os.path.join(self.root, "a-file"))
 
+    def test_has_step_is_os_path_exists_of_the_slugs_json_file(self):
+        fn = self.reader("has_step")
+        folder = self.steps_folder()
+        self.write(folder, "foo.json", '{"status": "open"}')
+        self.assertTrue(fn(folder, "foo"), "has_step did not find foo.json for the slug foo")
+        self.assertFalse(fn(folder, "bar"), "has_step found bar.json, which the folder does not hold")
+        self.assertEqual(fn(folder, "Foo"), os.path.exists(os.path.join(folder, "Foo.json")),
+                         "has_step(folder, 'Foo') is not os.path.exists of Foo.json on this disk")
+
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--base"]:
