@@ -2908,6 +2908,19 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         self.assertSuitesAll(got)
         self.assertFlags(got, want_false=TEST_FLAGS)
 
+    def test_a_picked_suite_that_a_step_already_runs_adds_no_flag(self):
+        # Named failure: a picked suite that a step already runs on the run's own flags still gets the flags of another step that runs it,
+        # so a flag is on that no step needs. merge/merge.py sets code, which starts the Linux step of hooks/test_lease.py. The Windows step
+        # of that suite needs checks_windows_rest, which merge/merge.py leaves off. The flags must equal those of the same run with no pick.
+        none = successor_tree("pick_none", "print('')\n")
+        pick = successor_tree("pick_lease", "print('hooks/test_lease.py')\n")
+        base = run(["merge/merge.py"], event="merge_group", base="auto", existing=["merge/merge.py"], script=none)
+        got = run(["merge/merge.py"], event="merge_group", base="auto", existing=["merge/merge.py"], script=pick)
+        self.assertIn(" hooks/test_lease.py ", self.suites_of(got), f"precondition: the stub picks the suite: {got}")
+        self.assertEqual(got.get("code"), "true", f"precondition: code is on from the run's own row, so the Linux step starts: {got}")
+        added = differing(got, base, ALL)
+        self.assertEqual(added, [], f"a picked suite that a step already runs adds these flags: {added}")
+
 
 def suite_steps(text, job):
     """(name, if) of each step of `job` that runs a test suite (runs_suite), in file order."""
