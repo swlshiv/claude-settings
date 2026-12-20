@@ -831,6 +831,18 @@ class Env(unittest.TestCase):
     def lock_ref(self):
         return "refs/heads/merge-lock/main" in self.refs()
 
+    def turn_draft_once_locked(self, lock):
+        """main's read sees a ready PR; the read under the lock of the claim run sees a draft. The first take of `lock` turns the host's PR draft.
+        The one home for a PR that turns draft under the lock: the records cases and the cloud cases both call it."""
+        real_acquire, drafted = lock.acquire, []
+        def acquire(*a, **k):
+            token = real_acquire(*a, **k)
+            if not drafted:
+                drafted.append(True)
+                self.host.draft = True
+            return token
+        lock.acquire = acquire
+
     def proof_lock_holders(self):
         """Record the merge lock's holder on origin (its sha, or None) at each read of a head's proof. Wraps the host's head_state as it stands
         now, so call it after a case sets the head's state reads. -> the list, filled as the run reads proofs."""
@@ -15379,17 +15391,6 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.head(), before, "pushed a page commit on top of the claim")
         self.assertEqual(self.host.readies, [], "marked ready on a refusal")
 
-    def turn_draft_once_locked(self, lock):
-        """main's read sees a ready PR; the read under the lock of the claim run sees a draft. The first take of `lock` turns the host's PR draft."""
-        real_acquire, drafted = lock.acquire, []
-        def acquire(*a, **k):
-            token = real_acquire(*a, **k)
-            if not drafted:
-                drafted.append(True)
-                self.host.draft = True
-            return token
-        lock.acquire = acquire
-
     def test_prepare_under_the_lock_releases_it_before_the_draft_step(self):
         # A PR that turns draft once the lock is held: confirm releases the lock before the draft step, so the draft step's ready call runs
         # with no lock held and no before_wait. The CPU wait has no time cap, so none may run under the lock.
@@ -22840,6 +22841,23 @@ class StandingMergeRole(CloudSession):
         self.assert_standing_refused()
         self.assertEqual(self.host.readies, [], "a standing confirm marked another session's draft ready")
 
+    def test_a_standing_confirm_of_another_sessions_pr_that_turns_draft_is_refused_and_marks_nothing(self):
+        # The first read sees a ready pull request, so the standing gate passes it. The read under the lock sees a draft, and the draft step
+        # would mark ready a pull request another session opened. The confirm refuses it and marks nothing ready.
+        self.commit_feat({"docs/notes.md": "Notes.\n"})
+        self.assertNotIn(OWN_SESSION_LINK, OTHER_PR_BODY, "P7, the scope before the subject: the case's body names this session")
+        self.own_pr([("docs/notes.md", "modified", 1)], body=OTHER_PR_BODY)
+        self.assertFalse(getattr(self.host, "draft", False), "scope: the pull request is a draft before the run")
+        self.assert_reads_standing()
+        lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
+        self.turn_draft_once_locked(lock)
+        out, err = io.StringIO(), io.StringIO()
+        with self.cloud():
+            rc, text = self.run_merge_once("7", "--confirm", "--head", self.head(), lock=lock, stdout=out, stderr=err)
+        self.assertEqual(self.host.readies, [], "a standing confirm marked another session's pull request ready once it turned draft: " + text)
+        self.assertFalse(getattr(self.host, "merged", False), "a standing confirm merged another session's pull request once it turned draft: " + text)
+        self.assertEqual(rc, 1, text)
+
     # ---- one passing reviewer record on the live head is the proof for a code pull request, whatever its model
     def test_an_own_code_pr_whose_round_one_failed_and_a_sonnet_fix_verifier_passed_merges_under_standing(self):
         # the fail-then-fix cycle: a failed haiku review followed by a passing sonnet fix verifier ends review
@@ -23256,6 +23274,24 @@ class LaneOwnMerge(CloudSession):
         self.assertEqual(rc, 0, "a lane's confirm on another session's ready pull request was refused: " + out + err)
         self.assertTrue(self.host.merged, "a lane's confirm on another session's ready pull request did not merge: " + out + err)
         self.assertNotIn("Traceback", err)
+
+    def test_a_cloud_lane_confirm_of_another_sessions_pr_that_turns_draft_is_refused_and_marks_nothing(self):
+        # The first read sees a ready pull request, and the read under the lock sees a draft. The draft step would mark ready a pull request
+        # this lane does not own, so the confirm refuses it and marks nothing ready. A lane marks ready only its own draft.
+        self.assert_role_file()
+        self.assertNotIn(OWN_SESSION_LINK, OTHER_PR_BODY, "P7, the scope before the subject: the case's body names this session")
+        self.host.body = OTHER_PR_BODY
+        self.push_branch("lane/other")
+        self.host.branch = "lane/other"
+        self.assertFalse(getattr(self.host, "draft", False), "scope: the pull request is a draft before the run")
+        lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
+        self.turn_draft_once_locked(lock)
+        out, err = io.StringIO(), io.StringIO()
+        with self.cloud():
+            rc, text = self.run_merge_once("7", "--confirm", "--head", self.head("lane/other"), lock=lock, stdout=out, stderr=err)
+        self.assertEqual(self.host.readies, [], "a lane's confirm marked another session's pull request ready once it turned draft: " + text)
+        self.assertFalse(getattr(self.host, "merged", False), "a lane's confirm merged another session's pull request once it turned draft: " + text)
+        self.assertEqual(rc, 1, text)
 
     def test_a_near_miss_step_does_not_block_a_lane_confirm(self):
         # owner, 13:01 CST Dec 17, 2026, "any PR, correct.": the step names no pull request, so a step one letter off the branch does not refuse
@@ -38624,7 +38660,7 @@ class TakeOut(Env):
             self.assertEqual(merge.read_merge_record(self.co), {"role": "lane", "step": "other"}, "scope: the lane role does not read as the lane's record")
             rc, text = self.take_out()
         self.assertEqual(self.host.dequeued, [], "a lane took out a pull request its step does not carry: " + text)
-        self.assertIn("this session may merge only the pull request its own step carries", text, "the refusal does not name the step check: " + text)
+        self.assertIn("this session may act only on the pull request its own step carries", text, "the refusal does not name the step check: " + text)
         self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
         self.assertEqual(rc, 1, text)
 
