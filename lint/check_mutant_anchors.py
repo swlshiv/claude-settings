@@ -13,7 +13,7 @@ anchor. This read covers every anchor and case name in one pass, in a few second
 
 A row's required case name must also be held by its suite: the suite file, and for hooks/test_guard.py the section files of its
 SECTION_DIR (lint/rule_audit.py `section_dir`), read with the AST, never run. A name counts as held when it sits inside a string constant,
-a function or class name, or the text a template renders to (`"push: %s" % what`, an f-string, `"head, " + word[:40]`) whose holes each take text built from
+a function or class name, or the text a template renders to (`"push: %s" % what`, an f-string, `"head, " + word[:40]`) whose slots each take text built from
 the suite's strings (every 3-character slice of it sits in some string). A suite that cannot be read leaves its rows' names unchecked and the run prints an `UNKNOWN` line, never a clean read.
 
 Prints `PASS mutant anchor census: N mutants` and exits 0, or, when a suite is unread and no row is bad, only its `UNKNOWN` lines and exits 2, or one `FAIL` line per bad mutant (a row with too few fields counts) and a closing count line, naming its label, its target and the
@@ -53,9 +53,9 @@ def malformed_row(entry, index, table_file):
 GUARD_FAMILY = ("guard", "audit")
 
 
-GRAM = 3  # the slice length that `renders` reads a hole by
+GRAM = 3  # the slice length that `renders` reads a slot by
 MIN_LITERAL = 3  # a template counts only with a literal piece this long
-MIN_ANCHORED = 8  # the characters of a name that its template's literal text and whole-string holes must read
+MIN_ANCHORED = 8  # the characters of a name that its template's literal text and whole-string slots must read
 _SUITE_NAMES = {}  # suite path -> what suite_names returns, or None when the file cannot be read
 
 
@@ -118,14 +118,14 @@ def suite_names(suite):
 
 
 def renders(pieces, text, held):
-    """True when `text` sits inside a rendering of the template `pieces` of the suite `held` (suite_names). A hole renders a string of
-    the suite or, after literal text of the name, text built from them; a name wholly inside one hole is no template's name. The match
-    must also be anchored: the literal text it reads, plus each hole it fills with a whole string of the suite, adds up to MIN_ANCHORED
-    characters. Else `cp %s %s` would take any two words. Known limit: text added after the last literal still reads as a hole's."""
+    """True when `text` sits inside a rendering of the template `pieces` of the suite `held` (suite_names). A slot renders a string of
+    the suite or, after literal text of the name, text built from them; a name wholly inside one slot is no template's name. The match
+    must also be anchored: the literal text it reads, plus each slot it fills with a whole string of the suite, adds up to MIN_ANCHORED
+    characters. Else `cp %s %s` would take any two words. Known limit: text added after the last literal still reads as a slot's."""
     @functools.lru_cache(maxsize=None)
     def fill(visible, whole):
         """-> the characters of `visible` that count as anchored, or None when the suite cannot build it. `whole`: only a whole string of
-        the suite fills the hole, since the name opens inside it and no literal text before it says which template it is."""
+        the suite fills the slot, since the name opens inside it and no literal text before it says which template it is."""
         if not visible:
             return 0
         if visible in held.strings:
@@ -150,7 +150,7 @@ def renders(pieces, text, held):
                 return None
             more = walk(index + 1, 0, pos + len(piece), True)
             return None if more is None else more + len(piece)
-        best = fill(rest, False) if left else None  # the read ends inside this hole
+        best = fill(rest, False) if left else None  # the read ends inside this slot
         if index + 1 == len(pieces):
             return best
         following = pieces[index + 1]
@@ -252,6 +252,9 @@ def sweep_findings(mutations=None, sources=None, unread=None):
         except mutate_shared.AmbiguousMutant as error:
             bad.append("FAIL ambiguous anchor, %s in %s (sweep target %s, table %s): %s" % (error, sources[target], target, SWEEP_TABLE, label))
         else:
+            if not required:  # the mutation runner refuses a row with no case name (janitor/mutate_sweep.py mutation_parts)
+                bad.append("FAIL no required case name in %s (sweep target %s, table %s): %s" % (sources[target], target, SWEEP_TABLE, label))
+                continue
             suite = os.path.join(os.path.dirname(os.path.abspath(mutate_sweep.__file__)), mutate_sweep.SUITE_FOR_TARGET[target])
             missing = case_finding(label, suite, required, SWEEP_TABLE, unread)
             if missing:

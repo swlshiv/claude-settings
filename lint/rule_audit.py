@@ -282,10 +282,10 @@ _FORMAT_SPEC = re.compile(r"%(?:\([^)]*\))?[-#0+ ]*(?:\*|\d+)?(?:\.(?:\*|\d+))?[
 
 
 def label_pieces(arg, concat=False):
-    """The text a label argument renders to, as a list of pieces (a literal string, or None for a hole), or None when `arg` is no template.
+    """The text a label argument renders to, as a list of pieces (a literal string, or None for a slot), or None when `arg` is no template.
 
-    A `%` BinOp whose left operand is a literal string, or an f-string: `%%` is a literal `%`, each %-spec or f-string hole is None.
-    With `concat`, also a `+` chain with a literal string among its operands: each other operand is a hole, or its own pieces when it is
+    A `%` BinOp whose left operand is a literal string, or an f-string: `%%` is a literal `%`, each %-spec or f-string slot is None.
+    With `concat`, also a `+` chain with a literal string among its operands: each other operand is a slot, or its own pieces when it is
     a template. Adjacent literals are joined. Any other argument is no template.
     """
     pieces = []
@@ -331,7 +331,7 @@ def label_pieces(arg, concat=False):
 
 
 def _label_template(arg):
-    """(leading literal, anchored regex) for the text a registrar's label argument renders to, or None. Each hole is `.*`."""
+    """(leading literal, anchored regex) for the text a registrar's label argument renders to, or None. Each slot is `.*`."""
     pieces = label_pieces(arg)
     if pieces is None:
         return None
