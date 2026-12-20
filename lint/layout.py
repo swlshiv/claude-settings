@@ -949,7 +949,8 @@ if __name__ == "__main__":
     # unresolved account label, or unreadable or unwritable file.
     # python3 lint/layout.py account-label <label>: record this session's account UUID as <label> in
     # account-labels.json under the config folder. Exit 0 wrote it; 2 no UUID, bad label, or unreadable or unwritable map.
-    ROOT_VERBS = (WAITING_PAGE, "devices", "caution", SHARED_RESOURCES, ARTIFACTS, RECORD_BRANCH)
+    ROOT_VERBS = (WAITING_PAGE, "devices", "caution", SHARED_RESOURCES, ARTIFACTS)
+    ROOT_VERBS += (RECORD_BRANCH,)
     if len(sys.argv) == 3 and sys.argv[1] == "account-label":
         try:
             set_account_label(sys.argv[2])
