@@ -247,9 +247,12 @@ role_model_allow("role-model: explore in lowercase on sonnet with Audit: on line
            "Audit: check X")
 role_model_allow("role-model: Explore padded with spaces on sonnet with Audit: on line one is allowed", " Explore ", "sonnet",
            "Audit: check X")
-# A granted fourth pass runs on its round row's model, sonnet (decision agent-model-cap). Without that row the pass is refused
-# on sonnet. The control's line matches no marker, so the reviewer row refuses it with or without the row.
-role_model_allow("role-model: reviewer on sonnet with a granted Round 4 of 3 line is allowed",
+role_model_allow("role-model: reviewer on sonnet with a Round 2 of 3 line is allowed", "reviewer", "sonnet",
+           "Round 2 of 3. Re-check the diff.")
+role_model_allow("role-model: reviewer on sonnet with a Round 3 of 3 line is allowed", "reviewer", "sonnet",
+           "Round 3 of 3. Re-check the diff.")
+# A reviewer's row is sonnet, so a sonnet spawn sits at its row whatever its round line names.
+role_model_allow("role-model: reviewer on sonnet with a Round 4 of 3 line is allowed (its row is sonnet)",
            "reviewer", "sonnet", "Round 4 of 3. Re-check the diff.")
 # The row reads a round line on line three too: the same scan the step-up reads.
 role_model_allow("role-model: reviewer on sonnet with a Round 2 of 3 line three is allowed", "reviewer", "sonnet",
@@ -259,10 +262,10 @@ role_model_allow("role-model: builder on sonnet with no round line is allowed", 
 role_model_allow("role-model: designer on opus is allowed (standing grant)", "designer", "opus",
            "Draw the mockup.")
 role_model_allow("role-model: a role not in the table on sonnet is allowed", "scout", "sonnet", "Look around.")
-role_model_allow("role-model: test-author on haiku is allowed (its own row)", "test-author", "haiku",
-           "Write the failing cases.")
-role_model_allow("role-model: test-author on the full haiku id is allowed", "test-author", "claude-haiku-5-5",
-           "Write the failing cases.")
+role_floor_refuse("role-model: test-author on haiku is floor-denied (its row is sonnet)", "test-author", "haiku",
+           "Write the failing cases.", carries=("Sonnet is the floor for this role",))
+role_floor_refuse("role-model: test-author on the full haiku id is floor-denied", "test-author", "claude-haiku-5-5",
+           "Write the failing cases.", carries=("Sonnet is the floor for this role",))
 role_model_refuse("role-model: Plan on sonnet is denied (below its opus row)", "Plan", "sonnet", "Plan the change.",
                   carries=("drop the model field, and the spawn hook fills it",))
 # A row the fill cannot give: an opus row with no standing grant, so the fill puts no model (hook_fill_model reads no
@@ -606,9 +609,16 @@ def workflow_opus_override_check():
 # ---- D: no model. A call that names no model gets its row's model (section L, the fill), so the default env decides only a
 # spawn with no row: a spawn with no role has none, and is refused whatever the default is.
 role_model_refuse("role-model: a spawn with no role and no model is denied when the default is unset",
-          None, None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), lacks=ROLE_LACKS,
-          env=UNSET_DEFAULT)
-role_model_allow("role-model: test-author with no model is allowed when the default is unset (its file pins haiku)",
+          None, None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
+role_model_allow("role-model: a Task builder with no model is allowed when the default is unset, its row fills sonnet",
+          "builder", None, "Fix the failing case.", tool="Task", config=ROLE_UNPINNED_CFG, env=UNSET_DEFAULT)
+role_model_allow("role-model: builder with no model is allowed when the default is empty, its row fills sonnet",
+          "builder", None, "Fix the failing case.", config=ROLE_UNPINNED_CFG, env=EMPTY_DEFAULT)
+role_model_allow("role-model: builder with no model is allowed when the default is sonnet",
+           "builder", None, "Fix the failing case.", config=ROLE_UNPINNED_CFG, env=SONNET_DEFAULT)
+role_model_allow("role-model: reviewer with no model is allowed when the default is unset (its file pins sonnet)",
+           "reviewer", None, "Check the diff for typos.", env=UNSET_DEFAULT)
+role_model_allow("role-model: test-author with no model is allowed when the default is unset (its file pins sonnet)",
            "test-author", None, "Write the failing cases.", env=UNSET_DEFAULT)
 role_model_allow("role-model: a spawn with no role and no model is allowed when an agent file pins the role and no row names it",
            None, None, "Find the file.", config=ROLE_NO_ROW_PIN_CFG, env=UNSET_DEFAULT)
@@ -630,9 +640,11 @@ role_model_allow("role-model: a missing decision file never denies a builder wit
 # ---- F: the owner's override and the role row (item 127 pick a, Nov 1 17:25 CST; item 137 pick a, Nov 1 18:38 CST).
 # A refusal of a spawn above its row is liftable by the general override. The no-model refusal stays never-lifted, so
 # it spends no override. An Explore on Opus and a test-author on Opus are lifted by their own opus grants.
+# The test-author row is sonnet (owner, Dec 13 2026), so a sonnet spawn has no refusal to lift. An unranked model sits above
+# every row, so the row refuses it under agent-role-model, and an override lifts that one refusal.
 ROLE_OV_TEST_AUTHOR = role_input("test-author", "sonnet", "Write the failing cases.")
-# No subagent_type: the spawn hook fills a call that names a role from its row, so only a call with no role reaches the no-model refusal.
-ROLE_OV_NO_MODEL = role_input(None, None, "Fix the failing case.")
+ROLE_OV_ABOVE_ROW = role_input("test-author", "claude-mystery-9", "Write the failing cases.")
+ROLE_OV_NO_MODEL = role_input("builder", None, "Fix the failing case.")
 ROLE_OV_UNSET = {"CLAUDE_CODE_SUBAGENT_MODEL": None}
 
 
@@ -1314,10 +1326,9 @@ workflow_allow("role-model: fix check: Workflow reviewer on sonnet with the mark
                _step_flow("'%s. Re-run the cases.'" % FIX_MARKER, "agentType: 'reviewer', model: 'sonnet'"))
 # A fix verifier runs Sonnet, set per spawn, so Haiku is refused. The Sonnet floor judges it before the role row, and its
 # refusal names Sonnet and not Opus.
-add("role-model: fix verifier: reviewer on haiku with the marker is denied under roles-third-round-steps-up, names Sonnet",
-    "deny", "roles-third-round-steps-up", tool="Agent", config=ROLE_REAL_CFG,
-    carries=(FIX_VERIFIER_REASON, "Drop the model field: the spawn hook fills it."),
-    lacks=("Opus", "Spawn it with model", "does not fill"),
+add("role-model: fix verifier: reviewer on haiku with the marker is floor-denied, names Sonnet and not Opus",
+    "deny", "agent-model-floor", tool="Agent", config=ROLE_REAL_CFG, carries=("Sonnet is the floor for this role",),
+    lacks=("Opus",),
     **role_input("reviewer", "haiku", FIX_MARKER + ". Re-run the cases."))
 role_model_allow("role-model: fix check: reviewer on sonnet with no marker is allowed (its row is sonnet)",
                  "reviewer", "sonnet", "Check the diff for typos.")
@@ -1389,6 +1400,134 @@ FLIPPED_GUARD = flipped_guard_path("round-one-free", 'ROLE_REVIEWER_FREE_ROUNDS 
 # (decision agent-model-cap, the round rows). A `Guard or check:` line in the brief lifts no row and changes no verdict. The
 # `1` row is sonnet in this fixture, so these cases read the row whatever the live record holds. Section K reads the live record.
 ROUND_TABLE_HEAD = "| Role | Round | Model | Effort |\n|---|---|---|---|\n"
+ROLE_GUARD_SONNET_CFG = role_config("guardsonnet", role_table(
+    "guardsonnet", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 1 guard | sonnet | xhigh |\n"))
+
+
+def guard_row_allow(name, role, model, prompt, tool="Agent", env=None):
+    """role_model_allow on the sonnet `1 guard` fixture."""
+    role_model_allow(name, role, model, prompt, tool=tool, config=ROLE_GUARD_SONNET_CFG, env=env)
+
+
+def guard_row_refuse(name, role, model, prompt, tool="Agent", carries=(ROLE_REMEDY,), lacks=ROLE_LACKS, env=None):
+    """role_model_refuse on the sonnet `1 guard` fixture."""
+    role_model_refuse(name, role, model, prompt, tool=tool, config=ROLE_GUARD_SONNET_CFG, carries=carries, lacks=lacks,
+                      env=env)
+
+
+def workflow_guard_row_allow(name, script):
+    """workflow_allow on the sonnet `1 guard` fixture."""
+    add(name, "allow", tool="Workflow", config=ROLE_GUARD_SONNET_CFG, script=script)
+
+
+def workflow_guard_row_refuse(name, script, rule="agent-model-cap", carries=(), lacks=()):
+    """workflow_refuse on the sonnet `1 guard` fixture."""
+    add(name, "deny", rule, tool="Workflow", config=ROLE_GUARD_SONNET_CFG, carries=carries, lacks=lacks, script=script)
+
+
+REVIEW_GUARD_MARKER = "Guard or check: yes"  # the review record's line; see the header above
+GUARD_NO_LINE = "Guard or check: no"
+
+
+# A reviewer on Sonnet passes with the marker at a line start: on line 1 or later, on any round, with text after it on
+# its line, and as a whole brief. A Haiku reviewer with the marker is refused at the step-up, below.
+guard_row_allow("role-model: reviewer on sonnet with the guard marker on line 1 is allowed", "reviewer", "sonnet",
+                 REVIEW_GUARD_MARKER + "\nCheck the guard diff.")
+guard_row_allow("role-model: reviewer on sonnet with the guard marker on line 3 is allowed", "reviewer", "sonnet",
+                 "Check the diff.\nThe lane is c204.\n" + REVIEW_GUARD_MARKER)
+guard_row_allow("role-model: reviewer on sonnet on Round 1 with the guard marker is allowed (round 1 runs on Sonnet "
+                 "for a guard diff)", "reviewer", "sonnet", "Round 1 of 3. Check the guard diff.\n" + REVIEW_GUARD_MARKER)
+guard_row_allow("role-model: reviewer on sonnet with text after the guard marker on its line is allowed (it starts "
+                 "with the marker)", "reviewer", "sonnet", REVIEW_GUARD_MARKER + ". The diff edits the guard.")
+guard_row_allow("role-model: reviewer on sonnet whose whole brief is the guard marker is allowed", "reviewer", "sonnet",
+                 REVIEW_GUARD_MARKER)
+guard_row_allow("role-model: reviewer on sonnet with the guard marker at the end of a 400-line brief is allowed",
+                 "reviewer", "sonnet", "Check the diff.\n" * 399 + REVIEW_GUARD_MARKER)
+guard_row_allow("role-model: reviewer on sonnet as a Task with the guard marker is allowed", "reviewer", "sonnet",
+                 REVIEW_GUARD_MARKER + "\nCheck the guard diff.", tool="Task")
+# A guard-marked first-round reviewer below its `1 guard` row (sonnet) is refused at the step-up. The reason is a literal
+# here, never read from the guard, and it names the row's model.
+add("role-model: reviewer on haiku with the guard marker is floor-denied (the Sonnet floor, before the step-up)",
+    "deny", "agent-model-floor", tool="Agent", config=ROLE_GUARD_SONNET_CFG,
+    carries=("Sonnet is the floor for this role",),
+    **role_input("reviewer", "haiku", REVIEW_GUARD_MARKER + "\nCheck the guard diff."))
+# The reviewer's row and its guard row are both sonnet, so a blank or missing model on a guard-marked reviewer runs
+# sonnet and passes. The guard marker lifts nothing a sonnet reviewer can reach.
+add("role-model: round 1 reviewer with the guard marker and a blank model is allowed (its row and guard row are sonnet)",
+    "allow", config=ROLE_GUARD_SONNET_CFG, tool="Agent", env=UNSET_DEFAULT,
+    **role_input("reviewer", "  ", REVIEW_GUARD_MARKER + "\nCheck the guard diff."))
+add("role-model: round 1 reviewer with the guard marker and no model field is allowed (its row and guard row are sonnet)",
+    "allow", config=ROLE_GUARD_SONNET_CFG, tool="Agent", env=UNSET_DEFAULT,
+    **role_input("reviewer", None, REVIEW_GUARD_MARKER + "\nCheck the guard diff."))
+# A marker line may start with leading blanks: the brief table's line-start rows allow them, and a brief indents its
+# template line. The first-pass brief is the case, since only the marker lifts Sonnet there.
+guard_row_allow("role-model: reviewer on sonnet on Round 1 with the guard marker after two spaces is allowed", "reviewer",
+                 "sonnet", "Round 1 of 3. Check the guard diff.\n  " + REVIEW_GUARD_MARKER)
+guard_row_allow("role-model: reviewer on sonnet on Round 1 with the guard marker after four spaces is allowed", "reviewer",
+                 "sonnet", "Round 1 of 3. Check the guard diff.\n    " + REVIEW_GUARD_MARKER)
+guard_row_allow("role-model: reviewer on sonnet on Round 1 with the guard marker after a tab is allowed", "reviewer",
+                 "sonnet", "Round 1 of 3. Check the guard diff.\n\t" + REVIEW_GUARD_MARKER)
+
+# Owner, Dec 13 2026: a sonnet reviewer is at its row, so the marker's form no longer decides its verdict. These pins hold
+# that each form of the marker, and each near miss, is allowed on sonnet. A form that is not a marker reads no value.
+guard_row_allow("role-model: reviewer on sonnet with Guard or check: no is allowed (its row is sonnet)", "reviewer", "sonnet",
+                 "Check the docs diff.\n" + GUARD_NO_LINE)
+guard_row_allow("role-model: reviewer on sonnet with the guard marker mid-line is allowed (its row is sonnet)", "reviewer",
+                 "sonnet", "Check the diff. " + REVIEW_GUARD_MARKER)
+# A model the table does not rank sits above every row, so the marker lifts it no more than a Round N line does.
+guard_row_refuse("role-model: reviewer on an unranked model with the guard marker is denied (claude-mystery-9 is above "
+                  "the row)", "reviewer", "claude-mystery-9", REVIEW_GUARD_MARKER + "\nCheck the guard diff.")
+# A fenced block is quoted text, as cite-by-id reads it, so a marker line inside one is no marker. A fence that closes
+# before the marker line leaves the marker a line of the brief, so it counts.
+guard_row_allow("role-model: reviewer on sonnet whose only guard marker line sits inside a ``` fence is allowed (its row is sonnet)",
+                 "reviewer", "sonnet", "Check the docs diff.\n" + MD_FENCE + "\n" + REVIEW_GUARD_MARKER + "\n" + MD_FENCE)
+guard_row_allow("role-model: reviewer on sonnet whose guard marker follows a closed ``` fence is allowed", "reviewer",
+                 "sonnet", "Check the guard diff.\n" + MD_FENCE + "\nsome code\n" + MD_FENCE + "\n" + REVIEW_GUARD_MARKER)
+guard_row_allow("role-model: reviewer on sonnet with the guard marker in lowercase is allowed (its row is sonnet)",
+                 "reviewer", "sonnet", REVIEW_GUARD_MARKER.lower())
+# A `|`, a `-` or a letter after yes (the template line `Guard or check: yes|no`, `yesterday`, `yes-ish`) is not the value yes.
+guard_row_allow("role-model: reviewer on sonnet with the template line Guard or check: yes|no is allowed (its row is sonnet)",
+                 "reviewer", "sonnet", "Check the docs diff.\nGuard or check: yes|no")
+guard_row_allow("role-model: reviewer on sonnet with Guard or check: yesterday is allowed (its row is sonnet)",
+                 "reviewer", "sonnet", "Check the docs diff.\nGuard or check: yesterday")
+guard_row_allow("role-model: reviewer on sonnet with Guard or check: yes alone on its line is allowed",
+                 "reviewer", "sonnet", "Check the guard diff.\n" + REVIEW_GUARD_MARKER)
+guard_row_allow("role-model: reviewer on sonnet with Guard or check: yes and a trailing space is allowed",
+                 "reviewer", "sonnet", "Check the guard diff.\n" + REVIEW_GUARD_MARKER + " \nThe lane is c204.")
+guard_row_allow("role-model: reviewer on sonnet with Guard or check: yes then a parenthesis is allowed",
+                 "reviewer", "sonnet", "Check the guard diff.\n" + REVIEW_GUARD_MARKER + " (`hooks/`)")
+guard_row_allow("role-model: reviewer on sonnet with Guard or check: yes then a full stop is allowed",
+                 "reviewer", "sonnet", "Check the guard diff.\n" + REVIEW_GUARD_MARKER + ".")
+guard_row_allow("role-model: reviewer on sonnet with Guard or check: yes then a tab and text is allowed",
+                 "reviewer", "sonnet", "Check the guard diff.\n" + REVIEW_GUARD_MARKER + "\tThe diff edits the guard.")
+# A CRLF brief ends every line `\r\n`, so its marker line ends `yes\r`. The CR after yes is a line end, not text after it.
+guard_row_allow("role-model: reviewer on sonnet with a CRLF brief whose Guard or check: yes line ends CR is allowed",
+                 "reviewer", "sonnet", "Check the guard diff.\r\n" + REVIEW_GUARD_MARKER + "\r\nThe lane is c204.\r\n")
+guard_row_allow("role-model: reviewer on sonnet with the indented template line Guard or check: yes|no is allowed (its row is sonnet)",
+                 "reviewer", "sonnet", "Check the docs diff.\n    Guard or check: yes|no")
+guard_row_allow("role-model: reviewer on sonnet with a bulleted Guard or check: yes is allowed (its row is sonnet)", "reviewer",
+                 "sonnet", "Check the docs diff.\n- " + REVIEW_GUARD_MARKER)
+# Opus stays refused under agent-model-cap, marker or not.
+role_opus_refuse("role-model: reviewer on opus with the guard marker is denied under agent-model-cap", "reviewer", "opus",
+                 REVIEW_GUARD_MARKER + "\nCheck the guard diff.")
+# The marker reads for a reviewer only. A test-author on its sonnet row is allowed with the marker, and no refusal names it.
+role_model_allow("role-model: test-author on sonnet with the guard marker is allowed (its row is sonnet, the marker is not read)",
+                 "test-author", "sonnet", "Write the failing cases.\n" + REVIEW_GUARD_MARKER)
+role_model_refuse("role-model: Explore on sonnet with the guard marker and no Audit: is denied, and names no guard marker",
+                  "Explore", "sonnet", "Find where X is defined.\n" + REVIEW_GUARD_MARKER,
+                  carries=(EXPLORE_MARKER,), lacks=ROLE_LACKS + (REVIEW_GUARD_MARKER,))
+
+# A Workflow agent() call faces the same reading: a reviewer on Sonnet with the marker at a line start passes, and the
+# marker mid-line, a `no` value, or Opus does not.
+workflow_guard_row_allow("role-model: Workflow reviewer on sonnet with the guard marker on line 1 is allowed",
+               _step_flow("'%s. Check the guard diff.'" % REVIEW_GUARD_MARKER, "agentType: 'reviewer', model: 'sonnet'"))
+workflow_guard_row_allow("role-model: Workflow reviewer on sonnet with the guard marker mid-line is allowed (its row is sonnet)",
+                _step_flow("'Check the guard diff. %s'" % REVIEW_GUARD_MARKER, "agentType: 'reviewer', model: 'sonnet'"))
+workflow_guard_row_allow("role-model: Workflow reviewer on sonnet with Guard or check: no is allowed (its row is sonnet)",
+                _step_flow("'%s. Check the docs.'" % GUARD_NO_LINE, "agentType: 'reviewer', model: 'sonnet'"))
+workflow_refuse("role-model: Workflow reviewer on opus with the guard marker is denied under agent-model-cap",
+                _step_flow("'%s. Check the guard diff.'" % REVIEW_GUARD_MARKER, "agentType: 'reviewer', model: 'opus'"))
+
 ROLE_ONE_SONNET_CFG = role_config("onesonnet", role_table(
     "onesonnet", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 1 | sonnet | xhigh |\n"))
 GUARD_LINE_YES = "Guard or check: yes"  # a literal brief line: the guard reads no such line as a lift, or as a remedy
@@ -1425,21 +1564,20 @@ role_model_allow("role-model: round 2 reviewer on sonnet is allowed (round 2 kee
 role_model_allow("role-model: fix check reviewer on sonnet is allowed (the fix verifier row is sonnet)",
                  "reviewer", "sonnet", "Fix check. Confirm the fix to the named finding.\n" + GUARD_LINE_YES)
 # A Haiku reviewer on the first round is refused at the step-up, whatever its guard line says. The Opus spawn is refused under agent-model-cap.
-add("role-model: reviewer on haiku on round 1 is denied at the step-up (its 1 row is sonnet)",
-    "deny", STEP_UP, tool="Agent", config=ROLE_ONE_SONNET_CFG, carries=(GUARD_STEP_UP_SONNET,), lacks=("Spawn it with model",),
+add("role-model: reviewer on haiku on round 1 is denied at the Sonnet floor (its 1 row is sonnet)",
+    "deny", "agent-model-floor", tool="Agent", config=ROLE_ONE_SONNET_CFG, carries=("Sonnet is the floor for this role.",), lacks=("Spawn it with model",),
     **role_input("reviewer", "haiku", "Check the diff for typos.\n" + GUARD_LINE_YES))
-add("role-model: round 1 reviewer with a blank model is denied at the step-up (its 1 row is sonnet)",
-    "deny", STEP_UP, tool="Agent", config=ROLE_ONE_SONNET_CFG, env=UNSET_DEFAULT,
+add("role-model: round 1 reviewer with a blank model is allowed on the sonnet round 1 row, the fill gives it sonnet",
+    "allow", tool="Agent", config=ROLE_ONE_SONNET_CFG, env=UNSET_DEFAULT,
     **role_input("reviewer", "  ", "Check the diff for typos."))
-add("role-model: round 1 reviewer with no model field is denied at the step-up (its 1 row is sonnet)",
-    "deny", STEP_UP, tool="Agent", config=ROLE_ONE_SONNET_CFG, env=UNSET_DEFAULT,
+add("role-model: round 1 reviewer with no model field is allowed on the sonnet round 1 row, the fill gives it sonnet",
+    "allow", tool="Agent", config=ROLE_ONE_SONNET_CFG, env=UNSET_DEFAULT,
     **role_input("reviewer", None, "Check the diff for typos."))
 role_opus_refuse("role-model: reviewer on opus with a guard or check yes line is denied under agent-model-cap", "reviewer", "opus",
                  "Check the guard diff.\n" + GUARD_LINE_YES)
 # The lift is the reviewer's row alone. Other roles stay refused, and their refusals name no guard line.
-role_model_refuse("role-model: test-author on sonnet with a guard or check yes line is denied, and names no guard line",
-                  "test-author", "sonnet", "Write the failing cases.\n" + GUARD_LINE_YES,
-                  lacks=ROLE_LACKS + (GUARD_LINE_YES,))
+role_model_allow("role-model: test-author on sonnet with a guard or check yes line is allowed, the line lifts nothing and changes no row",
+                 "test-author", "sonnet", "Write the failing cases.\n" + GUARD_LINE_YES)
 role_model_refuse("role-model: Explore on sonnet with a guard or check yes line and no Audit: is denied, and names no guard line",
                   "Explore", "sonnet", "Find where X is defined.\n" + GUARD_LINE_YES,
                   carries=(EXPLORE_MARKER,), lacks=ROLE_LACKS + (GUARD_LINE_YES,))
@@ -1454,49 +1592,30 @@ workflow_refuse("role-model: Workflow reviewer on opus is denied under agent-mod
 # keeps the verdicts the role row and the step-up give.
 ROUND_HAIKU_TWO_POINTER = role_table("roundhaiku", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 2 | haiku | high |\n")
 ROUND_HAIKU_TWO_CFG = role_config("roundhaiku", ROUND_HAIKU_TWO_POINTER)
-# Case 3: the record's second-round row names haiku, so a second-round reviewer on haiku is allowed. Without that row, the
-# constant step-up refuses it, so this case passes only because the row lifts that refusal.
-role_model_allow("role-model: round row: a record whose reviewer round 2 row names haiku lets a round 2 reviewer run haiku",
-                 "reviewer", "haiku", "Round 2 of 3. Re-check the diff.", config=ROUND_HAIKU_TWO_CFG)
-# The second-round row does not open the first round: a first-round reviewer on sonnet with no first-round row takes the fallback, haiku.
-role_model_refuse("role-model: round row: a record whose reviewer round 2 row names haiku still denies a round 1 reviewer on sonnet",
-                  "reviewer", "sonnet", "Round 1 of 3. Check the diff.", config=ROUND_HAIKU_TWO_CFG,
-                  carries=(ROLE_REMEDY,))
-# The record's first-round row names sonnet, so a first-round reviewer on sonnet is allowed by that row.
-ROUND_SONNET_ONE_POINTER = role_table("roundsonnetone", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 1 | sonnet | xhigh |\n")
-ROUND_SONNET_ONE_CFG = role_config("roundsonnetone", ROUND_SONNET_ONE_POINTER)
-role_model_allow("role-model: round 1 row: a record whose reviewer round 1 row names sonnet lets a round 1 reviewer run sonnet",
-                 "reviewer", "sonnet", "Check the diff for typos.", config=ROUND_SONNET_ONE_CFG)
-# The record's third-round row names haiku, the reviewer's own row, so a third-round reviewer on sonnet is not lifted. The step-up
-# does not decide first: the third round is not the exact round, and sonnet is not below haiku. The table read in role_model_one
-# decides it.
+# Case 3: the record's second-round row names haiku, but the Sonnet floor refuses a reviewer on haiku whatever a round row
+# says (owner, Dec 13 2026: haiku is for Explore and record-writer only). The round row cannot lift the floor.
+role_floor_refuse("role-model: round row: a record whose reviewer round 2 row names haiku still floor-denies a round 2 reviewer on haiku",
+                  "reviewer", "haiku", "Round 2 of 3. Re-check the diff.", config=ROUND_HAIKU_TWO_CFG,
+                  carries=("Sonnet is the floor for this role",))
+# The same record does not open the first round without the guard marker: the first-round row does not lift an unmarked brief.
+role_model_allow("role-model: round row: a record whose reviewer round 2 row names haiku does not deny an unmarked round 1 "
+                 "reviewer on sonnet (its row is sonnet)", "reviewer", "sonnet", "Round 1 of 3. Check the diff.",
+                 config=ROUND_HAIKU_TWO_CFG)
+# A round row only lifts a reviewer above its row. The record's third-round row names haiku, below the reviewer's sonnet row,
+# so it lowers nothing: a third-round reviewer on sonnet is allowed (owner, Dec 13 2026: reviewer row sonnet).
 ROUND_HAIKU_THREE_POINTER = role_table("roundhaikuthree", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 3 | haiku | xhigh |\n")
 ROUND_HAIKU_THREE_CFG = role_config("roundhaikuthree", ROUND_HAIKU_THREE_POINTER)
-role_model_refuse("role-model: round row: a record whose reviewer round 3 row names haiku denies a round 3 reviewer on sonnet",
-                  "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_HAIKU_THREE_CFG,
-                  carries=(ROLE_REMEDY, "`Round 2 of 3`"), lacks=ROLE_LACKS + ("`Round 3 of 3`",))
-# The record's first-round row names sonnet, above the reviewer's haiku row, so the first round is among the free rounds. The
-# third-round row names haiku, so a brief that names the third round is refused under this rule. The refusal then says the test-author runs on
-# its role's model, and no first-round sentence: that sentence holds only while no first-round row is above the reviewer's row.
-ROUND_SONNET_ONE_HAIKU_THREE_POINTER = role_table("roundsonethreehaiku", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD
-                                                  + "| reviewer | 1 | sonnet | xhigh |\n| reviewer | 3 | haiku | xhigh |\n")
-ROUND_SONNET_ONE_HAIKU_THREE_CFG = role_config("roundsonethreehaiku", ROUND_SONNET_ONE_HAIKU_THREE_POINTER)
-role_model_refuse("role-model: round 1 free: reviewer on sonnet on Round 3 of 3, with a sonnet round 1 row, is denied with the test-author note",
-                  "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_SONNET_ONE_HAIKU_THREE_CFG,
-                  carries=(ROLE_REMEDY, TEST_AUTHOR_SENTENCE, "`Round 1 of 3`", "`Round 2 of 3`"),
-                  lacks=ROLE_LACKS + (ROUND_ONE_SENTENCE,))
+role_model_allow("role-model: round row: a record whose reviewer round 3 row names haiku does not lower a round 3 reviewer on sonnet",
+                 "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_HAIKU_THREE_CFG)
 
 # Case 4: with no decision record the round rows read as absent, and the spawn passes on the fallback rows.
 role_model_allow("role-model: no decision record, a reviewer round 1 on sonnet passes silently",
                  "reviewer", "sonnet", "Round 1 of 3. Check the diff.", config=ROLE_MISSING_CFG)
 # A missing record must not turn the step-up's refusal of a second-round reviewer on haiku into an allow. The constant
 # refuses it, and the record's absence changes nothing. The round-row reader must keep this refusal.
-add("role-model: no decision record still refuses a round 2 reviewer on haiku at the step-up", "deny", STEP_UP,
-    tool="Agent", config=ROLE_MISSING_CFG,
-    carries=("Reviewer round 2 runs on Sonnet.", "The spawn hook does not fill that model for this call."),
-    lacks=("Drop the model field",), **role_input("reviewer", "haiku", "Round 2 of 3. Re-check the diff."))
-
-
+add("role-model: no decision record still refuses a round 2 reviewer on haiku (the floor)", "deny", "agent-model-floor",
+    tool="Agent", config=ROLE_MISSING_CFG, carries=("Sonnet is the floor for this role",),
+    **role_input("reviewer", "haiku", "Round 2 of 3. Re-check the diff."))
 # ---- L: the spawn hook fills a call's model and effort from its row (owner item 1180, ruling own-spawn-guard-fills-effort;
 # decision agent-model-cap, "the fill"). A call that names no model gets its row's model, and a call that names no effort gets
 # its row's effort, as one updatedInput the guard prints with no permissionDecision. An allowed call, or one an override lifts,
@@ -1621,13 +1740,13 @@ def fill_check(spawn, expect, config=ROLE_REAL_CFG, env=None, tool="Agent"):
     return check
 
 
-def refused_check(spawn, config=ROLE_REAL_CFG, env=None):
+def refused_check(spawn, config=ROLE_REAL_CFG, env=None, rule=ROLE_MODEL_RULE):
     """A check: the call is refused under the role rule, and the guard prints no updatedInput for it."""
     def check():
         case = role_case(config, spawn, "Agent", env)
         got, reason = decide(case)
-        if got != "deny" or ROLE_MODEL_RULE not in reason:
-            return False, "the call was %s (%s), want a refusal under %s" % (got, reason[:90], ROLE_MODEL_RULE)
+        if got != "deny" or rule not in reason:
+            return False, "the call was %s (%s), want a refusal under %s" % (got, reason[:90], rule)
         if updated_input(case.get("stdout", "")) is not None:
             return False, "the refused call printed an updatedInput: a rewrite went out with a refusal"
         return True, "refused under %s, and no updatedInput" % ROLE_MODEL_RULE
@@ -1717,8 +1836,8 @@ FILL_CHECKS = (
                 lambda: (FILL_KEPT, round_of("reviewer", 3)[1]))),
     ("role-model: fill: test-author on sonnet, lifted by an override, is filled from its row",
      override_fill_check),
-    ("role-model: fill: a refused test-author on sonnet gets no updatedInput",
-     refused_check(role_input("test-author", "sonnet", "Write the failing cases."))),
+    ("role-model: fill: a refused test-author on haiku gets no updatedInput",
+     refused_check(role_input("test-author", "haiku", "Write the failing cases."), rule="agent-model-floor")),
     ("role-model: fill: a decision record that cannot be read fills nothing and refuses nothing",
      unread_no_fill_check),
 )
@@ -1735,27 +1854,26 @@ add("role-model: fill: a builder that names its own sonnet and high effort is al
 # so that row decides them: each refusal below holds only while the row reads haiku. Section I holds the first-round row's own
 # reading, on a sonnet fixture, so it holds whatever the live row says. The Haiku and no-model allows are in section
 # 28508's step-up block.
-# A first-round reviewer on Sonnet is refused with a guard or check line, with or without the brief's round line: the row
-# is haiku, and no line lifts it above Haiku.
-role_model_refuse("role-model: round 1 reviewer on sonnet with a guard or check yes line is denied (the live round 1 row is haiku)",
-                  "reviewer", "sonnet", "Check the guard diff.\n" + GUARD_LINE_YES)
-role_model_refuse("role-model: round 1 reviewer on sonnet with a Round 1 line is denied (the live round 1 row is haiku)",
-                  "reviewer", "sonnet", "Round 1 of 3. Check the guard diff.\n" + GUARD_LINE_YES)
-workflow_refuse("role-model: Workflow round 1 reviewer on sonnet is denied under agent-role-model (the live round 1 row is haiku)",
-                _step_flow("'Check the guard diff.'", "agentType: 'reviewer', model: 'sonnet'"),
-                rule=ROLE_MODEL_RULE, carries=(ROLE_REMEDY,), lacks=ROLE_LACKS)
-# With no round rows in the record, the fallback row stands in for the first-round row, so the fallback must read haiku too.
-role_model_refuse("role-model: round 1 reviewer on sonnet is denied with no round rows (the fallback row is haiku)",
-                  "reviewer", "sonnet", "Check the guard diff.\n" + GUARD_LINE_YES, config=ROLE_UNPINNED_CFG)
-# Controls: a second round and a fix check keep their sonnet rows, with a guard line on either.
-role_model_allow("role-model: round 2 reviewer on sonnet with a guard or check yes line is allowed (round 2 keeps its sonnet row)",
-                 "reviewer", "sonnet", "Round 2 of 3. Check the guard diff.\n" + GUARD_LINE_YES)
-role_model_allow("role-model: fix check reviewer on sonnet with a guard or check yes line on line two is allowed (the fix verifier row "
-                 "is sonnet)", "reviewer", "sonnet", "Fix check. Confirm the fix to the named finding.\n" + GUARD_LINE_YES)
-# The refusal of a first-round reviewer names no guard line lift: no line lifts it above Haiku.
-role_model_refuse("role-model: round 1 reviewer on sonnet is denied, and its remedy names no guard or check line lift",
-                  "reviewer", "sonnet", "Check the guard diff.", carries=(ROLE_REMEDY, ROUND_MARKER) + FREE_ROUND_MARKERS,
-                  lacks=ROLE_LACKS + (GUARD_LINE_YES,))
+# A first-round reviewer on Sonnet is refused with the marker, with or without the brief's round line: the marker lifts
+# nothing above Haiku.
+role_model_allow("role-model: round 1 reviewer on sonnet with the guard marker is allowed (the live 1 guard row is sonnet)",
+                 "reviewer", "sonnet", REVIEW_GUARD_MARKER + "\nCheck the guard diff.")
+role_model_allow("role-model: round 1 reviewer on sonnet with a Round 1 line and the guard marker is allowed (the live 1 guard "
+                 "row is sonnet)", "reviewer", "sonnet", "Round 1 of 3. Check the guard diff.\n" + REVIEW_GUARD_MARKER)
+workflow_allow("role-model: Workflow round 1 reviewer on sonnet with the guard marker is allowed (its row is sonnet)",
+               _step_flow("'%s. Check the guard diff.'" % REVIEW_GUARD_MARKER, "agentType: 'reviewer', model: 'sonnet'"))
+# With no round rows in the record, the fallback row stands in for the `1 guard` row, and that fallback reads sonnet.
+role_model_allow("role-model: round 1 reviewer on sonnet with the guard marker is allowed with no round rows (the fallback row "
+                 "is sonnet)", "reviewer", "sonnet", REVIEW_GUARD_MARKER + "\nCheck the guard diff.", config=ROLE_UNPINNED_CFG)
+# Controls: a second round and a fix check keep their sonnet rows, with the marker on either.
+role_model_allow("role-model: round 2 reviewer on sonnet with the guard marker is allowed (round 2 keeps its sonnet row)",
+                 "reviewer", "sonnet", "Round 2 of 3. Check the guard diff.\n" + REVIEW_GUARD_MARKER)
+role_model_allow("role-model: fix check reviewer on sonnet with the guard marker on line two is allowed (the fix verifier row is "
+                 "sonnet)", "reviewer", "sonnet", "Fix check. Confirm the fix to the named finding.\n" + REVIEW_GUARD_MARKER)
+# The refusal of a first-round reviewer with no marker names no marker lift: the marker lifts nothing above Haiku, so naming it
+# sends the agent back to the same refusal.
+role_model_allow("role-model: round 1 reviewer on sonnet with no marker is allowed (its row is sonnet)",
+                 "reviewer", "sonnet", "Check the guard diff.")
 
 
 LOG_CHECKS = LOG_CHECKS + tuple(LOG_CHECKS_EXTRA)
@@ -2733,3 +2851,121 @@ LOG_CHECKS = LOG_CHECKS + ((PW_PROBE_LABEL, pw_probe_check),)
 
 
 # --------------------------------------------------------------------------- the simulator boot rules
+
+
+ROUND_SONNET_ONE_POINTER = role_table("roundsonnetone", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD + "| reviewer | 1 | sonnet | xhigh |\n")
+
+ROUND_SONNET_ONE_CFG = role_config("roundsonnetone", ROUND_SONNET_ONE_POINTER)
+
+ROUND_SONNET_ONE_HAIKU_THREE_POINTER = role_table("roundsonethreehaiku", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD
+                                                  + "| reviewer | 1 | sonnet | xhigh |\n| reviewer | 3 | haiku | xhigh |\n")
+
+ROUND_SONNET_ONE_HAIKU_THREE_CFG = role_config("roundsonethreehaiku", ROUND_SONNET_ONE_HAIKU_THREE_POINTER)
+
+
+
+role_model_refuse("role-model: general-purpose with no model is denied when the default is unset",
+          "general-purpose", None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,),
+          env=UNSET_DEFAULT)
+
+role_model_refuse("role-model: claude with no model is denied when the default is unset",
+          "claude", None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
+
+role_model_allow("role-model: Explore with no model is allowed when the default is unset (its file pins haiku)",
+           "Explore", None, "Audit the glossary for meaning drift.", env=UNSET_DEFAULT)
+
+role_model_allow("role-model: general-purpose with no model is allowed when the default is unset (its file pins sonnet)",
+           "general-purpose", None, "Find the file.", env=UNSET_DEFAULT)
+
+role_model_allow("role-model: claude with no model is allowed when the default is unset (its file pins sonnet)",
+           "claude", None, "Find the file.", env=UNSET_DEFAULT)
+
+def review_log_guard_line():
+    """The `Guard or check: yes` line merge/merge.py review_body writes for a guard or check change, read from the writer
+    so this file holds no copy of the text."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("merge_tool_guard_line", os.path.join(REPO, "merge", "merge.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    body = module.review_body(1, "0" * 40, "normal", "yes", [], "zero")
+    return next(line for line in body.splitlines() if line.startswith("Guard or check:"))
+
+role_model_allow("role-model: no decision record, a reviewer round 1 on sonnet with the guard marker passes silently",
+                 "reviewer", "sonnet", "Round 1 of 3. Check the guard diff.\n" + REVIEW_GUARD_MARKER, config=ROLE_MISSING_CFG)
+
+add("prior-work: a record-writer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("record-writer", "haiku", "Record the decision."))
+
+add("prior-work: a record-writer spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
+    **role_input("record-writer", "haiku", "Record the decision.\n" + PW_NONE_FOR))
+
+add("prior-work: a builder spawn whose none found for prune is allowed when its brief has one root and its --prior-work run holds prune",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+    **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+role_model_allow("role-model: reviewer on sonnet with a granted Round 4 of 3 line is allowed",
+           "reviewer", "sonnet", "Round 4 of 3. Re-check the diff.")
+
+
+
+
+
+
+role_model_allow("role-model: test-author with no model is allowed when the default is unset (its file pins haiku)",
+           "test-author", None, "Write the failing cases.", env=UNSET_DEFAULT)
+
+def role_list_haiku_check():
+    pointer = role_list_pointer("listdrift-test-author", role_list_table({"test-author": "sonnet"}))
+    return role_drift_names_check(pointer, ("test-author", "HAIKU_ROLES"), "test-author moved to a sonnet row")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+role_model_allow("role-model: round 1 row: a record whose reviewer round 1 row names sonnet lets a round 1 reviewer run sonnet",
+                 "reviewer", "sonnet", "Check the diff for typos.", config=ROUND_SONNET_ONE_CFG)
+
+role_model_refuse("role-model: round row: a record whose reviewer round 3 row names haiku denies a round 3 reviewer on sonnet",
+                  "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_HAIKU_THREE_CFG,
+                  carries=(ROLE_REMEDY, "`Round 2 of 3`"), lacks=ROLE_LACKS + ("`Round 3 of 3`",))
+
+role_model_refuse("role-model: round 1 free: reviewer on sonnet on Round 3 of 3, with a sonnet round 1 row, is denied with the test-author note",
+                  "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_SONNET_ONE_HAIKU_THREE_CFG,
+                  carries=(ROLE_REMEDY, TEST_AUTHOR_SENTENCE, "`Round 1 of 3`", "`Round 2 of 3`"),
+                  lacks=ROLE_LACKS + (ROUND_ONE_SENTENCE,))
+
+
+
+
+
+
+role_model_allow("role-model: round 2 reviewer on sonnet with a guard or check yes line is allowed (round 2 keeps its sonnet row)",
+                 "reviewer", "sonnet", "Round 2 of 3. Check the guard diff.\n" + GUARD_LINE_YES)
+
+role_model_allow("role-model: fix check reviewer on sonnet with a guard or check yes line on line two is allowed (the fix verifier row "
+                 "is sonnet)", "reviewer", "sonnet", "Fix check. Confirm the fix to the named finding.\n" + GUARD_LINE_YES)
+
