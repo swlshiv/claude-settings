@@ -252,16 +252,16 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        and the reason names it, unless the brief or prompt says `continues #N` or `replaces #N`, or the
                        target carries the step. A pull request read that fails is a refusal. An override lifts it.
   message-time-matches-clock
-                       deny. A send_message, or a Bash or PowerShell `mail send` body, whose first non-blank line opens
+                       deny. A send tool's message, or a Bash or PowerShell `mail send` body, whose first non-blank line opens
                        with a header stamp: a label of 1 to 4 words, then `,` or `:` or a dash spaced on both sides or a
                        plain space, an optional `[` or `(`, an optional date, then `H:MM` or `HH:MM`, an optional
                        `:SS`, and `CST` or `CDT` in any case, after optional markdown lead characters and an optional
                        list marker (`-`, a bullet, a dash, `N.`). The
                        refusal fires when the zone name is not the clock's own (local_time's DST rule), whatever the
-                       minutes; when a dated stamp is more than 1 minute ahead of the clock (local_time.clock); or
-                       when an undated stamp is 2 to 60 minutes ahead, as a signed minute-of-day offset mod 1440. An
-                       undated stamp more than 60 minutes ahead reads as a quote from an earlier day, and passes; so
-                       does a stamp behind. The reason steers to your own label and prints the real time. No
+                       minutes; when a dated stamp is 2 minutes behind the clock (local_time.clock) or later; or
+                       when an undated stamp is from 2 minutes behind to 60 ahead, as a signed minute-of-day offset
+                       mod 1440. A header that opens with `Owner` or `Owner's` is refused only more than 1 minute
+                       ahead. The reason says to write `@@NOW@@`, which the clock fills, and prints the real time. No
                        transcript or process; a missing clock module passes the message. A dated limit of 1 minute ahead also judges
                        three written values, each an ISO instant with an offset: `added` in an ArtifactData set,
                        update or batch write to collection items (inline, through `file_path`, one local file read
