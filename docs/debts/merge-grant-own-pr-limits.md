@@ -6,4 +6,4 @@
 
 **Decision.** `standing-merge-grant`, the merge grant.
 
-**Retire.** Closed when both cloud proofs allow what the grant allows, or the owner rules that they stay narrower. Two cases show the cloud part closed, one per proof: `merge/test_merge.py::LaneOwnMerge.test_a_cloud_lane_confirm_allows_another_sessions_pr` and `merge/test_merge.py::StandingMergeRole.test_a_standing_confirm_allows_another_sessions_pr`. They are not written yet, so the check reads red until the fix adds them. Whichever of PR 5107 (the auto-mode entry) and the cloud fix merges second deletes this debt.
+**Retire.** Closed when both cloud proofs allow what the grant allows, or the owner rules that they stay narrower. Two cases show the cloud part closed, one per proof: `merge/test_merge.py::LaneOwnMerge.test_a_cloud_lane_confirm_allows_another_sessions_pr` and `merge/test_merge.py::StandingMergeRole.test_a_standing_confirm_allows_another_sessions_pr`. The cloud fix adds them. It merges after PR 5107 (the auto-mode entry), and its pull request deletes this debt.
