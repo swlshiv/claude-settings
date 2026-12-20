@@ -7482,14 +7482,15 @@ test("ask sheet: six queued asks at 568 by 320: removing the last ask keeps the 
   assert.ok(shownResized >= 0.9, `after a resize, the focused Undo remove is ${Math.round(shownResized * 100)}% in view at 568 by 320`);
 });
 // Remove on the last of six queued asks leaves the focused Undo remove in view, with the sheet above its end. The first five asks are short.
-// The last starts with the first 50 characters of a longer ask, so its row is taller. The press goes through the element, so the click does not
+// The last is a 50-character ask or a 150-character one, whose row is taller, so only the longer one needs the reveal to move the sheet. The press goes through the element, so the click does not
 // move the sheet before the Remove runs.
 const LAST_ASK_50 = "Queued ask 6: the owner wants each lane to say wha";
-for (const [w, h] of [[667, 300], [640, 300]]) {
-  test(`ask sheet: six queued asks at ${w} by ${h}, the sheet at its end: Remove on the last ask leaves the focused Undo remove in view`, async (t) => {
+const LAST_ASK_150 = "Queued ask 6: the owner wants each lane to say what it is waiting on, before it moves on to the next item in the queue, and who can unblock it.";
+for (const [w, h, last] of [[667, 300, LAST_ASK_50], [640, 300, LAST_ASK_50], [667, 300, LAST_ASK_150], [640, 300, LAST_ASK_150]]) {
+  test(`ask sheet: six queued asks at ${w} by ${h}, the sheet at its end with a ${last.length}-character last ask: Remove on the last ask leaves the focused Undo remove in view`, async (t) => {
     const page = await open(t, { items: [mk("ask-remove-undo", 1)], viewport: { width: w, height: h } }); if (!page) return;
     for (let n = 1; n <= 5; n++) await queueAsk(page, `Short ask ${n}`);
-    await queueAsk(page, LAST_ASK_50);
+    await queueAsk(page, last);
     assert.equal(await page.locator(ASK.rows).count(), 6, "six queued asks are not all in the list");
     await installShown(page);
     await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); f.scrollTop = f.scrollHeight; });
@@ -7505,10 +7506,10 @@ for (const [w, h] of [[667, 300], [640, 300]]) {
     assert.ok(shown >= 0.9, `after Remove on ask 6 at ${w} by ${h}, the focused Undo remove is ${Math.round(shown * 100)}% in view`);
   });
   // Control: the same six asks and the same Remove, with the sheet 40 pixels above its end, so it is not at its end and ask 6 is still in view.
-  test(`ask sheet: control: six queued asks at ${w} by ${h}, the sheet above its end: Remove on the last ask leaves the focused Undo remove in view`, async (t) => {
+  test(`ask sheet: control: six queued asks at ${w} by ${h}, the sheet above its end with a ${last.length}-character last ask: Remove on the last ask leaves the focused Undo remove in view`, async (t) => {
     const page = await open(t, { items: [mk("ask-remove-undo-mid", 1)], viewport: { width: w, height: h } }); if (!page) return;
     for (let n = 1; n <= 5; n++) await queueAsk(page, `Short ask ${n}`);
-    await queueAsk(page, LAST_ASK_50);
+    await queueAsk(page, last);
     assert.equal(await page.locator(ASK.rows).count(), 6, "six queued asks are not all in the list");
     await installShown(page);
     await page.evaluate(() => { const f = document.querySelector(".asksheet .askform"); f.scrollTop = f.scrollHeight - f.clientHeight - 40; });
