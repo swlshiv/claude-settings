@@ -124,7 +124,7 @@ Stop: stall_watch.py --stop
   push (the wait's kind 'ready' or 'draft', or 'coveredread': a running read that replaced its own PR's draft wait). A wait is
   covered only when ci_wake really watches that head, so these are not covered: a ready, create or push call whose result is an
   error (a PostToolUse hook does not run on it), a push to a PR this session marked ready, by gh, MCP or `merge N --ready` (no
-  watch starts), a `merge N --ready` that failed after its mark or ran in the background, and a ready or create call that
+  watch starts), a ready call after such a push while the first ready watch has given no verdict (it holds the PR's lock), a `merge N --ready` that failed after its mark or ran in the background, and a ready or create call that
   settings.json starts no watch for (CI_WAKE_READY, CI_WAKE_DRAFT, mcp_watched), and a page commit that `merge N --ready` pushes. A verdict that
   names a commit the transcript shows as another head is ignored; one that names a commit it never shows counts (with another
   opened PR, its green closes nothing), as does one that names a PR or no commit. The Stop prints nothing for a covered wait, and in a desktop session with no Auto-fix on it
@@ -2009,6 +2009,9 @@ def scan_ci_wait(transcript, cloud=True):
     tracked = {}  # call id -> [its track events (kind, data, folder), the check-ins set since the call], until its result is read
     desktop = False  # true once a record says the session is the desktop app's
     parked = None  # a ready wait that holds a check-in, replaced by a draft wait: it still owes its Auto-fix ask
+    # [ready wait, its PR number once a push moved the head, else None] for each ready watch with no verdict yet. It holds
+    # its PR's lock (hooks/ci_wake.py, lock_pr), so after such a push a second ready call starts no watch.
+    watching = []
 
     def hits(w, ev):  # does this merge, close or return to draft close the wait w?
         return ev[0] == "mergeany" or (ev[0] in ("merge", "undo") and (not w[0].isdigit() or w[0] == ev[1]))
@@ -2070,6 +2073,8 @@ def scan_ci_wait(transcript, cloud=True):
                         if tool == "set_monitor":
                             app_refusal(refused, inp_text, ev[2])
                             app_refusal(bare_refused, inp_text, ev[2])
+                    if ev[3]:  # an errored or refused ready call started no watch
+                        watching = [hold for hold in watching if hold[0][6] != ev[1]]
                     entry = tracked.pop(ev[1], None) if isinstance(ev[1], str) else None
                     if entry is None or ev[4]:  # not tracked, or a refused call that never ran
                         continue
@@ -2089,7 +2094,12 @@ def scan_ci_wait(transcript, cloud=True):
                                     replaced(wait or last)
                                     marks = []
                                     wait, last = [act[1], set(entry[1]), None, "ready", folder, True, None], None
+                            else:  # `merge N --ready` starts the same ready watch, with the same lock
+                                watching.append([[act[1], set(), None, "ready", folder, False, None], None])
                         elif act and act[0] == "anchor":
+                            for hold in watching:
+                                if act[3] and on_pr(hold[0], act[1], folder):
+                                    hold[1] = act[1]
                             # A push to a PR that a ready call marked ready moves a head no watch covers, even when that call has no result yet.
                             unwatched = (act[3] or ev[1] in blind["draft"]
                                          or (on_pr(wait or last, act[1], folder) and (wait or last)[3] == "ready"))
@@ -2138,6 +2148,10 @@ def scan_ci_wait(transcript, cloud=True):
                     marks.append([ev[2], wait and [wait[0], set(wait[1]), *wait[2:]]])
                     replaced(wait or last)
                     wait, last, parked = [ev[1], set(), ev[3], "ready", ev[4], ev[2] in blind["ready"], ev[2]], None, None
+                    if any(number and on_pr(wait, number, ev[4]) for _, number in watching):
+                        wait[5] = True  # the running watch holds the lock and reads the head the push left
+                    elif not wait[5]:
+                        watching.append([wait, None])
                     bare_watch.clear()
                     bare_refused.clear()
                     continue
@@ -2153,6 +2167,11 @@ def scan_ci_wait(transcript, cloud=True):
                 if ev[0] == "merge" and ev[3] == "now":
                     prs.drafts.discard(ev[1])  # a merged or closed PR takes no more draft runs, and a push to it no wait
                     prs.readied.discard(ev[1])
+                if ev[0] == "verdict" and watching:
+                    # The watch that spoke has ended. A sha the transcript ties only to another PR ends no watch of this one.
+                    owners = [n for n in prs.opened if VERDICT_SHA.fullmatch(ev[2]) and prs.ties_sha(n, ev[2])]
+                    watching = [hold for hold in watching
+                                if owners and not any(on_pr(hold[0], n, hold[0][4]) for n in owners)]
                 if ev[0] == "verdict" and wait is not None and VERDICT_SHA.fullmatch(ev[2]):
                     head = prs.head_of(wait[0], wait[4])
                     if head is not None and not sha_ties(ev[2], head):
