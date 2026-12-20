@@ -31330,6 +31330,18 @@ def setUpModule():
     disk_floor.start_clear()  # the ready checks refuse a full disk: a live floor reads this host's drives, so the module stands it in
 
 
+class ModelGuard(unittest.TestCase):
+    """The model guard that setUpModule installs, checked in this file's own process. A family file inherits this class, so the
+    setUpModule of that file is checked the same way."""
+
+    def test_the_model_stub_and_the_claude_guard_are_in_place(self):
+        # Without setUpModule, decision_watch.invoke_model is the real function, and it starts `claude -p` through _nowindow.run.
+        # The identity asserts read names only, so a red run starts no program.
+        self.assertIs(decision_watch.invoke_model, base_model_stub,
+                      "decision_watch.invoke_model is not the test base's stub, so a case could start claude -p")
+        self.assertIs(decision_watch._nowindow.run, guarded_run, "decision_watch._nowindow.run is not the claude guard")
+
+
 BATCH_BEGIN, BATCH_END = "<!-- batch-freeze:begin -->", "<!-- batch-freeze:end -->"  # the marker lines of a batch pull request's frozen block
 
 

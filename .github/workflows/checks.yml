@@ -3916,6 +3916,12 @@ jobs:
           MERGE_SHARD: 1/10
         run: python merge/test_merge.py
 
+      - name: Merge prose judge cases suite (shard 1 of 10)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          MERGE_SHARD: 1/10
+        run: python merge/test_merge_prose_judge.py
+
       - name: Merge tool git-half fixture suite (Windows slice)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name == 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         env:
@@ -3961,6 +3967,12 @@ jobs:
           MERGE_SHARD: 2/10
         run: python merge/test_merge.py
 
+      - name: Merge prose judge cases suite (shard 2 of 10)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          MERGE_SHARD: 2/10
+        run: python merge/test_merge_prose_judge.py
+
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
@@ -3995,6 +4007,12 @@ jobs:
         env:
           MERGE_SHARD: 3/10
         run: python merge/test_merge.py
+
+      - name: Merge prose judge cases suite (shard 3 of 10)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          MERGE_SHARD: 3/10
+        run: python merge/test_merge_prose_judge.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
@@ -4031,6 +4049,12 @@ jobs:
           MERGE_SHARD: 4/10
         run: python merge/test_merge.py
 
+      - name: Merge prose judge cases suite (shard 4 of 10)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          MERGE_SHARD: 4/10
+        run: python merge/test_merge_prose_judge.py
+
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
@@ -4065,6 +4089,12 @@ jobs:
         env:
           MERGE_SHARD: 5/10
         run: python merge/test_merge.py
+
+      - name: Merge prose judge cases suite (shard 5 of 10)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          MERGE_SHARD: 5/10
+        run: python merge/test_merge_prose_judge.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
@@ -4101,6 +4131,12 @@ jobs:
           MERGE_SHARD: 6/10
         run: python merge/test_merge.py
 
+      - name: Merge prose judge cases suite (shard 6 of 10)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          MERGE_SHARD: 6/10
+        run: python merge/test_merge_prose_judge.py
+
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
@@ -4135,6 +4171,12 @@ jobs:
         env:
           MERGE_SHARD: 7/10
         run: python merge/test_merge.py
+
+      - name: Merge prose judge cases suite (shard 7 of 10)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          MERGE_SHARD: 7/10
+        run: python merge/test_merge_prose_judge.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
@@ -4171,6 +4213,12 @@ jobs:
           MERGE_SHARD: 8/10
         run: python merge/test_merge.py
 
+      - name: Merge prose judge cases suite (shard 8 of 10)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          MERGE_SHARD: 8/10
+        run: python merge/test_merge_prose_judge.py
+
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
@@ -4206,6 +4254,12 @@ jobs:
           MERGE_SHARD: 9/10
         run: python merge/test_merge.py
 
+      - name: Merge prose judge cases suite (shard 9 of 10)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          MERGE_SHARD: 9/10
+        run: python merge/test_merge_prose_judge.py
+
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
@@ -4240,6 +4294,12 @@ jobs:
         env:
           MERGE_SHARD: 10/10
         run: python merge/test_merge.py
+
+      - name: Merge prose judge cases suite (shard 10 of 10)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          MERGE_SHARD: 10/10
+        run: python merge/test_merge_prose_judge.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)

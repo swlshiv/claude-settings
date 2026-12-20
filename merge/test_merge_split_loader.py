@@ -17,9 +17,8 @@ a list kept here. The cases pin that:
   (f) the scan reads each way a name is set on merge or on a part of it: a patch, patch.multiple, setattr, an assignment, and a
       patch string, with a literal name read through the module's string constants, and a patch whose owner one tuple conditional
       binds (each arm pairs its own owner and name);
-  (g) merge.py loads the prose judge family, the second family the decision names. Red until that family moves.
+  (g) merge.py loads the prose judge family, the second family the decision names.
   (h) merge.py loads the lost-work family as _lw, rebinds each of its 19 names from _lw, and binds none of them any other way.
-      Red until that family moves.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -48,7 +47,7 @@ MERGE_PY = os.path.join(HERE, "merge.py")
 TEST_FILES = os.path.join(HERE, "test_*.py")
 NO_TREE = os.path.join(HERE, "no-such-tree")  # a path git cannot enter: a probe whose sh is not patched stops at once, with no read of a repo
 SHA = "a" * 40
-PROSE_JUDGE_FAMILY = "merge/merge_prose_judge.py"  # the second family the decision names: merge.py loads it once the prose judge moves
+PROSE_JUDGE_FAMILY = "merge/merge_prose_judge.py"  # the second family the decision names: merge.py loads it with load_family
 LOST_WORK_FAMILY = "merge/merge_lost_work.py"  # the lost-work family: merge.py loads it as LOST_WORK_HANDLE
 LOST_WORK_HANDLE = "_lw"
 LOST_WORK_NAMES = (  # the 19 names the lost-work cut moves (decision merge-split-by-family): footer_session and the lost-work code's 18 names
@@ -605,7 +604,7 @@ class PatchTargets(unittest.TestCase):
                          "a patch through the handle of a name merge.py reads is not a finding")
 
     def test_a_patch_through_an_unbound_merge_attribute_is_a_finding(self):
-        # On main the re-pointed sites patch merge._pj, which no load_family binds: each reaches nothing.
+        # A patch through merge._pj reaches nothing when no load_family binds _pj, so the patch is a finding.
         merge_tree = ast.parse("def run():\n    return 1\n")
         targets = [("t.py:2", "merge._pj", "X")]
         self.assertEqual(len(handle_side_findings(targets, merge_tree, {})), 1,

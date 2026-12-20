@@ -304,6 +304,10 @@ LINUX_SHARDED = {  # cmd: (if, shell, shard jobs, shard variable)
     LINUX_PROSE_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
 }
 
+# The Windows prose judge cases: the same file as LINUX_PROSE_CMD, run in each checks-windows-merge shard job with its shard value, on
+# the `if` of that job's merge step. ShardFamilies pins both.
+WINDOWS_PROSE_CMD = "python merge/test_merge_prose_judge.py"
+
 # The macOS split. R61 (owner pick b, 15:29 CST Nov 12): checks-macos runs one mac-tagged slice of the guard suite
 # (GUARD_TESTS=macos-slice, no GUARD_SHARD), and no other macOS job runs the guard suite.
 MACOS_SPLIT = ("checks-macos", "checks-macos-b", "checks-macos-sweep")
@@ -1300,11 +1304,11 @@ def hardening_problems(text):
     if n != 1 or merge_homes != ["checks-windows-merge"]:
         problems.append(f"MERGE_TESTS appears {n} times in checks.yml, in {merge_homes}, want 1 in checks-windows-merge (the slice's env)")
     # A shard value outside a full step's own env (job, workflow or $GITHUB_ENV) would cut that suite's cases in every run.
-    # The Linux shard steps (each LINUX_SHARDED command) are homes too: each sets its own MERGE_SHARD in its env.
+    # The Linux shard steps (each LINUX_SHARDED command) and the Windows prose judge step are homes too: each sets its own MERGE_SHARD in its env.
     for var in SHARD_VAR.values():
         homes = sum(1 for j in all_jobs(text).values() for st in j["steps"]
                     if isinstance(st.get("env"), dict) and var in st["env"]
-                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED))
+                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) == WINDOWS_PROSE_CMD))
         mentions = sum(strip_comment(line).count(var) for line in text.splitlines())  # a comment that names the var is no home
         if mentions != homes:
             problems.append(f"{var} appears {mentions} times in checks.yml, want {homes} (once per shard step's env)")
@@ -3452,8 +3456,8 @@ class ReadyPullFullSuite(unittest.TestCase):
             for st in job["steps"]:
                 if shard_base(name):
                     want = False  # a shard is off on a ready pull_request at job level (owner, 21:19 CST Nov 24 2026)
-                elif base in SHARD_CMD and key(st) == SHARD_CMD[base]:
-                    want = False  # the full step is off on a ready pull_request; the slice step runs there instead (owner, 21:19)
+                elif base in SHARD_CMD and key(st) in (SHARD_CMD[base], WINDOWS_PROSE_CMD):
+                    want = False  # the full steps are off on a ready pull_request; the slice step runs there instead (owner, 21:19)
                 else:
                     want = True
                 with self.subTest(job=name, step=step_label(st)):
@@ -4598,6 +4602,7 @@ INSTALL_VAR = "INSTALL_SRC_SHARD"
 # (suite, its step's run line, its shard variable, the family of jobs that must hold its shards)
 SHARD_SUITES = (
     ("windows merge", MERGE_CMD, MERGE_VAR, WINDOWS_MERGE_JOBS),
+    ("windows prose judge", WINDOWS_PROSE_CMD, MERGE_VAR, WINDOWS_MERGE_JOBS),
     ("linux merge", LINUX_MERGE_CMD, MERGE_VAR, LINUX_MERGE_JOBS),
     ("linux prose judge", LINUX_PROSE_CMD, MERGE_VAR, LINUX_MERGE_JOBS),
     ("windows guard", GUARD_CMD, GUARD_VAR, WINDOWS_GUARD_JOBS),
@@ -4634,6 +4639,17 @@ class ShardFamilies(unittest.TestCase):
     def test_windows_merge_runs_in_the_counted_shard_jobs(self):
         # Named failure: the merge suite runs in fewer shard jobs than the counted total, so its cases past the last shard never run.
         self.assertEqual(shard_env(self.text, MERGE_CMD, MERGE_VAR), expected_values(WINDOWS_MERGE_JOBS))
+
+    def test_windows_prose_judge_step_runs_on_the_events_of_its_merge_step_in_every_shard_job(self):
+        # Named failure: a prose judge step in a merge shard job has an `if` other than that job's merge step's, so its cases run on other events.
+        jobs = windows_jobs(self.text)
+        for name in WINDOWS_MERGE_JOBS:
+            with self.subTest(job=name):
+                merge = [st for st in jobs[name]["steps"] if key(st) == MERGE_CMD]
+                prose = [st for st in jobs[name]["steps"] if key(st) == WINDOWS_PROSE_CMD]
+                self.assertEqual(len(merge), 1, f"{name} runs the merge suite {len(merge)} times, want 1")
+                self.assertEqual(len(prose), 1, f"{name} runs the prose judge {len(prose)} times, want 1")
+                self.assertEqual(step_if(prose[0]), step_if(merge[0]), f"{name}: the prose judge step's if is not its merge step's")
 
     def test_windows_guard_runs_in_the_counted_shard_jobs(self):
         self.assertEqual(shard_env(self.text, GUARD_CMD, GUARD_VAR), expected_values(WINDOWS_GUARD_JOBS))

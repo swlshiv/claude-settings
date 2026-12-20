@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Lane lint cases of the merge tool (decision merge-split-by-family): the classes that run `merge --lane-lint`, or pass it to a
-refusal, moved out of merge/test_merge.py. Their bodies are unchanged.
+refusal, moved out of merge/test_merge.py.
 
 Run: python3 merge/test_merge_lane_lint.py
 One class: python3 merge/test_merge_lane_lint.py NoneLaneLint
@@ -32,13 +32,8 @@ def setUpModule():
     tm.install_model_guard()  # the test base of test_merge: a lane lint that reaches the prose judge's model call must not start `claude -p`
 
 
-class ModelGuard(unittest.TestCase):
-    def test_the_model_stub_and_the_claude_guard_are_in_place(self):
-        # Without setUpModule, decision_watch.invoke_model is the real function, and it starts `claude -p` through _nowindow.run.
-        # The identity asserts read names only, so a red run starts no program.
-        self.assertIs(tm.decision_watch.invoke_model, tm.base_model_stub,
-                      "decision_watch.invoke_model is not the test base's stub, so a lane lint could start claude -p")
-        self.assertIs(tm.decision_watch._nowindow.run, tm.guarded_run, "decision_watch._nowindow.run is not the claude guard")
+class ModelGuard(tm.ModelGuard):
+    """Inherits the test base's model guard case (test_merge.py), so this file's setUpModule is checked by it."""
 
 
 class NoneLaneLint(ScopedRepo, tm.CloudSession):
