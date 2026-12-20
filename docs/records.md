@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 5306614edff60e137a955b6b66aa72630fce6e1d
+Built from commit 40a07b328a67bb60af9573aa15914e30f3427f40
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -814,7 +814,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `stamp-shell-write-not-judged` | The stamp rule judges only Write, Edit and MultiEdit to a session handoff, the same scope as `handoff-sections` (item 14). | [`docs/debts/stamp-shell-write-not-judged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stamp-shell-write-not-judged.md) |
 | `standing-hat-no-lease-off-roster` | In every project-ops repo, a standing session that has not taken its hat lease is off the roster, because the roster is derived from the hat leases. | [`docs/debts/standing-hat-no-lease-off-roster.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/standing-hat-no-lease-off-roster.md) |
 | `start-audit-opus-grant-untested` | The start audit's Opus lane check reads two grants: a held model (the pass file) and a live timed override. | [`docs/debts/start-audit-opus-grant-untested.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-audit-opus-grant-untested.md) |
-| `start-fetch-leaves-refs-stale` | The session start fetches only origin's main and its HEAD target, so refs such as `origin/roadmap` age until a session runs `git fetch origin <branch>`. | [`docs/debts/start-fetch-leaves-refs-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-fetch-leaves-refs-stale.md) |
+| `start-fetch-leaves-refs-stale` | The session start fetches only the refs that `bounded_fetch` names, once, so every other remote-tracking ref ages until a session runs `git fetch origin <branch>`, and a named one, the record branch too, ages after the start. | [`docs/debts/start-fetch-leaves-refs-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-fetch-leaves-refs-stale.md) |
 | `start-session-checks-after` | Handoff-unread no longer refuses a `start_session` call. | [`docs/debts/start-session-checks-after.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-session-checks-after.md) |
 | `start-session-load-unbraked` | Status: open. | [`docs/debts/start-session-load-unbraked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-session-load-unbraked.md) |
 | `start-session-skips-overlap` | A brief sent in a `start_session` call is never checked for overlap with an open lane. | [`docs/debts/start-session-skips-overlap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/start-session-skips-overlap.md) |
