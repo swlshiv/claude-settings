@@ -3956,13 +3956,14 @@ def background_push(command, folder):
 
 
 def is_pr_read(plain, number=12, branch="hook-wave-2"):
-    """True for a read of PR `number` by its number, or of the open PR of head `branch` by its list (head=OWNER:BRANCH)."""
-    if plain[:1] != ["api"] or len(plain) < 2:
+    """True for a read of PR `number` by its number, or of the open PR of head `branch` by its list (head=OWNER:BRANCH).
+    The words are the ones the fixture's head_reads counts (GH.pull_number, GH.list_branch): read_pr sends the list call as
+    `api -X GET repos/O/R/pulls -F head=...`, so the path is not always the second word."""
+    if plain[:1] != ["api"]:
         return False
-    parts = plain[1].split("/")
-    if len(parts) == 5 and parts[3] == "pulls":
-        return parts[4] == str(number)
-    return len(parts) == 4 and parts[3] == "pulls" and any(w.startswith("head=") and w.partition(":")[2] == branch for w in plain)
+    if GH.pull_number(plain) == str(number):
+        return True
+    return GH.list_branch(plain) == branch and any(w.startswith("repos/") and w.split("/")[3:] == ["pulls"] for w in plain)
 
 
 def pr_reads_before_watch(res):
