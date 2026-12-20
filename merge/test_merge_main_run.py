@@ -163,7 +163,7 @@ class MainRunsHost(FakeHost, merge.Host):
         return FakeHost.head_state(self, n, sha)
 
 
-class RedMainBrake(tm.Env):
+class RedMainBrake(tm.Env, unittest.TestCase):  # the TestCase base is named here: lint/rule_audit.py reads a test class's bases by name and cannot follow tm.Env
     """c166: no batch merge onto a red main. The red-main check judges main's latest completed run, job by job (decision no-merge-onto-red-main)."""
     def setUp(self):
         super().setUp()
