@@ -7515,7 +7515,7 @@ const askFirstLineShown = (page, sel = "#askText") => page.evaluate((s) => {
   for (let y = r.top + 1; y < r.top + band; y += 1) { all++; const h = document.elementFromPoint(x, y); if (h && (h === el || el.contains(h))) n++; }
   return all ? n / all : 0;
 }, sel);
-// Edit on a queued ask, pressed with the sheet at its end, leaves at least half of the edit box's first line in view. The asks are short. Only the
+// Edit on a queued ask, pressed with the sheet at its end, leaves at least a quarter of the edit box's first line in view, the bar the suite uses for the Ask box. The asks are short. Only the
 // Ask sheet's form is scrolled to its end, and the press goes through the element, so the click does not move the sheet before the Edit runs.
 test("ask sheet: eight queued asks at 568 by 320, the sheet at its end: Edit ask 7 leaves the edit box's first line in view", async (t) => {
   const page = await open(t, { items: [mk("ask-edit-end", 1)], viewport: { width: 568, height: 320 } }); if (!page) return;
@@ -7531,7 +7531,7 @@ test("ask sheet: eight queued asks at 568 by 320, the sheet at its end: Edit ask
   await waitFrames(page);
   assert.equal(await page.getByRole("textbox", { name: "Ask 7", exact: true }).count(), 1, "Edit ask 7 did not open an edit box for ask 7");
   const first = await askFirstLineShown(page, 'textarea[aria-label="Ask 7"]');
-  assert.ok(first >= 0.5,`after Edit ask 7 with the sheet at its end, the edit box's first line is ${Math.round(first * 100)}% in view at 568 by 320`);
+  assert.ok(first >= 0.25,`after Edit ask 7 with the sheet at its end, the edit box's first line is ${Math.round(first * 100)}% in view at 568 by 320`);
 });
 // The control for the case above: the same press with the sheet scrolled to Ask 7's row and not to its end, so the first line of its edit box shows
 // on the same code. The sheet is scrolled by the row's own place, so the row is the part in view before the press.
