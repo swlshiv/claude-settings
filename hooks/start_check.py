@@ -329,7 +329,7 @@ def quiet_note_reason(prompt) -> str:
         if not report.startswith(names.QUIET_REPORT_MARK) or "\n" in report:
             return ""
         reports += 1
-    return names.QUIET_REPORT_MARK + " quiet child report, dropped." if reports else ""
+    return names.QUIET_REPORT_MARK + " quiet child report, dropped (rule output-quiet-report-mark)." if reports else ""
 
 
 def main() -> int:
