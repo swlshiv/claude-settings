@@ -58,6 +58,7 @@ A coordinator-started lane hands in a draft PR to the batch runner. Only in clau
 [lane] A turn that a machine notice or a peer note began and that lands nothing gets one line (the one-line rule, `output-tracking-turn-one-line`), a ci-monitor event excepted. A reply with a word from `RELAY_BROKEN_RE`, or one that asks a question (an Input Needed item or a line ending in `?`), may run longer.
 [agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
+[lane] When your step is done, give its lease back: `~/.claude/bin/lease give back {{lease}}` (decision `lease`).
 End archive-ready (operating model, Lane bullet).
 
 Agent spawn brief head
