@@ -5086,6 +5086,23 @@ def CI123_merge_lists_no_checkin_whose_text_names_another_pr():
 
 
 @case
+def CI124_merged_by_hand_lists_no_checkin_whose_text_names_another_pr():
+    """CI124. a wait on CI_PR that the transcript leaves open, with pr_state reading CI_PR merged and no merge call in the
+    transcript, lists a CronCreate check-in set for CI_OTHER_PR: the live wait's check-ins are read whole, with no text
+    test. Control: a check-in that names CI_PR, in the same live wait, prints the cancel line"""
+    other, _ = cron_set(RET_OTHER, pr=CI_OTHER_PR)
+    _, out, _, _ = stop_in_process(transcript([ready()] + other), patch={"pr_state": state_reader("merged", [])},
+                                   remote=True)
+    problems = expect(out.strip() == "",
+                      f"a PR merged by hand listed a check-in whose text names another PR: {out[:200]!r}")
+    own, own_call = cron_set(RET_A)
+    _, out, _, _ = stop_in_process(transcript([ready()] + other + own), patch={"pr_state": state_reader("merged", [])},
+                                   remote=True)
+    return problems + ["control: " + p for p in cancel_problems(out, CI_PR, ids=[RET_A], tool="CronCreate",
+                                                                 not_named=[RET_OTHER, own_call], says=["delete"])]
+
+
+@case
 def CI127_block_names_every_checkin_tool_from_the_constant():
     """CI127. a ready call with no check-in blocks, and the block's reason names every tool in CI_CHECKIN_TOOLS, read
     from the module under test (hooks/stall_watch.py), not send_later alone. The block itself is CI02's control, which
