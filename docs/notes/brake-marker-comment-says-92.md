@@ -1,1 +1,0 @@
-- brake-marker-comment-says-92: PR 4596, review finding. The comment at `windDown` in `mods/session-board/hooks/register.mjs` says the wind-down marker clears under 92%. It clears under the lower of its saved line and the current line. Seen: 2026-12-13 x1

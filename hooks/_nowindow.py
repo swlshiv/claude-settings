@@ -26,6 +26,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 
 CREATE_NO_WINDOW = 0x08000000  # subprocess has no such name on a non-Windows runner
@@ -41,6 +42,116 @@ HANG_LINE = re.compile(r"HANG .+ rc=%d %s \d+s, stopped \(\d+(?:\.\d+)?s\) log="
 def hang_line(shown, rc, seconds, took, log):
     """The one HANG line bin/verdict prints when it stops a step. HANG_LINE reads it; `rc` is HANG_EXIT, `took` is the run's time as text, such as 61.2s."""
     return f"HANG {shown} rc={rc} {HANG_WORDS} {seconds}s, stopped ({took}) log={log}"
+
+
+def load_verdict():
+    """bin/verdict as a module, loaded by path since it has no .py name: the one home of the hang check, for a caller that watches
+    its own child under it (bin/hang-shell, merge/merge.py)."""
+    import importlib.machinery
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "bin", "verdict")
+    loader = importlib.machinery.SourceFileLoader("verdict", path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("verdict", loader))
+    loader.exec_module(module)
+    return module
+
+
+# The disk stop's one home (decision machine-load-brake, a running job stops on a full disk): the words of the DISK line, the pattern
+# that reads it, and the watch that bin/verdict and hooks/compile_queue.py run_cmd tick in their wait loops. A reader of the HANG
+# line reads the DISK line too, through stop_line or is_stop_line.
+DISK_TICK = 1.0  # seconds between two reads of the drives: the shipped value of the row disk-watch-seconds (disk_tick_seconds)
+DISK_EXIT = 28  # the exit code of a run the disk stop ended (ENOSPC's number)
+DISK_NEST_ENV = "VERDICT_DISK_NEST"  # set for the child of a wrapper that can stop it, so a wrapper inside does not watch
+DISK_WORDS = "under the stop floor"
+DISK_LINE = re.compile(r"DISK \w+: \d+\.\d GB free of \d+ GB, %s" % re.escape(DISK_WORDS))
+# A word the recovery read (hooks/guard_stream.py recovery_act) can hit, tested on the argv before that module is loaded.
+_RECOVERY_HINT = re.compile(r"git|merge|ci-job|sweep")
+
+
+def disk_line(drive, free, total):
+    """The one DISK line a wrapper prints when it stops a run. DISK_LINE reads it."""
+    from guard_load_brake import LOAD_SWEEP  # lazy: the brake is loaded only by a run that watches
+    return (f"DISK {drive}: {free:.1f} GB free of {total:.0f} GB, {DISK_WORDS}: sweep with {LOAD_SWEEP} (preview first, then add --confirm). "
+            "This run was stopped, so run it again after that (decision machine-load-brake, a running job stops on a full disk)")
+
+
+def stop_line(rc, lines):
+    """The HANG or DISK line among `lines` of a run that ended with `rc`, without its newline, else None. Each line counts only
+    with its own exit code, so a log line shaped like one is not read as a stop."""
+    pattern = {HANG_EXIT: HANG_LINE, DISK_EXIT: DISK_LINE}.get(rc)
+    return next((line.rstrip("\n") for line in lines if pattern.match(line)), None) if pattern else None
+
+
+def is_stop_line(text):
+    """True when `text` holds a HANG or DISK line, with any prefix such as ci-job's `unknown <step>: `. No flag lifts either."""
+    return bool(HANG_LINE.search(text) or DISK_LINE.search(text))
+
+
+def disk_tick_seconds():
+    """Seconds between two reads of the drives: the row disk-watch-seconds of hooks/limits.json, or the shipped DISK_TICK when the row
+    cannot be read. Read by a watch that is on, never at import: every hook imports this module."""
+    try:
+        import limits
+        return float(limits.limit("disk-watch-seconds"))
+    except Exception:
+        return DISK_TICK
+
+
+class DiskWatch:
+    """The watch of one wrapped run over the drives of guard_load_brake.disk_floor. A run is stopped when a drive is under the floor
+    and its free space fell since this watch last read it: a first read, a flat or rising drive and an unread drive stop nothing.
+    Off in CI and inside a wrapper that can stop. A recovery act (hooks/guard_stream.py recovery_act) is read and never stopped.
+    A fault in a read or in the recovery read stops nothing.
+    The caller reads every `tick_s` seconds. A stop ends the whole tree at once (kill_tree_now).
+    Cost per read: two disk_usage calls, no process and no file. A watch that is on reads hooks/limits.json once, for `tick_s`. The
+    first read loads the brake's modules (about 0.2 s once)."""
+
+    def __init__(self, argv):
+        self.argv = list(argv)
+        ci = "true" in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS"))
+        self.on = not ci and not os.environ.get(DISK_NEST_ENV)
+        self.tick_s = disk_tick_seconds() if self.on else None
+        self.free = {}  # drive -> GB free at the last read of it
+        self._spared = None
+
+    def spared(self):
+        """True when this run is never stopped. Read once, and only for a run whose words could name a recovery act."""
+        if self._spared is None:
+            self._spared = False
+            if _RECOVERY_HINT.search(" ".join(self.argv)):
+                try:
+                    from guard_stream import recovery_act
+                    self._spared = recovery_act(self.argv)
+                except Exception:
+                    self._spared = True  # unknown: never stop what may be a recovery act
+        return self._spared
+
+    def child_env(self, env):
+        """`env` for the child, with the nested marker when this watch can stop the child."""
+        if self.on and not self.spared():
+            env[DISK_NEST_ENV] = "1"
+        return env
+
+    def read(self):
+        """One read of the floor. -> (guard_load_brake.DiskFloor, [(drive, free, total) under the floor and lower than at the last read])."""
+        import guard_load_brake
+        floor = guard_load_brake.disk_floor()
+        fell = []
+        for drive, free, total, under in floor.reads:
+            if under and drive in self.free and free < self.free[drive]:
+                fell.append((drive, free, total))
+            self.free[drive] = free
+        return floor, fell
+
+    def tick(self):
+        """One tick of a wait loop: the DISK line when the run is to stop now, else None."""
+        if not self.on:
+            return None
+        try:
+            fell = self.read()[1]
+            return disk_line(*fell[0]) if fell and not self.spared() else None
+        except Exception:  # the brake's rule: a reading that fails reads as normal
+            return None
 
 
 def _stdin_is_data():
@@ -62,14 +173,19 @@ def _flags(kwargs):
     return kwargs
 
 
-_REAL_RUN = subprocess.run
+def _run_is_patched():
+    """True when `subprocess.run` is not the standard library's own function. The real run's globals are the subprocess module's dict. A wrapper
+    made with functools.wraps copies `__module__` but keeps the globals of the module that defined it, and a Mock or partial has none. Read when
+    the call runs, not against a copy taken at import: a stand-in in place before this module loads would otherwise be taken for the real run, and
+    the tree path would start the real program past it."""
+    return getattr(subprocess.run, "__globals__", None) is not vars(subprocess)
 
 
 def run(*args, tree=False, **kwargs):
     """subprocess.run through the wrappers. `tree=True`, on Windows and with a timeout, ends the child's whole process tree when the timeout
     fires: subprocess.run kills the child alone, and its own children then point at a dead parent that taskkill /T can no longer walk from.
     Elsewhere, with no timeout, and while `subprocess.run` is patched, `tree` changes nothing: a faked run sees every call."""
-    if tree and os.name == "nt" and kwargs.get("timeout") is not None and subprocess.run is _REAL_RUN:
+    if tree and os.name == "nt" and kwargs.get("timeout") is not None and not _run_is_patched():
         return _run_tree(*args, **kwargs)
     return subprocess.run(*args, **_flags(kwargs))
 
@@ -163,6 +279,10 @@ def resolve_program(name, env=None):
     lookup. With no Git Bash, `bash` comes back as Git's usual install path, never the launcher. On POSIX this is plain shutil.which. For any other
     program `name` itself comes back when PATH holds no such program, so the start fails the way a bare name does."""
     env = env or os.environ
+    if name == "gh" and os.name != "nt":  # the gh shim (bin/gh, decision gh-api-budget): found whatever PATH says, so a hook or tool reaches it
+        shim = os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude", "bin", "gh")
+        if os.path.isfile(shim) and os.access(shim, os.X_OK):
+            return shim
     if name == "bash" and os.name == "nt":
         from git_bash import find_git_bash  # hooks/git_bash.py, beside this file
         found = find_git_bash(nt=True, environ=env)
@@ -566,6 +686,32 @@ def kill_tree(proc, sig, known=()):
     return pids
 
 
+def kill_tree_now(proc):
+    """End `proc` and every process below it at once: no TERM and no grace, so none runs a handler or cleans up. For the disk stop
+    (decision machine-load-brake, a running job stops on a full disk); the hang stop and a forwarded signal keep TERM, then KILL.
+    POSIX: each process is stopped with SIGSTOP, which none can catch, the root first, and the process table is read again until it
+    names no new one, so none starts or restarts another. Only then is each killed, children first: no parent is gone while a child
+    of it is still to be found. A process whose parent had already ended is out of reach, as for kill_tree.
+    Windows: kill_tree's forced tree kill (taskkill /F /T), which has no grace (debt win-orphans-dead-parent).
+    Cost on POSIX: two reads of the process table (one `ps` each off Linux), or one more for each round that finds a new process."""
+    if not hasattr(os, "killpg"):
+        kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
+        return
+    held = []
+    try:
+        found = [proc.pid] if proc.returncode is None else []  # a reaped root's pid may be another process's now
+        while found:
+            for pid in found:
+                held.append(pid)
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGSTOP)
+            found = [pid for pid in descendants(proc.pid) if pid not in held]
+    finally:  # a process this stopped is never left stopped
+        for pid in reversed(held):
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+
+
 def taskkill_tree(pid, timeout=5):
     """Ends `pid` and its children with `taskkill /F /T /PID`, best effort, through run() so the console stays hidden. The one home of the
     Windows tree kill: Popen.kill ends only the child, and a grandchild (ssh, a nested install) would keep running. Nothing is raised:
@@ -618,6 +764,36 @@ def forward_signals(proc, names=("SIGTERM", "SIGHUP"), grace=5):
             signal.signal(n, handler)
         for timer in timers:
             timer.cancel()
+
+
+def hang_seconds_default():
+    """N for a caller that watches its own child: $VERDICT_HANG_SECONDS when it is set (0 turns the stop off, a value that is no
+    whole number turns it off and says so), else HANG_SECONDS_DEFAULT."""
+    if "VERDICT_HANG_SECONDS" in os.environ:
+        return load_verdict().hang_seconds()
+    return HANG_SECONDS_DEFAULT
+
+
+def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None):
+    """Run `args` with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds (bin/verdict hang_wait, the
+    one home of the check). `hang` None reads hang_seconds_default; 0 is no stop. stdout is read back from a temp file; `stderr` is a file, None
+    (ours) or subprocess.STDOUT (into the same file, in order). -> (exit code, stdout text, True when the stop ended the run). A hang ends the tree
+    with exit HANG_EXIT."""
+    hang = hang_seconds_default() if hang is None else hang
+    watcher = load_verdict()
+    with tempfile.TemporaryFile() as out:
+        warm_job_api()
+        proc = Popen(args, cwd=cwd, env=env, stdin=stdin, stdout=out, stderr=stderr)
+        put_in_job(proc)
+        try:
+            with forward_signals(proc):
+                code, stopped = watcher.hang_wait(proc, out, hang)
+        except BaseException:  # Ctrl-C to the caller alone leaves the child's tree running
+            kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
+            proc.kill()
+            raise
+        out.seek(0)
+        return code, out.read().decode("utf-8", errors="replace"), stopped is not None
 
 
 if __name__ == "__main__":

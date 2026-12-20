@@ -32,12 +32,15 @@ sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait, and its Recorder (testing/cpu_wait.py)
+import disk_floor  # noqa: E402  the one stand-in for the drive reads, and LAUNCHER for a child process (testing/disk_floor.py)
+import proc_fixture  # noqa: E402  the one home of the signal-test helpers: the TERM probe's tree, wait_gone (testing/proc_fixture.py)
 
 ROOT = os.path.dirname(HERE)
 QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
 QUEUE_MODULE = os.path.join(HERE, "compile_queue.py")
 RUN_FOLDER = _test_temp.run_folder()
 HANG_S = 120  # a hang guard well above one run; each run here burns about 0.5 s of CPU
+GONE_CAP = 30  # a tree that a disk stop ends is gone at once; 30 s sits well above one poll of wait_gone
 BUSY_SRC = "import time\nwhile time.process_time() < 0.5: pass\n"  # a busy loop: this process reaches 0.5 s of CPU
 CPU_FLOOR_S = 0.2  # a run's cpu_s must be above this: a child's own start is far below it, the busy loop is 0.5 s
 GRANT_KINDS = ("taken", "takeover", "unread", "nested", "skip", "timeout", "refused", "stopped", "error")
@@ -922,6 +925,67 @@ class DiskRefusalTest(unittest.TestCase):
     def test_control_clear_drives_refuse_nothing(self):  # the control: both drives clear, no refusal
         text = self.refusal((500.0, 926.0), (500.0, 100.0))
         self.assertEqual(text, "", "clear drives refused the take: %r" % text)
+
+    def test_a_drive_under_33_gb_refuses_at_its_15_percent_floor(self):
+        # The floor is min(15% of the drive, 5 GB): on a 30 GB drive the 15% line is the lesser, 4.5 GB.
+        text = self.refusal((500.0, 926.0), (4.0, 30.0))
+        self.assertIn("4.0 GB free of 30 GB", text, "a 30 GB drive at 4.0 GB free, under its 4.5 GB floor, did not refuse the take: %r" % text)
+
+    def test_control_a_drive_above_its_15_percent_floor_refuses_nothing(self):  # the control: 4.8 GB is above the 4.5 GB floor, and a flat 5 GB floor would refuse it
+        text = self.refusal((500.0, 926.0), (4.8, 30.0))
+        self.assertEqual(text, "", "a 30 GB drive at 4.8 GB free, above its 4.5 GB floor, refused the take: %r" % text)
+
+
+class DiskStopRunTest(CompileCpuCase):
+    """The queue run stops its child when a drive falls under the stop floor while the child runs: min(15% of the drive, 5 GB), the
+    same floor as the new-call refusal. The take reads a clear drive first, since a full drive refuses
+    the take, and then the drive falls. The drives are stood in (testing/disk_floor.py), so no case reads this host's disks."""
+
+    def run_stood_in(self, cmd, home=(), temp=(), extra=None):
+        """bin/compile-queue `run -- CMD` through the drive stand-in, in a child process. The CI variables and the nested marker are out
+        of its environment; `extra` is added after. -> the process."""
+        env = clean_env(self.config, **disk_floor.stand_in_env(home, temp, None))
+        for key in ("CI", "GITHUB_ACTIONS", disk_floor.NEST_ENV): env.pop(key, None)
+        env.update(extra or {})
+        return subprocess.run([sys.executable, "-c", disk_floor.LAUNCHER, QUEUE_CMD, "run", "--", *cmd], env=env,
+                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+
+    def test_a_fall_under_the_stop_floor_stops_the_child_with_exit_28(self):  # red on the old code: the run waits its child out and exits 0
+        cmd = [sys.executable, "-c", "import time\ntime.sleep(25)\nprint('END-MARK')"]
+        proc = self.run_stood_in(cmd, home=[(500.0, 926.0), (4.0, 100.0)])
+        disks = [line for line in proc.stdout.splitlines() if line.startswith("DISK ")]
+        self.assertEqual(proc.returncode, 28, "exit %s, want 28 for a disk stop under the floor: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertEqual(len(disks), 1, "want one DISK line on stdout, got %d: %s" % (len(disks), proc.stdout))
+        self.assertIn("4.0 GB free of 100 GB", disks[0], "the DISK line does not name the free and total GB: " + disks[0])
+        self.assertNotIn("END-MARK", proc.stdout, "the child ran to its end, so the run did not stop it")
+
+    @unittest.skipIf(os.name == "nt", proc_fixture.POSIX_SIGNAL_SKIP)
+    def test_a_stop_sends_the_tree_no_term_and_ends_it_at_once(self):  # red on the old code: the stop sends TERM, then KILL after the grace
+        """The disk stop sends no TERM to the child or to its grandchild: each has a TERM probe, and the marker stays absent. Both are
+        gone when the run exits 28. The first clear read is the take; the second is clear too, so the fall is read on the third."""
+        marker = os.path.join(self.config, "termed.txt")
+        pidfile = os.path.join(self.config, "pids.txt")
+        proc = self.run_stood_in([sys.executable, "-c", proc_fixture.tree_src(marker, pidfile)],
+                                 home=[(500.0, 926.0), (500.0, 926.0), (4.0, 100.0)])
+        self.assertTrue(os.path.exists(pidfile), "scope: the child never wrote its pids, so the stop did not reach a running tree: "
+                        + proc.stderr.strip())
+        child, grand = (int(pid) for pid in open(pidfile, encoding="utf-8").read().split())
+        self.assertEqual(proc.returncode, 28, "exit %s, want 28 for a disk stop: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertFalse(os.path.exists(marker), "the disk stop sent TERM to the tree: a TERM probe ran: "
+                         + (open(marker).read() if os.path.exists(marker) else ""))
+        self.assertTrue(proc_fixture.wait_gone(child, GONE_CAP), "the disk stop did not end the child %d" % child)
+        self.assertTrue(proc_fixture.wait_gone(grand, GONE_CAP), "the disk stop did not end the child's child %d" % grand)
+
+    def test_control_a_drive_that_stays_clear_runs_its_child_to_the_end(self):  # the control: no fall, so no stop
+        proc = self.run_stood_in([sys.executable, "-c", "import time\ntime.sleep(3)\nprint('END-MARK')"], home=[(500.0, 926.0)])
+        self.assertEqual(proc.returncode, 0, "exit %s for a clear drive: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("END-MARK", proc.stdout, "the child was stopped on a clear drive")
+
+    def test_control_a_ci_run_is_never_stopped(self):  # the control: CI turns the watch off, so the falling drive stops nothing
+        proc = self.run_stood_in([sys.executable, "-c", "import time\ntime.sleep(3)\nprint('END-MARK')"],
+                                 home=[(500.0, 926.0), (4.0, 100.0)], extra={"CI": "true"})
+        self.assertEqual(proc.returncode, 0, "exit %s for a CI run under a falling drive: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("END-MARK", proc.stdout, "the child of a CI run was stopped")
 
 
 class CompileQueueWaitHomeTest(unittest.TestCase):

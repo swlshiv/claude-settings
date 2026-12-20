@@ -18,6 +18,7 @@ itself, never typed by hand through a shell, the same way hooks/test_guard.py dr
 fixtures.
 """
 import argparse
+import ast
 import concurrent.futures
 import contextlib
 import errno
@@ -52,6 +53,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import guard  # noqa: E402
+import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import sweep  # noqa: E402
 
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
@@ -4082,6 +4084,226 @@ class AllCwdsMacosTests(unittest.TestCase):
             sweep.sys.platform = real
 
 
+# --------------------------------------------------------------------------- the typed time bounds
+
+
+def _is_number_literal(node):
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        node = node.operand
+    return isinstance(node, ast.Constant) and type(node.value) in (int, float)
+
+
+def _typed_timeouts(fn):
+    """`(line, text)` for each number typed as a `timeout=` keyword or as a number default of a
+    parameter named `timeout` inside FN, read from the parser's tree (a string that holds the word
+    is not a call)."""
+    found = []
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg == "timeout" and _is_number_literal(kw.value):
+                    found.append((kw.lineno, "timeout=%s" % ast.unparse(kw.value)))
+    args = fn.args
+    positional = args.posonlyargs + args.args
+    pairs = list(zip(positional[len(positional) - len(args.defaults):], args.defaults))
+    pairs += list(zip(args.kwonlyargs, args.kw_defaults))
+    for arg, default in pairs:
+        if arg.arg == "timeout" and default is not None and _is_number_literal(default):
+            found.append((default.lineno, "a default of %s on timeout" % ast.unparse(default)))
+    return found
+
+
+# A module-scope name counts as a time bound when its name holds one of these words and a number is typed
+# into its value. A name that bounds no run is named here with its reason and left out, and each such name
+# must still be a constant of its module. Three kinds bound no run: a pause between two tries (the deadline
+# beside it ends the wait), a headroom that only a test reads, and a copy of a guard timeout that feeds only
+# a static sum a test pins.
+TIME_NAME_WORDS = ("SECOND", "MINUTE", "TIMEOUT", "BUDGET", "DEADLINE", "WAIT", "DONE_BY")
+NOT_A_TIME_LIMIT = {
+    "LOG_RETRY_SECONDS": "a pause between two tries at the payload log's lock, read or replace",
+    "SETTLE_POLL_SECONDS": "a pause between two reads of the process table while a stopped process exits",
+    "GUARD_GIT_CALL_TIMEOUT_SECONDS": "a copy of the guard's own git timeout, read only into the static "
+    "worst-case sum that a test pins to the live guard value",
+}
+REAP_MODULES = ("agent_end_reap.py", "session_end_sweep.py")
+# A fixture for the two scans: a bound named only in a comment, a string or a multi-line string, a `#` inside a
+# string, a lone quote in text, a limit read from a call, a count, a name inside a def, a typed bound under a
+# top-level `if`, and two typed numbers passed as a timeout.
+BOUND_SCAN_FIXTURE = (
+    "import os\n"
+    "# WORKTREE_SECONDS = 15, named in a comment only\n"
+    "NOTE = 'HOOK_BUDGET = 45, named in a string only'\n"
+    "DOC = '''\n"
+    "LIMIT_TIMEOUT_SECONDS = 9\n"
+    "'''\n"
+    "HASH = 'value # not a comment'\n"
+    "APOSTROPHE = \"Don't wait\"\n"
+    "WAIT_NOTE = 'waits 9 seconds'\n"
+    "LOG_WAIT_SECONDS = limits.seconds('log-wait')\n"
+    "MAX_LOG_LINES = 200\n"
+    "if os.name == 'nt':\n"
+    "    SWEEP_TIMEOUT_SECONDS = 25.0\n"
+    "def handler(now):\n"
+    "    FOUR_SECONDS = 4\n"
+    "    deadline = now + LOG_WAIT_SECONDS\n"
+    "    run(timeout=SWEEP_TIMEOUT_SECONDS)\n"
+    "    run(timeout=2 * 30)\n"
+    "    run(timeout=LOG_WAIT_SECONDS)\n"
+    "    return FOUR_SECONDS\n"
+)
+
+
+def _module_scope_assigns(tree):
+    """Every assignment at module scope, including one under a top-level `if` or `try`. An assignment
+    inside a def or a class is not module scope, so it is not read here."""
+    found, pending = [], list(tree.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            found.append(node)
+        for field in ("body", "orelse", "finalbody", "handlers"):
+            pending.extend(getattr(node, field, None) or [])
+    return found
+
+
+def _names_bound(node):
+    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+    return [target.id for target in targets if isinstance(target, ast.Name)]
+
+
+def _types_a_number(node):
+    return any(_is_number_literal(part) for part in ast.walk(node))
+
+
+def _reads_a_typed_number(node, typed):
+    return any(_is_number_literal(part) or (isinstance(part, ast.Name) and part.id in typed)
+               for part in ast.walk(node))
+
+
+def _typed_time_constants(tree):
+    """`(line, name)` for each module-scope name that holds a time-bound word and a number typed into its
+    value. A value read from a call types nothing, so a limit read from its home is not flagged."""
+    found = []
+    for node in _module_scope_assigns(tree):
+        if node.value is None or not _types_a_number(node.value):
+            continue
+        for name in _names_bound(node):
+            if name not in NOT_A_TIME_LIMIT and any(word in name for word in TIME_NAME_WORDS):
+                found.append((node.lineno, name))
+    return found
+
+
+def _typed_passes(tree):
+    """`(line, text)` for each `timeout=`, `deadline=` or `give_up_at=` keyword whose value holds a typed
+    number, or a module-scope name that holds one, and each assignment to a name with `deadline` in it whose
+    value does the same. A deadline is typed where it is set, so that assignment is read as well."""
+    typed = set()
+    for node in _module_scope_assigns(tree):
+        if node.value is not None and _types_a_number(node.value):
+            typed.update(_names_bound(node))
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg in ("timeout", "deadline", "give_up_at") and _reads_a_typed_number(kw.value, typed):
+                    found.append((kw.lineno, "%s=%s" % (kw.arg, ast.unparse(kw.value))))
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            for name in _names_bound(node):
+                if "deadline" in name and _reads_a_typed_number(node.value, typed):
+                    found.append((node.lineno, "%s = %s" % (name, ast.unparse(node.value))))
+    return found
+
+
+class TypedTimeBoundTests(unittest.TestCase):
+    """The sweep's reads set no time bound of their own. A run stops on time only on a hang (decision
+    `hang-stop`), so a number typed into one of these calls is a limit nobody set."""
+
+    NAMED = ("sim_read_devices", "sim_tier", "_open_file_holders", "_open_files_under",
+             "_all_cwds_macos", "_read_all_cwds_macos")
+
+    def test_the_sixty_second_reads_set_no_typed_timeout(self):
+        with open(os.path.join(HERE, "sweep.py"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), filename="sweep.py")
+        defs = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+        missing = [name for name in self.NAMED if name not in defs]
+        self.assertEqual(missing, [], "janitor/sweep.py has no function this case names: %s" % missing)
+        typed = []
+        for name in self.NAMED:
+            for line, text in _typed_timeouts(defs[name]):
+                typed.append("%s, line %d: %s" % (name, line, text))
+        self.assertEqual(typed, [],
+                         "a typed time bound is still set in the sweep's reads, so a run can stop on a "
+                         "limit nobody set:\n  %s" % "\n  ".join(typed))
+
+    def _reap_trees(self):
+        """Both modules parsed. Each must still define the function this suite reads it through, so a scan
+        that finds nothing is never taken for a pass."""
+        trees, defs = {}, {}
+        for name in REAP_MODULES:
+            with open(os.path.join(HERE, name), encoding="utf-8") as handle:
+                trees[name] = ast.parse(handle.read(), filename=name)
+            defs[name] = {node.name for node in ast.walk(trees[name]) if isinstance(node, ast.FunctionDef)}
+        self.assertIn("reap_worktrees", defs["agent_end_reap.py"],
+                      "agent_end_reap.py no longer defines reap_worktrees, which this case reads it through")
+        self.assertIn("reap_scratchpad", defs["session_end_sweep.py"],
+                      "session_end_sweep.py no longer defines reap_scratchpad, which this case reads it through")
+        return trees
+
+    def test_the_reap_and_sweep_define_no_typed_time_bound_constant(self):
+        """A module-scope time bound with a number typed into its value is a limit nobody set. The bound
+        comes from a hang stop or a row of hooks/limits.json, never from a number in the module."""
+        trees = self._reap_trees()
+        module_names = {name for tree in trees.values() for node in _module_scope_assigns(tree)
+                        for name in _names_bound(node)}
+        missing = sorted(name for name in NOT_A_TIME_LIMIT if name not in module_names)
+        self.assertEqual(missing, [], "NOT_A_TIME_LIMIT names a constant the reap and the sweep no longer "
+                         "define, so the exception is stale; remove it: %s" % missing)
+        typed = ["%s, line %d: %s" % (name, line, const)
+                 for name, tree in trees.items() for line, const in _typed_time_constants(tree)]
+        self.assertEqual(typed, [],
+                         "a time bound is typed into the reap or the sweep, so a run can stop on a limit "
+                         "nobody set:\n  %s" % "\n  ".join(typed))
+
+    # The two bounds janitor/sweep.py types itself for the SessionEnd run: the judging budget, and the tail kept back
+    # from the caller's deadline. Each bounds a run, so a number typed for it is a limit nobody set (decision
+    # hang-stop). REAP_MODULES does not read sweep.py: its other time names are idle ages and a throttle window.
+    RUN_BOUND_NAMES = ("JUDGE_BUDGET_SECONDS", "DEADLINE_TAIL_SECONDS")
+
+    def test_the_sweep_run_bounds_are_not_typed_numbers(self):
+        """A run bound that janitor/sweep.py types as a number at module scope. The name may be gone, or bound to a
+        read of a row: a value read from a call types nothing, so the constants scan passes it."""
+        with open(os.path.join(HERE, "sweep.py"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), filename="sweep.py")
+        typed = ["%s, line %d" % (name, line)
+                 for line, name in _typed_time_constants(tree) if name in self.RUN_BOUND_NAMES]
+        self.assertEqual(typed, [],
+                         "janitor/sweep.py types a SessionEnd run's time bound as a number, so a run can stop on a "
+                         "limit nobody set: %s" % ", ".join(typed))
+
+    def test_the_reap_and_sweep_pass_no_typed_number_as_a_timeout_or_deadline(self):
+        """A timeout, deadline or give_up_at keyword, or a deadline name, that takes a number typed in the
+        source, directly or through a module constant that holds one, passes a limit nobody set."""
+        trees = self._reap_trees()
+        typed = ["%s, line %d: %s" % (name, line, text)
+                 for name, tree in trees.items() for line, text in _typed_passes(tree)]
+        self.assertEqual(typed, [],
+                         "a typed number reaches a timeout or a deadline in the reap or the sweep, so a run "
+                         "can stop on a limit nobody set:\n  %s" % "\n  ".join(typed))
+
+    def test_the_bound_scan_flags_a_typed_bound_and_passes_what_the_rule_allows(self):
+        """The two scans above on a fixture. A bound named in a comment, a string or a multi-line string is no
+        code; a value read from a call is not typed; a name inside a def is not module scope. A typed bound
+        under a top-level `if` is module scope, and a timeout that takes one is a typed number."""
+        tree = ast.parse(BOUND_SCAN_FIXTURE, filename="fixture.py")
+        self.assertEqual([name for _, name in _typed_time_constants(tree)], ["SWEEP_TIMEOUT_SECONDS"],
+                         "the constants scan on the fixture does not flag exactly its one typed bound")
+        self.assertEqual(sorted(text for _, text in _typed_passes(tree)),
+                         ["timeout=2 * 30", "timeout=SWEEP_TIMEOUT_SECONDS"],
+                         "the passes scan on the fixture does not flag exactly its two typed numbers passed")
+
+
 # --------------------------------------------------------------------------- the preview cache
 
 
@@ -4197,6 +4419,21 @@ class PreviewCacheTests(unittest.TestCase):
             self.undo = None
             sys.modules["git_reads"]._git = real
         self.assertEqual(len(seen), 4)
+
+    def test_a_preview_passes_a_reads_keywords_to_the_real_reader_on_both_paths(self):
+        seen = []
+        real = sys.modules["git_reads"]._git
+        sys.modules["git_reads"]._git = lambda where, *args, **read: seen.append((where, args, read))
+        try:
+            self.begin()
+            sys.modules["git_reads"]._git("a", "rev-parse", "HEAD", timeout=7, why=[])
+            sys.modules["git_reads"]._git("a", "worktree", "list", "--porcelain", timeout=7)
+        finally:
+            self.undo()
+            self.undo = None
+            sys.modules["git_reads"]._git = real
+        self.assertEqual(seen, [("a", ("rev-parse", "HEAD"), {"timeout": 7, "why": []}),
+                                ("a", ("worktree", "list", "--porcelain"), {"timeout": 7})])
 
     def test_session_records_are_read_once_per_preview(self):
         seen = []
@@ -5119,7 +5356,6 @@ class AgentEndLogConcurrencyTests(unittest.TestCase):
         sources = {
             "holder": self.HOLDER,
             "writer": self.CHILD.replace("__PRELUDE__", self.lock_prelude(nt=True)),
-            "hook bound": self.hook_bound_child(nt=True),
         }
         for name, source in sources.items():
             with self.subTest(child=name):
@@ -5153,100 +5389,6 @@ class AgentEndLogConcurrencyTests(unittest.TestCase):
             self.assertFalse(os.path.exists(mark), "a later locking call wrote the mark again")
         self.assertEqual(calls, [(7, 2, 1), (7, 0, 1)])
 
-    # The hook, run as its own process with the three waits set small. main() times itself, so interpreter
-    # start-up and host load stay out of the number. A POSIX host forces the Windows branch of _log_lock, so
-    # the msvcrt polling path a Windows host runs is the one measured; a Windows host runs it for real, with
-    # no prelude. The names are assigned, not patched: a build with no such name gets an unused one, so its
-    # waits run at full length and the case goes red.
-    HOOK_BOUND_CHILD = (
-        "import os, sys, time\n"
-        "sys.path.insert(0, __JANITOR__)\n"
-        "import agent_end_reap\n"
-        "__PRELUDE__"
-        "agent_end_reap.LOG_WAIT_SECONDS = __WAIT__\n"
-        "agent_end_reap.HOOK_BUDGET = __BUDGET__\n"
-        "agent_end_reap.LOG_DONE_BY = __DONE_BY__\n"
-        "started = time.monotonic()\n"
-        "code = agent_end_reap.main()\n"
-        "print('ELAPSED %.3f' % (time.monotonic() - started))\n"
-        "sys.exit(code)\n"
-    ).replace("__JANITOR__", repr(os.path.dirname(os.path.abspath(__file__))))  # repr: Windows backslashes
-
-    # The bound case's three waits in seconds, scaled down from agent_end_reap's LOG_WAIT_SECONDS, HOOK_BUDGET
-    # and LOG_DONE_BY. The budget is shorter than the done deadline, and one full wait is longer than both
-    # together (WAIT > BUDGET + DONE_BY), so each way a build can break the shared hook clock ends at a
-    # different time: a done row timed from its own call at BUDGET + DONE_BY, a row that ignores the clock at
-    # WAIT or more.
-    BOUND_WAIT, BOUND_BUDGET, BOUND_DONE_BY = 10.0, 2.0, 3.0
-
-    @classmethod
-    def hook_bound_child(cls, nt=None):
-        """The hook-bound child source for NT (default: this host): no prelude on Windows, the stand-in on POSIX."""
-        nt = cls.ON_NT if nt is None else nt
-        return (cls.HOOK_BOUND_CHILD.replace("__PRELUDE__", "" if nt else cls.LOCK_GIVE_UP_PRELUDE)
-                .replace("__WAIT__", repr(cls.BOUND_WAIT)).replace("__BUDGET__", repr(cls.BOUND_BUDGET))
-                .replace("__DONE_BY__", repr(cls.BOUND_DONE_BY)))
-
-    def test_the_real_done_deadline_sits_inside_the_hook_limit(self):
-        """The done row stops waiting at agent_end_reap.LOG_DONE_BY seconds into the hook, and the harness
-        kills the hook at the SubagentStop `timeout` in settings.json. The first must stay inside the second,
-        or the bound case below scales its waits from a deadline the harness never lets the hook reach."""
-        import agent_end_reap
-        with open(os.path.join(REPO_ROOT, "settings.json"), encoding="utf-8") as handle:
-            settings = json.load(handle)
-        limits = [hook["timeout"] for entry in settings["hooks"]["SubagentStop"] for hook in entry["hooks"]
-                  if "agent_end_reap.py" in hook.get("command", "")]
-        self.assertEqual(len(limits), 1, "want one agent_end_reap.py hook on SubagentStop: %r" % limits)
-        self.assertLess(agent_end_reap.LOG_DONE_BY, limits[0],
-                        "LOG_DONE_BY %s is not inside the hook limit %s" % (agent_end_reap.LOG_DONE_BY, limits[0]))
-
-    def test_a_held_log_lock_keeps_the_hook_inside_its_bound(self):
-        """The hook's bound with the payload log lock held for the whole run, where the per-call waits live:
-        the Windows branch of _log_lock. Both log calls share the hook's clock, so the hook ends at its done
-        deadline (LOG_DONE_BY, scaled to BOUND_DONE_BY). A done row timed from its own call, after the start
-        row's wait (HOOK_BUDGET, BOUND_BUDGET), ends at BOUND_BUDGET + BOUND_DONE_BY at the earliest. A call
-        that waits its own full LOG_WAIT_SECONDS (BOUND_WAIT) takes at least that. The hook must end before
-        the midpoint between the shared-clock time and the first of those. That leaves half the gap
-        (BOUND_BUDGET / 2 seconds) for host load, and no broken build ends under it. It must exit 0, name
-        the dropped write on stderr, and lose only its own run's rows. Rows from other runs, written before
-        the holder takes the lock, must all survive."""
-        folder = tempfile.mkdtemp(prefix="reap_bound_", dir=ROOT)
-        self.addCleanup(shutil.rmtree, folder, True)
-        state = os.path.join(folder, "state")
-        os.makedirs(state)
-        seeds = ["seed-%d" % n for n in range(3)]
-        with open(os.path.join(state, "agent-end-payloads.jsonl"), "w", encoding="utf-8") as handle:
-            for run in seeds:
-                handle.write(json.dumps({"raw": "{}", "run": run, "state": "done"}) + "\n")
-        release = os.path.join(folder, "release")
-        attempt = os.path.join(folder, "writer-attempted")
-        holder = self.start_holder(folder, attempt, release=release)
-        try:
-            proc = subprocess.run([sys.executable, "-c", self.hook_bound_child()], input="{}",
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                  env=dict(os.environ, CLAUDE_CONFIG_DIR=folder, WRITER_ATTEMPT_MARK=attempt),
-                                  timeout=120)
-        finally:
-            with open(release, "w", encoding="utf-8"):
-                pass  # the holder lets go; the file is this test's own
-            self.stop_holder(holder)
-        marks = [line.split() for line in proc.stdout.splitlines() if line.startswith("ELAPSED ")]
-        self.assertTrue(marks, "the hook printed no ELAPSED line: %s" % proc.stderr)
-        elapsed = float(marks[-1][1])
-        # Timing first. The child's timer starts before main()'s, and each wait loops until its own deadline,
-        # so a shared-clock hook never ends before BOUND_DONE_BY and a broken one never before its own sum.
-        limit = self.BOUND_DONE_BY + self.BOUND_BUDGET / 2
-        self.assertLess(elapsed, limit, "the hook ran %.2f s: the shared hook clock ends it at %.1f s, a done "
-                        "row timed from its own call at %.1f s, a log call that ignores the clock at %.1f s or more"
-                        % (elapsed, self.BOUND_DONE_BY, self.BOUND_BUDGET + self.BOUND_DONE_BY, self.BOUND_WAIT))
-        self.assertGreaterEqual(elapsed, self.BOUND_DONE_BY,
-                                "the hook ended %.2f s in, before its done deadline (%.1f s)"
-                                % (elapsed, self.BOUND_DONE_BY))
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("LogWaitTimeout", proc.stderr)
-        with open(os.path.join(state, "agent-end-payloads.jsonl"), encoding="utf-8") as handle:
-            runs = [json.loads(line).get("run") for line in handle.read().splitlines()]
-        self.assertEqual(runs, seeds, "the hook lost rows that were not its own: %s" % runs)
 
 
 class _BrokenStderr:
@@ -5301,13 +5443,6 @@ class AgentEndLogReadTests(unittest.TestCase):
     def setUpClass(cls):
         import agent_end_reap
         cls.reap = agent_end_reap
-
-    def setUp(self):
-        """A lasting refusal waits LOG_WAIT_SECONDS before its row drops. A short wait keeps each such case fast;
-        the cases pin the drop, not the length of the wait. Restored after each case."""
-        wait = mock.patch.object(self.reap, "LOG_WAIT_SECONDS", 0.3)
-        wait.start()
-        self.addCleanup(wait.stop)
 
     def scoped_log_path(self):
         """A run folder, and the payload log path that CLAUDE_CONFIG_DIR gives under it. The path is
@@ -5397,8 +5532,8 @@ class AgentEndLogReadTests(unittest.TestCase):
         path = self.scoped_log_path()
         seeded = ["seed-%d" % n for n in range(self.reap.MAX_LOG_LINES - 1)]
         self.seed_payload_log(path, seeded)
-        with self.refused_log_reads(path) as refused:
-            self.reap.log({"raw": "{}", "run": "new-run", "state": "done"})
+        with self.refused_log_reads(path) as refused, contextlib.redirect_stderr(io.StringIO()):
+            self.reap.log({"raw": "{}", "run": "new-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
         with io.open(path, encoding="utf-8") as handle:
             kept = [json.loads(line).get("run") for line in handle.read().splitlines()]
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
@@ -5418,8 +5553,8 @@ class AgentEndLogReadTests(unittest.TestCase):
     def test_a_refused_read_writes_one_drop_row_with_its_run_id(self):
         """A refused read drops the new row. The drop goes to the drops file, with its run id, so a reader sees it."""
         path = self.scoped_log_path()
-        with self.refused_log_reads(path) as refused:
-            self.reap.log({"raw": "{}", "run": "refused-run", "state": "done"})
+        with self.refused_log_reads(path) as refused, contextlib.redirect_stderr(io.StringIO()):
+            self.reap.log({"raw": "{}", "run": "refused-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
         row = self.assert_one_drop_row(path, "refused-run")
         self.assertIn("PermissionError", row["error"],
@@ -5448,13 +5583,13 @@ class AgentEndLogReadTests(unittest.TestCase):
 
     def test_a_read_refused_past_give_up_at_drops_the_new_row_and_keeps_the_prior_rows(self):
         """A read refused for good drops the new row once give_up_at passes, as one drop row, and every prior row
-        stays. The wait is LOG_WAIT_SECONDS, 5 s here, and give_up_at is 0.2 s ahead, so a read that ignores
-        give_up_at runs past it. The clock is virtual: the case counts the pauses and never waits."""
+        stays. give_up_at is 0.2 s ahead, so a read that ignores give_up_at runs past it. The clock is virtual:
+        the case counts the pauses and never waits."""
         path = self.scoped_log_path()
         seeded = ["seed-%d" % n for n in range(self.reap.MAX_LOG_LINES - 1)]
         self.seed_payload_log(path, seeded)
-        with mock.patch.object(self.reap, "LOG_WAIT_SECONDS", 5), self.virtual_clock() as clock, \
-                self.refused_log_reads(path) as refused, contextlib.redirect_stderr(io.StringIO()):
+        with self.virtual_clock() as clock, self.refused_log_reads(path) as refused, \
+                contextlib.redirect_stderr(io.StringIO()):
             start = clock.now
             try:
                 self.reap.log({"raw": "{}", "run": "lasting-run", "state": "done"}, give_up_at=start + 0.2)
@@ -5498,6 +5633,47 @@ class AgentEndLogReadTests(unittest.TestCase):
         self.assertIn("LogWaitTimeout", row["error"],
                       "the drop row's error does not name the lock timeout: %r" % row["error"])
 
+    def test_a_lock_refused_for_a_long_virtual_time_still_lands_the_row(self):
+        """The payload log's lock is waited on until the other run lets go, not until a clock says stop. Here the
+        lock refuses every try for 1000 virtual seconds, then grants it: the new row lands and no drop row is written.
+        The clock is virtual, so the case never waits. give_up_at is a hang guard, far past the refusal."""
+        path = self.scoped_log_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        refused = []
+        with self.virtual_clock() as clock:
+            release_at = clock.now + 1000.0
+
+            def held():
+                if clock.now < release_at:
+                    refused.append(clock.now)
+                    return True
+                return False
+
+            if sys.platform.startswith("win"):
+                import msvcrt
+
+                def locking(fd, mode, nbytes):
+                    if mode == msvcrt.LK_NBLCK and held():
+                        raise OSError(errno.EACCES, "payload log lock held by another run (stand-in)")
+                    return None
+
+                patch_lock = mock.patch.object(msvcrt, "locking", new=locking)
+            else:
+                import fcntl
+
+                def flock(handle, flags):
+                    if flags & fcntl.LOCK_NB and held():
+                        raise OSError(errno.EAGAIN, "payload log lock held by another run (stand-in)")
+                    return None
+
+                patch_lock = mock.patch.object(fcntl, "flock", new=flock)
+            with patch_lock, contextlib.redirect_stderr(io.StringIO()):
+                self.reap.log({"raw": "{}", "run": "held-run", "state": "done"}, give_up_at=clock.now + 5000)
+        self.assertTrue(refused, "the lock was never refused, so the case tested nothing")
+        self.assertFalse(os.path.exists(self.drops_file(path)),
+                         "a lock refused for 1000 s dropped the row: the wait ended on a clock, not on the lock")
+        self.assertEqual(self.read_runs(path), ["held-run"], "the row did not land once the lock was granted")
+
     def test_a_failed_replace_writes_one_drop_row_with_its_run_id(self):
         """A replace refused with an error other than PermissionError drops the new row too."""
         path = self.scoped_log_path()
@@ -5535,7 +5711,7 @@ class AgentEndLogReadTests(unittest.TestCase):
         raised = None
         with self.refused_log_reads(path) as refused, mock.patch.object(sys, "stderr", broken):
             try:
-                self.reap.log({"raw": "{}", "run": "broken-run", "state": "done"})
+                self.reap.log({"raw": "{}", "run": "broken-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
             except Exception as exc:
                 raised = exc
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
@@ -5549,9 +5725,9 @@ class AgentEndLogReadTests(unittest.TestCase):
         path = self.scoped_log_path()
         closed = _BrokenStderr(ValueError("I/O operation on closed file (stand-in)"))
         raised = None
-        with self.virtual_clock(), self.refused_log_reads(path) as refused, mock.patch.object(sys, "stderr", closed):
+        with self.virtual_clock() as clock, self.refused_log_reads(path) as refused, mock.patch.object(sys, "stderr", closed):
             try:
-                self.reap.log({"raw": "{}", "run": "closed-run", "state": "done"})
+                self.reap.log({"raw": "{}", "run": "closed-run", "state": "done"}, give_up_at=clock.now + 0.3)
             except Exception as exc:
                 raised = exc
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
@@ -5567,7 +5743,7 @@ class AgentEndLogReadTests(unittest.TestCase):
         raised = None
         with self.refused_log_reads(path) as refused, contextlib.redirect_stderr(io.StringIO()):
             try:
-                self.reap.log({"raw": "{}", "run": "append-run", "state": "done"})
+                self.reap.log({"raw": "{}", "run": "append-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
             except Exception as exc:
                 raised = exc
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
@@ -5578,8 +5754,8 @@ class AgentEndLogReadTests(unittest.TestCase):
         """The drops file is appended to, not rewritten: the second drop keeps the first row."""
         path = self.scoped_log_path()
         with self.refused_log_reads(path) as refused, contextlib.redirect_stderr(io.StringIO()):
-            self.reap.log({"raw": "{}", "run": "first-run", "state": "done"})
-            self.reap.log({"raw": "{}", "run": "second-run", "state": "done"})
+            self.reap.log({"raw": "{}", "run": "first-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
+            self.reap.log({"raw": "{}", "run": "second-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
         runs = [row.get("run") for row in self.read_drops(path)]
         self.assertEqual(runs, ["first-run", "second-run"], "the drops file holds runs %r, want both drops in order" % (runs,))
@@ -5598,7 +5774,7 @@ class AgentEndLogReadTests(unittest.TestCase):
             handle.write(seed)
         self.assertEqual(os.path.getsize(drops), 256 * 1024, "control: the seeded drops file is not 256 KiB")
         with self.refused_log_reads(path) as refused, contextlib.redirect_stderr(io.StringIO()):
-            self.reap.log({"raw": "{}", "run": "rotate-run", "state": "done"})
+            self.reap.log({"raw": "{}", "run": "rotate-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
         with io.open(old, "rb") as handle:
             moved = handle.read()
@@ -5608,7 +5784,8 @@ class AgentEndLogReadTests(unittest.TestCase):
 
 class AgentEndReapBatchTests(unittest.TestCase):
     """janitor/agent_end_reap.py reads every process's cwd in ONE batch call, never one call per
-    pid: about 1,300 pids at 27 ms each overrun the 60 s hook timeout. The fake table answers
+    pid: about 1,300 pids at 27 ms each take about 35 s in one hook run. No limit of ours stops that
+    run; the app's own hook limit applies. The fake table answers
     `lsof` only (macOS cwd read), and counts every `lsof` call. A per-pid read carries `-p PID`,
     a batch read does not."""
 
@@ -8102,6 +8279,158 @@ class _StageClock(_VirtualClock):
         return time.strftime(fmt, time.gmtime(self.EPOCH + self.now))
 
 
+class AgentEndSettleEndsOnNoProgressTests(unittest.TestCase):
+    """janitor/agent_end_reap.py stop_and_settle: a stopped tree's settle ends on an event, never on a clock. A process
+    that ignores its stop and stays in the table ends the settle on a re-read with no progress. Each case stands in for
+    the process table and the clock, so no case waits. The table answers each read from a list, the last answer
+    repeating. A read past HANG_GUARD_READS answers empty, so a build that never ends its settle fails the case on an
+    assert, not by hanging the run."""
+
+    HANG_GUARD_READS = 20
+    ALIVE = 4242
+
+    @classmethod
+    def setUpClass(cls):
+        import agent_end_reap
+        import sweep
+        cls.reap, cls.sweep = agent_end_reap, sweep
+
+    def run_settle(self, answers):
+        """stop_and_settle on a tree named /tree, with the stop sent to ALIVE. ANSWERS is a list, one answer per read
+        with the last repeating, or a function of the read number (1 up). Returns the reason, the reads taken and
+        the decision the settle wrote."""
+        taken = []
+
+        def processes_in(path):
+            taken.append(path)
+            if len(taken) > self.HANG_GUARD_READS:
+                return set(), []
+            if callable(answers):
+                return answers(len(taken)), []
+            return answers[min(len(taken), len(answers)) - 1], []
+
+        clock = _VirtualClock()
+        decision = {"stop_pids": [self.ALIVE]}
+        with mock.patch.object(self.sweep, "send_signal", new=lambda pid: "sent"), \
+                mock.patch.object(self.sweep, "processes_in", new=processes_in), \
+                mock.patch.object(self.sweep, "fresh_process_reads", new=contextlib.nullcontext), \
+                mock.patch.object(self.reap, "time", clock):
+            reason = self.reap.stop_and_settle("/tree", decision, clock.monotonic() + 10 ** 6)
+        return reason, len(taken), decision
+
+    def test_a_process_that_ignores_its_stop_ends_the_settle_on_a_no_progress_read(self):
+        reason, reads, _decision = self.run_settle([{self.ALIVE}])
+        self.assertLess(reads, self.HANG_GUARD_READS,
+                        "the settle read the table %d times with pid %d alive throughout: it ends on a clock or a "
+                        "hang guard, not on a re-read that shows no progress" % (reads, self.ALIVE))
+        self.assertIsNotNone(reason, "a process still alive after the no-progress reads kept nothing: the tree was reaped")
+        self.assertTrue(str(reason).startswith("process-inside"), "the keep reason is %r, want process-inside" % (reason,))
+        self.assertIn(str(self.ALIVE), str(reason), "the keep reason does not name pid %d: %r" % (self.ALIVE, reason))
+
+    def test_a_process_that_exits_after_its_stop_settles_to_no_keep(self):
+        """The control: the table empties on the first re-read, so the settle returns None and the tree is reaped."""
+        reason, _reads, decision = self.run_settle([{self.ALIVE}, set()])
+        self.assertIsNone(reason, "a process that exited after the stop still kept its tree: %r" % (reason,))
+        self.assertEqual(decision.get("signalled"), ["sent"])
+
+    def test_a_survivor_with_a_fresh_pid_on_every_read_ends_the_settle_within_a_few_reads(self):
+        """A new pid is not progress. The survivor never goes, so the settle ends on the first re-read with no progress
+        on the first-read set, a few reads in. The stub answers empty past HANG_GUARD_READS, so a build that churns
+        on fails this case on its read count, not by hanging."""
+        reason, reads, _decision = self.run_settle(lambda read: {self.ALIVE, 9000 + read})
+        self.assertLessEqual(reads, 3, "the settle read the table %d times with pid %d alive and a fresh pid on every "
+                                       "read: a new pid kept it going, not a re-read with no progress"
+                             % (reads, self.ALIVE))
+        self.assertIsNotNone(reason, "a process still alive after the settle kept nothing: the tree would be reaped")
+        self.assertTrue(str(reason).startswith("process-inside"), "the keep reason is %r, want process-inside" % (reason,))
+        self.assertIn(str(self.ALIVE), str(reason), "the keep reason does not name pid %d: %r" % (self.ALIVE, reason))
+
+    def test_a_process_exiting_on_read_3_is_waited_for_then_the_settle_stops_on_the_survivor(self):
+        """Progress, then stop. Pid 4301 goes on read 2 and pid 4302 on read 3, so each of those reads shows progress
+        and the settle reads on. Read 4 shows none, and the settle ends there, keeping the survivor only."""
+        reason, reads, _decision = self.run_settle([{4301, 4302, self.ALIVE}, {4302, self.ALIVE}, {self.ALIVE}])
+        self.assertEqual(reads, 4, "the settle read the table %d times, not 4: a process that exits on read 3 was not "
+                                   "waited for, or the settle went on past a read with no progress" % reads)
+        self.assertTrue(str(reason).startswith("process-inside"), "the keep reason is %r, want process-inside" % (reason,))
+        self.assertIn(str(self.ALIVE), str(reason), "the keep reason does not name the survivor %d: %r"
+                      % (self.ALIVE, reason))
+        self.assertNotIn("4302", str(reason), "the keep reason names pid 4302, which exited on read 3: %r" % (reason,))
+
+    def setUp(self):
+        run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, run, True)
+        self.run = run
+
+    def test_a_churning_survivor_ends_the_settle_and_the_stage_relocks_the_tree_and_removes_nothing(self):
+        """The stage around the settle. A survivor that ignores its stop, with a fresh pid on every read, ends the
+        settle within a few reads, and the stage then puts the tree's lock back and removes nothing. The stub answers
+        empty past HANG_GUARD_READS, so a build that churns reads the table empty and reaps the tree: this case fails
+        on its read count, not by hanging."""
+        root = os.path.join(self.run, "churn-root")
+        target = os.path.join(root, ".claude", "worktrees", "ender")
+        agent = os.path.join(root, ".claude", "worktrees", "agent-stuck")
+        entries = [{"path": target, "locked_reason": None},
+                   {"path": agent, "locked_reason": "claude agent agent-stuck (pid %d start Thu Jan 01 00:00:00 2015)"
+                    % self.ALIVE}]
+        reads, relocks, removals = [], [], []
+
+        def processes_in(path):
+            reads.append(path)
+            if len(reads) > self.HANG_GUARD_READS:
+                return set(), []
+            return {self.ALIVE, 9000 + len(reads)}, []
+
+        def decide(where, entry, threshold):
+            return {"action": "reap", "stop_pids": [self.ALIVE], "host_lock": True, "path": entry["path"]}
+
+        def relock(where, path, decision):
+            relocks.append(path)
+            return True
+
+        def remove(where, path, decision):
+            removals.append(path)
+
+        clock = _VirtualClock()
+        stubs = [
+            (self.sweep, "parse_worktree_list", lambda where: entries),
+            (self.sweep, "_is_agent_worktree", lambda where, path: True),
+            (self.sweep, "worktree_idle_seconds", lambda path: 40 * 3600.0),
+            (self.sweep, "decide_agent_end_worktree", decide),
+            (self.sweep, "unlock_for_removal", lambda where, path, decision: True),
+            (self.sweep, "send_signal", lambda pid: "sent"),
+            (self.sweep, "processes_in", processes_in),
+            (self.sweep, "fresh_process_reads", contextlib.nullcontext),
+            (self.sweep, "relock_worktree", relock),
+            (self.sweep, "remove_worktree", remove),
+            (self.reap, "agent_finished", lambda payload, path, stopped: True),
+            (self.reap, "stopped_agents", lambda: {}),
+            (self.reap, "host_is_session_root", lambda decision: True),
+            (self.reap, "build_keep", lambda entry, idle, deadline: ("kept by the stub", [])),
+            (self.reap, "read_cursor", lambda root: None),
+            (self.reap, "write_cursor", lambda root, key: None),
+            (self.reap, "time", clock),
+        ]
+        payload = {"hook_event_name": "SubagentStop", "agent_id": "ender", "cwd": target}
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(self.run, "cfg")}))
+            for owner, name, value in stubs:
+                stack.enter_context(mock.patch.object(owner, name, new=value))
+            result = self.reap.reap_worktrees(target, clock.monotonic() + 10 ** 6, payload)
+        self.assertLessEqual(len(reads), 3, "the stage read the table %d times with pid %d alive and a fresh pid on every "
+                                            "read: the settle did not end on a re-read with no progress"
+                             % (len(reads), self.ALIVE))
+        mine = [r for r in result if _norm_path(str(r.get("path", ""))) == _norm_path(agent)]
+        self.assertEqual(len(mine), 1, "no row for the churning tree: %r" % (result,))
+        self.assertEqual(mine[0].get("action"), "keep", "the churning tree was not kept: %r" % (mine[0],))
+        self.assertTrue(str(mine[0].get("reason")).startswith("process-inside"),
+                        "the keep reason is %r, want process-inside" % (mine[0].get("reason"),))
+        self.assertIs(mine[0].get("relocked"), True,
+                      "the stop kept the tree but its row says relocked %r" % (mine[0].get("relocked"),))
+        self.assertEqual([_norm_path(p) for p in relocks], [_norm_path(agent)],
+                         "the tree's lock was not put back after the settle kept it: %r" % (relocks,))
+        self.assertEqual(removals, [], "the tree was removed while a process survived the stop: %r" % (removals,))
+
+
 class AgentEndLeastRecentFirstTests(_AgentEndFixture):
     """The worktree stage of janitor/agent_end_reap.py resumes each run after the tree the last run judged last.
 
@@ -8203,9 +8532,9 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
         return [os.path.basename(p) for p in paths]
 
     @contextlib.contextmanager
-    def on_clock(self, clock, cost=0.0, budget=None):
+    def on_clock(self, clock, cost=0.0):
         """The reaper runs on CLOCK, with this repo's config folder and git's pinned order. Each tree's decision adds
-        COST seconds to the clock. BUDGET, when given, is the stage budget. The ender holds no process, so none is read."""
+        COST seconds to the clock. The ender holds no process, so none is read."""
         real = sweep.decide_agent_end_worktree
 
         def costly(*args, **kwargs):
@@ -8221,8 +8550,6 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
             stack.enter_context(mock.patch.object(self.reap, "_decide", return_value=(None, [])))
             stack.enter_context(mock.patch.object(self.reap, "all_cwds", return_value=[]))
             stack.enter_context(mock.patch.object(sweep, "decide_agent_end_worktree", new=costly))
-            if budget is not None:
-                stack.enter_context(mock.patch.object(self.reap, "WORKTREE_SECONDS", budget))
             yield
 
     def payload(self, ender):
@@ -8231,16 +8558,13 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
                            "cwd": ender, "session_id": "least-recent-cases"})
 
     def hook_run(self, ender, clock, budget, cost=1.0):
-        """One run through `main`, as the harness runs it, so its row reaches the payload log. Returns the run's
-        tree rows, read back from the log."""
-        with self.on_clock(clock, cost, budget), \
-                mock.patch.object(sys, "stdin", io.StringIO(self.payload(ender))), \
-                contextlib.redirect_stdout(io.StringIO()):
-            code = self.reap.main()
-        self.assertEqual(code, 0, "the hook exited %d" % code)
-        row = self.last_row()
-        self.assertIn("worktrees", row, "the run wrote no tree rows: the stage read no target")
-        return row["worktrees"]
+        """One run of the worktree stage for ENDER, with its deadline BUDGET seconds ahead on CLOCK. The case
+        sets the deadline itself, so no constant in the reaper sets it. Returns the run's tree rows."""
+        payload = json.loads(self.payload(ender))
+        with self.on_clock(clock, cost):
+            rows = self.reap.reap_worktrees(self.reap.target_worktree(payload), clock.now + budget, payload)
+        self.assertTrue(rows, "the run wrote no tree rows: the stage read no target")
+        return rows
 
     def last_row(self):
         return _read_run_log(self.log_file())[-1]
@@ -9296,7 +9620,7 @@ class BuildDirReapTests(unittest.TestCase):
         real = sweep.decide_agent_end_worktree
 
         # The stage clock is a counter, so no case waits in real time. `slow` moves it 2 s past the stage
-        # deadline (WORKTREE_SECONDS is 1 s); a sleep in the stage moves it the same way.
+        # deadline, which this case sets 1 s ahead of the start; a sleep in the stage moves it the same way.
         clock = {"now": 1000.0}
         pinned = mock.MagicMock(wraps=time)
         pinned.monotonic.side_effect = lambda: clock["now"]
@@ -9308,10 +9632,12 @@ class BuildDirReapTests(unittest.TestCase):
             clock["now"] += 2.0
             return decision
 
-        with mock.patch.object(self.reap, "WORKTREE_SECONDS", 1), \
+        payload = {"hook_event_name": "SubagentStop", "agent_id": "bdrEnd", "cwd": ender, "session_id": "bdr-cases"}
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.cfg}), \
                 mock.patch.object(self.reap, "time", pinned), \
                 mock.patch.object(sweep, "decide_agent_end_worktree", new=slow):
-            record = self.run_in_process(ender)
+            record = {"worktrees": self.reap.reap_worktrees(self.reap.target_worktree(payload),
+                                                            clock["now"] + 1.0, payload)}
         self.assert_all_kept(tree, "a tree past the stage deadline lost its build folders")
         self.assertEqual(tree_row(record, tree).get("buildDirsKept"), "budget")
 
@@ -11409,12 +11735,11 @@ class SimulatorTierActTests(unittest.TestCase):
 # inside these cases:
 #   sweep._now                  zero-argument callable, seconds. `main` reads it once when the pass
 #                               starts. The deadline is that reading plus the budget.
-#   sweep.JUDGE_BUDGET_SECONDS  the budget for the WHOLE pass: the idle sort, the judging, the
-#                               removals, the branch loop, the folder scans and reaps, and the
-#                               process reaps. Not the judging alone.
+# The budget is for the WHOLE pass: the idle sort, the judging, the removals, the branch loop, the
+# folder scans and reaps, and the process reaps. Not the judging alone.
 # A deadline comes only from an explicit `--deadline-seconds N`, the time left that
-# session_end_sweep.py passes. The budget is N minus a tail, never more than JUDGE_BUDGET_SECONDS
-# (12 s in the product). A run with no `--deadline-seconds` has no deadline and judges every tree
+# session_end_sweep.py passes. The budget is N minus the tail row `session-end-min-useful-sweep`
+# of hooks/limits.json, with no cap of its own (decision hang-stop). A run with no `--deadline-seconds` has no deadline and judges every tree
 # and every phase, however late the clock is: the scheduled `--confirm`, a person's bare
 # `--confirm`, `--attended`, or a plain preview (only the SessionEnd run has a deadline).
 # In the SessionEnd run, one deadline covers every phase in TIMED_PHASES. Each phase checks the
@@ -11451,25 +11776,26 @@ TIMED_PHASES = (
 
 @contextlib.contextmanager
 def _no_deadline():
-    """A pass whose clock never reaches its deadline."""
-    with mock.patch.object(sweep, "_now", lambda: 0.0, create=True), \
-            mock.patch.object(sweep, "JUDGE_BUDGET_SECONDS", 1e9, create=True):
-        yield
-
-
-@contextlib.contextmanager
-def _clock_and_budget(clock, budget):
-    """The seams read CLOCK[0], a mutable list the test advances."""
-    with mock.patch.object(sweep, "_now", lambda: clock[0], create=True), \
-            mock.patch.object(sweep, "JUDGE_BUDGET_SECONDS", budget, create=True):
+    """A pass whose clock stays at 0. Its argv gives no `--deadline-seconds`, so it has no deadline."""
+    with mock.patch.object(sweep, "_now", lambda: 0.0, create=True):
         yield
 
 
 @contextlib.contextmanager
 def _clock_only(clock):
-    """The clock seam alone: the product's own JUDGE_BUDGET_SECONDS stays in force."""
+    """The seam reads CLOCK[0], a mutable list the test advances. A deadline comes only from the pass's argv."""
     with mock.patch.object(sweep, "_now", lambda: clock[0], create=True):
         yield
+
+
+# The tail the SessionEnd run keeps back from its deadline. It is the row of hooks/limits.json, read here and
+# never typed, so a change to the row moves every case below with it.
+DEADLINE_TAIL = float(limits.limit("session-end-min-useful-sweep"))
+
+
+def deadline_for(budget):
+    """The `--deadline-seconds` value that leaves BUDGET seconds of judging: the budget plus the tail row."""
+    return str(budget + DEADLINE_TAIL)
 
 
 def _recording(events, now, phase, real, runs, clock, idle_tick):
@@ -11548,7 +11874,7 @@ class SweepFinishesTests(unittest.TestCase):
             self.trees[name] = path
         self.oldest_first = [name for name, _ in sorted(TREE_IDLE_HOURS, key=lambda t: -t[1])]
 
-    def run_pass(self, argv, clock=None, budget=None, tick=10.0, idle_tick=0.0, extra=None):
+    def run_pass(self, argv, clock=None, tick=10.0, idle_tick=0.0, extra=None):
         """One `sweep.main` pass. Returns (git argv calls, result dicts, tree names in the order the
         pass judged them). CLOCK, when given, is a mutable [seconds]; each judged tree adds TICK
         seconds and each idle read adds IDLE_TICK, so the clock passes the deadline after a fixed
@@ -11570,12 +11896,7 @@ class SweepFinishesTests(unittest.TestCase):
         def capture(found, confirm, out=None):
             results.extend(found)
 
-        if clock is None:
-            seams = _no_deadline()
-        elif budget is None:
-            seams = _clock_only(clock)
-        else:
-            seams = _clock_and_budget(clock, budget)
+        seams = _no_deadline() if clock is None else _clock_only(clock)
         with _watch_git(calls), _timed_git(self.git_reads, clock), _process_table({}), \
                 _machine_quiet(), seams, \
                 (extra or contextlib.nullcontext()), \
@@ -11626,7 +11947,7 @@ class SweepFinishesTests(unittest.TestCase):
     def test_a_pass_past_its_deadline_stops_judging_and_reports_the_rest_not_judged(self):
         # Budget 15 s, 10 s a judged tree: the clock reads 0, then 10, then 20. The pass judges two.
         clock = [0.0]
-        _calls, results, judged = self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=15.0, tick=10.0)
+        _calls, results, judged = self.run_pass(["--confirm", "--deadline-seconds", deadline_for(15.0)], clock=clock, tick=10.0)
         self.assertEqual(len(results), 1, "the pass reported %d roots, not 1" % len(results))
         self.assertEqual(len(judged), 2, "a 15 s budget at 10 s a tree judges 2 trees; the pass "
                                          "judged %r" % judged)
@@ -11644,6 +11965,18 @@ class SweepFinishesTests(unittest.TestCase):
         self.assertLessEqual(len(removed), len(judged),
                              "the pass removed %r, more than the %r it judged" % (removed, judged))
 
+    def test_the_judge_budget_is_the_deadline_less_the_tail_with_no_cap_of_ours(self):
+        # deadline_for(35) passes 35 s plus the tail row, so the judge budget is 35 s: the deadline less the tail. At
+        # 10 s a tree, a tree starts at each of 0, 10, 20 and 30 s; each start before the budget's end is judged. A 12 s
+        # cap of ours would judge only the 0 s and 10 s trees, so this case is red under that cap.
+        clock = [0.0]
+        _calls, _results, judged = self.run_pass(["--confirm", "--deadline-seconds", deadline_for(35.0)], clock=clock,
+                                                 tick=10.0)
+        budget = 35.0
+        expected = [t for t in (0, 10, 20, 30, 40) if t < budget]
+        self.assertEqual(len(judged), len(expected), "a 35 s judge budget at 10 s a tree judges %d trees; the pass "
+                                                     "judged %d: %r" % (len(expected), len(judged), judged))
+
     def test_the_oldest_idle_tree_is_judged_first(self):
         listed = [os.path.basename(e["path"]) for e in sweep.parse_worktree_list(self.repo) or []
                   if os.path.basename(e["path"]) in self.trees]
@@ -11658,8 +11991,8 @@ class SweepFinishesTests(unittest.TestCase):
         # read costs 10 s of the 15 s budget, so the second read ends the budget. No idle read may
         # start at or past the deadline. The rest of the pass is "not judged"; every folder stays.
         clock = [0.0]
-        _calls, results, judged = self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=BUDGET, tick=0.0,
-                                                idle_tick=10.0)
+        _calls, results, judged = self.run_pass(["--confirm", "--deadline-seconds", deadline_for(BUDGET)], clock=clock,
+                                                tick=0.0, idle_tick=10.0)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
         self.assertTrue(any(phase == "idle read" for phase, _t in self.events),
@@ -11721,7 +12054,7 @@ class SweepFinishesTests(unittest.TestCase):
         extra = mock.patch.multiple(sweep, find_dead_rooted=mock.Mock(return_value=[dead_rooted]),
                                     print_grace_period_report=mock.Mock())
         clock = [0.0]
-        _calls, results, _judged = self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=BUDGET,
+        _calls, results, _judged = self.run_pass(["--confirm", "--deadline-seconds", deadline_for(BUDGET)], clock=clock,
                                                  tick=10.0, extra=extra)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
@@ -11736,7 +12069,7 @@ class SweepFinishesTests(unittest.TestCase):
     def test_no_removal_starts_past_the_deadline(self):
         # Budget 15 s, 10 s a judged tree: the first removal starts at 10 s, the second at 20 s.
         clock = [0.0]
-        _calls, results, _judged = self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=BUDGET,
+        _calls, results, _judged = self.run_pass(["--confirm", "--deadline-seconds", deadline_for(BUDGET)], clock=clock,
                                                  tick=10.0)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
@@ -11790,7 +12123,7 @@ class SweepFinishesTests(unittest.TestCase):
     def test_no_git_read_in_a_tree_folder_starts_past_the_deadline(self):
         # Trees 3 to 5 are reached only after two judged trees tick the clock past the deadline.
         clock = [0.0]
-        self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=BUDGET, tick=10.0)
+        self.run_pass(["--confirm", "--deadline-seconds", deadline_for(BUDGET)], clock=clock, tick=10.0)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
         late = self.tree_reads_at_or_after(BUDGET)
@@ -11799,7 +12132,7 @@ class SweepFinishesTests(unittest.TestCase):
 
     def test_no_husk_or_trash_scan_starts_past_the_deadline(self):
         clock = [0.0]
-        self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=BUDGET, tick=10.0)
+        self.run_pass(["--confirm", "--deadline-seconds", deadline_for(BUDGET)], clock=clock, tick=10.0)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
         late = _starts_at_or_after(self.events, ("husk scan", "trash scan"), BUDGET)
@@ -11818,7 +12151,7 @@ class SweepFinishesTests(unittest.TestCase):
         require(verdict[0] is True, "the trash folder is not reapable on this machine: %r"
                 % (verdict,))
         clock = [0.0]
-        self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=BUDGET, tick=0.0, idle_tick=20.0)
+        self.run_pass(["--confirm", "--deadline-seconds", deadline_for(BUDGET)], clock=clock, tick=0.0, idle_tick=20.0)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
         late = _starts_at_or_after(self.events, ("trash reap",), BUDGET)
@@ -11829,7 +12162,7 @@ class SweepFinishesTests(unittest.TestCase):
         # One branch merged into main and checked out nowhere, so the branch loop has work to do.
         run_vcs(self.repo, "branch", "lane-done", "main")
         clock = [0.0]
-        _calls, results, judged = self.run_pass(argv, clock=clock, budget=BUDGET, tick=10.0)
+        _calls, results, judged = self.run_pass(argv, clock=clock, tick=10.0)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
         self.assert_one_root(results)
@@ -11858,19 +12191,6 @@ class SweepFinishesTests(unittest.TestCase):
         # The scheduled job and a person's bare `--confirm` send this argv. Only a run that passes
         # --deadline-seconds (the SessionEnd run) has a deadline.
         self.assert_a_person_run_has_no_deadline(["--confirm"])
-
-    def test_a_session_end_budget_is_capped_at_12_seconds(self):
-        # N is far above the cap, so the 12 s cap is the only bound. The product's own budget
-        # constant stays in force (clock seam only). A read at 12 s or later must not start.
-        clock = [0.0]
-        _calls, results, judged = self.run_pass(["--confirm", "--deadline-seconds", "1000"],
-                                                clock=clock, tick=10.0)
-        self.assertGreaterEqual(clock[0], 12.0, "the pass never reached 12 s, so this case "
-                                                "proved nothing")
-        late = self.tree_reads_at_or_after(12.0)
-        self.assertEqual(late, [], "a 1000 s budget read a tree at or past the 12 s cap: %r"
-                         % (late,))
-        self.assert_unjudged_trees_kept(results, judged)
 
     def test_a_session_end_budget_is_its_value_minus_a_tail(self):
         # N is 10 s and the second tree read starts at 9.99 s. A budget of exactly N would let that
@@ -11910,30 +12230,17 @@ class SweepFinishesTests(unittest.TestCase):
                          "a %s budget read a tree folder" % (value,))
 
     def test_a_nan_deadline_has_no_time_left_and_judges_no_tree(self):
-        # `nan - 7.5` is nan, and min(12, nan) is 12, so only the NaN branch makes the budget 0.
+        # `_judge_seconds` gives a NaN no time left, so only its NaN branch makes the budget 0.
         # A NaN is no time left, never no deadline.
         self.assert_no_tree_judged("nan")
 
     def test_a_negative_deadline_has_no_time_left_and_judges_no_tree(self):
         self.assert_no_tree_judged("-5")
 
-    def test_a_7_5_second_deadline_is_all_tail_so_its_budget_is_zero(self):
-        self.assert_no_tree_judged("7.5")
-
-    def test_a_25_second_deadline_gives_a_12_second_budget(self):
-        # 25 minus the 7.5 s tail is 17.5 s, so the 12 s cap is the bound. A 6 s tick puts the tree
-        # reads at 0, 6, 12 and 18 s: 0 and 6 start, 12 is refused. A 17.5 s budget would start the
-        # read at 12 s, and a 10 s tick cannot tell 12 s from 17.5 s.
-        clock = [0.0]
-        _calls, results, judged = self.run_pass(["--confirm", "--deadline-seconds", "25"],
-                                                clock=clock, tick=6.0)
-        self.assertGreaterEqual(clock[0], 12.0, "the pass never reached 12 s, so this case "
-                                                "proved nothing")
-        self.assertEqual(len(judged), 2, "a 25 s deadline judged %r; its budget is 12 s, so 2 "
-                                         "trees start before 12 s" % (judged,))
-        late = self.tree_reads_at_or_after(12.0)
-        self.assertEqual(late, [], "a 25 s deadline read a tree at or past 12 s: %r" % (late,))
-        self.assert_unjudged_trees_kept(results, judged)
+    def test_a_deadline_of_the_tail_row_has_no_time_left(self):
+        # The tail row is the whole deadline, so the budget is 0. The row's own text is passed, so no
+        # number is typed here.
+        self.assert_no_tree_judged(str(DEADLINE_TAIL))
 
 
 # --------------------------------------------------------------------------- fast sweep on big repos

@@ -88,6 +88,10 @@ unmeasured until it is built. The build states the cost, and a test proves it.
 - An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
   on its line.
 - The reader cannot check a `time-pinned-ok:` reason, so a marker on an IN number is caught only by review.
+- An on-screen number chosen to give the best view is approved when the code names it so: a comment by the number
+  says what it keeps in view and how it was chosen. A random one falls under the rule. Owner, 2026-12-13 12:15 CST:
+  "if they were just random the rule holds on them, if its to give us the best product then they're named as such
+  and are approved".
 
 This scope replaces the broader one in restart plan item R37, whose home is decision `plain-prose-lint` (the plain-prose lint).
 
@@ -141,12 +145,13 @@ safe part, test the rest, then flip a row.
 
 ## Judge limits
 
-The app's limit for a command hook is the `command-hook-timeout` row in `hooks/limits.json`, 600 s. Every judge hook's model call takes that row (ruling 86e). Seven calls take the row less a margin row and less the time since their hook started. The reply judge takes the row whole. The three `local_time` asks keep their own limits (pick 93a, below).
+The app's limit for a command hook is the `command-hook-timeout` row in `hooks/limits.json`, 600 s. Every judge hook's model call takes that row (ruling 86e). Eight calls take the row less a margin row and less the time since their hook started. The reply judge takes the row whole. The three `local_time` asks keep their own limits (pick 93a, below).
 
-The seven calls, as the code has them:
+The eight calls, as the code has them:
 
 - Question box and page-item write (`hooks/call_judge.py`, `main` and `call_timeout`): `judge-margin-question`, 30 s. Fails closed: an error or a timeout refuses the question as Unvetted.
 - Past-ruling vetter (`lint/report_guard.py`, `past_ruling_problem`, line 3825): `judge-margin-past-ruling`, 90 s. Fails closed: an error refuses as Unvetted.
+- Lost-ask judge (`hooks/guard_handoff.py`, `handoff_lost_lines`): `judge-margin-past-ruling`, 90 s. It reuses the past-ruling vetter's row. Fails open: no time left, an error or an unreadable reply allows the write (the first writes one `noted` `guard.log` line).
 - Feedback repeat check (`hooks/feedback_guard.py`, `judge`, line 1494): `judge-margin-repeat-check`, 90 s. Fails open: an error prints its note and refuses nothing.
 - SendMessage wording call (`hooks/sendmessage_state.py`, `main`): `judge-margin-send-busy` (name kept; the busy judge is off), 30 s, sets one deadline, the row less 30 s, counted from the hook's start (570 s). The wording call ends `judge-margin-send-wording`, 30 s, before that deadline. The call fails open. A row that cannot be read refuses the send before any call.
 - Prose judge (`hooks/prose_judge.py`, `model_timeout`, line 46): `judge-margin-prose`, 30 s. Fails open.
@@ -209,14 +214,14 @@ Each of these waits for its own record or for the owner:
 - Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit. The guard's ready budget is one. It derives from the `command-hook-timeout` row less the `ready-hook-cleanup` row (ruling 59a, "approved", owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists). The judges' margins are generous under the owner's grant of 2026-12-05 00:28 CST (question 109). The numbers are the Sim Manager's under that grant, and ruling 92 does not set them (section Judge limits). Other margins still wait.
 - Measured floors and ratchets, such as `RULE_FLOOR`. Other floors still wait.
 - The handoff's 10,000 tokens. Owner, 2026-12-02 13:25 CST: "wait on changing this for now".
-- Hook timeouts other than the guard's and the judge hooks', and CI job caps. They wait on decision `hang-stop` (the CI and lint hang stop), whose owner ruling reads "no arbitrary
-  time limits, only hangs" (owner, 2026-11-23 10:49 CST). The guard's PreToolUse timeout is settled for now by 58b (2026-12-02 20:56 CST): 600 s, the `command-hook-timeout` row in `hooks/limits.json`. The re-check it owes is debt `guard-hook-600s-recheck`. The judge hooks are settled by ruling 86e (owner, 01:38 CST Dec 4, 2026, "86e approved and we follow up later"): each command hook that makes a model-judge call, except `local_time`, takes the same row. The reply judge takes it whole, as its Stop entry is async. The seven calls in section Judge limits take it less their margin rows. The `local_time` hook on UserPromptSubmit takes 600 s: owner, page save, 20:12 CST Dec 7 2026, typed "i think i told windows alrdy to raise it to 600s for now" (row `local-time-hook-timeout`). Triage read his save as settling question Q122 (60 s or 600 s) at 600 s; the page item invites him to say so if he meant 60 s. Ruling 92 (quoted in the list above) does not set the margins. The option taken is pick 92b, the Sim Manager's pick, not an owner ruling (section Judge limits). Cost of ruling 86e for the judges that run in the turn: a stuck judge call can hold a Stop or a tool call for up to the row's limit, 10 minutes, until the measured cuts land (the owner's approved text said so). The judges with margin rows end sooner (section Judge limits).
+- CI job caps are gone (decision `hang-stop`, the CI and lint hang stop; PR 5121, merge fe5e75508). Hook timeouts other than the guard's and the judge hooks' wait on decision `hang-stop` too, whose owner ruling reads "no arbitrary
+  time limits, only hangs" (owner, 2026-11-23 10:49 CST). The guard's PreToolUse timeout is settled for now by 58b (2026-12-02 20:56 CST): 600 s, the `command-hook-timeout` row in `hooks/limits.json`. The re-check it owes is debt `guard-hook-600s-recheck`. The judge hooks are settled by ruling 86e (owner, 01:38 CST Dec 4, 2026, "86e approved and we follow up later"): each command hook that makes a model-judge call, except `local_time`, takes the same row. The reply judge takes it whole, as its Stop entry is async. The eight calls in section Judge limits take it less their margin rows. The `local_time` hook on UserPromptSubmit takes 600 s: owner, page save, 20:12 CST Dec 7 2026, typed "i think i told windows alrdy to raise it to 600s for now" (row `local-time-hook-timeout`). Triage read his save as settling question Q122 (60 s or 600 s) at 600 s; the page item invites him to say so if he meant 60 s. Ruling 92 (quoted in the list above) does not set the margins. The option taken is pick 92b, the Sim Manager's pick, not an owner ruling (section Judge limits). Cost of ruling 86e for the judges that run in the turn: a stuck judge call can hold a Stop or a tool call for up to the row's limit, 10 minutes, until the measured cuts land (the owner's approved text said so). The judges with margin rows end sooner (section Judge limits).
 
 ## Why and harm
 
 Mistake: we set time, size and count numbers ourselves, and spread them across files. Each one stops or
 refuses a run that no outsider asked us to stop. Restart plan item R37 (no fixed word cap) lists about 45 of them. Two contradict
-their own decisions: `merge/merge.py` warns at 70% of a job cap where decision `ci-job-caps` (the CI job caps) says 80%, and
+their own decisions: `merge/merge.py` warns at 70% of a job cap, in a repo that sets one, where decision `ci-job-caps` (the CI job caps) says 80%, and
 `bin/sim-lease` refuses on load average, which decision `machine-load-brake` (the machine load brake) forbids.
 
 Harm: a run stops or refuses on a number we chose, and the owner did not pick it. He said he does not want to

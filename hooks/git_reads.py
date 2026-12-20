@@ -25,9 +25,10 @@ _TREE = {} if _nowindow is subprocess else {"tree": True}
 from shared_names import config_dir  # noqa: E402  the one home, shared with the config watch
 
 
-def _git(where: str, *args, stdin=None, timeout=10, env=None):  # time-pinned-ok: a hang guard on one git read; the default is the 10 s the body hard-coded on main, only now a parameter
+def _git(where: str, *args, stdin=None, timeout=10, env=None, why=None):  # time-pinned-ok: a hang guard on one git read; the default is the 10 s the body hard-coded on main, only now a parameter
     """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `timeout` is the
-    seconds the read may run; a read that runs longer is None. `env` is the child's environment; None inherits ours."""
+    seconds the read may run (None: no cap); a read that runs longer is None. `env` is the child's environment; None
+    inherits ours. `why` is a list: a read that raised appends the exception to it, so a caller can name the cause."""
     extra = dict(_TREE) if stdin is None else {"input": stdin, **_TREE}
     if env is not None:
         extra["env"] = env
@@ -35,7 +36,9 @@ def _git(where: str, *args, stdin=None, timeout=10, env=None):  # time-pinned-ok
         return _nowindow.run(
             ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra
         )
-    except Exception:
+    except Exception as error:
+        if why is not None:
+            why.append(error)
         return None
 
 
@@ -51,7 +54,7 @@ def fetch_remote(where: str, remote: str, timeout: int = 10, prune: bool = False
     wants a login fails at once, not at the timeout. `prune` also deletes the tracking refs of branches the remote no
     longer has (`--prune`), for a caller that must not trust a ref the remote dropped. A refused, failed or timed-out
     fetch is False."""
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     for flags in (_FETCH_QUIET_FLAGS, ()):
         try:
             done = _nowindow.run(
@@ -69,7 +72,7 @@ def ls_remote_heads(where: str, remote: str):
     """The branch-head shas of `remote`'s live branches (`git ls-remote --heads <remote>`), read in `where`; the clone
     need not hold them. None when the read failed or timed out, so a caller can tell an empty remote from no answer. A
     prompt is switched off, as in `fetch_remote`. The read takes `_git`'s timeout."""
-    done = _git(where, "ls-remote", "--heads", remote, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    done = _git(where, "ls-remote", "--heads", remote, env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
     if done is None or done.returncode != 0:
         return None
     return [fields[0] for fields in (line.split() for line in done.stdout.splitlines()) if len(fields) == 2]
@@ -635,33 +638,62 @@ def github_repo(root, extras=_READ_EXTRAS):
     return origin_slug(done.stdout)
 
 
-def is_shallow(where: str):
+def is_shallow(where: str, **read):
     """True in a shallow clone, False in a full one, None when git could not tell. The one home of the
-    shallow probe: a shallow clone cuts history, so an ancestry exit 1 there proves nothing."""
-    answer = _git(where, "rev-parse", "--is-shallow-repository")
+    shallow probe: a shallow clone cuts history, so an ancestry exit 1 there proves nothing. `read` goes to `_git`
+    (`timeout`, `why`)."""
+    answer = _git(where, "rev-parse", "--is-shallow-repository", **read)
     if answer is None or answer.returncode != 0:
         return None
     text = answer.stdout.strip()
     return True if text == "true" else False if text == "false" else None
 
 
-def branch_is_ancestor(where: str, base: str, branch: str):
-    """True when `branch`'s tip is already reachable from `base`, False when it plainly is not,
-    None when the question could not be answered (an unresolvable revision, a git that would not
-    run, or a shallow clone).
+def branch_ancestry(where: str, base: str, branch: str, timeout=None):
+    """(answer, cause): `answer` is True when `branch`'s tip is already reachable from `base`, False when it plainly is
+    not, None when the question could not be answered. `cause` is "" for True and False. For None it is one plain phrase:
+    the cap a read hit ("timed out after N s", only when the caller passed a `timeout`; the shallow probe says "the shallow
+    check timed out after N s"), a git that did not run ("git could not start: <exception name>"), git's own exit
+    ("git exited <rc>: <git's `fatal:` line, else its first stderr line>", with a shallow clone's hint when the clone is
+    shallow), a shallow clone that cut the history, or a shallow check that did not answer.
 
     `--is-ancestor` exits 1 both for "not an ancestor" and for a shallow clone that cut the history
     between the two, so a shallow clone's exit 1 is unknown, never False. The shallow probe runs only
-    on that exit, so an ancestor answer costs no extra process. A probe that fails is unknown too.
+    on that exit or on an exit 128, so an ancestor answer costs no extra process. A probe that fails is unknown too.
+    `timeout` caps each of the two reads; None, the default, leaves them uncapped, so a read with no cap never times out.
     The helper never fetches: guards call it, and a read must not change the clone."""
-    answer = _git(where, "merge-base", "--is-ancestor", branch, base)
+    raised = []
+    read = {"timeout": timeout, "why": raised}
+    answer = _git(where, "merge-base", "--is-ancestor", branch, base, **read)
     if answer is None:
-        return None
+        if raised and isinstance(raised[0], subprocess.TimeoutExpired):
+            return None, "timed out after %g s" % timeout
+        return None, ("git could not start: " + type(raised[0]).__name__) if raised else "git could not start"
     if answer.returncode == 0:
-        return True
+        return True, ""
     if answer.returncode == 1:
-        return False if is_shallow(where) is False else None
-    return None
+        shallow = is_shallow(where, **read)
+        if shallow is False:
+            return False, ""
+        if shallow is True:
+            return None, "a shallow clone: run `git fetch --unshallow`"
+        if raised and isinstance(raised[0], subprocess.TimeoutExpired):
+            return None, "the shallow check timed out after %g s" % timeout
+        return None, "the shallow check did not answer"
+    lines = (answer.stderr or "").strip().splitlines()
+    fatal = [line for line in lines if line.startswith("fatal:")]
+    said = (fatal or lines)[:1]
+    cause = "git exited %d%s" % (answer.returncode, ": " + said[0].strip() if said else "")
+    if answer.returncode == 128 and is_shallow(where, **read) is True:  # a shallow clone's missing history exits 128
+        cause += " (a shallow clone: run `git fetch --unshallow`)"
+    return None, cause
+
+
+def branch_is_ancestor(where: str, base: str, branch: str, timeout=None):
+    """True when `branch`'s tip is already reachable from `base`, False when it plainly is not,
+    None when the question could not be answered (an unresolvable revision, a git that would not
+    run, or a shallow clone). branch_ancestry says which. `timeout` is passed on; None leaves the read uncapped."""
+    return branch_ancestry(where, base, branch, timeout=timeout)[0]
 
 
 def branch_cherry_empty(where: str, base: str, branch: str):

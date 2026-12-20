@@ -277,8 +277,21 @@ def _safe(found, where):
 WAITING_PAGE = "waiting-page"  # the extras key that holds the repo's waiting page URL
 ARTIFACT_LINK = ("https://claude.ai/artifact/", "https://claude.ai/code/artifact/")
 # What a write accepts. A read keeps the looser ARTIFACT_LINK prefix: other repos hold keys written before this.
-ACCOUNT_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")  # an account id is no label: the tracked extras file never holds one
+# An account id is no label: the tracked extras file never holds one. `is_account_uuid` refuses every spelling that
+# uuid.UUID parses (braces, urn: and uuid: prefixes, hyphens anywhere among the 32 hex digits), in either case, and a label
+# that holds a hyphenated UUID.
+UUID_HEX = re.compile(r"[0-9a-f]{32}", re.IGNORECASE)
+UUID_HYPHENATED = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+UUID_PREFIX = re.compile(r"urn:|uuid:", re.IGNORECASE)
 ARTIFACT_URL = re.compile(r"https://claude\.ai/(?:code/)?artifact/[A-Za-z0-9_-]+")
+
+
+def is_account_uuid(label):
+    """True when `label` is an account UUID in any spelling, or holds a hyphenated one. The spellings are the ones
+    uuid.UUID parses: `urn:` and `uuid:` prefixes dropped, braces stripped from both ends, hyphens dropped, 32 hex digits
+    left. The prefixes match in either case, which uuid.UUID does not."""
+    bare = UUID_PREFIX.sub("", label).strip("{}").replace("-", "")
+    return bool(UUID_HEX.fullmatch(bare) or UUID_HYPHENATED.search(label))
 
 
 def _artifact_link(found, where):
@@ -340,7 +353,7 @@ def artifacts(root):
     for a repo with no extras file or no key. `export` is required: the entry's git path, or false. `collections` is
     filled in for the waiting-page role, as the six waiting collections; any other role needs its own `collections`. A page-only entry (any other role, `"collections": []`) exports its page
     and files and no database; an empty list is refused on the waiting-page role, and a missing key on any other. An entry with `"export": false` (never the waiting-page role) is held and never exported: it needs
-    no collections and reads with `export` False and `collections` []. LayoutError, naming the entry by its id, for an email as an account label, a
+    no collections and reads with `export` False and `collections` []. LayoutError, naming the entry by its id, for an email or an account UUID as an account label, a
     repeated id, an id over 32 characters, a link url that is no artifact link, an entry-level `url` or `account`, a second waiting-page role or an unsafe path."""
     return _registry(root, _repo_keys(root).get(ARTIFACTS), _extras(root))
 
@@ -348,7 +361,7 @@ def artifacts(root):
 def _links(found, where):
     """The checked `links` of one entry: a list of {account, url}, one per account label, in order. `where` names
     the entry. LayoutError for a value that is no list, a link that is no object with just those two keys, a url that
-    is no claude.ai artifact link with an id, an account that is no plain label (never an email) or two links for one
+    is no claude.ai artifact link with an id, an account that is no plain label (never an email or an account UUID) or two links for one
     account. The remedy names `links`."""
     if not isinstance(found, list):
         raise LayoutError("%s: links is not a list of {account, url}, one per account" % where)
@@ -359,7 +372,7 @@ def _links(found, where):
             raise LayoutError("%s: not an object with account and url, in links" % at)
         account, url = link["account"], link["url"]
         if (not isinstance(account, str) or not account.strip() or account != account.strip() or "@" in account
-                or ACCOUNT_UUID.fullmatch(account)):
+                or is_account_uuid(account)):
             raise LayoutError("%s: account is not a plain label, and never an email or an account UUID, in links" % at)
         if not isinstance(url, str) or not ARTIFACT_URL.fullmatch(url):
             raise LayoutError("%s: url is not a claude.ai artifact link with an id, in links" % at)
@@ -545,7 +558,7 @@ def session_account():
 
 def set_account_label(label):
     """Record this session's account: its UUID maps to `label` in account-labels.json, other entries kept. LayoutError
-    when the session has no UUID, `label` is no plain label (never an email), or the map cannot be read (it is not
+    when the session has no UUID, `label` is no plain label (never an email or an account UUID), or the map cannot be read (it is not
     overwritten). OSError when it cannot be written."""
     uuid = os.environ.get(ACCOUNT_ENV)
     if not uuid:
@@ -585,7 +598,7 @@ def set_waiting_page(root, url, account):
     True when that changed the file, False when the account's link already names the same artifact. With no such entry, the
     old "waiting-page" key is written once: True when it wrote; False when the key is already set (a null value is unset),
     with the file left byte-identical. LayoutError when `url` is not an artifact link with an id, or `account` is no plain label
-    (never an email). No other key is written, "rolled-out" least of all."""
+    (never an email or an account UUID). No other key is written, "rolled-out" least of all."""
     _artifact_link(url, _extras(root))
     if not ARTIFACT_URL.fullmatch(url):
         raise LayoutError("%s: %s %r is not a claude.ai artifact link with an id" % (_extras(root), WAITING_PAGE, url))
@@ -904,7 +917,7 @@ def mockup_home_problem(root, file, home=None):
 
 
 def folders(root, flag):
-    """The paths in `root` of each kind whose `flag` (record, listed) is true, in layout order."""
+    """The paths in `root` of each kind whose `flag` (record, listed, capability) is true, in layout order."""
     return tuple(path(root, name) for name, kind in kinds(root).items() if kind.get(flag))
 
 
@@ -928,6 +941,8 @@ if __name__ == "__main__":
     # python3 lint/layout.py caution <root>: the repo's caution level with its facts and acts.
     # python3 lint/layout.py shared-resources <root>: the repo's shared machines as JSON, [] when none.
     # python3 lint/layout.py artifacts <root>: the repo's artifact registry as JSON, [] when none.
+    # python3 lint/layout.py record-branch <root>: the record branch's name, with no newline, since a shell step reads it
+    # as a ref name and a Windows newline would stay on it. Exit 1, nothing on stdout, when record_branch() cannot tell.
     # python3 lint/layout.py set-waiting-page <root> <url> [<label>]: set the link of that account label (with no
     # label, this session's: session_account()) on the waiting page entry in the extras file of <root>, or write the
     # old key once when there is no entry. Exit 0 wrote it; 1 already set (prints the URL); 2 bad URL, bad or
@@ -935,6 +950,7 @@ if __name__ == "__main__":
     # python3 lint/layout.py account-label <label>: record this session's account UUID as <label> in
     # account-labels.json under the config folder. Exit 0 wrote it; 2 no UUID, bad label, or unreadable or unwritable map.
     ROOT_VERBS = (WAITING_PAGE, "devices", "caution", SHARED_RESOURCES, ARTIFACTS)
+    ROOT_VERBS += (RECORD_BRANCH,)
     if len(sys.argv) == 3 and sys.argv[1] == "account-label":
         try:
             set_account_label(sys.argv[2])
@@ -964,7 +980,7 @@ if __name__ == "__main__":
             sys.exit("usage: layout.py caution <root> <share> <prefix>")
         sys.argv = sys.argv[:3]
     if not (len(sys.argv) == 4 and sys.argv[1] == "path" or len(sys.argv) == 3 and sys.argv[1] in ROOT_VERBS):
-        sys.exit("usage: layout.py path <root> <kind> | layout.py waiting-page|devices|caution|shared-resources|artifacts <root> | layout.py set-waiting-page <root> <url> [<label>] | layout.py account-label <label>")
+        sys.exit("usage: layout.py path <root> <kind> | layout.py waiting-page|devices|caution|shared-resources|artifacts|record-branch <root> | layout.py set-waiting-page <root> <url> [<label>] | layout.py account-label <label>")
     try:
         here = os.path.abspath(sys.argv[2])
         if sys.argv[1] == WAITING_PAGE:
@@ -977,6 +993,8 @@ if __name__ == "__main__":
             print(json.dumps(shared_resources(here)))
         elif sys.argv[1] == ARTIFACTS:
             print(json.dumps(artifacts(here)))
+        elif sys.argv[1] == RECORD_BRANCH:
+            sys.stdout.write(record_branch(here))
         else:
             print(path(here, sys.argv[3]))
     except (LayoutError, KeyError) as err:

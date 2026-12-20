@@ -21,11 +21,10 @@ Without a project, each session holds one or more roles, and the owner acts as t
 - **The roster.** One list of who holds each standing session now. `templates/roster.md`.
 - **Autopilot.** An act that needs the owner's answer gets a "Deferred" line and waits. All other
   work runs. `templates/operating-model.md`.
-- **Batching.** Until the cutover, rule `git-integration-branch-merge` (lanes join one integration branch) governs it.
-  After the cutover, a PR merges alone on its own green run, or joins a batch by the situation (decision `all-repos-switch-together`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling).
+- **Batching.** A PR merges alone on its own green run, or joins a batch by the situation. Rule `git-integration-branch-merge` (lanes join one integration branch) governs a batch (decision `all-repos-switch-together`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling).
   The model adds only a review record on each PR (`templates/operating-model.md`, record
   `pr-review-record`). Under a standing merge grant, the batch runner batches each PR whose review record
-  is done, as `merge --reviewed` finds it, and merges the integration PR on green (until the cutover; after it, a PR merges on its own green run, alone or in a batch by the situation). The owner is not
+  is done, as `merge --reviewed` finds it, and merges the integration PR on green (a PR merges on its own green run, alone or in a batch by the situation). The owner is not
   asked.
 - **The record branch.** An orphan branch, `roadmap` by default, that holds the roadmap data,
   briefs and role handoff notes. It is never merged into main. A fork names its own record branch,
@@ -34,8 +33,9 @@ Without a project, each session holds one or more roles, and the owner acts as t
 - **The outbox.** `roadmap/outbox/`, one file per session, for non-urgent notes to triage. Its
   README gives the format. `templates/operating-model.md` says when to message instead.
 - **Briefs and role handoffs.** `templates/brief*.md` and `templates/role-handoff.md`. `scripts/brief_from_step.py <step> [--role R]`
-  (shim `bin/brief`) fills `templates/brief.md` from a step file and the rulings that name it. `--role` prints a
-  builder, test-author, reviewer or fix-verifier brief judged by the guard's brief checks; it passes them only when `--transcript F` is given, since a `none found` Prior work line is unread without it. `--files` runs `mutate_guard.py --tests-for` once per path.
+  (shim `bin/brief`) fills `templates/brief.md` from a step file and the rulings that name it. `--role` prints an
+  agent role's brief (the script's `ROLES` lists them) judged by the guard's brief checks; it passes them only when `--transcript F` is given, since a `none found` Prior work line is unread without it. `--files` runs `mutate_guard.py --tests-for` once per path.
+  `--role refuter --task-file F --plan-file F` takes no step, and the printer does not judge its brief (decision `plan-refuter`).
 
 A role handoff note and a session handoff are two cases of one meaning: notes one holder writes so the next
 reader can continue (GLOSSARY.md, "handoff"). A session handoff is the notes file of one session
@@ -95,7 +95,7 @@ Decision `shared-resource-owner` (a shared machine names one owning repo) govern
 
 ## Rules this skill does not restate
 
-- `git-integration-branch-merge`: how lanes join a batch and how a red batch drops a lane, until the cutover. After it, a PR merges alone or joins a batch by the situation (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling), and a red main becomes the top lane, by revert or fix: its first act is a rerun of the failed jobs, then the revert-or-fix lane if the rerun stays red (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026; ruling Q5 v, decision `no-merge-onto-red-main`).
+- `git-integration-branch-merge`: how lanes join a batch and how a red batch drops a lane. A PR merges alone or joins a batch by the situation (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling), and a red main becomes the top lane, by revert or fix: its first act is a rerun of the failed jobs, then the revert-or-fix lane if the rerun stays red (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026; ruling Q5 v, decision `no-merge-onto-red-main`).
 - `roles-review-cap-three`: review rounds.
 - `speak-cite-id-plus-gloss`: give every id a plain name.
 - `parallelism-no-mid-task-talk`: lanes do not talk mid-task.

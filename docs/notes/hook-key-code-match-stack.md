@@ -1,0 +1,1 @@
+- hook-key-code-match-stack: `_is_failover_error` in `hooks/decision_watch.py` matches 401, 403 and 429 as whole tokens, so a stack line such as `cli.js:429:12` still moves a call to the next key, and `HTTP401` or `error_429` no longer does. The real provider texts are unmeasured. Seen: 2026-12-17 x1

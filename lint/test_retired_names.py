@@ -24,6 +24,7 @@ import _test_git  # noqa: F401  test-run signing opt-out (lint/_test_git.py), fo
 import _test_temp  # test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import check_glossary  # the check module: the real GLOSSARY.md cases read its rows() and words()
 import check_retired_names as check  # the check under test: its scan, table reader and pattern block
+import layout  # the one reader of the layout file, which names the extras file that holds the record-branch key
 import ruled_store  # the one home of the ruled store's reader (lint/ruled_store.py)
 from hook_catalog import CONCEPT_BEGIN, CONCEPT_END, CONCEPTS_DIR  # the one home of a concept page's markers and folder
 
@@ -52,7 +53,7 @@ def make_repo(files):
             with open(full, "wb") as handle:
                 handle.write(text)
             continue
-        with open(full, "w", encoding="utf-8") as handle:
+        with open(full, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
     return repo
@@ -363,21 +364,27 @@ def store_commit_of(repo, ids, parent=None, ruling="fixture"):
     return git("commit-tree", root, "-m", "store", *(["-p", parent] if parent else []))
 
 
-def point_store(repo, commit):
-    """Make origin/roadmap name commit in repo: the live store that a page recording no commit is read against."""
-    subprocess.run(["git", "-C", repo, "update-ref", "refs/remotes/origin/roadmap", commit], check=True)
+def point_store(repo, commit, ref="refs/remotes/origin/roadmap"):
+    """Make `ref` (origin/roadmap unless a case names one) name commit in repo: the live store that a page recording no commit
+    is read against."""
+    subprocess.run(["git", "-C", repo, "update-ref", ref, commit], check=True)
 
 
 def ids_of(repo, commit):
-    """The ids the ruled store holds at `commit`, or in the live store when `commit` is None."""
-    return {e.get("id") for e in ruled_store.read_store(repo, commit or ruled_store.STORE_REF)[0]}
+    """The ids the ruled store holds at `commit`, or in the live store when `commit` is None: the ref that store_ref derives."""
+    ref = commit
+    if not commit:
+        derive = getattr(ruled_store, "store_ref", None)
+        assert callable(derive), "scope: lint/ruled_store.py holds no store_ref, the one place the store ref is derived"
+        ref = derive(repo)[0]
+    return {e.get("id") for e in ruled_store.read_store(repo, ref)[0]}
 
 
 def write(repo, rel, text):
     """Write rel into repo and stage it, as make_repo does."""
     full = os.path.join(repo, rel)
     os.makedirs(os.path.dirname(full), exist_ok=True)
-    with open(full, "w", encoding="utf-8") as handle:
+    with open(full, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
     subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
 
@@ -405,6 +412,8 @@ class ConceptMemberIds(unittest.TestCase):
     REAL = "own-%ss-allowed-triage" % OLD_WORD  # a ruling id that holds the old word and is in the store
     MADE_UP = "own-%s-made-up-id" % OLD_WORD  # an id in neither the store nor the decisions folder
     RECORD = "lanes-%s-x" % OLD_WORD  # a record id that holds the old word, with a decision file of that name
+    FORK_BRANCH = "records-fork"  # a fork's record branch, named by the record-branch key of the layout extras file
+    FORK_REF = "refs/remotes/origin/" + FORK_BRANCH
 
     def test_real_ruling_id_on_member_line_is_not_a_hit(self):
         """The page records no store commit, so the live store is read."""
@@ -517,6 +526,20 @@ class ConceptMemberIds(unittest.TestCase):
         point_store(repo, store_commit_of(repo, [self.REAL]))
         self.assertEqual(retired_hits(repo), ["%s:%d: %s" % (self.OTHER, line_of(text, member), OLD_WORD)],
                          "a stored id on a member line outside the concept folder is not a hit")
+
+    def test_real_ruling_id_is_exempt_when_the_fork_record_branch_the_key_names_holds_it(self):
+        """The layout extras key names a fork's record branch, so the live store is that branch's origin ref. The default
+        store holds other rulings, and the check must read the fork's."""
+        extras = json.dumps({"kinds": {}, "record-branch": self.FORK_BRANCH})
+        repo = make_repo({self.PAGE: concept_page(["- ruling: %s" % self.REAL]), layout.layout()["extras"]: extras})
+        self.assertEqual(layout.record_branch(repo), self.FORK_BRANCH, "scope: the extras file does not name the fork")
+        default = store_commit_of(repo, ["own-other-ruling"])
+        point_store(repo, default)
+        fork = store_commit_of(repo, [self.REAL])
+        point_store(repo, fork, self.FORK_REF)
+        self.assertNotIn(self.REAL, ids_of(repo, default), "scope: the default store holds %s" % self.REAL)
+        self.assertIn(self.REAL, ids_of(repo, fork), "scope: the fork store lacks %s" % self.REAL)
+        self.assertEqual(retired_hits(repo), [], "a ruling id that the fork record branch holds is a hit on its member line")
 
 
 TABLE_HEADING = "## Retired names"  # GLOSSARY.md's table of old names: one heading, one table, one row per old name
@@ -684,7 +707,7 @@ class RetiredTableContract(unittest.TestCase):
 
     def test_unreadable_repo_is_unknown_not_a_finding(self):
         folder = tempfile.mkdtemp(prefix="not-git-", dir=RUN_FOLDER)
-        with open(os.path.join(folder, "GLOSSARY.md"), "w", encoding="utf-8") as handle:
+        with open(os.path.join(folder, "GLOSSARY.md"), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(retired_table([("old-row-name", "new-row-name", "—")]))
         code, first, _ = self.run_check(folder)
         self.assertEqual((code, first), (2, "check_retired_names: UNKNOWN: git ls-files could not list %s" % folder),

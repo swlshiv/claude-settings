@@ -9,6 +9,7 @@ and ArtifactComments posts visible text, so it stays asking.
 """
 import ast, fnmatch, glob, json, os, re, sys, unittest
 from unittest import mock
+from _transcript import SEND_TOOLS  # the one list of send tools (lint/_transcript.py), read, never copied
 
 SETTINGS = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")
 
@@ -539,12 +540,18 @@ def covers(entry, tool):
     return re.fullmatch(entry.get("matcher", ""), tool) is not None
 
 
-# The Agent judge's Explore clauses as hooks/call_judge.py SPAWN_PROMPT carries them, whitespace folded to single spaces.
-# Two arms: a haiku or unset model blocks (EXPLORE_CLAUSE); an Audit: Explore on opus is sonnet only (AUDIT_CLAUSE, owner,
-# Dec 13 2026: "just keep it to sonnet"). Each arm is pinned on its own, so a failure names one arm.
+# The Agent judge's Explore clause as hooks/call_judge.py's SPAWN_PROMPT carries it, whitespace folded to single spaces.
+# Its fix names no model: the spawn hook fills the model (ruling item 1180 a, sessions name none).
 EXPLORE_CLAUSE = ("and the call's model field is neither sonnet nor opus (haiku, or no model field, blocks; "
-                  "text in the brief does not count).")
-AUDIT_CLAUSE = ("an audit Explore is sonnet only. For either block the fix is model sonnet with effort high")
+                  "text in the brief does not count). One case passes: no model field and the `Audit:` marker on "
+                  "the brief's first non-blank line, since the spawn hook then fills the model; the fix is the "
+                  "`Audit:` marker on the brief's first non-blank line and no model field, since the spawn hook "
+                  "fills the model and effort (rule agent-model-cap, audit Explore row).")
+# The Agent judge's audit clause, re-pointed (owner, Dec 13 2026: an audit Explore runs sonnet only). A session names no model
+# now: the spawn hook fills the model of an audit Explore with no model field, so the clause pins the marked case that the
+# judge lets through.
+AUDIT_CLAUSE = ("One case passes: no model field and the `Audit:` marker on the brief's first non-blank line, since the "
+                "spawn hook then fills the model;")
 
 
 def explore_clause_pinned(text):
@@ -585,7 +592,7 @@ class ProseJudgeRow(unittest.TestCase):
         return " ".join(call_judge_judges()["Agent"][0].split())
 
     def test_explore_rule_names_sonnet_as_its_fix(self):
-        # Owner, Dec 13 2026: an audit Explore runs sonnet only, so the fix the judge names is sonnet with effort high.
+        # The marked audit case is the one the judge passes; its wording stays pinned.
         # A word pin ("opus" appears) also holds for a reversed clause, so the pin is the whole clause.
         self.assertIn(AUDIT_CLAUSE, self.agent_prompt(),
                       "the Agent judge's audit Explore clause is not the pinned text: the fix may name another model")
@@ -596,8 +603,9 @@ class ProseJudgeRow(unittest.TestCase):
         text = self.agent_prompt()
         self.assertIn(AUDIT_CLAUSE, text, "no audit clause in the Agent judge prompt: nothing to mutate")
         mutants = {
-            "opus allowed": AUDIT_CLAUSE.replace("an audit Explore is sonnet only", "an audit Explore may run sonnet or opus"),
-            "fix is opus": AUDIT_CLAUSE.replace("model sonnet with effort high", "model opus with effort high"),
+            "any model passes": AUDIT_CLAUSE.replace("One case passes: no model field and", "One case passes: any model field and"),
+            "marker not needed": AUDIT_CLAUSE.replace("the `Audit:` marker on the brief's first non-blank line, since",
+                                                      "a brief of any kind, since"),
         }
         for name, clause in mutants.items():
             with self.subTest(mutant=name):
@@ -615,7 +623,7 @@ class ProseJudgeRow(unittest.TestCase):
         self.assertTrue(explore_clause_pinned(text), "no pinned clause in the row: nothing to mutate")
         mutants = {
             "reversed": "and the call sets model opus (a haiku or no model passes; text in the brief does not "
-                        "count); the fix is model sonnet with effort high",
+                        "count). One case passes: none.",
             "haiku passes": EXPLORE_CLAUSE.replace("(haiku, or no model field, blocks;",
                                                    "(haiku passes, no model field blocks;"),
             "brief text counts": EXPLORE_CLAUSE.replace("; text in the brief does not count", ""),
@@ -1009,6 +1017,25 @@ class SendMessageJudge(unittest.TestCase):
                         "SendMessage has only prompt hooks, which cannot read the Standing sessions roster or the sender's transcript")
 
 
+class SendFillRow(unittest.TestCase):
+    """The PreToolUse row that runs hooks/send_fill.py covers every send tool, so each send call reaches the clock fill.
+    The send tools are SEND_TOOLS (lint/_transcript.py), read here and never copied into this file."""
+
+    def fill_rows(self):
+        return [e for e in pre_tool_entries() if "send_fill.py" in script_names(" ".join(command_rows([e])))]
+
+    def test_a_pretooluse_row_runs_send_fill(self):
+        self.assertTrue(self.fill_rows(), "no PreToolUse row in settings.json runs hooks/send_fill.py, so no send call is filled")
+
+    def test_the_send_fill_row_covers_every_send_tool(self):
+        rows = self.fill_rows()
+        self.assertTrue(rows, "no PreToolUse row runs hooks/send_fill.py, so no send tool reaches the fill")
+        for tool in SEND_TOOLS:
+            with self.subTest(tool=tool):
+                self.assertTrue(any(covers(e, tool) for e in rows),
+                                "the send_fill.py row's matcher %r does not cover %s" % ([e.get("matcher") for e in rows], tool))
+
+
 # Every judge in hooks/call_judge.py names a row of the model-per-role table (docs/decisions/agent-model-cap.md) by its key,
 # and the judge's model is that row's model (guard_agent_spawn.judge_rows reads both).
 RECORD = os.path.join(os.path.dirname(SETTINGS), "docs", "decisions", "agent-model-cap.md")
@@ -1209,8 +1236,8 @@ RULE = re.compile(r"([A-Za-z]+)\((.*)\)", re.S)
 
 # The most handler runs one call may start, read from settings.json as it stands: Edit 2 (guard, prose_judge), Read 0,
 # Bash 5 (guard, stall_watch, sim_boot_record x2, config_watch). ci_wake starts none of these: its Bash and PowerShell rows
-# run only when the command names a gh pr ready or a merge --confirm (their if filters). A handler run is one hook start;
-# each start costs about three OS process starts, which is unmeasured.
+# run only when the command names a gh pr ready, a merge --confirm, a push or a create (their if filters). A handler run
+# is one hook start; each start costs about three OS process starts, which is unmeasured.
 COUNT_CALLS = (
     ("Edit", "C:\\work\\proj\\src\\app.py", 2),
     ("Read", "C:\\work\\proj\\src\\app.py", 0),
@@ -1431,8 +1458,8 @@ class ConfigWatchFilter(unittest.TestCase):
 
 
 class CiWakeFilter(unittest.TestCase):
-    """ci_wake runs on Bash and PowerShell through handlers filtered by READY_WORD (hooks/ci_wake.py). The MCP
-    ready route stays unfiltered."""
+    """ci_wake runs on Bash and PowerShell through handlers filtered by the four words of hooks/ci_wake.py (READY_WORD,
+    CONFIRM_WORD, PUSH_WORD, CREATE_WORD). The MCP ready route stays unfiltered."""
 
     @classmethod
     def setUpClass(cls):
@@ -1449,18 +1476,29 @@ class CiWakeFilter(unittest.TestCase):
         self.assertIsInstance(word, str, "hooks/ci_wake.py defines no CONFIRM_WORD string to build the merge filter from")
         return word
 
+    def push_word(self):
+        word = getattr(self.ci_wake, "PUSH_WORD", None)
+        self.assertIsInstance(word, str, "hooks/ci_wake.py defines no PUSH_WORD string to build the draft filter from")
+        return word
+
+    def create_word(self):
+        word = getattr(self.ci_wake, "CREATE_WORD", None)
+        self.assertIsInstance(word, str, "hooks/ci_wake.py defines no CREATE_WORD string to build the draft filter from")
+        return word
+
     def covering(self, tool):
         return [row for row in rows_running(self.settings, "ci_wake.py") if pre_tool_covers(row[2], tool)]
 
-    def test_ci_wake_runs_on_bash_and_powershell_only_through_the_ready_and_confirm_rows(self):
-        """Each shell tool runs ci_wake through exactly two handlers, the ready row and the confirm row, with these ifs and
-        no other. The confirm row starts the merge watch on `merge N --confirm`. A handler with no if, or any other if (such
-        as Bash(*gh*)), fails here, since it would run ci_wake on calls it must not."""
-        ready, confirm = self.ready_word(), self.confirm_word()
+    def test_ci_wake_runs_on_bash_and_powershell_only_through_the_four_word_rows(self):
+        """Each shell tool runs ci_wake through exactly four handlers, one per word: the ready, confirm, push and create rows,
+        with these ifs and no other. The confirm row starts the merge watch on `merge N --confirm`; the push and create rows
+        start the draft watch. A handler with no if, or any other if (such as Bash(*gh*)), fails here, since it would run
+        ci_wake on calls it must not."""
+        words = (self.ready_word(), self.confirm_word(), self.push_word(), self.create_word())
         for tool in ("Bash", "PowerShell"):
             with self.subTest(tool=tool):
                 got = sorted(str(row[3].get("if")) for row in self.covering(tool))
-                self.assertEqual(got, sorted(["%s(*%s*)" % (tool, ready), "%s(*%s*)" % (tool, confirm)]),
+                self.assertEqual(got, sorted("%s(*%s*)" % (tool, word) for word in words),
                                  "ci_wake runs on %s through handlers with if %s" % (tool, got))
 
     def test_the_confirm_filter_matches_a_merge_confirm_and_no_ordinary_call(self):
@@ -1686,6 +1724,7 @@ class GuardCodeNamesListed(unittest.TestCase):
 OUTWARD_MCP = (
     "mcp__ccd_session_mgmt__*", "mcp__ccd_session__*", "mcp__ccd_pr__*", "mcp__github__*", "mcp__claude-artifacts__*",
     "mcp__claude-in-chrome__*", "mcp__computer-use__*", "mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*",
+    "mcp__start-lane__*",
 )
 # The built-in browser pane, and the cloud browser pane a linked cloud session reaches on the owner's computer
 # (mcp__remote-devices__Claude_Browser__*). The bare server name counts too, so a deny of the whole server is seen.
@@ -1904,6 +1943,49 @@ class PermissionRequestMatchers(unittest.TestCase):
         rows = [("Bash", 'g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rm_prompt_answer.py"; exec "$c" "$g"'),
                 ("Bash", 'g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/other_hook.py"; exec "$c" "$g"')]
         self.assertEqual(rm_prompt_matchers(rows), ["Bash"])
+
+
+# The app's own limit for a command hook on the events that do not use command-hook-timeout: a UserPromptSubmit hook
+# with none is cut at 30 s, and SessionEnd hooks share 1.5 s unless one sets its own
+# (https://code.claude.com/docs/en/hooks.md, Timeouts).
+EVENT_DEFAULTS = {"UserPromptSubmit": 30, "SessionEnd": 1.5}
+SESSION_END_MOST_ROW = "session-end-hook-timeout-most"  # the most a SessionEnd hook's own timeout may reach: one row of hooks/limits.json
+
+
+def session_end_most():
+    """The value of row SESSION_END_MOST_ROW. A missing row fails the test as an assert, not as a KeyError."""
+    limits = hooks_module("limits")
+    if SESSION_END_MOST_ROW not in [row["id"] for row in limits.rows()]:
+        raise AssertionError("limits.json has no row %s" % SESSION_END_MOST_ROW)
+    return limits.limit(SESSION_END_MOST_ROW)
+
+
+def cut_short(settings):
+    """(event, limit) for each command hook that the app cuts before the most it allows that event."""
+    most = hooks_module("limits").limit(COMMAND_HOOK_ROW)
+    most_by_event = {"SessionEnd": session_end_most()}
+    found = []
+    for event, groups in settings.get("hooks", {}).items():
+        for group in groups:
+            for hook in group.get("hooks", []):
+                limit = hook.get("timeout", EVENT_DEFAULTS.get(event, most))
+                if limit < most_by_event.get(event, most):
+                    found.append((event, limit))
+    return found
+
+
+class NoLimitOfOurOwn(unittest.TestCase):
+    """A hook the app cuts is discarded: a guard stops guarding and a start loses its lines (decision hang-stop)."""
+
+    def test_no_hook_is_cut_before_the_most_the_app_allows(self):
+        with open(SETTINGS, encoding="utf-8") as handle:
+            self.assertEqual(cut_short(json.load(handle)), [])
+
+    def test_the_scan_reads_each_event_default(self):
+        entry = lambda **limit: [{"hooks": [dict(type="command", command="c", **limit)]}]
+        self.assertEqual(cut_short({"hooks": {"Stop": entry(timeout=10), "PreToolUse": entry(), "PostToolUse": entry(timeout=3600),
+                                             "UserPromptSubmit": entry(), "SessionEnd": entry(timeout=60) + entry(timeout=30) + entry()}}),
+                         [("Stop", 10), ("UserPromptSubmit", 30), ("SessionEnd", 30), ("SessionEnd", 1.5)])
 
 
 if __name__ == "__main__":

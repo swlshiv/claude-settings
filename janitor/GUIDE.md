@@ -375,6 +375,8 @@ that actually turns the job on. If the job is already loaded, it also prints a r
 definition, under the Claude config directory by default. It prints the
 `schtasks /create` command that actually registers the task.
 
+Both installers share one core, `janitor/install_job.py`: the command, the default time, the flags and the worktree refusal. Each installer keeps only its file format and the command it prints.
+
 Both installers refuse to run from a linked worktree. When they cannot tell
 whether they stand in one, they refuse too. A job generated from a worktree
 would name a directory the sweep can remove. Nobody would then notice the

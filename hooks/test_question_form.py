@@ -90,7 +90,7 @@ import route_match  # noqa: E402  the rows-file reader; the task-why cases count
 import test_refusal_note as hook_base  # noqa: E402  the route-row fixture (one home), with its own run folder
 atexit.register(shutil.rmtree, hook_base.RUN, ignore_errors=True)  # that folder is not this module's, so it goes here
 from precompact_handoff import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
-from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
+from shared_names import SETTINGS_REPO, WIDENING_DEFINITION  # noqa: E402  the one home of the settings repo's name and of the widening definition (hooks/shared_names.py)
 
 try:
     import question_form
@@ -1327,7 +1327,7 @@ def case_page_reasons_are_one_table():
             ("a step that sends the owner to a file for a command",
              dict(task, steps=["Open plans/merge.md", "Run its command"])),
             ("a task with no Why yours line", dict(task, context="Nothing here.")),
-            ("a gh command with no switch", gh_task(GH_PATCH, GH_PATCH))):
+            ("a gh command with no token login", gh_task(GH_PATCH, GH_PATCH))):
         tool_input = {"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC, "data": data}
         rule = guard.data_tool_hit(tool_input, PAGE_REPO)[0]
         if rule not in table:
@@ -1363,6 +1363,15 @@ def gh_task(mac, ps, **over):
     return task
 
 
+def token_pair(login, *cmds):
+    """(mac, powershell) for one block that runs `cmds` as `login`, in the two accepted forms. Bash: a subshell
+    that exports GH_TOKEN from `gh auth token -u <login>`, checks it is not empty, and exits when it is. PowerShell:
+    one wrapped statement that throws when the token is empty and clears it in finally."""
+    return ("( export GH_TOKEN=$(gh auth token -u %s); [ -n \"$GH_TOKEN\" ] || exit 1; %s )" % (login, "; ".join(cmds)),
+            "& { $env:GH_TOKEN = (gh auth token -u %s); if (-not $env:GH_TOKEN) { throw 'no token' }; "
+            "try { %s } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }" % (login, "; ".join(cmds)))
+
+
 def gh_hit(name, data, deny):
     """gh_login_hit(data) is a non-empty string for a deny and "" for a pass. A missing function, or a call
     that raises, fails the case by name: neither can pass for a deny."""
@@ -1376,13 +1385,22 @@ def gh_hit(name, data, deny):
     check(name, bool(got) == deny, "want %s, got %r" % ("deny" if deny else "pass", got))
 
 
+def edit_hit(name, old, new, deny):
+    """gh_edit_hit(old, new) is a non-empty string for a deny and "" for a pass, as gh_hit is for a whole task."""
+    got = call("gh_edit_hit", old, new)
+    if not isinstance(got, str):
+        check(name, False, "want a str, got %r" % (got,))
+        return
+    check(name, bool(got) == deny, "want %s, got %r" % ("deny" if deny else "pass", got))
+
+
 def case_gh_login_hit_direct():
-    gh_hit("gh login switch: the incident PATCH with no switch is denied", gh_task(GH_PATCH, GH_PATCH), True)
+    gh_hit("gh login switch: the incident PATCH with no token login is denied", gh_task(GH_PATCH, GH_PATCH), True)
     gh_hit("gh login switch: a switch after the gh line is denied",
            gh_task(GH_PATCH + "\ngh auth switch -u shivinate7", GH_PATCH + "\ngh auth switch -u shivinate7"), True)
     gh_hit("gh login switch: ssemwal-cdc before a swlshiv/ settings repo is denied",
            gh_task("gh auth switch -u ssemwal-cdc && " + GH_PATCH, "gh auth switch -u ssemwal-cdc; " + GH_PATCH), True)
-    gh_hit("gh login switch: a cd then gh pr ready, with no switch, is denied",
+    gh_hit("gh login switch: a cd then gh pr ready, with no token login, is denied",
            gh_task("cd x && gh pr ready 5", "cd x; gh pr ready 5"), True)
     gh_hit("gh login switch: a login outside the pair is denied",
            gh_task("gh auth switch -u someoneelse && gh pr ready 5", "gh auth switch -u someoneelse; gh pr ready 5"), True)
@@ -1391,7 +1409,7 @@ def case_gh_login_hit_direct():
                    "'{}' | gh api -X PUT repos/swlshiv/claude-settings/branches/main/protection --input -"), True)
     gh_hit("gh login switch: a gh command after a semicolon is denied",
            gh_task("cd x; gh pr ready 5", "cd x; gh pr ready 5"), True)
-    gh_hit("gh login switch: a continued gh api with no switch is denied",
+    gh_hit("gh login switch: a continued gh api with no token login is denied",
            gh_task("gh api -X PATCH \\\n  repos/swlshiv/claude-settings/branches/main/protection/required_status_checks \\\n  -f strict=true",
                    "gh api -X PATCH `\n  repos/swlshiv/claude-settings/branches/main/protection/required_status_checks `\n  -f strict=true"),
            True)
@@ -1410,21 +1428,25 @@ def case_gh_login_hit_direct():
     gh_hit("gh login switch: a lone quote in text before a gh command is denied",
            gh_task("echo Don't && gh pr ready 5", 'echo "Don\'t"; gh pr ready 5'), True)
 
-    gh_hit("gh login switch: a switch to shivinate7, then gh api, is allowed",
-           gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), False)
-    gh_hit("gh login switch: the long form, --user shivinate7, is allowed",
+    gh_hit("gh login switch: a token from shivinate7, then gh api, is allowed",
+           gh_task(*token_pair("shivinate7", GH_PATCH)), False)
+    gh_hit("gh login switch: a token from shivinate7 with two gh commands, joined by semicolons, is allowed",
+           gh_task(*token_pair("shivinate7", "gh pr ready 5", "gh pr list")), False)
+    gh_hit("gh login switch: the long form, a switch to shivinate7, then gh, is denied",
            gh_task("gh auth switch --user shivinate7 && gh pr ready 5", "gh auth switch --user shivinate7; gh pr ready 5"),
-           False)
-    gh_hit("gh login switch: a switch and a gh command joined by a semicolon are allowed",
-           gh_task("gh auth switch -u shivinate7; gh pr ready 5", "gh auth switch -u shivinate7; gh pr ready 5"), False)
-    gh_hit("gh login switch: a cd line, then the switch, then gh, is allowed",
-           gh_task("cd x\ngh auth switch -u shivinate7\ngh pr ready 5", "cd x\ngh auth switch -u shivinate7\ngh pr ready 5"),
-           False)
-    gh_hit("gh login switch: a # open Git Bash line, cd, the switch, then gh, is allowed",
-           gh_task("# open Git Bash\ncd x\ngh auth switch -u shivinate7\ngh pr ready 5",
-                   "# open Git Bash\ncd x\ngh auth switch -u shivinate7\ngh pr ready 5"), False)
-    gh_hit("gh login switch: a switch with no gh command after it is allowed",
-           gh_task("gh auth switch -u shivinate7", "gh auth switch -u shivinate7"), False)
+           True)
+    gh_hit("gh login switch: a switch to shivinate7, then gh api, is denied: a switch no longer chooses a login",
+           gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), True)
+    gh_hit("gh login switch: a bare switch to shivinate7 is denied",
+           gh_task("gh auth switch -u shivinate7", "gh auth switch -u shivinate7"), True)
+    gh_hit("gh login switch: a bare gh auth token is denied: it prints the token",
+           gh_task("gh auth token -u shivinate7", "gh auth token -u shivinate7"), True)
+    gh_hit("gh login switch: a token printed by echo or Write-Output is denied",
+           gh_task("echo $(gh auth token -u shivinate7)", "Write-Output (gh auth token -u shivinate7)"), True)
+    gh_hit("gh login switch: GH_TOKEN echoed is denied", gh_task("echo $GH_TOKEN", "Write-Output $env:GH_TOKEN"), True)
+    gh_hit("gh login switch: a PowerShell token set with no Remove-Item is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); gh auth status )",
+                   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh auth status"), True)
     gh_hit("gh login switch: a gh command only in a # comment line is allowed",
            gh_task("# gh pr ready 5", "# gh pr ready 5"), False)
     gh_hit("gh login switch: a gh command echoed as text is allowed",
@@ -1435,86 +1457,143 @@ def case_gh_login_hit_direct():
            gh_task("python3 hooks/test_guard.py", "python3 hooks/test_guard.py"), False)
     gh_hit("gh login switch: ghq is not gh and is allowed", gh_task("ghq get x", "ghq get x"), False)
     gh_hit("gh login switch: ssemwal-cdc on a repo not under shivinate7 is allowed",
-           gh_task("gh auth switch -u ssemwal-cdc && gh api repos/ssemwal-cdc/ops-tools/pulls/5",
-                   "gh auth switch -u ssemwal-cdc; gh api repos/ssemwal-cdc/ops-tools/pulls/5"), False)
-    gh_hit("gh login switch: a lone quote in a comment line before the switch is allowed",
-           gh_task("# Don't forget\ngh auth switch -u shivinate7\ngh pr ready 5",
-                   "# Don't forget\ngh auth switch -u shivinate7\ngh pr ready 5"), False)
+           gh_task(*token_pair("ssemwal-cdc", "gh api repos/ssemwal-cdc/ops-tools/pulls/5")), False)
+    mac, ps = token_pair("shivinate7", "gh pr ready 5")
+    gh_hit("gh login switch: a cd line, then the token, then gh, is allowed", gh_task("cd x\n" + mac, "cd x\n" + ps), False)
+    gh_hit("gh login switch: a # open Git Bash line, cd, the token, then gh, is allowed",
+           gh_task("# open Git Bash\ncd x\n" + mac, "# open Git Bash\ncd x\n" + ps), False)
+    gh_hit("gh login switch: a lone quote in a comment line before the token is allowed",
+           gh_task("# Don't forget\n" + mac, "# Don't forget\n" + ps), False)
     gh_hit("gh login switch: a decision holding a gh command is not judged",
            gh_task(GH_PATCH, GH_PATCH, kind="decision"), False)
 
-    # Deny pins: each shell judges its own text. A switch in one shell does not stand for the other.
-    gh_hit("gh login switch: a switch to shivinate7 in mac only is denied",
-           gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, GH_PATCH), True)
-    gh_hit("gh login switch: a switch to shivinate7 in powershell only is denied",
-           gh_task(GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), True)
-    gh_hit("gh login switch: ssemwal-cdc on a swlshiv/ settings repo in mac only is denied",
-           gh_task("gh auth switch -u ssemwal-cdc && " + GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), True)
+    # Deny pins: each shell judges its own text. A token in one shell does not stand for the other.
+    gh_hit("gh login switch: a token in mac only is denied",
+           gh_task(token_pair("shivinate7", GH_PATCH)[0], GH_PATCH), True)
+    gh_hit("gh login switch: a token in powershell only is denied",
+           gh_task(GH_PATCH, token_pair("shivinate7", GH_PATCH)[1]), True)
     gh_hit("gh login switch: ssemwal-cdc on a swlshiv/ settings repo in powershell only is denied",
-           gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, "gh auth switch -u ssemwal-cdc; " + GH_PATCH), True)
-    gh_hit("gh login switch: a switch to shivinate7 on a swlshiv/ settings repo is allowed",
-           gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), False)
+           gh_task(token_pair("shivinate7", GH_PATCH)[0],
+                   "$env:GH_TOKEN = (gh auth token -u ssemwal-cdc)\n" + GH_PATCH + "\nRemove-Item Env:GH_TOKEN"), True)
 
     # Cases for PowerShell paths, gh text in a quoted body, a lone quote, sudo and env.
     # The mac twin of a PowerShell path uses forward slashes: bash reads `"C:\repo\"` as an open quote.
-    gh_hit("gh login switch: a PowerShell Set-Location with a trailing backslash, then the switch, then gh, is allowed",
-           gh_task('cd "/repo/"\ngh auth switch -u shivinate7\ngh pr view 5',
-                   r'Set-Location "C:\repo\"' + "\ngh auth switch -u shivinate7\ngh pr view 5"), False)
-    gh_hit("gh login switch: a PowerShell cd to a backslash path, then the switch, then gh, is allowed",
-           gh_task("cd /Users/me/repo\ngh auth switch -u shivinate7\ngh pr view 5",
-                   r"cd C:\Users\me\repo" + "\ngh auth switch -u shivinate7\ngh pr view 5"), False)
-    gh_hit("gh login switch: a PowerShell Set-Location with a trailing backslash, then gh with no switch, is denied",
-           gh_task('cd "/repo/"\ngh pr view 5', r'Set-Location "C:\repo\"' + "\ngh pr view 5"), True)
-    gh_hit("gh login switch: a multi-line quoted body that holds gh text, after the switch, is allowed",
-           gh_task('gh auth switch -u shivinate7\ngh pr comment 5 --body "first\ngh pr merge 5\nsecond"',
-                   'gh auth switch -u shivinate7\ngh pr comment 5 --body "first\ngh pr merge 5\nsecond"'), False)
-    gh_hit("gh login switch: a lone quote in text after the switch is allowed",
-           gh_task("gh auth switch -u shivinate7\necho Don't\ngh pr ready 5",
-                   'gh auth switch -u shivinate7\necho "Don\'t"\ngh pr ready 5'), False)
-    gh_hit("gh login switch: sudo gh after the switch is allowed",
-           gh_task("gh auth switch -u shivinate7 && sudo gh pr ready 5", "gh auth switch -u shivinate7; sudo gh pr ready 5"),
+    gh_hit("gh login switch: a PowerShell Set-Location with a trailing backslash, then the token, then gh, is allowed",
+           gh_task('cd "/repo/"\n' + token_pair("shivinate7", "gh pr view 5")[0],
+                   r'Set-Location "C:\repo\"' + "\n" + token_pair("shivinate7", "gh pr view 5")[1]),
            False)
-    gh_hit("gh login switch: sudo gh with no switch is denied",
+    gh_hit("gh login switch: a PowerShell cd to a backslash path, then the token, then gh, is allowed",
+           gh_task("cd /Users/me/repo\n" + token_pair("shivinate7", "gh pr view 5")[0],
+                   r"cd C:\Users\me\repo" + "\n" + token_pair("shivinate7", "gh pr view 5")[1]),
+           False)
+    gh_hit("gh login switch: a PowerShell Set-Location with a trailing backslash, then gh with no token, is denied",
+           gh_task('cd "/repo/"\ngh pr view 5', r'Set-Location "C:\repo\"' + "\ngh pr view 5"), True)
+    gh_hit("gh login switch: a multi-line quoted body that holds gh text, after the token, is allowed",
+           gh_task(*token_pair("shivinate7", 'gh pr comment 5 --body "first\ngh pr merge 5\nsecond"')), False)
+    gh_hit("gh login switch: a lone quote in text after the token is allowed",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7)\n[ -n \"$GH_TOKEN\" ] || exit 1\necho Don't\ngh pr ready 5 )",
+                   '& {\n  $env:GH_TOKEN = (gh auth token -u shivinate7)\n  if (-not $env:GH_TOKEN) { throw \'no token\' }\n'
+                   '  echo "Don\'t"\n  try { gh pr ready 5 } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue }\n}'),
+           False)
+    gh_hit("gh login switch: sudo gh after the token is allowed",
+           gh_task(*token_pair("shivinate7", "sudo gh pr ready 5")), False)
+    gh_hit("gh login switch: sudo gh with no token is denied",
            gh_task("sudo gh pr ready 5", "sudo gh pr ready 5"), True)
-    gh_hit("gh login switch: env GH_HOST=x gh after the switch is allowed",
-           gh_task("gh auth switch -u shivinate7 && env GH_HOST=x gh pr ready 5",
-                   "gh auth switch -u shivinate7; env GH_HOST=x gh pr ready 5"), False)
-    gh_hit("gh login switch: env GH_HOST=x gh with no switch is denied",
+    gh_hit("gh login switch: env GH_HOST=x gh after the token is allowed",
+           gh_task(*token_pair("shivinate7", "env GH_HOST=x gh pr ready 5")), False)
+    gh_hit("gh login switch: env GH_HOST=x gh with no token is denied",
            gh_task("env GH_HOST=x gh pr ready 5", "env GH_HOST=x gh pr ready 5"), True)
     gh_hit("gh login switch: a bare switch to ssemwal-cdc, then gh api on a shivinate7 repo, is denied",
            gh_task("gh auth switch -u ssemwal-cdc\ngh api repos/shivinate7/x",
                    "gh auth switch -u ssemwal-cdc\ngh api repos/shivinate7/x"), True)
+    gh_hit("gh login switch: gh auth status -t beside a token set is denied: it prints the token",
+           gh_task(*token_pair("shivinate7", "gh auth status -t")), True)
+    gh_hit("gh login switch: gh auth status --show-token beside a token set is denied: it prints the token",
+           gh_task(*token_pair("shivinate7", "gh auth status --show-token")), True)
+    gh_hit("gh login switch: gh auth token with another login beside a token set is denied: it prints a token",
+           gh_task(*token_pair("shivinate7", "gh auth token -u ssemwal-cdc")), True)
+    gh_hit("gh login switch: gh auth status alone is allowed", gh_task("gh auth status", "gh auth status"), False)
+    gh_hit("gh login switch: gh after a closed token subshell is denied: it runs as the machine login",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 ); gh pr merge 3", "Write-Output done"), True)
+    gh_hit("gh login switch: a token subshell with a non-gh command after it is allowed",
+           gh_task(token_pair("shivinate7", "gh pr view 3")[0] + "; echo done",
+                   token_pair("shivinate7", "gh pr view 3")[1] + "\nWrite-Output done"), False)
+    gh_hit("gh login switch: a bare export of the token on a plain line, then gh, is denied",
+           gh_task("export GH_TOKEN=$(gh auth token -u shivinate7)\ngh pr view 3",
+                   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN"), True)
+    gh_hit("gh login switch: a bash subshell inside a PowerShell block is denied",
+           gh_task("echo done", "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 )"), True)
+    gh_hit("gh login switch: a PowerShell token set inside a mac block is denied",
+           gh_task("$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3", "Write-Output done"), True)
+    gh_hit("gh login switch: an unparsable segment beside a token set is denied: it fails closed",
+           gh_task('( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 "unbalanced ); gh auth switch -u ssemwal-cdc',
+                   "Write-Output done"), True)
+    gh_hit("gh login switch: set -x beside a token set is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); set -x; gh pr view 3 )", "Write-Output done"), True)
+    gh_hit("gh login switch: printenv beside a token set is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); printenv; gh pr view 3 )", "Write-Output done"), True)
+    gh_hit("gh login switch: env piped to grep for token beside a token set is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); env | grep -i token; gh pr view 3 )", "Write-Output done"), True)
+    # The str_replace path judges the new text alone: a token subshell that closes itself does not cover gh after it.
+    edit_hit("gh login switch: a str_replace that adds a token subshell that closes itself, then gh, is denied",
+             "step one", "( export GH_TOKEN=$(gh auth token -u shivinate7) )\ngh pr merge 3", True)
+    edit_hit("gh login switch: a str_replace that adds a token subshell with gh inside is allowed",
+             "step one", token_pair("shivinate7", "gh pr merge 3")[0], False)
+    # The token check: an empty token falls back to the machine login, so the check must come first and must stop.
+    gh_hit("gh login switch: a token block with no emptiness check before gh is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr ready 5 )", "Write-Output done"), True)
+    gh_hit("gh login switch: a token check placed after the first gh command is denied",
+           gh_task('( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr ready 5; [ -n "$GH_TOKEN" ] || exit 1; gh pr list )',
+                   "Write-Output done"), True)
+    gh_hit("gh login switch: a token check that cannot stop, with || true, is denied",
+           gh_task('( export GH_TOKEN=$(gh auth token -u shivinate7); [ -n "$GH_TOKEN" ] || true; gh pr ready 5 )',
+                   "Write-Output done"), True)
+    gh_hit("gh login switch: a PowerShell old line form, with no wrap and no throw check, is denied",
+           gh_task("echo done", "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr ready 5\nRemove-Item Env:GH_TOKEN"), True)
+    gh_hit("gh login switch: a PowerShell wrapper with no throw check is denied",
+           gh_task("echo done", "& { $env:GH_TOKEN = (gh auth token -u shivinate7); try { gh pr ready 5 } "
+                                "finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }"), True)
+    gh_hit("gh login switch: exit in a PowerShell wrapper is denied: it must throw",
+           gh_task("echo done", "& { $env:GH_TOKEN = (gh auth token -u shivinate7); if (-not $env:GH_TOKEN) { exit 1 }; "
+                                "try { gh pr ready 5 } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }"),
+           True)
+    gh_hit("gh login switch: a gh command after the PowerShell wrapper's closing brace is denied",
+           gh_task("echo done", token_pair("shivinate7", "gh pr ready 5")[1] + "; gh pr list"), True)
+    gh_hit("gh login switch: the PowerShell wrapper with its pieces on separate lines is allowed",
+           gh_task("echo done", "& {\n  $env:GH_TOKEN = (gh auth token -u shivinate7)\n  if (-not $env:GH_TOKEN) { throw 'no token' }\n"
+                                "  try {\n    gh pr ready 5\n  } finally {\n    Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue\n  }\n}"),
+           False)
 
 
 def case_gh_login_switch_on_the_page():
-    page("gh login switch: a gh command with no switch is refused as gh-login-switch", "set",
+    page("gh login switch: a gh command with no token login is refused as gh-login-switch", "set",
          entry_of(gh_task(GH_PATCH, GH_PATCH)), ("gh-login-switch", None))
     page("gh login switch: a file step that holds a gh command is refused by command-in-item first", "set",
          entry_of(gh_task(GH_PATCH, GH_PATCH, steps=["Open plans/gh.md", "Run its command"])), ("command-in-item", None))
-    page("gh login switch: a switch first is allowed on the page", "set",
-         entry_of(gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH)), None)
+    page("gh login switch: a token first is allowed on the page", "set",
+         entry_of(gh_task(*token_pair("shivinate7", GH_PATCH))), None)
     # A str_replace on the task's command is judged on the text that replaces old_str.
     page("gh login switch: a str_replace that adds a gh command with no switch to command is refused", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "command", "old_str": "step one",
           "new_str": "step one\ngh pr merge 5"}, ("gh-login-switch", None))
-    page("gh login switch: a str_replace on command that adds a switch, then gh, is allowed", "str_replace",
+    page("gh login switch: a str_replace on command that adds a token, then gh, is allowed", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "command", "old_str": "step one",
-          "new_str": "gh auth switch -u shivinate7\ngh pr merge 5"}, None)
+          "new_str": token_pair("shivinate7", "gh pr merge 5")[0]}, None)
     page("gh login switch: a str_replace on command with no gh text is allowed", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "command", "old_str": "step one",
           "new_str": "step two"}, None)
-    # A str_replace that changes one gh line to another adds no gh line. Rule gh-login-switch asks for the switch
-    # when an edit adds a gh line (the waiting-page skill's wording); the stored command keeps its own switch.
-    page("gh login switch: a str_replace that changes one gh line to another, on a command that keeps its switch, is allowed",
+    # A str_replace that changes one gh line to another adds no gh line and holds no token in old or new, so it removes
+    # none; the stored command keeps its own token.
+    page("gh login switch: a str_replace that changes one gh line to another, with no token in either, is allowed",
          "str_replace", {"collection": "items", "doc_id": DOC, "field": "command",
                          "old_str": "gh pr view 3", "new_str": "gh pr view 4"}, None)
-    # An edit that removes the switch from a command that still runs gh is refused, and so is one that adds a gh
-    # line with no switch beside the line it keeps.
-    page("gh login switch: a str_replace that removes the switch and leaves a gh line is refused", "str_replace",
+    # An edit that removes the token from a command that still runs gh is refused, and so is one that adds a gh
+    # line with no token beside the line it keeps.
+    page("gh login switch: a str_replace that removes the token and leaves a gh line is refused", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "command",
-          "old_str": "gh auth switch -u shivinate7\ngh pr view 3", "new_str": "gh pr view 3"},
+          "old_str": token_pair("shivinate7", "gh pr view 3")[0], "new_str": "gh pr view 3"},
          ("gh-login-switch", None))
-    page("gh login switch: a str_replace that adds a gh line beside a gh line, with no switch, is refused",
+    page("gh login switch: a str_replace that adds a gh line beside a gh line, with no token, is refused",
          "str_replace", {"collection": "items", "doc_id": DOC, "field": "command",
                          "old_str": "gh pr view 3", "new_str": "gh pr view 3\ngh pr merge 3"},
          ("gh-login-switch", None))
@@ -1523,7 +1602,7 @@ def case_gh_login_switch_on_the_page():
          "str_replace", {"collection": "items", "doc_id": DOC, "field": "command",
                          "old_str": "gh pr view 3", "new_str": "gh pr view 3 -R shivinate7/repo"},
          ("gh-login-switch", None))
-    page("gh login switch: a full write of a gh line that names a shivinate7/ repo with no switch is refused",
+    page("gh login switch: a full write of a gh line that names a shivinate7/ repo with no token is refused",
          "set", entry_of(gh_task("gh pr view 3 -R shivinate7/repo", "gh pr view 3 -R shivinate7/repo")),
          ("gh-login-switch", None))
 
@@ -2299,6 +2378,173 @@ def case_past_rulings_finds_a_note_and_a_todo_item():
           CONTROL_MARK in text, text[:300])
     check("past rulings notes: a ruling in docs/notes reaches the candidates", NOTE_MARK in text, text[:300])
     check("past rulings todo: a ruling in docs/todo.md reaches the candidates", TODO_MARK in text, text[:300])
+
+
+# ------------------------------------------------------------------ past rulings: the todo list at a layout path
+#
+# A q_max-shaped repo: its origin is q_max's GitHub URL, which repo_name reads, rewritten to this run's bare so no fetch
+# reaches GitHub. Each case builds its own repo through q_max_repo. The default-layout case above is the green control.
+Q_MAX_ORIGIN = "https://github.com/swlshiv/q_max.git"
+
+
+def q_max_repo(name):
+    """A fixture repo with q_max's origin (rewritten to this run's bare) and the control decision. The one home of the
+    q_max fixture: every legacy-todo case builds it here."""
+    repo = tcj.make_repo(name, decisions={"quartz-control": CONTROL_RULING})
+    bare = os.path.join(tcj.ROOT, "legacy-origin", "q-max.git")
+    if not os.path.isdir(bare):
+        os.makedirs(bare)
+        tcj.git(bare, "init", "-q", "--bare")
+    tcj.git(repo, "remote", "add", "origin", Q_MAX_ORIGIN)
+    tcj.git(repo, "config", "url.%s.insteadOf" % bare, Q_MAX_ORIGIN)
+    return repo
+
+
+def write_at(root, rel, text):
+    """Write `text` at the repo-relative path `rel` (a `/` path), making its folders."""
+    path = os.path.join(root, *rel.split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def case_past_rulings_finds_a_todo_item_at_a_legacy_path():
+    # A repo whose todo list sits at its layout.json legacy-repos path keeps its items there, so the judge must read
+    # that path. The judge reads the fixed default path only, so the item is missing. The path is the layout's own
+    # entry, read here, never copied.
+    import layout  # lint/layout.py, the one home of where each kind lives and of the legacy-repos map
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings legacy todo: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = q_max_repo("past-legacy-todo")
+    write_at(repo, layout.legacy_repos()["swlshiv/q_max"]["todo"], TODO_TEXT)
+    candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
+    text = "\n".join(candidates)
+    check("past rulings legacy todo: the decision that shares a word is still found (control)",
+          CONTROL_MARK in text, text[:300])
+    check("past rulings legacy todo: a todo item at the layout's legacy-repos path reaches the candidates",
+          TODO_MARK in text, "unknown: %s" % ", ".join(unknown))
+
+
+def case_past_rulings_finds_a_todo_item_at_the_layout_path_of_a_legacy_repo():
+    # q_max's legacy entry names specs/todo.md. A q_max checkout that keeps its todo list at the layout path, with no
+    # file at the legacy path, still finds its item: the judge takes the first candidate path that is a file. Red on a
+    # judge that reads only the legacy path.
+    import layout
+    import question_form
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings layout todo: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = q_max_repo("past-q-max-layout-todo")
+    write_at(repo, layout.kinds()["todo"]["path"], TODO_TEXT)
+    legacy = layout.legacy_repos()["swlshiv/q_max"]["todo"]
+    check("past rulings layout todo: the fixture holds no file at the legacy path",
+          not os.path.exists(os.path.join(repo, *legacy.split("/"))), legacy)
+    candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
+    check("past rulings layout todo: the item at the layout path reaches the candidates",
+          TODO_MARK in "\n".join(candidates), "unknown: %s" % ", ".join(unknown))
+
+
+def case_past_rulings_layout_error_falls_back_to_the_fixed_todo_path():
+    # A legacy-repos entry that leaves the repo is a LayoutError (lint/layout.py _safe). The judge reads the fixed path
+    # and names the layout error in `unknown`; it does not drop the list silently. Red on a judge that swallows the error.
+    import copy
+    import layout
+    import question_form
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings layout error: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = q_max_repo("past-layout-error-todo")
+    write_at(repo, layout.kinds()["todo"]["path"], TODO_TEXT)
+    escaping = copy.deepcopy(layout.layout())
+    escaping["legacy-repos"] = {"swlshiv/q_max": {"todo": "../../escape"}}
+    with mock.patch.object(layout, "layout", return_value=escaping):
+        candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
+    check("past rulings layout error: the todo item at the fixed path is still found",
+          TODO_MARK in "\n".join(candidates), "unknown: %s" % ", ".join(unknown))
+    check("past rulings layout error: unknown names the layout error for the todo list",
+          "todo list (unreadable: layout LayoutError)" in unknown, "unknown: %s" % ", ".join(unknown))
+
+
+def case_past_rulings_folder_at_the_legacy_todo_path_is_not_a_store():
+    # The todo store is a file. A folder at q_max's legacy todo path reads as absent, and the files inside it are not
+    # read. A file at the layout path still reaches the candidates past such a folder. Red on a judge that takes the
+    # folder as the store (the second check).
+    import layout
+    import question_form
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings folder todo: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    legacy = layout.legacy_repos()["swlshiv/q_max"]["todo"]
+    repo = q_max_repo("past-legacy-folder-todo")
+    write_at(repo, legacy + "/inbox.md", TODO_TEXT)
+    candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
+    check("past rulings folder todo: a folder at the legacy path reads as absent",
+          "todo list (absent)" in unknown, "unknown: %s" % ", ".join(unknown))
+    check("past rulings folder todo: the files inside that folder add no todo item",
+          TODO_MARK not in "\n".join(candidates), "\n".join(candidates)[:300])
+    repo = q_max_repo("past-legacy-folder-layout-todo")
+    os.makedirs(os.path.join(repo, *legacy.split("/")))
+    write_at(repo, layout.kinds()["todo"]["path"], TODO_TEXT)
+    candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
+    check("past rulings folder todo: a file at the layout path still reaches the candidates past the folder",
+          TODO_MARK in "\n".join(candidates), "unknown: %s" % ", ".join(unknown))
+
+
+CLAUDE_MD_TEXT = ("# Rules\n\nA quartzrule sentence stays as written.<!-- rule:quartz-rule -->\n\n## Standing grants\n\n"
+                  "- **Zephyr grant** (owner, 2026-12-01 09:00 CST). Any session may do the zephyrgrant act.\n"
+                  "- **Other grant** (owner). Something else. " + ("filler " * 150) + "tailclausemark ends here.\n\n## Next\n\n- **Not a grant** bullet outside Standing grants.\n")
+
+
+def case_past_rulings_reads_claude_md_rules_and_standing_grants():
+    # Catches: the 13:13 and 13:47 CST Dec 6 over-asks, a question about a grant CLAUDE.md already gives. Red on a reader
+    # that does not read CLAUDE.md.
+    import question_form  # the one form check (hooks/question_form.py)
+    repo = tcj.make_repo("past-claude-md", decisions={"quartz-control": CONTROL_RULING})
+    with open(os.path.join(repo, "CLAUDE.md"), "w", encoding="utf-8") as handle:
+        handle.write(CLAUDE_MD_TEXT)
+    candidates, unknown = question_form.past_rulings("quartzcontrol quartzrule zephyrgrant tailclausemark: ask for a grant?", repo)
+    ids = question_form.candidate_ids(candidates)
+    check("past rulings claude-md: a rule sentence is a candidate under its rule id", "claude-md/rule-quartz-rule" in ids, str(ids))
+    check("past rulings claude-md: a Standing grants bullet is a candidate", "claude-md/grant-zephyr-grant" in ids, str(ids))
+    check("past rulings claude-md: a bullet outside Standing grants is not", not [i for i in ids if "not-a-grant" in i or "notagrant" in i], str(ids))
+    check("past rulings claude-md: a long grant bullet keeps its last clause",
+          any(c.startswith("claude-md/grant-other-grant") and "tailclausemark ends here" in c for c in candidates),
+          str(ids))
+    check("past rulings claude-md: a rule id never equals a decision slug (its id has a rule- prefix)",
+          all(i.split("/", 1)[1].startswith(("rule-", "grant-")) for i in ids if i.startswith("claude-md/")), str(ids))
+    check("past rulings claude-md: no CLAUDE.md read failure", not question_form.unreadable_sources(unknown), str(unknown))
+
+
+def case_past_rulings_reads_the_pointer_checkouts_claude_md():
+    # Catches: a question in another repo about a grant that claude-settings' `.claude/CLAUDE.md` already gives (owner
+    # page pick 1169 a, Dec 11 2026). Red on a reader that reads only the session repo's CLAUDE.md files.
+    import question_form  # the one form check (hooks/question_form.py)
+    own = tcj.make_repo("past-claude-md-own", decisions={"quartz-control": CONTROL_RULING})
+    home = tcj.make_repo("past-claude-md-home", decisions={"quartz-home": CONTROL_RULING})
+    os.makedirs(os.path.join(home, ".claude"), exist_ok=True)
+    with open(os.path.join(home, ".claude", "CLAUDE.md"), "w", encoding="utf-8") as handle:
+        handle.write("A dupewordrule sentence in the home file.<!-- rule:dupe-rule -->\n\n"
+                     "## Standing grants\n\n- **Pointer grant** (owner). Any session may do the pointergrantact.\n")
+    with open(os.path.join(own, "CLAUDE.md"), "w", encoding="utf-8") as handle:
+        handle.write("A dupewordrule sentence in the own file.<!-- rule:dupe-rule -->\n")
+    with mock.patch(POINTER_CHECKOUT, return_value=home):
+        candidates, unknown = question_form.past_rulings("pointergrantact dupewordrule quartzcontrol: ask?", own)
+    ids = question_form.candidate_ids(candidates)
+    check("past rulings claude-md pointer: a rule id in both files is read once",
+          ids.count("claude-md/rule-dupe-rule") == 1, str(ids))
+    check("past rulings claude-md pointer: the pointer checkout's Standing grants bullet is a candidate",
+          "claude-md/grant-pointer-grant" in ids, str(ids))
+    check("past rulings claude-md pointer: no CLAUDE.md read failure", not question_form.unreadable_sources(unknown), str(unknown))
+    with mock.patch(POINTER_CHECKOUT, return_value=own):
+        same, _ = question_form.past_rulings("pointergrantact quartzcontrol: ask for a grant?", own)
+    check("past rulings claude-md pointer: a pointer equal to the repo adds nothing and repeats no id",
+          "claude-md/grant-pointer-grant" not in question_form.candidate_ids(same), str(question_form.candidate_ids(same)))
 
 
 def case_past_rulings_empty_or_absent_stores_never_refuse():
@@ -3520,12 +3766,12 @@ class _BrokenPipeGit:
 def _unknown_after_broken_pipe(name, stderr):
     """The unknown lines of past_rulings for a folder with a .git entry, where git's stdin write raises a broken pipe."""
     from unittest import mock
-    import _nowindow  # the one home of a no-window child start, which _read_steps calls through
+    import ruled_store  # the one home of the step folder read, which the question form's step reader calls through
     import question_form  # the one form check (hooks/question_form.py)
     folder = os.path.join(RUN_FOLDER, name)
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, ".git"), "w", encoding="utf-8").close()
-    with mock.patch.object(_nowindow, "Popen", return_value=_BrokenPipeGit(stderr)):
+    with mock.patch.object(ruled_store._nowindow, "Popen", return_value=_BrokenPipeGit(stderr)):
         _candidates, unknown = question_form.past_rulings(tcj.APPS_GOAL, folder)
     return unknown
 
@@ -4989,6 +5235,34 @@ def case_home_step_no_roadmap_takes_the_record_forms():
         page("no roadmap: the record %s passes" % label, "set", entry_of(home_item(home)), None, cwd=repo)
 
 
+def add_raw_step(repo, name, text):
+    """Commits `text` as the step file `<name>.json` on the record branch `roadmap` of a repo that tcj.make_repo built with
+    steps, and points origin/roadmap at that commit. A step file that no step-note writer would make is the only use."""
+    tcj.git(repo, "checkout", "-q", "roadmap")
+    with open(os.path.join(repo, "roadmap", "data", "steps", name + ".json"), "w", encoding="utf-8") as f:
+        f.write(text)
+    tcj.git(repo, "add", "roadmap")
+    tcj.git(repo, "commit", "-q", "-m", "a raw step file")
+    tcj.git(repo, "update-ref", "refs/remotes/origin/roadmap", "refs/heads/roadmap")
+    tcj.git(repo, "checkout", "-q", "-")
+
+
+def case_home_step_unreadable_when_a_step_file_is_no_json_object():
+    """_read_steps answers "unreadable" and names the file when a step file on the record branch is valid JSON that is
+    no object, so the folder's steps are not read. The fixture is the home steps plus that one file."""
+    repo = tcj.make_repo("home-step-not-object", steps=HOME_STEPS)
+    add_raw_step(repo, "list", "[1, 2]\n")
+    read = getattr(question_form, "_read_steps", None)
+    check("scope: question_form holds _read_steps", callable(read), "question_form has no _read_steps")
+    if not callable(read):
+        return
+    _steps, state = read(repo)
+    check("a step file that is no JSON object: the state starts unreadable", state.startswith("unreadable"),
+          "state %r for a step file holding a JSON list" % (state,))
+    check("a step file that is no JSON object: the state names the file", "list.json" in state,
+          "state %r names no file" % (state,))
+
+
 def case_home_step_reason_names_the_remedy():
     """The refusal's remedy says to file the step first, or to name the record where the repo has no roadmap. It names no step file
     path: roadmap/data/steps is a guarded write (rule git-remedy-never-names-target). guard.py prints the table's text."""
@@ -5330,24 +5604,18 @@ def case_widens_reasons_name_the_settings_repo_as_other_than_widening():
               not missing, "missing words: %s" % ", ".join(repr(word) for word in missing))
 
 
-def case_widens_reasons_bound_the_settings_repo_never_widens():
-    # A change that names only the settings repo does not widen, unless it lets the differing form of a repo other than
-    # the settings repo pass. Each refusal reason says so in one sentence: 'does not widen', the repo value, 'unless'
-    # and 'other than'.
+def case_widens_reasons_hold_the_widening_definition():
+    # Each refusal reason holds the widening definition verbatim, so it cannot drift from the judges' copy. The home is
+    # shared_names.WIDENING_DEFINITION. Whitespace is collapsed on both sides, since a wrapped line may split the text.
+    definition = " ".join(WIDENING_DEFINITION.split())
     for name in ("WIDENS_REASON", "CHAT_WIDENS_REASON"):
         text = getattr(question_form, name, None)
         if text is None:
-            check("widens bounds: question_form.%s is there" % name, False, MISSING)
+            check("widens definition: question_form.%s is there" % name, False, MISSING)
             continue
-        sentences = [s for s in re.split(r"[.]", re.sub(r"\s+", " ", text).lower()) if s.strip()]
-        holds = [s for s in sentences if "does not widen" in s and SETTINGS_REPO.lower() in s]
-        closest = max(holds or [""], key=lambda s: sum(w in s for w in ("unless", "other than")))
-        missing = [word for word in ("unless", "other than") if word not in closest]
-        cause = ("no sentence holds 'does not widen' and the settings repo value" if not holds else
-                 "missing words in the 'does not widen' sentence: %s"
-                 % (", ".join(repr(word) for word in missing) or "none, the words are in two sentences"))
-        check("widens bounds: question_form.%s has one sentence with 'does not widen', the settings repo value, "
-              "'unless' and 'other than'" % name, bool(holds) and not missing, cause)
+        check("widens definition: question_form.%s holds shared_names.WIDENING_DEFINITION verbatim" % name,
+              definition in " ".join(text.split()),
+              "the definition is not in question_form.%s as one run of its sentences" % name)
 
 
 # ------------------------------------------------------------------ the named rulings of a Based on (ruling) line
@@ -5975,7 +6243,7 @@ def main():
                  case_recommend_applies_to_a_port_and_a_set_without_kind, case_five_real_forms,
                  case_five_real_forms_as_written, case_widens_reason_no_longer_leaves_recommended_out,
                  case_widens_reasons_name_the_settings_repo_as_other_than_widening,
-                 case_widens_reasons_bound_the_settings_repo_never_widens,
+                 case_widens_reasons_hold_the_widening_definition,
                  case_item_92, case_item_51_stray_field, case_item_n_text_is_refused,
                  case_item_n_other_non_numbers_are_refused, case_item_n_number_passes, case_item_n_absent,
                  case_item_n_batch_and_file_path, case_item_n_posted_text_names_the_item,
@@ -6013,7 +6281,13 @@ def main():
                  case_past_rulings_caps_and_ranks, case_past_rulings_reads_debts, case_key_overlap,
                  case_key_overlap_resend_and_fact_lists, case_key_overlap_similar_questions_clash,
                  case_past_rulings_skips_the_debt_notes_file,
-                 case_past_rulings_finds_a_note_and_a_todo_item, case_past_rulings_empty_or_absent_stores_never_refuse,
+                 case_past_rulings_finds_a_note_and_a_todo_item, case_past_rulings_finds_a_todo_item_at_a_legacy_path,
+                 case_past_rulings_finds_a_todo_item_at_the_layout_path_of_a_legacy_repo,
+                 case_past_rulings_layout_error_falls_back_to_the_fixed_todo_path,
+                 case_past_rulings_folder_at_the_legacy_todo_path_is_not_a_store,
+                 case_past_rulings_reads_claude_md_rules_and_standing_grants,
+                 case_past_rulings_reads_the_pointer_checkouts_claude_md,
+                 case_past_rulings_empty_or_absent_stores_never_refuse,
                  case_past_rulings_full_notes_store_keeps_the_rare_word_inside_the_cap,
                  case_past_rulings_one_common_word_record_survives_a_flood_under_the_cap, case_past_rulings_finds_a_ledger_gripe,
                  case_refusal_naming_an_unshown_note_is_bogus, case_refusal_naming_an_unshown_todo_item_is_bogus,
@@ -6080,7 +6354,7 @@ def main():
 
                  case_home_step_refused_when_the_home_names_no_step, case_home_step_passes_when_the_home_names_a_step,
                  case_home_step_judges_only_items_added_after_the_cutoff, case_home_step_no_roadmap_takes_the_record_forms,
-                 case_home_step_reason_names_the_remedy,
+                 case_home_step_reason_names_the_remedy, case_home_step_unreadable_when_a_step_file_is_no_json_object,
                  case_git_read_makes_one_git_call_with_a_timeout, case_git_read_ends_the_whole_tree_on_timeout,
                  case_fetch_remote_makes_one_fetch_with_a_timeout, case_fetch_remote_ends_the_whole_tree_on_timeout,
                  case_git_read_on_the_fallback_passes_no_tree_key,

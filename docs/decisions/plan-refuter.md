@@ -10,6 +10,8 @@ Nothing argued back against a Plan agent.
   refuter is a read-only agent on Opus.
 - Its brief holds the task brief the planner got and the plan the planner returned, word for word,
   and nothing else. It never holds the planner's reasoning or the orchestrator's view.
+- The brief is printed (Mechanism). Owner, 2026-12-11 20:57 CST, waiting-page item 1117, pick b (ruling
+  own-1117-b-print-refuter-brief-amend-plan-refuter): "Also print a refuter brief and amend the plan-refuter decision."
 - It tries to refute the plan's premises (`premise-format`) and to find a simpler route. It gives one
   verdict: `holds`, `revise` or `refuted`.
 - A clash, a `revise` or `refuted` verdict the orchestrator does not take, goes to the orchestrator first.
@@ -18,26 +20,72 @@ Nothing argued back against a Plan agent.
 - The verdict goes on the plan record's `Refuter:` line, which names the run: `Refuter: refuter <model>, <date>, <verdict> (run <agent id>)` (decision `plan-needs-refuter`). Lane step-done-needs-check, pending, adds that line.
   This record adds no second line.
 
-## A pick gets a refuter
+## A question gets a refuter
 
-Owner, 2026-11-25 10:02 CST: before a session takes a pick it would otherwise bring to the owner, it asks
-the consultant when one is reachable, else a refuter (decision `questions-go-to-owner`).
+Rule `consult-before-ask`. Before a session asks the owner a question, or takes a pick it would otherwise bring to him, it
+asks the consultant when one is reachable, else a refuter (decision `questions-go-to-owner`).
 
-Practice, not ruled: that refuter gets one pick, the question, its options and the session's lean, word for
-word, and nothing else. It runs the refuter's model, as decision `agent-model-cap` sets it.
+The ask. Owner, 2026-11-25 10:02 CST: that rule, as prose. Owner, 2026-12-07 18:55 CST, to a lane: "did these go through a
+pland refute round before being asked to me?" They had not. Owner, 2026-12-17 10:14 CST: "wait this hasn't been landed yet?
+land it then?" The last ask is the go for the guard below.
+
+Practice, not ruled: the refuter gets one pick, the question, its options and the session's lean, word for word, and nothing
+else. It runs the refuter's model, as decision `agent-model-cap` sets it.
 
 Practice, not ruled (Sim Manager's pick, not an owner ruling; roadmap step `refuter-runs-guard-on-main`, filed by Triage): a refuter or reviewer runs the guard on main for any premise about that guard's verdict, before it agrees.
 Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-ok`) was built on the premise that main refuses a plain `merge --review-record`; nobody ran the guard, and main never did.
 
+The guard. A question with two or more options, asked through the question box or as an Input Needed pick, reaches the
+owner only when the session holds one of these:
+
+- A finished refuter run that the question cites by agent id, on a labelled line (Based on or Problem): `Refuter: <agent id>`.
+  The id must be a finished refuter run of the session; a background run counts once it has finished. A refuter whose brief only
+  points at a file passes when its id is cited.
+- With no id cited: a finished refuter run whose whole brief holds every option label as a phrase, compared folded.
+  A label stands as a phrase when it is set off by punctuation, a line end, `or`, `and`, `vs`, or an option key (`a)`, `1.`) at a line start: `Yes` is not in "the yes path". A label's own option key is no part of it.
+- A delivered send to the consultant's lease id (`own_session.lease_send_id`), which backs every question of the call.
+
+Exempt: a question with the line `Owner-only: meaning` (what he means) or `Owner-only: test` (a test only he can
+run). The reason comes from that list, in `question_form.CONSULT_EXEMPT_REASONS`; a grant is no reason, and free text does
+not pass. A write of a waiting-page item is exempt: a session relays it, and the page writer vets it (decision
+`shared-savings-every-surface`). The reply is an ask: a Stop check judges every Input Needed pick, with a box call in its
+turn or none, in a repo with a waiting page or with none. It skips a pick its turn relays: a send to the page writer or
+the parent, or a write of the page's items. The recipient's ack of that send starts no new turn.
+
+The refusal tells the session to spawn a refuter, or send to the consultant, with the question, its options and its lean,
+word for word, to read the report, to cite the refuter's agent id on a `Refuter:` line, and to ask again.
+
+Where. The box check is `guard_search_claim.consult_refusal`, called from `hooks/call_judge.py` after the prior-work check.
+The Stop check is `report_guard.consult_problem`, beside the Based-on check. Both read `guard_search_claim.consult_gap`, the one
+reader of the evidence. The question's own lines (cite, exempt line, option labels) are read in `hooks/question_form.py`.
+A missing or unreadable transcript allows, with one stderr line: unknown is not clear.
+
+Cost. No new process, file, log or timer. At most one transcript read per AskUserQuestion call, or per Stop whose Input
+Needed holds a pick. Only when no refuter run backs the question: at most one local read each of the consultant lease and the
+triage lease (`git for-each-ref`), and, in a turn with a send, one read of the session's own record for its parent id.
+
+Known gaps. The exempt line is declared by the session; no code checks that the question is the owner's alone. A cited
+id passes whatever its run's brief held, so a refuter that read another question backs this one: the same weakness as the plan
+Refuter-line check. A send to the consultant backs every question of the call, whatever its text: the same weakness. In a repo
+with no consultant lease, only a refuter counts. A pick relayed through the page writer is not judged here. A pick split into
+one-option questions, or listed in a one-option box, passes.
+The label fallback is session-wide: a refuter run on another question whose brief holds the same option words backs a pick. A cited id or the question text would tie it; unbuilt, a weak tie accepted.
+
 ## Mechanism
 
 - Role file: `agents/refuter.md`.
+- Printer: `skills/project-ops/scripts/brief_from_step.py --role refuter --task-file <task> --plan-file <plan>`.
+  It reads no step, so it takes no step slug (a slug given changes nothing), and it refuses the step flags, `--repo`,
+  `--ref` and `--topic` among them, with exit 2. It prints `## Task brief` and the task file word for word, `## Plan`
+  and the plan file word for word, then the report-cap line and the verdict instruction, and nothing else. A missing
+  or empty file exits 1 and prints nothing. No guard judges the printed brief.
 - Rule line: `roles-plan-gets-refuter` in the `shiv-stylisms` output style. The role is also in the role list of
   `roles-one-role-per-agent` and the Opus list of `roles-sonnet-is-the-ceiling`.
 - Model: the refuter row of decision `agent-model-cap`, the model-per-role table.
 - Guard: the Opus spawn guard (`hooks/guard.py`, the standing Opus roles) lets a refuter spawn on its row's model.
   The role name has one home in code, `REFUTER_ROLE` in `hooks/guard_core.py`.
 - Check: pending in lane step-done-needs-check. It fails a plan record with no `Refuter:` line.
+- Question guard: rule `consult-before-ask`, above.
 
 ## Term
 
@@ -48,8 +96,8 @@ that argues back): the word is "refuter".
 
 - The check sees only plan records added in the plans home. Most Plan agent output never becomes a
   record. The rule line covers those, by instruction only.
-- Blindness is by instruction only: the agent file and the rule line. No hook reads the refuter's
-  brief. Unmeasured.
+- Blindness: the printer adds nothing beyond its two files, but it cannot check what they hold. The rest
+  is by instruction only: the agent file and the rule line. No hook reads the refuter's brief. Unmeasured.
 - The pending check accepts any role on the `Refuter:` line, so an orchestrator's own read would pass.
   Coordinator, 2026-11-06 12:56 CST, pick a: lane step-done-needs-check lands after this one and makes
   the check require the role in `REFUTER_ROLE`.
@@ -61,11 +109,13 @@ build against the brief and cannot catch it.
 
 ## Cost
 
-One refuter call per plan, on its row's model and effort (unmeasured). No file, timer, process or log.
+One refuter call per plan, on its row's model and effort (unmeasured). The printer starts at most one `python3` process
+per refuter, which reads its two files and writes none. No timer, long-lived process or log.
 
 ## Done check
 
 `hooks/test_guard.py` and `hooks/test_agent_brief.py` hold the refuter cases, red on the old code.
+`skills/project-ops/tests/test_brief_from_step.py` holds the printer's refuter cases.
 A refuter runs its row. A reviewer above its row is still refused. The agent brief treats the
 refuter as read-only.
 

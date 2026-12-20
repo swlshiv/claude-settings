@@ -14,14 +14,19 @@ Cases:
   FirstRuns: the first run makes a root commit of the pages only; a second run on a new main commit has the first as its
     parent; a re-run of one commit pushes nothing; a site with nothing to publish pushes nothing; a site with 25 records
     publishes every row.
+  CatalogParts: a catalog part (a hooks/, skills/ or mods/ folder) gets the catalog only with a settings.json: with none, the run
+    publishes its records page alone, exit 0.
+  ConceptPages: the concept page goes to the pages branch beside the records and catalog pages, in one commit, filled from the
+    store; a run whose generator writes no concept page while the branch holds one is UNKNOWN (exit 2) and pushes nothing.
   Refusals: main is never written, also when PAGES_BRANCH is the base branch; a branch name that is not plain is refused.
   UNKNOWN: a missing LINK_BASE and a generator that exits 2 are UNKNOWN (exit 2) and push nothing; a rejected push is exit 1 and
     `pages: failed:`.
   Failures: a generator that exits 1 is `pages: failed:` with exit 1 and pushes nothing.
-  Tokens: the generator's environment holds no GH_TOKEN; the token header rides on the push call alone (the git calls are logged by a
+  Tokens: the generator's environment holds no GH_TOKEN; the token header rides on the calls to origin alone (the git calls are logged by a
     shim on PATH, POSIX only).
   Links: the records page's links are absolute; a relative link in a gist is made absolute; a link inside a code span stays.
 """
+import json
 import os
 import re
 import shlex
@@ -40,7 +45,7 @@ sys.path.insert(0, HERE)
 import _test_git  # noqa: E402  the one home of the test-run commit-signing opt-out, applied to the script's env
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 import ruled_store  # noqa: E402  the git location variables a fixture must not inherit
-from test_hook_catalog import RULED, files, fixture_git, put  # noqa: E402  the catalog suite's fixture tree and helpers, not a copy
+from test_hook_catalog import AT, RULED, concept_entry, concept_page, files, fixture_git, put, skill_md  # noqa: E402  the catalog suite's fixture tree and helpers, not a copy
 
 RUN_DIR = _test_temp.run_folder()
 PAGES = ("docs/catalog.md", "docs/records.md")  # the two pages the generator writes for this fixture
@@ -170,6 +175,14 @@ class Pages(unittest.TestCase):
 
 
 RECORDS_FILE = "decisions/ruled.md"
+CONCEPT = "docs/concepts/merging.md"  # a concept page: its block is empty on main, so the generator fills it from the store
+RULING = "r-one"
+# One catalog part per folder kind, each alone in a repo with no settings.json.
+CATALOG_PARTS = (
+    ("hooks", "hooks/ok.py", '"""Does one thing, plainly."""\nprint("ok")\n'),
+    ("skills", "skills/alpha/SKILL.md", skill_md("description: Use when testing alpha.")),
+    ("mods", "mods/tw/README.md", "# tw\n\nA mod that does one thing.\n"),
+)
 
 
 def writes(*rels):
@@ -260,6 +273,78 @@ class FirstRuns(Pages):
         self.assertEqual(self.parents(second), [first], "the second run's commit is not one commit on the first run's tip")
 
 
+class CatalogParts(Pages):
+    """A catalog part (a hooks/, skills/ or mods/ folder) gets the catalog only with a settings.json. The catalog is read from
+    settings.json, so a part with none makes the full run exit 2: such a repo gets its records page alone."""
+
+    def test_a_catalog_part_gets_the_catalog_only_with_a_settings_json(self):
+        cases = [("%s/ and no settings.json" % folder, {RECORDS_FILE: RULED, rel: text}, False) for folder, rel, text in CATALOG_PARTS]
+        cases.append(("skills/ and a settings.json", files(extra={RECORDS_FILE: RULED}), True))
+        for label, spec, settings in cases:
+            with self.subTest(label):
+                self.origin(spec)
+                self.assertEqual("settings.json" in self.names(self.main_tip()), settings,
+                                 "scope: the fixture does not match its label: %s" % label)
+                code, out = self.run_script()
+                self.assertEqual(code, 0, "a catalog part with %s exits %d, not 0:\n%s" % (label, code, out))
+                tip = self.pages_tip()
+                self.assertIsNotNone(tip, "a catalog part with %s pushed no pages branch:\n%s" % (label, out))
+                want = set(PAGES) if settings else {"docs/records.md"}
+                self.assertEqual(self.names(tip), want,
+                                 "a catalog part with %s publishes %r, not %r" % (label, sorted(self.names(tip)), sorted(want)))
+                self.assertIn("[`decisions/ruled.md`](%s/decisions/ruled.md)" % BASE, self.page(tip, "docs/records.md"),
+                              "a catalog part with %s: the records page has no row for the record" % label)
+
+
+class ConceptPages(Pages):
+    """The concept pages reach the pages branch with the records and catalog pages, filled by the generator from the store."""
+
+    def roadmap(self, rulings):
+        """Give the fixture origin a roadmap branch that holds each ruling, and fetch it into the clone, where the generator reads
+        it as origin/roadmap. -> the branch's commit."""
+        work = os.path.join(self.home, "work")
+        fixture_git(work, "checkout", "-q", "-b", "roadmap-rulings")
+        for entry in rulings:
+            put(work, "roadmap/rulings/%s.json" % entry["id"], json.dumps(entry))
+        fixture_git(work, "add", "-A")
+        fixture_git(work, "commit", "-q", "--no-verify", "-m", "rulings")
+        fixture_git(work, "push", "-q", "origin", "HEAD:refs/heads/roadmap")
+        fixture_git(work, "checkout", "-q", "main")
+        fixture_git(self.clone, "fetch", "-q", "origin")
+        return bare_git(self.bare, "rev-parse", "refs/heads/roadmap")[1]
+
+    def test_the_concept_page_goes_to_the_pages_branch_beside_the_records_and_catalog_pages_in_one_commit(self):
+        self.origin(files(extra={RECORDS_FILE: RULED, CONCEPT: concept_page(["ruling: %s" % RULING], block="")}))
+        store = self.roadmap([concept_entry(RULING, AT, "Ruling one.", quote="Ruling one.")])
+        code, out = self.run_script()
+        self.assertEqual(code, 0, "the first run exits %d, not 0:\n%s" % (code, out))
+        tip = self.pages_tip()
+        self.assertIsNotNone(tip, "the first run pushed no pages branch:\n%s" % out)
+        self.assertEqual(self.names(tip), set(PAGES) | {CONCEPT},
+                         "the pages commit does not hold the concept page beside the records and catalog pages: %r" % sorted(self.names(tip)))
+        page = self.page(tip, CONCEPT)
+        self.assertIn("Built from store commit %s" % store, page, "the concept page does not name the store commit it was built from: %r" % page)
+        self.assertIn("Ruling one.", page, "the concept page holds no text of its ruling: %r" % page)
+        code, out = self.run_script()
+        self.assertEqual(code, 0, "the re-run exits %d, not 0:\n%s" % (code, out))
+        self.assertIn("pages: nothing changed", out, "a re-run of the same commit with a concept page did not report no change:\n%s" % out)
+        self.assertEqual(self.pages_tip(), tip, "a re-run of the same commit pushed a new pages commit")
+
+    def test_a_run_whose_generator_writes_no_concept_page_while_the_branch_holds_one_is_unknown_and_pushes_nothing(self):
+        self.origin(files(extra={RECORDS_FILE: RULED, CONCEPT: concept_page(["ruling: %s" % RULING], block="")}))
+        self.roadmap([concept_entry(RULING, AT, "Ruling one.", quote="Ruling one.")])
+        code, out = self.run_script()
+        self.assertEqual(code, 0, "the first run exits %d, not 0:\n%s" % (code, out))
+        tip = self.pages_tip()
+        self.assertIsNotNone(tip, "scope: the first run pushed no pages branch:\n%s" % out)
+        self.assertIn(CONCEPT, self.names(tip), "scope: the first run must publish the concept page, or the branch holds none to protect")
+        self.advance_main("README.md", "next\n")
+        code, out = self.run_script(GENERATOR=self.stand_in_generator(writes("docs/records.md", "docs/catalog.md")))
+        self.assertEqual(code, 2, "a run whose generator writes no concept page while the branch holds one exits %d, not 2:\n%s" % (code, out))
+        self.assertIn("pages: UNKNOWN:", out, "that run prints no UNKNOWN line:\n%s" % out)
+        self.assertEqual(self.pages_tip(), tip, "that run moved the pages branch, so the concept page went with the stale tree")
+
+
 class Refusals(Pages):
     def test_main_is_never_written_when_the_pages_branch_is_the_base_branch(self):
         self.origin(files(extra={RECORDS_FILE: RULED}))
@@ -346,17 +431,22 @@ class Tokens(Pages):
         self.assertEqual(page, "# env\nNone", "the generator's environment holds a GH_TOKEN: its page reads %r" % page)
 
     @unittest.skipUnless(os.name == "posix", "the git shim is a POSIX shell script")
-    def test_the_token_header_rides_on_the_push_call_alone(self):
+    def test_the_token_header_rides_on_the_calls_to_origin_alone(self):
+        # A private repo refuses a read with no token, so each read of origin carries it, as the push does. No local call does.
         self.origin(files(extra={RECORDS_FILE: RULED}))
         code, out, calls = self.run_logged(GH_TOKEN="ghs_fixture_token_value")
         self.assertEqual(code, 0, "the run exits %d, not 0:\n%s" % (code, out))
-        reads = [line for line in calls if " ls-remote " in line or " fetch " in line]
-        self.assertTrue(reads, "scope: the run made no read of origin:\n%s" % "\n".join(calls))
-        carried = [line for line in calls if "http.extraheader" in line]
-        self.assertEqual(len(carried), 1, "the calls that carry the token header are not one call:\n%s" % "\n".join(carried))
-        self.assertIn(" push origin ", carried[0], "the one call with the token header is not the push:\n%s" % carried[0])
-        for line in reads:
-            self.assertNotIn("http.extraheader", line, "a read of origin carries the token header:\n%s" % line)
+        code, out, second = self.run_logged(GH_TOKEN="ghs_fixture_token_value")  # the branch now stands, so this run fetches its tip
+        self.assertEqual(code, 0, "the second run exits %d, not 0:\n%s" % (code, out))
+        calls += [line for line in second if line not in calls]
+        remote = [line for line in calls if " ls-remote " in line or " fetch " in line or " push origin " in line]
+        for verb in (" ls-remote ", " fetch ", " push origin "):
+            self.assertTrue([line for line in remote if verb in line], "scope: the run made no%scall:\n%s" % (verb, "\n".join(calls)))
+        for line in remote:
+            self.assertIn("http.extraheader", line, "a call to origin carries no token header:\n%s" % line)
+        for line in calls:
+            if line not in remote:
+                self.assertNotIn("http.extraheader", line, "a local call carries the token header:\n%s" % line)
 
 
 class Links(Pages):

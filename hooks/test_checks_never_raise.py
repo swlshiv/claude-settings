@@ -361,6 +361,8 @@ def value_for(fn, name, param, rng, text, env, state):
         return rng.choice((False, (None, text), (text, text)))
     if fn.__name__ == "too_big_estimate" and name == "result":   # the (before, after) pair judge_handoff_write passes it
         return rng.choice(((None, text), (text, text)))
+    if name == "granted":   # a callable or None: role_model_one calls it, so a string here is a TypeError, not a verdict
+        return rng.choice((None, lambda model, role: False, lambda model, role: True))
     if name in CALLABLES:
         return CALLABLES[name]
     if name == "tool":

@@ -4,6 +4,7 @@ The one home of the step parser. lint/test_windows_split.py reads the Windows sp
 bin/ci-job runs a job's steps locally with it. It reads the layout checks.yml keeps: jobs at 2 spaces,
 `      - ` steps, step keys at 8 spaces, `env:` keys and `run: |` bodies at 10.
 """
+import ast
 import os
 import re
 import sys
@@ -22,8 +23,10 @@ def job_re(name):
 
 
 def job_block(text, name):
-    """Raw text of one job: from its `  name:` line to the next job line. None when the job is absent."""
-    m = job_re(re.escape(name)).search(text)
+    """Raw text of one job: from its `  name:` line to the next job line. None when the job is absent. Only text under `jobs:` holds jobs
+    (a top-level `defaults:` has a `  run:` line too); a text with no `jobs:` line is read whole."""
+    top = re.search(r"^jobs:", text, re.M)
+    m = job_re(re.escape(name)).search(text, top.end() if top else 0)
     return m.group(1) if m else None
 
 
@@ -54,6 +57,37 @@ def job_workflow(top, job):
 WAKE_STEP = re.compile(r"uses:\s*\$/actions/ci-done-comment\s*\n\s*with:\s*\n\s*job:")
 
 
+def job_name(text, job):
+    """The name a job's check row and job row carry: its `name:` line, quotes and an inline comment removed, else its id. A name written with an
+    expression reads as the id, since the text of its rows is not in the file."""
+    m = re.search(r"^    name:[ \t]*(.*?)[ \t]*$", job_block(text, job) or "", re.M)
+    value = drop_comment(m.group(1)).strip() if m else ""
+    if len(value) > 1 and value[0] in "'\"" and value[-1] == value[0]:
+        value = value[1:-1]
+    return job if not value or "${{" in value else value
+
+
+def job_names(text):
+    """{job id: its check name} for each job under `jobs:`. The one reader that maps an id (the stamp, the ready rows, `needs:`) to the name a check row carries."""
+    top = re.search(r"^jobs:", text, re.M)
+    ids = re.findall(r"^  ([\w-]+):[ \t]*$", text[top.end():] if top else "", re.M)
+    return {job: job_name(text, job) for job in ids}
+
+
+def folder_job_names(folder):
+    """job_names over each workflow file in `folder`, merged; an id that two files hold keeps the first file's name. {} when the folder cannot be read."""
+    found = {}
+    try:
+        for name in sorted(os.listdir(folder)):
+            if name.endswith((".yml", ".yaml")):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    for job, label in job_names(f.read()).items():
+                        found.setdefault(job, label)
+    except (OSError, UnicodeError):
+        pass
+    return found
+
+
 def step_blocks(block):
     """Each `      - ` step of a job block, as raw text. Block scalars stay whole.
 
@@ -65,10 +99,68 @@ def step_blocks(block):
             if p.startswith("      - ") and not WAKE_STEP.search(p)]
 
 
+# A `shell:` line that runs a step under bin/hang-shell (decision hang-stop): the shell it wraps is the word before the script argument `{0}`.
+# With no word, it is the runner's own default shell, and the line is a workflow's `defaults.run.shell`. A Windows job's line starts `python`, the launcher its jobs use; every other line starts `python3`.
+# Group 1 is the `-c` snippet, which must run the wrapper (runs_the_wrapper); group 2 is the shell word.
+HANG_SHELL = re.compile(r'python3? -I -c "([^"]*)"(?: (bash|pwsh|powershell))? \{0\}')
+
+
+def names_the_wrapper(node, names):
+    """True when a parsed expression is the wrapper's path: a string that ends in bin/hang-shell, a `+` whose right side is one, or a name in `names`."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        node = node.right
+    if isinstance(node, ast.Name):
+        return node.id in names
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.endswith("bin/hang-shell")
+
+
+def runs_the_wrapper(snippet):
+    """True when a `-c` snippet hands bin/hang-shell to runpy.run_path with run_name='__main__', in a statement of its own or as the last part of an `and`.
+    With no such run_name the wrapper's main never runs. Read as Python, so a string that only mentions the path or the call is no run."""
+    try:
+        tree = ast.parse(snippet)
+    except (SyntaxError, ValueError):
+        return False
+    paths = set()
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and names_the_wrapper(node.value, paths):
+            paths.update(target.id for target in node.targets if isinstance(target, ast.Name))
+        elif isinstance(node, ast.Expr):
+            call = node.value
+            if isinstance(call, ast.BoolOp) and isinstance(call.op, ast.And):
+                call = call.values[-1]
+            if (isinstance(call, ast.Call) and ast.unparse(call.func) == "runpy.run_path" and call.args
+                    and names_the_wrapper(call.args[0], paths)
+                    and any(k.arg == "run_name" and isinstance(k.value, ast.Constant) and k.value.value == "__main__" for k in call.keywords)):
+                return True
+    return False
+
+
+def hang_shell_line(value):
+    """The match of a `shell:` value that runs bin/hang-shell, or None."""
+    m = HANG_SHELL.fullmatch(value or "")
+    return m if m and runs_the_wrapper(m.group(1)) else None
+
+
+def shell_name(value):
+    """The shell a `shell:` value names: the one a hang-shell line wraps, else the value as written. None stays None."""
+    m = hang_shell_line(value)
+    return m.group(2) if m and m.group(2) else value
+
+
+def is_hang_shell_default(value):
+    """True when a `shell:` value runs bin/hang-shell with no shell name, so each step that names none runs the runner's own default shell, as without it."""
+    m = hang_shell_line(value)
+    return bool(m) and m.group(2) is None
+
+
 def step_key(step, key):
-    """A step's own `key:` value (`        key:` or inline `      - key:`), or None. Body lines sit deeper."""
+    """A step's own `key:` value (`        key:` or inline `      - key:`), or None. Body lines sit deeper. A `shell:` value reads as
+    the shell it names (shell_name)."""
     m = re.search(rf"^(?:      - |        ){re.escape(key)}:[ \t]*(.*?)[ \t]*$", step, re.M)
-    return m.group(1) if m else None
+    if not m:
+        return None
+    return shell_name(m.group(1)) if key == "shell" else m.group(1)
 
 
 def block_scalar(style, lines, floor):

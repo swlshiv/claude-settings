@@ -59,8 +59,7 @@ The guard's kill rule is separate from the reaper's reads. The guard's ownership
 (`a-kill-by-pid-needs-an-owned-pid`) did not change them (owner ruling, 2026-10-10).
 
 The reap reads every process's cwd in one batch call (`sweep._read_all_cwds_macos`). A failed or empty
-read returns None, which means keep. The batch timeout stays below the hook cap (owner ruling,
-2026-10-10). Reason: a reap that hit the 60 s hook cap sent no signal and left a server running.
+read returns None, which means keep. The batch read has no bound of ours. On a hang, the app's own limit for SubagentStop ends the hook (decision `hang-stop`, no time limits, only hangs). Owner ruling, 2026-12-15 11:05 CST: like time limits in `janitor/sweep.py` do not stay. The batch timeout of 2026-10-10 no longer exists. Reason: when the 60 s hook cap was in force, a reap that hit it sent no signal and left a server running.
 
 Scratchpad orphans are reaped at session end by `janitor/session_end_sweep.py`, not at agent end (owner ruling, 2026-10-26). Reason: the session and its agents share one scratchpad, and no agent marker existed then. An agent-end reap would stop live servers of the session or of a sibling lane. The session-end reap stops a process only when its parent is init, its exec environment holds exactly `CLAUDE_CODE_SESSION_ID=<payload session_id>`, and its cwd is inside the realpath of the payload `scratchpad_dir`. No `scratchpad_dir` stops nothing. A failed read keeps. The agent-end reap keeps the reads above and covers the ending agent's tree only.
 

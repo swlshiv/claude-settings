@@ -18,4 +18,3 @@ Known cost: a hand edit to any other installed copy under `~/.claude` is lost at
 
 Kind: process
 Home: install.sh
-Home: install.ps1

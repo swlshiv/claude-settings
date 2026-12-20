@@ -162,7 +162,7 @@ Each id takes the plain name of its group. Words per id follow the id.
 - **Compaction keep list** (23): `tokens-compacting-keep-essentials` 23.
 - **Never guess; port keeps behaviour; ambiguity; no dropped items** (84): `building-never-guess-answer` 10, `building-port-keeps-behaviour` 60, `building-surface-ambiguity` 7, `building-never-drop-item-silently` 7.
 - **One home; allow list is the constant** (43): `building-one-home-per-capability` 24, `building-allow-list-is-the-constant` 19.
-- **Guards need incidents** (95): `building-guard-needs-incident` 47, `building-mistake-names-its-guard` 48.
+- **Guards need incidents** (95): `building-guard-needs-mistake-or-grant` 47, `building-mistake-names-its-guard` 48.
 - **Fix cause; scanners** (67): `building-fix-cause-not-symptom` 17, `building-scanner-respects-strings` 50.
 - **Designs, memory, comments** (72): `building-land-design-or-abandon` 33, `building-memory-is-short-term` 25, `building-comments-say-why` 14.
 - **Ids and one name per thing** (219): `speak-cite-id-plus-gloss` 62, `speak-one-name-per-thing` 157.

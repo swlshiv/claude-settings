@@ -83,7 +83,7 @@ def install_path(*parts):
 from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
 import cut_list  # noqa: E402  the one home of a cut list's total line
 from own_session import _SESSION_ID as SESSION_ID  # noqa: E402  cloud shape only: a local writer has no own id, so a local checked-with proves nothing
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_ORG, SETTINGS_REPO  # noqa: E402  the one home of the gh logins
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_ORG, WIDENING_DEFINITION  # noqa: E402  the one home of the gh logins and the widening definition
 
 PASS = ("", "")
 FORM_RULE, STAKE_RULE = "question-form", "owner-judge"
@@ -366,23 +366,15 @@ def _write_data(entry, cwd=""):
 # chat box the mark is the words below in an option's label or description, and such an option's label
 # never carries (Recommended). Read at the same ArtifactData call.
 WIDENS_TEXT = "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo"
-WIDENS_REASON = ("A pick never names an option that widens what a shared tool accepts, so that the differing "
-                 "form of a repo other than " + SETTINGS_REPO + " passes: the owner ruled that "
-                 "a repo changes to fit a shared tool, never the tool to fit a repo. A change to the shared tool "
-                 "that every repo gets alike, with no repo named as its reason, is not widening. A change that "
-                 "names only " + SETTINGS_REPO + " as where it applies does not widen, unless it lets the "
-                 "differing form of a repo other than " + SETTINGS_REPO + " pass. Make `recommended` (or `pick`, "
-                 "its old name, where the item still uses it) an option where the repo changes to match the "
-                 "shared format. When every option widens, add an option that does not widen and "
-                 "recommend that one.")
-CHAT_WIDENS_REASON = ("A recommended option never widens what a shared tool accepts, so that the differing "
-                      "form of a repo other than " + SETTINGS_REPO + " passes: the owner ruled that a "
-                      "repo changes to fit a shared tool, never the tool to fit a repo. A change to the shared tool "
-                      "that every repo gets alike, with no repo named as its reason, is not widening. A change that "
-                      "names only " + SETTINGS_REPO + " as where it applies does not widen, unless it lets the "
-                      "differing form of a repo other than " + SETTINGS_REPO + " pass. Recommend an option "
-                      "where the repo changes to match the shared format, and give the widening option no "
-                      "(Recommended) label.")
+WIDENS_REASON = ("A pick never names an option that widens what a shared tool accepts: the owner ruled that a repo "
+                 "changes to fit a shared tool, never the tool to fit a repo. " + WIDENING_DEFINITION + " Make "
+                 "`recommended` (or `pick`, its old name, where the item still uses it) an option where the repo "
+                 "changes to match the shared format. When every option widens, add an option that does not widen "
+                 "and recommend that one.")
+CHAT_WIDENS_REASON = ("A recommended option never widens what a shared tool accepts: the owner ruled that a repo "
+                      "changes to fit a shared tool, never the tool to fit a repo. " + WIDENING_DEFINITION + " "
+                      "Recommend an option where the repo changes to match the shared format, and give the widening "
+                      "option no (Recommended) label.")
 # Older sessions still write these words in chat; the mark keeps refusing them. No card, rule text or
 # reason carries them.
 LEGACY_WIDENS_TEXT = "Goes against your uniform ruling (t18)"
@@ -879,67 +871,331 @@ def command_in_item_hit(data) -> str:
     return ""
 
 
-# ------------------------------------------------------------------ a gh command switches login first
+# ------------------------------------------------------------------ a gh command takes its login through GH_TOKEN
 #
 # docs/decisions/act-in-place.md, rule `gh-login-switch`, built against a named incident (incident in
 # the record): a task's `command` runs on the owner's computer as whichever gh login is active there.
+# The block takes its login per command through GH_TOKEN from `gh auth token -u <login>`. A
+# `gh auth switch` flips one login for every session and terminal on the computer, so it is refused.
 GH_LOGINS = (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN)
-GH_LOGIN_REASON = ("A gh command handed to the owner runs as whichever gh login is active on his computer. "
-                   "Put `gh auth switch -u %s` in the item's `command` before its first gh command. "
-                   "Switch to %s instead only for a repo %s cannot reach."
-                   % (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, GH_DEFAULT_LOGIN))
-GH_NO_SWITCH = "gh command with no gh auth switch before it"
+GH_LOGIN_REASON = ("A gh command handed to the owner runs as whichever gh login is active on his computer, and "
+                   "`gh auth switch` changes that login for every session and terminal there. Take the login "
+                   "through GH_TOKEN, scoped to the block, before the first gh command. If `gh auth token` fails, "
+                   "GH_TOKEN stays empty and gh falls back to that machine login, so the block checks the token and stops. "
+                   "Bash: the subshell `( export GH_TOKEN=$(gh auth token -u %s); [ -n \"$GH_TOKEN\" ] || exit 1; gh ...; gh ... )`, "
+                   "never a bare `export` line. PowerShell 5.1: one wrapped statement `& { $env:GH_TOKEN = (gh auth token -u %s); "
+                   "if (-not $env:GH_TOKEN) { throw 'no token' }; try { gh ...; gh ... } finally "
+                   "{ Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }`, never `exit`. "
+                   "Each shell takes only its own form. Use `gh auth token -u %s` instead only for a repo %s cannot reach. "
+                   "Never print the token: no `echo $GH_TOKEN`, no bare `gh auth token`, no `gh auth status -t`, "
+                   "no `set`, `set -x`, `printenv`, `env` or bare `export` beside the token."
+                   % (GH_DEFAULT_LOGIN, GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, GH_DEFAULT_LOGIN))
+GH_NO_TOKEN = "gh command with no GH_TOKEN login before it"
+# An empty GH_TOKEN makes gh fall back to the machine login, so the first gh command needs a check that stops first.
+GH_NO_CHECK_BASH = "gh command before a check that stops when GH_TOKEN is empty: `[ -n \"$GH_TOKEN\" ] || exit 1`"
+GH_NO_CHECK_PS = ("gh command before `if (-not $env:GH_TOKEN) { throw ... }` in the wrapper "
+                  "(PowerShell stops on throw, never on exit)")
 GH_WORD = re.compile(r"(?<![\w-])gh(?![\w-])")
+GH_TOKEN_WORD = re.compile(r"GH_TOKEN", re.I)
+GH_AUTH_TOKEN = re.compile(r"(?<![\w-])gh(?:\.exe)?\s+auth\s+token(?![\w-])", re.I)
+GH_AUTH_WORDS = re.compile(r"(?<![\w-])gh(?:\.exe)?\s+auth(?![\w-])", re.I)
+# The statements that set GH_TOKEN, as one segment's tokens joined by a space: bash `export` (inside a subshell only), PowerShell `$env:`.
+_TOKEN_FROM = r"\(gh auth token (?:-u|--user) ([\w-]+)\)"
+GH_TOKEN_SET_BASH = re.compile(r"export GH_TOKEN=\$" + _TOKEN_FROM, re.I)
+GH_TOKEN_SET_PS = re.compile(r"\$env:GH_TOKEN ?= ?\$?" + _TOKEN_FROM, re.I)
+GH_TOKEN_CLEAR = re.compile(r"remove-item (?:-path )?env:GH_TOKEN(?: -(?:erroraction|ea) silentlycontinue)?", re.I)
+# The emptiness checks, read as text. The double quotes are required: `[ -n $GH_TOKEN ]` with an empty token is `[ -n ]`, which is true,
+# and a single-quoted `'$GH_TOKEN'` is a fixed string, so neither is a check.
+_CHECK_TEST = r'(?:\[\[?\s+-n\s+"\$\{?GH_TOKEN\}?"\s+\]\]?|test\s+-n\s+"\$\{?GH_TOKEN\}?")'
+# The check and its exit are plain segments of the token's own subshell: in `( ... ( [ -n ... ] || exit 1 ) ... )` the exit
+# leaves only the inner subshell, and gh then runs with the token empty.
+GH_CHECK_BASH = re.compile(r"\s*" + _CHECK_TEST + r"\s*", re.I)
+GH_CHECK_NESTED = re.compile(r"[^(]*\(\s*" + _CHECK_TEST, re.I)
+GH_EXIT_BASH = re.compile(r"\s*exit(?:\s+\d+)?\s*")
+GH_CHECK_PS = re.compile(r"if\s*\(\s*(?:-not\s+|!\s*)\$env:GH_TOKEN\s*\)", re.I)
+GH_PS_TOKEN = re.compile(r"\$env:GH_TOKEN", re.I)
+GH_TOKEN_ASSIGN = re.compile(r"(?:export\s+GH_TOKEN|\$env:GH_TOKEN|(?<![\w-])GH_TOKEN)\s*=", re.I)
+GH_TOKEN_UNSET = re.compile(r"(?<![\w-])unset\s+GH_TOKEN", re.I)
+# gh auth subcommands that print no token. Any other (token, switch, git-credential, an unknown one) is refused.
+GH_AUTH_QUIET = ("login", "logout", "refresh", "status", "setup-git")
 # The repo prefixes the fallback login cannot reach: the person's own account and the org that now owns the repos.
 GH_DEFAULT_REPO_PREFIXES = tuple(owner + "/" for owner in (GH_DEFAULT_LOGIN, SETTINGS_ORG))
 
 
-def _switch_login(args) -> str:
-    """The login a `gh auth switch` names with -u, --user or --user=, else ""."""
-    for i, arg in enumerate(args):
-        if arg in ("-u", "--user") and i + 1 < len(args):
-            return args[i + 1]
-        if arg.startswith("--user="):
-            return arg[len("--user="):]
-    return ""
-
-
 def _shell_reading(guard_core, script):
-    """[(segment, its tokens or None when the reader cannot parse it)] for one script type."""
-    return [(segment, guard_core.segment_tokens(segment)) for segment in guard_core.split_segments(script)]
+    """[(segment, its tokens or None when the reader cannot parse it, what closed it: `;`, `||`, newline ...)]
+    for one script type."""
+    ends = []
+    segments = guard_core.split_segments(script, ends)
+    return [(segment, guard_core.segment_tokens(segment), ends[i] if i < len(ends) else "")
+            for i, segment in enumerate(segments)]
+
+
+def _segment_gh_calls(guard_core, segment, tokens):
+    """Each gh command of one segment, as its tokens from the word gh on. A segment the reader cannot
+    parse that names gh yields None: a gh command, never a token statement."""
+    if tokens is None:
+        if GH_WORD.search(segment):
+            yield None
+        return
+    for i in guard_core.command_indexes(tokens):
+        if guard_core.basename(tokens[i]) in ("gh", "gh.exe"):
+            yield tokens[i:]
 
 
 def _gh_calls(guard_core, reading):
-    """Each gh command of one shell's `reading`, in order, as its tokens from the word gh on. A segment
-    the reader cannot parse that names gh yields None: a gh command, never a switch."""
-    for segment, tokens in reading:
-        if tokens is None:
-            if GH_WORD.search(segment):
-                yield None
+    """Each gh command of one shell's `reading`, in order (see _segment_gh_calls)."""
+    for segment, tokens, _end in reading:
+        yield from _segment_gh_calls(guard_core, segment, tokens)
+
+
+def _subshell_moves(guard_core, segment):
+    """(opens, closes) of the bash subshells one segment opens and closes. Only a `(` or `)` outside
+    quotes counts, and a `$( ... )` pair counts for neither. A `)` with no `(` before it in the segment
+    closes a subshell an earlier segment opened."""
+    stack, opens, closes = [], 0, 0
+    for index, char, quote in guard_core.walk_quotes(segment):
+        if quote:
             continue
-        for i in guard_core.command_indexes(tokens):
-            if guard_core.basename(tokens[i]) in ("gh", "gh.exe"):
-                yield tokens[i:]
+        if char == "(":
+            command_substitution = index > 0 and segment[index - 1] == "$"
+            stack.append(command_substitution)
+            opens += not command_substitution
+        elif char == ")":
+            closes += not stack.pop() if stack else 1
+    return opens, closes
 
 
-def _gh_script_hit(guard_core, reading, command) -> str:
-    """The matched text when one shell's `reading` of `command` runs a gh command other than
-    `gh auth ...` with no switch to a login in GH_LOGINS before it, or runs one as GH_FALLBACK_LOGIN
-    while `command` names a repo of the GH_DEFAULT_LOGIN or the SETTINGS_ORG account. A segment the reader cannot parse counts as a gh
-    command when the word gh is in it, and never as a switch: the check fails closed there."""
+def _token_statement(guard_core, tokens):
+    """("set", login, powershell), ("clear", "", True) or None for one segment's tokens: the statement that
+    sets GH_TOKEN from `gh auth token -u <login>` (bash `export`, PowerShell `$env:`), the PowerShell unset, or neither."""
+    at = list(guard_core.command_indexes(tokens or []))
+    if not at:
+        return None
+    rest = list(tokens[at[0]:])
+    while rest and rest[-1] == ")":   # the subshell's own close
+        rest.pop()
+    text = " ".join(rest)
+    for form, powershell in ((GH_TOKEN_SET_BASH, False), (GH_TOKEN_SET_PS, True)):
+        found = form.fullmatch(text)
+        if found:
+            return "set", found.group(1), powershell
+    if GH_TOKEN_CLEAR.fullmatch(text):
+        return "clear", "", True
+    return None
+
+
+def _token_refusal(segment, statement, shell) -> str:
+    """The reason a segment that names GH_TOKEN or `gh auth token` is refused. `statement` is its
+    _token_statement, or None when it is no accepted statement."""
+    shown = " ".join(segment.split())[:80]
+    if statement:
+        if statement[0] == "clear":
+            if shell == "a powershell block":
+                return "Remove-Item Env:GH_TOKEN outside the finally of the `& { ... }` wrapper that holds the token"
+            return "Remove-Item Env:GH_TOKEN in %s: only PowerShell takes that form" % shell
+        if statement[2]:
+            if shell == "a powershell block":
+                return ("a PowerShell `$env:GH_TOKEN` set outside `& { ... }`, or inside another set: the block is one "
+                        "wrapped statement that throws when the token is empty and clears it in finally")
+            return "a PowerShell `$env:GH_TOKEN` set in %s: bash takes only the ( export ... ) subshell" % shell
+        if shell == "a powershell block":
+            return "a bash `export GH_TOKEN` in a powershell block: PowerShell takes only `$env:GH_TOKEN = (...)`"
+        return "`export GH_TOKEN` outside a ( ... ) subshell: a bare line leaves the token set in the owner's shell"
+    if GH_CHECK_NESTED.match(segment):
+        return ("the emptiness check sits in its own ( ... ) subshell: its exit leaves only that subshell, and gh then "
+                "runs with the token empty. Put `[ -n \"$GH_TOKEN\" ] || exit 1` directly in the token's subshell: `%s`" % shown)
+    if re.search(r"(?<![\w-])remove-item\b", segment, re.I):
+        return "Remove-Item Env:GH_TOKEN takes no flag but `-ErrorAction SilentlyContinue`: `%s`" % shown
+    if re.match(r"\s*throw\b", segment, re.I):
+        return "a throw message that names GH_TOKEN is refused: say `throw 'no token'`: `%s`" % shown
+    if GH_TOKEN_UNSET.search(segment):
+        return "unset GH_TOKEN is refused: close the bash subshell, or Remove-Item Env:GH_TOKEN in PowerShell"
+    if GH_TOKEN_ASSIGN.search(segment):
+        return "GH_TOKEN set from something other than `gh auth token -u <login>`: `%s`" % shown
+    if GH_AUTH_TOKEN.search(segment):
+        return "`gh auth token` outside the GH_TOKEN assignment prints the token: `%s`" % shown
+    return "GH_TOKEN named outside the set form (a print or a read of the token is refused): `%s`" % shown
+
+
+def _prints_environment(guard_core, tokens) -> str:
+    """The command in one segment's tokens that dumps the environment or traces commands, or "". Beside a
+    GH_TOKEN set each one can print the token: `set -x`, a bare `set`, `printenv`, a bare `env` or `export`, `export -p`,
+    `declare -x`, and PowerShell's `Get-ChildItem Env:`."""
+    if [t for t in tokens if t not in ("(", ")")] == ["env"]:   # command_indexes names no command for a bare env
+        return "env"
+    for i in guard_core.command_indexes(tokens):
+        word, args = guard_core.basename(tokens[i]), [a for a in tokens[i + 1:] if a != ")"]
+        if word == "printenv":
+            return word
+        if word == "set" and (not args or any(a == "xtrace" or (a.startswith("-") and "x" in a) for a in args)):
+            return "set -x" if args else "set"
+        if word == "export" and not args:
+            return "export"
+        if word in ("export", "declare", "typeset") and any(a in ("-p", "-x") for a in args):
+            return word + " " + args[0]
+        if word in ("gci", "dir", "ls", "get-childitem", "get-item", "gi") and any(a.lower().startswith("env:") for a in args):
+            return word + " Env:"
+    return ""
+
+
+def _gh_auth_hit(call) -> str:
+    """The reason when a `gh auth ...` command, as its tokens from gh on, can print the token or switch the login, else ""."""
+    args = list(call[2:])
+    sub = next((a for a in args if not a.startswith("-")), "")
+    if sub == "switch":
+        return "gh auth switch changes the login for every session"
+    if sub and sub not in GH_AUTH_QUIET:
+        return "gh auth %s can print the token" % sub
+    if sub == "status" and any(a == "--show-token" or (a.startswith("-") and not a.startswith("--") and "t" in a[1:])
+                               for a in args):
+        return "gh auth status with -t prints the token"
+    return ""
+
+
+def _ps_items(guard_core, reading):
+    """The PowerShell reading as a flat list: ("seg", text, tokens, end) for the text between braces, then
+    ("open",) and ("close",) for each `{` and `}` outside quotes. gh, the token set and the clear sit inside
+    `& { ... try { ... } finally { ... } }`, where guard_core's command reader sees no command after `try {`.
+    A segment the reader cannot parse stays whole, so it is judged as before."""
+    items = []
+    for segment, tokens, end in reading:
+        cuts = [(i, char) for i, char, quote in guard_core.walk_quotes(segment) if char in "{}" and not quote]
+        if tokens is None or not cuts:
+            items.append(("seg", segment, tokens, end))
+            continue
+        start = 0
+        for index, char in cuts + [(len(segment), "")]:
+            piece = segment[start:index]
+            if piece.strip():
+                items.append(("seg", piece, guard_core.segment_tokens(guard_core.PowerShellScript(piece)),
+                              end if not char else ""))
+            if char:
+                items.append(("open",) if char == "{" else ("close",))
+            start = index + 1
+    return items
+
+
+def _brace_frame(head):
+    """The frame a PowerShell `{` opens, by the text before it: the wrapper after `&`, `try`, `finally`, the
+    throw check's `if (-not $env:GH_TOKEN)`, or any other block."""
+    text = head.strip()
+    kind = "other"
+    if re.search(r"(?<!&)&$", text):
+        kind = "wrap"
+    elif re.search(r"(?:^|[\s;])try$", text, re.I):
+        kind = "try"
+    elif re.search(r"(?:^|[\s;])finally$", text, re.I):
+        kind = "finally"
+    elif GH_CHECK_PS.fullmatch(text):
+        kind = "check"
+    return {"kind": kind, "holds": False, "cleared": False, "throws": False}
+
+
+def _gh_script_hit(guard_core, reading, command, shell="") -> str:
+    """The matched text when one shell's `reading` of `command` breaks rule gh-login-switch. `shell` is
+    "powershell", "mac" or "" (a str_replace string read as bash). It refuses: a gh command other than a
+    quiet `gh auth ...` with no GH_TOKEN login before it, or after the token's bash subshell closed or its
+    PowerShell wrapper closed; a gh command before a check that stops when the token is empty (bash
+    `[ -n "$GH_TOKEN" ] || exit`, PowerShell `if (-not $env:GH_TOKEN) { throw ... }`), because an empty
+    token makes gh run as the machine login; a PowerShell gh command outside the wrapper's `try`; a login
+    outside GH_LOGINS; GH_TOKEN set from anything but `gh auth token -u <login>`, or in the other shell's
+    form, or in bash outside a `( ... )` subshell, or in PowerShell outside `& { ... }`; any
+    `gh auth switch`; any print of the token (`gh auth token`, `gh auth status -t`, an echo, `set -x`,
+    `printenv`, `env`); GH_FALLBACK_LOGIN while `command` names a repo of the GH_DEFAULT_LOGIN or the
+    SETTINGS_ORG account; a PowerShell wrapper that holds the token and has no `Remove-Item Env:GH_TOKEN`
+    in its `finally`. A segment the reader cannot parse counts as a gh command when the word gh is in it,
+    and refuses when it names the token, or names `gh auth` beside a set token: the check fails closed there."""
+    powershell = shell == "powershell"
     default_repo = next((prefix for prefix in GH_DEFAULT_REPO_PREFIXES if prefix in command.lower()), "")
-    login = ""
-    for call in _gh_calls(guard_core, reading):
-        if call is not None and list(call[1:2]) == ["auth"]:
-            if list(call[2:3]) == ["switch"]:
-                login = _switch_login(list(call[3:]))
+    uses_token = bool(GH_TOKEN_WORD.search(command))
+    login, token_depth, depth = "", 0, 0
+    checked, awaiting_exit, head = False, False, ""   # the empty-token check passed; its `||` seen; PowerShell text before a `{`
+    stack = []   # PowerShell: the open braces, as _brace_frame frames
+    shown = {"mac": "a mac block", "powershell": "a powershell block"}.get(shell, "this text")
+    items = _ps_items(guard_core, reading) if powershell else [("seg", s, t, e) for s, t, e in reading]
+    for item in items:
+        if item[0] == "open":
+            stack.append(_brace_frame(head))
+            head = ""
             continue
-        if login not in GH_LOGINS:
-            if login:
-                return "gh command after a switch to %s, a login outside the pair" % login
-            return GH_NO_SWITCH
-        if login == GH_FALLBACK_LOGIN and default_repo:
-            return "gh command as %s on a %s repo" % (GH_FALLBACK_LOGIN, default_repo)
+        if item[0] == "close":
+            head = ""
+            frame = stack.pop() if stack else {"kind": "", "holds": False}
+            if frame["kind"] == "check" and frame["throws"] and login and stack and stack[-1]["kind"] == "wrap":
+                checked = True
+            if frame["kind"] == "wrap" and frame["holds"]:
+                if not frame["cleared"]:
+                    return "PowerShell GH_TOKEN set with no Remove-Item Env:GH_TOKEN in the finally of its wrapper"
+                login, checked = "", False
+            continue
+        _, segment, tokens, end = item
+        if awaiting_exit:   # the segment after `[ -n "$GH_TOKEN" ] ||` stops the subshell only when it is exit
+            checked = checked or bool(GH_EXIT_BASH.fullmatch(segment))
+            awaiting_exit = False
+        if powershell and segment.strip():
+            head = segment
+        opens = closes = 0
+        if not powershell:
+            opens, closes = _subshell_moves(guard_core, segment)
+        depth += opens
+        if GH_TOKEN_WORD.search(segment) or GH_AUTH_TOKEN.search(segment):
+            statement = _token_statement(guard_core, tokens)
+            if powershell and login and stack and stack[-1]["kind"] == "wrap" and GH_CHECK_PS.fullmatch(segment.strip()):
+                pass   # the condition of the throw check, read at its `{`
+            elif not powershell and login and end == "||" and GH_CHECK_BASH.fullmatch(segment):
+                awaiting_exit = True
+            elif statement and statement[0] == "clear":
+                if not (powershell and len(stack) > 1 and stack[-1]["kind"] == "finally" and stack[-2]["holds"]):
+                    return _token_refusal(segment, statement, shown)
+                stack[-2]["cleared"], login = True, ""
+            else:
+                if not statement or statement[2] != powershell:
+                    return _token_refusal(segment, statement, shown)
+                if powershell and (login or not stack or stack[-1]["kind"] != "wrap"):
+                    return _token_refusal(segment, statement, shown)
+                if not powershell and depth < 1:
+                    return _token_refusal(segment, statement, shown)
+                if statement[1] not in GH_LOGINS:
+                    return "gh auth token for %s, a login outside the pair" % statement[1]
+                login, checked = statement[1], False
+                if powershell:
+                    stack[-1]["holds"] = True
+                else:
+                    token_depth = depth
+        else:
+            if tokens is None and login and GH_AUTH_WORDS.search(segment):
+                return "text the reader cannot parse names gh auth beside a token set: `%s`" % " ".join(segment.split())[:80]
+            if uses_token and tokens is not None:
+                printed = _prints_environment(guard_core, tokens)
+                if printed:
+                    return "%s beside a GH_TOKEN set can print the token" % printed
+            if powershell and tokens and stack:
+                first = list(guard_core.command_indexes(tokens))[:1]
+                word = guard_core.basename(tokens[first[0]]) if first else ""
+                if word == "exit" and any(frame["holds"] for frame in stack):
+                    return "exit in the PowerShell wrapper that holds the token: it closes the owner's terminal; use throw"
+                if stack[-1]["kind"] == "check" and word == "throw":
+                    stack[-1]["throws"] = True
+            for call in _segment_gh_calls(guard_core, segment, tokens):
+                if call is not None and list(call[1:2]) == ["auth"]:
+                    hit = _gh_auth_hit(call)
+                    if hit:
+                        return hit
+                    continue
+                if not login:
+                    return GH_NO_TOKEN
+                if not checked:
+                    return GH_NO_CHECK_PS if powershell else GH_NO_CHECK_BASH
+                if powershell and not any(frame["kind"] == "try" for frame in stack):
+                    return "gh command outside the try of the wrapper: a failure there leaves the token set"
+                if login == GH_FALLBACK_LOGIN and default_repo:
+                    return "gh command as %s on a %s repo" % (GH_FALLBACK_LOGIN, default_repo)
+        depth = max(0, depth - closes)
+        if token_depth and depth < token_depth:   # the subshell that held the token is closed
+            login, token_depth, checked = "", 0, False
+    if any(frame["holds"] for frame in stack):
+        return "PowerShell GH_TOKEN set in a wrapper that never closes"
     return ""
 
 
@@ -950,40 +1206,38 @@ def _command_reading(guard_core, shell, text):
     if shell == "powershell":
         return _shell_reading(guard_core, guard_core.PowerShellScript(text))
     reading = _shell_reading(guard_core, guard_core.PosixScript(text))
-    if not shell and any(tokens is None for _, tokens in reading):
+    if not shell and any(tokens is None for _, tokens, _end in reading):
         powershell = _shell_reading(guard_core, guard_core.PowerShellScript(text))
-        if all(tokens is not None for _, tokens in powershell):
+        if all(tokens is not None for _, tokens, _end in powershell):
             return powershell
     return reading
 
 
 def _gh_counts(text):
-    """(gh commands other than `gh auth ...`, `gh auth switch` commands) in a command string."""
+    """(gh commands other than `gh auth ...`, mentions of GH_TOKEN) in a command string."""
     if not GH_WORD.search(text):
-        return 0, 0
+        return 0, len(GH_TOKEN_WORD.findall(text))
     import guard_core
-    commands = switches = 0
+    commands = 0
     for call in _gh_calls(guard_core, _command_reading(guard_core, "", text)):
-        if call is not None and list(call[1:2]) == ["auth"]:
-            switches += list(call[2:3]) == ["switch"]
-        else:
+        if call is None or list(call[1:2]) != ["auth"]:
             commands += 1
-    return commands, switches
+    return commands, len(GH_TOKEN_WORD.findall(text))
 
 
 def gh_edit_hit(old, new) -> str:
     """The matched text when a str_replace on `command` turns `old` into `new` and leaves a gh command
     that gh_login_hit refuses. The stored command is unseen, so `new` is judged alone, except that the
-    one reason GH_NO_SWITCH is excused for an edit that only changes gh commands `old` already held: it
-    adds no gh command, and it holds no switch in `old` or `new` for the edit to remove or move, so the
-    switch the stored command keeps still stands. Every other reason stands. So does an edit that adds
+    one reason GH_NO_TOKEN is excused for an edit that only changes gh commands `old` already held: it
+    adds no gh command, and it holds no GH_TOKEN in `old` or `new` for the edit to remove or move, so the
+    token the stored command keeps still stands. Every other reason stands. So does an edit that adds
     a repo name of either owner, since the stored login may be GH_FALLBACK_LOGIN."""
     hit = gh_login_hit({"command": new})
-    if hit != GH_NO_SWITCH:
+    if hit != GH_NO_TOKEN:
         return hit
-    old_gh, old_switch = _gh_counts(old)
-    new_gh, new_switch = _gh_counts(new)
-    if not old_gh or new_gh > old_gh or old_switch or new_switch:
+    old_gh, old_token = _gh_counts(old)
+    new_gh, new_token = _gh_counts(new)
+    if not old_gh or new_gh > old_gh or old_token or new_token:
         return hit
     for prefix in GH_DEFAULT_REPO_PREFIXES:
         if new.lower().count(prefix) > old.lower().count(prefix):
@@ -993,7 +1247,7 @@ def gh_edit_hit(old, new) -> str:
 
 def gh_login_hit(data) -> str:
     """The matched text when a task's `command` fails _gh_script_hit in one shell. Each shell of
-    {powershell, mac} is judged on its own and needs its own switch: `powershell` by PowerShell's
+    {powershell, mac} is judged on its own and needs its own token: `powershell` by PowerShell's
     rules, where `\\` is a path character, and `mac` by bash's rules. A `command` held as one string
     is a `str_replace` new_str: bash's rules read it, or PowerShell's when bash cannot read some
     segment and PowerShell reads every one."""
@@ -1005,12 +1259,14 @@ def gh_login_hit(data) -> str:
     else:
         scripts = [("", command)]
     # guard_core holds the one quote-aware shell reader, for bash and PowerShell. It loads only when a
-    # command names gh, so the chat-box path loads nothing more.
+    # command names gh or GH_TOKEN, so the chat-box path loads nothing more.
     for shell, text in scripts:
-        if not isinstance(text, str) or not GH_WORD.search(text):
+        if not isinstance(text, str) or not (GH_WORD.search(text) or GH_TOKEN_WORD.search(text)):
             continue
         import guard_core
-        hit = _gh_script_hit(guard_core, _command_reading(guard_core, shell, text), text)
+        # A string that names `$env:GH_TOKEN` is PowerShell's: its wrapper is read as PowerShell, never as bash.
+        reader = shell or ("powershell" if GH_PS_TOKEN.search(text) else "")
+        hit = _gh_script_hit(guard_core, _command_reading(guard_core, reader, text), text, reader)
         if hit:
             return "%s: %s" % (shell, hit) if shell else hit
     return ""
@@ -2645,7 +2901,7 @@ def placed_hit(op, entry, data) -> str:
 # ------------------------------------------------------------------ home: an open item's home names a roadmap step
 #
 # An answer goes back to the step its item's `home` names, so a new open decision or task whose home names no step has no receiver
-# (decision questions-go-to-owner, "An answer goes to the step its item names"). On a repo with a roadmap (the `roadmap` ref holds steps) the home names a step
+# (decision questions-go-to-owner, "An answer goes to the step its item names"). On a repo with a roadmap (the record branch on origin holds steps) the home names a step
 # (stale_pages.home_names_step, the one reader of the forms); on a repo with no roadmap it names a record: `decision <slug>`,
 # `debt <slug>` or `todo <slug>`. Only an item `added` after HOME_CUTOFF is judged, so export_page.py --rebuild of old items passes.
 # A write with no `added` is not judged (a set or an update that carries `home` with no `added`: the stored `added` is unseen; a known gap, note
@@ -2726,7 +2982,7 @@ CHAT_REASONS = {"uniform-pick": CHAT_WIDENS_REASON, "press-link": CHAT_PRESS_LIN
 # Decision question-form holds the ruling. `past_rulings` gathers what the owner already decided, so the one
 # question judge (hooks/call_judge.py, and lint/report_guard.py for a relayed question) can refuse a question a
 # standing record settles. Sources: docs/decisions and docs/debts (every record, one index line each), and the
-# ruling sentences of the `roadmap` ref's step notes (the 30 with the most word overlap). Three stores are searched
+# ruling sentences of the record branch's step notes (the 30 with the most word overlap). Three stores are searched
 # like the records (one line each, ranked with them): docs/notes (one note per file), the `- ` items of docs/todo.md,
 # and the `- ` bullets under `## Open gripes` of each ledger sheet that `item-stores.txt` lists. Of the records, only
 # those that share a word with the question go in (a record the question names always does), a rare word counting
@@ -2764,8 +3020,10 @@ STOPWORDS = frozenset(("that", "this", "with", "from", "have", "will", "should",
                        "any", "all", "out", "who", "how", "why", "our", "did", "yet", "nor", "per", "via"))
 # The folder part of a candidate id `<folder>/<slug>` (records, notes, todo items, ledger gripes): its slug words count.
 RECORD_FOLDERS = ("decisions", "debts", "notes", "todo", "gripes")
-# An id a refusal may cite: `<folder>/<slug>` of a RECORD_FOLDERS folder.
-RECORD_REF = re.compile(r"(?<![\w/-])(?:%s)/[\w.-]*\w" % "|".join(RECORD_FOLDERS))
+CLAUDE_MD_FOLDER = "claude-md"  # the candidate ids of _claude_md_lines: `claude-md/rule-<id>`, `claude-md/grant-<name>`
+ID_FOLDERS = RECORD_FOLDERS + (CLAUDE_MD_FOLDER,)
+# An id a refusal may cite: `<folder>/<slug>` of an ID_FOLDERS folder.
+RECORD_REF = re.compile(r"(?<![\w/-])(?:%s)/[\w.-]*\w" % "|".join(ID_FOLDERS))
 # The folders whose records rank before a note, a todo item or a gripe line in _best_first.
 RANKED_FIRST_FOLDERS = ("decisions", "debts")
 
@@ -2889,83 +3147,23 @@ def _record_index(root, folder, unknown, label, seen):
     return True, lines
 
 
-def _tree_names(body, hash_size):
-    """(name, hex sha) for each file entry of a raw git tree object."""
-    out, pos = [], 0
-    while pos < len(body):
-        end = body.index(b"\0", pos)
-        mode, _, name = body[pos:end].partition(b" ")
-        sha = body[end + 1:end + 1 + hash_size]
-        pos = end + 1 + hash_size
-        if mode != b"40000":
-            out.append((name.decode("utf-8", "replace"), sha.hex()))
-    return out
-
-
 def _read_steps(root):
-    """({step id: (note, why)}, state) from roadmap/data/steps of the local ref `roadmap`, else `origin/roadmap`,
-    through ONE `git cat-file --batch` process. state is "ok", "absent" (no repo, no ref or no folder) or
-    "unreadable: <why>" (git failed, odd answer, bad JSON). Never fetches."""
+    """({step id: (note, why)}, state) from the step records of the record branch (lint/ruled_store.py step_records,
+    the one reader). state is "ok", "absent" (no repo, no ref or no folder) or "unreadable: <why>" (git failed, odd
+    answer, bad JSON). Never fetches."""
     if _git_root_of(root) is None:
         return {}, "absent"
-    import subprocess
-    import _nowindow  # the one home of a no-window child start
+    lint = os.path.join(HERE, "..", "lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
     try:
-        proc = _nowindow.Popen(["git", "-C", root, "cat-file", "--batch"], stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    except OSError:
-        return {}, UNREADABLE + ": git did not start"
-    try:
-        entries = None
-        for ref in ("roadmap", "origin/roadmap"):
-            try:
-                proc.stdin.write(("%s:roadmap/data/steps\n" % ref).encode())
-                proc.stdin.flush()
-            except BrokenPipeError:
-                # git exited before it read the request; its stderr says why. The wait is bounded, and the
-                # `finally` below kills and reaps the process on every path.
-                proc.wait(timeout=STEP_GIT_TIMEOUT)
-                if b"not a git repository" in proc.stderr.read(4096):
-                    return {}, "absent"
-                return {}, UNREADABLE + ": git exited early"
-            head = proc.stdout.readline().split()
-            if len(head) == 2 and head[1] == b"missing":
-                continue
-            if not head and b"not a git repository" in proc.stderr.read():
-                return {}, "absent"  # a folder with a .git entry that is no repository holds no roadmap
-            if len(head) != 3 or head[1] != b"tree":
-                return {}, UNREADABLE + ": git gave no tree"
-            body = proc.stdout.read(int(head[2]))
-            proc.stdout.read(1)
-            entries = [(n, s) for n, s in _tree_names(body, len(head[0]) // 2) if n.endswith(".json")]
-            break
-        if entries is None:
-            return {}, "absent"
-        out, _ = proc.communicate("".join(s + "\n" for _, s in entries).encode(), timeout=STEP_GIT_TIMEOUT)
-        steps, pos = {}, 0
-        for name, _sha in entries:
-            nl = out.index(b"\n", pos)
-            head = out[pos:nl].split()
-            if len(head) != 3 or head[1] != b"blob":
-                return {}, UNREADABLE + ": git gave no blob for " + name
-            size = int(head[2])
-            data = json.loads(out[nl + 1:nl + 1 + size].decode("utf-8"))
-            pos = nl + 1 + size + 1
-            if not isinstance(data, dict):
-                return {}, UNREADABLE + ": bad JSON in " + name
-            steps[name[:-5]] = (data.get("note"), data.get("why"))
-        return steps, "ok"
+        import ruled_store
     except Exception as exc:
         return {}, "%s: %s" % (UNREADABLE, type(exc).__name__)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait()
-        for pipe in (proc.stdin, proc.stdout, proc.stderr):
-            try:
-                pipe.close()
-            except Exception:
-                pass
+    records, state, bad = ruled_store.step_records(root, STEP_GIT_TIMEOUT)
+    if bad:
+        return {}, UNREADABLE + ": bad JSON in " + bad[0]
+    return {slug: (rec.get("note"), rec.get("why")) for slug, rec in records.items()}, state
 
 
 # A step note's bookkeeping about who holds a step: it names no ruling.
@@ -3055,8 +3253,25 @@ def _store_text(line) -> str:
     return " ".join(line.split())[:INDEX_CAP]
 
 
+def _store_path(root, kind, default, exists, label, unknown):
+    """Where `root` keeps the store of layout kind `kind`: the first of lint/layout.py candidates (the repo's legacy-repos
+    path, then the layout path) for which `exists` holds, so a repo that moved its store keeps being read. With none
+    present, or a layout that cannot be read (that adds an unreadable `label` source to `unknown`), `default`, the fixed
+    search_claims path."""
+    try:
+        layout = _layout()
+        for found in layout.candidates(root, kind):
+            if exists(os.path.join(root, *found.split("/"))):
+                return found
+    except ImportError:
+        unknown.append("%s (%s: layout)" % (label, UNREADABLE))
+    except (layout.LayoutError, KeyError) as exc:
+        unknown.append("%s (%s: layout %s)" % (label, UNREADABLE, type(exc).__name__))
+    return default
+
+
 def _note_lines(root, unknown):
-    """Candidate lines `notes/<slug>: <text>` for the files of root's notes store (search_claims.NOTES_STORE; one note per
+    """Candidate lines `notes/<slug>: <text>` for the files of root's notes store (layout kind `notes`; one note per
     file, `- <slug>: <text>`).
     An absent folder adds "notes (absent)"; a folder or file that cannot be read adds an unreadable source. An empty
     folder is no source failure."""
@@ -3064,7 +3279,7 @@ def _note_lines(root, unknown):
     if search_claims is None:
         unknown.append("notes (%s: search_claims)" % UNREADABLE)
         return []
-    path = os.path.join(root, *search_claims.NOTES_STORE.split("/"))
+    path = os.path.join(root, *_store_path(root, "notes", search_claims.NOTES_STORE, os.path.isdir, "notes", unknown).split("/"))
     if not os.path.isdir(path):
         unknown.append("notes (absent)")
         return []
@@ -3091,14 +3306,52 @@ def _note_lines(root, unknown):
     return lines
 
 
+CLAUDE_MD_FILES = ("CLAUDE.md", ".claude/CLAUDE.md")
+RULE_MARK = re.compile(r"<!--\s*rule:([\w-]+)\s*-->")
+GRANT_CAP = 2500  # a Standing grants bullet is kept whole: its later clauses are the grant, so INDEX_CAP would cut them  # time-pinned-ok: only sets how much of a grant a person reads
+GRANT_BULLET = re.compile(r"^- \*\*([^*]+)\*\*")
+
+
+def _claude_md_lines(root, unknown):
+    """Candidate lines `claude-md/<id>: <text>` from root's CLAUDE.md and .claude/CLAUDE.md: each rule sentence (the
+    text before a `<!-- rule:<id> -->` marker, back to the last marker) as `claude-md/rule-<id>` (a prefix, so a rule id never equals a decision slug), and each bullet under
+    `## Standing grants` (its bold name, then its lines to the next bullet) as `claude-md/grant-<name slug>`. So a
+    question about a grant the file already gives is found. An absent file adds nothing; one that cannot be read adds an
+    unreadable source."""
+    lines = []
+    for rel in CLAUDE_MD_FILES:
+        path = os.path.join(root, *rel.split("/"))
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as handle:
+                body = handle.read()
+        except (OSError, UnicodeDecodeError):
+            unknown.append("claude-md (%s: %s)" % (UNREADABLE, rel))
+            continue
+        start = 0
+        for mark in RULE_MARK.finditer(body):
+            text = body[start:mark.start()]
+            start = mark.end()
+            if text.strip():
+                lines.append("claude-md/rule-%s: %s" % (mark.group(1), _store_text(text)))
+        grants = re.search(r"^##[ \t]+Standing grants[ \t]*$(.*?)(?=^##[ \t]|\Z)", body, re.M | re.S)
+        for bullet in re.split(r"^(?=- )", grants.group(1), flags=re.M) if grants else []:
+            named = GRANT_BULLET.match(bullet)
+            if named:
+                slug = re.sub(r"[^a-z0-9]+", "-", named.group(1).lower()).strip("-")
+                lines.append("claude-md/grant-%s: %s" % (slug, " ".join(bullet[2:].split())[:GRANT_CAP]))
+    return lines
+
+
 def _todo_lines(root, unknown):
-    """Candidate lines `todo/<line number>: <text>` for each `- ` item of root's todo store (search_claims.TODO_STORE). No file adds
+    """Candidate lines `todo/<line number>: <text>` for each `- ` item of root's todo store (layout kind `todo`). No file adds
     "todo list (absent)"; one that cannot be read adds an unreadable source. An empty file is no source failure."""
     search_claims = _claims()
     if search_claims is None:
         unknown.append("todo list (%s: search_claims)" % UNREADABLE)
         return []
-    path = os.path.join(root, *search_claims.TODO_STORE.split("/"))
+    path = os.path.join(root, *_store_path(root, "todo", search_claims.TODO_STORE, os.path.isfile, "todo list", unknown).split("/"))
     if not os.path.isfile(path):
         unknown.append("todo list (absent)")
         return []
@@ -3179,7 +3432,7 @@ def _line_words(line) -> set:
         return _words(line, plurals=True)
     if ident.startswith("ruled:"):
         text = text.rsplit(" (owner ", 1)[0]
-    elif "/" in ident and ident.split("/", 1)[0] in RECORD_FOLDERS:
+    elif "/" in ident and ident.split("/", 1)[0] in ID_FOLDERS:
         slug = ident.rsplit("/", 1)[-1]
         if not re.fullmatch(r"(?:line-)?\d+", slug):  # a todo or gripe numbered by its line says nothing in its id
             text += " " + slug.replace("-", " ")
@@ -3187,21 +3440,21 @@ def _line_words(line) -> set:
 
 
 def _word_weights(words, records) -> dict:
-    """A weight for each word of `words`: 1 plus the log of how many times fewer records hold it than there are
-    records. A word every record holds weighs 1; a word one record holds weighs most. A word no record holds weighs as
-    one record's. Only a record's own words count (see _line_words)."""
-    total = max(len(records), 1)
-    held = dict.fromkeys(words, 0)
-    for line in records:
-        for word in _line_words(line) & words:
-            held[word] += 1
-    return {word: 1 + math.log(total / max(count, 1)) for word, count in held.items()}
+    """A weight for each word of `words`: the scorer of lint/search_claims.py (word_weights, its one home), over the words each
+    record holds (see _line_words). Without that file every word weighs 1, and the unreadable store it leaves behind refuses
+    the question (see unreadable_sources)."""
+    claims = _claims()
+    if claims is None:
+        return dict.fromkeys(words, 1.0)
+    return claims.word_weights(frozenset(words), records, _line_words)
 
 
 def _line_score(line, weights) -> float:
-    """The summed weight of the words of `weights` that a candidate line shares. Rounded, so equal sets score equal in
-    any order of summing."""
-    return round(sum(weights[word] for word in _line_words(line) & weights.keys()), 6)
+    """The summed weight of the words of `weights` that a candidate line shares (lint/search_claims.py line_score)."""
+    claims = _claims()
+    if claims is None:
+        return float(len(_line_words(line) & weights.keys()))
+    return claims.line_score(line, weights, _line_words)
 
 
 def _line_date(line) -> str:
@@ -3260,6 +3513,12 @@ def past_rulings(question_text, repo_root):
         if not found:
             unknown.append("%s (absent)" % label)
     records += _note_lines(repo_root, unknown) + _todo_lines(repo_root, unknown) + _gripe_lines(unknown)
+    claude_md_ids = set()
+    for root in roots:  # the pointer checkout's CLAUDE.md files too (its Standing grants reach every repo)
+        for line in _claude_md_lines(root, unknown):
+            if line.split(": ", 1)[0] not in claude_md_ids:
+                claude_md_ids.add(line.split(": ", 1)[0])
+                records.append(line)
     named = set(cited_rulings(question_text, [line.split(": ", 1)[0] for line in records]))
     weights = _word_weights(_words(question_text, plurals=True), records)
     candidates += _records_to_send(records, weights, named)
@@ -3358,6 +3617,7 @@ def is_based_line(line) -> bool:
 # A question written in a reply's Input Needed item (decision question-form). The reply lists its lines with bullets, so
 # each line's quote mark, bullet or number is taken off before the form's own patterns read it.
 _NO_BULLET_MARK = re.compile(r"^[ \t>]*(?:\d{1,9}[.)][ \t]*)?")
+_NO_NUMBER_MARK = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?")  # the quote mark and the bullet; a list number stays
 
 
 # A reply may write each form label in bold: `**Goal:**`, `**Goal**:`, `**Problem (rule):**`, `**Problem (rule)**:`,
@@ -3372,11 +3632,11 @@ def _plain_label(match) -> str:
     return "%s%s:" % (match.group(1) or match.group(3), match.group(2) or match.group(4) or "")
 
 
-def reply_lines(section, keep_bullet=False) -> str:
+def reply_lines(section, keep_bullet=False, keep_number=False) -> str:
     """`section` with each line's leading quote mark, bullet or number taken off, and a bold form label made plain
     (Goal, Problem, Based on, Departs from): the text the form patterns read. With `keep_bullet` the bullet stays, so OPTION_KEY can tell a bulleted `a:` from
-    a key."""
-    mark = _NO_BULLET_MARK if keep_bullet else _LIST_MARK
+    a key. With `keep_number` a list number stays, for the reader of numbered options."""
+    mark = _NO_NUMBER_MARK if keep_number else _NO_BULLET_MARK if keep_bullet else _LIST_MARK
     return "\n".join(_BOLD_LABEL.sub(_plain_label, mark.sub("", line, count=1), count=1)
                      for line in str(section).splitlines())
 
@@ -3392,15 +3652,17 @@ def offers_options(section) -> bool:
     return len(keys) >= 2
 
 
-def reply_questions(section) -> list:
+def reply_questions(section, keep_number=False) -> list:
     """The questions of a reply's Input Needed item, each as its own text, in order. A Goal line starts a new question
     when the one before it already holds a Goal line; an option line starts one when its digit prefix differs from the
     last option's (1a, 1b, then 2a; with a colon only `2a:` counts). Lines before the first start stay with the first question, so a single question is
-    one text. Repeated plain keys (a, b, then a, b) start none: the key check refuses those."""
+    one text. Repeated plain keys (a, b, then a, b) start none: the key check refuses those. With `keep_number` each
+    text keeps its list numbers; the questions split the same."""
     plain = reply_lines(section).splitlines()
     kept = reply_lines(section, keep_bullet=True).splitlines()
+    shown = reply_lines(section, keep_number=True).splitlines() if keep_number else plain
     questions, now, digits, has_goal = [], [], "", False
-    for text, line in zip(plain, kept):
+    for text, line, out in zip(plain, kept, shown):
         match = OPTION_KEY.match(line)
         key = match.group("key").lower() if match and not (match.group("bullet") and match.group("close") == ":") else ""
         # A colon after a digit key starts a question only for `a` (`2a:`, the first option, like `2a)`). `2x: slow`
@@ -3410,7 +3672,7 @@ def reply_questions(section) -> list:
         if now and ((goal and has_goal) or (prefix and digits and prefix != digits)):
             questions.append("\n".join(now))
             now, digits, has_goal = [], "", False
-        now.append(text)
+        now.append(out)
         has_goal = has_goal or goal
         digits = prefix or digits
     questions.append("\n".join(now))
@@ -3695,6 +3957,99 @@ def page_units(judged) -> list:
         elif isinstance(data, dict):
             units.append((str(data.get("context") or ""), "\n".join(_all_strings(data))))
     return units
+
+
+# ------------------------------------------------------------------ the consult before an ask (rule consult-before-ask)
+#
+# A question with two or more options reaches the owner only after a refuter run or a send to the consultant read it
+# (decision plan-refuter). The evidence is read from the session's transcript by hooks/guard_search_claim.py consult_gap; this
+# home holds what the question itself says: the refuter run it cites, the reason it is the owner's alone, and its option labels.
+CONSULT_EXEMPT_REASONS = ("meaning", "test")  # his meaning, or a test only he can run; a grant is no reason
+# `Owner-only: <reason word>` inside a labelled line, as the whole declaration: a reason with more words after it is free text.
+OWNER_ONLY_LINE = re.compile(r"\bOwner-only:[ \t]*(\w+)[ \t]*(?=[).;,\n]|$)", re.I | re.M)
+REFUTER_CITE = re.compile(r"\bRefuter:[ \t]*([\w-]+)", re.I)  # `Refuter: <agent id>`; the id must be a finished run (consult_gap)
+_TAG_AFTER_KEY = re.compile(r"^([ \t>]*(?:[-*+][ \t]+)?(?:\*\*|\()?\d*[A-Za-z])[ \t]*\((?:my pick|recommended|pick)\)", re.I)
+_NUMBERED_OPTION = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?\d{1,2}[.)][ \t]+(\S.*)$")
+_LABEL_END = re.compile(r"\s+(?:—|--?)\s+|\bGain:|[;.](?:\s|$)")  # where an option line stops being its label
+
+
+def owner_only_reason(text) -> str:
+    """The listed reason (CONSULT_EXEMPT_REASONS) a question declares with `Owner-only: <reason>`, lower case, else ''."""
+    for found in OWNER_ONLY_LINE.finditer(str(text)):
+        if found.group(1).lower() in CONSULT_EXEMPT_REASONS:
+            return found.group(1).lower()
+    return ""
+
+
+def refuter_cites(text) -> set:
+    """The agent ids a question cites with `Refuter: <agent id>`."""
+    return {found.group(1) for found in REFUTER_CITE.finditer(str(text))}
+
+
+def _option_label(text) -> str:
+    """The label of an option line: its text up to the dash, `Gain:` or sentence end that starts its effects, without a
+    (Recommended) tag."""
+    cut = _LABEL_END.search(text)
+    return RECOMMENDED.sub("", text[:cut.start()] if cut else text).strip(" \t.,;:")
+
+
+def consult_units(tool_input) -> list:
+    """(question text, option labels) for each question of a box with 2+ options."""
+    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
+    units = []
+    for q in questions if isinstance(questions, list) else []:
+        options = q.get("options") if isinstance(q, dict) else None
+        options = [o for o in options if isinstance(o, dict)] if isinstance(options, list) else []
+        if len(options) >= 2:
+            labels = [RECOMMENDED.sub("", _option_text(o, "label")).strip() for o in options]
+            units.append((str(q.get("question") or ""), [label for label in labels if label]))
+    return units
+
+
+def reply_option_texts(section) -> list:
+    """The option labels of a reply's Input Needed question: the text after each option key (OPTION_KEY, with a `(my pick)`
+    tag allowed after the key), else after each numbered item, up to the dash or `Gain:` that opens its effects."""
+    plain = reply_lines(section, keep_bullet=True).splitlines()
+    lettered = []
+    for line in plain:
+        line = _TAG_AFTER_KEY.sub(r"\1", line)
+        found = OPTION_KEY.match(line)
+        if found and not (found.group("bullet") and found.group("close") == ":"):
+            lettered.append(_option_label(line[found.end() - 1:]))
+    if len(lettered) >= 2:
+        return [label for label in lettered if label]
+    numbered = [_NUMBERED_OPTION.match(line) for line in str(section).splitlines()]  # reply_lines drops the number
+    return [label for label in (_option_label(m.group(1)) for m in numbered if m) if label]
+
+
+_PHRASE_OPEN = re.compile(r"(?:^|[:,;(\"'/-]\s*|[?.]\s+|\b(?:or|and|vs|either)\s+)$")  # what may stand before a label that is set off
+_PHRASE_CLOSE = re.compile(r"^(?:$|\s*[,;.:)(\"'/?!-]|\s+(?:or|and|vs)\b)")  # what may stand after it
+
+
+def _without_option_key(line) -> str:
+    """`line` without the option key it starts with (`a) `, `(a) `, `a. `, `1. `: OPTION_KEY and _NUMBERED_OPTION, the one reader
+    of a key), else `line`. The key is no word of the label, and what follows it starts the label."""
+    line = _TAG_AFTER_KEY.sub(r"\1", line)
+    found = OPTION_KEY.match(line)
+    if found and not (found.group("bullet") and found.group("close") == ":"):
+        return line[found.end() - 1:]
+    numbered = _NUMBERED_OPTION.match(line)
+    return numbered.group(1) if numbered else line
+
+
+def folded_in(text, label) -> bool:
+    """True when the folded `label` stands in the folded `text` as a phrase: whole words, set off before and after by the
+    text's start or end, a mark (`: , ; ( " ' / -`, or `?` or `.` and a space, before, `, ; . : ) ( " ' / ? ! -` after, each line's end counting as one) or
+    `or`, `and`, `vs`; an option key (`a)`, `1.`) at a line start is no part of the line, or of the label. A keyed label also
+    stands as written, for a list inside one line. The one comparison of an option against a brief: `Yes` is not found in
+    `the yes path`, nor `No` in `no rollback`, nor `No` in `know`."""
+    wants = {_fold(label), _fold(_without_option_key(str(label)))} - {""}
+    flat = " ; ".join(_fold(_without_option_key(line)) for line in str(text).splitlines() if line.strip())
+    for want in wants:
+        for found in re.finditer(r"(?<!\w)%s(?!\w)" % re.escape(want), flat):
+            if _PHRASE_OPEN.search(flat[:found.start()]) and _PHRASE_CLOSE.search(flat[found.end():]):
+                return True
+    return False
 
 
 # ------------------------------------------------------------------ option keys: one letter, one question

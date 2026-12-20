@@ -12,7 +12,7 @@ MERGE_OPTIONS = (
     "--touched-tests", "--role", "--step", "--ready", "--fast-checks", "--take-out", "--unlock", "--undo-check-unknown-ok",
     "--base-red-ok", "--session", "--config", "--idle-lanes", "--draft-idle", "--live", "--reviewed", "--json", "--ledger", "--out",
     "--verdicts", "--subsumed", "--review-tally", "--since", "--split", "--audit-prs", "--labels", "--status", "--write", "--root", "--release-check",
-    "--lint", "--review-record", "--post", "--head", "--kind", "--guard", "--round", "--fix-check", "--grant", "--accepted",
+    "--lint", "--review-record", "--post", "--head", "--kind", "--round", "--fix-check", "--grant",
     "--net-value", "--touches", "--run", "--main-run", "--case", "--file",
 )
 

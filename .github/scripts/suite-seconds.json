@@ -1,6 +1,6 @@
 {
  "measured": "2026-12-12",
- "how": "Seconds one whole run of the file takes on the slowest of the Linux and macOS legs, the median over the runs in src. draft: the draft pull request's run (lane-touched-tests.yml) runs the whole file when a change touches it; false means the selector (.github/scripts/touched-tests.py) skips it there and only the merge queue's full run (checks.yml) does. Read by the agent-full-lint guard (hooks/guard_stream.py, `_long_suites`), which refuses a whole run of each file listed and holds no bound of its own. Not rebuilt by a tool: the numbers are the PASS lines `PASS <cmd> (N s)` of six draft runs (49038781836, 49036544007, 49036089590, 49036039286, 49035840546, 49035653770) and the durations of the one-file steps of three merge-queue runs of checks.yml (49037866825, 49036791811, 49030379313). A one-file step time holds its setup (hooks/test_mutate_ci.py: an npm ci). cases: false means the file ignores every argument it is given, so a word after it narrows nothing and the guard refuses any run of it; flags lists the bare words that make the file run less than whole (`--exit-cases`, `--starts`), read as the exact word. value_flags lists the words that narrow only with a value after them (`--name <text>`, node's `--test-name-pattern`). eq_flags lists the value words that also read as `--flag=value` (node's `--test-name-pattern`). Each is a form the file's own reader takes, and these are the only words that narrow such a file. A row with no cases field takes a class or case name. The list holds a file whose one whole run takes more than a minute on the slowest leg: the cut for listing is the session's pick, not an outsider's limit or an owner ruling. A busy Mac takes a multiple of a runner's time (hooks/test_wrappers.py: 52 s on Linux, 284 s on macOS), so a file over a minute holds a lane for minutes, while a shorter one runs whole in the time it takes to wait for CPU. A file not listed is short or unmeasured.",
+ "how": "Seconds one whole run of the file takes on the slowest of the Linux and macOS legs, the median over the runs in src; a row with leg windows holds the Windows leg instead, the start-to-end time of that file's step in the pointer-windows job of the checks.yml run whose id is in src, measured 2026-12-13. draft: true when the draft pull request's run (lane-touched-tests.yml) runs the whole file for a change that edits it; false when the selector (.github/scripts/touched-tests.py) skips it there. Read by the agent-full-lint guard (hooks/guard_stream.py, `_long_suites`), which refuses a whole run of each file listed and holds no bound of its own. Not rebuilt by a tool: the numbers are the PASS lines `PASS <cmd> (N s)` of six draft runs (49038781836, 49036544007, 49036089590, 49036039286, 49035840546, 49035653770) and the durations of the one-file steps of three merge-queue runs of checks.yml (49037866825, 49036791811, 49030379313). A one-file step time holds its setup (hooks/test_mutate_ci.py: an npm ci). cases: false means the file ignores every argument it is given, so a word after it narrows nothing and the guard refuses any run of it; flags lists the bare words that make the file run less than whole (`--exit-cases`, `--starts`), read as the exact word. value_flags lists the words that narrow only with a value after them (`--name <text>`, node's `--test-name-pattern`). eq_flags lists the value words that also read as `--flag=value` (node's `--test-name-pattern`). Each is a form the file's own reader takes, and these are the only words that narrow such a file. A row with no cases field takes a class or case name. The list holds a file whose one whole run takes more than a minute on the slowest leg: the cut for listing is the session's pick, not an outsider's limit or an owner ruling. A busy Mac takes a multiple of a runner's time (hooks/test_wrappers.py: 52 s on Linux, 284 s on macOS), so a file over a minute holds a lane for minutes, while a shorter one runs whole in the time it takes to wait for CPU. A row with src local has no runner time yet. Its s comes from one busy Mac on 2026-12-19: the median of n whole runs (lint/test_checks_step_scope.py, 38 to 152 s), or a floor from one run of one class (lint/test_scope_differential.py, FixtureFailureClasses, 226 s, so the whole file takes at least that). A file not listed is short or unmeasured.",
  "files": {
   "hooks/test_guard_beat.py": {"s": 420, "leg": "linux", "n": 5, "src": "draft+queue", "draft": true},
   "lint/test_sim_test.sh": {"s": 329, "leg": "linux", "n": 3, "src": "queue", "draft": false, "cases": false},
@@ -10,6 +10,7 @@
   "lint/test_ci_job.py": {"s": 267, "leg": "linux", "n": 9, "src": "draft+queue", "draft": true},
   "lint/test_report_guard.py": {"s": 244, "leg": "linux", "n": 3, "src": "queue", "draft": true},
   "hooks/test_refresh_whole.py": {"s": 235, "leg": "linux", "n": 5, "src": "draft+queue", "draft": true},
+  "lint/test_scope_differential.py": {"s": 226, "leg": "macos", "n": 1, "src": "local", "draft": true},
   "merge/test_lane_lint.py": {"s": 221, "leg": "linux", "n": 9, "src": "draft+queue", "draft": true},
   "hooks/test_stall_watch.py": {"s": 198, "leg": "linux", "n": 3, "src": "queue", "draft": true, "cases": false},
   "lint/test_compliance_probes.py": {"s": 178, "leg": "linux", "n": 8, "src": "draft+queue", "draft": true},
@@ -20,6 +21,7 @@
   "skills/waiting-page/test_export_page.py": {"s": 142, "leg": "linux", "n": 3, "src": "queue", "draft": false},
   "merge/test_install_from_main.sh": {"s": 136, "leg": "linux", "n": 3, "src": "queue", "draft": true},
   "lint/test_report_guard_cannot.py": {"s": 133, "leg": "macos", "n": 4, "src": "draft", "draft": true},
+  "install-set.test.ps1": {"s": 121, "leg": "windows", "n": 1, "src": "49157600620", "draft": true, "cases": false},
   "lint/test_verdict.py": {"s": 117, "leg": "linux", "n": 3, "src": "queue", "draft": true},
   "hooks/test_cloud_setup.sh": {"s": 101, "leg": "linux", "n": 3, "src": "queue", "draft": true},
   "actions/ste-lint/test_action.py": {"s": 98, "leg": "linux", "n": 9, "src": "draft+queue", "draft": true, "cases": false},
@@ -27,9 +29,11 @@
   "lint/test_layout.py": {"s": 96, "leg": "linux", "n": 8, "src": "draft+queue", "draft": true},
   "lint/test_check_python_floor.py": {"s": 94, "leg": "linux", "n": 6, "src": "draft+queue", "draft": true},
   "hooks/test_lease.py": {"s": 88, "leg": "linux", "n": 3, "src": "queue", "draft": true},
+  "lint/test_checks_step_scope.py": {"s": 87, "leg": "macos", "n": 28, "src": "local", "draft": true},
   "skills/roadmap/tests/page.test.mjs": {"s": 78, "leg": "linux", "n": 3, "src": "queue", "draft": false, "cases": false, "value_flags": ["--test-name-pattern"], "eq_flags": ["--test-name-pattern"]},
   "hooks/test_mutate_replay.py": {"s": 77, "leg": "linux", "n": 3, "src": "queue", "draft": false},
   "lint/test_ci_scope.py": {"s": 73, "leg": "linux", "n": 9, "src": "draft+queue", "draft": true},
+  "install.test.ps1": {"s": 73, "leg": "windows", "n": 1, "src": "49155123092", "draft": false, "cases": false},
   "hooks/test_ci_wake.py": {"s": 72, "leg": "linux", "n": 4, "src": "draft+queue", "draft": true, "cases": false},
   "actions/code-check/test_action.py": {"s": 69, "leg": "linux", "n": 3, "src": "queue", "draft": false},
   "hooks/test_stall_watch_stop.py": {"s": 67, "leg": "linux", "n": 3, "src": "queue", "draft": true, "cases": false},
@@ -37,5 +41,8 @@
   "lint/test_check_comment_narration.py": {"s": 66, "leg": "linux", "n": 3, "src": "queue", "draft": false},
   "lint/test_report_guard_handoff.py": {"s": 65, "leg": "linux", "n": 3, "src": "queue", "draft": true},
   "lint/test_check_silent_undo.py": {"s": 62, "leg": "linux", "n": 5, "src": "draft", "draft": true}
- }
+ },
+ "windows_units_how": "Seconds one class of merge/test_merge.py takes on the Windows leg of a draft run, keyed `path::Class`, and in `parts` how many shards of it that leg runs. Read by the selector's Windows split alone (.github/scripts/touched-tests.py `windows_items`), which takes a `files` row's Linux or macOS `s` for a whole file and `windows_unlisted_s` for an entry neither names (the one-minute cut of the `files` list, not a measure). Measured once, on the Windows job of PR 4830: RedMainBrake about 27 min, GhHalf about 15 min.",
+ "windows_unlisted_s": 60,
+ "windows_units": {"merge/test_merge.py::RedMainBrake": {"s": 1620, "parts": 2}, "merge/test_merge.py::GhHalf": {"s": 900, "parts": 2}}
 }

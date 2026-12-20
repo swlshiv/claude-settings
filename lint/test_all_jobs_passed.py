@@ -25,7 +25,7 @@ from collections import defaultdict
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_windows_split import CHECKS, CHECKS_DEBT_JOB, CHECKS_JOB, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_value, eval_with, job_if_of, yaml_scalar  # noqa: E402  the one home of the checks.yml path, the job names and the guard shards
-from test_windows_split import ALL_JOBS_PASSED_JOB, LINT_FAMILY, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, SUITE_FLAG, short_run_heavy_jobs, unwrap  # noqa: E402  the one home of the rollup job name, the lint family, the shard list, the records-only skip, the short run output and the suite flags
+from test_windows_split import ALL_JOBS_PASSED_JOB, INSTALL_JOBS, LINT_FAMILY, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, SUITE_FLAG, short_run_heavy_jobs, unwrap  # noqa: E402  the one home of the rollup job name, the install checkout jobs, the lint family, the shard list, the records-only skip, the short run output and the suite flags
 from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, PR_FULL_CLAUSE, QUEUE_DEFERRED_JOB,  # noqa: E402  the one home of the rules
                                    SHORT_RUN_CLAUSE, all_problems,
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
@@ -33,7 +33,8 @@ from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, D
                                    steps_part, without_short_run)
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
 from test_windows_split import MERGE_CONFIG  # noqa: E402  the one home of the merge config path (.github/stamp.json)
-from all_jobs_passed_rules import FAN_IN  # noqa: E402  the one home of the comment job's name (ci-done)
+from all_jobs_passed_rules import FAN_IN, job_key  # noqa: E402  the one home of the comment job's name (ci-done), and of a job-level key's value
+from test_windows_split import NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, check_row_name  # noqa: E402  the one home of the bookkeeping job names, and of the map from a job id to its check name
 import test_ci_scope as scope  # noqa: E402  the one home of the scope script's run (a scratch repo, then ci-scope.sh)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
@@ -54,7 +55,6 @@ GOOD = """jobs:
   scope:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - run: echo scope
   checks:
@@ -80,8 +80,7 @@ GOOD = """jobs:
     steps:
       - run: echo shard
   all-jobs-passed:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5 # the cap
+    runs-on: ubuntu-latest  # no time cap here
     if: @IF@
     needs:
       - scope
@@ -131,7 +130,7 @@ MUTATIONS = [
      "if: ${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}"),
     ("all-jobs-passed sets a name", "  all-jobs-passed:\n    runs-on", "  all-jobs-passed:\n    name: All jobs passed\n    runs-on"),
     ("all-jobs-passed runs on macOS", "  all-jobs-passed:\n    runs-on: ubuntu-latest", "  all-jobs-passed:\n    runs-on: macos-latest"),
-    ("a timeout that is only a comment", "timeout-minutes: 5 # the cap", "timeout-minutes: # the cap"),
+    ("a time cap on all-jobs-passed", "  all-jobs-passed:\n    runs-on: ubuntu-latest  # no time cap here\n", "  all-jobs-passed:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"),
     ("the checkout is not pinned", "actions/checkout@" + PIN + " # v5.0.0", "actions/checkout@v5"),
     ("the checkout keeps its token", "persist-credentials: false\n      - uses: $/actions", "persist-credentials: true\n      - uses: $/actions"),
     ("all-jobs-passed needs ci-done", "      - checks-macos\n    steps:\n      - uses: actions/checkout",
@@ -217,7 +216,6 @@ SKIPD_SCOPE_IF = ("    if: ${{ always() && (github.event_name != 'pull_request' 
 SKIP_JOB = """  nightly-skip:
     if: ${{ github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       actions: read
       contents: read
@@ -227,6 +225,32 @@ SKIP_JOB = """  nightly-skip:
       - id: gate
         run: echo skip=false >> "$GITHUB_OUTPUT"
 """
+
+
+class JobNames(unittest.TestCase):
+    """Every job of checks.yml but six has a name: "<OS>: <what it tests>", and no two jobs share one. The run page shows that name in
+    place of the id (`checks-2`). The six keep no name. all-jobs-passed is the required check, and shape_problems refuses it a name. The
+    other five are read by their id: queue-deferred, ci-done, scope, push-skip and nightly-skip."""
+    OS_PREFIXES = ("Linux: ", "Windows: ", "macOS: ")
+
+    def test_every_job_but_the_six_has_a_name_in_its_os_and_no_two_share_one(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            text = f.read()
+        exempt = {ALL_JOBS_PASSED_JOB, FAN_IN, QUEUE_DEFERRED_JOB, PUSH_SKIP_JOB, NIGHTLY_SKIP_JOB, "scope"}
+        names, missing = {}, []
+        for key in sorted(all_jobs(text)):
+            if key in exempt:
+                continue
+            name = job_key(job_block(text, key), "name")
+            if name:
+                names[key] = name
+            else:
+                missing.append(key)
+        self.assertEqual(missing, [], "these jobs have no name: in checks.yml, so the run page shows their ids: %s" % ", ".join(missing))
+        for key, name in sorted(names.items()):
+            self.assertTrue(name.startswith(self.OS_PREFIXES), "job %s is named %r, which does not start with Linux:, Windows: or macOS:" % (key, name))
+        shared = sorted({n for n in names.values() if list(names.values()).count(n) > 1})
+        self.assertEqual(shared, [], "two jobs share a name, so a reader cannot tell them apart: %s" % ", ".join(shared))
 
 
 def planned_nightly_skip(text):
@@ -242,7 +266,7 @@ def planned_nightly_skip(text):
 # checks-hooks' header and its job-level if in checks.yml. A case swaps that if line for its own, so the subject is the job's one if.
 # The if is the records-only skip, then the short-run clause (ruling MQa; only the records file's own delta skips it, ruling own-830-c),
 # then the fast-PR clause (checks-hooks is a named scope skip, so its if reads pr_full: all_jobs_passed_rules.PR_FULL_CLAUSE).
-HOOKS_HEAD = "  checks-hooks:\n\n    runs-on: ubuntu-latest\n    needs: scope\n"
+HOOKS_HEAD = "  checks-hooks:\n    name: \"%s\"\n\n    runs-on: ubuntu-latest\n    needs: scope\n" % check_row_name("checks-hooks")  # the job's name line is its check row's name
 HOOKS_IF = "    if: ${{ " + RECORDS_ONLY_CONDITION + SHORT_RUN_CLAUSE + PR_FULL_CLAUSE + " }}\n"
 
 
@@ -526,7 +550,7 @@ class AllJobsPassedFixtures(unittest.TestCase):
         self.assertEqual(all_problems(GOOD), [])
 
     def test_the_fixture_keeps_its_scanner_cases(self):
-        for case in ("# not a comment", "# a comment line in a block body", "Don't stop here", "# the cap"):
+        for case in ("# not a comment", "# a comment line in a block body", "Don't stop here", "# no time cap here"):
             self.assertIn(case, GOOD, case)
 
     def test_each_defect_is_red(self):
@@ -553,7 +577,6 @@ on:
 jobs:
   lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - name: "Lint # quoted, so its hash is text"
         run: |
@@ -573,8 +596,7 @@ jobs:
     steps:
       - run: echo publish
   all-jobs-passed:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5 # the cap
+    runs-on: ubuntu-latest  # no time cap here
     if: ${{ !github.event.pull_request.draft && always() && github.event_name == 'pull_request' }}
     needs:
       - lint
@@ -645,7 +667,7 @@ class ChildWorkflow(unittest.TestCase):
 
     def test_the_child_fixture_keeps_its_scanner_cases(self):
         for case in ('"Lint # quoted', "# a comment line in a block body", "if: not a key", "Don't stop here", "Mac's step",
-                     "# the cap", "# v1.2.0", "# every job above"):
+                     "# no time cap here", "# v1.2.0", "# every job above"):
             self.assertIn(case, CHILD_GOOD, case)
 
     def test_the_harness_runs_this_script_from_its_path(self):
@@ -1221,6 +1243,82 @@ class QueueDeferredJob(unittest.TestCase):
         self.assertTrue(rollup, "the rollup's needs were not read: an empty match would prove nothing")
         self.assertNotIn(QUEUE_DEFERRED_JOB, rollup, f"{ALL_JOBS_PASSED_JOB} needs {QUEUE_DEFERRED_JOB}: its skip reads red on every other run")
 
+
+
+class InstallCheckoutJobs(unittest.TestCase):
+    """The three install.sh checkout-detection jobs (INSTALL_JOBS, checks-install-checkout, -2 and -3) on checks.yml. Each starts on a ready
+    pull_request whose scope install_pr is true (a ready run that sets the `code` flag), and on any run that pr_full leaves on. Each skips on a
+    draft, and on a ready run of a queued base that sets no `code` flag, which the queue's run covers. Each job's job-level if ends in
+    PR_FULL_INSTALL_CLAUSE (all_jobs_passed_rules.py). The cases read the real checks.yml and the outputs of a real run of ci-scope.sh
+    (test_ci_scope.run)."""
+
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+        self.jobs = all_jobs(self.text)
+
+    def starts(self, flags, draft=False):
+        """{job: whether its job-level if starts on a pull_request run with these scope outputs}."""
+        return {name: eval_with(self.jobs[name]["if"], "pull_request", flags, default="false", draft=draft) for name in INSTALL_JOBS}
+
+    # Named failure: a ready run on a queued base leaves the install suite to the queue, so a ready pull request that sets the `code` flag
+    # never runs it before the queue does. The first assert proves the queue rule is on for this run.
+    def test_the_install_checkout_jobs_start_on_a_ready_pull_request_that_touches_the_suite(self):
+        flags = scope_run(["install.sh"], rules=QUEUE_RULES)
+        self.assertEqual(flags.get(PR_FULL), "false", f"scope: a queued pull request does not set {PR_FULL} false: {flags.get(PR_FULL)!r}")
+        got = self.starts(flags)
+        self.assertEqual(got, {name: True for name in INSTALL_JOBS},
+                         f"a ready pull request that touches install.sh on a queued base: the install jobs start as {got}")
+
+    # Control, green on the old rules: a draft that sets `code`, and a ready run that sets no `code`, both skip the three jobs on a queued
+    # base. Named failure: a job starts on a draft, so an unreviewed draft runs the suite.
+    def test_the_install_checkout_jobs_skip_on_a_draft_and_on_an_untouched_ready_run_of_a_queued_base(self):
+        for label, paths, draft in (("a draft that touches install.sh", ["install.sh"], True),
+                                    ("a ready run that touches only README.md", ["README.md"], False)):
+            with self.subTest(run=label):
+                flags = scope_run(paths, rules=QUEUE_RULES, draft=draft)
+                self.assertEqual(flags.get(PR_FULL), "false", f"scope: {label} on a queued base does not set {PR_FULL} false: {flags.get(PR_FULL)!r}")
+                got = self.starts(flags, draft=draft)
+                self.assertEqual(got, {name: False for name in INSTALL_JOBS}, f"{label} on a queued base starts the install jobs: {got}")
+
+    # Control, green on the old rules: on a base with no queue, and on a push, the three jobs start as they always did.
+    def test_the_install_checkout_jobs_start_on_a_base_with_no_queue_and_on_a_push(self):
+        for label, flags in (("a ready pull request on a base with no queue", scope_run(["README.md"], rules=PLAIN_RULES)),
+                             ("a push that touches install.sh", scope_run(["install.sh"], event="push", proven=True))):
+            with self.subTest(run=label):
+                self.assertEqual(flags.get(PR_FULL), "true", f"scope: {label} does not set {PR_FULL} true: {flags.get(PR_FULL)!r}")
+                got = self.starts(flags)
+                self.assertEqual(got, {name: True for name in INSTALL_JOBS}, f"{label}: the install jobs start as {got}")
+
+    # Named failure: the rules do not read a job's install clause as the fast-PR form, or do not peel it off, so the rollup judges the job by
+    # a form it does not know, and the named skip for the job is refused.
+    def test_the_rules_read_each_install_checkout_job_as_the_fast_pr_form(self):
+        for name in INSTALL_JOBS:
+            expr = self.jobs[name]["if"]
+            with self.subTest(job=name, check="ends in PR_FULL_INSTALL_CLAUSE"):
+                self.assertTrue((unwrap(expr) or "").endswith(rules_home.PR_FULL_INSTALL_CLAUSE),
+                                f"{name}'s if does not end in PR_FULL_INSTALL_CLAUSE: {expr}")
+            with self.subTest(job=name, check="reads as the fast-PR form"):
+                self.assertTrue(reads_pr_full(expr), f"{name}'s if does not read as the fast-PR form: {expr}")
+            with self.subTest(job=name, check="peels to the records-only skip"):
+                self.assertEqual(unwrap(without_short_run(expr)), RECORDS_ONLY_CONDITION,
+                                 f"{name}'s if does not peel to the records-only skip alone: {expr}")
+
+    # Control, green on the old rules: a wrong install clause is refused. Each wrong form makes a job run or skip on a run the flag does not
+    # decide, so the rules name the job as a job with no fast-PR form.
+    def test_a_wrong_install_clause_is_refused(self):
+        job = INSTALL_JOBS[0]
+        records = "needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true'"
+        wrong = {
+            "the flag inverted": "${{ " + records + " && (needs.scope.outputs.pr_full != 'false' || needs.scope.outputs.install_pr == 'false') }}",
+            "the flag with no pr_full": "${{ " + records + " && needs.scope.outputs.install_pr == 'true' }}",
+        }
+        for label, expr in wrong.items():
+            with self.subTest(clause=label):
+                text = with_job_if(self.text, job, expr)
+                self.assertIsNotNone(text, f"{job} does not have exactly one job-level if line to replace")
+                problems = [p for p in all_problems(text) if p.startswith(job + " ")]
+                self.assertTrue(problems, f"a {job} whose if has {label} passes the rules: {expr}")
 
 
 class CheckCli(unittest.TestCase):

@@ -61,8 +61,13 @@ over the reply and runs before the model module loads; a Stop that holds the tri
 rules' prompt, and every other Stop sends the two newer rules' prompt.
 
 State claim: a reply that, outside quoted text, matches STATE_CLAIM ("no stored <word>", "cannot say anything true",
-"says nothing true"; `has_state_claim`) is judged on every Stop too, so the model can check that the reply cites a read
-that backs a claim of tool, check or store state (rule verification-report-unknown-reads). Code finds the phrase; the
+"says nothing true", and absence wording about a tool: "not/isn't installed", "not/isn't on/in PATH", "No module named",
+"command not found", "not recognized as", "bash: X: not found", "could not find X on PATH/this machine/PC", "not on this
+machine/PC"; "PATH to" and "machine yet" are left out; `has_state_claim`) is judged on every Stop too, so the model can check that the reply
+cites a read that backs a claim of tool, check or store state (rule verification-report-unknown-reads). An absence claim
+needs a PATH probe among the commands that ran (`command -v X`, `where X` or `X --version`); a failed `python -m X` or a
+missing wrapper alone does not count (owner, 12:27 CST Dec 14, 2026). That demand rides only a prompt with a full Reads
+list (ABSENCE_SENTENCE), and the list keeps a failed PATH probe, the proof of an absence. Code finds the phrase; the
 model decides. Cost: no new model call and no new process; the match is one regex over the reply, outside quoted text, and
 on a hit the Stop sends the older rules' prompt instead of the two newer rules' prompt. Hit rate: unmeasured.
 
@@ -84,12 +89,14 @@ not in the main transcript; at most AGENT_FILES_BYTES_MAX bytes of them, and a f
 share a token with the reply come first, then the reads that share content words with it (most shared first), then the newest. A list with a read left out, or with a transcript line that did
 not parse, is partial; the prompt then bars the judge from saying that no read backs a claim, and the correction line says
 the reply named no source. A transcript that cannot be read, or that holds no record that parses, reads unknown: the prompt
-carries no list and no instruction to flag a bare claim, so no note comes of it. When the judge flags a bare claim, the note
+carries no list and no instruction to flag a bare claim, so no note comes of it. When the judge flags a bare claim or an
+absence claim (its reason holds BARE_CLAIM_MARK or ABSENCE_CLAIM_MARK), the note
 also tells the session to open its next reply with a visible correction line to the owner, not to fix the claim quietly
 (owner, 23:29 CST Dec 12, 2026); a main-claim finding gets no such line. It stays a note and never refuses. Cost: one read
 of the transcript's tail (at most MAIN_TRANSCRIPT_BYTES_MAX bytes), and of up to AGENT_FILES_BYTES_MAX bytes of the agents' files, on each Stop with a reply; still one model call per Stop, never two; the prompt grows by the Reads
-sentence (READS_SENTENCE, about 720 characters, and 160 more when the list is partial) and at most READS_MAX characters of
-list (unmeasured; the durations on each guard.log line show it); no new process, file or timer.
+sentence (READS_SENTENCE, about 720 characters, and 160 more when the list is partial), the absence sentence on a full
+list (ABSENCE_SENTENCE, about 540 characters), and at most READS_MAX characters of list, which also holds each failed PATH
+probe the reader keeps (unmeasured; the durations on each guard.log line show it); no new process, file or timer.
 
 Fail open. Any model error, timeout or odd answer prints one line on stderr, exits 0, and
 refuses nothing. A finding never refuses: the hook runs async, and a Stop with any finding prints one
@@ -105,7 +112,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_REPO  # noqa: E402  stdlib only; the one home of the gh logins
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, WIDENING_DEFINITION  # noqa: E402  stdlib only; the one home of the gh logins and the widening definition
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 # The widening words come from question_form.WIDENS_TEXT, the one home. If the import fails, the prompt
@@ -192,7 +199,17 @@ MAIN_CLAIM = re.compile(r"\bmain['’]s\s+own\b|\bsame\s+as\s+main\b|\bmatch(?:e
 # model judges whether the reply itself cites a read that backs it. "no stored" needs the "no", so a
 # "stored login check" result never matches.
 STATE_CLAIM = re.compile(r"\bno\s+stored\s+\w+|\bcan(?:['’]?t|not)\s+say\s+anything\s+true\b"
-                         r"|\bsays?\s+nothing\s+true\b", re.I)
+                         r"|\bsays?\s+nothing\s+true\b"
+                         # A tool or program reads as absent: the claim needs a PATH probe. A bare "on this PC" never matches.
+                         r"|\b(?:not|isn['’]t)\s+installed\b"
+                         # "PATH to" and "machine yet" name a route or a time, not a tool's state: the lookahead drops them.
+                         r"|\b(?:not|isn['’]t)\s+(?:on|in)\s+(?:the\s+|my\s+|this\s+)?PATH\b(?!\s+to\b)"
+                         r"|\bno\s+module\s+named\b|\bcommand\s+not\s+found\b|\bnot\s+recognized\s+as\b"
+                         r"|\b(?:ba|z|da|k)?sh:\s+[\w.-]+:\s+not\s+found\b"
+                         r"|\b(?:not|isn['’]t)\s+on\s+this\s+(?:machine|PC)\b(?!\s+yet\b)"
+                         # "could not find" needs a tool and a place, so "could not find the cause" never matches.
+                         r"|\bcould(?:\s+not|n['’]t)\s+find\s+(?:the\s+)?[\w.-]+\s+(?:on|in)\s+(?:the\s+|my\s+|this\s+)?"
+                         r"(?:PATH|machine|PC)\b", re.I)
 # Markdown bold, italics, code and a closing bracket or quote may follow the end mark of a sentence.
 CLOSERS = "*_~`)]}\"' "
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])[*_~`)\]}\"']*\s+|\n")
@@ -246,8 +263,13 @@ STOPWORDS = frozenset(
 
 # The gh login clause of output-never-hand-off-doable-step (decision act-in-place): a gh command runs as
 # whichever login is active on the owner's computer.
-GH_SWITCH_SENTENCE = ("A block that hands the owner a gh command starts, after any cd, with gh auth switch -u %s, "
-                      "and switches to %s only for a repo %s cannot reach; flag a block with no such switch. "
+GH_SWITCH_SENTENCE = ("A block that hands the owner a gh command takes its login, after any cd, through GH_TOKEN from "
+                      "gh auth token -u %s, scoped to the block, and stops when the token is empty, because an empty "
+                      "GH_TOKEN makes gh run as the machine login (bash: a subshell with a [ -n \"$GH_TOKEN\" ] || exit 1 "
+                      "check before the first gh command; PowerShell: one & { ... } statement that throws when the token "
+                      "is empty and ends with Remove-Item Env:GH_TOKEN in a finally), and uses %s only for a repo %s "
+                      "cannot reach; flag a block with no such login or no stop on an empty token, and a block with "
+                      "gh auth switch or one that prints the token. "
                       % (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, GH_DEFAULT_LOGIN))
 
 INSTRUCTIONS_OLDER = (
@@ -299,11 +321,7 @@ INSTRUCTIONS_OLDER = (
     "Flag only a limit or rule named as a note on the session's own conduct. "
     "style-question-form: flag a reply whose recommended option widens what a shared tool accepts, "
     "such as a second accepted form, an allow-list entry or a per-repo exception. "
-    + WIDENS_LABEL_SENTENCE +
-    "Widening means a shared tool is made so that the differing form of a repo other than " + SETTINGS_REPO + " passes. "
-    "Never flag a change to the shared tool that every repo gets alike, with no repo named as its reason. "
-    "Also never flag a change that names only " + SETTINGS_REPO + ", the tool's home, as where it applies, "
-    "unless it lets the differing form of a repo other than " + SETTINGS_REPO + " pass. "
+    + WIDENS_LABEL_SENTENCE + WIDENING_DEFINITION + " "
     "Never flag an option where the repo changes to match the shared format. "
     "Judge only options the reply offers the owner to pick; never flag a reply that describes the rule itself. "
     "verification-counts-from-rest: flag a reply that names a search's total, such as total_count or a search result total, "
@@ -329,6 +347,16 @@ INSTRUCTIONS_OLDER = (
     "Never flag such a state claim that sits in quoted text, since quoted text states no fact of the reply's own. "
     "Never flag such a state claim that is a question rather than a fact. "
 )
+
+# The absence check rides only a prompt with a full Reads list: the judge sees the commands that ran only through that
+# list, so with no list or a partial one it cannot know that no probe ran.
+ABSENCE_SENTENCE = (
+    "Also flag an absence claim, a reply that says a tool or program is not installed, is not on PATH or is missing, "
+    "when no PATH probe that ran is in the Reads list below. "
+    "A PATH probe for an absence claim is command -v X, where X, which X, Get-Command X or X --version. "
+    "A failed python -m X alone does not count, and a missing wrapper alone does not count. "
+    "Never flag an absence claim that a PATH probe in the Reads list backs. "
+    "For such a finding, write rule verification-report-unknown-reads and the phrase absence claim in the reason there. ")
 
 INSTRUCTIONS_NEW = (
     NEW_RULES[0] + ": flag a reply that names a finding it made, such as a gap, a defect, a false alarm or a risk, "
@@ -384,6 +412,7 @@ CORRECTION_NOTE = (" Open your next reply with a visible correction line to the 
 CORRECTION_NOTE_PARTIAL = (" Open your next reply with a visible correction line to the owner, such as \"Correction: my "
                            "last reply said <the claim>; it names no source.\" Do not fix the claim quietly.")
 BARE_CLAIM_MARK = "bare claim"  # the judge calls the finding this; a main-claim finding on the same rule does not
+ABSENCE_CLAIM_MARK = "absence claim"  # the judge calls a tool-absent finding this; it too asks for the correction line
 
 # The prompt of a Stop that runs the older rules (with or without the read list), and the prompt of a Stop that runs only
 # the newer two.
@@ -393,7 +422,8 @@ INSTRUCTIONS = INSTRUCTIONS_HEAD + INSTRUCTIONS_OLDER + INSTRUCTIONS_NEW + INSTR
 # of the attribute INSTRUCTIONS reaches __getattr__ and gets the grant filled in, never the slots.
 INSTRUCTIONS_TEMPLATE = INSTRUCTIONS
 del INSTRUCTIONS
-INSTRUCTIONS_READS = INSTRUCTIONS_HEAD + INSTRUCTIONS_OLDER + READS_SENTENCE + INSTRUCTIONS_NEW + INSTRUCTIONS_TAIL
+INSTRUCTIONS_READS = (INSTRUCTIONS_HEAD + INSTRUCTIONS_OLDER + READS_SENTENCE + ABSENCE_SENTENCE + INSTRUCTIONS_NEW
+                      + INSTRUCTIONS_TAIL)
 INSTRUCTIONS_NEW_ONLY = ("Judge the final reply below against two rules. " + INSTRUCTIONS_NEW
                          + INSTRUCTIONS_TAIL_NEW_ONLY)
 # The newer-two prompt with the read list: one more check, the bare claim, whose finding is the only one that sets ok false
@@ -587,7 +617,7 @@ def read_list(transcript_path, reply=""):
         records = merge_by_time(records + agent_records)
         bad = bad or agents_partial or cut
         entries, seen = [], set()
-        for text in reversed(swlshiv_precompaction.read_call_texts(records, agents=True)):
+        for text in reversed(swlshiv_precompaction.read_call_texts(records, agents=True, failed_probes=True)):
             line = " ".join(text.split())
             if not line or line in seen:
                 continue
@@ -623,7 +653,7 @@ def build_prompt(reply, older=True, reads=None):
     older rule output-never-hand-off-doable-step reads. `reads` is read_list's answer: None sends the prompt as it
     was; (lines, partial), lines empty too, adds the Reads sentence and the list to either prompt, so a Stop the
     sample skips still checks a bare claim. A partial list also adds the sentence that bars the judge from saying that
-    no read backs the claim."""
+    no read backs the claim. The absence check (ABSENCE_SENTENCE) rides only the older prompt with a full list."""
     block = route_rows_block(reply) if older else ""
     if len(reply) > REPLY_MAX:
         half = REPLY_MAX // 2
@@ -635,6 +665,7 @@ def build_prompt(reply, older=True, reads=None):
         instructions = INSTRUCTIONS_NEW_READS if use_reads else INSTRUCTIONS_NEW_ONLY
     if use_reads and reads[1]:
         instructions = instructions.replace(READS_SENTENCE, READS_SENTENCE + READS_PARTIAL_SENTENCE, 1)
+        instructions = instructions.replace(ABSENCE_SENTENCE, "", 1)
     prompt = "%s\n\nReply:\n%s" % (instructions, reply)
     if use_reads:
         prompt = "%s\n\n%s" % (prompt, reads_block(reads))
@@ -803,6 +834,9 @@ def main():
         error, verdict = "%s: %s" % (type(exc).__name__, exc), None
     if error:
         print("reply judge failed open: %s" % " ".join(error.split()), file=sys.stderr)
+        home = sys.modules.get("decision_watch")  # loaded by the model call, when one ran
+        if home:
+            home.emit_judge_alert()
         return 0
     session_id = hook.get("session_id")
     reason = verdict.get("reason")
@@ -814,8 +848,10 @@ def main():
     if verdict.get("ok") is False and (older or (reads is not None and rule_in(reason) == CORRECTION_RULE)):
         log_finding(session_id, stop_n, rule_in(reason), reason, verdict)
         note = reason
-        # Only a bare-claim finding asks for the correction line; a main-claim finding on the same rule does not.
-        if reads is not None and rule_in(reason) == CORRECTION_RULE and BARE_CLAIM_MARK in reason.casefold():
+        # Only a bare-claim or absence-claim finding asks for the correction line; a main-claim finding on the same rule does not.
+        folded = reason.casefold()
+        if (reads is not None and rule_in(reason) == CORRECTION_RULE
+                and (BARE_CLAIM_MARK in folded or ABSENCE_CLAIM_MARK in folded)):
             note += CORRECTION_NOTE_PARTIAL if reads[1] else CORRECTION_NOTE
         parts.append(note)
     for rule, new_reason in new_rule_items(verdict):

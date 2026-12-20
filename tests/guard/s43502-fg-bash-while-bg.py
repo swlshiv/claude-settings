@@ -212,7 +212,7 @@ FG_LONG_LIMIT = {}  # no lane lint sets a time limit: check-timeout refuses any 
 FG_LONG_FOREGROUND_ALLOWED = tuple(item for item in FG_LONG_ALL if item[0] not in FG_LONG_LIMIT)
 # THE MERGE TOOL. Its short sub-commands are exempt from this rule: the preview (`merge N`), `--ready`, `--confirm`,
 # `--confirm --head`, `-C <checkout>` (decision merge-confirm-repo), `--session NAME`, and `--express` (decision
-# no-merge-during-batch-ci), each also behind `env`. A foreground Bash call stops at 120 s by default (decision stall-watch).
+# express-batch), each also behind `env`. A foreground Bash call stops at 120 s by default (decision stall-watch).
 # The merge tool's own reader decides which segment runs the merge tool, so a git merge or a word inside a
 # string is not one. A lane lint is not exempt: decision fg-bash-while-bg names lint as a command the rule refuses, and a
 # lane lint is a long local test run. It is in FG_MERGE_TOOL only for the background cases, which set no time limit

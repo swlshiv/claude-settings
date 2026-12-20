@@ -30,6 +30,8 @@ import test_ruled_store as fixture  # noqa: E402  the store helpers, the one hom
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import search_claims  # noqa: E402  the one matcher of a none's backing searches (lint/search_claims.py)
 import shared_names  # noqa: E402  the one home of a brief's header fields, BRIEF_FIELDS (hooks/shared_names.py)
+import guard_core  # noqa: E402  the one list of roles that name no prior work, PRIOR_WORK_EXEMPT_ROLES (hooks/guard_core.py)
+import guard_agent_spawn  # noqa: E402  the one reader of agent frontmatter keys (hooks/guard_agent_spawn.py)
 from test_scaffold import NEGATION, has_sentence, sentences  # noqa: E402  the one home of sentence splitting
 
 MODULE = os.path.abspath(os.environ.get("BRIEF_FROM_STEP_UNDER_TEST")
@@ -43,7 +45,7 @@ SLUG = "write-brief-tool"
 TITLE = "Fill the lane brief from a step file"
 WHY = "Hand-written briefs drop the owner's rulings, so lanes rebuild decided work."
 SOURCE = "page item 412, Nov 13"
-GRANT = "Grant: <owner words>, <time>"
+GRANT = 'Grant: "<exact words>" (owner, <time>) covers <act>'
 GRANT_WHY = "Grant: opus for the lane, owner, 10:05 CST."  # a grant line a step's Why holds: a lane's brief prints it
 FILES_MARKER = "<coordinator names the files>"
 CHECK_MARKER = "<coordinator names the check that proves done>"
@@ -92,6 +94,12 @@ Q_RELAYED = "Owner words relayed by the coordinator: keep the drain small."
 AT_RELAYED = "2026-11-12T17:17:00-06:00"
 RELAYED = "relayed by lane bg-tail-loses-verdict, 11:51 CST Nov 13; not a direct owner quote"
 UNREADABLE = "roadmap/rulings/unreadable-one.json"  # a ruling file that is not JSON
+FORK = "roadmap-fork"  # a fork's record branch: the layout extras key names it, and its remote-tracking ref holds the steps
+FORK_TRACKING = "refs/remotes/origin/" + FORK
+DEFAULT_TRACKING = fixture.STORE_REF  # the remote-tracking ref of the default record branch, the store fixture's one home
+STEP_PATH = "roadmap/data/steps/%s.json" % SLUG  # the step file of SLUG on a record branch
+DECOY = "Decoy step on the default record branch"  # the title a brief for a fork never prints
+DECOY_FORK = "Decoy step on the fork record branch"  # the title a brief with --ref never prints
 MODEL_NAME = re.compile(r"sonnet|haiku|opus", re.I)
 # The R9 ruling's own words and time, copied from roadmap/rulings/r9.json on origin/roadmap,
 # so no test reads that branch.
@@ -100,19 +108,44 @@ SPAWN_HEAD = "Agent spawn brief head"  # the heading of the block a lane copies 
 PROVED = "proved at batch CI"  # the Done-check form for a check only batch CI can prove
 DONE_TEXT = "run the brief suite and its lint"  # a step's done_check text
 CI_ONLY_TEXT = "the full checks job on the batch branch"  # a step's done_check text when ci_only is true
-MARKER_FORMS = ("Guard or check: yes", "Fix check", "Round 2 of 3", "Round 3 of 3", "Audit:")
+MARKER_FORMS = ("Fix check", "Round 2 of 3", "Round 3 of 3", "Audit:")
 GUARD = os.environ.get("GUARD_UNDER_TEST") or os.path.abspath(os.path.join(HERE, "..", "..", "..", "hooks", "guard.py"))
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))  # the checkout; its agents/ folder holds one file per agent
+AGENTS = os.path.join(REPO, "agents")
 # The real decision record the guard reads for the role table and the round rows.
 DECISION_RECORD = os.path.abspath(os.path.join(HERE, "..", "..", "..", "docs", "decisions", "agent-model-cap.md"))
 # The --role flag (plan R2). Each role below prints a brief that the real guard passes on the model the printer names.
-ROLES = ("builder", "test-author", "reviewer", "fix-verifier", "plan", "explore")
+# The refuter is left out: its brief takes two files, so the role loops below cannot run it bare.
+def printer_roles():
+    """The roles the printer prints a brief for: its ROLE_AGENT keys, read each time a loop asks, so a role added there
+    reaches every loop. A missing printer fails the case on this assert, never on an import error."""
+    if not os.path.exists(MODULE):
+        raise AssertionError("the brief module is missing: %s" % MODULE)
+    return tuple(load_module().ROLE_AGENT)
+# The refuter's two inputs, printed word for word (decision plan-refuter). Each carries a line the printer would change
+# in a brief of its own: a Grant line, a placeholder, role tags, a heading, a Prior work line, a fence and an indent.
+TASK_BRIEF = ("Grant: owner words, 10:00 CST\n"
+              "Lane brief: {{slug}}. Topic: {{topic}}.\n"
+              "[lane] tagged line of the task text\n"
+              "[agent] second tagged line of the task text\n"
+              "## Heading that is task text\n"
+              "Prior work: #4378 (merged)\n"
+              "```python\n"
+              "print('fenced task text')\n"
+              "```\n"
+              "    indented task line\n"
+              "\n"
+              "last task line with `code`, \"quotes\" and an em dash — here\n")
+PLAN_BRIEF = ("P1 [premise] the printer has no refuter path. Source: brief_from_step.py, the refuter branch. "
+              "Checked 2026-12-11.\n"
+              "Step: fill the refuter brief from two files.\n"
+              "{{title}} stays as typed.\n")
+# The blind designer form's sections (skills/design-explore/blind-brief.md). The printed designer brief has none of them.
+BLIND_SECTIONS = ("Job", "Device", "House rules", "Deliver")
 PRIOR = "#4373 (open)"  # the --prior-work text a build role's brief needs
 PRIOR_RULE = "spawn-searches-existing-builds"  # the rule a build brief with no Prior work line is refused under
-GUARD_FILE = "hooks/guard_kill.py"  # a guard module (mutate_guard GUARD_MODULE_FAMILIES): its brief carries Guard or check
-PLAIN_FILE = "skills/project-ops/scripts/brief_from_step.py"  # not a guard module
+PLAIN_FILE = "skills/project-ops/scripts/brief_from_step.py"
 SUITE = "skills/project-ops/tests/test_brief_from_step.py"  # the suite `mutate_guard.py --tests-for` names for PLAIN_FILE
-UNLISTED_FILES = ("merge/merge.py", "lint/x.py", ".github/workflows/x.yml", "hooks/mutate_x.py")  # no guard module row lists these
-REVIEW_GUARD_LINE = "Guard or check: yes"  # the line a guard module's brief opens with, after its marker
 
 
 def setUpModule():
@@ -131,9 +164,9 @@ def load_module():
     return module
 
 
-def cli(*args):
+def cli(*args, cwd=None):
     return _nowindow.run([sys.executable, MODULE, *args], capture_output=True, text=True, env=fixture.ENV,
-                         timeout=60)
+                         timeout=60, cwd=cwd)
 
 
 def cli_under(config, *args):
@@ -145,6 +178,12 @@ def cli_under(config, *args):
 def role_args(repo, role, *extra):
     """The printer's arguments for one role's brief on step SLUG, with any extra flags."""
     return [SLUG, "--repo", repo, "--ref", REF, "--role", role] + list(extra)
+
+
+def refuter_args(*extra):
+    """The refuter's arguments on step SLUG, with any extra flags. No --repo or --ref: the refuter reads no step, and
+    the printer refuses both (decision plan-refuter)."""
+    return [SLUG, "--role", "refuter"] + list(extra)
 
 
 def role_json(out, case):
@@ -243,7 +282,9 @@ def spawn_brief(block, marker=None):
 
 
 def guard_reason(config, prompt, model="sonnet", role="reviewer"):
-    """The real guard's answer to one Agent spawn, as Claude Code reads it: "" for an allow, else the deny reason."""
+    """The real guard's answer to one Agent spawn, as Claude Code reads it: "" for an allow, else the deny reason.
+    An allow is empty stdout, or a reply with updatedInput and no permissionDecision: the spawn hook's fill of the
+    call's model and effort (decision agent-model-cap). A deny or an ask carries permissionDecision and reads as its reason."""
     payload = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "cwd": config,
                "tool_input": {"subagent_type": role, "model": model, "prompt": prompt}}
     env = dict(fixture.ENV, CLAUDE_CONFIG_DIR=config)
@@ -257,6 +298,8 @@ def guard_reason(config, prompt, model="sonnet", role="reviewer"):
         body = json.loads(text)["hookSpecificOutput"]
     except (ValueError, KeyError, TypeError):
         return "unreadable guard output: %s" % text[:200]
+    if "updatedInput" in body and "permissionDecision" not in body:
+        return ""
     return body.get("permissionDecisionReason") or body.get("permissionDecision") or "unreadable guard output"
 
 
@@ -328,6 +371,14 @@ class BriefCase(unittest.TestCase):
         fixture.point_ref(repo, "refs/heads/" + REF, files, self.root)
         return repo
 
+    def record_repo(self, record_branch, titles):
+        """A repo whose layout extras name `record_branch` (None writes no key), with a step file titled titles[ref] on each
+        full ref in `titles`: a remote-tracking ref a default read uses, or a local branch that a --ref names."""
+        repo = fixture.RepoCase.make_repo(self, "record", record_branch=record_branch)  # the one writer of the extras key
+        for ref, title in titles.items():
+            fixture.point_ref(repo, ref, {STEP_PATH: json.dumps(step_doc(title=title), indent=2)}, self.root)
+        return repo
+
     def transcript(self, name, lines):
         """A session transcript of JSON lines, in a folder of its own under this case's root, so no sibling is read."""
         folder = os.path.join(self.root, name)
@@ -343,6 +394,22 @@ class BriefCase(unittest.TestCase):
     def build(self, repo, slug=SLUG):
         self.assertTrue(os.path.exists(MODULE), "the brief module is missing: %s" % MODULE)
         return load_module().build(slug, repo, REF)
+
+    def role_run(self, repo, role, *extra):
+        """The printer's run for one role on step SLUG. A role the printer does not take fails the case by name."""
+        done = cli(*role_args(repo, role, *extra))
+        self.assertNotIn("invalid choice", done.stderr, "the printer has no --role %s on this checkout" % role)
+        return done
+
+    def refuter_files(self):
+        """The task brief and the plan as two files under this case's root: (task path, plan path)."""
+        task = os.path.join(self.root, "task-brief.md")
+        plan = os.path.join(self.root, "plan.md")
+        with open(task, "w", encoding="utf-8") as handle:
+            handle.write(TASK_BRIEF)
+        with open(plan, "w", encoding="utf-8") as handle:
+            handle.write(PLAN_BRIEF)
+        return task, plan
 
     def assert_unknown(self, repo, state):
         """The brief still prints, and carries the unknown line for the store state."""
@@ -567,21 +634,127 @@ class Cli(BriefCase):
                          "--role lane did not exit 0 (exit %d): %s" % (lane.returncode, lane.stderr.strip()))
         self.assertEqual(lane.stdout, default.stdout, "--role lane does not print the default brief, byte for byte")
 
-    def test_refuter_role_prints_nothing_and_exits_2_naming_the_refuter(self):
-        repo = self.make_repo(step=step_doc())
-        done = cli(*role_args(repo, "refuter"))
-        self.assertNotIn("unrecognized", done.stderr, "the printer takes no --role flag on this checkout")
-        self.assertEqual(done.returncode, 2, "--role refuter did not exit 2 (exit %d)" % done.returncode)
-        self.assertEqual(done.stdout, "", "--role refuter printed a brief; the refuter's brief is the task and the plan")
-        self.assertIn("refuter", done.stderr, "the refusal does not name the refuter as having no printed brief")
+    def test_refuter_role_prints_the_task_and_plan_word_for_word_and_nothing_else(self):
+        # The refuter's brief is the task brief and the plan word for word, under two headings, one report-cap line and
+        # the verdict instruction (decision plan-refuter). Nothing else from the step: no rulings, files or failure classes.
+        repo = self.make_repo(step=step_doc(note=note_with_block()), rulings=two_rulings())
+        fixture.git(repo, "update-ref", "refs/remotes/origin/roadmap", "refs/heads/roadmap")  # the printer's default ref
+        task, plan = self.refuter_files()
+        # The refuter reads no step, so the absence claims below need a step it could reach. From this repo the printer's
+        # defaults print the step (control); the refuter run takes the same folder and no step flag.
+        step = cli(SLUG, cwd=repo)
+        self.assertIn(TITLE, step.stdout, "control: the printer's defaults from the repo do not print the step")
+        done = cli(*refuter_args("--task-file", task, "--plan-file", plan), cwd=repo)
+        self.assertNotIn("unrecognized", done.stderr, "the printer takes no --task-file flag on this checkout")
+        self.assertEqual(done.returncode, 0, "--role refuter with both files did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        out, task_text, plan_text = done.stdout, TASK_BRIEF.strip("\n"), PLAN_BRIEF.strip("\n")
+        # Control: each input prints word for word, the task first. Only then the absence claims below.
+        self.assertIn(task_text, out, "the task brief is not printed word for word")
+        self.assertIn(plan_text, out, "the plan is not printed word for word")
+        self.assertLess(out.index(task_text), out.index(plan_text), "the plan prints before the task brief")
+        for label, text in (("title", TITLE), ("why", WHY), ("ruling", Q_OPEN), ("note path", PATH_IN_NOTE),
+                            ("pasted block", "value_00")):
+            self.assertNotIn(text, out, "the refuter brief prints the step's %s" % label)
+        step_headings = re.findall(r"(?im)^\W*(Files|Rulings|Failure classes|Done-check)\W*$", out)
+        self.assertEqual(step_headings, [], "the refuter brief has a step section heading: %s" % step_headings)
+        # Beside the two inputs: two headings, one report-cap line and the verdict instruction, four lines at most.
+        rest = out.replace(task_text, "").replace(plan_text, "")
+        lines = [line for line in rest.splitlines() if line.strip()]
+        self.assertLessEqual(len(lines), 4, "the refuter brief has %d lines beside the two inputs, want at most 4: %r"
+                             % (len(lines), lines))
+        for verdict in ("holds", "revise", "refuted"):
+            self.assertIn(verdict, rest.lower(), "the verdict instruction does not name %r" % verdict)
+        self.assertIn("succinct", rest.lower(), "the refuter brief has no report-cap line")
 
-    def test_build_role_without_prior_work_exits_3_and_names_the_rule(self):
+    def test_refuter_with_a_missing_or_empty_file_fails_with_a_message_and_prints_no_partial_brief(self):
+        # A file the brief cannot print, missing or with no text, exits 1 with its name on stderr and prints nothing
+        # (the printer's module doc).
+        task, plan = self.refuter_files()
+        missing = os.path.join(self.root, "no-such-file.md")
+        empty = os.path.join(self.root, "empty.md")
+        with open(empty, "w", encoding="utf-8") as handle:
+            handle.write("")
+        control = cli(*refuter_args("--task-file", task, "--plan-file", plan))
+        self.assertNotIn("unrecognized", control.stderr, "the printer takes no --task-file flag on this checkout")
+        self.assertEqual(control.returncode, 0, "control: --role refuter with both files did not exit 0 (exit %d)"
+                         % control.returncode)
+        for label, args, bad in (("missing task", ("--task-file", missing, "--plan-file", plan), missing),
+                                 ("empty task", ("--task-file", empty, "--plan-file", plan), empty),
+                                 ("missing plan", ("--task-file", task, "--plan-file", missing), missing),
+                                 ("empty plan", ("--task-file", task, "--plan-file", empty), empty)):
+            with self.subTest(bad=label):
+                done = cli(*refuter_args(*args))
+                self.assertEqual(done.returncode, 1, "a refuter with a %s file did not exit 1 (exit %d): %s"
+                                 % (label, done.returncode, done.stderr.strip()))
+                self.assertEqual(done.stdout, "", "a refuter with a %s file printed a partial brief: %r"
+                                 % (label, done.stdout[:200]))
+                self.assertIn(os.path.basename(bad), done.stderr, "the message does not name the %s file" % label)
+
+    def test_refuter_role_needs_no_slug_and_prints_the_same_brief_as_with_one(self):
+        # The refuter reads no step, so the slug is not required. A slug given changes nothing (control).
+        task, plan = self.refuter_files()
+        control = cli(*refuter_args("--task-file", task, "--plan-file", plan))
+        self.assertEqual(control.returncode, 0, "control: --role refuter with a slug did not exit 0 (exit %d): %s"
+                         % (control.returncode, control.stderr.strip()))
+        done = cli("--role", "refuter", "--task-file", task, "--plan-file", plan)
+        self.assertEqual(done.returncode, 0, "--role refuter with no slug did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        self.assertIn(TASK_BRIEF.strip("\n"), done.stdout, "--role refuter with no slug does not print the task brief")
+        self.assertEqual(done.stdout, control.stdout, "--role refuter with no slug prints a different brief from the slug run")
+
+    def test_refuter_refuses_each_step_flag_with_exit_2_and_names_it(self):
+        # The step flags fit no refuter run. The five the printer refused before are the control; --repo, --ref and
+        # --topic are the new refusals. Each flag is given alone, so the message names that one flag.
         repo = self.make_repo(step=step_doc())
-        done = cli(*role_args(repo, "builder"))
-        self.assertNotIn("unrecognized", done.stderr, "the printer takes no --role flag on this checkout")
-        self.assertEqual(done.returncode, 3,
-                         "a builder brief with no --prior-work did not exit 3 (exit %d)" % done.returncode)
-        self.assertIn(PRIOR_RULE, done.stderr, "the refusal does not name the rule %s" % PRIOR_RULE)
+        task, plan = self.refuter_files()
+        transcript = os.path.join(self.root, "session.jsonl")
+        base = refuter_args("--task-file", task, "--plan-file", plan)
+        for flag, *value in (("--files", PLAIN_FILE), ("--round", "2"), ("--prior-work", PRIOR),
+                             ("--transcript", transcript), ("--json",), ("--repo", repo), ("--ref", REF),
+                             ("--topic", "brief printer")):
+            with self.subTest(flag=flag):
+                done = cli(*base, flag, *value)
+                self.assertEqual(done.returncode, 2, "--role refuter with %s did not exit 2 (exit %d): %s"
+                                 % (flag, done.returncode, done.stderr.strip()))
+                self.assertIn(flag, done.stderr, "the refusal of --role refuter with %s does not name the flag: %s"
+                              % (flag, done.stderr.strip()))
+                self.assertEqual(done.stdout, "", "--role refuter with %s printed a brief: %r" % (flag, done.stdout[:200]))
+
+    def test_designer_brief_is_the_non_blind_form_with_no_kind_line_or_blind_section(self):
+        # A designer brief from the printer is the non-blind form. A blind designer brief is built from its own template
+        # (decision blind-briefs-use-a-template), with a kind line and the Job, Device, House rules and Deliver sections.
+        repo = self.make_repo(step=step_doc())
+        done = self.role_run(repo, "designer", "--prior-work", PRIOR)
+        self.assertEqual(done.returncode, 0, "control: --role designer with --prior-work did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        self.assertIsNotNone(section(done.stdout, "Task"), "control: the designer brief has no ## Task section")
+        self.assertNotRegex(done.stdout, r"(?im)^\W*Designer kind:\s*blind\b",
+                            "the designer brief carries the blind kind line")
+        for name in BLIND_SECTIONS:
+            self.assertIsNone(section(done.stdout, name), "the designer brief has the blind form's ## %s section" % name)
+
+    def test_role_without_prior_work_exits_3_unless_the_exempt_list_names_it(self):
+        # A role off PRIOR_WORK_EXEMPT_ROLES prints a Prior work placeholder the guard refuses: exit 3 and the rule. A role
+        # on the list prints no Prior work line, and its bare brief passes the guard. The list is read, never retyped.
+        repo = self.make_repo(step=step_doc())
+        for role in printer_roles():
+            with self.subTest(role=role):
+                as_json = self.role_run(repo, role, "--prior-work", PRIOR, "--json")
+                self.assertEqual(as_json.returncode, 0, "control: --role %s with --prior-work did not exit 0 (exit %d)"
+                                 % (role, as_json.returncode))
+                agent = str(role_json(as_json.stdout, self).get("subagent_type", "")).lower()
+                bare = self.role_run(repo, role)
+                if agent in guard_core.PRIOR_WORK_EXEMPT_ROLES:
+                    self.assertEqual(bare.returncode, 0, "the exempt %s brief did not exit 0 with no --prior-work (exit %d): %s"
+                                     % (role, bare.returncode, bare.stderr.strip()))
+                    prior = [line for line in bare.stdout.splitlines() if line.strip().startswith("Prior work:")]
+                    self.assertEqual(prior, [], "the exempt %s brief prints a Prior work line" % role)
+                else:
+                    self.assertEqual(bare.returncode, 3,
+                                     "a %s brief with no --prior-work did not exit 3 (exit %d)" % (role, bare.returncode))
+                    self.assertIn(PRIOR_RULE, bare.stderr, "the refusal of the %s brief does not name the rule %s"
+                                  % (role, PRIOR_RULE))
         # A none the session's transcript does not back is refused, as the live guard refuses it: exit 3 and the rule.
         self.assertTrue(backing(SEARCHED) and not backing(UNSEARCHED) and not backing(SEARCHED_NO_RUN),
                         "control: the transcripts do not read as backed, unbacked, and searched with no run")
@@ -649,6 +822,48 @@ class Cli(BriefCase):
         self.assertTrue(data.get("effort"), "--json names no effort from the round table")
 
 
+class RecordBranch(BriefCase):
+    """The default record branch: a brief with no --ref reads the branch the record-branch key names (lint/layout.py), and a
+    key that names no branch exits 1 with the reason. --ref still names the ref it is given."""
+
+    def test_default_read_follows_a_fork_record_branch_key(self):
+        import layout  # noqa: E402  lint/layout.py, the one reader of the record-branch key
+        repo = self.record_repo(FORK, {DEFAULT_TRACKING: DECOY, FORK_TRACKING: TITLE})
+        self.assertEqual(layout.record_branch(repo), FORK, "scope: the extras file does not name the fork")
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", FORK_TRACKING + ":" + STEP_PATH), "blob",
+                         "scope: the fork's ref holds no step file")
+        done = cli(SLUG, "--repo", repo)
+        self.assertEqual(done.returncode, 0, "a brief with no --ref on a fork record branch did not exit 0: %s"
+                         % done.stderr.strip())
+        self.assertIn(TITLE, done.stdout, "a brief with no --ref read the default record branch, not the fork's")
+
+    def test_default_read_follows_the_fork_key_with_repo_in_a_subfolder(self):
+        repo = self.record_repo(FORK, {DEFAULT_TRACKING: DECOY, FORK_TRACKING: TITLE})
+        sub = os.path.join(repo, "sub")
+        os.makedirs(sub)
+        self.assertFalse(os.path.exists(os.path.join(sub, ".git")), "scope: the subfolder holds a .git entry")
+        done = cli(SLUG, "--repo", sub)
+        self.assertEqual(done.returncode, 0, "a brief with --repo in a subfolder of a fork did not exit 0: %s"
+                         % done.stderr.strip())
+        self.assertIn(TITLE, done.stdout, "a brief with --repo in a subfolder read the default record branch, not the fork's")
+
+    def test_a_record_branch_key_that_is_no_branch_name_exits_1_with_the_reason(self):
+        repo = self.record_repo("roadmap fork", {DEFAULT_TRACKING: TITLE})
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", DEFAULT_TRACKING + ":" + STEP_PATH), "blob",
+                         "control: the default ref holds the step, so a read that ignores the key succeeds")
+        done = cli(SLUG, "--repo", repo)
+        self.assertEqual(done.returncode, 1, "a record-branch key that is no branch name did not exit 1 (exit %d)"
+                         % done.returncode)
+        self.assertIn("the record branch cannot be read", done.stderr,
+                      "the message does not name the unreadable record branch: %s" % done.stderr.strip())
+
+    def test_ref_flag_still_wins_over_a_fork_record_branch_key(self):
+        repo = self.record_repo(FORK, {"refs/heads/" + REF: TITLE, DEFAULT_TRACKING: DECOY, FORK_TRACKING: DECOY_FORK})
+        done = cli(SLUG, "--repo", repo, "--ref", REF)
+        self.assertEqual(done.returncode, 0, "a brief with --ref %s did not exit 0: %s" % (REF, done.stderr.strip()))
+        self.assertIn(TITLE, done.stdout, "--ref %s did not name its own ref" % REF)
+
+
 class FixedLayout(BriefCase):
 
     def test_section_headings_are_the_fixed_list_in_order_for_any_step(self):
@@ -681,11 +896,11 @@ class FixedLayout(BriefCase):
     def test_each_role_brief_has_its_headings_in_brief_fields_order(self):
         fields = brief_fields(self)
         repo = self.make_repo(step=step_doc())
-        for role in ROLES:
+        for role in printer_roles():
             if role == "explore":
                 continue  # explore's brief has no Done-check: its headings are checked below the loop
             with self.subTest(role=role):
-                done = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                done = self.role_run(repo, role, "--prior-work", PRIOR)
                 self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
                                  % (role, done.returncode, done.stderr.strip()))
                 got = headings(done.stdout)
@@ -717,9 +932,9 @@ class FixedLayout(BriefCase):
         lane = cli(*role_args(repo, "lane"))
         self.assertEqual(lane.returncode, 0, "control: the lane brief did not exit 0 (exit %d)" % lane.returncode)
         self.assertIn(GRANT_WHY, lane.stdout, "control: the lane brief does not print the grant line from Why")
-        for role in ROLES:
+        for role in printer_roles():
             with self.subTest(role=role):
-                done = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                done = self.role_run(repo, role, "--prior-work", PRIOR)
                 self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
                                  % (role, done.returncode, done.stderr.strip()))
                 self.assertNotIn(GRANT_WHY, done.stdout,
@@ -732,9 +947,9 @@ class FixedLayout(BriefCase):
         self.assertEqual(lane.returncode, 0, "control: the lane brief did not exit 0 (exit %d)" % lane.returncode)
         lane_report = section(lane.stdout, "Report cap") or ""
         self.assertIn("Port to other repos", lane_report, "control: the lane's Report cap does not name the port line")
-        for role in ROLES:
+        for role in printer_roles():
             with self.subTest(role=role):
-                done = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                done = self.role_run(repo, role, "--prior-work", PRIOR)
                 self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
                                  % (role, done.returncode, done.stderr.strip()))
                 report = section(done.stdout, "Report cap")
@@ -749,15 +964,42 @@ class FixedLayout(BriefCase):
         plan = cli(*role_args(repo, "plan", "--prior-work", PRIOR))
         self.assertEqual(plan.returncode, 0, "control: the plan brief did not exit 0 (exit %d)" % plan.returncode)
         self.assertTrue(has_premise_line(plan.stdout), "control: the plan brief prints no premise-form line")
-        for role in ROLES:
+        for role in printer_roles():
             if role == "plan":
                 continue
             with self.subTest(role=role):
-                done = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                done = self.role_run(repo, role, "--prior-work", PRIOR)
                 self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
                                  % (role, done.returncode, done.stderr.strip()))
                 self.assertFalse(has_premise_line(done.stdout),
                                  "the %s brief prints the plan's premise-form line" % role)
+
+    def test_explore_brief_says_it_writes_no_file(self):
+        # OFCI row 54: an Explore agent tries a write and reports it late. agents/explore.md says it never writes a
+        # file (control). The explore brief's Task must say so up front; the builder and test-author Tasks must not,
+        # since they write files. Each check reads the ## Task section, where the rule lives, not the whole brief.
+        with open(os.path.join(AGENTS, "explore.md"), encoding="utf-8") as handle:
+            agent_file = handle.read()
+        self.assertTrue(has_sentence(sentences(agent_file), r"\bwrit", r"\bfiles?\b", NEGATION),
+                        "control: agents/explore.md does not say it never writes a file")
+        repo = self.make_repo(step=step_doc())
+        explore = self.role_run(repo, "explore")
+        self.assertEqual(explore.returncode, 0, "control: the explore brief did not exit 0 (exit %d): %s"
+                         % (explore.returncode, explore.stderr.strip()))
+        explore_task = section(explore.stdout, "Task")
+        self.assertIsNotNone(explore_task, "control: the explore brief has no ## Task section")
+        for role in ("builder", "test-author"):
+            with self.subTest(role=role):
+                done = self.role_run(repo, role, "--prior-work", PRIOR)
+                self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
+                                 % (role, done.returncode, done.stderr.strip()))
+                task = section(done.stdout, "Task")
+                self.assertIsNotNone(task, "control: the %s brief has no ## Task section" % role)
+                self.assertFalse(has_sentence(sentences(task), r"\bwrit", r"\bfiles?\b", NEGATION),
+                                 "control: the %s brief's Task says it writes no file, but a %s writes files"
+                                 % (role, role))
+        self.assertTrue(has_sentence(sentences(explore_task), r"\bwrit", r"\bfiles?\b", NEGATION),
+                        "the explore brief's Task does not say it writes no file")
 
 
 class TemplateTail(unittest.TestCase):
@@ -918,8 +1160,8 @@ class SpawnBriefHead(BriefCase):
 
     def test_spawn_brief_from_the_block_passes_the_real_guard_with_each_marker(self):
         block = self.block()
-        # The reviewer and test-author rows are sonnet (owner, Dec 13 2026), so each marker passes a sonnet reviewer.
-        for marker, model in (("Guard or check: yes", "sonnet"), ("Fix check", "sonnet"), ("Round 2 of 3", "sonnet")):
+        # A first-round reviewer runs the first-round row's model, per decision `agent-model-cap`; the marker a spawn carries sets the row it runs on.
+        for marker, model in (("Fix check", "sonnet"), ("Round 2 of 3", "sonnet")):
             with self.subTest(marker=marker, model=model):
                 reason = guard_reason(self.config, spawn_brief(block, marker), model=model)
                 self.assertEqual(reason, "", "the real guard refused a %s reviewer whose first line is %r: %s"
@@ -933,6 +1175,11 @@ class SpawnBriefHead(BriefCase):
         reason = guard_reason(self.config, spawn_brief(self.block()), model="haiku")
         self.assertTrue(reason.startswith("agent-model-floor:"),
                         "the haiku reviewer with no marker was not refused by the model floor: %r" % reason[:200])
+
+    def test_the_real_guard_refuses_the_same_spawn_without_a_marker(self):
+        reason = guard_reason(self.config, spawn_brief(self.block()))
+        self.assertTrue(reason.startswith("agent-role-model:"),
+                        "the spawn with no marker was not refused by agent-role-model: %r" % reason[:200])
 
     def test_block_pasted_whole_into_a_builder_spawn_on_opus_is_refused_with_no_first_line_marker(self):
         pasted = "\n".join(self.block())  # the block verbatim, its marker listing included, and no marker of its own
@@ -950,13 +1197,13 @@ class SpawnBriefHead(BriefCase):
 
     def test_each_role_brief_passes_the_real_guard_on_its_printed_model(self):
         repo = self.make_repo(step=step_doc())
-        for role in ROLES:
+        for role in printer_roles():
             with self.subTest(role=role):
-                as_json = cli_under(self.config, *role_args(repo, role, "--prior-work", PRIOR, "--json"))
+                as_json = self.role_run(repo, role, "--prior-work", PRIOR, "--json")
                 self.assertEqual(as_json.returncode, 0, "--role %s --json did not exit 0 (exit %d)"
                                  % (role, as_json.returncode))
                 meta = role_json(as_json.stdout, self)
-                printed = cli_under(self.config, *role_args(repo, role, "--prior-work", PRIOR))
+                printed = self.role_run(repo, role, "--prior-work", PRIOR)
                 self.assertEqual(printed.returncode, 0, "--role %s did not exit 0 (exit %d)"
                                  % (role, printed.returncode))
                 reason = guard_reason(self.config, printed.stdout, model=meta.get("model"),
@@ -1005,19 +1252,6 @@ class DoneCheckFields(BriefCase):
                       "the Done-check does not name %s, the suite mutate_guard --tests-for gives for %s"
                       % (SUITE, PLAIN_FILE))
 
-    def test_guard_module_brief_has_a_guard_or_check_line_and_a_plain_file_has_none(self):
-        repo = self.make_repo(step=step_doc())
-        guard = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--files", GUARD_FILE))
-        self.assertEqual(guard.returncode, 0, "--files %s did not exit 0 (exit %d)" % (GUARD_FILE, guard.returncode))
-        guard_lines = [line.strip() for line in guard.stdout.splitlines()]
-        self.assertTrue(any(line.startswith("Guard or check:") for line in guard_lines),
-                        "a brief for %s, a guard module, has no Guard or check: line" % GUARD_FILE)
-        plain = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--files", PLAIN_FILE))
-        self.assertEqual(plain.returncode, 0, "--files %s did not exit 0 (exit %d)" % (PLAIN_FILE, plain.returncode))
-        plain_lines = [line.strip() for line in plain.stdout.splitlines()]
-        self.assertFalse(any(line.startswith("Guard or check:") for line in plain_lines),
-                         "a brief for %s, not a guard module, has a Guard or check: line" % PLAIN_FILE)
-
     def fix_verifier_lines(self, path=PLAIN_FILE):
         """The lines of a fix-verifier brief for `path`, after its control: the brief opens with Fix check."""
         repo = self.make_repo(step=step_doc())
@@ -1029,29 +1263,52 @@ class DoneCheckFields(BriefCase):
                          "control: the fix-verifier brief for %s does not open with its Fix check marker" % path)
         return lines[1:]
 
-    def test_fix_verifier_brief_names_guard_or_check_for_a_plain_file(self):
-        # A path that no guard module row lists gets the coordinator's placeholder, never `no`: the printer cannot tell a
-        # check from a plain file. A guard module's line is `yes`, the control.
-        after = self.fix_verifier_lines()
-        self.assertTrue(any(line.strip().startswith("Guard or check:") for line in after),
-                        "a fix-verifier brief for %s, a plain file, has no Guard or check: line" % PLAIN_FILE)
-        for path in UNLISTED_FILES:
-            with self.subTest(path=path):
-                lines = [line.strip() for line in self.fix_verifier_lines(path) if line.strip().startswith("Guard or check:")]
-                self.assertEqual(len(lines), 1, "a fix-verifier brief for %s has %d Guard or check: lines, not one"
-                                 % (path, len(lines)))
-                self.assertIsNotNone(re.fullmatch(r"Guard or check: <[^<>]+>", lines[0]),
-                                     "a fix-verifier brief for %s does not print the placeholder for its guard line: %r"
-                                     % (path, lines[0]))
-        guard = [line.strip() for line in self.fix_verifier_lines(GUARD_FILE)]
-        self.assertIn(REVIEW_GUARD_LINE, guard,
-                      "control: the fix-verifier brief for %s, a guard module, has no %r line" % (GUARD_FILE, REVIEW_GUARD_LINE))
-
     def test_fix_verifier_brief_names_a_finding_below_its_marker(self):
         # A placeholder line that names the finding follows Fix check, so the verifier's brief names what it checks.
         after = "\n".join(self.fix_verifier_lines())
         self.assertIsNotNone(re.search(r"^\s*\W*finding\b.*<[^<>]+>", after, re.I | re.M),
                              "the fix-verifier brief has no named-finding placeholder line after Fix check")
+
+
+class AgentBriefs(unittest.TestCase):
+    """Each agents/*.md file has a printed brief or an UNPRINTED_AGENTS entry in the printer. The agents come from the
+    agents folder by their `name:` key; the printed names and the skips come from the printer's own constants."""
+
+    def agent_names(self):
+        """The `name:` value of each agent file. The folder's file count is the scope, so a file with no frontmatter
+        cannot drop out of the claim."""
+        files = [f for f in os.listdir(AGENTS) if f.endswith(".md")]
+        self.assertTrue(files, "agents/ holds no .md file: %s" % AGENTS)
+        keys = list(guard_agent_spawn.role_agent_keys(REPO))
+        self.assertEqual(len(keys), len(files), "%d agent file(s) but %d read with frontmatter: a file with no frontmatter "
+                         "is not read" % (len(files), len(keys)))
+        names = {guard_agent_spawn.frontmatter_scalar(k.get("name", "")) for k in keys}
+        self.assertNotIn("", names, "an agent file has no name: key")
+        return names
+
+    def script_names(self):
+        """(printed, skipped): the names ROLE_AGENT's values and the refuter path print, and UNPRINTED_AGENTS, empty
+        when the printer has none."""
+        self.assertTrue(os.path.exists(MODULE), "the brief module is missing: %s" % MODULE)
+        module = load_module()
+        self.assertIn("refuter", module.ROLES, "the printer's ROLES holds no refuter path")
+        printed = set(module.ROLE_AGENT.values()) | {"refuter"}
+        skipped = set(getattr(module, "UNPRINTED_AGENTS", ()))
+        return printed, skipped
+
+    def test_every_agent_file_has_a_printed_brief_or_an_unprinted_skip(self):
+        names = self.agent_names()
+        printed, skipped = self.script_names()
+        unlisted = sorted(names - printed - skipped)
+        self.assertFalse(unlisted, "agent(s) with no printed brief and no UNPRINTED_AGENTS entry in the brief printer: %s"
+                         % ", ".join(unlisted))
+
+    def test_unprinted_agents_names_only_agent_files_that_exist(self):
+        names = self.agent_names()
+        _, skipped = self.script_names()
+        stale = sorted(skipped - names)
+        self.assertFalse(stale, "UNPRINTED_AGENTS names an agent with no agents/ file, so the skip is stale: %s"
+                         % ", ".join(stale))
 
 
 if __name__ == "__main__":

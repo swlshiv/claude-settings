@@ -18,7 +18,7 @@ Modes:
   read its hook list before that change.
 - --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note and each message added to it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
 
-Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
+Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central. In a send_message, SendMessage or `mail send` write `@@NOW@@` and the clock fills it; elsewhere use `now-central --fill`. Never from memory."
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
 `--agent` prints `hookSpecificOutput` with `additionalContext` (Claude Code hooks reference).
@@ -63,6 +63,17 @@ text's first line, so it adds no line. A read with `out_dir` returns file paths 
 save prints a PostToolUse `additionalContext` saying the note was not saved. Cost: one process start
 per ArtifactData call. Files are written only when a read of `answers` returns a new note: the inbox
 and the pagenotes file.
+
+Each UserPromptSubmit in a repo with a waiting page also prints the page-behind or freshness-unknown line, once per session
+per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). A checkout with no extras file reads the
+default branch's file. Cost per prompt, git starts measured: a repo with no extras file and no origin/HEAD ref, origin/main ref
+or packed-refs takes a walk up to `.git` and a few file checks, with no git and no import of the page tool. A repo whose extras
+file names no page returns after that file read. Any other repo with nothing changed imports the page tool and takes a few stats, with no git. git runs, read-only, only when the session first
+checks or the settings clone's origin/main ref or FETCH_HEAD, the repo's origin/roadmap, origin/HEAD or origin/main ref, a
+packed-refs file, the local page stamp or the url in the repo's extras file changed since: 2 starts with an extras file that
+names a page (TURN_GIT_BOUND, the test's bound), 3 with no extras file and origin/HEAD set, 4 with no origin/HEAD, at most 2
+in a repo whose default branch names no page. <session_id>.pagecheck is then rewritten. <session_id>.pageshown, the mark, gets
+one line when the line prints; if the mark cannot be written, the line prints and no check file is written. No fetch, no timer.
 """
 import hashlib
 import json
@@ -141,7 +152,8 @@ def central_iso(at, seconds=True):
         return ""
 
 
-# The fill marks and the Central form each one stands for. bin/now-central --fill is the caller.
+# The fill marks and the Central form each one stands for. bin/now-central --fill, bin/mail send and
+# hooks/send_fill.py are the callers.
 FILL_TOKENS = (("@@NOW@@", central_hhmm), ("@@NOW:full@@", central_full), ("@@NOW:iso@@", central_iso))
 
 
@@ -228,6 +240,13 @@ def report_marker_path(session_id):
     as the inbox files."""
     base = _session_base(session_id)
     return None if base is None else base + ".report-block"
+
+
+def notification_marker_path(session_id):
+    """The file report_guard.py writes when its notification-markup check blocks, or None. It holds nothing:
+    the file's existence arms one re-check of the next stop_hook_active rewrite. Beside report_marker_path."""
+    base = _session_base(session_id)
+    return None if base is None else base + ".notification-block"
 
 
 def repo_marker_path(session_id):
@@ -578,6 +597,9 @@ def grant_override(raw, at):
             result = override.grant_override_ask(hook.get("session_id"), hook.get("prompt"), at,
                                                  transcript=hook.get("transcript_path"),
                                                  source=hook.get("source"))
+        if result is None:  # a relayed grant: only a quote that equals one whole record the owner typed in the sender's chat
+            result = override.grant_relayed(hook.get("session_id"), hook.get("prompt"), at,
+                                            transcript=hook.get("transcript_path"))
         if result:
             print(override_line(result))
     except (ValueError, AttributeError):
@@ -637,6 +659,51 @@ def mail_lines(raw, printed=""):
     print(text)
 
 
+def _has_default_branch(root):
+    """True when the files of `root` can name a remote default branch, whose extras file can name a page. No process."""
+    import git_reads  # its file-only reader: a linked worktree's refs sit in the common git dir
+    common = git_reads._common_dir_from_files(root)
+    return common is not None and any(os.path.exists(os.path.join(common, name))
+                                      for name in ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "packed-refs"))
+
+
+def page_behind_line(raw):
+    """Prints the page-behind line of the repo the payload's cwd is in (stale_pages.turn_line); the module docstring states
+    the cost. The page tool and lint/layout.py load from this hook's own path, with no realpath, so an install's own
+    folders are read. A copy of the hooks folder alone, a payload with no session id, or a repo with no page prints
+    nothing. A checkout with no extras file prints from the default branch's extras."""
+    saved = list(sys.path)
+    try:
+        hook = json.loads(raw.decode("utf-8"))
+        cwd, base = hook.get("cwd"), _session_base(hook.get("session_id"))
+        root = repo_root(cwd) if base and isinstance(cwd, str) and cwd else None
+        if root is None:
+            return
+        own = os.path.isfile(os.path.join(root, ".claude", "layout-extras.json"))
+        if not own and not _has_default_branch(root):
+            return
+        top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        lint, tool = os.path.join(top, "lint"), os.path.join(top, "skills", "waiting-page")
+        if not (os.path.isfile(os.path.join(lint, "layout.py")) and os.path.isfile(os.path.join(tool, "stale_pages.py"))):
+            return
+        sys.path.insert(0, lint)
+        url = None  # no extras file: turn_line reads the default branch's, which runs git, only after a watched file changed
+        if own:
+            import layout
+            url = layout.waiting_page(root)
+            if url == "unknown":
+                return
+        sys.path.insert(0, tool)  # stale_pages imports splice from its own folder
+        import stale_pages
+        text = stale_pages.turn_line(root, url, base)
+        if text:
+            print(text)
+    except Exception as e:  # advisory: the time line, the capture and the mail still run
+        print("local_time: page line: %s" % (" ".join(str(e).split())[:120] or type(e).__name__), file=sys.stderr)
+    finally:
+        sys.path[:] = saved  # stale_pages puts lint folders first; no later import of this hook may resolve there
+
+
 def cwd_gone_line(raw):
     """Prints one line when the payload's cwd no longer exists: the session's worktree was removed under it.
     A regular file is no folder a session stands in, so it counts as gone. A newline in the path shows as a
@@ -666,7 +733,8 @@ def cwd_gone_line(raw):
 
 OLD_FLAG_ENDS = "2026-11-09"
 # Printed after the time line only, never in the capture stamp. The helper is bin/now-central.
-NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
+NOW_CENTRAL_POINTER = (" Later times: run ~/.claude/bin/now-central. In a send_message, SendMessage or `mail send` write `@@NOW@@` "
+                       "and the clock fills it; elsewhere use `now-central --fill`. Never from memory.")
 
 
 def agent_context(clock=clock):
@@ -703,6 +771,7 @@ def main(argv):
             except Exception as e:  # a print error here (a path stdout cannot encode) never skips the later lines
                 print("local_time: cwd gone: %s" % e, file=sys.stderr)
             grant_override(raw, now)
+            page_behind_line(raw)  # before the mail list, so its cut counts this line
             mail_lines(raw, seen.text())
     except Exception as e:  # advisory hook: fail open; one stderr line shows in --debug
         print("local_time: %s" % e, file=sys.stderr)

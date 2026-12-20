@@ -59,11 +59,21 @@ except Exception as e:
     print(f"agent_brief: reset line not built: {e}", file=sys.stderr)
     RESET_BAN = None
 
+# One line for every agent type: the shapes the harness's worktree check has refused as too complex to verify. It holds
+# no braces, since the head of the brief goes through format().
+SPLIT_RULE = ("- When worktree isolation refuses a shell call as too complex, split it. In a shell call whose text holds git, avoid a loop, "
+              "heredoc, $(...), backticks, a subshell or $VAR in git arguments. Prefer one plain command per call "
+              "with literal absolute paths, and put each git command in its own shell call. "
+              "Never hide git in a string. A step that none of these can do is a need to report.")
+
 # Each line carries a flag: True = every type, False = only types that commit and push.
 COMMON = [
     (True, "Standing rules for this agent:"),
     (True, "- Never run git stash."),
     (True, RESET_BAN),
+    (True, SPLIT_RULE),
+    (True, "- Never pipe a git write: run it alone, then the next command (guard rule pipe-hides-git-failure)."),
+    (False, "- Start from the brief's branch head with git checkout --detach origin/<branch>, never git checkout -B <lane branch>: two worktrees never hold one branch (guard rule two-worktrees-one-branch)."),
     (False, "- Push only with: git push origin HEAD:<branch>."),
     (True, "- Make no gh call unless your brief names it."),
     (True, "- {scope}"),
@@ -95,6 +105,9 @@ CODE_READ_LINE = (
     "- Read code from a ref, not from your cwd, which may be behind: for how code works now, run git fetch origin once, then read "
     "origin's default branch (origin/main) with git show <ref>:<path> and git grep <pattern> <ref>; for what a session runs, read "
     "origin/stable; for a change under review, read its head and git diff origin/main...<head>. Name the SHA you read.")
+# The one line for every read-only role: the guard's refusal, named by its rule id (guard_readonly.READONLY_SHELL_WRITE_REASON).
+READONLY_WRITE_LINE = ("- Your shell writes no file outside your session's scratchpad folder: the guard refuses it "
+                       "(guard rule readonly-shell-write). Put any other finding in your report.")
 GENERAL = ("Scope: do only what your brief names. A builder never edits tests; "
            "a test-author never edits product code; a reviewer and Explore never edit; "
            "a record-writer edits Markdown only.")
@@ -152,6 +165,8 @@ def build(agent_type, form=None, notes=(), when=None):
     lines = [t for always, t in COMMON if (always or writes) and t is not None]  # a reset line that did not load is None
     if key in {r.lower() for r in CODE_READ_ROLES}:
         lines.append(CODE_READ_LINE)
+    if not writes:
+        lines.append(READONLY_WRITE_LINE)
     head = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
     items = ["- " + rule for rule in notes]  # a rule may hold braces: none of it goes through format()
     # a form may hold braces, so it stays out of format()

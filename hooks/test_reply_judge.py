@@ -47,6 +47,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 sys.path.insert(0, HERE)
+import shared_names  # noqa: E402  the one home of the shared names, such as WIDENING_DEFINITION (hooks/shared_names.py)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
@@ -422,22 +423,25 @@ def case_finding_without_reason_is_still_a_note():
 
 
 # --------------------------------------------------------------------------- case 4
-# Model error, timeout, or non-JSON: fail open. Exit 0, nothing on stdout, one stderr line.
+# Model error, timeout, or non-JSON: fail open. Exit 0, the shared alert on stdout, one stderr line.
 # The non-zero exit fake writes two stderr lines, so a hook that echoes raw stderr fails here.
+# The alert names the judge and its outcome: `timeout` for a timeout, `error` for the other three (decision judge-fail-alert,
+# owner 23:32 CST Dec 16, 2026).
 
 FAIL_OPEN = (
-    ("non-zero exit", "error"),
-    ("timeout", "timeout"),
-    ("non-JSON envelope", "nonjson_envelope"),
-    ("answer with no JSON", "nojson_answer"),
+    ("non-zero exit", "error", "error"),
+    ("timeout", "timeout", "timeout"),
+    ("non-JSON envelope", "nonjson_envelope", "error"),
+    ("answer with no JSON", "nojson_answer", "error"),
 )
 
 
 def case_model_failure_fails_open():
-    for label, scenario in FAIL_OPEN:
+    for label, scenario, outcome in FAIL_OPEN:
         run = run_hook(MARK, scenario=scenario)
         check("fail open, %s: exit 0" % label, run.code == 0, run.code)
-        check("fail open, %s: nothing on stdout" % label, run.out.strip() == "", run.out)
+        check("fail open, %s: the shared alert on stdout, naming reply judge %s" % (label, outcome),
+              "Judge call failed: reply judge %s" % outcome in run.out, run.out)
         lines = [line for line in run.err.splitlines() if line.strip()]
         check("fail open, %s: exactly one stderr line" % label, len(lines) == 1, run.err)
         check("fail open, %s: claude was called once" % label, len(run.calls) == 1, len(run.calls))
@@ -581,10 +585,11 @@ def case_owner_step_carve_outs_in_prompt():
 
 
 # --------------------------------------------------------------------------- case 5b, the gh login
-# The gh login clause of output-never-hand-off-doable-step: a gh command left to the owner opens its
-# block (after any cd) with `gh auth switch -u <login>`. The default login is shivinate7; the fallback
-# only where the default has no access. This is a text pin on a model prompt, so it is weak: it shows
-# the prompt names the switch, not that the judge flags a block that has none.
+# The gh login clause of output-never-hand-off-doable-step: a block that hands the owner a gh command takes
+# its login through GH_TOKEN from `gh auth token -u <login>`, scoped to the block, stops when the token is empty,
+# and a Windows block closes it with Remove-Item Env:GH_TOKEN. The default login is shivinate7; the fallback only where the default has
+# no access. This is a text pin on a model prompt, so it is weak: it shows the prompt names the token form,
+# not that the judge flags a block that has none.
 
 GH_STEP = (  # a gh command left to the owner, with no switch in its block
     "> **Done**\n> Input Needed: a branch-protection change on claude-settings main needs admin.\n\n"
@@ -597,8 +602,12 @@ GH_STEP = (  # a gh command left to the owner, with no switch in its block
 
 def case_owner_gh_step_prompt_names_the_login_switch():
     sentences = run_owner_step_reply("gh login", GH_STEP)
-    check("owner step, gh login: a sentence says a gh command left to the owner opens with gh auth switch and the default login",
-          has_pin(sentences, ("gh auth switch",), ("shivinate7",)), sentences)
+    check("owner step, gh login: a sentence says a gh command left to the owner takes its login through GH_TOKEN from gh auth token, with the default login",
+          has_pin(sentences, ("gh_token",), ("gh auth token",), ("shivinate7",)), sentences)
+    check("owner step, gh login: a sentence says the Windows block closes with Remove-Item Env:GH_TOKEN",
+          has_pin(sentences, ("remove-item env:gh_token",)), sentences)
+    check("owner step, gh login: a sentence says the block stops when the token is empty",
+          has_pin(sentences, ("stop",), ("empty",)), sentences)
 
 
 # --------------------------------------------------------------------------- case 5c
@@ -792,7 +801,8 @@ def case_failed_new_rules_call_prints_nothing_and_exits_zero():
         check("failed call, %s: Stop 2 makes its one call, for the new rules" % label, new_rules_only(run),
               run.calls)
         check("failed call, %s: exit 0" % label, run.code == 0, run.code)
-        check("failed call, %s: nothing printed on stdout" % label, run.out.strip() == "", run.out)
+        check("failed call, %s: the shared alert on stdout, naming reply judge %s" % (label, label),
+              "Judge call failed: reply judge %s" % label in run.out, run.out)
 
 
 def case_new_rules_are_judged_rules_and_counted():
@@ -2024,6 +2034,19 @@ def case_prompt_bounds_the_settings_repo_never_flag():
           % (", ".join(repr(w) for w in missing) or "none, the words are in two sentences", sentences))
 
 
+# The three sentences that define widening are one constant, shared_names.WIDENING_DEFINITION, the one home for this
+# prompt and call_judge's. This prompt carries it verbatim, so the two judges cannot drift apart. getattr reads the name,
+# so a build without it fails this case on its own cause, never on an import error.
+def case_prompt_carries_the_shared_widening_definition():
+    run = run_hook(WIDENS_ASK, answer=OK_ANSWER)
+    definition = getattr(shared_names, "WIDENING_DEFINITION", "")
+    defined = isinstance(definition, str) and bool(definition.strip())
+    cause = ("WIDENING_DEFINITION is not defined in shared_names.py" if not defined
+             else "the prompt does not hold WIDENING_DEFINITION verbatim")
+    check("prompt: the prompt holds shared_names.WIDENING_DEFINITION verbatim",
+          defined and definition in run.prompt(), cause)
+
+
 # Roadmap c135, item 31's shape: options that can all be done together, asked as pick-one. The prompt
 # flags it and says to ask it as a multi-select item (`multi: true`). Options that exclude each other,
 # such as now or later, stay a pick-one question.
@@ -3090,6 +3113,13 @@ def case_main_claim_finding_logs_its_rule():
     check("bare claim with reads: the note keeps the reason and adds the correction line, naming no read",
           note_of(run).startswith(BARE_FLAG) and "Correction: my last reply said <the claim>; no read backs it."
           in note_of(run), note_of(run))
+    # An absence claim with no PATH probe is a claim no read backs, so its note asks for the same correction line.
+    run = run_hook(ABSENCE_REPLY, answer=json.dumps({"ok": False, "reason": ABSENCE_FLAG}), transcript=reads,
+                   config=sample_config("absence-claim-correction"), session="absence-claim-correction")
+    note = note_of(run)
+    check("absence claim with reads: the note keeps the reason and asks for a visible correction line, not a quiet fix",
+          isinstance(note, str) and note.startswith(ABSENCE_FLAG)
+          and "correction line" in note.lower() and "quietly" in note.lower(), note)
     run = run_hook(MAIN_CLAIM_REPLY, answer=json.dumps({"ok": False, "reason": BLOCK_REASON}), transcript=reads,
                    config=sample_config("main-claim-other-rule"), session="main-claim-other-rule")
     check("another rule's note with reads: the reason alone, no correction line", note_of(run) == BLOCK_REASON,
@@ -3176,6 +3206,21 @@ STATE_CLAIM_JUDGED = (  # (shape, reply): each shape of STATE_CLAIM, and its cur
     ("says nothing true", "Done: the trailer check says nothing true, so the push is refused."),
     ("can say nothing true", "Done: a Case: line can say nothing true, so the trailer is refused."),
     ("cannot say anything true", "Done: a Case: line cannot say anything true, so the trailer is refused."),
+    # Absence wording: a tool or program reads as missing, so the claim needs a PATH probe. The incident row quotes the
+    # error and states the claim outside the quotes, so only the unquoted claim can trigger.
+    ("not installed, error quoted", 'Done: python -m ruff printed "No module named ruff", so ruff is not installed on this PC.'),
+    ("is not on PATH", "Done: ruff is not on PATH here, so the lint step was skipped."),
+    ("No module named", "Done: the lint step stopped at No module named ruff, so it was skipped."),
+    ("command not found", "Done: ruff: command not found, so the lint step was skipped."),
+    ("is not on this machine", "Done: ruff is not on this machine, so the lint step was skipped."),
+    ("is not on this PC", "Done: ruff is not on this PC, so the lint step was skipped."),
+    ("capitals, Not Installed", "Done: Ruff Is Not Installed On This PC, so the lint step was skipped."),
+    ("isn't installed", "Done: ruff isn't installed on this PC, so the lint step was skipped."),
+    ("not in PATH", "Done: ruff is not in PATH here, so the lint step was skipped."),
+    ("isn't on PATH", "Done: ruff isn't on PATH here, so the lint step was skipped."),
+    ("is not recognized", "Done: 'ruff' is not recognized as an internal or external command, so the lint step was skipped."),
+    ("bash: ruff: not found", "Done: bash: ruff: not found, so the lint step was skipped."),
+    ("could not find", "Done: I could not find ruff on this PC, so the lint step was skipped."),
 )
 STATE_CLAIM_QUOTED = (  # the claim sits inside quotes: the owner's words, not the session's claim
     ("straight quotes", 'Done: the owner wrote "GCM has no stored login here", so the lane took it as the task.'),
@@ -3185,8 +3230,19 @@ STATE_CLAIM_CONTROLS = (  # checks that pass, with the words stored login, domai
     ("stored login check", "Done: the stored login check passes."),
     ("domain name check", "Done: the domain name check passes."),
     ("Case line check", "Done: the Case line check passes."),
+    # Near misses of the absence shapes: the tool is present, so no absence claim and no trigger.
+    ("installed on this PC", "Done: ruff is installed on this PC, so the lint step ran."),
+    ("is on PATH", "Done: ruff is on PATH, so the lint step ran."),
+    ("command -v found it", "Done: command -v ruff printed /usr/bin/ruff, so the lint step ran."),
+    # The words path and machine name a place, not a tool's state: no absence claim and no trigger.
+    ("not on the path to the release", "Done: the fix is not on the path to the release, so the lane stays open."),
+    ("not on this machine yet", "Done: the commit is not on this machine yet, so the push is still to do."),
 )
 STATE_PROMPT_REPLY = "> **Done**\n> BUILT: the push step, commit abc1234. The push used the default account.\n"
+# An absence finding: a tool reads as missing with no PATH probe, and the judge names it an absence claim in its reason.
+ABSENCE_REPLY = "Done: ruff is not installed on this PC, so the lint step was skipped."
+ABSENCE_FLAG = ("verification-report-unknown-reads: the absence claim that ruff is not installed names no PATH probe in the "
+                "commands that ran; run command -v ruff, where ruff or ruff --version, and say what it printed.")
 
 
 def case_prompt_flags_a_state_claim_with_no_read():
@@ -3214,6 +3270,25 @@ def case_prompt_flags_a_state_claim_with_no_read():
           "or a tool result",
           has_pin(sentences, ("never flag", "not flag"), ("state claim",), ("cit",), ("path:line", "command", "tool result")),
           sentences)
+    # The absence demand rides only a prompt with a full Reads list, since the judge sees the commands that ran only
+    # through that list. These pins therefore read a prompt that carries one read: a full list, not a partial one.
+    absence_run = run_hook(ABSENCE_REPLY, answer=OK_ANSWER, transcript=read_records([read_of("hooks/reply_judge.py")]))
+    absence = rule_sentences(absence_run, ABSENCE_REPLY)
+    # An absence claim (a tool or program reads as missing) needs a PATH probe in the commands that ran. A failed
+    # python -m or a missing wrapper alone does not count.
+    check("absence prompt: one sentence flags an absence claim that names no PATH probe in the commands that ran",
+          has_pin(absence, ("absence claim",), ("path",), ("probe",), ("ran", "run")), absence)
+    check("absence prompt: one sentence names the probes, command -v, where and X --version",
+          has_pin(absence, ("absence claim",), ("command -v",), ("where",), ("--version",)), absence)
+    check("absence prompt: one sentence says a failed python -m X alone does not count",
+          has_pin(absence, ("python -m",), ("count",)), absence)
+    check("absence prompt: one sentence says a missing wrapper alone does not count",
+          has_pin(absence, ("wrapper",), ("count",)), absence)
+    check("absence prompt: one sentence never flags an absence claim that a probe in the commands that ran backs",
+          has_pin(absence, ("never flag", "not flag"), ("absence claim",), ("probe",)), absence)
+    # The judge calls an absence finding an absence claim in its reason: the word the note's correction line keys on.
+    check("absence prompt: one sentence tells the judge to call an absence finding an absence claim in its reason",
+          has_pin(absence, ("absence claim",), ("reason", "there")), absence)
 
 
 def case_state_claim_phrases_are_judged_off_sample():
@@ -3246,17 +3321,20 @@ def read_of(path):
     return ("Read", {"file_path": path})
 
 
-def read_records(reads, sidechain=False, stamp=None):
+def read_records(reads, sidechain=False, stamp=None, failed=()):
     """The transcript records of the session's reads, in order: each (tool name, input) pair as one tool_use record and
     its tool_result. `sidechain` marks the records as an agent's (isSidechain), which the Reads list counts too. `stamp`
-    is an ISO time put on each record, for the order and the compaction cut."""
+    is an ISO time put on each record, for the order and the compaction cut. `failed` holds the indexes of the reads
+    whose result failed (is_error true, the shape a shell call with a non-zero exit leaves)."""
     records = []
     for n, (name, given) in enumerate(reads):
         tu = "toolu_%s_%03d" % ("agent" if sidechain else "main", n)
+        result = {"type": "tool_result", "tool_use_id": tu, "content": "ok"}
+        if n in failed:
+            result.update(content="Exit code 1", is_error=True)
         pair = [{"type": "assistant", "message": {"role": "assistant", "content": [
             {"type": "tool_use", "id": tu, "name": name, "input": given}]}},
-            {"type": "user", "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": tu, "content": "ok"}]}}]
+            {"type": "user", "message": {"role": "user", "content": [result]}}]
         for rec in pair:
             if sidechain:
                 rec["isSidechain"] = True
@@ -3416,6 +3494,49 @@ def case_unsampled_finding_on_another_rule_is_ignored():
           run.code == 0 and run.out.strip() == "", run.out)
     check("unsampled other rule: an ok false that names another rule writes no finding line",
           finding_lines(config) == [], finding_lines(config))
+
+
+def case_reads_list_keeps_a_failed_path_probe():
+    # A PATH probe that finds nothing exits 1, and that failed call is the proof an absence claim needs. The Reads list
+    # keeps it, marked failed or not. The probe that succeeded is the control: the list holds it on any code, so a red
+    # here comes from the failed flag and not from the reader's handling of a command -v call.
+    reads = [("Bash", {"command": "command -v ruff"}), ("Bash", {"command": "where ruff"}),
+             ("Bash", {"command": "command -v black"})]
+    run = run_hook(ABSENCE_REPLY, answer=OK_ANSWER, transcript=read_records(reads, failed=(0, 1)))
+    entries = reads_in_prompt(run, ABSENCE_REPLY)
+    check("failed probe: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("failed probe: the Reads list holds command -v ruff, which exited 1",
+          any("command -v ruff" in entry for entry in entries), entries)
+    check("failed probe: the Reads list holds where ruff, which exited 1",
+          any("where ruff" in entry for entry in entries), entries)
+    check("failed probe, control: the Reads list holds command -v black, which succeeded",
+          any("command -v black" in entry for entry in entries), entries)
+
+
+def absence_demand_sentences(run, reply):
+    """The sentences of the prompt's rules that ask the judge to flag an absence claim against a PATH probe. A sentence
+    that says never flag, or not flag, is an exemption, so it is left out."""
+    return [s for s in rule_sentences(run, reply)
+            if "flag" in s and "absence claim" in s and "probe" in s and "never" not in s and "not flag" not in s]
+
+
+def case_absence_demand_needs_a_full_reads_list():
+    # The judge sees the commands that ran only through the Reads list. With no list (the transcript cannot be read) or a
+    # partial one (a read may be left out, and a probe with it), the demand to flag an absence claim against a probe
+    # must not ride the prompt. A full list is the control: it carries the demand.
+    run = run_hook(ABSENCE_REPLY, answer=OK_ANSWER)
+    check("absence demand, no list: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("absence demand, no list: the prompt holds no demand to flag an absence claim against a PATH probe",
+          not absence_demand_sentences(run, ABSENCE_REPLY), absence_demand_sentences(run, ABSENCE_REPLY))
+    partial = run_hook(ABSENCE_REPLY, answer=OK_ANSWER,
+                       transcript=write_transcript_with_bad_line("absence-partial.jsonl", [read_of("hooks/reply_judge.py")]))
+    check("absence demand, partial list: the prompt says the list is partial",
+          "partial, some reads left out" in partial.prompt(), partial.prompt()[-300:])
+    check("absence demand, partial list: the prompt holds no demand to flag an absence claim against a PATH probe",
+          not absence_demand_sentences(partial, ABSENCE_REPLY), absence_demand_sentences(partial, ABSENCE_REPLY))
+    full = run_hook(ABSENCE_REPLY, answer=OK_ANSWER, transcript=read_records([read_of("hooks/reply_judge.py")]))
+    check("absence demand, full list, control: the prompt holds the demand to flag an absence claim against a PATH probe",
+          bool(absence_demand_sentences(full, ABSENCE_REPLY)), full.prompt()[-300:])
 
 
 def case_reads_claim_backed_by_a_listed_read_sends_that_read():
@@ -3799,6 +3920,7 @@ CASES = (
     case_prompt_never_flags_a_change_that_names_only_the_settings_repo,
     case_prompt_defines_widening_as_other_than_the_settings_repo,
     case_prompt_bounds_the_settings_repo_never_flag,
+    case_prompt_carries_the_shared_widening_definition,
     case_widens_finding_logs_its_rule,
     case_prompt_flags_a_pick_one_question_whose_options_could_combine,
     case_route_cite_carries_cited_same_act_and_alternate_rows,
@@ -3869,6 +3991,8 @@ CASES = (
     case_reads_list_rides_every_judged_stop,
     case_unsampled_bare_claim_is_flagged_with_the_correction_line,
     case_unsampled_finding_on_another_rule_is_ignored,
+    case_reads_list_keeps_a_failed_path_probe,
+    case_absence_demand_needs_a_full_reads_list,
     case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap,
     case_readable_transcript_with_no_reads_still_carries_the_sentence,
     case_partial_list_never_says_no_read_backs_it,

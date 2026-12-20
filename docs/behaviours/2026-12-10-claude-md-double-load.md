@@ -15,7 +15,7 @@ version is unknown.
 Observed on 2026-12-10 in a claude-settings lane session, from that session's loaded context. The
 loaded context listed the root CLAUDE.md twice. One copy came through the user-level
 `~/.claude/CLAUDE.md`, which imports a live pin of the file. The other came from the session's own
-checkout. The two copies differed at one rule line, rule `building-guard-needs-incident` (a guard
+checkout. The two copies differed at one rule line, rule `building-guard-needs-mistake-or-grant` (a guard
 needs an incident behind it).
 
 The exact steps and the surface that ran the session were not recorded. So this is one
@@ -32,7 +32,7 @@ The docs were read on 2026-12-10 at code.claude.com/docs/en/memory.md.
 - docs silent: whether a file that is both imported and discovered loads once or twice.
 - measured (one observation, not a repeatable measure): the lane session's loaded context listed
   the root CLAUDE.md twice, once through the import and once from the checkout, and the two copies
-  differed at one rule line, rule `building-guard-needs-incident`.
+  differed at one rule line, rule `building-guard-needs-mistake-or-grant`.
 
 ## Unknown
 

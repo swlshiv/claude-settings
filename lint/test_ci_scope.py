@@ -20,14 +20,18 @@ Output names pinned (the `scope` job re-exports them as job outputs):
              (FastPrFlag pins the draft and queue rules, QueueProvenFlag that QUEUE_PROVEN changes no flag; the stub gh answers the rules read)
   draft_unqueued  true only on a draft pull_request whose base is not known to have a merge_queue rule, a failed read included
              (the rules read runs on every pull_request run, a draft's too; the draft cases of FastPrFlag read it)
+  install_pr true on a ready pull_request whose run sets the code flag, or whose diff is empty or unreadable; false on a draft and on
+             every other run (InstallPrFlag pins it, with a queue rule set and without)
 
 Run with:  python3 lint/test_ci_scope.py -v
 """
 import ast
+import fnmatch
 import json
 import os
 import re
 from collections import defaultdict
+from itertools import combinations
 import shutil
 import subprocess
 import tempfile
@@ -40,7 +44,11 @@ sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: no hook module shadows one this suite imports
 import tracked_tree  # noqa: E402  copies the script under test into a scratch tree; rm_tree removes the run folder
+import test_nowindow  # noqa: E402  the one home of the whole-repo walk's skip list (SKIP_DIRS)
+import mutate_guard  # noqa: E402  the one home of the path-call names the selector reads (_PATH_NAMES, hooks/mutate_guard.py)
+import merge_tool_copy  # noqa: E402  the merge tool's source files: merge.py and each merge/merge_*.py (testing/merge_tool_copy.py)
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser
 import test_green_head as green_reader  # noqa: E402  the one home of a checks run as the runs read lists it (checks_run)
 import test_windows_split as split  # noqa: E402  the one home of the checks.yml reader and the `if:` evaluator (eval_with)
@@ -48,10 +56,24 @@ SCRIPT = os.environ.get("CI_SCOPE") or os.path.join(HERE, "..", ".github", "scri
 JOB_FLAGS = ["checks_windows", "checks_windows_merge", "checks_windows_rest", "checks_macos", "shell_macos", "pointer_windows"]
 STEP_FLAGS = ["code", "guard", "sweep", "mods", "shoot"]
 # Flags derived from others, kept out of JOB_FLAGS so the exact-set cases below stay about the base flags:
-# checks_windows_sweep is set with checks_windows_rest. checks_guard is set when both `code` and `guard` are set, or
-# directly by the arm for actions/playwright-setup and .github/shoot (the paths checks-guard installs from).
+# checks_windows_sweep is set with checks_windows_rest, except for the waiting-page files that only a rest suite reads (the
+# script header names them). checks_guard is set when both `code` and `guard` are set, or directly by the arm for
+# actions/playwright-setup and .github/shoot (the paths checks-guard installs from).
 DERIVED_FLAGS = ["checks_windows_sweep", "checks_guard"]
 ALL = JOB_FLAGS + STEP_FLAGS
+# install_pr is not in ALL: a draft, a push and a merge group set it false, so the exact-set cases derive it with with_install_pr.
+INSTALL_PR = "install_pr"
+
+
+def with_install_pr(want, event="pull_request", draft=False):
+    """-> the sorted flag names in `want`, with install_pr added where ci-scope.sh sets it: on a ready pull_request whose `code` flag is in
+    `want`. Derived from `code`, so no exact-set case lists install_pr by hand; each case compares against it, so a wrong value still fails."""
+    names = set(want)
+    if event == "pull_request" and not draft and "code" in names:
+        names.add(INSTALL_PR)
+    return sorted(names)
+
+
 BASH = shutil.which("bash")
 # This module's run folder (test-temp-standard). run() makes its scratch repos under it; the module teardown removes it.
 RUN_DIR = None
@@ -193,7 +215,8 @@ exit 1
 def run(paths, event="pull_request", base="auto", existing=(), landed=None, head_ref="", green=None,
         green_sibling=False, green_head=None, contents=None, green_contents=None, facts=None, merged=None, moves=None,
         guard_inputs=REAL_GUARD_INPUTS, scope_files=None, proven=False, modes=(), guard_set=None, rules=PLAIN_RULES, draft=False,
-        queue_proven=None, pr_action=None, runs=None, jobs=None):
+        queue_proven=None, pr_action=None, runs=None, jobs=None, base_texts=None, script=None, selector_limit=None, hang_seconds=None,
+        timeout=None):
     """-> {name: 'true'|'false'} the script wrote. `pr_action` is PR_ACTION (a ready run's `ready_for_review`) and sets PR_HEAD to HEAD. `runs`
     is the checks workflow's run list for the reads of draft_proven (a run whose head_sha is `HEAD` gets this case's head), and `jobs` maps a
     run id to {job: conclusion}; the run that asks is GITHUB_RUN_ID 9, and PR is 7. Without `runs` that read fails. `paths` are committed on top of one base commit. `scope_files` (a list of paths), when
@@ -222,7 +245,11 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
     (GREEN_HEAD is an ancestor of HEAD). `rules` is the base's rules JSON the stub gh answers the scope job's read with (PLAIN_RULES
     by default, so the other cases see no queue rule); None makes that read fail. GH_TOKEN and REPO are set as the workflow sets them,
     and a caller's GH_REPO never reaches the script. `queue_proven` is QUEUE_PROVEN (nightly-skip's queue_proven output), None when not
-    given; a caller's QUEUE_PROVEN never reaches the script."""
+    given; a caller's QUEUE_PROVEN never reaches the script.
+    `base_texts` maps a path in `existing` to its base text, in place of "old\\n". `script` is the ci-scope.sh to run (a successor tree's
+    copy, with its own hooks/mutate_guard.py stub: successor_tree). `selector_limit` sets CI_SCOPE_SELECTOR_LIMIT, the seconds the
+    selector may run; `hang_seconds` sets VERDICT_HANG_SECONDS, the seconds of silence the hang stop allows (a caller's value never
+    reaches the script). `timeout` is the test's own hang guard on the run, not a setting of the script."""
     contents = contents or {}
     green_texts = {**contents, **(green_contents or {})}  # the earlier head's text: its own, else the head's
     moves = moves or {}
@@ -257,7 +284,7 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
             open(os.path.join(d, GUARD_SET_REL), "w").write(set_text)
         for p in list(existing) + list(moves):  # in the base commit, so the head commit modifies, moves or deletes them
             os.makedirs(os.path.dirname(os.path.join(d, p)), exist_ok=True)
-            open(os.path.join(d, p), "w").write("old\n")
+            open(os.path.join(d, p), "w").write((base_texts or {}).get(p, "old\n"))
         git(d, "add", "-A")
         git(d, "commit", "-qm", "base")
         sha = git(d, "rev-parse", "HEAD")
@@ -278,7 +305,7 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
             for p in names:
                 full = os.path.join(d, p)
                 os.makedirs(os.path.dirname(full), exist_ok=True)
-                open(full, "w").write(texts.get(p, "changed\n"))
+                open(full, "w", encoding="utf-8").write(texts.get(p, "changed\n"))  # the BOM rows need the exact bytes, whatever the locale
         green_sha = ""
         if green is not None and green_sibling:
             git(d, "checkout", "-q", "-b", "side")
@@ -333,6 +360,12 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
         env.pop("SCOPE_FILES", None)  # a caller's value never reaches the script; only `scope_files` sets it
         if scope_files is not None:
             env["SCOPE_FILES"] = "\n".join(scope_files)
+        env.pop("CI_SCOPE_SELECTOR_LIMIT", None)  # a caller's value never reaches the script; only `selector_limit` sets it
+        if selector_limit is not None:
+            env["CI_SCOPE_SELECTOR_LIMIT"] = str(selector_limit)
+        env.pop("VERDICT_HANG_SECONDS", None)  # a caller's value never reaches the script; only `hang_seconds` sets it
+        if hang_seconds is not None:
+            env["VERDICT_HANG_SECONDS"] = str(hang_seconds)
         # The scope job's rules read: a stub gh first on PATH answers it from a fixture file, and the workflow's REPO and GH_TOKEN are set.
         # The stub folder sits beside the scratch repo, under the run folder, and is removed after the script runs.
         stub_dir = os.path.join(d, "..", f"gh-stub-{os.getpid()}")
@@ -367,12 +400,14 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
                          delta_pr_head=git(d, "diff", "--name-only", "--no-renames", green_sha, head_sha).split(),
                          ancestor=subprocess.run(["git", "merge-base", "--is-ancestor", green_sha, "HEAD"],
                                                  cwd=d).returncode == 0)
-        r = subprocess.run([BASH, os.path.abspath(SCRIPT)], cwd=d, env=env, capture_output=True, text=True)
+        r = subprocess.run([BASH, os.path.abspath(script or SCRIPT)], cwd=d, env=env, capture_output=True, text=True, timeout=timeout)
         shutil.rmtree(stub_dir, ignore_errors=True)
         assert r.returncode == 0, r.stdout + r.stderr
-        lines = open(out).read().split()
+        # A line keeps its spaces: the suites value is a padded list (" a b "), and a split on spaces would lose the padding.
+        with open(out, encoding="utf-8") as f:
+            lines = f.read().splitlines()
         os.remove(out)
-        return dict(l.split("=", 1) for l in lines)
+        return dict(l.split("=", 1) for l in lines if "=" in l)
 
 
 @unittest.skipUnless(BASH, "bash not on PATH")
@@ -490,29 +525,135 @@ def data_file_names():
     return sorted(n for n in os.listdir(os.path.join(REPO, "hooks")) if n.endswith((".json", ".md", ".txt")))
 
 
-def literal_data_reads(root, rels, names):
-    """-> {hooks/<name>: [module, ...]}: the data files in `names` that a .py module in `rels` names in a string literal. A literal
-    counts when it is the bare name (os.path.join(d, "limits.json")) or a path that ends in hooks/<name> ("hooks/route_rows.json").
-    A name inside a longer literal (a message that says "the installed precompact_handoff_prompt.md") does not count. Found by ast,
-    so a name in a comment is never seen. A docstring is skipped: it names a file, and the module need not open it."""
+def path_literals(tree, paths):
+    """-> {Constant node: [path, ...]}: each string literal of `tree` that names a path in `paths`. A literal names a path when it is
+    the path itself, the bare basename (os.path.join(d, "nightly-skip.py")), or a path that ends in /<path>. A path inside a longer
+    literal (a message that says "the installed precompact_handoff_prompt.md") names none. A docstring is skipped: it names a file,
+    and the module need not open it. Found by ast, so a name in a comment is never seen."""
+    docs = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body \
+                and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
+            docs.add(node.body[0].value)
+    found = {}
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or node in docs:
+            continue
+        for path in paths:
+            if node.value in (path, path.rsplit("/", 1)[-1]) or node.value.endswith("/" + path):
+                found.setdefault(node, []).append(path)
+    return found
+
+
+def _parsed(root, rel):
+    with open(os.path.join(root, rel), encoding="utf-8") as f:
+        return ast.parse(f.read())
+
+
+def literal_reads(root, rels, paths):
+    """-> {path: [module, ...]}: each repo path in `paths` that a .py module in `rels` names in a string literal (path_literals).
+    It serves the data files (literal_data_reads). The by-path loaders take loaded_reads."""
     found = {}
     for rel in sorted(rels):
-        if not rel.endswith(".py"):
-            continue
-        with open(os.path.join(root, rel), encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        docs = set()
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body \
-                    and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
-                docs.add(node.body[0].value)
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or node in docs:
-                continue
-            for name in names:
-                if node.value == name or node.value == "hooks/" + name or node.value.endswith("/hooks/" + name):
-                    found.setdefault("hooks/" + name, []).append(rel)
+        if rel.endswith(".py"):
+            for names in path_literals(_parsed(root, rel), paths).values():
+                for path in names:
+                    found.setdefault(path, []).append(rel)
     return {k: sorted(set(v)) for k, v in found.items()}
+
+
+# A literal whose path reaches one of LOAD_CALLS is opened or imported by its module. PATH_CALLS build a path from their arguments,
+# so a literal inside one reaches a load through it. A copy list that joins a path and hands it to shutil.copy reaches none.
+LOAD_CALLS = ("open", "Path", "spec_from_file_location")
+PATH_CALLS = mutate_guard._PATH_NAMES
+
+
+def _callee(call):
+    """-> the last name of a call's function: `open`, `join` for os.path.join, `Path` for pathlib.Path, else ''."""
+    f = call.func
+    return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+
+
+def _scoped(tree):
+    """-> (scope, node) for each node of `tree`: the scope is the def that runs the node, None at module level."""
+    stack = [(tree, None)]
+    while stack:
+        node, scope = stack.pop()
+        yield scope, node
+        inner = node if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) else scope
+        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+
+
+def _carried(expr, scope, names, seeds):
+    """-> the literals of `seeds` that `expr` carries as a path: the literal itself, a name bound to one (in `scope`, else at module
+    level), a tuple, list, starred or subscript holding one, a PATH_CALLS call over one, or a method call on one (`TOUCHED.split("/")`)."""
+    if isinstance(expr, ast.Constant):
+        return {expr} if expr in seeds else set()
+    if isinstance(expr, ast.Name):
+        return names.get((scope, expr.id)) or names.get((None, expr.id)) or set()
+    if isinstance(expr, (ast.Tuple, ast.List, ast.Set)):
+        return set().union(*(_carried(e, scope, names, seeds) for e in expr.elts))
+    if isinstance(expr, (ast.Starred, ast.Subscript)):
+        return _carried(expr.value, scope, names, seeds)
+    if isinstance(expr, ast.BinOp):
+        return _carried(expr.left, scope, names, seeds) | _carried(expr.right, scope, names, seeds)
+    if isinstance(expr, ast.Call):
+        if _callee(expr) in PATH_CALLS:
+            return set().union(*(_carried(a, scope, names, seeds) for a in expr.args))
+        if isinstance(expr.func, ast.Attribute):
+            return _carried(expr.func.value, scope, names, seeds)
+    return set()
+
+
+def _loaded_literals(tree, seeds):
+    """-> the literals of `seeds` whose value reaches a LOAD_CALLS call in `tree`. A name carries what its assignments and loop
+    iterations carry, found to a fixed point, in its own def and at module level."""
+    names, binds, calls = {}, [], []
+    for scope, node in _scoped(tree):
+        if isinstance(node, ast.Assign):
+            binds += [(scope, t.id, node.value) for t in node.targets if isinstance(t, ast.Name)]
+        elif isinstance(node, ast.AnnAssign) and node.value is not None and isinstance(node.target, ast.Name):
+            binds.append((scope, node.target.id, node.value))
+        elif isinstance(node, ast.For) and isinstance(node.target, ast.Name):
+            binds.append((scope, node.target.id, node.iter))
+        elif isinstance(node, ast.Call) and _callee(node) in LOAD_CALLS:
+            calls.append((scope, node))
+    grew = True
+    while grew:
+        grew = False
+        for scope, name, value in binds:
+            got = _carried(value, scope, names, seeds) - names.get((scope, name), set())
+            if got:
+                names[(scope, name)] = names.get((scope, name), set()) | got
+                grew = True
+    reached = set()
+    for scope, call in calls:
+        for arg in call.args + [k.value for k in call.keywords]:
+            reached |= _carried(arg, scope, names, seeds)
+    return reached
+
+
+def loaded_reads(root, rels, paths):
+    """-> {path: [module, ...]}: each repo path in `paths` that a .py module in `rels` loads by its path. A literal that names the path
+    (path_literals) counts when its value reaches a LOAD_CALLS call in that module: as an argument, through a PATH_CALLS call
+    (`os.path.join(root, *TAIL)`), a method on it, a tuple, a starred argument, or a name bound to one of these. Not followed: a
+    literal passed to a helper function, a call's return value, a module imported by name. So a message, a copy list (a join
+    handed to shutil.copy) and an unused constant name no load. Found by ast, as literal_reads is."""
+    found = {}
+    for rel in sorted(rels):
+        if rel.endswith(".py"):
+            tree = _parsed(root, rel)
+            seeds = path_literals(tree, paths)
+            for node in _loaded_literals(tree, seeds):
+                for path in seeds[node]:
+                    found.setdefault(path, []).append(rel)
+    return {k: sorted(set(v)) for k, v in found.items()}
+
+
+def literal_data_reads(root, rels, names):
+    """-> {hooks/<name>: [module, ...]}: the data files in `names` that a .py module in `rels` names in a string literal ("hooks/<name>"
+    as literal_reads counts it: the bare name, the hooks/ path, or a path that ends in hooks/<name>)."""
+    return literal_reads(root, rels, ["hooks/" + name for name in names])
 
 
 class FlagAsserts:
@@ -526,12 +667,42 @@ class FlagAsserts:
         for n in want_false:
             self.assertEqual(got[n], "false", f"{n}: {got}")
 
+    def assertSuitesAll(self, got):
+        """The suites output is `all`: every suite step runs (the scope script's fail-safe for this run)."""
+        self.assertEqual(got.get("suites"), "all", f"suites must be all on this run, got {got.get('suites')!r}: {got}")
+
+
+# The hot-path rows: paths that the case table names with an arm of their own, which before that arm fell to `*)` (every flag). Each
+# string holds the flags the path's readers need; checks_guard is on where code and guard are both on. Each row is an edit
+# (existing), so a landed-dir rule never sets a flag for it. Named failure: a row sets a flag no reader of its path needs, or leaves
+# one off that a reader needs. The comment on each row names the reader that sets the flag.
+HOT_PATH_ROWS = (
+    (".github/scripts/suite-seconds.json", "code guard checks_guard"),  # GUARD_READ_FILES lists it
+    (".github/workflows/lane-touched-tests.yml", "checks_windows_merge code guard checks_guard"),  # tests/guard/s43885 reads it
+    (".github/guard-inputs.txt", "checks_windows_merge code guard checks_guard"),  # merge/test_merge.py reads it
+    (".github/workflows/cancel-on-close.yml", "code"),  # lint/test_cancel_on_close.py reads it
+    (".github/scripts/cancel_closed_pr_runs.py", "checks_windows_merge checks_windows_rest checks_windows_sweep code guard checks_guard"),  # hooks/test_nowindow.py names it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("tests/lift_line.py", "checks_windows checks_windows_rest checks_windows_sweep checks_macos code guard checks_guard"),  # hooks suites and tests/guard import it
+    ("skills/project-ops/scripts/scaffold.py", "checks_windows_merge checks_windows_rest code guard checks_guard"),  # skills/project-ops/tests/test_scaffold.py runs it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/project-ops/templates/runner-state.json", "code"),  # skills/project-ops/tests/test_runner_state.py reads it
+    ("skills/waiting-page/stale_pages.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py loads it lazily (its parse_utc import), and janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep); hooks/test_session_start.py loads it, and hooks/test_question_form.py reaches it through question_form.py: both in checks-windows-rest steps; tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/waiting-page/splice.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # stale_pages.py imports it (the two rest suites above), and export_page.py imports it: janitor/test_sweep.py (sweep, checks_windows_sweep) and test_export_page.py (shoot); tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/waiting-page/page.html", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); tests/guard/s25539 copies it; skills/waiting-page/tests/page.test.mjs (shoot)
+    ("skills/waiting-page/tests/placement_cases.json", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); skills/waiting-page/tests/page.test.mjs reads it (shoot)
+    ("skills/waiting-page/export_page.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # janitor/sweep.py loads it for SECRET_SHAPES (sweep, checks_windows_sweep, checks_windows_rest); test_export_page.py (shoot); a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/waiting-page/page_check.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py imports it, so every reader of export_page.py reads it: janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep, checks_windows_rest); hooks/test_waiting_export.py runs export_page.py by path (checks_windows_rest); test_export_page.py (shoot); the sim-test suite (shell_macos); a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/waiting-page/check_designs.mjs", "code shoot guard checks_guard"),  # the arm's sample: test_export_page.py runs it (shoot, EXPORT_SUITE_FILES); hooks/guard_pages.py runs it (guard)
+    ("bin/ste-changed", "code"),  # actions/ste-lint/test_action.py runs it
+    ("bin/ste-changed.cmd", "code"),  # no suite runs it by name: the Windows launcher of bin/ste-changed, which actions/ste-lint/test_action.py runs
+)
+
 
 @unittest.skipUnless(BASH, "bash not on PATH")
 class Scope(FlagAsserts, unittest.TestCase):
     def test_docs_only_pr_turns_every_job_off(self):
         got = run(["README.md", "decisions/some-record.md"])
         self.assertFlags(got, want_false=ALL)
+        self.assertSuitesAll(got)  # a pull request runs every suite, docs or not
 
     def test_merge_change_turns_the_merge_job_on(self):
         got = run(["merge/merge.py"])
@@ -559,6 +730,24 @@ class Scope(FlagAsserts, unittest.TestCase):
             with self.subTest(path=p):
                 self.assertFlags(run([p], existing=[p]), want_true=["guard"])
 
+    # merge.py loads each family file beside itself with load_family("<name>") (decision merge-split-by-family). A copied guard tree
+    # holds merge.py and the files GUARD_READ_FILES names, so a family file the list leaves out is missing there, and the load fails.
+    # Named failure: merge.py loads a family file that GUARD_READ_FILES does not name.
+    def test_every_merge_family_file_merge_loads_is_a_guard_read_file(self):
+        loaded = []  # (file, family name) of each load_family call in a merge tool source
+        for rel, text in merge_tool_copy.source_texts(os.path.join(HERE, "..")):
+            tree = ast.parse(text, rel)
+            loaded += [(rel, node.args[0].value) for node in ast.walk(tree)
+                       if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "load_family"
+                       and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)]
+        self.assertTrue(loaded, "no merge tool source loads a family file with load_family, so the scope is unknown")
+        listed = set(guard_read_files())
+        for rel, name in loaded:
+            with self.subTest(file=rel, name=name):
+                self.assertIn("merge/" + name, listed,
+                              f"{rel} loads {name} with load_family, but GUARD_READ_FILES does not name merge/{name}: "
+                              "a copied guard tree has no such file, so the load fails")
+
     # hooks/guard.py role_agent_keys reads every top-level agents/*.md of the checkout, and ci-scope.sh's arm names only today's ten. So an
     # edit to an agents file the arm does not name sets `guard` and `checks_guard` too. agents/scout.md is a fixture name: no such file is
     # tracked. It is an edit (`existing`): a new file under agents/ (a landed dir) sets `guard` through the landed-dirs rule.
@@ -580,7 +769,7 @@ class Scope(FlagAsserts, unittest.TestCase):
 
     # actions/ci-alarm/events.json and clear_rule.py: the Windows merge slice (checks-windows-merge, flag checks_windows_merge) runs
     # merge/test_merge.py on windows-latest. That suite reads events.json (test_base_events_are_the_keys_of_the_events_file) and runs
-    # clear_rule through merge.py (load_clear_rule). So an edit to either sets checks_windows_merge. Named failure: the Windows slice
+    # clear_rule through merge/merge_main_run.py (load_clear_rule). So an edit to either sets checks_windows_merge. Named failure: the Windows slice
     # skips an edit to a file it tests. The Linux runs of the same files (the `checks` job and checks-merge-git) carry `code` already.
     def test_a_ci_alarm_file_edit_turns_on_the_windows_merge_slice(self):
         for p in ("actions/ci-alarm/events.json", "actions/ci-alarm/clear_rule.py"):
@@ -604,7 +793,9 @@ class Scope(FlagAsserts, unittest.TestCase):
         for event in ("pull_request", "merge_group"):
             for p in (".github/workflows/checks.yml", ".github/scripts/ci-scope.sh"):
                 with self.subTest(event=event, path=p):
-                    self.assertFlags(run([p], event=event), want_true=ALL)
+                    got = run([p], event=event)
+                    self.assertFlags(got, want_true=ALL)
+                    self.assertSuitesAll(got)  # fail-safe: a workflow or scope-script change runs every suite
 
     def test_a_test_run_signing_helper_change_runs_everything(self):
         # Every suite loads the helper, so a change to any of its three twins runs every job.
@@ -612,15 +803,48 @@ class Scope(FlagAsserts, unittest.TestCase):
             with self.subTest(path=p):
                 self.assertFlags(run([p]), want_true=ALL + DERIVED_FLAGS)
 
+    # The unmapped path, and two siblings that no hot-path row names, so each must still fall to `*)`: .github/scripts/zz-new.py sits
+    # beside the rows' files, and skills/roadmap/build.py is the one `skills/*/*.py` would catch (its shoot flag would drop). Each path
+    # runs alone: one run unions the flags of its paths, so one path's drop would hide behind another's full set.
     def test_unmapped_path_runs_everything(self):
         for event in ("pull_request", "merge_group"):
-            with self.subTest(event=event):
-                self.assertFlags(run(["zz-unmapped/blob.bin"], event=event), want_true=ALL)
+            for path in ("zz-unmapped/blob.bin", ".github/scripts/zz-new.py", "skills/roadmap/build.py"):
+                with self.subTest(event=event, path=path):
+                    got = run([path], event=event)
+                    self.assertFlags(got, want_true=ALL)
+                    self.assertSuitesAll(got)  # fail-safe: a path no table row names runs every suite
+
+    def test_each_hot_path_row_sets_its_readers_flags(self):
+        names = ALL + DERIVED_FLAGS
+        for path, flags in HOT_PATH_ROWS:
+            want = set(flags.split())
+            with self.subTest(path=path):
+                got = run([path], existing=[path])
+                self.assertEqual([n for n in names if n not in got], [], f"{path}: the script writes no output for these flags")
+                true = {n for n in names if got[n] == "true"}
+                self.assertEqual(true - want, set(), f"{path}: sets flags that none of its readers needs")
+                self.assertEqual(want - true, set(), f"{path}: leaves off a flag that one of its readers needs")
+
+    # .github/guard-inputs.txt lists the files the guard suite reads, one glob per line. A hot-path row whose path a glob matches must
+    # carry `guard`. The list is read from the checkout, not copied. Named failure: the list gains a glob for a row that has no guard.
+    def test_each_hot_path_row_a_guard_input_matches_carries_guard(self):
+        with open(os.path.join(HERE, "..", GUARD_INPUTS_REL), encoding="utf-8") as f:
+            globs = [s for s in (line.split("#", 1)[0].strip() for line in f) if s]
+        self.assertTrue(globs, f"{GUARD_INPUTS_REL} holds no glob, so the rows cannot be checked against it")
+        matched = [(p, flags) for p, flags in HOT_PATH_ROWS if any(fnmatch.fnmatchcase(p, g) for g in globs)]
+        self.assertTrue(matched, f"no hot-path row matches a glob of {GUARD_INPUTS_REL}, so the check would pass with nothing to check")
+        for path, flags in matched:
+            with self.subTest(path=path):
+                self.assertIn("guard", flags.split(), f"{path} matches a glob of {GUARD_INPUTS_REL}, so its row must carry guard: {flags}")
 
     def test_unreadable_diff_runs_everything(self):
         bogus = "f" * 40
-        self.assertFlags(run(["README.md"], base=bogus), want_true=ALL)
-        self.assertFlags(run(["README.md"], base=""), want_true=ALL)
+        got = run(["README.md"], base=bogus)
+        self.assertFlags(got, want_true=ALL)
+        self.assertSuitesAll(got)
+        got = run(["README.md"], base="")
+        self.assertFlags(got, want_true=ALL)
+        self.assertSuitesAll(got)
 
     def test_push_schedule_dispatch_and_merge_group_run_everything_even_for_docs(self):
         # Decision push-skip-on-proven-tree: a push with no proven base runs every flag, even for a docs-only diff. A schedule or
@@ -628,11 +852,23 @@ class Scope(FlagAsserts, unittest.TestCase):
         # since nothing scopes it. Named failure: a merge queue run with no base scopes to a docs-only diff (owner, 01:18 CST Dec 14).
         for ev, base in (("push", ""), ("merge_group", ""), ("schedule", "auto"), ("workflow_dispatch", "auto")):
             with self.subTest(event=ev):
-                self.assertFlags(run(["README.md"], event=ev, base=base), want_true=ALL)
+                got = run(["README.md"], event=ev, base=base)
+                self.assertFlags(got, want_true=ALL)
+                self.assertSuitesAll(got)  # a push, schedule, dispatch or base-less queue run never scopes the suites
 
     # Map gaps found in review: each path is read by a suite in another job.
     def test_merge_tool_change_turns_on_the_suites_that_load_it(self):
-        self.assertFlags(run(["merge/merge.py"]), want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
+        # merge.py loads each family file beside it (decision merge-split-by-family), so each family file sets merge.py's flags, new file and
+        # edit alike. The arm matches merge/merge_*.py, so a family file the arm left out would fall to the catch-all and lose these flags.
+        want = run(["merge/merge.py"])
+        self.assertFlags(want, want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
+        family = [rel for rel in merge_tool_copy.source_files(os.path.join(HERE, "..")) if rel != "merge/merge.py"]
+        self.assertTrue(family, "source_files lists no family file beside merge.py, so the loop below checks none")
+        for path in family:
+            with self.subTest(path=path, existing=False):
+                self.assertEqual(run([path]), want)
+            with self.subTest(path=path, existing=True):
+                self.assertEqual(run([path], existing=[path]), run(["merge/merge.py"], existing=["merge/merge.py"]))
 
     def test_layout_change_turns_on_the_guard_and_merge_suites(self):
         for path in ("lint/layout.json", "lint/layout.py"):
@@ -674,6 +910,8 @@ class Scope(FlagAsserts, unittest.TestCase):
                 diff = {n: (ci.get(n), scoped.get(n)) for n in names if ci.get(n) != scoped.get(n)}
                 self.assertEqual(diff, {}, "SCOPE_FILES mode gives other flags than CI's range read for %s, a file added under a landed dir: "
                                  "name -> (CI, SCOPE_FILES)" % p)
+                # bin/ci-job reads this run's suites output as `all`, so its lint runs what it runs today: no suite picks of its own.
+                self.assertEqual(scoped.get("suites"), "all", f"SCOPE_FILES mode must write suites all for {p}: {scoped}")
 
     def test_a_new_file_in_hooks_or_janitor_turns_on_the_install_suite(self):
         for p in ("hooks/new.py", "janitor/new.py"):
@@ -1018,10 +1256,11 @@ class Scope(FlagAsserts, unittest.TestCase):
         # janitor/mutate_sweep.py imports it and sweep gates the Janitor sweep mutation test (checks.yml, the sweep fixture steps).
         # No shell-macos suite reads it, so shell_macos stays off. Named failure: the hooks/* arm drops checks_windows and sweep.
         # pr_full is the fast-PR flag: true on a base with no merge queue (run()'s default rules), so it is in the set too.
+        # install_pr is on too: the diff sets code on a ready pull_request, and with_install_pr derives it from code.
         got = run(["hooks/mutate_shared.py"], existing=["hooks/mutate_shared.py"])
         want = {"checks_guard", "checks_macos", "checks_windows", "checks_windows_rest", "checks_windows_rest_2",
                 "checks_windows_sweep", "code", "guard", "lint_comment_narration", "lint_red_run", "pr_full", "sweep", "windows_guard"}
-        self.assertEqual({k for k in got if got[k] == "true"}, want,
+        self.assertEqual({k for k in got if got[k] == "true"}, set(with_install_pr(want)),
                          "hooks/mutate_shared.py flags are not origin/main's less shell_macos")
 
     # Named failure: a file the suite reaches sets `shoot` off, so a pull request that changes only that file skips the suite.
@@ -1039,6 +1278,29 @@ class Scope(FlagAsserts, unittest.TestCase):
         if missing:
             self.fail("shoot stays off when a pull request changes only one of these export suite files, "
                       "so the suite is skipped:\n  " + "\n  ".join(missing))
+
+    # janitor/sweep.py loads export_page.py by path (_secret_shapes), so the sweep suite reads what export_page.py imports. The walk
+    # roots at export_page.py and stays in its folder: each waiting-page file it reaches must set the sweep flags. A module outside
+    # export_page.py loads stale_pages.py lazily (its parse_utc import), and the walk counts that load, so stale_pages.py sets the sweep
+    # flags too. hooks/guard_merge.py also loads stale_pages.py, but it sits outside the folder the walk stays in.
+    # Named failure: a waiting-page file export_page.py reaches sets no sweep flag, so an edit to it skips janitor/test_sweep.py.
+    def test_every_page_file_export_page_reaches_sets_the_sweep_flags(self):
+        reached = sorted(import_closure(REPO, ["skills/waiting-page/export_page.py"], ["skills/waiting-page"]))
+        self.assertIn("skills/waiting-page/page_check.py", reached, "the walk from export_page.py does not reach page_check.py")
+        misses = [p for p in reached if not all(run([p], existing=[p])[n] == "true" for n in ("sweep", "checks_windows_sweep"))]
+        self.assertEqual(misses, [], "janitor/sweep.py loads export_page.py, which reads these, and an edit to each sets no sweep flag")
+        # The same walk from every non-test .py row (scope_rows), in the row's own folder: a module the closure reaches must set each
+        # flag the row sets, since the suites that read the row read it through that module. Named failure: a row's closure reaches a
+        # module that lacks one of the row's flags, so an edit to that module skips a suite that reads the row.
+        closure_misses = []
+        for row in test_nowindow.repo_python_paths(scope_rows()):
+            want = [n for n in TEST_FLAGS if row_flags(row).get(n) == "true"]
+            for mod in sorted(import_closure(REPO, [row], [os.path.dirname(row) or "."]) - {row}):
+                off = [n for n in want if row_flags(mod).get(n) != "true"]
+                if off:
+                    closure_misses.append(f"{mod} (reached from {row}) sets no {' '.join(off)}")
+        self.assertEqual(closure_misses, [], "a module the closure of a row's folder reaches sets no flag the row sets:\n  "
+                         + "\n  ".join(closure_misses))
 
     # actions/playwright-setup has four callers (checks.yml): checks-guard and checks-guard-2 are conditioned on checks_guard
     # alone, and checks-shoot and checks-waiting-page are conditioned on shoot alone. An edit to the action must set
@@ -1085,6 +1347,155 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertFlags(got, want_false=["code", "shoot"])
         self.assertIn("checks_guard", got, got)
         self.assertEqual(got["checks_guard"], "false", f"checks_guard: {got}")
+
+
+# The derived check (fix-5086). A scope row is a repo file that an arm after `*.md` takes off the `*)` fallback: the first arm that
+# matches the file lies between them. The rows are read from ci-scope.sh, never typed (decision copied-lists-fail), so a row added
+# or moved in the script is checked without an edit here. Three checks then read each non-test .py row from the repo.
+ARM_HEADER = re.compile(r"^      ([^\s#][^)\n]*)\)", re.M)  # an arm's header: six spaces, its patterns, `)`; a nested case sits deeper
+
+
+def repo_files():
+    """-> every file of the repository, repo-relative with forward slashes, sorted. A filesystem walk, not git ls-files: a red run's
+    copy has no .git. The folders test_nowindow.SKIP_DIRS names are left out."""
+    found = []
+    for folder, dirs, files in os.walk(REPO):
+        dirs[:] = [d for d in dirs if d not in test_nowindow.SKIP_DIRS]
+        found.extend(os.path.relpath(os.path.join(folder, f), REPO).replace(os.sep, "/") for f in files)
+    return sorted(rel for rel in found if rel != ".git")
+
+
+def script_arms():
+    """-> the arms of ci-scope.sh's first `case "$gk"` block in file order, each one a list of its glob patterns."""
+    with open(SCRIPT, encoding="utf-8") as f:
+        text = f.read()
+    start = text.index('case "$gk" in')
+    end = text.index("\n    esac", start)
+    return [m.group(1).split("|") for m in ARM_HEADER.finditer(text, start, end)]
+
+
+def first_arm(rel, arms):
+    """-> the index of the first arm with a pattern that matches `rel`, or None (bash `case` order, fnmatch globs)."""
+    for i, pats in enumerate(arms):
+        if any(fnmatch.fnmatchcase(rel, p) for p in pats):
+            return i
+    return None
+
+
+def scope_rows():
+    """-> the repo files the arms after `*.md` take off `*)`, sorted: the first arm that matches the file lies after `*.md` and before
+    `*`. Every file of the repository is tested, so a file no arm names is never a row."""
+    arms = script_arms()
+    lo, hi = arms.index(["*.md"]), arms.index(["*"])
+    rows = []
+    for rel in repo_files():
+        i = first_arm(rel, arms)
+        if i is not None and lo < i < hi:
+            rows.append(rel)
+    return rows
+
+
+_ROW_FLAGS = {}
+
+
+def row_flags(rel):
+    """-> run()'s flags for the repo file `rel` as an edit (existing), memoized: each file runs once per test process."""
+    if rel not in _ROW_FLAGS:
+        _ROW_FLAGS[rel] = run([rel], existing=[rel])
+    return _ROW_FLAGS[rel]
+
+
+def whole_tree_steps(text):
+    """-> (job, step name, step if:, job if:, suite) for each checks.yml step that runs a WHOLE_TREE_SUITES suite, in file order. Such a
+    step reads every non-test .py file of the checkout, so each row must start it."""
+    whole = set(whole_tree_suites())
+    return [(job, step_key(step, "name"), step_key(step, "if"), job_if(text, job), suite)
+            for job in job_names(text) for step in step_blocks(job_block(text, job)) for suite in suite_paths(step) if suite in whole]
+
+
+def starting_flags(job_expr, step_if, flags, names):
+    """-> the smallest tuple of the off flags in `names` that starts the step on a pull request, or None when no set of them does. A
+    step that no flag starts on a pull request (a schedule or dispatch job) has no flag to set, so it is no miss."""
+    off = [n for n in sorted(names) if flags.get(n) == "false"]
+    for size in range(1, len(off) + 1):
+        for combo in combinations(off, size):
+            trial = dict(flags, **{n: "true" for n in combo})
+            if job_runs(job_expr, trial, "pull_request") and step_runs(step_if, trial, "pull_request"):
+                return combo
+    return None
+
+
+def step_misses(rel, flags, steps):
+    """-> one line for `rel` naming each whole-tree step that a flag would start on a pull request but that does not start on `flags`,
+    with the flags that start it (`a+b` when both are needed). [] when no such step is missed."""
+    missed = []
+    for job, name, step_if, job_expr, suite in steps:
+        if job_runs(job_expr, flags, "pull_request") and step_runs(step_if, flags, "pull_request"):
+            continue
+        reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{step_if or ''} {job_expr or ''}"))
+        combo = starting_flags(job_expr, step_if, flags, reads)
+        if combo is not None:
+            missed.append(f"{suite} ({job}) needs {'+'.join(combo)}")
+    return [f"{rel}: whole-tree steps that do not start: {'; '.join(missed)}"] if missed else []
+
+
+# The selector, as lint_suites_main calls it (union and chain), for each path. One process for all paths: the selector scans from its
+# working folder, so the child runs in the repo, and `tracked` is the walk, not git ls-files (a red run's copy has no .git).
+SELECTOR_CODE = (
+    "import json, sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import mutate_guard as m\n"
+    "req = json.load(sys.stdin)\n"
+    "cache = {}\n"
+    "print(json.dumps({p: sorted(m.suites_for_paths([p], req['tracked'], union=True, chain=True, cache=cache)) for p in req['paths']}))\n"
+)
+
+
+def selector_picks(paths):
+    """-> {path: [suite, ...]}: the suites the CI selector picks for each path."""
+    done = subprocess.run([sys.executable, "-c", SELECTOR_CODE, os.path.join(REPO, "hooks")], cwd=REPO,
+                          input=json.dumps({"tracked": repo_files(), "paths": sorted(paths)}), capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout.splitlines()[-1])
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class DerivedRows(unittest.TestCase):
+    """The three checks over the derived rows. The control case proves the derivation reads the table: a row it misses fails the check."""
+
+    def test_derived_rows_are_the_files_the_table_arms_take(self):
+        rows = scope_rows()
+        self.assertIn(".github/scripts/cancel_closed_pr_runs.py", rows, "the derivation finds no row of a literal arm after *.md")
+        self.assertTrue(any(r.startswith("skills/waiting-page/") for r in rows), "the derivation finds no waiting-page row")
+        self.assertNotIn("README.md", rows, "a *.md file is no row: the *.md arm takes it before the arms that follow")
+
+    # Check 1: a whole-tree suite reads every non-test .py file, so each row must start each step that runs one. The misses name the
+    # flag the step's if reads. Named failure: test_nowindow.py's Windows step does not start for touched-tests.py (checks_windows_rest_2 off).
+    def test_each_python_row_starts_every_whole_tree_step(self):
+        with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+            steps = whole_tree_steps(f.read())
+        self.assertTrue(steps, "no checks.yml step runs a WHOLE_TREE_SUITES suite, so the check would pass with nothing to check")
+        misses = []
+        for rel in test_nowindow.repo_python_paths(scope_rows()):
+            misses += step_misses(rel, row_flags(rel), steps)
+        self.assertEqual(misses, [], "a whole-tree step reads every non-test .py file, so each row must start it:\n  " + "\n  ".join(misses))
+
+    # Check 2: a non-test .py file that loads a row by its path (loaded_reads: the literal reaches an open, a Path or a spec in that
+    # module) loads it, so the loader's suites must be picked for the row too. A miss means the row goes back to `*)`. Named failure:
+    # actions/push-skip/push-skip.py loads nightly-skip.py, and lint/test_push_skip.py is picked for the loader but not for the row.
+    def test_each_python_row_a_loader_names_gets_the_loaders_suites(self):
+        loaders = loaded_reads(REPO, test_nowindow.repo_python_files(REPO), test_nowindow.repo_python_paths(scope_rows()))
+        self.assertTrue(loaders, "no non-test .py file names a row by path, so the check would pass with nothing to check")
+        mods = {m for ms in loaders.values() for m in ms}
+        picks = selector_picks(set(loaders) | mods)
+        whole = set(whole_tree_suites())
+        misses = []
+        for row in sorted(loaders):
+            for mod in loaders[row]:
+                lack = sorted((set(picks[mod]) - whole) - set(picks[row]))
+                if lack:
+                    misses.append(f"{row}: loaded by {mod}, whose suites {' '.join(lack)} are not picked for it; return {row} to *)")
+        self.assertEqual(misses, [], "a row a loader names by path must get the loader's suites, or go back to *):\n  " + "\n  ".join(misses))
 
 
 # The guard arm of ci-scope.sh takes the guard set's files from hooks/guard-set.txt at run time, the one list the installers read too.
@@ -1540,6 +1951,7 @@ class RecordsOnlyPush(unittest.TestCase):
 # values: the narration lint and the red-run lint read the changed text.
 PY_PATH = "lib/tidy.py"
 SH_PATH = "lib/tidy.sh"
+SECTION_PATH = "tests/guard/s43882-tidy.py"  # a guard section file: its line 1 `# section <n>` is the header lint/_guard_sections.py reads
 COMMENT_EDIT = ("def tidy(x):\n    return x + 1  # old note\n", "def tidy(x):\n    return x + 1  # new note\n")  # (green, head)
 # The flags a comment-only delta turns off: the 14 the records-only skip turns off, and mutation_report.
 SKIP_FLAGS = JOB_FLAGS + STEP_FLAGS + DERIVED_FLAGS + ["windows_guard", "mutation_report"]
@@ -1573,22 +1985,28 @@ class CommentOnlyDelta(unittest.TestCase):
     def assertCodeOn(self, got, label):
         self.assertEqual(got.get("code"), "true", f"code is off after {label}, so the code suites do not run: {got}")
 
-    # Named failure: a comment-only .py delta runs the code suites. The second case is a file that holds only comments.
+    # Named failure: a comment-only .py delta runs the code suites. The second case is a file that holds only comments. The last
+    # three are controls: a later comment changes under an unchanged section header, a line-1 comment that is not a header changes,
+    # and a header-looking comment off line 1 of an ordinary file changes.
     def test_python_comment_only_delta_sets_no_code_flag(self):
         cases = [
-            ("a comment changed and one added", "def tidy(x):\n    return x + 1  # old note\n",
+            ("a comment changed and one added", PY_PATH, "def tidy(x):\n    return x + 1  # old note\n",
              "# Added above the function.\ndef tidy(x):\n    return x + 1  # new note\n"),
-            ("a file of comments only", "# old note\n", "# new note\n"),
+            ("a file of comments only", PY_PATH, "# old note\n", "# new note\n"),
+            ("a later comment changed under a section header", SECTION_PATH,
+             "# section 43882\nX = 1  # old note\n", "# section 43882\nX = 1  # new note\n"),
+            ("a line-1 comment that is not a header changed", PY_PATH, "# helpers\nX = 1\n", "# helper utils\nX = 1\n"),
+            ("a header-looking comment off line 1 changed", PY_PATH, "X = 1\nY = 2\n# section 5\n", "X = 1\nY = 2\n# section 6\n"),
         ]
-        for label, green, head in cases:
+        for label, path, green, head in cases:
             for event in self.EVENTS:
                 with self.subTest(case=label, event=event):
                     facts = {}
-                    got = edit_run(green, head, event, facts)
-                    self.assertEqual(facts.get("delta"), [PY_PATH], f"scope: the delta from GREEN_HEAD is not the one .py file: {facts}")
+                    got = edit_run(green, head, event, facts, path=path)
+                    self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
                     self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
-                    self.assertSuitesOff(got, f"a comment-only .py delta ({label}) on a {event} run")
-                    self.assertLintsOn(got, f"a comment-only .py delta ({label}) on a {event} run")
+                    self.assertSuitesOff(got, f"a comment-only {path} delta ({label}) on a {event} run")
+                    self.assertLintsOn(got, f"a comment-only {path} delta ({label}) on a {event} run")
 
     # Named failure: a comment-only .sh delta runs the code suites.
     def test_shell_comment_only_delta_sets_no_code_flag(self):
@@ -1713,19 +2131,26 @@ class CommentOnlyDelta(unittest.TestCase):
                     self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
                     self.assertCodeOn(got, f"a comment change to {path}, which the judge reads, on a {event} run")
 
-    # Control: a shebang is a COMMENT token to the tokenizer, but it picks the interpreter, so a shebang change keeps the suites on.
-    def test_a_shebang_change_keeps_the_code_suites_on(self):
+    # Named failure: a line-1 comment that is code keeps the code suites on. A shebang is a COMMENT token to the tokenizer, but it
+    # picks the interpreter. A guard section header (`# section <n>`) on line 1 is read by the guard, so a renumber or an added
+    # header is code. A UTF-8 BOM added to or removed from a section header is code too: the tokenizer drops it, but the guard
+    # reads the file as UTF-8 without the BOM signature, so a BOM in front of the header hides the header from it.
+    def test_a_line_one_comment_that_is_code_keeps_the_code_suites_on(self):
         cases = [
-            (PY_PATH, "#!/usr/bin/env python3\nX = 1\n", "#!/usr/bin/env python3.12\nX = 1\n"),
-            (SH_PATH, "#!/usr/bin/env bash\necho hi\n", "#!/bin/sh\necho hi\n"),
+            ("a shebang changed", PY_PATH, "#!/usr/bin/env python3\nX = 1\n", "#!/usr/bin/env python3.12\nX = 1\n"),
+            ("a shebang changed", SH_PATH, "#!/usr/bin/env bash\necho hi\n", "#!/bin/sh\necho hi\n"),
+            ("a section header renumbered", SECTION_PATH, "# section 43882\nX = 1\n", "# section 43883\nX = 1\n"),
+            ("a section header added to a file with none", SECTION_PATH, "X = 1\n", "# section 5\nX = 1\n"),
+            ("a BOM added before a section header", SECTION_PATH, "# section 5\nX = 1\n", "﻿# section 5\nX = 1\n"),
+            ("a BOM removed from a section header", SECTION_PATH, "﻿# section 5\nX = 1\n", "# section 5\nX = 1\n"),
         ]
-        for path, green, head in cases:
+        for label, path, green, head in cases:
             for event in self.EVENTS:
-                with self.subTest(path=path, event=event):
+                with self.subTest(case=label, path=path, event=event):
                     facts = {}
                     got = edit_run(green, head, event, facts, path=path)
                     self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
-                    self.assertCodeOn(got, f"a shebang change in {path} on a {event} run")
+                    self.assertCodeOn(got, f"{label} in {path} on a {event} run")
 
     # Control: a code token change beside a comment change keeps the code suites on.
     def test_a_code_change_beside_a_comment_change_keeps_the_code_suites_on(self):
@@ -1872,7 +2297,7 @@ class RecordsFolderDelta(unittest.TestCase):
 # is read where a job starts: its job-level if, evaluated on the outputs the scope job wrote for the run. _IfParser reads the
 # forms checks.yml's job-level ifs use (names, string literals, ==, !=, !, &&, ||, parentheses, always(), cancelled(),
 # success()). Any other text fails the case; it never reads as true.
-_IF_TOKEN = re.compile(r"==|!=|&&|\|\||\(|\)|!|'[^']*'|[A-Za-z_][\w.\-]*(?:\(\))?")
+_IF_TOKEN = re.compile(r"==|!=|&&|\|\||\(|\)|!|,|'[^']*'|[A-Za-z_][\w.\-]*(?:\(\))?")
 _IF_FUNCTIONS = {"always()": True, "cancelled()": False, "success()": True}
 
 
@@ -1894,7 +2319,9 @@ class _IfParser:
 
     def __init__(self, src, env):
         self.toks = _IF_TOKEN.findall(src)
-        if re.sub(r"\s+", "", src) != "".join(self.toks):
+        # Whitespace outside a quoted string is no token; a quoted string keeps its spaces (the suites term pads its suite with them).
+        bare = re.sub(r"'[^']*'|\s+", lambda m: m.group(0) if m.group(0).startswith("'") else "", src)
+        if bare != "".join(self.toks):
             raise ValueError(f"an if: form this reader does not know: {src!r}")
         self.env = env
         self.i = 0
@@ -1957,6 +2384,16 @@ class _IfParser:
             return tok[1:-1]
         if tok in _IF_FUNCTIONS:
             return _IF_FUNCTIONS[tok]
+        if tok == "contains":  # contains(haystack, needle): GitHub's case-insensitive substring test, on two values
+            if self.take() != "(":
+                raise ValueError("an if: has contains without its arguments")
+            haystack = self.primary()
+            if self.take() != ",":
+                raise ValueError("an if: has contains with one argument")
+            needle = self.primary()
+            if self.take() != ")":
+                raise ValueError("an if: has contains with more than two arguments")
+            return _as_text(needle).lower() in _as_text(haystack).lower()
         if tok.endswith("()"):
             raise ValueError(f"an if: calls {tok}, which this reader does not know")
         return self.env.get(tok, "")
@@ -2013,7 +2450,7 @@ def rollup_needs(text):
 # A suite step runs a test file with python, node or bash: `python3 <path>/test_<name>.py`, `node <path>/test_<name>.mjs`,
 # `node --test <path>/<name>.test.mjs` or `bash <path>/test_<name>.sh`. A lint (check_*.py, map-check.sh), a mod runner
 # (mod-tests.sh) and a mutation script (mutate_sweep.py) are no suite, so they may run on any delta.
-SUITE_CMD = re.compile(r"\b(?:python3?|node|bash)\s+(?:--test\s+)?(?:\S*/)?(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh)\b")
+SUITE_CMD = re.compile(r"\b(?:python3?|node|bash)\s+(?:--test\s+)?((?:\S*/)?(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh))\b")  # group 1: the suite's path
 
 
 def step_commands(step):
@@ -2028,9 +2465,591 @@ def runs_suite(step):
     return any(SUITE_CMD.search(line) for line in step_commands(step))
 
 
+def suite_paths(step):
+    """The repo path of each test suite a step runs (SUITE_CMD's group 1), in run order, one per command line that names one."""
+    return [m.group(1) for m in (SUITE_CMD.search(line) for line in step_commands(step)) if m]
+
+
+SELECTOR = os.path.join("hooks", "mutate_guard.py")
+
+
+def whole_tree_suites():
+    """The names in WHOLE_TREE_SUITES, read by AST from the selector (hooks/mutate_guard.py), never imported: the selector's module code
+    would run. [] when the selector has no such constant."""
+    with open(os.path.join(REPO, SELECTOR), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "WHOLE_TREE_SUITES" for t in node.targets):
+            return list(ast.literal_eval(node.value))
+    return []
+
+
+# The census of whole-tree suites. A suite lists the repository's own files when it calls os.walk, rglob, a recursive glob or
+# `git ls-files` on a root that reaches the repository (CENSUS_ANCHORS, or a name bound from __file__), or when it calls a function
+# that does, with the repository root passed in (one hop through a parameter, or an import). AST only: a listing in a string or a
+# comment is no call. Each hit is a suite the selector cannot see, so WHOLE_TREE_SUITES must name it.
+CENSUS_ANCHORS = frozenset(("REPO", "ROOT", "SKILL", "HERE"))
+CENSUS_RUNNERS = frozenset(("run", "check_output", "check_call", "call", "Popen"))
+CENSUS_ANCHORED = "anchored"  # a reader that lists the repository whatever it is given
+
+
+def census_mentions(expr, names):
+    return any((isinstance(n, ast.Name) and n.id in names) or (isinstance(n, ast.Attribute) and n.attr in names) for n in ast.walk(expr))
+
+
+def census_anchors(tree):
+    """The names that reach the repository: each module-level name whose value mentions one of them or __file__, and each CENSUS_ANCHORS
+    name the module does not assign at module level. A module that binds ROOT to a run folder (`ROOT = run_folder()`) has no repository
+    ROOT, so its ROOT is no anchor."""
+    values = {}  # module-level name -> the values assigned to it
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            values.setdefault(node.targets[0].id, []).append(node.value)
+    anchors = set(CENSUS_ANCHORS) - set(values)
+    grew = True
+    while grew:
+        grew = False
+        for name, vals in values.items():
+            if name not in anchors and any(census_mentions(v, anchors | {"__file__"}) for v in vals):
+                anchors.add(name)
+                grew = True
+    return anchors
+
+
+def census_call_locals(tree, anchors):
+    """id(call) -> the names a def binds to a value that reaches the repository, for each call inside that def: a helper's
+    `root = os.path.dirname(HERE)` reaches it as HERE does, and only inside that def. The innermost def's names win; a call in no def maps
+    to nothing."""
+    owner, assigns = {}, {}  # id(call) -> id of its innermost def; id(def) -> its single-name assignments
+    stack = [(tree, None)]
+    while stack:  # one pass over the tree, carrying the innermost def
+        node, fn = stack.pop()
+        if isinstance(node, ast.Call) and fn is not None:
+            owner[id(node)] = id(fn)
+        elif isinstance(node, ast.Assign) and fn is not None and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            assigns.setdefault(id(fn), []).append(node)
+        inner = node if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else fn
+        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+    names = {}
+    for key, nodes in assigns.items():
+        found, grew = set(), True
+        while grew:
+            grew = False
+            for node in nodes:
+                if node.targets[0].id not in found | anchors and census_mentions(node.value, anchors | found | {"__file__"}):
+                    found.add(node.targets[0].id)
+                    grew = True
+        names[key] = frozenset(found)
+    return {call: names.get(fn, frozenset()) for call, fn in owner.items()}
+
+
+def import_time_nodes(stmts):
+    """The nodes that run when a module with body `stmts` is imported: each statement outside a def, the class bodies, and what those hold.
+    A def's body and a lambda's body run later, so neither is yielded."""
+    for st in stmts:
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if isinstance(st, ast.ClassDef):
+            yield from import_time_nodes(st.body)
+            continue
+        stack = [st]
+        while stack:
+            node = stack.pop()
+            yield node
+            stack.extend(child for child in ast.iter_child_nodes(node)
+                         if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)))
+
+
+def import_time_closure(root, roots, folders):
+    """-> the repo files the roots import when they load, the roots included: the sibling of import_closure. Each module counts its
+    import-time imports (import_time_nodes, with imported_names on each import and call). The selector counts every import at any depth,
+    because its own lazy imports run in its functions. A module name counts only when it resolves under `folders`, as in import_closure."""
+    found, todo = set(roots), list(roots)
+    while todo:
+        rel = todo.pop()
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        nodes = ast.walk(tree) if rel == SELECTOR else import_time_nodes(tree.body)
+        for node in nodes:
+            if not isinstance(node, (ast.Import, ast.ImportFrom, ast.Call)):
+                continue
+            for name in imported_names(node):
+                hit = repo_module(root, name, folders)
+                if hit and hit not in found:
+                    found.add(hit)
+                    todo.append(hit)
+    return found
+
+
+def census_import_targets(node, stems):
+    """The tracked files a module-level import statement names, by stem (an import of a name the repository does not hold names none)."""
+    if isinstance(node, ast.Import):
+        names = [alias.name for alias in node.names]
+    elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+        names = [node.module] + [node.module + "." + alias.name for alias in node.names]
+    else:
+        return set()
+    return {rel for name in names for rel in stems.get(name.split(".")[-1], [])}
+
+
+def census_import_listers(trees, anchors, stems):
+    """The files that list the repository when imported: a module-level call that lists it (its root anchored), or a module-level import
+    of one that does, to the end of the import chain. A test file in this set reads the tree whenever it runs."""
+    lists, imports = set(), {}
+    for rel, tree in trees.items():
+        nodes = list(import_time_nodes(tree.body))
+        imports[rel] = {target for node in nodes for target in census_import_targets(node, stems)}
+        if any(isinstance(node, ast.Call) and census_anchored_listing(node, anchors[rel]) for node in nodes):
+            lists.add(rel)
+    grew = True
+    while grew:
+        grew = False
+        for rel in trees:
+            if rel not in lists and imports[rel] & lists:
+                lists.add(rel)
+                grew = True
+    return lists
+
+
+def census_anchored_listing(call, anchors):
+    """True when `call` lists a tree whose root reaches the repository (census_listing, census_anchored)."""
+    is_listing, root = census_listing(call)
+    return is_listing and census_anchored(root, anchors)
+
+
+def census_anchored(expr, anchors, local=frozenset()):
+    """True when an expression reaches the repository: an anchor name, a name `local` (bound in the def the expression sits in), `os.curdir`,
+    or the relative root '.'. An attribute reaches it by its attribute name, as a module's anchors do, never by a local name."""
+    if expr is None:
+        return False
+    for n in ast.walk(expr):
+        if isinstance(n, ast.Constant) and n.value == ".":
+            return True
+        if isinstance(n, ast.Name) and n.id in anchors | local | {"__file__"}:
+            return True
+        if isinstance(n, ast.Attribute) and (n.attr in anchors or (isinstance(n.value, ast.Name) and n.value.id == "os" and n.attr == "curdir")):
+            return True
+    return False
+
+
+def census_default(fn, name):
+    """The default expression of parameter `name` of `fn`, or None when it has none."""
+    positional = fn.args.posonlyargs + fn.args.args
+    for arg, default in zip(positional[len(positional) - len(fn.args.defaults):], fn.args.defaults):
+        if arg.arg == name:
+            return default
+    for arg, default in zip(fn.args.kwonlyargs, fn.args.kw_defaults):
+        if arg.arg == name:
+            return default
+    return None
+
+
+def census_listing(call):
+    """(True, root expression) for a call that lists a tree (the root None when it names none), else (False, None)."""
+    func = call.func
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+    if name in ("walk", "listdir", "scandir") and isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "os" \
+            and call.args:
+        return True, call.args[0]
+    if name == "rglob" and isinstance(func, ast.Attribute):
+        return True, func.value
+    if name in ("glob", "iglob") and call.args and any(
+            isinstance(n, ast.Constant) and isinstance(n.value, str) and "**" in n.value for n in ast.walk(call)):
+        return True, call.args[0]
+    if name in CENSUS_RUNNERS and call.args and isinstance(call.args[0], (ast.List, ast.Tuple)):
+        items = call.args[0].elts
+        if any(isinstance(i, ast.Constant) and i.value == "ls-files" for i in items):
+            for kw in call.keywords:
+                if kw.arg == "cwd":
+                    return True, kw.value
+            for index, item in enumerate(items[:-1]):
+                if isinstance(item, ast.Constant) and item.value == "-C":
+                    return True, items[index + 1]
+            return True, None
+    return False, None
+
+
+def census_hits(files):
+    """`files` maps each tracked .py path to its text. -> the set of test_*.py paths that list the repository's own files."""
+    trees = {}
+    for rel, text in files.items():
+        try:
+            trees[rel] = ast.parse(text)
+        except SyntaxError:
+            continue
+    anchors = {rel: census_anchors(tree) for rel, tree in trees.items()}
+    local_of = {rel: census_call_locals(tree, anchors[rel]) for rel, tree in trees.items()}  # a listing's root may be bound in its def
+    stems = {}
+    for rel in trees:
+        stems.setdefault(os.path.splitext(os.path.basename(rel))[0], []).append(rel)
+    defs = {rel: {f.name: f for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))} for rel, tree in trees.items()}
+    table = {}  # rel -> local name -> ("func", [(file, function)]) or ("module", [files])
+    for rel, tree in trees.items():
+        names = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                for alias in node.names:
+                    local = alias.asname or alias.name
+                    if alias.name in stems and node.module.split(".")[-1] != alias.name:
+                        names[local] = ("module", stems[alias.name])
+                    for source in stems.get(node.module.split(".")[-1], []):
+                        names.setdefault(local, ("func", []))[1].append((source, alias.name))
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    stem = alias.name.split(".")[-1]
+                    names[alias.asname or stem] = ("module", stems.get(stem, []))
+        table[rel] = names
+
+    def targets(call, rel):
+        func = call.func
+        if isinstance(func, ast.Name):
+            if func.id in defs[rel]:
+                return [(rel, func.id)]
+            kind = table[rel].get(func.id)
+            return kind[1] if kind and kind[0] == "func" else []
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            kind = table[rel].get(func.value.id)
+            if kind and kind[0] == "module":
+                return [(source, func.attr) for source in kind[1]]
+        return []
+
+    def entries(rel, calls, params):
+        """The calls that list a tree or call a function that might: (call, True, anchored, root parameters) for a listing,
+        (call, False, targets, params) for any other call."""
+        out = []
+        for call in calls:
+            is_listing, root = census_listing(call)
+            if is_listing:
+                names = {n.id for n in ast.walk(root) if isinstance(n, ast.Name)} if root is not None else set()
+                out.append((call, True, census_anchored(root, anchors[rel], local_of[rel].get(id(call), frozenset())),
+                            [p for p in params if p in names]))
+                continue
+            keys = targets(call, rel)
+            if keys:
+                out.append((call, False, keys, params))
+        return out
+
+    def reads(entry, rel, readers):
+        """CENSUS_ANCHORED when the call lists the repository, else the name of a parameter of its function its root comes from, else False."""
+        call, is_listing, data, params = entry
+        if is_listing:
+            return CENSUS_ANCHORED if data else next(iter(params), False)
+        for source, function in data:
+            reader = readers.get((source, function))
+            if reader is None:
+                continue
+            if reader == CENSUS_ANCHORED:
+                return CENSUS_ANCHORED
+            fn = defs[source][function]
+            for name in sorted(reader):
+                arg = next((kw.value for kw in call.keywords if kw.arg == name), None)
+                if arg is None:
+                    order = [a.arg for a in fn.args.posonlyargs + fn.args.args]
+                    if name in order and order.index(name) < len(call.args):
+                        arg = call.args[order.index(name)]
+                if arg is None:  # omitted: the parameter's default names the root
+                    default = census_default(fn, name)
+                    if default is not None and census_anchored(default, anchors[source]):
+                        return CENSUS_ANCHORED
+                    continue
+                if census_anchored(arg, anchors[rel]):
+                    return CENSUS_ANCHORED
+                if isinstance(arg, ast.Name) and arg.id in params:
+                    return arg.id
+        return False
+
+    index = {}  # (file, function) -> its entries, indexed once
+    for rel in trees:
+        for function, fn in defs[rel].items():
+            params = [a.arg for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs]
+            index[(rel, function)] = entries(rel, [n for n in ast.walk(fn) if isinstance(n, ast.Call)], params)
+    # Each reader only grows: CENSUS_ANCHORED, or the set of parameters its root comes from. A reader that flipped between two
+    # parameters on each pass would never settle.
+    readers = {}
+    grew = True
+    while grew:
+        grew = False
+        for key, ents in index.items():
+            for entry in ents:
+                found = reads(entry, key[0], readers)
+                current = readers.get(key, set())
+                if not found or current == CENSUS_ANCHORED:
+                    continue
+                if found == CENSUS_ANCHORED:
+                    readers[key] = CENSUS_ANCHORED
+                    grew = True
+                elif found not in current:
+                    readers[key] = current | {found}
+                    grew = True
+    listers = census_import_listers(trees, anchors, stems)  # a module whose import lists the repository, or imports one that does
+    hits = set()
+    for rel, tree in trees.items():
+        if not os.path.basename(rel).startswith("test_"):
+            continue
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+        if rel in listers or any(reads(entry, rel, readers) == CENSUS_ANCHORED for entry in entries(rel, calls, [])):
+            hits.add(rel)
+    return hits
+
+
+def census_files(root=REPO):
+    """-> {repo-relative path: text} for each .py file under root. A filesystem walk, not git ls-files: a red run's copy has no .git."""
+    files = {}
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in test_nowindow.SKIP_DIRS]
+        for name in names:
+            if name.endswith(".py"):
+                path = os.path.join(folder, name)
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    files[os.path.relpath(path, root).replace(os.sep, "/")] = handle.read()
+    return files
+
+
+# The entries of WHOLE_TREE_SUITES that census_hits does not find. The census stays static: it sees no call into another module's top
+# level, and no listing reached through a load_family alias (`_m.os.walk`). Each name here still lists the repository, or is kept on
+# the conservative side, so the queue runs it. Ratchet: a named suite that the census starts to find must leave this set.
+# copy-of: hooks/mutate_guard.py: the seven list entries the static census cannot see, a subset of WHOLE_TREE_SUITES; no pointer can name them
+CENSUS_BLIND_SUITES = frozenset((
+    "lint/test_report_guard_review.py",  # install_layout lists lint/ and hooks/ via a for-loop root (test:308); no census rule binds it
+    "merge/test_review_tally.py",  # imports test_merge, whose top level calls audit.cite_homes() (test_merge.py:48): lists output-styles/
+    "merge/test_lost_work.py",  # the same import-time listing, through test_merge.py:48
+    "merge/test_lane_lint.py",  # lane_lint, tool_key and tool_files walk the tool tree (merge_lane_lint.py, `_m.os.walk`) via load_family
+    "merge/test_ledger_out.py",  # kept: no in-process listing in a full run; child processes are not traced
+    "merge/test_merge_beat.py",  # kept: no in-process listing in a full run; its child job is not traced
+    "merge/test_combine_train.py",  # kept: no in-process listing in a full run (109 tests); its child merge runs are not traced
+))
+
+
+class WholeTreeCensus(unittest.TestCase):
+    """WHOLE_TREE_SUITES lists the suites that census_hits finds in the tracked tree, plus exactly CENSUS_BLIND_SUITES: a suite that lists
+    the repository's own files goes red on a file no Python import reaches (hooks/test_nowindow.py on a bare `gh` start in
+    merge/merge.py), so the queue always runs it. A listing inside a string is no read (merge/test_merge.py holds one, in a fixture)."""
+
+    def test_whole_tree_suites_are_the_suites_the_census_finds(self):
+        found = census_hits(census_files())
+        listed = set(whole_tree_suites())
+        self.assertEqual(sorted(found - listed), [],
+                         "WHOLE_TREE_SUITES must name each suite that lists the repository's own files; "
+                         "the census finds these and the list lacks them")
+        self.assertEqual(sorted(listed - found), sorted(CENSUS_BLIND_SUITES),
+                         "WHOLE_TREE_SUITES minus the census's finds must be CENSUS_BLIND_SUITES exactly "
+                         "(a named suite the census finds leaves the set)")
+        self.assertEqual(census_hits({"hooks/test_x.py": "S = '''os.walk(REPO)'''\n# os.walk(REPO)\n"}), set(),
+                         "a listing inside a string or a comment is no read")
+
+    # Named failure: hooks/test_checks_never_raise_reach.py lists hooks/ through the module it imports, whose top level lists HERE when
+    # it is imported. The census saw no read through that import.
+    def test_a_read_through_an_import_is_a_hit(self):
+        listing = {"hooks/mod_listing.py": "import os\nHERE = os.path.dirname(__file__)\nNAMES = os.listdir(HERE)\n"}
+        self.assertEqual(census_hits({**listing, "hooks/test_a.py": "import mod_listing\n"}), {"hooks/test_a.py"},
+                         "a test that imports a module whose top level lists the repository reads it")
+
+    # Controls: a listing in a def that nothing calls at import is no read at import, and a root that lists nothing is no read.
+    def test_a_listing_no_import_reaches_is_no_hit(self):
+        self.assertEqual(census_hits({"hooks/mod_def.py": "import os\nHERE = os.path.dirname(__file__)\n\n\ndef names():\n    return os.listdir(HERE)\n",
+                                      "hooks/test_b.py": "import mod_def\n"}), set(),
+                         "a listing in a def that no import-time code calls is no read at import")
+        unlisted = "import os\n\n\ndef test_root():\n    root = os.path.dirname(__file__)\n    return root\n"
+        self.assertEqual(census_hits({"hooks/test_d.py": unlisted}), set(), "a root that no listing reads is no read")
+
+    # Named failure: four suites list the repository through a root bound inside a def, and the census saw none of them. A root bound in
+    # a def reaches the repository as its value does.
+    def test_a_root_bound_in_a_def_from_the_file_lists_the_repository(self):
+        walk = "import os\n\n\ndef test_walks():\n    root = os.path.dirname(__file__)\n    return list(os.walk(root))\n"
+        self.assertEqual(census_hits({"hooks/test_c.py": walk}), {"hooks/test_c.py"},
+                         "a listing of a root bound in the def from __file__ reads the repository")
+        helper = ("import os\nHERE = os.path.dirname(__file__)\n\n\ndef tree(folder):\n    repo = os.path.dirname(HERE)\n"
+                  "    return os.listdir(os.path.join(repo, folder))\n\n\ndef test_names():\n    return tree('hooks')\n")
+        self.assertEqual(census_hits({"lint/test_e.py": helper}), {"lint/test_e.py"},
+                         "a listing of a root bound in the def from a module anchor (HERE) reads the repository")
+
+    # Control: a root named ROOT that a run folder binds is no repository root, so a listing under it reads no repository file.
+    def test_a_root_named_root_from_a_run_folder_is_no_hit(self):
+        run = "import os\nROOT = make_run_folder()\n\n\ndef test_lists():\n    base = os.path.join(ROOT, 'x')\n    return os.listdir(base)\n"
+        self.assertEqual(census_hits({"hooks/test_f.py": run}), set(),
+                         "a listing under a root named ROOT that a run folder binds reads no repository file")
+
+
+def successor_tree(name, selector_text=None):
+    """A scratch tree with the scope script as the successor of this one, and a selector stub: the script finds its selector by its own
+    location (`$(dirname ...)/../../hooks/mutate_guard.py`), so the stub sits at that path in the tree. Returns the script's path there.
+    `selector_text` is the stub's source; None runs the real selector. lint/layout.json is copied too, as the script reads it. The
+    selector runs under the hang stop, so hooks/_nowindow.py and bin/verdict are copied too: _nowindow loads bin/verdict beside its folder."""
+    tree = os.path.join(RUN_DIR, name)
+    tracked_tree.copy_tracked(tree, ".github/scripts")
+    os.makedirs(os.path.join(tree, "hooks"), exist_ok=True)
+    os.makedirs(os.path.join(tree, "lint"), exist_ok=True)
+    os.makedirs(os.path.join(tree, "bin"), exist_ok=True)
+    shutil.copy(os.path.join(REPO, "lint", "layout.json"), os.path.join(tree, "lint", "layout.json"))
+    shutil.copy(os.path.join(REPO, "hooks", "_nowindow.py"), os.path.join(tree, "hooks", "_nowindow.py"))
+    shutil.copy(os.path.join(REPO, "bin", "verdict"), os.path.join(tree, "bin", "verdict"))
+    if selector_text is not None:
+        with open(os.path.join(tree, SELECTOR), "w", encoding="utf-8") as f:
+            f.write(selector_text)
+    return os.path.join(tree, ".github", "scripts", "ci-scope.sh")
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class SuitesOutput(FlagAsserts, unittest.TestCase):
+    """The `suites` output: the space-padded list of the test suites this run runs, or `all` (every suite step runs). Each case names one
+    cause. A merge queue run with a proven base picks the suites its diff reaches, plus the whole-tree set. A run with no proven base, a
+    pull request, a schedule or a dispatch gets `all` (the fail-safe cases in class Scope)."""
+
+    def suites_of(self, got):
+        """The suites output as the script wrote it: a missing key reads as empty, so an absent output fails the assert that uses it."""
+        return got.get("suites", "")
+
+    def test_a_notes_only_queue_or_draft_run_with_a_proven_base_gives_the_whole_tree_set(self):
+        # Named failure: a queue run on a notes change picks nothing, and the selector's whole-tree suites are left out, so a suite that
+        # reads every path never runs on the queue. The set is WHOLE_TREE_SUITES, read by AST from the selector. A draft pull request
+        # (DRAFT=true) picks from its own diff the same way (decision push-skip-on-proven-tree): the draft's notes change gives the set too.
+        whole = whole_tree_suites()
+        self.assertTrue(whole, f"{SELECTOR} must name the suites every path reads (WHOLE_TREE_SUITES), and it names none")
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            for label, kw in (("a modified note", {"existing": ["decisions/some-record.md"]}), ("an added note", {})):
+                with self.subTest(event=event, note=label):
+                    got = run(["decisions/some-record.md"], event=event, base="auto", **mode, **kw)
+                    self.assertEqual(got.get("code"), "false", f"{label} on {event}: the flags must read a notes change first, got {got.get('code')!r}")
+                    suites = self.suites_of(got)
+                    self.assertNotEqual(suites, "all", f"{label} on {event} with a proven base gives the whole-tree set, not all")
+                    self.assertEqual(sorted(suites.split()), sorted(whole), f"{label} on {event}: suites must be the whole-tree set: {suites!r}")
+                    for name in whole:
+                        self.assertIn(f" {name} ", suites, f"{label} on {event}: each suite is written padded, with a space each side: {suites!r}")
+
+    # Named failure: a queue run or a draft pull request runs every suite for a .py change beside a docs note, so the suite that imports
+    # the changed module is run with the rest. The docs note is exempt from the "any non-.py path means all" rule (ci-scope.sh's case
+    # table), so both runs pick. Control: the ready run (the same diff, not a draft) keeps `all`, which shows the draft pick narrows it.
+    # The record arm (a record file beside the same change gives `all`) is pinned by the records loop of the case above.
+    def test_a_docs_note_beside_a_code_change_picks_its_suites_on_a_queue_or_draft_run(self):
+        changed = ["hooks/limits.py", "docs/decisions/some-record.md"]
+        existing = ["hooks/limits.py", "hooks/test_limits.py", "docs/decisions/some-record.md"]
+        texts = {"hooks/test_limits.py": "import limits\n"}
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            with self.subTest(event=event):
+                got = run(changed, event=event, base="auto", existing=existing, base_texts=texts, **mode)
+                self.assertEqual(got.get("code"), "true", f"precondition: the .py change sets code, so a docs note beside it is judged as a code run: {got.get('code')!r}")
+                suites = self.suites_of(got)
+                self.assertNotEqual(suites, "all", f"a {event} run picks its suites for a .py change beside a docs note, not all: {suites!r}")
+                self.assertIn(" hooks/test_limits.py ", suites, f"the {event} pick names the suite that imports the changed module: {suites!r}")
+        self.assertSuitesAll(run(changed, draft=False, existing=existing, base_texts=texts))  # control: the same diff on a ready pull request
+
+    def test_a_change_to_a_mapped_test_helper_picks_the_suite_that_reads_it(self):
+        # Named failure: a queue run on hooks/limits.py picks no suite, so hooks/test_limits.py, which imports it, never runs there.
+        # The padding pin: the first and the last suite are each written with a space either side.
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py", "hooks/test_limits.py"],
+                  base_texts={"hooks/test_limits.py": "import limits\n"})
+        suites = self.suites_of(got)
+        self.assertNotEqual(suites, "all", f"a mapped change on a proven base picks its suites, not all: {suites!r}")
+        self.assertIn(" hooks/test_limits.py ", suites, f"the suite that imports the changed module is picked: {suites!r}")
+        self.assertTrue(suites.startswith(" ") and suites.endswith(" "), f"the list is padded at both ends: {suites!r}")
+
+    def test_the_same_change_with_no_test_reading_it_picks_no_suite_by_name(self):
+        # Green control beside the case above: the change is the same, but no test imports it, so no suite of that name is picked.
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
+        self.assertNotIn(" hooks/test_limits.py ", self.suites_of(got), "a suite is named only when a test reads the changed path")
+
+    def test_an_unreadable_selector_exit_gives_all(self):
+        # Named failure: the selector exits 2 (its git diff or tracked-file read failed), and the script writes no picks: the run must
+        # then run every suite, on a queue run and on a draft pull request alike. The control stub exits 0 with no picks, so the run is
+        # not `all` for that reason alone.
+        script = successor_tree("exit2", "import sys\nsys.exit(2)\n")
+        quiet = successor_tree("exit0", "import sys\nsys.exit(0)\n")
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            with self.subTest(event=event):
+                got = run(["decisions/some-record.md"], event=event, base="auto", script=script, **mode)
+                self.assertSuitesAll(got)
+                got = run(["decisions/some-record.md"], event=event, base="auto", script=quiet, **mode)
+                self.assertNotEqual(self.suites_of(got), "all", "control: a selector that exits 0 with no picks gives no `all` by itself")
+
+    def test_a_silent_selector_stopped_as_a_hang_gives_all(self):
+        # Named failure: a selector that hangs (no output, no CPU) is stopped by the hang stop at VERDICT_HANG_SECONDS, never by a time
+        # cap (decision hang-stop), and a stopped selector gives every suite. The stub is silent for 20 s, then prints a pick: the hang
+        # stop ends it at 2 s and the run is `all`. A script that lets the selector run on reads the pick instead. `timeout=120` is this
+        # test's hang guard, well above the run. The control is a selector that prints its pick at once: that pick is used.
+        quiet = successor_tree("quiet", "print('hooks/test_late.py')\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=quiet, hang_seconds=2, timeout=120)
+        self.assertIn(" hooks/test_late.py ", self.suites_of(got), "control: a selector that prints its pick at once gives that pick")
+        silent = successor_tree("silent", "import time\ntime.sleep(20)\nprint('hooks/test_late.py')\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=silent, hang_seconds=2, timeout=120)
+        self.assertEqual(self.suites_of(got), "all", "a silent selector must be stopped by the hang stop at 2 s and give all; this one ran "
+                         "its 20 s to the end and its pick was used, so no hang stop ended it")
+
+    def test_a_selector_past_the_old_one_second_limit_keeps_its_pick(self):
+        # Named failure: a time cap on the selector gives every suite once the selector runs past it. CI_SCOPE_SELECTOR_LIMIT is the cap
+        # the script read before. It is set to 1 here and must do nothing: the stub is silent for 3 s, far under the default hang seconds,
+        # so no hang stop ends it, and its pick is used. The control is the same run with a selector that prints its pick at once.
+        quick = successor_tree("quick", "print('hooks/test_late.py')\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=quick, selector_limit=1, timeout=120)
+        self.assertIn(" hooks/test_late.py ", self.suites_of(got), "control: a selector that answers at once gives its pick")
+        slow = successor_tree("slow", "import time\ntime.sleep(3)\nprint('hooks/test_late.py')\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=slow, selector_limit=1, timeout=120)
+        self.assertIn(" hooks/test_late.py ", self.suites_of(got), "a selector past the old 1 s limit must keep its pick, not give all "
+                      "(no time cap)")
+
+    def test_a_change_to_the_selector_or_any_file_it_imports_gives_all(self):
+        # Named failure: an edit to the selector, or to a module it loads, changes what the selector picks, so the run can no longer
+        # trust the picks, and every suite runs. The closure is import_time_closure: each module's import-time imports, and every import
+        # at any depth in the selector itself. Not walked: a lazy import in any other module of the closure. hooks/_nowindow.py loads
+        # limits, guard_load_brake and guard_stream inside functions, and those run only when the disk watch is on, which CI never does.
+        # The CI selector run loads 5 repo modules, none of them those (measured with CI=true). ci-scope.sh's arm also lists
+        # hooks/cut_list.py and hooks/git_bash.py, which only a lazy import reaches: this walk does not check them, so they stay as extras.
+        closure = import_time_closure(REPO, [SELECTOR], ["hooks", "lint", "testing"])
+        self.assertIn(SELECTOR, closure)
+        self.assertGreater(len(closure), 1, "the selector imports at least one module of its own")
+        for p in sorted(closure):
+            with self.subTest(changed=p):
+                got = run([p], event="merge_group", base="auto", existing=[p])
+                self.assertSuitesAll(got)
+        # Green control: hooks/limits.py is outside the closure, so its change does not force `all`.
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
+        self.assertNotEqual(self.suites_of(got), "all", "control: a hooks module outside the selector's imports is not `all`")
+
+    def test_a_data_or_doc_change_beside_a_code_change_gives_all(self):
+        # Named failure: a code run whose diff also changes a data file or doc that product code may read and no suite names (a JSON
+        # data file, or a .md under agents/ or skills/) narrows to the picks of the .py change, so a product read of that file goes
+        # untested. Each data path is a modification of a file the base holds, paired with a .py change the selector maps. Green control:
+        # the .py change alone narrows the run. A draft pull request is a code run too: its pick is the queue's, and it gives `all` for
+        # the same paths. The README and the five records of ci-scope.sh's unmapped arm are paths no suite reads by name.
+        records = ("docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "docs/decisions/standing-merge-grant.md",
+                   "docs/decisions/auto-mode-owner-acts.md", "docs/debts/windows-merge-dead-pid-trees.md")
+        paths = ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md", "README.md", *records)
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            for data in paths:
+                with self.subTest(event=event, data=data):
+                    got = run(["hooks/limits.py", data], event=event, base="auto", existing=["hooks/limits.py", data], **mode)
+                    self.assertEqual(self.suites_of(got), "all", f"a changed path that product code may read and no suite names makes a code run run every suite on {event}: {self.suites_of(got)!r}")
+            got = run(["hooks/limits.py"], event=event, base="auto", existing=["hooks/limits.py"], **mode)
+            self.assertNotEqual(self.suites_of(got), "all", f"control on {event}: a .py change alone narrows the run, so the `all` above is the data path's doing")
+
+
 def suite_steps(text, job):
     """(name, if) of each step of `job` that runs a test suite (runs_suite), in file order."""
     return [(step_key(step, "name"), step_key(step, "if")) for step in step_blocks(job_block(text, job)) if runs_suite(step)]
+
+
+def suites_term(suite):
+    """The if: term every suite CI step carries (decision scope-queue-steps): the run takes the step when the suites output is `all`, or
+    lists the step's own suite, padded, so `lint/test_a.py` never matches `lint/test_ab.py`."""
+    return f"(needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' {suite} '))"
+
+
+class SuitesTermEvaluator(unittest.TestCase):
+    """The suites term, evaluated by this module's if: reader: the one home of the term's reading, which the step-pin cases in
+    test_checks_step_scope.py and test_windows_split.py reuse. Fixture strings only, no repo file."""
+
+    def taken(self, suites, suite="lint/test_a.py"):
+        return _IfParser(suites_term(suite), if_env({"suites": suites}, "merge_group")).parse()
+
+    def test_the_term_is_true_for_its_own_suite_padded_and_for_all(self):
+        self.assertTrue(self.taken(" lint/test_a.py "), "the step's own suite, listed and padded, takes the step")
+        self.assertTrue(self.taken(" lint/test_b.py lint/test_a.py lint/test_c.py "), "the step's suite in the middle of the list takes it")
+        self.assertTrue(self.taken("all"), "suites all takes every step")
+
+    def test_the_term_is_false_for_another_suite_and_for_a_name_that_only_starts_the_same(self):
+        self.assertFalse(self.taken(" lint/test_b.py "), "another suite does not take the step")
+        self.assertFalse(self.taken(" lint/test_ab.py "), "a longer name that starts the same does not take the step (the padding)")
+        self.assertFalse(self.taken(" lint/test_a.py.bak "), "a name with a suffix does not take the step (the padding)")
+        self.assertFalse(self.taken(""), "an empty output takes no step by name")
 
 
 @unittest.skipUnless(BASH, "bash not on PATH")
@@ -2417,10 +3436,13 @@ class ModTestsRunsEveryCheck(unittest.TestCase):
 # above stay about the base flags.
 LINT_FLAGS = ("lint_red_run", "lint_plan_refuter", "lint_ruling_kind", "lint_comment_narration")
 LINT_STEPS = {  # flag -> the `name:` of each step it controls in checks.yml
-    "lint_red_run": ("Red-run trailer",),
+    "lint_red_run": ("Red-run trailer", "Kept growth suite"),
     "lint_plan_refuter": ("Plan refuter line",),
     "lint_ruling_kind": ("Ruling kind check",),
     "lint_comment_narration": ("Comment narration check", "Copied lists check", "Time-pinned new-finding check"),
+}
+LINT_EXTRA = {  # step -> the condition it adds to its flag and pull request: a suite also skips a records-only change
+    "Kept growth suite": {"needs.scope.outputs.records_only_skip != 'true'"},
 }
 
 
@@ -2515,9 +3537,21 @@ class LintStepScope(unittest.TestCase):
 
 
 def conjuncts(value):
-    """The `&&` parts of one `${{ ... }}` expression, each stripped, as a set. None when the value is no such expression."""
+    """The `&&` parts of one `${{ ... }}` expression, each stripped of its grouping parentheses, as a set. None when the value is no such expression."""
     m = re.fullmatch(r"\$\{\{(.*)\}\}", value or "")
-    return None if m is None else {part.strip() for part in m.group(1).split("&&")}
+    return None if m is None else {part.strip().strip("()").strip() for part in m.group(1).split("&&")}
+
+
+def if_without_suites_term(value):
+    """The `${{ ... }}` value with the suites term a suite step ends in taken off (split.drop_suites_term, the one home of that read).
+    The term is a suite's own scope, which test_checks_step_scope.py checks, so the flag and pull-request conjuncts compare without it.
+    A value with no term comes back as it is. A value that is only the term comes back as it is too, so its flag is missing and the
+    comparison fails."""
+    m = re.fullmatch(r"\$\{\{(.*)\}\}", value or "")
+    if m is None:
+        return value
+    expr = split.drop_suites_term(m.group(1).strip())
+    return value if expr is None else f"${{{{ {expr} }}}}"
 
 
 class LintStepWorkflow(unittest.TestCase):
@@ -2550,7 +3584,8 @@ class LintStepWorkflow(unittest.TestCase):
             for name in names:
                 with self.subTest(step=name):
                     raw = self.step_if(name)
-                    self.assertEqual(conjuncts(raw), {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"},
+                    want = {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"} | LINT_EXTRA.get(name, set())
+                    self.assertEqual(conjuncts(if_without_suites_term(raw)), want,
                                      f"{name} must run on {flag} and on a pull request; its if: is {raw!r}")
 
     def test_the_scope_job_declares_each_lint_flag(self):
@@ -2927,13 +3962,14 @@ class WindowsGuardShards(unittest.TestCase):
     # The gate adds outputs and changes no other: each sample diff keeps the flags the pre-gate script set. The records-only short run
     # (RecordsOnlyShortRun) and the fast-PR flag are those outputs, so neither is a test flag and both stay out of the set. The fast-PR
     # flag is asserted on its own: these samples run on a base with no merge queue (run()'s default rules), so it reads "true".
+    # install_pr is the other flag this PR adds: with_install_pr derives it from `code`, the ready pull_request rule the script runs.
     def test_every_other_flag_keeps_its_value_for_the_sample_diffs(self):
         for paths, kw, want in SNAPSHOT_DIFFS:
             with self.subTest(paths=paths, kw=kw):
                 got = run(paths, **kw)
                 self.assertEqual(got.get(PR_FULL), "true", f"the fast-PR flag is not true off a queue base for {paths}: {got}")
                 have = sorted(n for n, v in got.items() if v == "true" and n not in ("windows_guard", split.SHORT_RUN_OUTPUT, PR_FULL))
-                self.assertEqual(have, sorted(want), f"a flag changed for {paths}: {got}")
+                self.assertEqual(have, with_install_pr(want), f"a flag changed for {paths}: {got}")
 
 
 # The merge and rest shards read the flags below. Each named path sets the merge or the rest flag, the one whose shard runs the suite
@@ -3240,6 +4276,63 @@ class DataFileReads(unittest.TestCase):
                          "a name in a comment, a docstring, a longer message or a multi-line string counted as a read")
 
 
+class LoaderReads(unittest.TestCase):
+    """loaded_reads: a module loads a row by its path when the literal reaches an open, a Path or a spec in that module. A literal in
+    a message, a copy list, an unused name or another def's name is no load. The shapes are the repo's own: push-skip's join named
+    then handed to a spec, guard_stream's starred tuple, merge_lane_lint's split string, sweep's direct join, and mutate_guard's copy list."""
+
+    NIGHTLY, TOUCHED = ".github/scripts/nightly-skip.py", ".github/scripts/touched-tests.py"
+
+    def loaded(self, files, paths):
+        with tempfile.TemporaryDirectory(dir=RUN_DIR) as d:
+            for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                with open(os.path.join(d, rel), "w", encoding="utf-8") as f:
+                    f.write(text)
+            return loaded_reads(d, list(files), paths)
+
+    def test_a_literal_that_reaches_an_open_or_a_spec_counts_as_loaded(self):
+        files = {
+            "actions/push-skip/push-skip.py": ('import importlib.util\n'
+                                               'NIGHTLY_SKIP = os.path.join(ROOT, ".github", "scripts", "nightly-skip.py")\n'
+                                               'spec = importlib.util.spec_from_file_location("nightly_skip", NIGHTLY_SKIP)\n'),
+            "hooks/guard_stream.py": ('TAIL = (".github", "scripts", "touched-tests.py")\n'
+                                      'def heavy(root):\n'
+                                      '    path = os.path.join(root, *TAIL)\n'
+                                      '    if os.path.isfile(path):\n'
+                                      '        with open(path, encoding="utf-8") as f:\n'
+                                      '            return f.read()\n'),
+            "merge/merge_lane_lint.py": ('SELECTOR = ".github/scripts/touched-tests.py"\n'
+                                         'def load(wt):\n'
+                                         '    return spec_from_file_location("sel", os.path.join(wt, *SELECTOR.split("/")))\n'),
+            "janitor/sweep.py": ('spec = spec_from_file_location("t", os.path.join(root, ".github", "scripts", "touched-tests.py"))\n'),
+        }
+        got = self.loaded(files, [self.NIGHTLY, self.TOUCHED])
+        self.assertEqual(got, {self.NIGHTLY: ["actions/push-skip/push-skip.py"],
+                               self.TOUCHED: ["hooks/guard_stream.py", "janitor/sweep.py", "merge/merge_lane_lint.py"]},
+                         "a path that reaches an open or a spec in its own module was not counted as loaded")
+
+    def test_a_message_a_copy_list_an_unused_name_and_another_defs_name_are_no_load(self):
+        files = {
+            "hooks/message.py": ('EXPECTED = "touched-tests.py"\n'
+                                 'def explain():\n'
+                                 '    print("run touched-tests.py again")\n'
+                                 '    return "the selector is " + EXPECTED\n'),
+            "hooks/copy_list.py": ('COPY = (os.path.join(".github", "scripts", "touched-tests.py"),)\n'
+                                   'def lay_out(root, checkout):\n'
+                                   '    for rel in COPY:\n'
+                                   '        shutil.copy(os.path.join(checkout, rel), os.path.join(root, os.path.dirname(rel)))\n'),
+            "hooks/scoped.py": ('def named():\n'
+                                '    name = "touched-tests.py"\n'
+                                '    return name\n'
+                                'def read(name):\n'
+                                '    with open(name) as f:\n'
+                                '        return f.read()\n'),
+        }
+        self.assertEqual(self.loaded(files, [self.TOUCHED]), {},
+                         "a message, a copy list, an unused name or another def's name was counted as a load")
+
+
 @unittest.skipUnless(BASH, "bash not on PATH")
 class FastPrFlag(unittest.TestCase):
     """The fast-PR flag pr_full (plan D of the queue builds). It is false on a draft pull_request (whatever the rules read says) and on a pull_request
@@ -3449,6 +4542,61 @@ class ReadyRunOnTheQueue(unittest.TestCase):
         expr = self.jobs["ci-done"]["if"]
         self.assertTrue(split.eval_with(expr, "pull_request", flags, default="false", draft=False, action="ready_for_review"),
                         f"ci-done skips the ready run on a queued base: if {expr}, flags {flags}")
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class InstallPrFlag(unittest.TestCase):
+    """install_pr (ci-scope.sh): true on a ready pull_request whose run sets the code flag, and on one whose diff is empty or unreadable.
+    False on a draft pull_request and on every other event. It reads no path list and no queue rule, so the same run gives the same value on
+    a base with a merge queue (checks.yml's checks-install-checkout, -2 and -3 read it beside pr_full)."""
+
+    # Named failure: a ready run that changes a code file outside any list leaves the three install-checkout jobs to the queue, so the suite
+    # first runs on the merge group. The first assert proves the run sets `code`, so the case tests the code flag, not a path. Both rule sets:
+    # a base with a queue is the case the flag exists for.
+    def test_a_ready_pull_request_changing_code_outside_any_list_sets_install_pr_true(self):
+        for label, rules in (("a base with a merge queue", QUEUE_RULES), ("a base with no queue", PLAIN_RULES)):
+            with self.subTest(rules=label):
+                got = run(["settings.json"], rules=rules)
+                self.assertEqual(got.get("code"), "true",
+                                 f"a ready pull request that changes settings.json on {label}: code is {got.get('code')!r}")
+                self.assertEqual(got.get(INSTALL_PR), "true",
+                                 f"a ready pull request that changes settings.json on {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: a ready run whose diff is unreadable or empty leaves the suite off, although this script could not read what the pull
+    # request changed. A heavy job is never skipped on a diff the script could not read.
+    def test_an_unreadable_or_empty_diff_on_a_ready_pull_request_sets_install_pr_true(self):
+        for label, kw in (("an unreadable diff", dict(paths=["README.md"], base="")), ("an empty diff", dict(paths=[]))):
+            with self.subTest(diff=label):
+                got = run(**kw)
+                self.assertEqual(got.get(INSTALL_PR), "true", f"a ready pull request with {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: a draft run sets the flag on, so a draft that changes code runs the suite before its review. The first assert proves
+    # the run sets `code`, so the draft is the only reason the flag is false.
+    def test_install_pr_is_false_on_a_draft_pull_request(self):
+        for label, rules in (("a base with a merge queue", QUEUE_RULES), ("a base with no queue", PLAIN_RULES)):
+            with self.subTest(rules=label):
+                got = run(["install.sh"], draft=True, rules=rules)
+                self.assertEqual(got.get("code"), "true", f"a draft that changes install.sh on {label}: code is {got.get('code')!r}")
+                self.assertEqual(got.get(INSTALL_PR), "false",
+                                 f"a draft that changes install.sh on {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: a ready run that changes only docs sets the flag on, so the suite runs on every docs pull request. The first assert
+    # proves the run sets no `code`. docs/guide.md is a docs file outside every records folder, so it is not a records-only run either.
+    def test_install_pr_is_false_on_a_ready_docs_only_pull_request(self):
+        for label, rules in (("a base with a merge queue", QUEUE_RULES), ("a base with no queue", PLAIN_RULES)):
+            with self.subTest(rules=label):
+                got = run(["docs/guide.md"], rules=rules)
+                self.assertEqual(got.get("code"), "false", f"a ready docs-only pull request on {label}: code is {got.get('code')!r}")
+                self.assertEqual(got.get(INSTALL_PR), "false",
+                                 f"a ready docs-only pull request on {label}: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+    # Named failure: a push or a merge group writes the flag on, so install_pr reads as a ready pull request's flag on every run, though the
+    # script writes it for a ready pull request only.
+    def test_install_pr_is_false_on_a_push_and_on_a_merge_group(self):
+        for event, kw in (("push", dict(proven=True)), ("merge_group", {})):
+            with self.subTest(event=event):
+                got = run(["install.sh"], event=event, **kw)
+                self.assertEqual(got.get(INSTALL_PR), "false", f"a {event} that touches install.sh: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
 
 
 if __name__ == "__main__":

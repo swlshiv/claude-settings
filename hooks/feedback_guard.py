@@ -189,7 +189,7 @@ state file that predates the key counts every item there as judged. One model ca
 all new items (`invoke_model`, the feedback guard row's model and effort, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
 compares each item's owner message by meaning with at most REPEAT_MAX candidates (REPEAT_SHARES per
 source) of REPEAT_CUT
-characters: roadmap steps at the local ref (one `git grep`, never fetched), the layout's backlog files
+characters: roadmap steps at the local `origin` record-branch ref (one bounded `git cat-file --batch`, never fetched), the layout's backlog files
 in the working tree, this inbox's blocks, and the blocks of the REPEAT_INBOXES newest other
 inboxes whose sidecar `<sid>.inbox.repo` (local_time.bind_repo) names a folder in this repo. Each item
 has its own candidate list: the judge drops the step, debt, note file, todo or old notes file the item's home names
@@ -224,7 +224,8 @@ if LINT not in sys.path:
 import _transcript  # noqa: E402  the one home of the transcript readers and the owner-record test
 import local_time  # noqa: E402  the one home of the inbox paths
 import report_guard  # noqa: E402  the one home of the Stop output and its correction line
-import override  # noqa: E402  the one home of the roadmap record ref and folder
+import override  # noqa: E402  the one home of the lane's session ids and the fired-task note
+import ruled_store  # noqa: E402  lint/ruled_store.py, the one home of a step file's path
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
 import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
@@ -257,7 +258,6 @@ REPO_PAUSED = re.compile(
     % (_PAUSE_DATE, _PAUSE_TIME, _PAUSE_TIME, _PAUSE_ZONE, _PAUSE_DATE))
 REPO_PAUSED_FIELD = re.compile(r"(?<!\S)paused:")
 STEP_HOME = re.compile(r"step:([A-Za-z0-9_-]+)")
-STEP_PATH = override.STEP_DIR + "%s.json"  # where a `step:<slug>` home resolves, as a blob on some ref
 NOT_A_GRANT = "not-a-grant"  # the home of a [note] that says its grant word is no grant
 NOT_PAGE_FORM = "not-page-form"  # the home of a [note] that says its waiting-page comment is not page form (rule page-form-to-template)
 # A chat answer to waiting-page item n: `<n> <letter>` (a to h), an optional parenthetical, one per
@@ -691,7 +691,7 @@ class Homes:
         try:
             step = step_home(rest) if kind == "task" else None
             if step:  # steps hold tasks, so only a task may name one; the step file is the proof
-                err, held = self._held(STEP_PATH % step.group(1))
+                err, held = self._held(ruled_store.step_path(step.group(1)))
                 if held:
                     return None
                 return "%s [task] %s" % (item_id, err) if err else (
@@ -777,7 +777,7 @@ class Homes:
                 if it[1].startswith(("[ruling]", "[task]")):
                     kind = it[1][1:it[1].index("]")]
                     step = step_home(it[1]) if kind == "task" else None
-                    path = STEP_PATH % step.group(1) if step else home_path(it[1])
+                    path = ruled_store.step_path(step.group(1)) if step else home_path(it[1])
                     form = not step
                 elif it[3] and it[1].startswith("[note]"):  # a closed note: the file or step a close names
                     word = home_word(it[1])
@@ -785,7 +785,7 @@ class Homes:
                             or ruling_home._unwrap(word) == ruling_home.PROCESS_ONLY):
                         continue
                     step = step_home(it[1])
-                    path, kind, form = STEP_PATH % step.group(1) if step else home_path(it[1]), None, False
+                    path, kind, form = ruled_store.step_path(step.group(1)) if step else home_path(it[1]), None, False
                 else:
                     continue
                 if os.path.isabs(path):  # an absolute path is read in its own repo
@@ -813,7 +813,7 @@ class Homes:
             return self._closed_reason(item_id)
         step = step_home(rest)
         try:
-            err, held = self._held(STEP_PATH % step.group(1) if step else home_path(rest), True)
+            err, held = self._held(ruled_store.step_path(step.group(1)) if step else home_path(rest), True)
             if err:
                 return "%s [note] %s" % (item_id, err)
             if held:
@@ -834,9 +834,10 @@ class Homes:
         so, as filed_numbers does. One cat-file per step, asked once."""
         key = (branch, slug)
         if key not in self._templated:
-            run = ruling_home._run_git(root, ["cat-file", "-p", "refs/remotes/origin/%s:%s" % (branch, STEP_PATH % slug)])
+            path = ruled_store.step_path(slug)
+            run = ruling_home._run_git(root, ["cat-file", "-p", "refs/remotes/origin/%s:%s" % (branch, path)])
             if run.returncode != 0:
-                self.skip_form = "no step file %s at origin/%s" % (STEP_PATH % slug, branch)
+                self.skip_form = "no step file %s at origin/%s" % (path, branch)
                 self._templated[key] = None
             else:
                 self._templated[key] = TEMPLATE_DIR in run.stdout
@@ -1541,19 +1542,28 @@ def page_form_problem(text, items, homes, pages, session):
 
 
 def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", session=None):
-    out, seen = [], {}
+    out, seen, copies, k = [], {}, {}, {}
     blocks = place_spares(blocks, burst)
     if homes is not None:
         homes.prefetch(blocks)
     for n, b in enumerate(blocks):
+        copies.setdefault((b["stamp"], norm(b["text"])), []).append(n)
+    for n, b in enumerate(blocks):
         text = norm(b["text"])
-        seen[text] = seen.get(text, 0) + 1
-        if not b["items"] and n in burst:
+        # A heading repeated with the same stamp and quote is one message: an item under any copy covers it,
+        # the first copy reports it once, and every copy takes the first copy's place among distinct messages (k).
+        same = copies[(b["stamp"], text)]
+        if n == same[0]:
+            seen[text] = seen.get(text, 0) + 1
+            k[n] = seen[text]
+        k[n] = k[same[0]]
+        if n == same[0] and any(i in burst for i in same) and not any(blocks[i]["items"] for i in same):
             out.append(no_items_problem(b, inbox, homes.homes_line() if homes is not None else ""))
         grant = is_grant(text)
-        for found in (answer_problem(b, text, seen[text], homes, pages),
-                      grant_problem(b, text, [item(ln) for ln in b["items"]]),
-                      page_form_problem(text, [item(ln) for ln in b["items"]], homes, pages, session)):
+        merged = [item(ln) for i in same for ln in blocks[i]["items"]]
+        for found in (answer_problem(b, text, k[n], homes, pages),
+                      grant_problem(b, text, merged) if n == same[0] else None,
+                      page_form_problem(text, merged, homes, pages, session) if n == same[0] else None):
             if found:
                 out.append(found)
         for ln in b["items"]:
@@ -1564,16 +1574,16 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
                 out.append("%s needs `[kind] -> home`, kind one of %s%s" % (
                     it[0], ", ".join(KINDS), paused_ignored(it[1]) if it[1].startswith("[repo]") else ""))
             elif it[1].startswith("[page]"):
-                found = None if it[3] else page_problem(it[0], it[1], text, seen[text], b["stamp"], pages, homes)
+                found = None if it[3] else page_problem(it[0], it[1], text, k[n], b["stamp"], pages, homes)
                 if found:
                     out.append(found)
             elif it[1].startswith("[repo]"):
-                found = None if it[3] else repo_problem(it[0], it[1], text, seen[text], b["stamp"], pages)
+                found = None if it[3] else repo_problem(it[0], it[1], text, k[n], b["stamp"], pages)
                 if found:
                     out.append(found)
             elif it[1].startswith("[question]"):
                 if (pages is not None and not it[3] and home_word(it[1]).rstrip(".,;:").lower() == KIND_WORDS["question"]
-                        and not pages.replied(text, seen[text], b["stamp"])):
+                        and not pages.replied(text, k[n], b["stamp"])):
                     out.append("%s is marked %s, and the transcript shows no reply after the owner's message at %s:"
                                " write the answer in the reply, then end the turn again"
                                % (it[0], KIND_WORDS["question"], b["stamp"]))
@@ -1659,31 +1669,23 @@ def new_items(blocks, judged):
 
 
 def roadmap_candidates(root):
-    """[(ref, label, text)] for each step record at the local roadmap ref, from one `git grep` that
-    prints every line of every step. Steps whose status is not `done` come first, so the share keeps
-    every open step. No ref, no hit or a git error: none."""
-    run = ruling_home._run_git(root, ["grep", "-I", "-e", ".", override.STEP_REF, "--", override.STEP_DIR])
-    if run.returncode != 0:
+    """[(ref, label, text)] for each step record of the record branch, read by lint/ruled_store.py step_records, the
+    one reader. Steps whose status is not `done` come first, so the share keeps every open step. A record with no
+    title, why or note text, a file that is no JSON object, a record branch that is absent or a failed read: none."""
+    import ruled_store  # lint/ruled_store.py, the one reader of the step folder
+    records, state, _bad = ruled_store.step_records(root, ruling_home.GIT_TIMEOUT)
+    if state != "ok":
         return []
-    files, prefix = {}, override.STEP_REF + ":"
-    for ln in run.stdout.split("\n"):
-        if ln.startswith(prefix):
-            path, _, text = ln[len(prefix):].partition(":")
-            files.setdefault(path, []).append(text)
     out, done = [], set()
-    for path in sorted(files):
-        try:
-            step = json.loads("\n".join(files[path])) if path.endswith(".json") else None
-        except ValueError:
-            continue
-        parts = [step[k] for k in ("title", "why", "note") if isinstance(step.get(k), str)] \
-            if isinstance(step, dict) else []
+    # Sort by file path, not slug: a path sort puts `a-b.json` and `a.b.json` before `a.json`, and the share cut keeps that order.
+    for slug in sorted(records, key=lambda s: s + ".json"):
+        step = records[slug]
+        parts = [step[k] for k in ("title", "why", "note") if isinstance(step.get(k), str)]
         if parts:
-            slug = os.path.basename(path)[:-len(".json")]
             out.append(("roadmap:" + slug, squash(parts[0], 60), squash(" ".join(parts))))
             if step.get("status") == "done":
                 done.add(out[-1][0])
-    return sorted(out, key=lambda c: c[0] in done)  # stable: slug order within open and within done
+    return sorted(out, key=lambda c: c[0] in done)  # stable: file-path order within open and within done
 
 
 def line_candidates(path, prefix):
@@ -1924,6 +1926,9 @@ def judge_stop(homes, inbox, blocks, judged):
         placed = mark_items(inbox, blocks, hits) if hits else set()
     except Exception as e:
         return [], not_checked(" ".join(str(e).split()) or type(e).__name__)
+    home = sys.modules.get("decision_watch")
+    if why is not None and home and home.judge_alert():  # a failed judge call: the shared alert says so, so no second line does
+        why = None
     return [flag_text(*h, h[0] in placed) for h in hits], (None if why is None else not_checked(why))
 
 

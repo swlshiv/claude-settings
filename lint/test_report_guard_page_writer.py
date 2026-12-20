@@ -7,7 +7,8 @@ sessions send to the page writer is refused as "the page writer is not known to 
 delivered in the same turn.
 
 The same-turn cases run on a fixture repo whose extras file names FIXTURE_WRITER, so they hold whatever this repo's own
-extras file names. The one case that reads this repo's real .claude/layout-extras.json reads only its key. The desktop
+extras file names. The one case that reads this repo's real .claude/layout-extras.json checks that the key is retired
+and that the live lease names the writer (LeaseWriterTests). The desktop
 cases (DesktopSendTests, PeerSenderTests) build fixture repos through the same make_repo, and their extras file names
 DESKTOP_WRITER. The run folder, the send and transcript helpers come from lint/test_report_guard.py, the one home.
 The unknown-writer refusal names the repo's page-writer key and its extras file (UnknownWriterRemedyTests). On the key
@@ -100,7 +101,7 @@ class PickFixture(trg.SameTurnWriter):
     and the desktop cases (one home). A TestCase mixes it in. make_repo is QuestionReachesPageTests' fixture repo: an
     extras file that names the waiting page and, when given, the page writer."""
 
-    PICK = trg.QuestionReachesPageTests.PICK
+    PICK = trg.QuestionReachesPageTests.CHAT_PICK  # the chat form a counted send to the writer requires
     reply = trg.QuestionReachesPageTests.reply
     make_repo = trg.QuestionReachesPageTests.make_repo
     PAGE = trg.QuestionReachesPageTests.PAGE
@@ -125,6 +126,13 @@ class PickFixture(trg.SameTurnWriter):
         refusal, _note = trg.RG.question_problem(records, records[len(before) + 1:], text, hook)
         return refusal
 
+    def real_root(self):
+        """This repo's root, the folder above lint/. Its extras file is read as it stands, and only its key is read."""
+        root = os.path.dirname(HERE)
+        self.assertTrue(os.path.isfile(os.path.join(root, ".claude", "layout-extras.json")),
+                        "scope: this repo has no .claude/layout-extras.json")
+        return root
+
 
 class PageWriterTests(PickFixture, unittest.TestCase):
     """A fixture repo whose extras file names FIXTURE_WRITER, checked against a same-turn send. The send is
@@ -144,13 +152,6 @@ class PageWriterTests(PickFixture, unittest.TestCase):
             json.dump(keys, handle)
         return root
 
-    def real_root(self):
-        """This repo's root, the folder above lint/. Its extras file is read as it stands, and only its key is read."""
-        root = os.path.dirname(HERE)
-        self.assertTrue(os.path.isfile(os.path.join(root, ".claude", "layout-extras.json")),
-                        "scope: this repo has no .claude/layout-extras.json")
-        return root
-
     def repo_and_writer(self):
         """The fixture repo's root and the page writer its extras file names. The key is read back first, so a
         writer read says nothing about another file."""
@@ -166,15 +167,6 @@ class PageWriterTests(PickFixture, unittest.TestCase):
         """A claude-artifacts db call on the items collection of the page at `url`. Its input's action says update, so
         only the tool name's verb tells a read from a write."""
         return self.call(name, {"action": "update", "collection": "items", "url": url, "doc_id": "q1", "data": {}})
-
-    def test_rw_key_names_a_send_id_for_this_repo(self):
-        # Catches: this repo's layout-extras.json going back to `none` or to a value no send can match. The owner ruled
-        # the `none` reason gone and ruled a session id as a one-time stopgap (owner, 16:18 CST Dec 11
-        # 2026, "still do session id for now as a one time bandaid"). The test pins the id's shape, not the id: a
-        # rotation changes the id and must not turn this red. When the owner retires the key, re-point this case.
-        writer = layout.page_writer_key(self.real_root())
-        self.assertRegex(writer or "", r"^(local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|session_[A-Za-z0-9]+)$",
-                         "this repo's layout-extras.json page-writer is not a session send id: %r" % writer)
 
     def test_rw_green_send_to_the_key_writer_is_not_refused(self):
         # Catches: a delivered send to the page writer refused as "the page writer is not known to this session" when
@@ -439,6 +431,19 @@ class LeaseWriterTests(PickFixture, unittest.TestCase):
         self.assert_row(root, LEASE_ID)
         refusal = self.question_refusal(root, [])
         self.assertIn(LEASE_ID, refusal, "the refusal with no key does not name the live lease's send id %s: %s" % (LEASE_ID, refusal))
+
+    def test_lw_red_this_repo_key_is_retired_and_the_live_lease_names_the_writer(self):
+        # Catches: this repo's extras file holding a page-writer key again, under any value, so the key path decides where
+        # the live lease already names the writer. The owner retired the key (owner, 23:25 CST Dec 12 2026, decision
+        # questions-go-to-owner). The lease is a fixture: this repo's own lease ref is live state, so it is never read.
+        root = self.real_root()
+        self.assertIsNone(layout.page_writer_key(root), "this repo's layout-extras.json names a page writer: the key is not retired")
+        self.assertFalse(layout.page_writer_is_none(root), "this repo's layout-extras.json sets the page-writer key to none: not retired")
+        lease = self.lease_root("retired_key", live_lease(), writer=self.NO_KEY)
+        self.assert_row(lease, LEASE_ID)
+        refusal = self.question_refusal(lease, [])
+        self.assertIn(LEASE_ID, refusal, "with the key retired, the refusal does not name the live lease's send id %s: %s"
+                      % (LEASE_ID, refusal))
 
     def test_lw_red_a_lease_with_no_id_gives_the_holder_wording_when_the_key_is_unusable(self):
         # Catches: a held lease with no send id and no usable key refused with no line about its holder. The key still

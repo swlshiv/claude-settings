@@ -1,0 +1,1 @@
+- brake-team-spawns-unmeasured: `SPAWN_TOOLS` in `mods/session-board/hooks/lib.mjs` covers `Agent` and `Task` only, so the wind-down line reads no other spawn. Team spawns are unmeasured. Seen: 2026-12-13 x1

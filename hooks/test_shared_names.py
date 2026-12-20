@@ -16,6 +16,9 @@ from here, so its UserPromptSubmit path loads no guard module. No other file hol
 
 It also holds `BRIEF_FIELDS`, the header fields every agent brief carries. Its cases read the tuple and check it
 against the items roles-brief-contents asks a brief to carry. The brief template's own case reads it from here too.
+
+It also holds `WIDENING_DEFINITION`, the three sentences that define widening. The reply and call judges' prompts carry
+it verbatim, and its case reads the three anchor phrases from here.
 """
 
 import ast
@@ -644,6 +647,28 @@ def case_brief_fields_cover_the_brief_contents_in_rule_order():
     return True, "every roles-brief-contents item has a field, in the rule's order"
 
 
+# The three sentences that define widening sit in one constant, shared_names.WIDENING_DEFINITION, which the reply and call
+# judges' prompts carry verbatim. The anchors are phrases those sentences keep. The repo's name is the full slug the
+# sentence prints, so the last anchor is built from SETTINGS_REPO.
+def _widening_definition():
+    """shared_names.WIDENING_DEFINITION, or None while the name is missing or is not a string."""
+    value = getattr(_shared(), "WIDENING_DEFINITION", None)
+    return value if isinstance(value, str) else None
+
+
+def case_widening_definition_holds_the_three_sentences():
+    definition = _widening_definition()
+    if definition is None:
+        return False, "shared_names has no WIDENING_DEFINITION string, so the widening sentences have no one home"
+    if not definition.strip():
+        return False, "WIDENING_DEFINITION is blank"
+    anchors = ("Widening means", "every repo gets alike", "names only " + _shared().SETTINGS_REPO)
+    missing = [anchor for anchor in anchors if anchor not in definition]
+    if missing:
+        return False, "WIDENING_DEFINITION has no sentence with %r" % (missing[0],)
+    return True, "WIDENING_DEFINITION holds the three widening sentences"
+
+
 CASES = [
     ("(a) shared_names.py exists", case_module_exists),
     ("(a) shared_names.py imports only the standard library", case_stdlib_only),
@@ -690,6 +715,8 @@ CASES = [
      case_brief_fields_is_a_tuple_of_names),
     ("(r2) BRIEF_FIELDS has a field for each item roles-brief-contents asks a brief to carry, in the rule's order",
      case_brief_fields_cover_the_brief_contents_in_rule_order),
+    ("(s) shared_names holds WIDENING_DEFINITION: a non-empty string with the three widening sentences",
+     case_widening_definition_holds_the_three_sentences),
 ]
 
 

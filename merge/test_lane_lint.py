@@ -54,8 +54,8 @@ import test_idle_prs as idle  # noqa: E402  the idle-red fake host (IdleHost) an
 from test_merge import LANE_LINT_MARKER, NOT_OWNER, lint_comment  # noqa: E402  the lint comment's one form, in test_merge.py (decision lanes-run-no-full-ci-job)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import merge  # noqa: E402
-from shared_names import GH_DEFAULT_LOGIN  # noqa: E402  the owner's login (hooks/shared_names.py): the token's login and the name a "will not count" line gives
-from hook_catalog import PAGE as CATALOG_PAGE, CONCEPTS_DIR, is_generated_page  # noqa: E402  the generated index page the wide clash read drops, and its one list (lint/hook_catalog.py)
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN  # noqa: E402  the owner's login and its fallback (hooks/shared_names.py): the tokens' logins, and the name a "will not count" line gives
+from hook_catalog import PAGE as CATALOG_PAGE, CONCEPTS_DIR, CONCEPT_BEGIN, CONCEPT_END, is_concept_page, is_generated_page  # noqa: E402  the generated index page the wide clash read drops, the concept block's markers, and their one list (lint/hook_catalog.py)
 sys.path.append(os.path.join(HERE, "..", "janitor"))  # noqa: E402  janitor/sweep.py: the sweep a lane lint runs under a full floor
 import sweep  # noqa: E402
 REAL_SWEEP_REPO = sweep.sweep_repo  # read before any case patches it: the real-sweep case puts it back
@@ -67,7 +67,7 @@ import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wa
 import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): the lane lint reads the drives first
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
 import _nowindow  # noqa: E402  the one home of the hang stop's default (HANG_SECONDS_DEFAULT, hooks/_nowindow.py)
-from workflow_steps import CHECKS_SUITE_JOBS, job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
+from workflow_steps import CHECKS_SUITE_JOBS, job_block, job_re, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 import mutate_shared  # noqa: E402  the one home of a mutation test run's report (hooks/mutate_shared.py format_report)
 from test_cheap_lints import ALSO_FAILS_ON_BASE, BASE_NOT_READ, PASSES_ON_BASE  # noqa: E402  the three base phrases, one home: lint/test_cheap_lints.py BaseRun
 
@@ -82,6 +82,7 @@ def setUpModule():
 
 PASSING = [("PASS", "record slugs"), ("PASS", "ste lint")]
 FAILING = [("PASS", "record slugs"), ("FAIL", "comment narration")]
+DISK_TEXT = "DISK home: 3.0 GB free of 100 GB, under the stop floor: sweep with python3 ~/.claude/janitor/sweep.py --root <repo> --attended --fast"  # the line bin/verdict prints for its disk stop (exit 28): a stop, not a tool missing
 UNKNOWN = [("PASS", "record slugs"), ("unknown", "shellcheck")]
 HANG_TEXT = "HANG hang-probe rc=124 no output or CPU for 600s, stopped (601.2s) log=verdict.log"  # the line bin/verdict prints for its hang stop; the numbers are a stub's
 # The drift line bin/ste-changed prints under the pin note's variable: PIN_NOTE_MARKER, then this text.
@@ -400,12 +401,10 @@ def real_mutate_job():
     return body, shlex.split(run_body(step).strip())[1]
 
 
-def job_cap(body, job=MUTATE_JOB):
-    """The job's own timeout-minutes. Its keys sit at four spaces; a step's cap sits deeper."""
-    m = re.search(r"^    timeout-minutes:[ \t]*(\d+)", body, re.M)
-    if m is None:
-        raise AssertionError("job %s has no timeout-minutes of its own" % job)
-    return int(m.group(1))
+def with_cap(body, minutes):
+    """The job body with its timeout-minutes set to `minutes`, written after runs-on. For a case that sets its own cap, so it reads none from checks.yml."""
+    stripped = re.sub(r"^    timeout-minutes:[^\n]*\n", "", body, flags=re.M)
+    return re.sub(r"^(    runs-on:[^\n]*\n)", lambda m: m.group(1) + "    timeout-minutes: %d\n" % minutes, stripped, count=1, flags=re.M)
 
 
 def with_edit(body, pattern, replacement):
@@ -933,6 +932,13 @@ class LaneLint(LaneFixture):
         self.assertEqual(rc, 1, "--lint-unknown-ok lifted a hang in lane lint: " + out)
         self.assertEqual(pass_lines(out), [], "--lint-unknown-ok printed a PASS line beside a hang: " + out)
         self.assertIn("HANG hang-probe", out, "the refusal does not name the hang: " + out)
+
+    def test_a_disk_stop_in_lane_lint_is_not_lifted_by_an_unknown_reason(self):  # a disk stop is no tool missing: no unknown reason lifts it, as for a hang
+        self.use_ci_job([("unknown", "disk-probe")], 2, details={"disk-probe": DISK_TEXT})
+        rc, out = self.lint_run("--lane-lint", "7", "--lint-unknown-ok", "shellcheck is not on this box")
+        self.assertEqual(rc, 1, "--lint-unknown-ok lifted a disk stop in lane lint: " + out)
+        self.assertEqual(pass_lines(out), [], "--lint-unknown-ok printed a PASS line beside a disk stop: " + out)
+        self.assertIn("DISK home", out, "the refusal does not name the disk stop: " + out)
 
     def test_a_no_verdict_line_unknown_is_no_hang_so_an_unknown_reason_still_lifts_it(self):  # ci-job reads a step that exits 1 with no verdict line as unknown, with no HANG text
         self.use_ci_job([("unknown", "hang-exit1")], 2, details={"hang-exit1": "(verdict printed no verdict line)"})
@@ -1530,27 +1536,15 @@ class LaneLint(LaneFixture):
         self.assertEqual(len(self.lint_calls()), 1, "the lint did not run once on an untouched lane: " + text)
         self.assertEqual(self.mutation_test_calls(), [], "the mutation test run started on a lane whose diff holds no mutation test file: " + text)
 
-    def test_mutation_test_run_over_the_cap_read_from_checks_yml_fails_the_lint(self):
+    def test_mutation_test_run_past_a_cap_in_checks_yml_passes(self):
+        # The lint reads no time cap from checks.yml: a 5-minute run passes at a head whose checks.yml names a 3-minute cap.
         body, script = real_mutate_job()
         self.use_ci_job(PASSING, 0)
-        head = self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
-        seconds = (job_cap(body) + 1) * 60  # one minute past the cap the head's checks.yml gives
-        rc, text = self.timed_lint(seconds, "--lane-lint", "7")
-        self.assertEqual(rc, 1, "the lint passed a mutation test run of %d s, over the %d-minute cap of checks.yml: %s" % (seconds, job_cap(body), text))
-        self.assertTrue(wall_time_shown(text, seconds), "the FAIL output does not name the wall time of the run: " + text)
+        head = self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(with_cap(body, 3))})
+        rc, text = self.timed_lint(300, "--lane-lint", "7")
+        self.assertEqual(rc, 0, "the lint refused a 5-min run at a head whose checks.yml names a 3-minute cap, which no run is held to: " + text)
         self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_cap_is_read_from_the_head_checks_yml(self):
-        body, script = real_mutate_job()
-        cap = job_cap(body)
-        self.use_ci_job(PASSING, 0)
-        clean = mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0))
-        self.push_lane({script: clean, WORKFLOW_REL: workflow_of(with_edit(body, r"^    timeout-minutes: \d+", "    timeout-minutes: 3"))})
-        rc, text = self.timed_lint(300, "--lane-lint", "7")  # 5 min against the 3-min cap the head's checks.yml now names
-        self.assertEqual(rc, 1, "the lint passed a 5-min run against the 3-min cap at its head's checks.yml: " + text)
-        self.push_lane({script: clean, WORKFLOW_REL: workflow_of(body)})  # the real file again: the same 5-min run is under its cap
-        rc, text = self.timed_lint(300, "--lane-lint", "7")
-        self.assertEqual(rc, 0, "the lint refused a 5-min run under the %d-min cap at its head's checks.yml: %s" % (cap, text))
 
     def test_mutation_test_command_is_read_from_the_head_checks_yml(self):
         body, script = real_mutate_job()
@@ -1632,26 +1626,27 @@ class LaneLint(LaneFixture):
                          "the FAIL shows a stdout line after a readable report, where the report already names the cause: " + text)
         self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_run_that_times_out_after_printing_shows_the_stdout_tail_in_the_fail(self):  # TimeoutExpired carries the stdout read so far
-        """Why: a run that prints its cause and then hits its cap keeps that cause in the TimeoutExpired it raises (.output, bytes on POSIX).
-        The FAIL must show the line, not say the run printed no stdout."""
+    def test_mutation_test_run_that_hangs_after_printing_shows_the_stdout_tail_in_the_fail(self):  # the hang stop ends it with exit 124 and its output
+        """Why: a mutation run that prints its cause and then hangs keeps that cause in the output the hang stop returns with exit 124
+        (no time limit: the stop ends a run only on a hang). The FAIL must name the hang and show the line, not say the run printed no stdout."""
         marker = "ERROR early cause: guard-case-7 stopped before its report"
         body, script = real_mutate_job()
         self.use_ci_job(PASSING, 0)
         self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
         real_sh = merge.sh
 
-        def sh_timing_out_after_printing(args, *rest, **kwargs):
+        def sh_hanging_after_printing(args, *rest, **kwargs):
             if mutation_test_run(args):
-                raise subprocess.TimeoutExpired(args, kwargs.get("timeout"), output=(marker + "\n").encode())
+                return _nowindow.HANG_EXIT, marker
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", sh_timing_out_after_printing):
+        with unittest.mock.patch.object(merge, "sh", sh_hanging_after_printing):
             rc, text = self.run_lane("--lane-lint", "7")
-        self.assertEqual(rc, 1, "the lint did not FAIL a mutation test run that timed out after printing: " + text)
+        self.assertEqual(rc, 1, "the lint did not FAIL a mutation test run that hung after printing: " + text)
+        self.assertIn("hung", text, "the FAIL does not say the mutation run hung, so the hang stop's cause is not named: " + text)
         self.assertTrue(stdout_tail_shown(text, marker),
-                        "the FAIL does not show the line the run printed before its timeout, so its cause is not read: " + text)
-        self.assertNotIn("printed no stdout", text, "the FAIL says the run printed no stdout, though it printed a line before its timeout: " + text)
+                        "the FAIL does not show the line the run printed before its hang, so its cause is not read: " + text)
+        self.assertNotIn("printed no stdout", text, "the FAIL says the run printed no stdout, though it printed a line before its hang: " + text)
 
     def test_mutation_test_touched_mjs_file_starts_the_run(self):
         body, script = real_mutate_job()
@@ -1808,52 +1803,44 @@ class LaneLint(LaneFixture):
         self.assertEqual(self.lint_calls(), [], "the lint ran on a touched lane with no merge base: " + text)
         self.assertEqual(self.mutation_test_calls(), [], "the mutation test run started on a lane with no merge base, whose history was unreadable: " + text)
 
-    def test_mutation_test_run_one_second_under_the_cap_passes(self):  # the cap edge: the cap comes from checks.yml, the run ends a second under it
+    def test_mutation_test_run_of_90_minutes_passes(self):
+        # No time cap bounds a run: a 90-minute run that prints its report passes. Only a hang stops one.
         body, script = real_mutate_job()
         self.use_ci_job(PASSING, 0)
         head = self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
-        rc, text = self.timed_lint(job_cap(body) * 60 - 1, "--lane-lint", "7")
-        self.assertEqual(rc, 0, "the lint refused a run one second under the %d-minute cap of checks.yml: %s" % (job_cap(body), text))
+        rc, text = self.timed_lint(90 * 60, "--lane-lint", "7")
+        self.assertEqual(rc, 0, "the lint refused a 90-minute run that printed its report: " + text)
         self.assertEqual(len(pass_lines(text)), 1, text)
         self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_run_one_second_over_the_cap_fails(self):  # the cap edge, the other side
-        body, script = real_mutate_job()
-        self.use_ci_job(PASSING, 0)
-        head = self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
-        rc, text = self.timed_lint(job_cap(body) * 60 + 1, "--lane-lint", "7")
-        self.assertEqual(rc, 1, "the lint passed a run one second over the %d-minute cap of checks.yml: %s" % (job_cap(body), text))
-        self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_run_is_started_with_the_cap_in_seconds_as_its_timeout(self):
+    def test_mutation_test_run_is_started_with_no_time_limit(self):
         body, script = real_mutate_job()
         self.use_ci_job(PASSING, 0)
         head = self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
         rc, text = self.timed_lint(437, "--lane-lint", "7")
         self.assertEqual(len(self.mutation_test_kwargs), 1, "the mutation test run started %d times, want once" % len(self.mutation_test_kwargs))
-        self.assertEqual(self.mutation_test_kwargs[0].get("timeout"), job_cap(body) * 60,
-                         "the lint started the mutation test run with a timeout other than the job's cap in seconds: " + text)
+        self.assertIsNone(self.mutation_test_kwargs[0].get("timeout"),
+                          "the lint started the mutation test run under a time limit, which decision time-limits-end-hangs-only removes: " + text)
         self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_run_that_times_out_fails_the_lint_and_names_the_cap(self):  # the runner raises TimeoutExpired: a FAIL, not a pass or a crash
+    def test_mutation_test_run_the_hang_stop_ends_fails_the_lint_and_names_the_hang(self):  # the hang stop ends the run with exit 124: a FAIL that names the hang
         body, script = real_mutate_job()
         self.use_ci_job(PASSING, 0)
         self.push_lane({script: mutate_script(self.mutate_log, out=mutate_report(694, 694, 0, 0)), WORKFLOW_REL: workflow_of(body)})
         real_sh = merge.sh
 
-        def sh_timing_out(args, *rest, **kwargs):
+        def sh_hung(args, *rest, **kwargs):
             if mutation_test_run(args):
-                raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
+                return 124, ""
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", sh_timing_out):
+        with unittest.mock.patch.object(merge, "sh", sh_hung):
             rc, text = self.run_lane("--lane-lint", "7")
-        cap = job_cap(body)
-        self.assertEqual(rc, 1, "the lint did not FAIL a mutation test run that timed out at the %d-minute cap: %s" % (cap, text))
-        self.assertEqual(pass_lines(text), [], "the lint printed a PASS line for a mutation test run that timed out: " + text)
-        self.assertNotIn("Traceback", text, "the lint crashed on a mutation test run that timed out: " + text)
-        self.assertRegex(text, rf"\b{cap}\b", "the FAIL output does not name the %d-minute cap: %s" % (cap, text))
-        self.assertRegex(text, r"\bcap\b", "the FAIL output does not name the cap: " + text)
+        self.assertEqual(rc, 1, "the lint did not FAIL a mutation test run that the hang stop ended: " + text)
+        self.assertEqual(pass_lines(text), [], "the lint printed a PASS line for a mutation test run that the hang stop ended: " + text)
+        self.assertNotIn("Traceback", text, "the lint crashed on a mutation test run that the hang stop ended: " + text)
+        self.assertRegex(text, r"(?i)\bhang\b|\b124\b", "the FAIL output does not name the hang stop (its exit 124): " + text)
 
     def test_mutation_test_base_only_mutate_change_starts_no_run_on_a_normal_clone(self):  # the lane's own diff holds no mutation test file
         body, script = real_mutate_job()
@@ -1873,22 +1860,20 @@ class LaneLint(LaneFixture):
         self.assertEqual(rc, 0, text)
         self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_shard_jobs_each_start_in_turn_under_their_own_cap(self):
-        """Why: the mutation test runs in eight shard jobs, each with its own cap. The lint starts each shard's run in turn, with that shard's
-        MUTATE_SHARD and under its own job's cap. The caps differ here, since equal caps cannot tell a job's own cap from the first job's."""
-        jobs = shard_jobs()
-        jobs[SHARD_JOBS[1]] = with_edit(jobs[SHARD_JOBS[1]], r"^    timeout-minutes: \d+", "    timeout-minutes: 45")
-        jobs[SHARD_JOBS[2]] = with_edit(jobs[SHARD_JOBS[2]], r"^    timeout-minutes: \d+", "    timeout-minutes: 30")
+    def test_mutation_test_shard_jobs_each_start_in_turn_with_no_time_cap(self):
+        """Why: the mutation test runs in eight shard jobs. Decision time-limits-end-hangs-only removes every job time cap, so no shard
+        job names a cap, and the lint starts each shard's run in turn, with that shard's MUTATE_SHARD and no time cap of its own."""
+        jobs = {job: re.sub(r"^    timeout-minutes: \d+\n", "", text, flags=re.M) for job, text in shard_jobs().items()}
         for i, job in enumerate(SHARD_JOBS, 1):
             self.assertIn("      - name: Guard mutation test, shard %d/8\n" % i, jobs[job], "precondition: %s has no step for shard %d/8" % (job, i))
         self.use_ci_job(PASSING, 0)
         head = self.push_sharded_lane(jobs)
         rc, text = self.timed_lint(60, "--lane-lint", "7")
-        self.assertEqual(rc, 0, "the lint refused a sharded head whose eight shard runs are clean: " + text)
+        self.assertEqual(rc, 0, "the lint refused a sharded head whose eight shard runs are clean and carry no cap: " + text)
         self.assertEqual([c["shard"] for c in self.mutation_test_calls()], ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"],
                          "the lint did not start the eight shard runs in shard order, one each: " + text)
-        self.assertEqual([k.get("timeout") for k in self.mutation_test_kwargs], [job_cap(jobs[job], job) * 60 for job in SHARD_JOBS],
-                         "a shard run was not started under its own job's cap: " + text)
+        self.assertEqual([k.get("timeout") for k in self.mutation_test_kwargs], [None] * 8,
+                         "a shard run was started under a time cap, which decision time-limits-end-hangs-only removes: " + text)
         self.assert_mutation_test_runs_at(head, 8)
 
     def test_mutation_test_one_job_head_with_the_old_step_name_still_runs_once(self):  # the control: the one-job head the lint read before the split still runs once
@@ -1910,14 +1895,14 @@ class LaneLint(LaneFixture):
         self.assertNotEqual(rc, 0, "the lint passed a shard job whose run is not one line: " + text)
         self.assertIn(SHARD_JOBS[2], text, "the stop does not name the shard job whose run is not one line: " + text)
 
-    def test_mutation_test_shard_job_without_a_timeout_stops_the_lint_and_names_that_job(self):  # the second job, not the first, is the one without a cap
+    def test_mutation_test_shard_job_without_a_time_cap_is_not_a_stop_and_its_run_has_no_cap(self):  # the second job has no cap, the first keeps one
         jobs = shard_jobs()
-        jobs[SHARD_JOBS[1]] = with_edit(jobs[SHARD_JOBS[1]], r"^    timeout-minutes: \d+\n", "")
+        jobs[SHARD_JOBS[1]] = re.sub(r"^    timeout-minutes: \d+\n", "", jobs[SHARD_JOBS[1]], flags=re.M)
         self.use_ci_job(PASSING, 0)
         self.push_sharded_lane(jobs)
         rc, text = self.timed_lint(60, "--lane-lint", "7")
-        self.assertNotEqual(rc, 0, "the lint passed a shard job with no timeout-minutes: " + text)
-        self.assertIn(SHARD_JOBS[1], text, "the stop does not name the shard job with no timeout-minutes: " + text)
+        self.assertEqual(rc, 0, "the lint stopped on a shard job with no time cap, which decision time-limits-end-hangs-only removes: " + text)
+        self.assertIsNone(self.mutation_test_kwargs[1].get("timeout"), "the second shard run was started under a time cap: " + text)
 
     def test_mutation_test_shard_that_fails_fails_the_lint_names_its_job_and_starts_no_later_shard(self):
         """Why: a FAIL in one shard decides the lint, so the shards after it are not run. Shard 2/8 lets a mutant survive here."""
@@ -1929,27 +1914,28 @@ class LaneLint(LaneFixture):
         self.assertEqual([c["shard"] for c in self.mutation_test_calls()], ["1/8", "2/8"],
                          "the lint started a shard after the one that failed, or did not start the one before it: " + text)
 
-    def test_mutation_test_shard_that_times_out_fails_the_lint_names_its_job_and_starts_no_later_shard(self):
-        """Why: a shard that reaches its cap is a FAIL, and the shards after it are not run, as for a shard that FAILs. Shard 2/8 times out here."""
+    def test_mutation_test_shard_the_hang_stop_ends_fails_the_lint_names_its_job_and_starts_no_later_shard(self):
+        """Why: a shard the hang stop ends is a FAIL, and the shards after it are not run, as for a shard that FAILs. Shard 2/8 hangs here."""
         self.use_ci_job(PASSING, 0)
         self.push_sharded_lane(shard_jobs())
         real_sh = merge.sh
         started = []
 
-        def sh_timing_out_on_shard_2(args, *rest, **kwargs):
+        def sh_hung_on_shard_2(args, *rest, **kwargs):
             if mutation_test_run(args):
                 shard = (kwargs.get("env") or {}).get("MUTATE_SHARD")
                 started.append(shard)
                 if shard == "2/8":
-                    raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
+                    return 124, ""
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", sh_timing_out_on_shard_2):
+        with unittest.mock.patch.object(merge, "sh", sh_hung_on_shard_2):
             rc, text = self.run_lane("--lane-lint", "7")
-        self.assertEqual(rc, 1, "the lint did not FAIL a shard run that timed out: " + text)
-        self.assertEqual(pass_lines(text), [], "the lint printed a PASS line for a shard run that timed out: " + text)
-        self.assertIn(SHARD_JOBS[1], text, "the FAIL does not name the shard job that timed out: " + text)
-        self.assertEqual(started, ["1/8", "2/8"], "the lint started a shard after the one that timed out, or did not start the one before it: " + text)
+        self.assertEqual(rc, 1, "the lint did not FAIL a shard run that the hang stop ended: " + text)
+        self.assertEqual(pass_lines(text), [], "the lint printed a PASS line for a shard run that the hang stop ended: " + text)
+        self.assertIn(SHARD_JOBS[1], text, "the FAIL does not name the shard job that hung: " + text)
+        self.assertRegex(text, r"(?i)\bhang\b|\b124\b", "the FAIL output does not name the hang stop (its exit 124): " + text)
+        self.assertEqual(started, ["1/8", "2/8"], "the lint started a shard after the one the hang stop ended, or did not start the one before it: " + text)
 
     def test_mutation_test_missing_shard_stops_the_lint_and_names_the_missing_shard(self):
         jobs = shard_jobs()
@@ -2016,24 +2002,24 @@ class LaneLint(LaneFixture):
         self.assertEqual([c["shard"] for c in self.mutation_test_calls()], ["1/8", "2/8"],
                          "the lint started a shard after the one that failed, or did not start the one before it: " + out + err)
 
-    def test_mutation_test_progress_timed_out_shard_prints_start_and_end_and_no_heartbeat_thread_outlives_it(self):  # a shard at its cap is a FAIL, and its heartbeat thread ends with the call
+    def test_mutation_test_progress_hung_shard_prints_start_and_end_and_no_heartbeat_thread_outlives_it(self):  # a shard the hang stop ends is a FAIL, and its heartbeat thread ends with the call
         self.use_ci_job(PASSING, 0)
         self.push_sharded_lane(shard_jobs(), sleeps={"2/8": 0.6})
         self.assertEqual(live_heartbeat_threads(), [], "precondition: a heartbeat thread is alive before the run, so the case probes nothing")
         real_sh = merge.sh
 
-        def sh_timing_out_on_shard_2(args, *rest, **kwargs):
+        def sh_hung_on_shard_2(args, *rest, **kwargs):
             if mutation_test_run(args) and (kwargs.get("env") or {}).get("MUTATE_SHARD") == "2/8":
-                real_sh(args, *rest, **kwargs)  # the run takes its sleep, while the heartbeats print; then it is past its cap
-                raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
+                real_sh(args, *rest, **kwargs)  # the run takes its sleep, while the heartbeats print; then the hang stop ends it
+                return 124, ""
             return real_sh(args, *rest, **kwargs)
 
-        with heartbeat_every(HEARTBEAT_FAST), unittest.mock.patch.object(merge, "sh", sh_timing_out_on_shard_2):
+        with heartbeat_every(HEARTBEAT_FAST), unittest.mock.patch.object(merge, "sh", sh_hung_on_shard_2):
             rc, out, err = self.lane_streams("--lane-lint", "7")
-        self.assertEqual(rc, 1, "the lint did not FAIL a shard run that timed out: " + out + err)
-        self.assertEqual(pass_lines(out), [], "the lint printed a PASS line for a shard run that timed out: " + out)
-        self.assertEqual(len(shard_lines(out, 2, 8, "start")), 1, "the timed-out shard 2/8 printed no start line: " + out)
-        self.assertEqual(len(shard_lines(out, 2, 8, "end")), 1, "the timed-out shard 2/8 printed no end line: " + out)
+        self.assertEqual(rc, 1, "the lint did not FAIL a shard run that the hang stop ended: " + out + err)
+        self.assertEqual(pass_lines(out), [], "the lint printed a PASS line for a shard run that the hang stop ended: " + out)
+        self.assertEqual(len(shard_lines(out, 2, 8, "start")), 1, "the hung shard 2/8 printed no start line: " + out)
+        self.assertEqual(len(shard_lines(out, 2, 8, "end")), 1, "the hung shard 2/8 printed no end line: " + out)
         for t in live_heartbeat_threads():
             t.join(timeout=2 * HEARTBEAT_FAST)
         self.assertEqual(live_heartbeat_threads(), [], "a heartbeat thread outlived the call that ran its shard: " + out)
@@ -2213,9 +2199,9 @@ class MutateReportReader(unittest.TestCase):
 
 
 class MutateLoadCap(unittest.TestCase):
-    """The shard caps that merge.mutate_run_check stretches by the 5-minute load per CPU, read at each shard's start.
-    Why: the caps come from the real sharded checks.yml (shard_jobs), so a cap edit moves these cases with it. merge.sh is stubbed, so no
-    mutation run starts, and the clock is synthetic, so no verdict reads the host's time."""
+    """The time limit of each shard run, at each load the reader gives. Why: no job of checks.yml holds a time cap, so no shard run has a
+    limit, and a run ends only at the hang stop. merge.sh is stubbed, so no mutation run starts, and the clock is synthetic, so no verdict
+    reads the host's time."""
 
     def setUp(self):
         self.wt = tempfile.mkdtemp(prefix="mutate-load-", dir=RUN_FOLDER)  # this run's folder: its teardown removes the tree
@@ -2228,8 +2214,8 @@ class MutateLoadCap(unittest.TestCase):
     def run_check(self, load, timeout_first=False, walls=None, partial=b""):
         """mutate_run_check on the sharded workflow. `load` is one reading (None: no reading), or a list that the reader gives in turn; self.reader
         is that mock, so a case counts its calls. `walls` gives the seconds each merge.sh call takes, shard by shard (none when omitted). The first
-        call raises TimeoutExpired, with `partial` as its stdout, when `timeout_first` says so. -> (failures, the timeout of each merge.sh call,
-        the printed text)."""
+        call exits 124, the hang stop's code, with `partial` as its output, when `timeout_first` says so. -> (failures, the timeout of each
+        merge.sh call, the printed text)."""
         timeouts, clock = [], WallClock()
         self.calls = []  # the keyword arguments of each merge.sh call, in order
         walls = walls or [0] * len(SHARD_JOBS)
@@ -2239,7 +2225,7 @@ class MutateLoadCap(unittest.TestCase):
             self.calls.append(kwargs)
             timeouts.append(kwargs.get("timeout"))
             if timeout_first and n == 0:
-                raise subprocess.TimeoutExpired(args, kwargs.get("timeout"), output=partial)
+                return 124, partial.decode("utf-8", errors="replace") if isinstance(partial, bytes) else partial
             clock.advance(walls[n])  # the run took this long: mutate_run_check reads its wall time from the clock
             return 0, mutate_report(694, 694, 0, 0)
 
@@ -2251,26 +2237,11 @@ class MutateLoadCap(unittest.TestCase):
             _, failures = merge.mutate_run_check(self.wt)
         return failures, timeouts, printed.getvalue()
 
-    def assert_caps_at(self, load, factor):
-        """Each shard run starts under its job's cap in seconds, stretched by `factor`."""
-        _, timeouts, _ = self.run_check(load)
-        want = [job_cap(self.jobs[job], job) * 60 * factor for job in SHARD_JOBS]
-        self.assertEqual(timeouts, want, "at load %s per CPU the shard runs are not under caps x%s: got timeouts %s, want %s" % (load, factor, timeouts, want))
 
-    def test_shard_caps_are_kept_at_half_a_run_per_cpu(self):
-        self.assert_caps_at(0.5, 1.0)
 
-    def test_shard_caps_are_kept_at_one_run_per_cpu(self):
-        self.assert_caps_at(1.0, 1.0)
 
-    def test_shard_caps_are_stretched_by_the_load_at_2_5_per_cpu(self):
-        self.assert_caps_at(2.5, 2.5)
 
-    def test_shard_caps_stop_stretching_at_four_times_under_load_6_per_cpu(self):
-        self.assert_caps_at(6.0, 4.0)
 
-    def test_shard_caps_are_kept_when_the_load_cannot_be_read(self):
-        self.assert_caps_at(None, 1.0)
 
     def test_each_shard_run_is_a_tree_run_so_a_timeout_ends_its_tree(self):
         """Each shard run starts with tree=True: on Windows a shard that outlives its cap ends its whole process tree, not its leader alone."""
@@ -2279,41 +2250,27 @@ class MutateLoadCap(unittest.TestCase):
         untree = [i for i, kw in enumerate(self.calls) if kw.get("tree") is not True]
         self.assertEqual(untree, [], "mutate_run_check starts shard run(s) %s with no tree=True, so a timeout leaves their children running on Windows" % untree)
 
-    def test_shard_start_line_names_the_load_and_the_stretch(self):
+    def test_shard_start_line_names_no_cap(self):
         _, _, printed = self.run_check(2.5)
-        self.assertEqual(printed.count("load 2.5 per CPU, cap x2.5"), len(SHARD_JOBS),
-                         "the start line of each shard does not name the load and the stretch: " + printed)
+        self.assertNotRegex(printed, r"\bcap\b|\bload\b", "a shard's start line names a cap or a load, which no shard run is held to: " + printed)
 
-    def test_shard_cut_off_at_its_cap_under_load_fails_as_a_stop_not_a_mutant_verdict(self):
+    def test_shard_the_hang_stop_ends_fails_as_a_stop_not_a_mutant_verdict(self):
         failures, _, _ = self.run_check(6.0, timeout_first=True)
-        job = SHARD_JOBS[0]
-        cap = job_cap(self.jobs[job], job)
-        stops = [f for f in failures if "stopped at cap under load 6.0 per CPU" in f]
-        self.assertEqual(len(stops), 1, "no failure says the cut-off shard stopped at its cap under load 6.0 per CPU: %s" % failures)
-        self.assertIn("%d-minute cap of job %s" % (cap, job), stops[0], "the stop does not name its job's cap in minutes: " + stops[0])
-        self.assertNotIn("survived", " | ".join(failures), "a cut-off shard is reported as a survived mutant: " + " | ".join(failures))
+        stops = [f for f in failures if re.search(r"(?i)\bhang\b|\b124\b", f)]
+        self.assertEqual(len(stops), 1, "no failure says the shard the hang stop ended stopped on a hang: %s" % failures)
+        self.assertNotIn("survived", " | ".join(failures), "a hung shard is reported as a survived mutant: " + " | ".join(failures))
 
-    def test_shard_run_past_its_cap_within_the_load_stretch_passes(self):
-        """Why: a shard run between its own cap and the stretched cap is within the stretch the load allows, so it passes."""
-        cap_s = [job_cap(self.jobs[job], job) * 60 for job in SHARD_JOBS]
-        failures, _, _ = self.run_check(2.5, walls=[s + 1 for s in cap_s])
-        self.assertEqual(failures, [], "a shard run one second past its own cap was refused under load 2.5 per CPU, inside the stretch: %s" % failures)
-        failures, _, _ = self.run_check(2.5, walls=[s * 2.5 for s in cap_s])
-        self.assertEqual(failures, [], "a shard run at its stretched cap was refused under load 2.5 per CPU: %s" % failures)
+    def test_shard_runs_have_no_time_limit_at_any_load(self):
+        """No shard run has a time limit at any load, and a shard run of two hours passes: no cap bounds it."""
+        for load in (0.5, 1.0, 2.5, 6.0, None):
+            with self.subTest(load=load):
+                _, timeouts, _ = self.run_check(load)
+                self.assertEqual(timeouts, [None] * len(SHARD_JOBS), "at load %s per CPU a shard run has a time limit %s, which decision time-limits-end-hangs-only removes" % (load, timeouts))
+        failures, _, _ = self.run_check(2.5, walls=[2 * 3600] * len(SHARD_JOBS))
+        self.assertEqual(failures, [], "a shard run of two hours was refused, though no cap bounds it: %s" % failures)
 
-    def test_shard_run_just_past_the_load_stretch_fails_as_a_stop(self):
-        cap_s = [job_cap(self.jobs[job], job) * 60 for job in SHARD_JOBS]
-        failures, _, _ = self.run_check(2.5, walls=[cap_s[0] * 2.5 + 1, 0, 0])
-        self.assertEqual(len(failures), 1, "a shard run one second past its stretched cap did not fail the lint once: %s" % failures)
-        self.assertIn("stopped at cap under load 2.5 per CPU", failures[0], "a run past its stretched cap is not named as a stop under load: " + failures[0])
 
-    def test_load_is_read_once_and_every_shard_keeps_its_own_cap_at_load_0_4(self):
-        """Why: the reader gives 6.0 at its second and third reads. A read per shard would stretch the last two shards, so the one read at the
-        start must set every shard's cap."""
-        _, timeouts, _ = self.run_check([0.4, 6.0, 6.0])
-        self.assertEqual(self.reader.call_count, 1, "the load was read %d times in one run, want once, before the first shard" % self.reader.call_count)
-        want = [job_cap(self.jobs[job], job) * 60 for job in SHARD_JOBS]
-        self.assertEqual(timeouts, want, "a shard's cap follows a later read of the load, not the one read at the start: got %s, want %s" % (timeouts, want))
+
 
     def test_load_per_cpu_is_the_5_minute_average_over_the_cpu_count(self):
         with unittest.mock.patch.object(os, "getloadavg", return_value=(1, 8, 15)), unittest.mock.patch.object(os, "cpu_count", return_value=4):
@@ -2324,30 +2281,32 @@ class MutateLoadCap(unittest.TestCase):
             with self.subTest(error=type(error).__name__), unittest.mock.patch.object(os, "getloadavg", side_effect=error):
                 self.assertIsNone(merge.mutate_load_per_cpu(), "the reader gave a load when the load average raised %s" % type(error).__name__)
 
-    def test_stop_at_factor_1_names_neither_the_load_nor_the_stretch(self):
-        failures, _, _ = self.run_check(1.0, timeout_first=True)
-        stops = [f for f in failures if "stopped at" in f]
-        self.assertEqual(len(stops), 1, "no failure says the cut-off shard stopped at its cap: %s" % failures)
-        self.assertNotIn("load", stops[0], "a stop at factor 1 names a load: " + stops[0])
-        self.assertNotIn("stretched", stops[0], "a stop at factor 1 names a stretch: " + stops[0])
 
-    def test_stop_above_factor_1_names_the_load_and_the_stretch(self):
-        failures, _, _ = self.run_check(6.0, timeout_first=True)
-        stops = [f for f in failures if "stopped at cap under load 6.0 per CPU" in f]
-        self.assertEqual(len(stops), 1, "no failure says the cut-off shard stopped at its cap under load 6.0 per CPU: %s" % failures)
-        self.assertIn("stretched x4.0", stops[0], "the stop above factor 1 does not name the stretch: " + stops[0])
 
-    def test_shard_start_line_names_no_load_at_factor_1(self):
-        _, _, printed = self.run_check(0.5)
-        self.assertNotIn("load", printed, "a shard start line at factor 1 names a load that did not stretch its cap: " + printed)
 
     def test_cut_off_shard_that_printed_a_survivor_is_no_survived_failure(self):
         """Why: a shard cut off at its cap judged no mutant survived, so a survivor line it printed before the cut-off is no survived verdict."""
         survivor = b"SURVIVED    hooks/guard.py: flipped the guard\n"  # mutate_shared's per-mutant line
         failures, _, _ = self.run_check(6.0, timeout_first=True, partial=survivor)
-        stops = [f for f in failures if "stopped at cap under load 6.0 per CPU" in f]
-        self.assertEqual(len(stops), 1, "a cut-off shard that printed a survivor gave no stop line: %s" % failures)
+        stops = [f for f in failures if re.search(r"(?i)\bhang\b|\b124\b", f)]
+        self.assertEqual(len(stops), 1, "a hung shard that printed a survivor gave no stop line: %s" % failures)
         self.assertNotRegex(" | ".join(failures), r"\d+ mutants? survived", "a cut-off shard that printed a survivor is reported as survived mutants: %s" % failures)
+
+
+CONCEPT_PAGE = "%s/lane-note.md" % CONCEPTS_DIR  # the concept page the cross-measure cases clash on
+HAND_ABOVE = "Hand text above the block.\n\nA second paragraph of hand text.\n\n"  # four unchanged lines lie between this and the block, so two edits stay two hunks
+HAND_LANE7 = HAND_ABOVE.replace("Hand text above", "Lane seven's hand text above")  # the lane head's edit of the hand text
+HAND_LANE8 = HAND_ABOVE.replace("Hand text above", "Lane eight's hand text above")  # PR 8's edit of the same line
+BLOCK_MAIN = "- ruling: alpha\n- ruling: beta\n"  # the block as main holds it
+BLOCK_LANE7 = "- ruling: lane seven\n- ruling: beta\n"  # the lane head's edit of alpha
+BLOCK_LANE8 = "- ruling: lane eight\n- ruling: beta\n"  # PR 8's edit of alpha, the same line
+LITERAL_BLOCK = "<<<<<<< lane eight\n- ruling: beta\n"  # PR 8 types a marker-like line into the block; the lane head deletes the page, so git keeps the line and writes no hunk
+FENCE_ABOVE = "Hand text above the block.\n\n```\n<<<<<<< example\n```\n\n"  # the hand text quotes a marker-like line inside a fenced code block, on main and in both edits
+
+
+def concept_text(block, above=HAND_ABOVE):
+    """A concept page: `above` as hand text, then `block` between the page's one begin and end markers, then hand text below them."""
+    return above + CONCEPT_BEGIN + "\n" + block + CONCEPT_END + "\n" + "Hand text below the block.\n"
 
 
 class CrossMeasure(LaneFixture):
@@ -2461,6 +2420,52 @@ class CrossMeasure(LaneFixture):
         with contextlib.redirect_stdout(buf):
             fails, reports, stop = merge.cross_measure(self.co, self.head("feat"), 7, lane_body(OWN), self.host, (), "main", {}, True, scope=scope)
         return "\n".join(fails), reports, stop, buf.getvalue()
+
+    def concept_clash(self, main_text, own_text, sib_text, real=None):
+        """Main holds the concept page CONCEPT_PAGE as `main_text`. The lane head edits it to `own_text` (None deletes it) and PR 8 edits it to
+        `sib_text`, each cut from main, so each side merges clean with main and the two clash. `real`, when given, is (path, main, own, sib): a
+        second, non-generated file that main and the two edits hold as those texts, so the clash names it too. -> (head, sib): the two heads' shas."""
+        mains, owns, sibs = {CONCEPT_PAGE: main_text}, {CONCEPT_PAGE: own_text}, {CONCEPT_PAGE: sib_text}
+        if real:
+            path, main_real, own_real, sib_real = real
+            mains[path], owns[path], sibs[path] = main_real, own_real, sib_real
+        self.push_main(mains)
+        self.merge_into_feat("origin/main")  # the lane head holds main's page before it edits or deletes it
+        self.assertTrue(is_concept_page(CONCEPT_PAGE), "precondition: %s is not a concept page, so the case probes nothing" % CONCEPT_PAGE)
+        head = self.own_writes(owns)
+        sib = self.pr_writes(8, sibs, lane_body(OTHER), start="origin/main")  # another session's open PR
+        self.assertEqual(self.clash(head, "origin/main"), "clean", "precondition: the lane head does not merge clean with main")
+        self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
+        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+        return head, sib
+
+    def merged_concept_page(self, a, b):
+        """-> the concept page's text in the tree `git merge-tree --write-tree` writes for commits a and b, conflict markers and all."""
+        return self.merged_file(a, b, CONCEPT_PAGE)
+
+    def merged_file(self, a, b, path):
+        """-> the text of `path` in the tree `git merge-tree --write-tree` writes for commits a and b, conflict markers and all. Run in the
+        second clone with no merge.py code, as clash() is, so a precondition does not depend on what it probes."""
+        r = subprocess.run(["git", "-C", self.other, "merge-tree", "--write-tree", a, b], capture_output=True, text=True)
+        if r.returncode not in (0, 1):
+            raise AssertionError("precondition: git merge-tree of %s and %s exited %d: %s" % (a, b, r.returncode, r.stdout + r.stderr))
+        return tm.sh(self.other, "git", "show", "%s:%s" % (r.stdout.split()[0], path))
+
+    @staticmethod
+    def conflicts_by_block(text):
+        """-> (inside, outside): how many conflict-marker lines (`<<<<<<<`, `>>>>>>>`) of a merged concept page lie between its begin marker and its
+        end marker, and how many lie outside them. The case's own reading of where a conflict lies, so it states its shape before it probes a skip."""
+        begin, end = text.find(CONCEPT_BEGIN), text.find(CONCEPT_END)
+        inside = outside = 0
+        pos = 0
+        for line in text.splitlines(keepends=True):
+            if line.startswith(("<<<<<<<", ">>>>>>>")):
+                if begin < pos < end:
+                    inside += 1
+                else:
+                    outside += 1
+            pos += len(line)
+        return inside, outside
 
     def cost_lane(self):
         """The cost pins' lane. PR 8 is checked (same lane, disjoint). PR 9 is a stack pair, so it is skipped. PR 10 is another
@@ -3041,24 +3046,152 @@ class CrossMeasure(LaneFixture):
                 skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
                 self.assertTrue(skipped, "scope %s printed no skipped-pages line naming %s: %s" % (scope, page, printed))
 
-    def test_a_concept_page_clash_on_its_hand_text_still_refuses_in_the_wide_scopes(self):  # a concept page is not skipped: its hand text is the lane's own
-        page = f"{CONCEPTS_DIR}/lane-note.md"
-        self.push_main({page: "Main's hand text.\n"})  # the page is on main, so the lane head and PR 8 both edit main's copy
-        self.merge_into_feat("origin/main")  # the lane head holds main's page before it edits it
-        head = self.own_writes({page: "Lane 7's hand text.\n"})
-        sib = self.pr_writes(8, {page: "Lane 8's hand text.\n"}, lane_body(OTHER), start="origin/main")  # another session's open PR: the same line, edited
-        self.assertTrue(is_generated_page(page), "precondition: %s is not a generated index page, so the case probes nothing" % page)
-        self.assertEqual(self.clash(head, "origin/main"), "clean", "precondition: the lane head does not merge clean with main")
-        self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
-        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+    def test_a_concept_page_with_broken_markers_clashing_on_its_hand_text_still_refuses_in_the_wide_scopes(self):  # the broken-marker path: a page with no marker pair has no block to skip, so its hand text is the lane's own
+        head, sib = self.concept_clash("Main's hand text.\n", "Lane 7's hand text.\n", "Lane 8's hand text.\n")  # the page has no marker pair, on main or in either edit
+        self.assertNotIn(CONCEPT_BEGIN, self.merged_concept_page(head, sib), "precondition: the merged page holds a begin marker, so the case probes the block path, not the broken one")
         for scope in ("all", "ready"):
             with self.subTest(scope=scope):
                 fails, reports, stop, printed = self.wide_measure(scope)
                 self.assertTrue(names_pr(fails, 8), "a clash on a concept page's hand text did not refuse in scope %s: %s" % (scope, fails))
-                self.assertIn(page, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, page, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
                 self.assertEqual(stop, "", "a clash on a concept page's hand text stopped in scope %s: %s" % (scope, stop))
-                skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
-                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, whose hand text is no generated index: %s" % (scope, page, printed))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, whose hand text is no generated index: %s" % (scope, CONCEPT_PAGE, printed))
+
+    def test_a_clash_only_inside_a_concept_block_passes_in_the_wide_scopes(self):  # the drop: the generator rebuilds the block, so a conflict that lies only between its markers is no clash
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN), concept_text(BLOCK_LANE7), concept_text(BLOCK_LANE8))
+        inside, outside = self.conflicts_by_block(self.merged_concept_page(head, sib))
+        self.assertGreater(inside, 0, "precondition: no conflict marker lies inside the block, so the case probes nothing")
+        self.assertEqual(outside, 0, "precondition: %d conflict marker(s) lie outside the block, so the case probes a hand-text clash" % outside)
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertEqual(fails, "", "a clash only inside a concept block refused in scope %s: %s" % (scope, fails))
+                self.assertEqual(reports, [], "a clash only inside a concept block was reported in scope %s: %s" % (scope, reports))
+                self.assertEqual(stop, "", "a clash only inside a concept block stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertTrue(skipped, "scope %s printed no skipped-pages line naming %s: %s" % (scope, CONCEPT_PAGE, printed))
+
+    def test_a_concept_page_clash_in_its_hand_text_and_its_block_still_refuses_in_the_wide_scopes(self):  # the keep: a conflict outside the block is the lane's own hand text, so the page is no skip
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN), concept_text(BLOCK_LANE7, above=HAND_LANE7), concept_text(BLOCK_LANE8, above=HAND_LANE8))
+        inside, outside = self.conflicts_by_block(self.merged_concept_page(head, sib))
+        self.assertGreater(inside, 0, "precondition: no conflict marker lies inside the block, so the case probes nothing")
+        self.assertGreater(outside, 0, "precondition: no conflict marker lies outside the block, so the case probes the block alone")
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a clash on the concept page's hand text and block did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertEqual(stop, "", "a clash on the concept page's hand text and block stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, which holds a hand-text clash: %s" % (scope, CONCEPT_PAGE, printed))
+
+    def test_a_concept_page_with_a_duplicated_begin_marker_clashing_in_its_block_still_refuses_in_the_wide_scopes(self):  # the keep: two begin markers are no one block, so the page is no skip
+        def page(beta):  # a block with a second begin marker, and beta after it: the clash lies after the second marker
+            return "Hand text.\n%s\n- ruling: alpha\n%s\n- ruling: %s\n%s\n" % (CONCEPT_BEGIN, CONCEPT_BEGIN, beta, CONCEPT_END)
+        head, sib = self.concept_clash(page("beta"), page("lane seven"), page("lane eight"))
+        merged = self.merged_concept_page(head, sib)
+        self.assertEqual(merged.count(CONCEPT_BEGIN), 2, "precondition: the merged page does not hold two begin markers, so the case probes nothing")
+        self.assertGreater(merged.find("<<<<<<<"), merged.rfind(CONCEPT_BEGIN), "precondition: no conflict marker lies after the second begin marker, so the case probes nothing")
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a clash in a page with two begin markers did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertEqual(stop, "", "a clash in a page with two begin markers stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, which has two begin markers: %s" % (scope, CONCEPT_PAGE, printed))
+
+    def test_a_concept_page_deleted_on_one_side_and_edited_on_the_other_still_refuses_in_the_wide_scopes(self):  # the keep: a delete is no conflict marker, so the page holds no block clash to skip
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN), None, concept_text(BLOCK_LANE8))  # the lane head deletes the page; PR 8 edits its block
+        inside, outside = self.conflicts_by_block(self.merged_concept_page(head, sib))
+        self.assertEqual(inside + outside, 0, "precondition: the merged page holds a conflict marker, so the case probes the block-only skip, not the delete")
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a concept page deleted on one side and edited on the other did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertEqual(stop, "", "a concept page deleted on one side and edited on the other stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, which one side deletes: %s" % (scope, CONCEPT_PAGE, printed))
+
+    def test_the_lane_lint_still_refuses_a_clash_only_inside_a_concept_block(self):  # a pin: the lane scope never skips a concept page, so its block clash is the lane's to fix
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN), concept_text(BLOCK_LANE7), concept_text(BLOCK_LANE8))
+        inside, outside = self.conflicts_by_block(self.merged_concept_page(head, sib))
+        self.assertGreater(inside, 0, "precondition: no conflict marker lies inside the block, so the case probes nothing")
+        self.assertEqual(outside, 0, "precondition: %d conflict marker(s) lie outside the block, so the case probes a hand-text clash" % outside)
+        self.use_ci_job(PASSING, 0)
+        rc, text, lints, _, _ = self.measured("--lane-lint", "7", "--with", "8")
+        self.assertEqual(rc, 1, "the lane lint did not refuse a clash only inside a concept block with --with 8: " + text)
+        self.assertTrue(names_pr(text, 8), "the refusal does not name PR #8: " + text)
+        self.assertIn(CONCEPT_PAGE, text, "the refusal does not name the concept page: " + text)
+        self.assertEqual(lints, 0, "the ci-job lint ran beside the refusal: " + text)
+
+    def test_a_concept_page_whose_merged_tree_cannot_be_read_still_refuses_in_the_wide_scopes(self):  # the keep: a page that cannot be read is a clash, never a pass
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN), concept_text(BLOCK_LANE7), concept_text(BLOCK_LANE8))
+        inside, outside = self.conflicts_by_block(self.merged_concept_page(head, sib))
+        self.assertGreater(inside, 0, "precondition: no conflict marker lies inside the block, so the case probes nothing")
+        self.assertEqual(outside, 0, "precondition: %d conflict marker(s) lie outside the block, so the case probes a hand-text clash" % outside)
+        # git names the page, but the tree it names is not in the clone, so the page cannot be read
+        self.fault_merge_tree(head, sib, (1, "%s\0%s\0" % ("0" * 40, CONCEPT_PAGE)))
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a concept page whose merged tree cannot be read did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertEqual(stop, "", "a concept page whose merged tree cannot be read stopped in scope %s: %s" % (scope, stop))
+
+    def test_a_block_holding_only_a_closing_marker_line_is_no_block_only_conflict(self):  # the false pass: a `>>>>>>>` line with no `<<<<<<<` is no conflict hunk, so the page is no skip
+        hunk = concept_text("<<<<<<< lane seven\n- ruling: lane seven\n=======\n- ruling: lane eight\n>>>>>>> lane eight\n")  # a real conflict hunk inside the block
+        self.assertTrue(merge.block_only_conflict(hunk), "a block-only conflict hunk does not read as a block-only conflict, so the control probes nothing")
+        closing = concept_text(">>>>>>> lane seven\n" + BLOCK_MAIN)  # one closing marker line inside the block and no opening marker anywhere
+        self.assertFalse(merge.block_only_conflict(closing), "a block holding only a closing marker line reads as a block-only conflict, so its page is skipped with no hunk to rebuild")
+
+    def test_a_file_level_conflict_with_a_marker_line_in_its_block_still_refuses_in_the_wide_scopes(self):  # the keep: git keeps a file-level conflict's text with no hunk, so a marker-like line in the block is no block-only conflict
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN), None, concept_text(LITERAL_BLOCK))  # the lane head deletes the page; PR 8 types a marker-like line into its block
+        merged = self.merged_concept_page(head, sib)
+        self.assertIn(CONCEPT_BEGIN + "\n<<<<<<< lane eight\n", merged, "precondition: the merged page does not hold the marker-like line in its block, so the case probes nothing")
+        self.assertNotIn("\n=======\n", merged, "precondition: the merged page holds a `=======` line, so it has a hunk and the case probes no file-level conflict")
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a file-level conflict with a marker-like line in its block passed in scope %s: %s" % (scope, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertEqual(stop, "", "a file-level conflict with a marker-like line in its block stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, which holds no conflict hunk: %s" % (scope, CONCEPT_PAGE, printed))
+
+    def test_a_mixed_clash_of_a_block_only_concept_page_and_a_real_file_names_only_the_real_file(self):  # the keep: the block-only page is rebuilt, and the real file beside it is still the clash, the one named
+        real = "shared-note.txt"
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN), concept_text(BLOCK_LANE7), concept_text(BLOCK_LANE8),
+                                       real=(real, "Shared note.\n", "Lane seven's note.\n", "Lane eight's note.\n"))
+        inside, outside = self.conflicts_by_block(self.merged_concept_page(head, sib))
+        self.assertGreater(inside, 0, "precondition: no conflict marker lies inside the block, so the page probes nothing")
+        self.assertEqual(outside, 0, "precondition: %d conflict marker(s) lie outside the block, so the page probes a hand-text clash" % outside)
+        self.assertIn("<<<<<<<", self.merged_file(head, sib, real), "precondition: %s does not conflict, so the case probes nothing" % real)
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a mixed clash did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(real, fails, "the refusal in scope %s does not name the real file %s: %s" % (scope, real, fails))
+                self.assertNotIn(CONCEPT_PAGE, fails, "the refusal in scope %s names the block-only concept page %s, which is rebuilt: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertEqual(stop, "", "a mixed clash stopped in scope %s: %s" % (scope, stop))
+
+    def test_a_marker_like_line_in_a_fenced_block_of_hand_text_still_refuses_in_the_wide_scopes(self):  # the pin: a marker-like line in a code fence of the hand text reads as outside the block, so the page refuses today
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN, above=FENCE_ABOVE), concept_text(BLOCK_LANE7, above=FENCE_ABOVE), concept_text(BLOCK_LANE8, above=FENCE_ABOVE))
+        merged = self.merged_concept_page(head, sib)
+        self.assertIn("```\n<<<<<<< example\n```\n", merged, "precondition: the merged page does not hold the fenced marker-like line, so the case probes nothing")
+        inside, outside = self.conflicts_by_block(merged)
+        self.assertGreater(inside, 0, "precondition: no conflict marker lies inside the block, so the case probes nothing")
+        self.assertEqual(outside, 1, "precondition: %d conflict marker line(s) lie outside the block, not the one fenced line" % outside)
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a marker-like line in a fenced block of hand text did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertEqual(stop, "", "a marker-like line in a fenced block of hand text stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, whose hand text holds a marker-like line: %s" % (scope, CONCEPT_PAGE, printed))
 
     def test_a_conflict_naming_no_file_still_refuses_in_the_wide_scopes(self):  # no path read is no skip: the clash stays, named "(no file name read)"
         head = self.own_writes({"shared-a.txt": "lane 7\n"})
@@ -3402,36 +3535,51 @@ class TouchedTests(LaneFixture):
                          "lint/test_one.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default" % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
         self.assertIsNone(kwargs.get("timeout"), "lint/test_one.py ran with a time limit of its own: %r" % (kwargs.get("timeout"),))
 
-    def test_a_touched_test_whose_path_names_mutate_keeps_the_skip_and_gets_no_hang_stop(self):
-        """HANG_DEFAULT_SKIP (bin/ci-job) names `mutate`: a touched test whose path names it runs through the tool's verdict with no
-        silence limit, as a mutation step does."""
+    def test_a_touched_test_whose_path_names_mutate_gets_the_hang_stop(self):
+        """A touched test whose path names `mutate` runs through the tool's verdict with the same hang stop as any test. No time cap or
+        skip word applies to a mutation step (owner, 23:30 CST Dec 13, 2026)."""
         self.push_commit("lane-x", {"lint/test_mutate_probe.py": logged_test(self.touched_log, "lint/test_mutate_probe.py")})
         timed = self.touched_test_calls("lane-x", "lint/test_mutate_probe.py")
         self.assertEqual(len(timed), 1, "lint/test_mutate_probe.py ran through sh %d times, want once" % len(timed))
         args, kwargs = timed[0]
         verdict = os.path.realpath(os.path.join(REPO, "bin", "verdict"))
         self.assertIn(verdict, [os.path.realpath(a) for a in args],
-                      "lint/test_mutate_probe.py did not run through the tool's own bin/verdict: %r" % (args,))
-        self.assertNotIn("VERDICT_HANG_SECONDS", kwargs.get("env") or {},
-                         "lint/test_mutate_probe.py got a hang stop, but its path names mutate, which keeps the skip")
+                      "lint/test_mutate_probe.py did not run through the tool's own bin/verdict, so no hang stop watches it: %r" % (args,))
+        self.assertEqual((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"), str(_nowindow.HANG_SECONDS_DEFAULT),
+                         "lint/test_mutate_probe.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default" % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
 
-    def test_an_hang_skip_the_tools_own_ci_job_does_not_read_is_unknown_and_no_test_runs_bare(self):
-        """The skip word is read by ast from the tool's own bin/ci-job, the one home. A file that holds no readable word is unknown,
-        never a run of every touched test with no hang stop."""
-        self.push_commit("lane-e", {"lint/test_plain.py": logged_test(self.touched_log, "lint/test_plain.py")})
+    def test_a_bin_ci_job_with_no_skip_word_still_runs_a_mutate_test_with_the_hang_stop(self):
+        """The tool needs no skip word from bin/ci-job. A copy of the tool whose bin/ci-job has no HANG_DEFAULT_SKIP line runs a touched
+        test whose path names `mutate` with the same hang stop as any test, and reads no unknown."""
+        self.push_commit("lane-e", {"lint/test_mutate_plain.py": logged_test(self.touched_log, "lint/test_mutate_plain.py")})
         tree = self.merge_tree_copy()
         ci_job = os.path.join(tree, "bin", "ci-job")
         with open(ci_job, encoding="utf-8") as f:
             text = f.read()
-        edited = re.sub(r"^HANG_DEFAULT_SKIP = .*\n", "", text, count=1, flags=re.M)
-        self.assertNotEqual(edited, text, "precondition: the tool's bin/ci-job has no HANG_DEFAULT_SKIP line to remove")
+        edited = re.sub(r"^HANG_DEFAULT_SKIP = .*\n", "", text, count=1, flags=re.M)  # no line to remove once the word is gone: the copy is then unchanged
         with open(ci_job, "w", encoding="utf-8") as f:
             f.write(edited)
         module = self.load_merge_from(tree)
-        ran, skips, fails, unknowns = module.run_touched_tests(self.other, "main", "lane-e")
-        self.assertTrue(unknowns, "a tool whose bin/ci-job holds no readable HANG_DEFAULT_SKIP read its touched tests as a pass: ran %r" % (ran,))
-        self.assertEqual(self.ran("lint/test_plain.py"), [], "the touched test ran with no hang stop read: " + "; ".join(unknowns))
-        self.assertEqual(ran, 0, "a touched test was counted as run when the skip word was unreadable")
+        real_sh, calls = module.sh, []
+
+        def sh_recording(args, *rest, **kwargs):
+            if args[0] == "git":  # the diff and the listing run for real
+                return real_sh(args, *rest, **kwargs)
+            calls.append((list(args), kwargs))
+            return 0, ""
+
+        with unittest.mock.patch.object(module, "sh", sh_recording):
+            ran, skips, fails, unknowns = module.run_touched_tests(self.other, "main", "lane-e")
+        self.assertEqual(unknowns, [], "a bin/ci-job with no skip word read its touched tests as unknown: " + "; ".join(unknowns))
+        timed = [(args, kw) for args, kw in calls if args[-1] == "lint/test_mutate_plain.py"]
+        self.assertEqual(len(timed), 1, "lint/test_mutate_plain.py ran through sh %d times, want once" % len(timed))
+        args, kwargs = timed[0]
+        verdict = os.path.realpath(os.path.join(tree, "bin", "verdict"))
+        self.assertIn(verdict, [os.path.realpath(a) for a in args],
+                      "lint/test_mutate_plain.py did not run through the tool's own bin/verdict, so no hang stop watches it: %r" % (args,))
+        self.assertEqual((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"), str(_nowindow.HANG_SECONDS_DEFAULT),
+                         "lint/test_mutate_plain.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default" % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
+        self.assertIsNone(kwargs.get("timeout"), "lint/test_mutate_plain.py ran with a time limit of its own: %r" % (kwargs.get("timeout"),))
 
     def push_commit(self, branch, files):
         """Push one commit on `branch`, made from origin/main with `files` ({path: text}) written. -> the pushed sha."""
@@ -3678,6 +3826,28 @@ class TouchedTests(LaneFixture):
             self.assertEqual(rc, 1, "a hung touched test was lifted by a reason, and a hang is no flag's to lift (rc %r): %s" % (rc, text))
             self.assertIn("HANG", text, "the refusal after the reason does not name the hang: " + text)
             self.assertEqual(pass_lines(text), [], "a hung touched test printed a PASS line under a reason: " + text)
+
+    def test_a_disk_stop_in_a_touched_test_reads_unknown_and_no_reason_lifts_it(self):  # a disk stop reads as a hang does: unknown, never a FAIL
+        self.push_commit("lane-t", {"lint/test_slow.py": logged_test(self.touched_log, "lint/test_slow.py")})
+        self.use_ci_job(PASSING, 0)
+        real_sh = merge.sh
+
+        def disk_stop_the_touched_test(args, *rest, **kwargs):  # the verdict's disk stop: exit 28 and its one DISK line
+            if any(isinstance(a, str) and a.endswith("lint/test_slow.py") for a in args):
+                return 28, DISK_TEXT
+            return real_sh(args, *rest, **kwargs)
+
+        with unittest.mock.patch.object(merge, "sh", disk_stop_the_touched_test):
+            rc, text = self.flagged("--lane-lint", "lane-t", "--touched-tests")
+            self.assertEqual(rc, 1, "a disk-stopped touched test did not refuse (rc %r): %s" % (rc, text))
+            self.assertNotIn("FAIL lint/test_slow.py", text, "a disk-stopped touched test is named as a FAIL: " + text)
+            self.assertIn("are unknown, not a pass", text, "a disk-stopped touched test does not read as unknown: " + text)
+            self.assertIn("DISK home", text, "the unknown does not name the disk stop: " + text)
+            self.assertEqual(pass_lines(text), [], "a disk-stopped touched test printed a PASS line: " + text)
+            rc, text = self.flagged("--lane-lint", "lane-t", "--touched-tests", "--lint-unknown-ok", "the test box is slow")
+            self.assertEqual(rc, 1, "a disk-stopped touched test was lifted by a reason (rc %r): %s" % (rc, text))
+            self.assertNotIn("--lint-unknown-ok, reason: the test box is slow", text, "a reason was logged beside a disk stop: " + text)
+            self.assertEqual(pass_lines(text), [], "a disk-stopped touched test printed a PASS line under a reason: " + text)
 
     def test_a_long_touched_test_that_keeps_printing_is_never_cut_by_merge(self):
         """merge gives a touched test no time limit of its own. A run that goes on and prints is not cut: the tool's verdict stops only
@@ -4382,7 +4552,7 @@ class LintTreeFileMain(LaneFixture):
         self.assertEqual(len(self.lint_calls()), 1, "the lint did not run once on the control head: " + text)
 
 
-DECLARED_READY = ["STE lint", "Windows split guard", "Cost line pins"]  # the checks-job steps the pre-ready run runs by name
+DECLARED_READY = ["STE lint", "Windows split suite", "Cost line pins"]  # the checks-job steps the pre-ready run runs by name
 SCAFFOLD_READY = "checks-rest:project-ops skill scaffold suite"  # the scaffold suite as a qualified ready check: its job checks-rest, its step below
 SCAFFOLD_STEP = "project-ops skill scaffold suite"  # the same step's bare name, as checks.yml names it
 ACTION_READY = "Rules and records move together"  # a listed action step of job checks (uses: $/actions/claude-md-cites): a tool that cannot run an action prints it as not run
@@ -4398,11 +4568,33 @@ CHEAP_CHECK_SCRIPTS = ("lint/hook_catalog.py", "lint/check_retired_names.py", "l
                        "lint/check_ruling_kind.py", "lint/test_check_skill_model_rows.py", "lint/test_check_project_ops_roles.py")
 
 
+def checks_text():
+    with open(CHECKS_YML, encoding="utf-8") as f:
+        return f.read()
+
+
+def checks_jobs(text):
+    """Each job's name under `jobs:` in checks.yml, in file order. The job pattern is workflow_steps.job_re."""
+    top = re.search(r"^jobs:", text, re.M)
+    return [re.match(r"  ([\w-]+):", m.group(0)).group(1) for m in job_re(r"[\w-]+").finditer(text, top.end() if top else 0)]
+
+
+def steps_named(name):
+    """(job, step block) of each step named `name` in any job of checks.yml. step_blocks and step_key read them, so a commented-out line is no step."""
+    text = checks_text()
+    return [(job, st) for job in checks_jobs(text) for st in step_blocks(job_block(text, job) or "") if step_key(st, "name") == name]
+
+
+def steps_running(script):
+    """(job, step name) of each step in any job of checks.yml whose run: calls `script`, in file order."""
+    text = checks_text()
+    return [(job, step_key(st, "name")) for job in checks_jobs(text) for st in step_blocks(job_block(text, job) or "")
+            if re.search(r"(?m)^\s*python3 %s(\s|$)" % re.escape(script), run_body(st) or "")]
+
+
 def cheap_check_steps(script):
     """The names of job checks' steps whose run: calls `script`, read from checks.yml. The one home of the six's names: the stamp test and the ready cases read it."""
-    with open(CHECKS_YML, encoding="utf-8") as f:
-        block = job_block(f.read(), "checks")
-    return [step_key(st, "name") for st in step_blocks(block) if re.search(r"(?m)^\s*python3 %s(\s|$)" % re.escape(script), run_body(st) or "")]
+    return [name for job, name in steps_running(script) if job == "checks"]
 
 
 # A script that runs in more than one step of job checks: its cheap check is the step named here, by its declared name. The other step runs
@@ -4484,8 +4676,8 @@ class StepVerdictRows(unittest.TestCase):
                          "a PASS line in a failing run did not read pass for its own check: %s" % rows)
 
     def test_a_declared_step_with_no_ci_job_line_reads_unknown_when_ci_job_exits_zero(self):  # F4
-        rows = merge.step_verdicts(["PASS STE lint: ok"], ["STE lint", "Windows split guard"], "pass")
-        self.assertEqual([(v, n) for v, n, _ in rows], [("pass", "STE lint"), ("unknown", "Windows split guard")],
+        rows = merge.step_verdicts(["PASS STE lint: ok"], ["STE lint", "Windows split suite"], "pass")
+        self.assertEqual([(v, n) for v, n, _ in rows], [("pass", "STE lint"), ("unknown", "Windows split suite")],
                          "a declared step that ci-job never printed read as a pass on exit 0: %s" % rows)
 
     def test_a_cached_pass_line_reads_pass(self):
@@ -4801,7 +4993,7 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(self.host.readies, [], out)
 
     def test_pre_ready_names_a_windows_split_guard_break_as_fail(self):
-        self.assert_step_refused_by_name("Windows split guard")
+        self.assert_step_refused_by_name("Windows split suite")
 
     def test_pre_ready_names_an_ste_lint_break_as_fail(self):
         self.assert_step_refused_by_name("STE lint")
@@ -5246,12 +5438,12 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
     def test_fast_checks_a_declared_step_that_ci_job_never_printed_is_unknown_and_never_a_pass(self):  # F4, the wiring
         self.pre_ready_lane()
         self.own_writes({"own.txt": "lane 7\n"})
-        self.use_ci_job([("PASS", "STE lint")], 0)  # Windows split guard and Cost line pins are declared, and ci-job prints no line for them
+        self.use_ci_job([("PASS", "STE lint")], 0)  # Windows split suite and Cost line pins are declared, and ci-job prints no line for them
         self.lock = NoLock("merge --fast-checks")
         refs_before = self.refs()
         rc, out = self.fast_checks_run()
-        self.assertFalse(verdict_line(out, "pass", "Windows split guard"), "a declared step with no ci-job line printed `pass Windows split guard`: " + out)
-        self.assertTrue(verdict_line(out, "unknown", "Windows split guard"), "a declared step with no ci-job line printed no `unknown Windows split guard` line: " + out)
+        self.assertFalse(verdict_line(out, "pass", "Windows split suite"), "a declared step with no ci-job line printed `pass Windows split suite`: " + out)
+        self.assertTrue(verdict_line(out, "unknown", "Windows split suite"), "a declared step with no ci-job line printed no `unknown Windows split suite` line: " + out)
         self.assertNotEqual(rc, 0, "a declared step with no ci-job line passed --fast-checks: " + out)
         self.assert_fast_checks_changed_nothing(out, refs_before)
 
@@ -5652,12 +5844,32 @@ class BatchHeadMutation(LaneFixture):
 
 class PreReadyDeclared(unittest.TestCase):
     """The repo's own pre-ready list: merge.readyChecks in .github/stamp.json names the steps the pre-ready run runs, each bare (a step of
-    job checks) or qualified `<job>:<step>`, and bin/ci-job reads each one as a step of its job (`<job> --plan --step NAME`). Reads the repo's files; runs no lint."""
+    job checks) or qualified `<job>:<step>`, and bin/ci-job reads each one as a step of its job (`<job> --plan --step NAME`). Reads the repo's files; runs no lint.
+    The cases name a step by its checks.yml name and take the job from checks.yml (row_for), so a step moved to another job moves its row with it."""
 
     root = os.path.dirname(HERE)
 
     def declared(self):
         return real_ready_checks()
+
+    def row_for(self, name):
+        """The merge.readyChecks row of the checks.yml step `name`: the bare name in job checks, else `<job>:<name>`. Two scope asserts, one cause each:
+        no job holds the step, or more than one does, so no one row is the step's."""
+        found = steps_named(name)
+        self.assertTrue(found, "scope: no job of checks.yml holds a step named %r" % name)
+        self.assertEqual(len(found), 1, "scope: %d steps named %r sit in jobs %s, not one" % (len(found), name, ", ".join(job for job, _ in found)))
+        job = found[0][0]
+        return name if job == "checks" else "%s:%s" % (job, name)
+
+    def cheap_row(self, script):
+        """The row of the cheap check that runs `script`: the step CHEAP_CHECK_STEP names when a script has two, else its only step, in any job."""
+        names = [name for _job, name in steps_running(script)]
+        want = CHEAP_CHECK_STEP.get(script)
+        if want is None:
+            self.assertEqual(len(names), 1, "scope: %d steps of checks.yml run %s (%s), and CHEAP_CHECK_STEP names none of them" % (len(names), script, ", ".join(names)))
+            want = names[0]
+        self.assertIn(want, names, "scope: CHEAP_CHECK_STEP names %r, which does not run %s (the steps that do: %s)" % (want, script, ", ".join(names)))
+        return self.row_for(want)
 
     def assert_ci_job_reads(self, entry):
         job, step = job_and_step(entry)
@@ -5670,33 +5882,32 @@ class PreReadyDeclared(unittest.TestCase):
         declared = self.declared()
         self.assertTrue(declared, "the repo's .github/stamp.json declares no merge.readyChecks, so the pre-ready run has no declared steps")
         for name in DECLARED_READY:
-            self.assertIn(name, declared, "merge.readyChecks does not name the checks step %r" % name)
+            row = self.row_for(name)
+            self.assertIn(row, declared, "merge.readyChecks does not name %r, the row of the checks step %r" % (row, name))
         for entry in declared:
             self.assert_ci_job_reads(entry)
 
-    def test_pre_ready_the_declared_list_names_the_scaffold_suite_under_checks_rest(self):
-        self.assertIn(SCAFFOLD_READY, self.declared(), "merge.readyChecks does not name the scaffold suite as %r, so the pre-ready run does not read it" % SCAFFOLD_READY)
-        self.assert_ci_job_reads(SCAFFOLD_READY)
+    def test_pre_ready_the_declared_list_names_the_scaffold_suite_under_the_job_that_holds_it(self):
+        live = self.row_for(SCAFFOLD_STEP)  # the row checks.yml gives the suite, whichever job holds it
+        self.assertIn(live, self.declared(), "merge.readyChecks does not name the scaffold suite as %r, so the pre-ready run does not read it" % live)
+        self.assert_ci_job_reads(live)
 
     def test_pre_ready_the_declared_list_names_the_code_check_step_ci_job_reads(self):
         """The code-check step is a ready check, so a ruff error or a pinned tool's bug fails the draft's ready run, not CI after the draft goes ready."""
-        with open(CHECKS_YML, encoding="utf-8") as f:
-            block = job_block(f.read(), "checks")
-        steps = [st for st in step_blocks(block) if step_key(st, "name") == CODE_CHECK_READY]
-        self.assertEqual(len(steps), 1, "scope: checks.yml job checks holds %d steps named %r, not one" % (len(steps), CODE_CHECK_READY))
-        self.assertEqual(step_key(steps[0], "uses"), "$/actions/code-check", "scope: the %r step is not the local code-check action" % CODE_CHECK_READY)
-        self.assertIn(CODE_CHECK_READY, self.declared(), "merge.readyChecks does not name %r, so the ready run never runs the code check" % CODE_CHECK_READY)
-        self.assert_ci_job_reads(CODE_CHECK_READY)
+        row = self.row_for(CODE_CHECK_READY)
+        [(_job, block)] = steps_named(CODE_CHECK_READY)  # row_for asserted one step
+        self.assertEqual(step_key(block, "uses"), "$/actions/code-check", "scope: the %r step is not the local code-check action" % CODE_CHECK_READY)
+        self.assertIn(row, self.declared(), "merge.readyChecks does not name %r, so the ready run never runs the code check" % row)
+        self.assert_ci_job_reads(row)
 
     def test_pre_ready_the_declared_list_names_the_six_cheap_checks_by_their_workflow_step(self):
-        """Each of the six CI-only checks is named in merge.readyChecks under the step name checks.yml gives the step that runs its script, and bin/ci-job reads that name."""
+        """Each of the six CI-only checks is named in merge.readyChecks by the row that checks.yml gives the step running its script, and bin/ci-job reads that row's step in its job."""
         declared = self.declared()
         for script in CHEAP_CHECK_SCRIPTS:
             with self.subTest(script=script):
-                name = cheap_check_step(script)
-                self.assertIsNotNone(name, "no cheap-check step of job checks runs %s: CHEAP_CHECK_STEP names %r, and its steps are %r" % (script, CHEAP_CHECK_STEP.get(script), cheap_check_steps(script)))
-                self.assertIn(name, declared, "merge.readyChecks does not name %r, the step that runs %s, so the draft's ready run never reads it" % (name, script))
-                self.assert_ci_job_reads(name)
+                row = self.cheap_row(script)
+                self.assertIn(row, declared, "merge.readyChecks does not name %r, the row of the step that runs %s, so the draft's ready run never reads it" % (row, script))
+                self.assert_ci_job_reads(row)
 
 
 class PreReadyBaseRun(CiJobStub, unittest.TestCase):
@@ -6311,6 +6522,7 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
     setUp mirrors LaneLint.setUp, because subclassing LaneLint would run its cases again."""
 
     OWNER_TOKEN = "lintpass-owner-token-7c2e91d4"  # a fake token, unique to this suite: the owner's login's token in the fake gh
+    FALLBACK_TOKEN = "lintpass-fallback-token-3d19a7f0"  # a fake token, unique to this suite: the fallback login's token in the fake gh
 
     @classmethod
     def setUpClass(cls):
@@ -6346,6 +6558,10 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         """Seed the fake gh with OWNER_TOKEN for the owner's login, and turn its call labels on (labels.log). `more` is more fake state, such as checks_seq."""
         tm.GhHalf.set(self, auth_tokens={GH_DEFAULT_LOGIN: self.OWNER_TOKEN}, label_calls=True, **more)
 
+    def seed_owner_and_fallback_tokens(self, **more):
+        """Seed the fake gh with OWNER_TOKEN for the owner's login and FALLBACK_TOKEN for the fallback login, and turn the call labels on. `more` is more fake state, such as post_not_found_logins."""
+        tm.GhHalf.set(self, auth_tokens={GH_DEFAULT_LOGIN: self.OWNER_TOKEN, GH_FALLBACK_LOGIN: self.FALLBACK_TOKEN}, label_calls=True, **more)
+
     def call_labels(self):
         """Each gh call the fake answered, with labels on: {argv, label, input_has_token}, oldest first. label is owner, none or other (test_merge.py label_call)."""
         path = os.path.join(self.state, "labels.log")
@@ -6362,6 +6578,10 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
     def post_labels(self):
         """The label of each PASS post the fake answered, oldest first."""
         return [c["label"] for c in self.call_labels() if self.is_pass_post(c["argv"])]
+
+    def post_logins(self):
+        """The login whose token each PASS post carried, oldest first, a refused post too (None when the post carried no seeded token)."""
+        return [c["login"] for c in self.call_labels() if self.is_pass_post(c["argv"])]
 
     def files_with(self, marker):
         """-> the files under this case's folder that hold `marker`, by path from it. The fake gh's state folder is left out: its seed holds the marker, and its logs are read as argv."""
@@ -6468,6 +6688,16 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         lines = [l for l in out.splitlines() if "will not count" in l]
         self.assertEqual(lines, [], "the active login is the owner's, so the PASS counts, and a line still says it will not:\n" + out)
 
+    def test_when_the_token_read_fails_on_the_owners_fallback_login_no_line_says_it_will_not_count(self):  # the fallback login's MEMBER comment counts, so a "will not count" line is false for it; its green control is the case above
+        tm.install_gh_shim(self)
+        tm.GhHalf.set(self, login=GH_FALLBACK_LOGIN, checks_seq=[[("touched", "pass", "")]], label_calls=True)  # the active login is the owner's fallback; no owner token is seeded
+        self.use_ci_job(PASSING, 0)
+        rc, out = self.lane("--lane-lint", "7", host=merge.Host())
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.post_labels(), ["none"], "precondition: the PASS post did not go under the active login with no token:\n" + out)
+        lines = [l for l in out.splitlines() if "will not count" in l]
+        self.assertEqual(lines, [], "the active login is the owner's fallback, so the PASS counts, and a line still says it will not:\n" + out)
+
     def test_the_owner_token_reaches_no_stream_argv_file_or_comment_body(self):  # the scope (the owner-token post) is checked first; the leak checks below it are a guard, green on the old code, which posts with no token
         tm.install_gh_shim(self)
         self.seed_owner_token(checks_seq=[[("touched", "pass", "")]])
@@ -6505,6 +6735,38 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         self.assert_pass_comment(posted, head, out)
         lines = [l for l in out.splitlines() if "will not count" in l]
         self.assertTrue(any(GH_DEFAULT_LOGIN in l for l in lines), "the retried PASS posted under the active login, and no line says it will not count and names %s:\n%s" % (GH_DEFAULT_LOGIN, out))
+
+    def test_a_pass_post_the_owner_login_answers_not_found_posts_once_more_as_the_fallback_login(self):  # red on the old code: the 404 is no retry, so the PASS is not posted
+        tm.install_gh_shim(self)
+        self.seed_owner_and_fallback_tokens(checks_seq=[[("touched", "pass", "")]], post_not_found_logins=[GH_DEFAULT_LOGIN])  # GitHub answers 404 Not Found to a post that carries the owner's token
+        head = self.head("feat")
+        self.use_ci_job(PASSING, 0)
+        rc, out = self.lane("--lane-lint", "7", host=merge.Host())
+        self.assertEqual(self.post_logins(), [GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN], "a post GitHub answered 404 Not Found for the owner's token did not post once more as the fallback login:\n" + out)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("was not posted", out, "the fallback login's post went through, and a line still says the PASS was not posted:\n" + out)
+        posted = [(p["n"], p["body"]) for p in (tm.GhHalf.gh_state(self, "posted") or [])]
+        self.assert_pass_comment(posted, head, out)
+
+    def test_a_pass_post_that_the_owner_login_and_the_fallback_login_both_answer_not_found_stops_after_the_second(self):  # red on the old code: one post is attempted, not two
+        tm.install_gh_shim(self)
+        self.seed_owner_and_fallback_tokens(checks_seq=[[("touched", "pass", "")]], post_not_found_logins=[GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN])
+        self.use_ci_job(PASSING, 0)
+        rc, out = self.lane("--lane-lint", "7", host=merge.Host())
+        self.assertEqual(self.post_logins(), [GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN], "a 404 on the owner's token and then on the fallback's did not make exactly those two posts, in that order:\n" + out)
+        self.assertIn("was not posted", out, "the second 404 did not stop the PASS post with its reason:\n" + out)
+        self.assertEqual(tm.GhHalf.gh_state(self, "posted") or [], [], "a comment was kept though both posts were refused:\n" + out)
+
+    def test_a_rejected_owner_token_retries_under_the_active_login_never_the_fallback_login(self):  # control: green on the old code, since the 401 path is unchanged; the fallback token is seeded, so a retry widened to it would post a second 401 and no comment
+        tm.install_gh_shim(self)
+        self.seed_owner_and_fallback_tokens(checks_seq=[[("touched", "pass", "")]], post_rejects_token=True)  # GitHub answers 401 to a post that carries the owner's token, and to one that carries the fallback's
+        head = self.head("feat")
+        self.use_ci_job(PASSING, 0)
+        rc, out = self.lane("--lane-lint", "7", host=merge.Host())
+        self.assertEqual(self.post_logins(), [GH_DEFAULT_LOGIN, None], "a post GitHub rejected for the owner's token did not retry once under the active login, or the retry went under another login:\n" + out)
+        self.assertEqual(rc, 0, out)
+        posted = [(p["n"], p["body"]) for p in (tm.GhHalf.gh_state(self, "posted") or [])]
+        self.assert_pass_comment(posted, head, out)
 
     def test_the_token_read_takes_no_gh_token_from_the_parent_environment(self):  # red on the old code: `gh auth token --user` inherits the parent's GH_TOKEN
         tm.install_gh_shim(self)
@@ -6658,15 +6920,17 @@ class LintCheckJoin(tm.CloudSession):
         tm.gh_case_setup(self)  # GhHalf's setUp: the shim on PATH, the wait's clock, and one green check
         self.take_lease("batch-runner")  # ruling 992a: the batch runner is the hat lease this session holds, not the role file. Taken here, so assert_refused's refs snapshot holds it on both sides
 
-    def join(self, comments, ran_on=None, once=False, **state):
+    def join(self, comments, ran_on=None, once=False, remote=True, required=("checks",), **state):
         """-> (rc, stdout and stderr) of `merge 7 --confirm --head <ran_on>` run by the batch runner, with `comments` as the repo's issue comments.
         `ran_on` defaults to the live head of feat, read when the call is made (main's runner_confirm does the same). once: one run of
-        merge, so a join that pushes its claim stops there (two-step confirm), where the default runs both steps."""
+        merge, so a join that pushes its claim stops there (two-step confirm), where the default runs both steps. remote=False runs the join
+        as a local session (CLAUDE_CODE_REMOTE unset). Under "none" that run merges in the one run that pushes its claim, so its cases pass once=True:
+        the second run would find the merged pull request and stop. required: the Host's merge.requiredChecks, the value the base's stamp gives it."""
         tm.GhHalf.set(self, issue_comments=comments, **state)
         ran_on = ran_on or self.head("feat")
         run = self.run_merge_once if once else self.run_merge
-        with self.cloud():
-            return run("7", "--confirm", "--head", ran_on, host=tm.GhHalf.gh_host(self))
+        with self.cloud(**({} if remote else {"CLAUDE_CODE_REMOTE": None})):
+            return run("7", "--confirm", "--head", ran_on, host=tm.GhHalf.gh_host(self, required=required))
 
     def claim_steps(self, linted, claimed, kind="a claim-only commit", page=None):
         """Two joins of a claim-only head, with a record still pending, so the first join pushes its own claim (two-step confirm). The lane-lint
@@ -6694,8 +6958,8 @@ class LintCheckJoin(tm.CloudSession):
         before = self.refs()
         rc, out = self.join(comments, **state)
         self.assertEqual(rc, 1, f"{cause}: the join went ahead:\n{out}")
+        self.assertNotIn("PUT pulls/7/merge", tm.GhHalf.calls(self), f"{cause}: the join merged #7:\n{out}")  # before the text: a merge that ends in a stop also reads rc 1
         self.assertIn("merge --lane-lint 7", out, f"{cause}: the refusal does not name `merge --lane-lint 7`:\n{out}")
-        self.assertNotIn("PUT pulls/7/merge", tm.GhHalf.calls(self), f"{cause}: the join merged #7")
         self.assertEqual(self.refs(), before, f"{cause}: the join pushed to origin before it refused")
         return out
 
@@ -6726,6 +6990,32 @@ class LintCheckJoin(tm.CloudSession):
         out = self.assert_refused([], "a failed comment read", comments_fail=tm.rest_err(500, "Server Error"))
         self.assertIn("lane lint unknown", out, "a failed comment read was refused with no line that reads `lane lint unknown`:\n" + out)
 
+    def set_main_required_checks(self, value):
+        """origin/main's stamp with merge.requiredChecks set to `value`; the lane's head takes main in (put_base_config). Scope first: the stamp reads back as `value`."""
+        tm.put_base_config(self, config_on_main(self, requiredChecks=value))
+        self.assertEqual(json.loads(main_config_text(self))["merge"]["requiredChecks"], value, "scope: origin/main's stamp does not set requiredChecks to %r" % (value,))
+
+    def test_a_local_join_under_none_with_no_lint_pass_is_refused_before_any_push(self):
+        """Why: under merge.requiredChecks "none" no CI gates a merge, so the lane lint is the proof of the head (decision private-repos-no-ci). A local
+        session runs the same lint check a cloud join runs, so a pull request with no PASS at the live head is refused before any claim, push or merge."""
+        self.set_main_required_checks("none")
+        self.assert_refused([], "a local join under none with no lane-lint PASS", remote=False, required="none", once=True)
+
+    def test_a_local_join_under_none_on_a_lint_pass_at_the_live_head_merges(self):  # control: green on the old code
+        self.set_main_required_checks("none")
+        rc, out = self.join([lint_comment(2, self.head("feat"))], remote=False, required="none", once=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("PUT pulls/7/merge", tm.GhHalf.calls(self), out)
+
+    def test_a_local_join_under_a_list_with_no_lint_pass_is_not_refused_for_lane_lint(self):  # control: green on the old code
+        self.set_main_required_checks(["checks"])
+        # under a list a base merge's checks are proven on its first parent, which the fake gh answers once shown (as GhHalf.proven_parent teaches it)
+        head = self.head("feat")
+        tm.GhHalf.set(self, shown=[head, tm.sh(self.co, "git", "rev-parse", f"{head}^1")])
+        rc, out = self.join([], remote=False)
+        self.assertNotIn("merge --lane-lint 7", out, "a local join under a list was refused for lane lint:\n" + out)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("PUT pulls/7/merge", tm.GhHalf.calls(self), out)
 
     def test_the_join_reads_the_comment_list_once_a_page(self):
         # one read per page of the comment list, and no second read: 101 comments are two pages at per_page 100
@@ -8229,16 +8519,18 @@ class LaneLintDiskFloor(LaneFixture):
         with unittest.mock.patch.object(merge, "git", git):
             yield adds
 
-    def refusal_run(self, cloud, free_gib, total_gib=DISK_GIB):
-        """`merge 7 --lane-lint` with `free_gib` free on a `total_gib` drive, the lint stubbed to PASS. -> (rc, output, worktree adds)."""
-        self.assertLess(free_gib, full_floor_gib(total_gib), "the case reads %s GiB, not under the full floor; it proves nothing" % free_gib)
+    def refusal_run(self, cloud, free_gib, total_gib=DISK_GIB, floor=None):
+        """`merge 7 --lane-lint` with `free_gib` free on a `total_gib` drive, the lint stubbed to PASS. `floor` is the full floor the
+        case reads against, GiB; None reads the guard's live constants. -> (rc, output, worktree adds)."""
+        floor = full_floor_gib(total_gib) if floor is None else floor
+        self.assertLess(free_gib, floor, "the case reads %s GiB, not under the full floor of %s GiB; it proves nothing" % (free_gib, floor))
         self.use_ci_job(PASSING, 0)
         with self.disk_reading(free_gib=free_gib, total_gib=total_gib), self.worktree_adds() as adds:
             rc, text = self.run_lane("--lane-lint", "7", cloud=cloud)
         return rc, text, adds
 
-    def assert_refused_before_any_tree(self, rc, text, adds, free_gib, total_gib=DISK_GIB):
-        floor = full_floor_gib(total_gib)
+    def assert_refused_before_any_tree(self, rc, text, adds, free_gib, total_gib=DISK_GIB, floor=None):
+        floor = full_floor_gib(total_gib) if floor is None else floor
         self.assertEqual(rc, 1, "the lane lint went ahead with %s GiB free of %d GiB, under the full floor of %s GiB: %s"
                          % (free_gib, total_gib, floor, text))
         self.assertRegex(text, r"(?i)\bdisk\b", "the disk refusal does not name the disk: " + text)
@@ -8259,10 +8551,10 @@ class LaneLintDiskFloor(LaneFixture):
         self.assertIsNotNone(match, "the disk refusal names no full sweep, `sweep.py --root <repo> --confirm`: " + text)
         self.assertEqual(match.group(1), self.co, "the sweep the refusal names is for %s, not this checkout" % match.group(1))
 
-    def test_a_small_drive_refuses_under_its_five_percent_share(self):
-        """On a 40 GiB drive the floor is the 5% share, 2 GiB, which is the smaller term: 1.2 GiB free is full."""
-        rc, text, adds = self.refusal_run(cloud=True, free_gib=1.2, total_gib=40)
-        self.assert_refused_before_any_tree(rc, text, adds, 1.2, total_gib=40)
+    def test_a_small_drive_refuses_under_its_fifteen_percent_share(self):
+        """On a 30 GiB drive the floor is the 15% share, 4.5 GiB, which is the smaller term (the 5 GiB cap is larger): 4.0 GiB free is full."""
+        rc, text, adds = self.refusal_run(cloud=True, free_gib=4.0, total_gib=30, floor=4.5)
+        self.assert_refused_before_any_tree(rc, text, adds, 4.0, total_gib=30, floor=4.5)
 
     def test_fifty_gib_free_goes_ahead_in_a_cloud_and_a_local_session(self):  # the control
         self.use_ci_job(PASSING, 0)
@@ -8273,12 +8565,12 @@ class LaneLintDiskFloor(LaneFixture):
                 self.assertEqual(rc, 0, "50 GiB free on a %d GiB drive was refused: %s" % (DISK_GIB, out))
                 self.assertEqual(len(pass_lines(out)), 1, out)
 
-    def test_three_gib_free_on_a_small_drive_goes_ahead_because_the_share_is_the_smaller_term(self):  # the control of the share case
-        self.assertGreater(3.0, full_floor_gib(40), "the control reads under the full floor; it proves nothing")
+    def test_four_point_eight_gib_free_on_a_thirty_gib_drive_goes_ahead_because_the_share_is_the_smaller_term(self):  # the control of the share case
+        self.assertGreater(4.8, 4.5, "the control reads under the 15% share of 30 GiB, 4.5 GiB; it proves nothing")
         self.use_ci_job(PASSING, 0)
-        with self.disk_reading(free_gib=3.0, total_gib=40):
+        with self.disk_reading(free_gib=4.8, total_gib=30):
             rc, out = self.lint_run("--lane-lint", "7", cloud=True)
-        self.assertEqual(rc, 0, "3 GiB free on a 40 GiB drive was refused, though its floor is %s GiB: %s" % (full_floor_gib(40), out))
+        self.assertEqual(rc, 0, "4.8 GiB free on a 30 GiB drive was refused, though its floor is 4.5 GiB: %s" % out)
         self.assertEqual(len(pass_lines(out)), 1, out)
 
     def unknown_disk_run(self, cloud):

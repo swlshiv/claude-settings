@@ -1,0 +1,8 @@
+# No report check reads the model a build or review agent served
+
+- **What.** Lane reports name "Sonnet" for test-author runs, but the test-author row of decision `agent-model-cap` names "haiku". That decision calls those rows unmeasured. The note was filed in commit 4b9757fb01 (2026-12-16) and moved to this debt, with a second sighting, in commit 1aba8f8bbf. On origin/main 491e535c6d, `resolvedModel` appears in one reader: the refuter-line check in `hooks/guard_search_claim.py` (`finished_refuter_runs`, added in commit 3f633b547c). No check reads the served model of a build or review agent named in Done.
+- **Where.** `lint/check_agent_models.py` checks models as typed or configured, not as served. It reads the `model:` and `effort:` pins of agent and skill files against the role table, the judge calls, the model names that code and config hold outside the table, and Markdown sentences that say which model a role or judge runs. `lint/report_guard.py` reads each spawn's named model (`_named_spawn`: the call's `model`, then the agent pin, then `CLAUDE_CODE_SUBAGENT_MODEL`), not the served one. `merge/merge.py` has no served-model reader (a grep on origin/main 491e535c6d). The open debt on served models covers review logs only. This debt and that one may share one transcript reader. Source: the reads above, on origin/main 491e535c6d.
+- **Decision.** `agent-model-cap` (each role runs the model its row names; Sonnet is the ceiling).
+- **Retire.** Not built. A report check reads each named agent's served model from its transcript and flags a row that names another model. Planned test file: `lint/test_served_model_report.py`. No runnable test file exists yet.
+
+Seen: 2026-12-17 x2

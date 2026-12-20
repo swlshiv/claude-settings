@@ -323,6 +323,9 @@ REASON_MAY_NAME = {
     # The refusal names the premises it refuses and their Source tokens, and may name the handoff it judges, under the
     # config folder, as handoff-sections does.
     "handoff-checked-stamp": (ROOT, slash(ROOT), ".claude"),
+    # The refusal names the handoff an agent may not write, under the config folder, as handoff-sections does. That path
+    # is the diagnosis, not the remedy: the remedy sentence names no target.
+    "agent-handoff-brief": (ROOT, slash(ROOT), ".claude"),
     # The refusal names the output file of a background `merge <pr> --ready` run the session never read. That file is
     # the remedy, and it sits under the run folder, which is ROOT here, as the handoff sits under ROOT for handoff-unread.
     "ready-mcp-mark-guard": (ROOT, slash(ROOT)),
@@ -472,8 +475,11 @@ def merge_import_exits_case():
     for sub in (hooks, os.path.join(folder, "merge"), os.path.join(folder, "lint"), os.path.join(folder, "cfg")):
         os.makedirs(sub, exist_ok=True)
     copy_guard_family(hooks)
-    # Read at run time, so a fix to the real tool is the one this case judges.
-    shutil.copy(os.path.join(HERE, "..", "merge", "merge.py"), os.path.join(folder, "merge", "merge.py"))
+    # Read at run time, so a fix to the real tool is the one this case judges. merge.py and each family file it loads by path
+    # come along (testing/merge_tool_copy.py reads the list from merge.py's load_family calls).
+    sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+    import merge_tool_copy  # noqa: E402  the merge tool and the family files it loads by path (testing/merge_tool_copy.py)
+    merge_tool_copy.copy_merge_tool(os.path.join(HERE, ".."), folder)
     env = dict(os.environ)
     env.pop("CLAUDE_CODE_REMOTE", None)
     env.pop("PYTHONPATH", None)

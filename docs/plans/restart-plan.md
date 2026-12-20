@@ -199,7 +199,7 @@ With 3.1, this stops a green batch from being refused at merge.
 The stopgap does not wait for the drain. Owner 12:11 CST Nov 10, decision ci-job-caps: "generously raise
 time limits in the interim so that tests dont fail off time". Case: it was not done. Main had no
 finished push run from 11:56 CST Nov 9 to at least 11:50 CST Nov 11; 11 runs were cut at the Windows
-guard shard cap (debt windows-shards-outgrow-caps). The coordinator queued the raise as a fix lane at
+guard shard cap. The coordinator queued the raise as a fix lane at
 11:56 CST Nov 11. Owner 11:53 CST Nov 11: "i'd already told triage/coordinator to just raise the test
 limits and i had shared so mayn gripes arleady about artificially timed tests ... pretty frusdtrating".
 Under R16, the missing guard: a main job that ends at its cap raises an alarm at once.
@@ -283,7 +283,7 @@ it's how the limit batches that's the problem". How many lanes start is left to 
   lanes if it turns out to be problematic". One cull lane fixes or deletes each guard or check with a
   recorded wrong refusal (60 "false alarm" lines in docs/debts/notes.md). It fixes each one, and
   deletes it only when its wrong refusals cost more than the harm it stops (rule
-  building-guard-needs-incident stays; owner 15:23 CST: "b ... this is fine"). The list also covers the
+  building-guard-needs-mistake-or-grant stays; owner 15:23 CST: "b ... this is fine"). The list also covers the
   lane pick guard's wrong fires and the Departs-from separator and Recovered-line fires (owner 15:18
   CST: "A is fine -- but the coordinator probably has way more data on how hooks have been acting than
   your small sample size does"); the coordinator sends triage its record of hook fires for the same

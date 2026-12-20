@@ -25,6 +25,47 @@ _CREATED_ID = re.compile(_SESSION_ID.pattern + "|" + _LOCAL_ID)
 _CREATED_LINE = re.compile(r"Created session (" + _CREATED_ID.pattern + ")")
 
 
+def local_session_id(env):
+    """The `local_<uuid>` the Claude desktop app gives its own session, which a lease's `local:` line and the roster name a
+    local session by, or None. The app sets lease.HOST_ID_ENV on the CLI process at launch, and the hooks and the Bash tool
+    inherit it. The hook payload's session_id is another value (the CLI's own uuid), so it names no roster row. A value of
+    another shape, and an unset one, is None. Cost: one regex."""
+    import lease  # lazy: lease imports this module at load
+    value = env.get(lease.HOST_ID_ENV)
+    return value if isinstance(value, str) and re.fullmatch(_LOCAL_ID, value) else None
+
+
+def own_body_id():
+    """The id a pull request body names this session by: the cloud `session_<x>` (override.remote_session_id), else the
+    desktop host's `local_<uuid>`, else None. A host id of another shape is no id. Cost: two env reads."""
+    from override import remote_session_id  # here, not at the top: the Stop hook imports this module without override
+    cloud = remote_session_id()
+    if cloud:
+        return cloud
+    host = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "")
+    return host if re.fullmatch(_LOCAL_ID, host) else None
+
+
+def own_session_line():
+    """The line a pull request body holds to name this session, or None when the session has no id."""
+    own = own_body_id()
+    if not own:
+        return None
+    return "Session: " + ("" if own.startswith("local_") else "https://claude.ai/code/") + own
+
+
+def own_session_link(body):
+    """True when `body` names this session. A cloud session is named by its https://claude.ai/code/session_<x> link,
+    anywhere in the body. A desktop session is named by the line `Session: local_<uuid>`, on a line of its own. No
+    session id, a body that is no string, or a body that names another session only, is False."""
+    own = own_body_id()
+    if not own or not isinstance(body, str):
+        return False
+    if own.startswith("local_"):
+        return own_session_line() in (line.strip() for line in body.splitlines())
+    return own in re.findall(r"https://claude\.ai/code/(session_[A-Za-z0-9_-]+)", body, re.ASCII)
+
+
 def _created_session_id(body, is_error=False):
     """The id a successful create_session result names: the `id` or `session_id` string of a JSON object or of its
     top-level `ccr` object, or a `Created session <id>` line. None for an errored result, and for any other text, so

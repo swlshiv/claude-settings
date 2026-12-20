@@ -34,6 +34,8 @@ MODULE = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
 sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
 import _test_git  # noqa: E402  test-run signing opt-out (lint/_test_git.py)
 import layout  # noqa: E402  the one home of the record branch's name (lint/layout.py)
+sys.path.insert(1, HERE)
+import limits  # noqa: E402  the app's own hook limit (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 RUN_FOLDER = _test_temp.run_folder()
 
@@ -186,10 +188,14 @@ class Case(object):
                    "cwd": self.repo, "hook_event_name": "PreCompact"}
         return self.run([], payload)
 
-    def run_reorient(self):
+    def reorient_payload(self, **extra):
         payload = {"session_id": self.session_id, "hook_event_name": "SessionStart",
                    "source": "compact", "cwd": self.repo}
-        return self.run(["--reorient"], payload)
+        payload.update(extra)
+        return payload
+
+    def run_reorient(self):
+        return self.run(["--reorient"], self.reorient_payload())
 
     def digest_path(self):
         return os.path.join(self.cfg, "state", "handoff", "%s.digest.md" % self.session_id)
@@ -254,8 +260,17 @@ def run_precompact_as(c, tpath, agent_id):
     return c.run([], payload)
 
 
-def run_after_parent_compaction(c, tpath, grown_text, agent_id):
-    """Pin the parent's state time, grow the parent's transcript, then run PreCompact as `agent_id`.
+def run_precompact_from_agent_file(c, tpath):
+    """A PreCompact run with no agent_id, whose transcript is an agent's own file under a subagents/ folder. The payload
+    names the parent's session, as a compaction inside an agent does; from_agent reads the folder segment alone."""
+    sub = os.path.join(os.path.dirname(tpath), "subagents", "agent-a7c133e7ebe87e487.jsonl")
+    put(sub, transcript_line("user", [{"type": "text", "text": "AGENTFILEMARK"}]) + "\n")
+    payload = {"session_id": c.session_id, "transcript_path": sub, "cwd": c.repo, "hook_event_name": "PreCompact"}
+    return c.run([], payload)
+
+
+def run_after_parent_compaction(c, tpath, grown_text, run):
+    """Pin the parent's state time, grow the parent's transcript, then `run()` a PreCompact run.
     Returns (proc, (digest, state) text before, (digest, state) text after)."""
     state = c.read_state() or {}
     state["time"] = PARENT_STATE_TIME
@@ -263,15 +278,17 @@ def run_after_parent_compaction(c, tpath, grown_text, agent_id):
     before = (c.read_digest(), read_text(c.state_path()))
     with open(tpath, "a", encoding="utf-8") as f:
         f.write(transcript_line("user", [{"type": "text", "text": grown_text}]) + "\n")
-    proc = run_precompact_as(c, tpath, agent_id)
+    proc = run()
     after = (c.read_digest(), read_text(c.state_path()))
     return proc, before, after
 
 
 def agent_rows(c, tpath):
     """Rows of the agent skip on the parent's files. An agent's PreCompact writes neither the digest nor
-    the state. An empty agent_id is no agent, so it still writes."""
-    proc, before, after = run_after_parent_compaction(c, tpath, "AGENTROWMARK", "a7c133e7ebe87e487")
+    the state, whether its payload carries an agent_id or only its own transcript under subagents/.
+    An empty agent_id is no agent, so it still writes."""
+    proc, before, after = run_after_parent_compaction(c, tpath, "AGENTROWMARK",
+                                                      lambda: run_precompact_as(c, tpath, "a7c133e7ebe87e487"))
     check("agent: PreCompact with an agent_id exits 0", proc.returncode == 0,
           "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
     check("agent: an agent's PreCompact leaves the parent's digest file as it was",
@@ -279,7 +296,17 @@ def agent_rows(c, tpath):
     check("agent: an agent's PreCompact leaves the parent's state file as it was",
           after[1] == before[1], "state now: %s" % short(after[1]))
 
-    proc, before, after = run_after_parent_compaction(c, tpath, "EMPTYAGENTROWMARK", "")
+    proc, before, after = run_after_parent_compaction(c, tpath, "AGENTFILEROWMARK",
+                                                      lambda: run_precompact_from_agent_file(c, tpath))
+    check("agent file: a PreCompact with no agent_id and a transcript under subagents/ exits 0", proc.returncode == 0,
+          "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
+    check("agent file: that PreCompact leaves the parent's digest file as it was",
+          after[0] == before[0], "digest now: %s" % short(after[0]))
+    check("agent file: that PreCompact leaves the parent's state file as it was",
+          after[1] == before[1], "state now: %s" % short(after[1]))
+
+    proc, before, after = run_after_parent_compaction(c, tpath, "EMPTYAGENTROWMARK",
+                                                      lambda: run_precompact_as(c, tpath, ""))
     check("no agent: an empty agent_id still writes the digest",
           after[0] is not None and "EMPTYAGENTROWMARK" in after[0],
           "digest now: %s" % short(after[0]))
@@ -684,6 +711,16 @@ def case_reorient_ok_names_prompt_and_digest():
         check("reorient-ok: names the digest path", c.digest_path() in out, "stdout: %r" % out)
         check("reorient-ok: names the per-session handoff path", c.handoff_path() in out,
               "stdout: %r" % out)
+
+        # An agent's SessionStart (source compact) carries its own agent_id and the parent's session_id and
+        # transcript_path. Only agent_id tells it apart, so it gets no compaction order: no prompt, no handoff path.
+        agent = c.reorient_payload(transcript_path=tpath, agent_id="a7c133e7ebe87e487", agent_type="probe:agent")
+        proc = c.run(["--reorient"], agent)
+        out = proc.stdout or ""
+        check("reorient-agent: an agent's SessionStart (compact) names no prompt file", c.prompt_path() not in out,
+              "stdout: %r" % out[:300])
+        check("reorient-agent: an agent's SessionStart (compact) names no per-session handoff path",
+              c.handoff_path() not in out, "stdout: %r" % out[:300])
     finally:
         c.cleanup()
 
@@ -730,13 +767,12 @@ def case_settings_json():
     path = os.path.join(REPO_ROOT, "settings.json")
     with open(path, "r", encoding="utf-8") as f:
         settings = json.load(f)
-    check("settings: autoCompactWindow is 550000",
-          settings.get("autoCompactWindow") == 550000, "settings: %r" % settings)
+    check("settings: autoCompactWindow is 675000",
+          settings.get("autoCompactWindow") == 675000, "settings: %r" % settings)
     env = settings.get("env", {})
-    # R40, the owner's compaction ruling (13:21 CST, Nov 11, "compaction: A"), sets the
-    # compaction trigger to 92 in the settings env.
-    check("settings: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE is \"92\" (R40)",
-          env.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") == "92",
+    # The owner's trigger percent (decision precompact-handoff, rule 1).
+    check("settings: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE is \"85\"",
+          env.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") == "85",
           "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: %r" % env.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"))
 
     hooks = settings.get("hooks", {})
@@ -763,13 +799,13 @@ def case_settings_json():
           bool(found2), "SessionStart hooks: %r" % session_start)
 
 
-def case_settings_window_reader_reads_550k():
-    """The hook's own window reader, run on the repo's real settings.json, returns 550,000. The pin
+def case_settings_window_reader_reads_675k():
+    """The hook's own window reader, run on the repo's real settings.json, returns 675,000. The pin
     above only reads the value; this case fails when the reader would ignore it."""
     with Env(CLAUDE_CONFIG_DIR=REPO_ROOT, CLAUDE_CODE_AUTO_COMPACT_WINDOW=None):
         got, err = call_under_test("window_limit")
-    expect_value("settings: window_limit reads 550,000 from the repo's settings.json",
-                 got, err, 550000)
+    expect_value("settings: window_limit reads 675,000 from the repo's settings.json",
+                 got, err, 675000)
 
 
 # --------------------------------------------------------------------------- Stop --nudge
@@ -4191,11 +4227,11 @@ def goal_calls(c, tool=None, needle=""):
 
 
 def nudge_hook_timeout():
-    """The seconds settings.json gives the Stop hook that runs `--nudge`: the harness kills the hook after them.
-    None when settings.json holds no such hook or it has no timeout."""
+    """The seconds the harness gives the Stop hook that runs `--nudge` before it kills it: its settings.json timeout,
+    or the app's own command-hook limit when the entry sets none. None when settings.json holds no such hook."""
     with open(os.path.join(REPO_ROOT, "settings.json"), "r", encoding="utf-8") as f:
         stop = json.load(f).get("hooks", {}).get("Stop", [])
-    found = [h.get("timeout") for g in stop for h in g.get("hooks", [])
+    found = [h.get("timeout") or limits.limit(limits.COMMAND_HOOK_ROW) for g in stop for h in g.get("hooks", [])
              if "swlshiv_precompaction.py" in h.get("command", "") and "--nudge" in h.get("command", "")]
     return found[0] if found else None
 
@@ -4673,10 +4709,10 @@ def case_goal_order_budget_covers_the_ps():
 def case_goal_order_slow_reads_never_cost_a_block():
     goal_scope()
     hook = nudge_hook_timeout()
-    cost = 4.0  # each read; ten of them outlast the hook, but the budget stops the walk after three
-    ok = isinstance(hook, (int, float)) and hook > GOAL_BUDGET and 10 * cost > hook
-    check("goal order blocks (scope): settings.json gives the nudge Stop hook a timeout that ten 4 s reads outlast "
-          "and the 10 s budget does not", ok, "timeout: %r" % (hook,))
+    cost = 4.0  # each read; the twelve outlast the budget, which stops the walk after three
+    ok = isinstance(hook, (int, float)) and hook > GOAL_BUDGET and 12 * cost > GOAL_BUDGET
+    check("goal order blocks (scope): the nudge Stop hook gets more time than the 10 s budget, which twelve 4 s reads "
+          "outlast", ok, "timeout: %r" % (hook,))
     if not ok:
         return
     cites = list(range(401, 413))  # twelve cites, all merged: the walk reads on until something stops it
@@ -4910,6 +4946,54 @@ def case_read_call_texts_skips_a_read_of_the_named_path():
     joined = "\n".join(texts)
     check("skip path: a read of the skipped path is not evidence", "handoff.md" not in joined, "texts %r" % (texts,))
     check("skip path: a read of another path is evidence", "docs/todo.md" in joined, "texts %r" % (texts,))
+
+
+def case_read_call_texts_failed_probe_is_out_by_default():
+    """read_call_texts with the default failed_probes: a failed PATH probe (`command -v ruff`) is not evidence, so the
+    handoff's Checked stamp and the question's Based on line read as they did before the flag. A successful probe in
+    the same transcript stays in: the control that the reader does read a probe."""
+    mod = under_test()
+    lines = [call_line("Bash", {"command": "command -v ruff"}, uid="fp1"),
+             tool_result("", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="fp1"),
+             call_line("Bash", {"command": "command -v black"}, uid="fp2"),
+             tool_result("/usr/bin/black", "2026-12-01T10:00:01Z", is_error=False, tool_use_id="fp2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines])
+    check("failed probe by default: a failed command -v ruff is out of the read texts",
+          not any("ruff" in text for text in texts), "texts %r" % (texts,))
+    check("failed probe by default: a successful command -v black is in the read texts (the control)",
+          "command -v black" in texts, "texts %r" % (texts,))
+
+
+def case_read_call_texts_failed_probes_keeps_no_other_failed_shell_call():
+    """read_call_texts with failed_probes True (the reply judge's absence check): a failed PATH probe is kept, and a
+    failed shell call that is no PATH probe (`pytest`, exit 1) stays out. The probe match is the gate, not the flag
+    alone. Head-only: failed_probes is this PR's, so main has no such keyword."""
+    mod = under_test()
+    lines = [call_line("Bash", {"command": "pytest hooks/test_precompact_handoff.py"}, uid="fq1"),
+             tool_result("1 failed (exit 1)", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="fq1"),
+             call_line("Bash", {"command": "command -v ruff"}, uid="fq2"),
+             tool_result("", "2026-12-01T10:00:01Z", is_error=True, tool_use_id="fq2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines], failed_probes=True)
+    check("failed probes flag: a failed command -v ruff is kept (the control)",
+          "command -v ruff" in texts, "texts %r" % (texts,))
+    check("failed probes flag: a failed pytest run (exit 1) is out of the read texts",
+          not any("pytest" in text for text in texts), "texts %r" % (texts,))
+
+
+def case_read_call_texts_failed_module_version_is_no_path_probe():
+    """read_call_texts with failed_probes True: a failed `python -m ruff --version` asks Python for a module. It is no
+    PATH probe, so its failure proves nothing about a tool on PATH, and it stays out. A failed `ruff --version` is the
+    tool's own PATH probe and stays in. Head-only: failed_probes is this PR's, so main has no such keyword."""
+    mod = under_test()
+    lines = [call_line("Bash", {"command": "python -m ruff --version"}, uid="fm1"),
+             tool_result("No module named ruff", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="fm1"),
+             call_line("Bash", {"command": "ruff --version"}, uid="fm2"),
+             tool_result("ruff: command not found", "2026-12-01T10:00:01Z", is_error=True, tool_use_id="fm2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines], failed_probes=True)
+    check("module version probe: a failed python -m ruff --version is out of the read texts",
+          not any("python -m ruff" in text for text in texts), "texts %r" % (texts,))
+    check("module version probe: a failed ruff --version is kept as a PATH probe",
+          "ruff --version" in texts, "texts %r" % (texts,))
 
 
 # --------------------------------------------------------------------------- the cut file (decision precompact-handoff, item 16)
@@ -5429,7 +5513,7 @@ def main() -> int:
     case_reorient_failed_state_says_digest_missing()
     case_settings_json()
     case_old_path_forwards_run_and_import()
-    case_settings_window_reader_reads_550k()
+    case_settings_window_reader_reads_675k()
     case_nudge()
     case_nudge_exact_boundary()
     case_nudge_uses_last_assistant_entry_and_sums_cache()
@@ -5507,6 +5591,9 @@ def main() -> int:
     case_backed_premises_forgets_reads_before_a_compact_boundary()
     case_read_call_texts_counts_only_the_sessions_reads_after_a_boundary()
     case_read_call_texts_skips_a_read_of_the_named_path()
+    case_read_call_texts_failed_probe_is_out_by_default()
+    case_read_call_texts_failed_probes_keeps_no_other_failed_shell_call()
+    case_read_call_texts_failed_module_version_is_no_path_probe()
     case_owner_waits_heading_missing_blocks()
     case_owner_waits_refused_act_blocks()
     case_owner_waits_none_with_refusal_blocks()
