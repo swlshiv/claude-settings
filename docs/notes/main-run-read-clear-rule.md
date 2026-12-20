@@ -1,0 +1,1 @@
+- main-run-read-clear-rule: the Stop hook's read of main's run after a merge printed `unknown. No module named 'clear_rule'` for 1dfc2ada3; merge/merge.py loads actions/ci-alarm/clear_rule.py, which the reading copy lacked. Decision: none. Seen: 2026-12-20 x1
