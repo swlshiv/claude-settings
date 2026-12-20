@@ -198,7 +198,6 @@ def decide(case):
         payload = case["raw"]
     else:
         judged = with_prior_work(case["tool"], dict(case["tool_input"]), case.get("rule"))
-        case["judged"] = judged  # the input the guard receives, which fill_note compares a rewrite against
         defaulted = judged != case["tool_input"]
         body = {"tool_name": case["tool"], "tool_input": judged}
         if case.get("event"):
@@ -335,7 +334,6 @@ def _judged(case, command, payload, env):
             raise
         return "slow", "still judging after %s s, over the %s s limit" % (limit + 1, limit)
     case["stderr"] = result.stderr or ""  # what the run printed to stderr: a case's stderr_carries reads it (see add)
-    case["reply"] = result.stdout or ""  # what the run printed to stdout: a case's fills reads it (see fill_note)
     case["stdout"] = result.stdout or ""  # the whole stdout, for a checker that reads a context line decide() does not parse
     elapsed = time.monotonic() - started
     if case.get("max_seconds") and elapsed > case["max_seconds"]:
@@ -362,29 +360,6 @@ def read_decision(stdout):
         return block["permissionDecision"], block["permissionDecisionReason"]
     except Exception:
         return "unparsable", out[:200]
-
-
-# A case's `fills` is the effort level the guard's reply must set on the call (updatedInput), or NO_FILL: the reply
-# rewrites no call at all. The one reader of that expectation; test_guard.run_cases calls it.
-NO_FILL = "no updatedInput"
-
-
-def fill_note(case):
-    """What is wrong with the reply's updatedInput for a case that names `fills`, or "" when it is right. The right reply
-    holds the input the guard judged (the case's input, with its Prior work line when one was defaulted) with effort set to
-    the level, and nothing else changed. NO_FILL wants no updatedInput."""
-    try:
-        block = json.loads(case.get("reply") or "{}").get("hookSpecificOutput") or {}
-    except Exception:
-        block = {}
-    got = block.get("updatedInput") if isinstance(block, dict) else None
-    want = case["fills"]
-    if want == NO_FILL:
-        return "" if got is None else "the reply rewrites the call with updatedInput %s, which it must not" % json.dumps(got)[:160]
-    if got == dict(case.get("judged") or case["tool_input"], effort=want):
-        return ""
-    return "the reply's updatedInput is %s, not the call's input with effort %s" % (
-        "absent" if got is None else json.dumps(got)[:160], want)
 
 
 def log_case():

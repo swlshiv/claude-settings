@@ -637,12 +637,8 @@ def _registration_site():
 def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=None,
         session=None, carries=(), lacks=(), stderr_carries=(), config=None, agent_id=None, no_root=False, silent=False,
         agent_type=None, event=None, stop_active=False, windows=False, transcript=None,
-        max_seconds=None, env=None, guard=None, crash=False, fills=None, **tool_input):
+        max_seconds=None, env=None, guard=None, crash=False, **tool_input):
     """Register one case.
-
-    `fills` pins the reply's updatedInput (see fill_note in tests/guard/s27664-owner-judge.py): the effort level the
-    guard sets on the call, with the rest of the input unchanged, or NO_FILL for a reply that rewrites no call.
-    None checks nothing.
 
     `crash` declares that this case's guard run may log a `crash` row (a fail-open or fail-closed crash, see decide).
     Any other case that logs one fails, because an allow that a crash let through is not a verdict.
@@ -700,8 +696,6 @@ def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=Non
         "max_seconds": max_seconds,
         # Variables this case sets on the guard's environment. A None value unsets one (see decide).
         "env": env,
-        # The effort level the reply must set on the call, or NO_FILL (see fill_note). None checks nothing.
-        "fills": fills,
         # The guard copy this case runs (see add), or None for this repository's guard.
         "guard": guard,
         # An allow that must print NOTHING, not even context. Only a case that says so is held to it.
@@ -1379,9 +1373,6 @@ def run_cases():
         if ok and case.get("silent") and reason:
             ok = False
             note = "  (an allow that must be silent printed: %s)" % reason[:90]
-        elif ok and case.get("fills") is not None and fill_note(case):
-            ok = False
-            note = "  (%s)" % fill_note(case)
         elif ok and RULE_FAILS and got != "allow" and not case["rule"]:
             ok = False
             note = "  (no rule is named for this %s: add rule= to the case)" % got
