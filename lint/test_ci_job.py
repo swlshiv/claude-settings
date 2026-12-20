@@ -6676,6 +6676,18 @@ class ProgramNamed(unittest.TestCase):
         self.assertFalse(program_named([], "claude"), "empty args name claude")
 
 
+class SuiteLineBehindVerdict(unittest.TestCase):
+    """A CI step that wraps its suite in bin/verdict for the hang stop (decision hang-stop) names the same suite as the bare line, so lane
+    lint still picks and carries it (decision lanes-run-no-full-ci-job)."""
+
+    def test_a_wrapped_suite_line_names_its_suite(self):
+        mod = load_ci_job()
+        wrapped = step("beat", "bin/verdict python3 hooks/test_s.py")
+        self.assertEqual(mod.suite_paths(wrapped), ["hooks/test_s.py"], "lane lint picks the wrapped suite")
+        self.assertEqual(mod.carry_suites(wrapped), ["hooks/test_s.py"], "the wrapped step carries a saved pass as the bare line does")
+        self.assertEqual(mod.suite_paths(step("lint", "bin/verdict python3 lint/test_s.py")), [], "a wrapped lint line is no suite")
+
+
 class SuitesTermCondition(unittest.TestCase):
     """bin/ci-job reads the suites term of a suite step's if: from the scope job's `suites` output, as it reads the other scope outputs
     (decision scope-queue-steps). It takes no suite pick of its own: the output is `all` on a pull request and in SCOPE_FILES mode, so

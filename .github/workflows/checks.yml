@@ -2321,11 +2321,13 @@ jobs:
           python-version: "3.15"
 
       # The progress beat of hooks/test_guard.py (decision stall-watch), in a job of its own: not a shard of the guard suite
-      # (checks-guard) or of the guard mutation test. Own 8 min cap, so a hang reads red here.
+      # (checks-guard) or of the guard mutation test. The hang stop ends a silent run; no step cap cuts a slow one (decision hang-stop).
       - name: Guard progress beat suite
         if: ${{ needs.scope.outputs.guard == 'true' && github.event_name != 'push' }}
-        timeout-minutes: 8 # 10 CI runs, 188-306 s each; max 306 s on run 46241395599, which hit the old 5 min cap. 1.5x max is 7.7 min, rounded up.
-        run: python3 hooks/test_guard_beat.py
+        env:
+          VERDICT_HANG_SECONDS: 600
+          VERDICT_FULL_LOG: "1"
+        run: bin/verdict python3 hooks/test_guard_beat.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)

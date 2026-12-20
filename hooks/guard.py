@@ -416,7 +416,7 @@ Other tools, in `judge` order:
                        has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
                        (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
                        only when the session transcript shows a `bin/item-search --prior-work` run of those words that
-                       read every source; a named line needs such a run too, sharing two roots with the brief. A
+                       read every source, and the none names that run's first printed hit; a named line needs such a run too, sharing two roots with the brief. A
                        test-author none needs a 0-hit item-search of the test suite instead. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide, a web-fetch and a record-writer pass. An override lifts it.
                        An Agent or Task spawn that passes gets the hits of that run's words appended to its prompt
                        (hooks/guard_inject.py), which refuses nothing.
