@@ -105,7 +105,7 @@ for _tool in ("Edit", "Write"):
 # capability homes is the "capability" flag of the layout. A record, and an edit of a file that exists, stay allowed.
 for _cwd, _path in ((GITMAIN, "CLAUDE.md"), (GITMAIN, "pkg/AGENTS.md"), (GITMAIN, "any/SKILL.md"),
                     (GITMAIN, ".claude/agents/zz-new.md"), (GITMAIN, ".claude/skills/zz/notes.md"),
-                    (GITMAIN, ".claude/rules/zz-new.md"), (REPO, "agents/zz-new.md"), (REPO, "skills/zz/notes.md"),
+                    (GITMAIN, ".claude/rules/zz-new.md"), (GITMAIN, ".claude/output-styles/zz-new.md"), (REPO, "agents/zz-new.md"), (REPO, "skills/zz/notes.md"),
                     (REPO, "output-styles/zz-new.md"), (REPO, "docs/concepts/zz-new.md")):
     add("record-writer: a new capability file %s is refused" % _path, "deny", rule=RW_RULE,
         carries=("builder", "new"), tool="Write", file_path=_path, content="x", **dict(RW, cwd=_cwd))

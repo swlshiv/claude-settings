@@ -22,6 +22,11 @@
       "set": "capability",
       "capability": true
     },
+    "claude-output-styles": {
+      "path": ".claude/output-styles",
+      "set": "capability",
+      "capability": true
+    },
     "rules": {
       "path": ".claude/rules",
       "set": "core",
