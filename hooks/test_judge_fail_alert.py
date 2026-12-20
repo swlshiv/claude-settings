@@ -603,6 +603,19 @@ def _handoff_stdin(case):
                        "tool_input": tool_input, "cwd": case["cwd"]})
 
 
+LOCAL_SESSION = "jfa-local-session-0001"  # the session a prompt-time ask writes its held model or override under
+MODEL_ASK_PROMPT = "use opus for the reviewers"  # the plain model ask: one Haiku judge call, the model named in the words
+OVERRIDE_ASK_PROMPT = "yes override that"  # the plain override ask: one Haiku judge call, no model word
+
+
+def _prompt_stdin(prompt):
+    """A UserPromptSubmit payload that carries the owner's typed prompt and no `source` key, so the prompt is his own turn."""
+    def stdin(case):
+        return _json_line({"hook_event_name": "UserPromptSubmit", "session_id": LOCAL_SESSION, "prompt": prompt,
+                           "cwd": case["cwd"]})
+    return stdin
+
+
 ROWS = [
     Row("handoff", "hooks/guard_handoff.py", "lost-ask judge", _handoff_stdin, outcome="timeout", fail_closed=False,
         setup=_handoff_setup, run="hooks/guard.py"),
@@ -621,6 +634,11 @@ ROWS = [
         control_answer='{"repeats": []}', setup=_feedback_setup),
     Row("report", "lint/report_guard.py", "report guard past-ruling check", _report_stdin, outcome="timeout",
         fail_closed=True),
+    # The two prompt-time asks run in hooks/local_time.py, a UserPromptSubmit hook, and reach their judge through override.py.
+    Row("model_ask", "hooks/override.py", "local_time", _prompt_stdin(MODEL_ASK_PROMPT), outcome="timeout", fail_closed=False,
+        control_answer='{"ok": true, "model": "opus"}', extra_env={"MAILBOX_REPO": ""}, run="hooks/local_time.py"),
+    Row("override_ask", "hooks/override.py", "local_time", _prompt_stdin(OVERRIDE_ASK_PROMPT), outcome="timeout",
+        fail_closed=False, control_answer='{"ok": false}', extra_env={"MAILBOX_REPO": ""}, run="hooks/local_time.py"),
 ]
 
 ROW_MODULES = {row.module for row in ROWS} | {row.run for row in ROWS if row.run}  # a row's run script is covered by its row too
@@ -629,11 +647,6 @@ ROW_MODULES = {row.module for row in ROWS} | {row.run for row in ROWS if row.run
 # coordinator, which wants no gaps for hook judges: a judge that no hook reaches, or that prints no hook stdout, has no
 # alert to carry. Any other module that calls a model entry and has no row fails the coverage scan.
 EXEMPT = {
-    "hooks/override.py": "the plain model ask (grant_model_ask), reached from hooks/local_time.py, a UserPromptSubmit hook "
-                         "that prints plain text, not a systemMessage; out of v1 of the alert",
-    "hooks/local_time.py": "the prompt-time asks (grant_override, reached through override.grant_override_ask and "
-                           "override.grant_model_ask) print plain text, not a systemMessage, with limits of 20 s and 8 s; "
-                           "not in the first version of the alert (decision judge-fail-alert, Left out)",
     "lint/prove_route_judge.py": "an on-demand script, not a hook: it prints its failure to its own reader, the person who "
                                  "ran it, and no hook stdout carries an alert",
 }
