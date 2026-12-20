@@ -54,7 +54,7 @@ FIXTURES = ("missing_report", "correction_tail", "done_format", "models", "unsta
             "lane", "pick_known_writer", "rewrite_stamp", "triage_hold", "unvetted_unreadable",
             "unvetted_cited", "rewrite_model", "rewrite_unstarted", "rewrite_answered", "rewrite_recovered",
             "recovered_no_source", "past_ruling_order", "refusal_two_tools", "page_form",
-            "plain_time", "plain_contradiction", "plain_cite", "hassio_path", "search_claim")
+            "plain_time", "plain_contradiction", "plain_cite", "hassio_path", "search_claim", "consult_pick")
 FACT_SENTENCES = ("Pick guard: the page writer is session session_writer1 (decision guard-remedy-not-to-owner).",
                   "Names of the checks sit in the record. Keys are one option set per question.",
                   "The check reads the transcript, and a Done line holds one kind.")
@@ -314,6 +314,10 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
                                           *sc.grep_call(sc.OTHER_FILES[0], "tu_g1"),
                                           *sc.grep_call(sc.OTHER_FILES[1], "tu_g2"),
                                           trg.assistant_text(sc.LINE)], "search-claim", clean),
+            # Consult: a two-option pick in a repo with no waiting page, with no refuter run and no consultant send. That
+            # repo has no page, so the Pick guard passes the reply and the consult rule is the judge.
+            "consult_pick": lambda: case([trg.human("decide"), trg.assistant_text(self.PAGE_FORM_REPLY)], "consult",
+                                         tcj.make_repo("remedy-no-page", page=None)),
             # Lane: the lane's own get_session record, then a question with no send to the parent or the writer.
             "lane": lambda: case([*trg.QuestionReachesPageTests.lane_record(self), trg.human("decide"),
                                   trg.assistant_text(trg.RELAY)], "lane", bare, env=lane_env),
