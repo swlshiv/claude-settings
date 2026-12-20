@@ -1,6 +1,6 @@
 # Brief: questions-reach-page
 
-The coordinator sent this brief to the real lane. The text is word for word, except that each session is named by its role, never by an id or a number (decision `brief-ids-in-roster`). It sits in a code block.
+The coordinator sent this brief to the real lane. The text is word for word, except that each session is named by its role, never by an id or a number (decision `brief-ids-in-roster`), and the added words "look up each one's id in the roster". It sits in a code block.
 
 ```text
 Lane brief: questions-reach-page. You are a lane session (one lane, Opus). Your coordinator, the batch runner and the page writer (triage) are roles; look up each one's id in the roster.
