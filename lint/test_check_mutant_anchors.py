@@ -450,6 +450,22 @@ class CensusFindings(unittest.TestCase):
         self.assertEqual(self.case_reads(suite, "push to: fast"), "held")
         self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
 
+    # Limits, pinned as read today. A hole's text that no suite string holds is read by its 3-character slices, so a name
+    # built from slices of other strings counts as held.
+    def test_limit_a_middle_hole_is_read_by_the_slices_of_a_suite_string(self):
+        suite = 'WORDS = ("fast", "sloth")\nPUSH = "push to: %s, done" % word\n'
+        self.assertEqual(self.case_reads(suite, "push to: slot, done"), "held")
+        self.assertEqual(self.case_reads(suite, "push to: nope, done"), "absent")
+
+    def test_limit_a_trailing_hole_is_read_by_the_slices_of_a_suite_string(self):
+        suite = 'WORDS = ("fast", "sloth")\nPUSH = "push to: %s" % word\n'
+        self.assertEqual(self.case_reads(suite, "push to: slot"), "held")
+        self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
+
+    def test_limit_a_name_only_a_module_docstring_holds_is_held(self):
+        # A docstring is a string constant of the suite, so its text counts here. lint/test_rule_audit.py holds a docstring-only name red.
+        self.assertEqual(self.case_reads('"""a case name"""\nCASE = 1\n', REQUIRED), "held")
+
 
 FOLDER_SUITE = "CASE = %r\n" % REQUIRED  # the one suite a folder case's copy holds: the case name the census reads for a guard row
 
