@@ -1,0 +1,1 @@
+- mail-proof-body-file-at-stop: A guard reads a `--body-file` at Stop time, not at send time. A file changed after the send proves what it holds now. A file that the same shell call wrote, or one since deleted, gives no body, so a real send gets one block (hooks/send_text.py `_send_bodies`). Decision: session-messages. Seen: 2026-12-20 x1

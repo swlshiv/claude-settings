@@ -1,0 +1,1 @@
+- mail-proof-line-can-be-faked: A call whose command prints the success line itself counts as a send. `echo "sent 0123456789ab to cloud/x"; false && mail send --to cloud/x ...; true` sends nothing, and the feedback and report guards count it, body included (lint/_transcript.py `mail_sends`). Decision: session-messages. Seen: 2026-12-20 x1

@@ -1,0 +1,1 @@
+- mail-proof-same-addr-one-failed: Two `mail send` calls to one address in one shell call, one of them failed: the one success line covers both, so the failed send's body still proves its item or repo. To two addresses, the failed one counts nothing (lint/_transcript.py `mail_sends` pairs by address). Decision: session-messages. Seen: 2026-12-20 x1
