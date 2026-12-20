@@ -1,0 +1,11 @@
+{
+  "id": "own-child-repos-run-pages-job",
+  "at": "2026-12-19T19:24:00-06:00",
+  "title": "Child repos run the pages job, as claude-settings does",
+  "ruling": "Item 1199 = a: each child repo runs the pages job; a shared action is built first, then four files change in each child repo.",
+  "quote": "This. Child repos are supposed to mimic claude-settings' practices",
+  "source": "Owner, 19:24 CST Dec 19, in the generated-pages lane's chat (relayed by that lane): picked \"Run the pages job: I build a shared action first, then change four files in each child repo.\" and typed the quoted words.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "generated-pages-off-pr-branches"
+}

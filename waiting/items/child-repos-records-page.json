@@ -1,5 +1,6 @@
 {
  "added": "2026-12-19T18:36:46-06:00",
+ "closed": "2026-12-19T19:25:15-06:00",
  "context": "Goal: generated pages stop landing on pull request branches, in child repos too.\nProblem (rule): keeping no stored page in child repos changes the ruling of decision records-index-at-merge, so it needs your word.\nBased on (notes): the lane counts 172 page commits and 6 conflicts on the page across child repos in the 30 days to Dec 19; I did not re-run it.\nDeparts from: main — decision records-index-at-merge writes the page in each repo that keeps records; b drops it in child repos.\nWaiting on: your pick before any child repo is changed; the lane asks you in its chat.",
  "home": "step generated-pages-off-pr-branches",
  "id": "child-repos-records-page",
@@ -28,6 +29,8 @@
  "rank": 90,
  "rankWhy": "Only this slice waits.",
  "recommended": "b",
+ "replied": "2026-12-19T19:25:15-06:00",
+ "reply": "Filed: you picked a in the lane's chat. The lane builds the shared action, then changes each child repo.",
  "repo": "swlshiv/claude-settings",
  "short": "Child repos records page",
  "shown": [
@@ -42,7 +45,7 @@
    "label": "Child repos keep no stored records page"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "What do child repos do with the records page?",
  "why": "It is the lane's pick: nothing new to run and no page commits."
 }
