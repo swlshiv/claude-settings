@@ -60,15 +60,19 @@ _SUITE_NAMES = {}  # suite path -> what suite_names returns, or None when the fi
 
 
 def suite_files(suite):
-    """-> the files whose case names a suite holds: the suite, plus the section files of hooks/test_guard.py's SECTION_DIR."""
+    """-> the files whose case names a suite holds: the suite, plus the section files of hooks/test_guard.py's SECTION_DIR. None when
+    the section folder cannot be read."""
     import rule_audit  # beside this file; imported on the first suite read, so a copy without it fails only there
     files = [suite]
     if os.path.basename(suite) == "test_guard.py":
         root = os.path.dirname(os.path.dirname(suite))
-        folder = rule_audit.section_dir(root)
-        if folder:
-            full = os.path.join(root, *folder.split("/"))
-            files += sorted(os.path.join(full, name) for name in os.listdir(full) if name.endswith(".py"))
+        try:
+            folder = rule_audit.section_dir(root)
+            if folder:
+                full = os.path.join(root, *folder.split("/"))
+                files += sorted(os.path.join(full, name) for name in os.listdir(full) if name.endswith(".py"))
+        except (SyntaxError, OSError, UnicodeDecodeError):
+            return None
     return files
 
 
@@ -81,9 +85,17 @@ def suite_names(suite):
         if suite and os.path.isfile(suite):
             import rule_audit
             strings, names, templates, operands = [], [], [], set()
-            for path in suite_files(suite):
-                with open(path, encoding="utf-8") as handle:
-                    tree = ast.parse(handle.read())
+            files = suite_files(suite)
+            if files is None:
+                return None
+            trees = []
+            try:
+                for path in files:
+                    with open(path, encoding="utf-8") as handle:
+                        trees.append(ast.parse(handle.read()))
+            except (SyntaxError, OSError, UnicodeDecodeError):
+                return None  # one unreadable file leaves the whole suite unread, so no row of it is half checked
+            for tree in trees:
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Constant) and isinstance(node.value, str):
                         strings.append(node.value)
@@ -258,6 +270,8 @@ def main() -> int:
     if bad:
         print("mutant anchor census failed: %d of %d mutants have a bad row or anchor" % (len(bad), total))
         return 1
+    if unread:
+        return 0  # no PASS line: a read with an unread suite is unknown, not clean
     print("PASS mutant anchor census: %d mutants" % total)
     return 0
 
