@@ -401,7 +401,6 @@
 - ci-wait-failed-ready-opens: a failed ready call (a cloud 403) still opens a wait, since the ready result is not read (hooks/stall_watch.py ci_events). Decision: ci-wait-reads-run-status
 - ci-wait-wrapped-forms-unread: `(gh pr ready 5)`, `env X=1 gh pr ready 5` and `bash -c '...'` open no wait, and the same wrapped merge or close closes none (hooks/stall_watch.py shell_calls). Decision: ci-wait-reads-run-status
 - ci-wait-stop-hook-active-passes: stop_hook_active lets the next Stop through after one block, so a session can end with the wait still open (hooks/stall_watch.py). Decision: ci-wait-reads-run-status
-- ci-wait-ui-merge-closes-nothing: a merge made in the GitHub UI closes no wait, so the Stop blocks until a verdict or a check-in (hooks/stall_watch.py open_ci_wait). Decision: ci-wait-reads-run-status
 - ci-wait-failed-merge-closes: a failed or refused merge or close call still closes the wait, since its result is not read; the CI-wake notice still fires (hooks/stall_watch.py ci_events). Decision: ci-wait-reads-run-status
 - ci-wait-bare-closed-by-other-pr: a wait from a bare `gh pr ready` closes on a merge or close of any PR, so a merge of a different PR or of a branch closes it (hooks/stall_watch.py open_ci_wait). Decision: ci-wait-reads-run-status
 - ci-wait-agent-ready-passes-parent-stop: an agent's own `gh pr ready` sits in its transcript, and SubagentStop is another hook, so the parent's Stop never sees it (hooks/stall_watch.py module docstring; rare, the parent marks ready). Decision: ci-wait-reads-run-status
