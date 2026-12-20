@@ -156,7 +156,7 @@ jobs:
           python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("macos-latest", "ubuntu-latest", "windows-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
 
   run:
-    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 3`), and so has a guard section entry (`windows-latest, guard sections`), so each entry's check run has its own name; the merge tool reads each by its system token.
+    # A Linux or Windows shard's entry has a name (`windows-latest, shard 1 of 3`), and so has a guard section entry (`windows-latest, guard sections`), so each entry's check run has its own name; the merge tool reads each by its system token.
     name: run (${{ matrix.name || matrix.os }})
     needs: touched
     if: ${{ github.event.pull_request.draft && needs.touched.outputs.any == 'true' }}
@@ -165,7 +165,8 @@ jobs:
     # not the guard, since a fork's own copy can name the Mac's label. The guard is the repository's Actions setting that holds every
     # outside contributor's run for a maintainer (decision mac-runner-try). The Windows leg never reads the variable.
     runs-on: ${{ (matrix.os == 'macos-latest' && github.event.pull_request.head.repo.full_name == github.repository && vars.MAC_RUNS_ON) || matrix.os }}
-    # One entry per system that has tests to run: the selector leaves a system out when its list is empty.
+    # One entry for macOS and one per Linux or Windows shard that has tests to run: the selector writes no empty shard and leaves a
+    # system out when its list is empty.
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.touched.outputs.matrix) }}
@@ -258,7 +259,8 @@ jobs:
               # 77 is a skip: on Windows the PowerShell step below runs it.
               *.test.ps1) if [ "$RUNNER_OS" = Windows ]; then return 77; fi; echo "no PowerShell step on $RUNNER_OS"; return 1 ;;
               # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
-              *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && "$verdict" "${cmd[@]}" "${1%%::*}" "$cls" ;;
+              # A unit `path::Class::i/n` is one shard of that class: class-shard.py checks i/n and runs it (the selector's Windows split).
+              *.py::*) unit="${1#*::}"; cls="${unit%%::*}"; shard="${unit#"$cls"}"; shard="${shard#::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" || return 1; if [ -n "$shard" ]; then "$verdict" "${cmd[@]}" .github/scripts/class-shard.py "${1%%::*}" "$cls" "$shard"; else "$verdict" "${cmd[@]}" "${1%%::*}" "$cls"; fi ;;
               *.py) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               *.sh) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;
@@ -310,7 +312,8 @@ jobs:
               *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               test_*.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
-              *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && "$verdict" "${cmd[@]}" "${1%%::*}" "$cls" ;;
+              # A unit `path::Class::i/n` is one shard of that class: class-shard.py checks i/n and runs it (the selector's Windows split).
+              *.py::*) unit="${1#*::}"; cls="${unit%%::*}"; shard="${unit#"$cls"}"; shard="${shard#::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" || return 1; if [ -n "$shard" ]; then "$verdict" "${cmd[@]}" .github/scripts/class-shard.py "${1%%::*}" "$cls" "$shard"; else "$verdict" "${cmd[@]}" "${1%%::*}" "$cls"; fi ;;
               *.py) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               *.sh) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;

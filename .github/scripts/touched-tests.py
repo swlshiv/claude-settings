@@ -15,11 +15,14 @@ an empty matrix. Any doubt keeps the whole-diff pick below.
 Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files, any                    every test file or unit the Windows or macOS list holds (their union; the Linux leg's tests are in matrix and
                                 commands_linux only, and a guard section entry is in matrix only), and whether it is non-empty
-  files_windows, any_windows    the tests the Windows job runs
+  files_windows, any_windows    the tests the Windows jobs run
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
-  matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
-                                (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
-                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). Edited tests/guard
+  matrix                        {"include": [{"os", "files"}]}, one entry for a macOS leg that has tests, and one per non-empty Windows shard
+                                (WINDOWS_SHARDS) and Linux shard (LINUX_SHARDS); files is a JSON list as text. A shard entry also has "name"
+                                (`ubuntu-latest, shard 1 of 3`, which the run job shows as its name), and a Linux one "commands" ({path: cmd}
+                                over its own files, as JSON text). The Windows shards are balanced by the seconds of SECONDS_TABLE, and a
+                                class unit that the table gives `parts` runs as `unit::i/parts` items (class-shard.py), each with its key in
+                                commands_windows; a table that cannot be read, or a picked entry's bad row, exits 1. Edited tests/guard
                                 section files add one Linux and one Windows entry (`ubuntu-latest, guard sections`), each for GUARD_SUITE
                                 with "env" ({"GUARD_SECTIONS": paths joined by commas} as JSON text) that the run job exports. A diff that
                                 holds MUTATE_GUARD or a .py file directly under MUTANTS_DIR adds one Linux entry, `ubuntu-latest, added
@@ -941,15 +944,68 @@ LABELS = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}
 # held hooks/test_mutate_ci.py (1058 s), hooks/test_refresh_whole.py (573 s) and hooks/test_checks_never_raise.py (456 s).
 LINUX_SHARDS = 3
 
+# The draft run's Windows pick runs in up to this many shards, one job each (owner, 07:56 CST Dec 14 2026: "yeah split them", and
+# 07:59: "you should for sure split that"). The split is balanced by recorded seconds, since a few class units there run many times
+# longer than the rest: each item, the longest first, goes to the shard with the least so far. A stale number only unbalances the
+# shards, and drops no test.
+WINDOWS_SHARDS = 3
+SECONDS_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "suite-seconds.json")
+
+
+def shard_entries(runner, shards, commands=None):
+    """The matrix entries of one sharded leg: one per shard. A shard's name carries the runner token the merge tool's
+    DRAFT_TEST_JOB reads, and its place among the shards that run. With `commands`, each entry holds the map of its own files."""
+    entries = []
+    for n, shard in enumerate(shards, 1):
+        entry = {"os": runner, "name": f"{runner}, shard {n} of {len(shards)}", "files": json.dumps(shard)}
+        if commands is not None:
+            entry["commands"] = json.dumps({f: commands[f] for f in shard})
+        entries.append(entry)
+    return entries
+
 
 def linux_entries(files, commands):
-    """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map. A shard's name carries
-    the ubuntu token the merge tool's DRAFT_TEST_JOB reads, and its place among the shards that run."""
+    """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map."""
     ordered = sorted(files)
     shards = [shard for shard in (ordered[i::LINUX_SHARDS] for i in range(LINUX_SHARDS)) if shard]
-    return [{"os": "ubuntu-latest", "name": f"ubuntu-latest, shard {n} of {len(shards)}", "files": json.dumps(shard),
-             "commands": json.dumps({f: commands[f] for f in shard})}
-            for n, shard in enumerate(shards, 1)]
+    return shard_entries("ubuntu-latest", shards, commands)
+
+
+def windows_items(files):
+    """{item: (seconds, entry)} for the Windows pick `files`. An item is an entry, or, for a class unit whose `windows_units` row of
+    SECONDS_TABLE has `parts` over 1, each `unit::i/parts` of it, with its share of the seconds; class-shard.py runs one. An entry's
+    seconds are its `windows_units` row's, else its `files` row's, else the table's `windows_unlisted_s`. A table that cannot be read, or a picked
+    entry's row with no positive number of seconds or with `parts` it cannot run, exits 1. No files, and the table is not read."""
+    items = {}
+    if not files:
+        return items
+    try:
+        with open(SECONDS_TABLE, encoding="utf-8") as f:
+            table = json.load(f)
+        units, rows, unlisted = table["windows_units"], table["files"], {"s": table["windows_unlisted_s"]}
+        for entry in files:
+            row = units.get(entry, rows.get(entry, unlisted))
+            seconds, parts = row["s"], row.get("parts", 1)
+            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not seconds > 0:
+                fail(f"{SECONDS_TABLE} gives {entry} the seconds {seconds!r}, so the Windows split is unknown")
+            if type(parts) is not int or parts < 1 or (parts > 1 and not entry.startswith(CLASS_UNIT_SUITE + UNIT_SEP)):
+                fail(f"{SECONDS_TABLE} gives {entry} the parts {parts!r}, so the Windows split is unknown")
+            for i in range(1, parts + 1):
+                items[entry if parts == 1 else f"{entry}{UNIT_SEP}{i}/{parts}"] = (seconds / parts, entry)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        fail(f"cannot read {SECONDS_TABLE}, so the Windows split is unknown ({type(e).__name__}: {e})")
+    return items
+
+
+def windows_entries(items):
+    """The matrix entries of the Windows leg: one per non-empty shard of `items` (windows_items), balanced by their seconds."""
+    shards = [[] for _ in range(WINDOWS_SHARDS)]
+    totals = [0] * WINDOWS_SHARDS
+    for item in sorted(items, key=lambda i: (-items[i][0], i)):
+        lightest = totals.index(min(totals))
+        shards[lightest].append(item)
+        totals[lightest] += items[item][0]
+    return shard_entries("windows-latest", [sorted(shard) for shard in shards if shard])
 
 
 def leg_command(suite, word, texts):
@@ -1021,14 +1077,17 @@ def flag(listed):
 def write_outputs(windows, macos, cmds, linux=(), extra=()):
     """`cmds` is {OS word: {test: command}}; a Linux list or command map left out is empty. `extra` is more Linux matrix entries."""
     files = sorted(set(windows) | set(macos))
-    matrix = [{"os": name, "files": json.dumps(sorted(listed))}
-              for name, listed in (("windows-latest", windows), ("macos-latest", macos)) if listed]
+    items = windows_items(windows)
+    commands_windows = {**cmds["windows"], **{item: cmds["windows"][entry] for item, (_, entry) in items.items()}}
+    matrix = windows_entries(items)
+    if macos:
+        matrix.append({"os": "macos-latest", "files": json.dumps(sorted(macos))})
     matrix += linux_entries(linux, cmds.get("linux", {})) + list(extra)
     lines = (f"files={json.dumps(files)}\nany={flag(files)}\n"
              f"files_windows={json.dumps(windows)}\nany_windows={flag(windows)}\n"
              f"files_macos={json.dumps(macos)}\nany_macos={flag(macos)}\n"
              f"matrix={json.dumps({'include': matrix})}\n"
-             f"commands_windows={json.dumps(cmds['windows'])}\ncommands_macos={json.dumps(cmds['macos'])}\n"
+             f"commands_windows={json.dumps(commands_windows)}\ncommands_macos={json.dumps(cmds['macos'])}\n"
              f"commands_linux={json.dumps(cmds.get('linux', {}))}\n")
     target = os.environ.get("GITHUB_OUTPUT")
     if target:
