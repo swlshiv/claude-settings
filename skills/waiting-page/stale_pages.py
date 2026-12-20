@@ -156,7 +156,7 @@ Neither line prints answer text. Both come after the other lines and before any 
 cannot be read, or a folder that cannot be listed, prints an `unknown:` line and exits 2.
 With the folder unset, an answer either line would judge, whose home has a step form (`step <id>`, or a bare id), adds one last line
 `note: ROADMAP_STEPS_FOLDER is unset, so no step lane was checked`, once per run. It leaves the exit code as it is.
-Cost: one python process, reads 4 files, and with the folder set lists it once, reads the named step files and the checkout's git config;
+Cost: one python process, reads 4 files, and with the folder set lists it once, reads each step file and the checkout's git config;
 writes none, starts no git, no timer.
 
 Close-batch mode, run by the item's owner at step 1 and 2 of "Route and close" (SKILL.md):
@@ -248,7 +248,6 @@ DESIGN_BODY = re.compile(r'(<script type="application/json" id="designData">)(.*
 TEMPLATE_IN_GIT = "skills/waiting-page/page.html"
 GIT_TIMEOUT = 30
 WAIT_CAP = 50  # most gh calls one --items run makes
-FOUND_ENV = "ROADMAP_STEPS_FOLDER"  # the folder of step files: --items reads it for found-false and home-not-step, --unread for notify-step-lane and answer-undelivered; unset, none of these runs
 DELIVERY_CUTOFF = "2026-12-07T09:43:00Z"  # 03:43 CST Dec 7: an answer given at or before it had no way to record a send, so it never reads answer-undelivered
 FOUND_BULLET = "- An item found false"  # the start of the SKILL.md bullet that holds the found-false rule; the printed cite names the section holding it
 FOUND_DONE = ("done", "dropped", "done-obsolete")  # the step statuses that make an item's premise moot; a folded step waits on purpose, so it is not one
@@ -829,27 +828,27 @@ def kept_answer_lines(items, answers, complete=True, answers_complete=True):
     return reopened + lines  # the stale open items lead, as they hold the page's wrong state
 
 
-def read_steps(folder, updated=False):
-    """{step id: status}, or with `updated` {step id: (status, updatedAt)}, from the `<step id>.json` files in `folder` (the record's roadmap/data/steps). A step's id is its file name; an `id` field,
-    when present, names it too. Raises ValueError with the cause. A file that is not a JSON object with a string status reads as no status."""
-    steps = {}
+def listed_step_files(folder):
+    """ruled_store.folder_step_files(folder): the step files of the folder ruled_store.step_folder() names. --items reads them for
+    found-false and home-not-step, --parked for the parked signals, --unread for notify-step-lane and answer-undelivered; with no
+    folder, none of these runs. A listing that fails raises ValueError with the cause."""
+    import ruled_store  # lazy: a run with no --items, --parked or --unread must run without lint/
     try:
-        names = sorted(os.listdir(folder))
+        return ruled_store.folder_step_files(folder)
     except OSError as err:
-        raise ValueError("%s cannot be read (%s)" % (FOUND_ENV, err.strerror or err))
-    for name in names:
-        if not name.endswith(".json"):
-            continue
-        try:
-            with open(os.path.join(folder, name), encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, ValueError):
-            continue
+        raise ValueError("%s cannot be read (%s)" % (ruled_store.STEP_FOLDER_ENV, err.strerror or err))
+
+
+def statuses_of_files(files, updated=False):
+    """{step id: status}, or with `updated` {step id: (status, updatedAt)}, from listed_step_files. A step's id is its file name; an `id` field,
+    when present, names it too. A file that is not a JSON object with a string status reads as no status."""
+    steps = {}
+    for slug, data, _error in files:
         status = data.get("status") if isinstance(data, dict) else None
         if not isinstance(status, str):
             continue
         value = (status, data.get("updatedAt")) if updated else status
-        steps[name[:-len(".json")]] = value
+        steps[slug] = value
         if isinstance(data.get("id"), str):
             steps.setdefault(data["id"], value)
     return steps
@@ -885,21 +884,19 @@ def home_step_names(home):
     return names
 
 
-def home_lanes(home, folder, files, unknown):
-    """[(step id, lane address)] for each step of `home` whose file in `folder` has a `lane`. `files` is the folder's listing, so a name
-    with no step file there is silent and a home's text is never joined to a path unchecked. A step file that cannot be read adds one
-    `unknown:` line to `unknown`: its lane is not known to be absent."""
+def home_lanes(home, files, unknown):
+    """[(step id, lane address)] for each step of `home` whose file has a `lane`. `files` is {step id: (parsed value, error text)} from
+    listed_step_files, so a name with no step file there is silent and a home's text is never joined to a path. A step file that cannot
+    be read adds one `unknown:` line to `unknown`: its lane is not known to be absent."""
     found = []
     for step in dict.fromkeys(home_step_names(home)):
-        if step + ".json" not in files:
+        if step not in files:
             continue
-        try:
-            with open(os.path.join(folder, step + ".json"), encoding="utf-8") as f:
-                data = json.load(f)
-            if not isinstance(data, dict):
-                raise ValueError("not a JSON object")
-        except (OSError, ValueError) as err:
-            line = "unknown: the step file of %s cannot be read (%s)" % (step, err)
+        data, error = files[step]
+        if error is None and not isinstance(data, dict):
+            error = "not a JSON object"
+        if error is not None:
+            line = "unknown: the step file of %s cannot be read (%s)" % (step, error)
             if line not in unknown:
                 unknown.append(line)
             continue
@@ -929,7 +926,7 @@ def home_not_step_line(item, cite):
 
 
 def found_false_lines(items, steps, page_repo=None):
-    """The lines the --items run prints for the roadmap step folder, one per open item, in `n` order. `steps` is {step id: status} from read_steps.
+    """The lines the --items run prints for the roadmap step folder, one per open item, in `n` order. `steps` is {step id: status} from statuses_of_files.
     `found-false:` for an item whose `home` names a step that is done, dropped or done-obsolete: its premise is moot, so the
     writer closes it the same turn (SKILL.md, "Chat first", an item found false). `home` reads as `step <id>` (the keyword in any case) or as a bare <id>, the form
     SKILL.md "The database" tells writers to use. A bare id may also be a decision or debt id, so its line says to leave the item open then. Any other home (a record path,
@@ -995,10 +992,12 @@ def single_page(argv):
                 lines += kept_answer_lines(items, answers, complete, answers_complete)
             except ValueError as err:
                 lines.append("kept-answer: unknown (%s)" % err)
-        if os.environ.get(FOUND_ENV):
+        import ruled_store  # lazy, as in listed_step_files
+        folder = ruled_store.step_folder()
+        if folder:
             try:
                 from question_form import _page_repo  # the one reader of a checkout's origin: the page's repo is the checkout that holds the steps
-                lines += found_false_lines(named, read_steps(os.environ[FOUND_ENV]), _page_repo(os.environ[FOUND_ENV]))
+                lines += found_false_lines(named, statuses_of_files(listed_step_files(folder)), _page_repo(folder))
             except ValueError as err:
                 lines.append("found-false: unknown (%s)" % err)
         for line in lines:
@@ -1083,14 +1082,14 @@ def parse_utc(text):
         return None
 
 
-def parked_signal(entry, steps, folder):
+def parked_signal(entry, steps, slugs):
     """(line, unknown) for one parked entry: its `parked-<signal> <id>` line, or an `unknown:` line, or ("", "").
-    `steps` is read_steps(folder, updated=True), or None when no step file could be listed. A line goes stale only when
-    other work swallows it, never by age."""
+    `steps` is statuses_of_files(files, updated=True), or None when no step file could be listed, and `slugs` the names of the listed
+    step files. A line goes stale only when other work swallows it, never by age."""
     step = entry.get("step")
     step = step if isinstance(step, str) and step else None
     found = steps.get(step) if step and steps is not None else None
-    if step and steps is not None and (found[0] in FOUND_DONE if found else not os.path.exists(os.path.join(folder, step + ".json"))):
+    if step and steps is not None and (found[0] in FOUND_DONE if found else step not in slugs):
         return "parked-swallowed %s" % entry["id"], ""
     if step and steps is not None and not found:  # the file is there but gave no status
         return "", "unknown: the step %s of parked line %s cannot be read" % (step, entry["id"])
@@ -1136,16 +1135,17 @@ def parked_mode(argv):
     lines = ["parked-open %s" % p["id"] for p in parked if isinstance(p, dict) and p.get("id") in open_ids]
     unknown = []
     waiting = [p for p in parked if isinstance(p, dict) and isinstance(p.get("id"), str) and p["id"] not in open_ids]
-    folder, steps = os.environ.get(FOUND_ENV), None
+    import ruled_store  # lazy, as in listed_step_files
+    folder, steps, slugs = ruled_store.step_folder(), None, set()
     if folder and waiting:
         try:
-            steps = read_steps(folder, updated=True)
-            if not any(name.endswith(".json") for name in os.listdir(folder)):
-                steps = None  # an empty folder says nothing about any step, so none reads as gone
+            files = listed_step_files(folder)
+            if files:  # an empty folder says nothing about any step, so none reads as gone
+                steps, slugs = statuses_of_files(files, updated=True), {slug for slug, _data, _error in files}
         except ValueError as err:
             unknown.append("unknown: %s" % err)
     for p in waiting:
-        line, why = parked_signal(p, steps, folder)
+        line, why = parked_signal(p, steps, slugs)
         lines += [line] if line else []
         unknown += [why] if why else []
     for r in entries(answers):
@@ -1198,13 +1198,14 @@ def unread_mode(argv):
         reads.setdefault(r.get("id"), []).append(data(r).get("read"))
         receipt_docs.setdefault(r.get("id"), []).append(data(r))
     lines, notify, undelivered, unknown = [], [], [], []
-    folder, files, page_repo = os.environ.get(FOUND_ENV), set(), None
+    import ruled_store  # lazy, as in listed_step_files
+    folder, files, page_repo = ruled_store.step_folder(), {}, None
     if folder:
         from question_form import _page_repo, off_page_repo  # the one reader of a checkout's origin and the one repo compare, as --items uses them
         try:
-            files = set(os.listdir(folder))
-        except OSError as err:
-            unknown.append("unknown: %s cannot be read (%s)" % (FOUND_ENV, err.strerror or err))
+            files = {slug: (value, error) for slug, value, error in listed_step_files(folder)}
+        except ValueError as err:
+            unknown.append("unknown: %s" % err)
         page_repo = _page_repo(folder)
 
     unchecked = []  # the homes a run with no step folder could not check, so its silence is not read as delivered
@@ -1218,7 +1219,7 @@ def unread_mode(argv):
             return []
         if off_page_repo(item.get("repo"), page_repo):
             return []
-        return home_lanes(item.get("home"), folder, files, unknown)
+        return home_lanes(item.get("home"), files, unknown)
 
     for r in entries(answers):
         key = r.get("id")
@@ -1282,7 +1283,7 @@ def unread_mode(argv):
     out = lines + unknown
     print("\n".join(out) if out else "unread: clean")
     if unchecked:
-        print("note: %s is unset, so no step lane was checked" % FOUND_ENV)
+        print("note: %s is unset, so no step lane was checked" % ruled_store.STEP_FOLDER_ENV)
     return 2 if unknown else 1 if lines else 0
 
 

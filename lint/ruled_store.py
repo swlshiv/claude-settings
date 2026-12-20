@@ -38,7 +38,8 @@ Cost: this module keeps no process and writes no file. It keeps one timer thread
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch and ruling_file_count
-one ls-tree. record_refs reads the repo's layout extras file and
+one ls-tree. step_folder reads one env value. folder_step_files starts
+no process: it lists its folder once and reads each `*.json` file in it. record_refs reads the repo's layout extras file and
 starts no git; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_slug and ruling_path read
 nothing. A missing ref, a missing folder or a failed git start
 gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
@@ -77,6 +78,7 @@ MAIN_REF = "origin/main"
 STORE_DIR = "roadmap/rulings/"
 STEP_DIR = "roadmap/data/steps/"  # one JSON file per roadmap step on STORE_REF; its `status` is "done" once landed
 STEP_SLUG = re.compile(r"^[\w.-]+$")
+STEP_FOLDER_ENV = "ROADMAP_STEPS_FOLDER"  # names a checkout's copy of the step folder, for a reader that starts no git
 RULE_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 STATUSES = ("open", "closed")
 REQUIRED = ("id", "at", "ruling", "source")
@@ -675,6 +677,27 @@ def step_blob(repo_dir, ref, slug):
     The caller checks the slug against STEP_SLUG."""
     spec = "%s:%s%s.json" % (ref, STEP_DIR, slug)
     return _batch_blobs(repo_dir, [spec]).get(spec)
+
+
+def step_folder():
+    """The folder STEP_FOLDER_ENV names, or None when it is unset or empty."""
+    return os.environ.get(STEP_FOLDER_ENV) or None
+
+
+def folder_step_files(folder):
+    """[(slug, parsed JSON value or None, error text or None)] for each `*.json` file in `folder`, in file-name order. A file
+    that cannot be opened or parsed gives its error text. A listing that fails raises OSError."""
+    found = []
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith(".json"):
+            continue
+        slug = name[:-len(".json")]
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                found.append((slug, json.load(handle), None))
+        except (OSError, ValueError) as err:
+            found.append((slug, None, str(err)))
+    return found
 
 
 def ruling_file_count(repo_dir, ref):
