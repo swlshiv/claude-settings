@@ -1,0 +1,11 @@
+{
+ "title": "Retire the refusal of a spawn with no Prior work line",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T13:52:59-06:00",
+ "why": "Prior-work planning session (local_7ff809d5-e45e-4040-b55c-e2f337ec4d66), 13:52 CST Dec 20: the old line-and-run refusal still runs beside the new hits block (PR 5108, merged). Decision spawn-searches-existing-builds line 84 calls retiring it a later PR; removing it drops enforcement, so it is the owner's pick (page card 1206).",
+ "note": "The session leans keep it for now, so the new block is measured first. Not started.",
+ "source": "message from the prior-work planning session, Dec 20 2026 (relayed; line read on origin/main bc2aaf4572d)"
+}

@@ -1,0 +1,48 @@
+{
+ "added": "2026-12-20T13:52:59-06:00",
+ "context": "Goal: no duplicate work, with fewer pointless refusals.\nProblem (rule): the old refusal of a spawn with no Prior work line still runs beside the new hits block, and removing it drops a check, so only you can say when.\nBased on (read): docs/decisions/spawn-searches-existing-builds.md:84 on origin/main bc2aaf4572d says retiring the line-and-run refusal is a later pull request, and the block adds to the refusal, not replaces it.\nDeparts from: main keeps the refusal — option b removes it.\nWaiting on: nothing stopped; the prior-work planning session acts next.",
+ "home": "step retire-prior-work-line-refusal",
+ "id": "retire-prior-work-line-refusal",
+ "kind": "decision",
+ "n": 1206,
+ "options": [
+  {
+   "key": "a",
+   "id": "keep-for-now",
+   "label": "Keep the refusal for now",
+   "how": "The refusal stays beside the new hits block, which is measured first.",
+   "gain": "Nothing changes, and you learn what the new block catches before dropping a check.",
+   "lose": "The pointless refusals of a spawn with no Prior work line stay."
+  },
+  {
+   "key": "b",
+   "id": "retire-it",
+   "label": "Retire the refusal",
+   "how": "A later pull request removes the old refusal and leaves the new hits block.",
+   "gain": "One fewer refusal.",
+   "lose": "Nothing then forces a search to run."
+  }
+ ],
+ "owner": "local_7ff809d5-e45e-4040-b55c-e2f337ec4d66",
+ "port": false,
+ "rank": 110,
+ "rankWhy": "Nothing is stopped.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Retire prior-work refusal",
+ "shown": [
+  {
+   "key": "a",
+   "id": "keep-for-now",
+   "label": "Keep the refusal for now"
+  },
+  {
+   "key": "b",
+   "id": "retire-it",
+   "label": "Retire the refusal"
+  }
+ ],
+ "status": "open",
+ "title": "Should the old refusal of a spawn with no Prior work line be retired now?",
+ "why": "The session's lean: measure the new block first."
+}
