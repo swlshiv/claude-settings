@@ -5359,8 +5359,11 @@ function renderLanded() {
   const w = (B && B.live) || {}, rows = w.landedPulls;
   const head = (extra) => `<div class="bx-h"><h2>Recently landed</h2>${extra}</div>`;
   if (!Array.isArray(rows)) {
-    const why = !w.read ? "unknown (this page's build holds no live read)" : unknownRead(w.read) ? w.read : "unknown (the live file has no landedPulls list)";
-    $("svLanded").innerHTML = head(`<span class="asof unk">${RING} not read</span>`) + notRead("Not read: the last merged pull requests are not known.", reason(why));
+    // A live file the build could not use has no pulls list here; one it used may still have no landed list.
+    const [plain, why] = !w.read ? ["this page holds no roadmap build yet", "unknown (this page's build holds no live read)"]
+      : Array.isArray(w.pulls) ? ["the live file holds no landed list", "unknown (the live file has no landedPulls list)"]
+      : [/^unknown \(no --live file/.test(w.read) ? "the build had no live file" : "the build could not read the live file", w.read];
+    $("svLanded").innerHTML = head(`<span class="asof unk">${RING} not read</span>`) + notRead(`Not read: ${plain}, so the last merged pull requests are not known.`, reason(why));
     return;
   }
   // A row with no merged flag is not shown as landed, and is counted. A row with no merge time sits last.
