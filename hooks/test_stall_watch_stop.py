@@ -5120,6 +5120,8 @@ def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
 
 RET_GLUED, RET_GLUED_LOWER = "5c1e0a26", "5c1e0a27"  # the ids of check-ins whose text names CI_PR glued to its letters (CI126)
 RET_BARE, RET_SHORT, RET_LONG = "5c1e0a28", "5c1e0a29", "5c1e0a2a"  # CI126's controls: a check-in with no PR number, one naming the short number, one naming the longer number that starts with it
+RET_DASH_CI, RET_DASH_PR, RET_UNDERSCORE = "5c1e0a2b", "5c1e0a2c", "5c1e0a2d"  # the ids of check-ins that name CI_PR with a hyphen or an underscore before its number, and CI_OTHER_PR in spaced form (CI126)
+RET_OTHER = "5c1e0a2e"  # CI126's control: a check-in that names only CI_OTHER_PR, in spaced form
 PR_SHORT, PR_LONG = "45", "4525"  # PR_SHORT is a token of no text that names PR_LONG, so only the number boundary tells them apart
 
 
@@ -5130,13 +5132,23 @@ def CI126_checkin_naming_the_merged_pr_glued_to_its_letters_is_listed():
     a non-word character before the digits, so the glued form reads as a PR the check-in waits on instead, and it is not
     listed. The controls also hold: the spaced form is listed; a check-in that names no PR is listed; and on a
     merge of the short number, the check-in that names the longer number is not listed while the one that names the short
-    number is"""
+    number is. A hyphen or an underscore before the number is a mention too: "CI-<n> and PR <other>", "PR-<n> and PR <other>"
+    and "PR_<n> and PR <other>" are listed on a merge of <n>. A check-in that names only <other>, in spaced form, is not listed"""
     problems = []
     glued, glued_call = cron_set(RET_GLUED, text="CI check on PR%s" % CI_PR)
     lower, lower_call = cron_set(RET_GLUED_LOWER, text="pr%s" % CI_PR)
     merged = answered(merge_bin(CI_PR), "merged as %s" % CI_SHA)
     problems += cancel_line([ready()] + glued + lower + merged, CI_PR, ids=[RET_GLUED, RET_GLUED_LOWER],
                             tool="CronCreate", not_named=[glued_call, lower_call], says=["delete"])
+    other = " and PR %s" % CI_OTHER_PR
+    dash_ci, dash_ci_call = cron_set(RET_DASH_CI, text="CI-%s%s" % (CI_PR, other))
+    dash_pr, dash_pr_call = cron_set(RET_DASH_PR, text="PR-%s%s" % (CI_PR, other))
+    under, under_call = cron_set(RET_UNDERSCORE, text="PR_%s%s" % (CI_PR, other))
+    only_other, only_other_call = cron_set(RET_OTHER, pr=CI_OTHER_PR)
+    problems += ["hyphen or underscore before the number: " + p for p in cancel_line(
+        [ready()] + dash_ci + dash_pr + under + only_other + merged, CI_PR,
+        ids=[RET_DASH_CI, RET_DASH_PR, RET_UNDERSCORE], tool="CronCreate",
+        not_named=[RET_OTHER, dash_ci_call, dash_pr_call, under_call, only_other_call], says=["delete"])]
     spaced, spaced_call = cron_set(RET_A, text="CI check on PR %s" % CI_PR)
     problems += ["control, spaced: " + p for p in cancel_line(
         [ready()] + spaced + merged, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[spaced_call], says=["delete"])]
