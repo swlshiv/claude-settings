@@ -367,8 +367,8 @@ case "$on" in *" code "*) case "$on" in *" guard "*) on="$on checks_guard " ;; e
 # suites that test the changed paths, and the list adds WHOLE_TREE_SUITES, the suites that list the repo's own files (tree and folder
 # readers). Every other case is `all`: a code run whose diff holds a path the selector cannot map (the last case above), a ready pull request, a schedule, a dispatch, SCOPE_FILES mode
 # (bin/ci-job makes no picks of its own for this), a run with no readable range, a run whose every flag is on (a path the table does not name, a change to
-# this script or the workflow), a change to the selector or its imports, and a selector that exits non-zero or runs past
-# CI_SCOPE_SELECTOR_LIMIT seconds (60 by default). The wrapper's own python reads WHOLE_TREE_SUITES by `ast`, so it runs no code of the selector.
+# this script or the workflow), a change to the selector or its imports, and a selector that exits non-zero or is ended by the hang stop
+# (decision hang-stop; no time limit). The wrapper's own python reads WHOLE_TREE_SUITES by `ast`, so it runs no code of the selector.
 suites=all
 code_unmapped=0
 [ "$unmapped" = 0 ] || case "$on" in *" code "*) code_unmapped=1 ;; esac
@@ -377,28 +377,31 @@ if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ] && [ -n "$files" ] && [ "$select
   all_on=1
   for n in $ALL; do case "$on" in *" $n "*) ;; *) all_on=0 ;; esac; done
   if [ "$all_on" = 0 ]; then
-    limit=${CI_SCOPE_SELECTOR_LIMIT:-60}
-    [[ "$limit" =~ ^[1-9][0-9]*$ ]] || limit=60
-    # The wrapper prints the padded list, or exits 3 on any failure (an unreadable selector, a non-zero exit, a timeout); the child is killed at the limit.
+    # The wrapper prints the padded list, or exits 3 on any failure (an unreadable selector, a non-zero exit, a hang). It runs the
+    # selector under the hang stop (hooks/_nowindow.py run_until_hang), as bin/ci-job select_suites does.
     if picked=$(python3 -I -c '
-import ast, subprocess, sys
-selector, base, limit = sys.argv[1], sys.argv[2], int(sys.argv[3])
+import ast, os, subprocess, sys
+hooks, base = sys.argv[1], sys.argv[2]
+selector = os.path.join(hooks, "mutate_guard.py")
 try:
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, hooks)
+    import _nowindow
     with open(selector, encoding="utf-8") as f:
         tree = ast.parse(f.read())
     whole = []
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "WHOLE_TREE_SUITES" for t in node.targets):
             whole = list(ast.literal_eval(node.value))
-    done = subprocess.run([sys.executable, selector, "--lint-suites", base], capture_output=True, text=True, encoding="utf-8",
-                          stdin=subprocess.DEVNULL, timeout=limit)
+    code, picks, stopped = _nowindow.run_until_hang([sys.executable, selector, "--lint-suites", base],
+                                                    _nowindow.hang_seconds_default(), stdin=subprocess.DEVNULL)
 except Exception:
     sys.exit(3)
-if done.returncode != 0:
+if stopped or code != 0:
     sys.exit(3)
 sys.stdout.reconfigure(newline=chr(10))
-print(" " + " ".join(sorted(set(done.stdout.split()) | set(whole))) + " ")
-' "$(dirname "${BASH_SOURCE[0]}")/../../hooks/mutate_guard.py" "$BASE_SHA" "$limit" 2>/dev/null); then
+print(" " + " ".join(sorted(set(picks.split()) | set(whole))) + " ")
+' "$(dirname "${BASH_SOURCE[0]}")/../../hooks" "$BASE_SHA" 2>/dev/null); then
       suites=$picked
     fi
   fi
