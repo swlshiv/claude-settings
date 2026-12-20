@@ -52,8 +52,9 @@ LANE_BRIEF_VALUE = "Lane brief:"
 # The text is the command with the slug left to fill: the switch creates lane/<slug>, the branch the guard proves the lane by.
 LANE_SWITCH_TEXT = "git switch -c lane/%s"
 # The prompt's fourth line tells the lane to take its step lease with its topic (decision lease). The lease name is
-# step_lease_name's, read from hooks/shared_names.py, never a format copied here.
-LEASE_TAKE_TEXT = "lease take %s --topic %s"
+# step_lease_name's, read from hooks/shared_names.py, never a format copied here. The topic is `--topic=<topic>`: the lease
+# tool's parser reads `--topic -x` as a flag with no value, so a topic that starts with a dash needs the `=` form.
+LEASE_TAKE_TEXT = "lease take %s --topic=%s"
 TITLE_FORM = re.compile(r"Lane <(?:branch )?slug>:")
 LIST_TOOL = "mcp__claude-code-remote__list_sessions"
 CARRIER_ID = "session_LANECARRIER01"  # a live lane that carries the step, in the transcript's whole list read
@@ -296,6 +297,24 @@ class LaneStartHelper(unittest.TestCase):
         lease = LEASE_TAKE_TEXT % (step_lease_name(SLUG), TOPIC)
         self.assertGreater(len(lines), 3, "an empty brief leaves the prompt at the switch line: it has no lease line")
         self.assertIn(lease, lines[3], "an empty brief drops the lease line the prompt's fourth line holds")
+
+    def test_the_lease_line_stops_the_lane_unless_the_take_prints_taken_or_own(self):
+        fields = self.start("--repo", OWNER_REPO)
+        lines = fields["prompt"].splitlines()
+        self.assertGreater(len(lines), 3, "the prompt ends at the switch line: it has no lease line")
+        line = lines[3]
+        self.assertIn("anything but `taken` or `own`", line,
+                      "the lease line does not say that a take which prints anything but taken or own is a failed take")
+        self.assertIn("start no step work", line, "the lease line does not tell the lane to start no step work after a failed take")
+        self.assertIn("Input Needed", line, "the lease line does not tell the lane to put the failed take's line under Input Needed")
+        self.assertIn("and stop", line, "the lease line does not tell the lane to stop after a failed take")
+
+    def test_a_topic_that_starts_with_a_dash_is_passed_as_topic_equals_so_the_lease_tool_reads_it_as_the_value(self):
+        fields = self.start("--repo", OWNER_REPO, topic="-x")
+        lines = fields["prompt"].splitlines()
+        lease = LEASE_TAKE_TEXT % (step_lease_name(SLUG), "-x")
+        self.assertGreater(len(lines), 3, "the prompt ends at the switch line: it has no lease line")
+        self.assertIn(lease, lines[3], "the lease line does not pass a dash topic as --topic=<topic>, so the lease tool reads it as a flag: want %r" % lease)
 
     def test_a_full_size_32_character_slug_prints_its_title(self):
         self.assertEqual(len(FULL_SLUG), 32, "fixture setup failed: FULL_SLUG is %d characters" % len(FULL_SLUG))
