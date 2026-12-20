@@ -260,8 +260,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        refusal fires when the zone name is not the clock's own (local_time's DST rule), whatever the
                        minutes; when a dated stamp is 1 minute behind the clock (local_time.clock) or later; or
                        when an undated stamp is from 1 minute behind to 60 ahead, as a signed minute-of-day offset
-                       mod 1440. A header that opens with `Owner` or `Owner's` is refused only more than 1 minute
-                       ahead. The reason says to write `@@NOW@@`, which the clock fills, and prints the real time. No
+                       mod 1440. A header that opens with `Owner` or `Owner's`, and every header in a claude-code-remote
+                       or ccd send_message (a forwarded SendMessage holds a filled time), is refused only more than
+                       1 minute ahead. The reason says to write `@@NOW@@`, which the clock fills, and prints the real time. No
                        transcript or process; a missing clock module passes the message. A dated limit of 1 minute ahead also judges
                        three written values, each an ISO instant with an offset: `added` in an ArtifactData set,
                        update or batch write to collection items (inline, through `file_path`, one local file read
