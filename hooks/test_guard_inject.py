@@ -150,6 +150,12 @@ def agent_pair(tool_id, prompt):
                 {"type": "tool_result", "tool_use_id": tool_id, "content": "done"}]})]
 
 
+# A role table with one row per role the cases spawn: the builder's sonnet and high, the reviewer's haiku and xhigh.
+ROLE_TABLE = ("# Agent model cap\n\n| Point | Model | Effort |\n|---|---|---|\n"
+              "| builder | sonnet | high |\n"
+              "| reviewer | haiku | xhigh |\n")
+# The default model the owner's settings name for a spawn that names none. The role row must fill the model, not this.
+NO_DEFAULT_MODEL = "import os\nos.environ.pop('CLAUDE_CODE_SUBAGENT_MODEL', None)"
 BACKING = run_pair("toolu_run1", RUN_CMD, RUN_OUT)
 CASES = []
 
@@ -272,6 +278,20 @@ class Case:
         path = os.path.join(self.folder, "worktree")
         self.git("worktree", "add", "-q", "--detach", path)
         return path
+
+    # copy-of: tests/guard/s40805-role-model.py role_table and role_config: the same pointer checkout and config line, written
+    # into this case's own folder, because that file runs inside tests/guard's namespace and cannot be imported here.
+    def role_table(self, table):
+        """A pointer checkout under this case's folder, its decision record holding `table`, and this case's config CLAUDE.md
+        naming that checkout by its `@<path>/CLAUDE.md` line, so the guard reads the role table. Returns the checkout's folder."""
+        pointer = os.path.join(self.folder, "pointer")
+        record = os.path.join(pointer, "docs", "decisions", "agent-model-cap.md")
+        os.makedirs(os.path.dirname(record), exist_ok=True)
+        with open(record, "w", encoding="utf-8") as handle:
+            handle.write(table)
+        with open(os.path.join(self.config, "CLAUDE.md"), "w", encoding="utf-8") as handle:
+            handle.write("@%s/CLAUDE.md\n" % pointer.replace("\\", "/"))
+        return pointer
 
     def git(self, *args):
         """Runs git in this case's repo with `args`; a failed run raises."""
@@ -461,6 +481,30 @@ def other_tool_input_fields_unchanged_and_no_permission_decision():
         return problems + expect("permissionDecision" not in hook,
                                  "the rewrite object sets permissionDecision %r: an allow skips the prompt"
                                  % hook.get("permissionDecision"))
+
+
+@case
+def backed_spawn_with_no_model_gets_fill_and_block_in_one_input():
+    """I30. A builder spawn with no model, backed by a run of this session, in a config whose role table names the builder's
+    row (sonnet, high): the one rewritten input holds that row's model and effort, and the prior-work block after the brief"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        c.role_table(ROLE_TABLE)
+        out, _ = c.run(spawn(c.transcript([BACKING]), c.repo, BRIEF, model=None), pre=NO_DEFAULT_MODEL)
+        hook = hook_of(out)
+        lines = [line for line in out.splitlines() if line.strip()]
+        problems = expect(len(lines) == 1, "stdout has %d non-blank lines, want one JSON object" % len(lines))
+        problems += expect("permissionDecision" not in hook, "the rewrite sets permissionDecision %r"
+                           % hook.get("permissionDecision"))
+        updated = hook.get("updatedInput")
+        if not isinstance(updated, dict):
+            return problems + ["no updatedInput: the fill and the block were not written in one rewrite (stdout %r)" % out[:200]]
+        problems += expect(updated.get("model") == "sonnet" and updated.get("effort") == "high",
+                           "updatedInput holds model %r and effort %r, want the builder row's sonnet and high"
+                           % (updated.get("model"), updated.get("effort")))
+        return problems + expect(str(updated.get("prompt", "")).startswith(BRIEF + "\n\n" + MARK),
+                                 "the prompt does not hold the brief, then a blank line, then the marker line: %r"
+                                 % str(updated.get("prompt", ""))[:120])
 
 
 @case
