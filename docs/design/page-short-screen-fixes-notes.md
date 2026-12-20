@@ -76,9 +76,10 @@ at 480x320, the copy box 17% and 57% in view, and the ask receipt's first line 0
   size) and the 40% share stays. `edited()` closes the box at the next Send or answer change. The comment at
   page.html:548-549 says what the 5.5rem keeps in view. The mockup's `--note-x` version is not the built code, and
   page.html has no `--note-x`.
-- Gain: the open copy box fits in the bar with the Send row and the status line. The page test at 390 by 500 (the copy
-  box cases in skills/waiting-page/tests/page.test.mjs) asserts the box, Send and the status line at 90% or more each,
-  and the bar within its cap. The mockup measured the copy box and the ask receipt's first line at 100% in view, with
+- Gain: the open copy box fits in the bar with the Send row and the status line. The page test (the copy box cases in
+  skills/waiting-page/tests/page.test.mjs) runs at 360 by 300 and 390 by 500, with an ask receipt and three send
+  receipts showing and a refused answer opening the box. It asserts the box, Send and the status line at 90% or more
+  each, and the bar within its cap. The mockup measured the copy box and the ask receipt's first line at 100% in view, with
   the bar at 76% at 360x300 and 65% at 480x320. The built page is unmeasured at 360x300 and 480x320.
 - Loss, as the owner accepted it: while the box is open, the bar covers most of a screen 500px high or less, and the
   cards above get less room.
