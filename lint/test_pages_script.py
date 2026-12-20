@@ -14,6 +14,8 @@ Cases:
   FirstRuns: the first run makes a root commit of the pages only; a second run on a new main commit has the first as its
     parent; a re-run of one commit pushes nothing; a site with nothing to publish pushes nothing; a site with 25 records
     publishes every row.
+  CatalogParts: a catalog part (a hooks/, skills/ or mods/ folder) gets the catalog only with a settings.json: with none, the run
+    publishes its records page alone, exit 0.
   ConceptPages: the concept page goes to the pages branch beside the records and catalog pages, in one commit, filled from the
     store; a run whose generator writes no concept page while the branch holds one is UNKNOWN (exit 2) and pushes nothing.
   Refusals: main is never written, also when PAGES_BRANCH is the base branch; a branch name that is not plain is refused.
@@ -43,7 +45,7 @@ sys.path.insert(0, HERE)
 import _test_git  # noqa: E402  the one home of the test-run commit-signing opt-out, applied to the script's env
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 import ruled_store  # noqa: E402  the git location variables a fixture must not inherit
-from test_hook_catalog import AT, RULED, concept_entry, concept_page, files, fixture_git, put  # noqa: E402  the catalog suite's fixture tree and helpers, not a copy
+from test_hook_catalog import AT, RULED, concept_entry, concept_page, files, fixture_git, put, skill_md  # noqa: E402  the catalog suite's fixture tree and helpers, not a copy
 
 RUN_DIR = _test_temp.run_folder()
 PAGES = ("docs/catalog.md", "docs/records.md")  # the two pages the generator writes for this fixture
@@ -175,6 +177,12 @@ class Pages(unittest.TestCase):
 RECORDS_FILE = "decisions/ruled.md"
 CONCEPT = "docs/concepts/merging.md"  # a concept page: its block is empty on main, so the generator fills it from the store
 RULING = "r-one"
+# One catalog part per folder kind, each alone in a repo with no settings.json.
+CATALOG_PARTS = (
+    ("hooks", "hooks/ok.py", '"""Does one thing, plainly."""\nprint("ok")\n'),
+    ("skills", "skills/alpha/SKILL.md", skill_md("description: Use when testing alpha.")),
+    ("mods", "mods/tw/README.md", "# tw\n\nA mod that does one thing.\n"),
+)
 
 
 def writes(*rels):
@@ -263,6 +271,29 @@ class FirstRuns(Pages):
         self.assertEqual(self.names(second), {"docs/records.md", "docs/catalog.md"}, "a page the generator stopped writing is still on the branch")
         self.assertNotEqual(second, first, "the second run pushed nothing")
         self.assertEqual(self.parents(second), [first], "the second run's commit is not one commit on the first run's tip")
+
+
+class CatalogParts(Pages):
+    """A catalog part (a hooks/, skills/ or mods/ folder) gets the catalog only with a settings.json. The catalog is read from
+    settings.json, so a part with none makes the full run exit 2: such a repo gets its records page alone."""
+
+    def test_a_catalog_part_gets_the_catalog_only_with_a_settings_json(self):
+        cases = [("%s/ and no settings.json" % folder, {RECORDS_FILE: RULED, rel: text}, False) for folder, rel, text in CATALOG_PARTS]
+        cases.append(("skills/ and a settings.json", files(extra={RECORDS_FILE: RULED}), True))
+        for label, spec, settings in cases:
+            with self.subTest(label):
+                self.origin(spec)
+                self.assertEqual("settings.json" in self.names(self.main_tip()), settings,
+                                 "scope: the fixture does not match its label: %s" % label)
+                code, out = self.run_script()
+                self.assertEqual(code, 0, "a catalog part with %s exits %d, not 0:\n%s" % (label, code, out))
+                tip = self.pages_tip()
+                self.assertIsNotNone(tip, "a catalog part with %s pushed no pages branch:\n%s" % (label, out))
+                want = set(PAGES) if settings else {"docs/records.md"}
+                self.assertEqual(self.names(tip), want,
+                                 "a catalog part with %s publishes %r, not %r" % (label, sorted(self.names(tip)), sorted(want)))
+                self.assertIn("[`decisions/ruled.md`](%s/decisions/ruled.md)" % BASE, self.page(tip, "docs/records.md"),
+                              "a catalog part with %s: the records page has no row for the record" % label)
 
 
 class ConceptPages(Pages):

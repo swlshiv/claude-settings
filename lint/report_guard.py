@@ -1497,12 +1497,26 @@ class Spawned(dict):
     finished = frozenset()
 
 
-def _named_spawn(call):
+def _served_models(records):
+    """Map each tool call id in `records` to the family of the model its result says served it
+    (toolUseResult.resolvedModel). A result that names none adds no entry."""
+    served = {}
+    for rec in records:
+        result = rec.get("toolUseResult")
+        model = result.get("resolvedModel") if isinstance(result, dict) else None
+        family = model_family(model) if isinstance(model, str) else ""
+        if family:
+            served.update((b.get("tool_use_id"), family) for b in tool_results(rec) if not b.get("is_error"))
+    return served
+
+
+def _named_spawn(call, served):
     """(role, model family) of the tool call `call` when it spawns a named role, else None.
 
-    A spawn's model is its call's `model` field, else its agent file's pin, else
-    CLAUDE_CODE_SUBAGENT_MODEL; Claude Code reads them in that order. A spawn none of them
-    resolve gives '' (unknown).
+    A spawn's model is the one that served it (`served`, from _served_models): the spawn hook
+    fills a call that names none, so the call alone does not say. Without it, the model is the
+    call's `model` field, else its agent file's pin, else CLAUDE_CODE_SUBAGENT_MODEL; Claude
+    Code reads them in that order. A spawn none of these resolve gives '' (unknown).
     """
     if call.get("name") not in SPAWN_TOOLS:
         return None
@@ -1510,7 +1524,7 @@ def _named_spawn(call):
     role = str(inp.get("subagent_type") or "").lower().rsplit(":", 1)[-1].strip()  # "cs-build:builder" is a builder
     if role not in NAMED_ROLES:
         return None
-    return role, model_family(inp.get("model")) or model_family(agent_pin(role)) or \
+    return role, served.get(call.get("id")) or model_family(inp.get("model")) or model_family(agent_pin(role)) or \
         model_family(os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL"))
 
 
@@ -1538,10 +1552,10 @@ def spawn_models(records):
         if isinstance(notice, str):
             closed.update(_closed_by_notice(notice))
     answered.update(t for t, agent in agent_of.items() if agent in closed)
-    found, finished = Spawned(), set()
+    found, finished, served = Spawned(), set(), _served_models(records)
     for rec in records:
         for b in tool_uses(rec):
-            spawn = None if b.get("id") in failed else _named_spawn(b)
+            spawn = None if b.get("id") in failed else _named_spawn(b, served)
             if spawn is None:
                 continue
             role, model = spawn
@@ -1597,9 +1611,10 @@ def report_window_models(records, window):
         agent = result.get("agentId") if isinstance(result, dict) else None
         if isinstance(agent, str) and agent in done:
             calls.update(b.get("tool_use_id") for b in tool_results(rec))
+    served = _served_models(records)
     for rec in records:
         for b in tool_uses(rec):
-            spawn = _named_spawn(b) if b.get("id") in calls else None
+            spawn = _named_spawn(b, served) if b.get("id") in calls else None
             if spawn and spawn[0] in found:
                 found[spawn[0]].add(spawn[1])
     return found

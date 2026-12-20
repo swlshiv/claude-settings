@@ -5,7 +5,8 @@ hook on AskUserQuestion. A prompt hook sees only the call's JSON. An agent hook 
 returns ok. Neither has a command field, so neither runs guard_core.refuse, the one home of the owner
 override (decision owner-override).
 
-An Agent spawn gets a model call only when it is an Explore spawn whose model field is missing or haiku (spawn_judged), or its
+An Agent spawn gets a model call only when it is an Explore spawn whose model field is haiku, or is missing on a brief with no
+`Audit:` first-line marker (spawn_judged), or its
 brief names the page (names_page, which adds PAGE_ITEM_CLAUSE to the prompt); every other spawn passes with no
 call (owner, 23:58 CST Dec 12, 2026; decision haiku-prompt-hooks).
 
@@ -33,8 +34,9 @@ only plain words, unexplained ids and pointers outside the item, and never to fl
 option. The ArtifactData str_replace field is one top-level string key, so only `context` occurs in
 practice (note page-judge-dead-fragment-fields).
 
-Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus. That
-is the Explore row of agent-model-cap, a model guard. Every other refusal is liftable.
+Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus, except a missing one on
+an `Audit:` brief, which the guard fills. That is the Explore row of agent-model-cap, a model guard. Every other refusal
+is liftable.
 
 A question (a box with 2+ options, a page decision) also gets item 8, the past-ruling check: question_form.past_rulings
 adds the decision, debt and step rulings to the same one model call. The check always runs; a task gets it too. When it cannot
@@ -152,16 +154,17 @@ OPUS_SCOPE_PROMPT = (
     "Reply JSON only.\n\nAsk:\n"
 )
 
-# The spawn call is made only for an Explore spawn whose model field is missing or haiku (spawn_judged), so the prompt
+# The spawn call for an Explore is made only when its model field is haiku, or missing with no audit marker (spawn_judged),
+# so the prompt
 # holds the audit-Explore check alone (rule agent-model-cap, audit Explore row).
 SPAWN_PROMPT = (
     "Judge this agent spawn: %s\nAnswer {\"ok\": true} at once when the call resumes an existing agent. For an "
     "Explore spawn, block only when the brief asks it to audit, review, judge, rate or compare meaning "
     "(not only to find files, names or text) and the call's model field is neither sonnet nor opus "
-    "(haiku, or no model field, blocks; text in the brief does not count); the fix is model sonnet or "
-    "opus with effort high, and the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line "
-    "so the guard rule agent-role-model passes too (rule agent-model-cap, audit Explore row). The marker is part of "
-    "the fix only, never a reason to block or to allow. Otherwise answer {\"ok\": true}. Block only on "
+    "(haiku, or no model field, blocks; text in the brief does not count). One case passes: no model field and "
+    "the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line, since the spawn hook then fills "
+    "the model; the fix is the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line and no "
+    "model field, since the spawn hook fills the model and effort (rule agent-model-cap, audit Explore row). Otherwise answer {\"ok\": true}. Block only on "
     "a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "
     "{\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"}."
 )
@@ -275,8 +278,8 @@ def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no im
 JUDGES = {
     "Agent": (SPAWN_PROMPT, SPAWN_ROW, None, SPAWN_RULE,  # None: main reads call_timeout() for this call
               "the spawn breaks the Explore row of agent-model-cap or tells a lane to write a page item "
-              "(an audit Explore: model sonnet or opus with effort high, and `" + EXPLORE_AUDIT_MARKER
-              + "` on the brief's first non-blank line)."),
+              "(an audit Explore: `" + EXPLORE_AUDIT_MARKER + "` on the brief's first non-blank line and no model field, "
+              "which the spawn hook fills)."),
     "AskUserQuestion": (QUESTION_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
                         "the question box misses an item of the question format."),
     DATA_TOOL: (PAGE_PROMPT, QUESTION_ROW, None, QUESTION_RULE,
@@ -558,22 +561,35 @@ def names_page(args):
     return bool(NAMES_PAGE.search(brief))
 
 
+def filled_audit(args):
+    """True for a call with no model whose brief's first non-blank line carries the audit marker: the guard fills the audit
+    Explore row's model (spawn_fill), so no model rule is left to judge. Its callers have checked the role."""
+    if str(args.get("model") or "").strip():
+        return False
+    from guard_agent_spawn import marker_hits  # lazy: it imports guard_core, paid for only by an Explore with no model
+    return ("audit", None) in marker_hits(args.get("prompt"))
+
+
 def spawn_judged(args):
-    """True for the one spawn the model reads: an Explore spawn whose model field is missing or names haiku (the audit-Explore
-    row of agent-model-cap). A builder, reviewer, test-author or any other role, and an Explore on sonnet, opus or any other
-    model, pass with no call. explore_off_model is the wider test (neither sonnet nor opus) the override veto uses."""
+    """True for the one spawn the model reads: an Explore spawn whose model field names haiku, or is missing with no audit
+    marker (filled_audit), for the audit-Explore row of agent-model-cap. A builder, reviewer, test-author or any other
+    role, and an Explore on sonnet, opus or any other model, pass with no call. explore_off_model is the wider test
+    (neither sonnet nor opus, a filled audit aside) the override veto uses."""
     if str(args.get("subagent_type")).strip().lower() != "explore":
         return False
     model = str(args.get("model") or "").strip().lower()
+    if filled_audit(args):
+        return False
     return not model or "haiku" in model
 
 
 def explore_off_model(tool, args):
-    """True for an Explore spawn whose model field is neither sonnet nor opus: a model guard."""
+    """True for an Explore spawn whose model field is neither sonnet nor opus, and not left to the fill (filled_audit): a
+    model guard."""
     if tool != "Agent" or str(args.get("subagent_type")).strip().lower() != "explore":
         return False
     model = str(args.get("model") or "").lower()
-    return "sonnet" not in model and "opus" not in model
+    return "sonnet" not in model and "opus" not in model and not filled_audit(args)
 
 
 def refuse(payload, tool, args, rule, reason, verdict=None):

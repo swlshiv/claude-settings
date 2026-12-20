@@ -1,0 +1,1 @@
+- system-reminder-skip-no-case: the one-line relay guard keeps `<system-reminder>` out of ONE_LINE_FRAMES through NOT_ONE_LINE_HEADS in `lint/report_guard.py` (added by PR 5087), and no test in `lint/test_report_guard*.py` asserts that exclusion. Seen: 2026-12-20 x1
