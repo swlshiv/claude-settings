@@ -6267,10 +6267,11 @@ def CI209_local_ready_is_silent_until_a_verdict_then_demands_again():
 
 @case
 def CI210_local_wait_opened_only_by_a_running_read_still_blocks():
-    """CI210. a local session whose open wait comes only from a read that showed checks running (a pending gh pr checks
-    of this PR, after a create whose check-in covers that create) is not a watched call, so the Stop still blocks and
-    names the PR. Local session (remote False). Control: a local ready with no read is silent"""
-    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    """CI210. a local session whose open wait comes only from a read that showed checks running: this session created its
+    PR ready (gh pr create with no --draft, which no watched call opens), then a pending gh pr checks of this PR. The read
+    opens a wait no watch covers, so the Stop still blocks and names the PR. Local session (remote False). Control: a
+    local ready with no read is silent"""
+    run = opened("gh", head=OWN_HEAD, draft=False, check_in=False) + status_read("checks", CI_PR, "pending")
     return expect_block(run, remote=False) + ["control, local ready: " + p
                                               for p in expect_silent([ready()], remote=False)]
 
@@ -6284,6 +6285,33 @@ def CI211_cloud_desktop_wait_keeps_the_timer_block():
     ask = load_module().CI_REMEDY_DESKTOP_AUTOFIX % CI_PR
     problems = run_problems + desktop_remedy_problems(out) + uncovered_red_problems(out)
     return problems + expect(ask not in out, f"a cloud session printed the Auto-fix ask, want the timer block: {out[:200]!r}")
+
+
+@case
+def CI212_pending_read_of_a_draft_wait_stays_silent_when_watched():
+    """CI212. a local session, or a desktop session with Auto-fix on, whose draft PR a watched call opened: a draft create
+    with no check-in, or a create then a push of the draft's branch, then a pending gh pr checks of the same PR. The CI
+    watcher covers the draft's wait, and a running read of its PR keeps that cover, so the Stop prints nothing. Scope
+    first: a cloud session blocks on the same records. Controls: a CI unknown line or a red verdict between the create
+    and the read still blocks. A green verdict closes the draft's wait, so a later read that shows checks running again
+    (a rerun, which starts no watch) blocks"""
+    create = opened("gh", head=OWN_HEAD, check_in=False)
+    create_and_push = create + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    read = status_read("checks", CI_PR, "pending")
+    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    problems = []
+    for label, moves in (("create", create), ("create and push", create_and_push)):
+        problems += ["%s, cloud: %s" % (label, p) for p in expect_block(moves + read)]
+        problems += ["%s, local: %s" % (label, p) for p in expect_silent(moves + read, remote=False)]
+        auto_fix = [prompt("merge when green")] + moves + app_call("set_monitor", inp, monitor_text(PR_REF))
+        problems += ["%s, desktop with Auto-fix on: %s" % (label, p)
+                     for p in expect_silent(desktop(auto_fix + read), remote=False)]
+    for label, verdict in (("CI unknown line", UNKNOWN), ("red verdict", RED)):
+        problems += ["control, %s between the create and the read: %s" % (label, p)
+                     for p in expect_block(create + [prompt(verdict)] + read, remote=False)]
+    rerun = create + [prompt(GREEN)] + read
+    return problems + ["green verdict, then a read that shows checks running again: " + p
+                       for p in expect_block(rerun, remote=False)]
 
 
 if __name__ == "__main__":
