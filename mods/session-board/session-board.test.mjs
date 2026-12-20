@@ -2761,7 +2761,7 @@ await test('usage brake /brake load write: a cloud session writes no mode file a
 // found by its key: line-<word> (a tick, opens that line's editor), minus-<word> and plus-<word> (the editor's steppers),
 // save-lines, reset-lines, and mode-light, mode-normal, mode-turbo. A press is the Button's onPress, as the Resume cases make it.
 // A bar is one row of six zone Boxes, each a whole-percent width (the gaps between zones are the ticks). A zone's empty track is
-// backgroundColor subtle, and its fill child takes the colour of the reading. The pane draws no ▲ marker.
+// backgroundColor promptBorder, and its fill child takes the colour of the reading. The pane draws no ▲ marker.
 const BRAKE_PANE = 'session-board-brake'
 const MODE_KEYS = ['mode-light', 'mode-normal', 'mode-turbo']
 const widthOf = w => (typeof w === 'number' ? w : typeof w === 'string' && /^\d+(?:\.\d+)?%$/.test(w) ? Number(w.slice(0, -1)) : null)
@@ -2972,7 +2972,7 @@ await test('brake pane bar: one row of six zones per window at the lines in forc
   assert.equal(bad.length, 0, `the bar differs from the lines, or a marker is drawn, at: ${bad.join('; ')}`)
 })
 
-await test('brake pane bar: the empty track of each zone is subtle at no reading and at each reading; no marker is drawn; no reading says No reading yet', async () => {
+await test('brake pane bar: the empty track of each zone is promptBorder at no reading and at each reading; no marker is drawn; no reading says No reading yet', async () => {
   // The control: the fill takes its reading's colour, warning at 85%, where two zones fill.
   const control = await brakeHost()
   await measure(control, [win('seven_day', 85)])
@@ -2999,12 +2999,12 @@ await test('brake pane bar: the empty track of each zone is subtle at no reading
     if (bars.length !== count) { bad.push(`${name}: ${bars.length} zone rows, want ${count}`); continue }
     for (const row of bars) {
       const tracks = childrenOf(row).map(c => c.props.backgroundColor)
-      if (JSON.stringify(tracks) !== JSON.stringify(Array(6).fill('subtle'))) bad.push(`${name}: zone tracks ${JSON.stringify(tracks)}, want subtle`)
+      if (JSON.stringify(tracks) !== JSON.stringify(Array(6).fill('promptBorder'))) bad.push(`${name}: zone tracks ${JSON.stringify(tracks)}, want promptBorder`)
     }
     if (trianglesOf(tree).length) bad.push(`${name}: the pane draws a marker`)
     if (!wins && !paneTexts(tree).some(t => /no reading yet/i.test(String(t)))) bad.push('no reading: the pane does not say No reading yet')
   }
-  assert.equal(bad.length, 0, `the empty track is not subtle, or a marker is drawn, at: ${bad.join('; ')}`)
+  assert.equal(bad.length, 0, `the empty track is not promptBorder, or a marker is drawn, at: ${bad.join('; ')}`)
 })
 
 // The brake pane's layout and copy: the order of its blocks, the dimming of its status lines, the load section's note, the window
