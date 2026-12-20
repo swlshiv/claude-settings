@@ -35,7 +35,7 @@ The receiver quotes the page, the item id and n, the choice, `at` and the label,
 - A change to env.
 - An `autoMode.allow` entry the label does not name.
 - A change to the Relayed Grant entry itself. The entry may not widen itself.
-- Overrides.
+- Overrides, by this route. A relayed override or held model counts by its own check, not the page's: the quote must equal one whole record the owner typed in the sender's chat (decision `owner-override`, ruling `own-relayed-override-checked-quote`).
 
 Never covers wins over Covers. A label that names one of these acts grants nothing.
 
