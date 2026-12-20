@@ -12122,6 +12122,33 @@ test("control: the row tint: a to-do row beside a stalled one keeps no tint and 
     assert.equal(edged, 0, `in ${scheme} the to-do row draws a left edge on ${edged} element(s): a to-do row takes no edge`);
   }
 });
+// Edge and mark (mockup notes item 6): no row in Work in progress or Open items draws a tint at rest. A row that paints nothing shows the
+// --surface of the box it sits in, so each row's background, read up its ancestors to the first one that paints, must be --surface. The
+// pointer moves off the rows first, so no hover fill is read. The rows include kinds the four row-tint cases above do not draw.
+// The stalled fixture with a to-do step, and a live file with one open pull request, so Work in progress has its Live work rows as well.
+const tintPage = () => {
+  const steps = stalledFixture();
+  Object.assign(steps, stepsOf([["t7", "cleanup", 7, "todo"]]));
+  return withStalled(phasePageWithLive(steps, freshLive({ threads: [], pulls: [{ number: 7, title: "Lane pull seven", branch: "lane-seven" }] })), STALLED);
+};
+test("no Work in progress or Open items row draws a background other than --surface at rest, in light and dark", async (t) => {
+  const page = await open(t, { pageHtml: tintPage() }); if (!page) return;
+  await openStatus(page);
+  await page.locator("details.live > summary").click();
+  await page.mouse.move(0, 0);
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const want = await styleProbe(page, "backgroundColor", "var(--surface)");
+    const rows = await page.evaluate(() => {
+      const painted = (el) => { let e = el; while (e && getComputedStyle(e).backgroundColor === "rgba(0, 0, 0, 0)") e = e.parentElement; return e ? getComputedStyle(e).backgroundColor : "none"; };
+      const pick = (sel) => [...document.querySelectorAll(sel)].map((el) => [el.textContent.replace(/\s+/g, " ").trim().slice(0, 60), painted(el)]);
+      return { wip: pick("#svWip li"), open: pick("#svOpen .ol > li > .orow") };
+    });
+    assert.ok(rows.wip.length > 0 && rows.open.length > 0, `in ${scheme} the Work in progress or Open items list draws no row to check`);
+    const off = [...rows.wip, ...rows.open].filter(([, bg]) => bg !== want);
+    assert.deepEqual(off, [], `in ${scheme} a row paints a background other than --surface ${want}: ${JSON.stringify(off)}`);
+  }
+});
 // A paused title reads at the in-progress title's weight. Both are read from the page, so no weight is copied from its CSS.
 test("the row tint: a paused row's title has the in-progress title's font weight", async (t) => {
   const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
