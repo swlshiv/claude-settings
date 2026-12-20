@@ -6621,16 +6621,16 @@ def merge_ready(text):
     return answered(shell("merge %s --ready" % CI_PR), text)
 
 
-def watcher_prefilter(draft):
-    """The Bash prefilter patterns of the settings.json PostToolUse rows that run hooks/ci_wake.py for a ready call
-    (draft False) or a draft create or push (draft True). The hook runs ci_wake.py only when the call's input matches
-    one of them, so a case reads the file's own rows and never a copy of the pattern."""
+def watcher_prefilter(draft, matchers=("Bash",)):
+    """The shell prefilter patterns of the settings.json PostToolUse rows that run hooks/ci_wake.py for a ready call
+    (draft False) or a draft create or push (draft True), in the matchers given (Bash by default). The hook runs ci_wake.py
+    only when the call's input matches one of them, so a case reads the file's own rows and never a copy of the pattern."""
     with open(SETTINGS, encoding="utf-8") as f:
         cfg = json.load(f)
     want = '"draft": *%s' % ("true" if draft else "false")
     pats = set()
     for entry in cfg.get("hooks", {}).get("PostToolUse", []):
-        if entry.get("matcher") != "Bash":
+        if entry.get("matcher") not in matchers:
             continue
         for h in entry.get("hooks", []):
             command = h.get("command", "")
@@ -6770,6 +6770,82 @@ def CI232_second_ready_after_a_push_to_the_ready_pr_with_no_verdict_blocks():
     problems += ["control, no push between: " + p for p in expect_silent(marked + [ready()], remote=False)]
     released = marked + [prompt(green_on(OLD_SHA))] + pushed(OWN_HEAD, OLD_SHA, OWN_SHA) + [ready()]
     return problems + ["control, green before the push: " + p for p in expect_silent(released, remote=False)]
+
+
+# ---- Stop gaps (CI236 to CI239): a verdict on a sha no call shows, a merge --ready of a PR this session did not open, and the
+# copy of the watcher's prefilter patterns that the Stop keeps ----
+UNSHOWN_SHA = "9999999"  # a sha that no call, result or prompt of these cases shows, as the watcher's verdict names it
+MERGED_READY_7 = ("merge: #7 is ready now. No pull request was merged. "  # merge/merge.py's --ready line
+                  "When its run is green, run --confirm again to merge.\n")
+
+
+def ready_marked(number):
+    """`gh pr ready <number>` and its marked-ready result, for a PR this session opened."""
+    return answered(ready(number), 'Pull request %s/%s#%s is marked as "ready for review"\n' % (CI_OWNER, CI_REPO, number))
+
+
+def merge_ready_7():
+    """`merge 7 --ready` and the merge tool's line that PR 7 is ready now."""
+    return answered(shell("merge 7 --ready"), MERGED_READY_7)
+
+
+def lane_flow_to_push():
+    """PR 5, a draft this session opened and marked ready, and its branch pushed from 1111111 to 2222222. No watch covers
+    that push: ci_wake.py starts none for a push to a PR marked ready."""
+    return opened("gh", number="5", head="lane5", check_in=False) + ready_marked("5") + pushed("lane5", "1111111", "2222222")
+
+
+@case
+def CI236_green_on_a_sha_no_call_shows_does_not_close_the_ready_wait_of_a_pushed_head():
+    """CI236. PR 5 this session opened and marked ready, then its branch pushed to 2222222 (no watch covers that push), then
+    `merge 7 --ready` for PR 7, which this session did not open, and a green verdict on 9999999, a sha no call shows. The
+    verdict names no head of PR 5, so it closes nothing: the Stop blocks, naming PR 5 and not PR 7. Local session (remote
+    False). Control: the same records with no verdict block too"""
+    run = lane_flow_to_push() + merge_ready_7()
+    problems = expect_block(run + [prompt(green_on(UNSHOWN_SHA))], pr="5", not_named=("7",), remote=False)
+    return problems + ["control, no verdict: " + p for p in expect_block(run, pr="5", not_named=("7",), remote=False)]
+
+
+@case
+def CI237_second_ready_after_a_green_on_an_unshown_sha_and_another_pr_push_still_blocks():
+    """CI237. the flow of CI236 up to the push: PR 5 opened and marked ready, its branch pushed to 2222222. Then draft PR 6
+    this session opens on lane6 and pushes it (3333333..4444444), a green verdict on 9999999 (a sha no call shows), and
+    `gh pr ready 5` again. The first ready watch of PR 5 still holds PR 5's lock with no verdict from it, so the second ready
+    starts no watch and the pushed head is unwatched: the Stop blocks, naming PR 5. The green names no head of PR 5, so it
+    cannot release that lock. Local session (remote False). Control: the same records with no verdict block too"""
+    flow = lane_flow_to_push() + opened("gh", number="6", head="lane6", check_in=False) + pushed("lane6", "3333333", "4444444")
+    problems = expect_block(flow + [prompt(green_on(UNSHOWN_SHA)), ready("5")], pr="5", not_named=("6",), remote=False)
+    return problems + ["control, no verdict: " + p for p in expect_block(flow + [ready("5")], pr="5", not_named=("6",),
+                                                                          remote=False)]
+
+
+@case
+def CI238_merge_ready_of_a_pr_this_session_did_not_open_then_a_push_to_its_branch_blocks():
+    """CI238. `merge 7 --ready` says PR 7 is ready now, a PR this session did not open, so no call of the session ties
+    its branch to it. Then `git push origin lane7` (aaaaaaa..bbbbbbb): the push lands on the PR the merge tool marked
+    ready, which starts no watch, so the Stop blocks and names PR 7. Local session (remote False). Control: the same merge
+    with no push is silent, so the push is the cause"""
+    marked = merge_ready_7()
+    problems = expect_block(marked + pushed("lane7", "aaaaaaa", "bbbbbbb"), pr="7", remote=False)
+    return problems + ["control, no push: " + p for p in expect_silent(marked, remote=False)]
+
+
+@case
+def CI239_stop_prefilter_constants_equal_the_settings_rows_of_the_watcher():
+    """CI239. the two prefilter patterns hooks/stall_watch.py keeps for the Stop, CI_WAKE_READY and CI_WAKE_DRAFT, are a copy
+    of the shell prefilters of the settings.json PostToolUse rows that run hooks/ci_wake.py: the Stop reads only the
+    transcript, so it cannot read the rows. This check keeps the copy equal to its home (decision copied-lists-fail). Each
+    route's Bash and PowerShell rows hold exactly the pattern the constant holds. Scope: the draft rows do not hold the
+    ready pattern, so one shared value cannot pass both routes"""
+    mod = load_module("stall_watch_prefilters")
+    problems = []
+    for draft, const, name in ((False, mod.CI_WAKE_READY, "CI_WAKE_READY"), (True, mod.CI_WAKE_DRAFT, "CI_WAKE_DRAFT")):
+        rows = watcher_prefilter(draft, matchers=("Bash", "PowerShell"))
+        problems += expect(rows == [const.pattern],
+                           f"{name} holds {const.pattern!r}, but the settings.json rows that run hooks/ci_wake.py hold {rows!r}")
+    draft_rows = watcher_prefilter(True, matchers=("Bash", "PowerShell"))
+    return problems + expect(draft_rows != [mod.CI_WAKE_READY.pattern],
+                             "scope: the draft rows hold the ready pattern, so the check cannot tell the two routes apart")
 
 
 if __name__ == "__main__":
