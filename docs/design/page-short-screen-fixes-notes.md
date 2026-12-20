@@ -45,9 +45,10 @@ at 480x320, the copy box 17% and 57% in view, and the ask receipt's first line 0
 
 ### 1. Short words beside the buttons on a short screen (option "short"). Pick.
 
+- What, at 500px high or less, at any width: the Not saved note shows its first words: "Not saved (denied)." The
+  rest, "from No. 35" and "Copy the answers and paste them in chat.", is kept for a screen reader (the page's `.sr`
+  shape) and hidden from view.
 - What, at 500px high and 520px wide or less, while Copy answers shows:
-  - The Not saved note shows its first words: "Not saved (denied)." The rest, "from No. 35" and "Copy the answers
-    and paste them in chat.", is kept for a screen reader (the page's `.sr` shape) and hidden from view.
   - The note sits beside Copy answers and Send, and wraps there, instead of taking a row of its own. That also holds
     "Copied. Paste it in chat." on two short lines beside the buttons.
   - Copy answers and Send take 8px sides, as the bar's send receipt buttons already do on a short screen
@@ -57,7 +58,9 @@ at 480x320, the copy box 17% and 57% in view, and the ask receipt's first line 0
   Copy answers stays a full 44px button. Its press still says "Copied. Paste it in chat." where it was pressed
   (rule `ux-answer-at-press`).
 - Loss: on a short screen the note does not name the item where the Send stopped. That item's card still holds its
-  pick, and Send still counts it ("Send 1"). The note wraps in a narrow column.
+  pick, and Send still counts it ("Send 1"). The note wraps in a narrow column. A wide short screen (wider than
+  520px, 500px high or less) also loses those words, though the row has room for them there. That case is unmeasured.
+  A builder may limit the hiding to 520px wide or less; the mockup does not draw that.
 - Departs from: `sendAll`'s one-string bar note, the 520px rule that gives the note a row of its own while Copy
   answers shows, and the bar buttons' 16px sides, all at 500px high or less only. Not blocking.
 - Builder: `sendAll` keeps the note's parts, and `renderBar` builds them as spans; the words are today's. The page
