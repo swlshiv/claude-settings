@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 764c0650c23a9edb642a5bd681c592e2b7f45ce3
+Built from commit 318d11ad723137caa2d3e1cebdd50b97290d749e
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -794,7 +794,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `shard-stops-unpinned` | Three `raise Stop` in the mutation test run have no test that reaches them. | [`docs/debts/shard-stops-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/shard-stops-unpinned.md) |
 | `short-copy-passes` | A child line that copies a claude-settings grant in under 12 words passes the restates group. | [`docs/debts/short-copy-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/short-copy-passes.md) |
 | `silent-undo-rebase-no-merge` | `revived_notes` replays the branch's own commits and flags a note that a merge put back. | [`docs/debts/silent-undo-rebase-no-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/silent-undo-rebase-no-merge.md) |
-| `silent-undo-unknown-reads-fail` | A shallow clone makes the Silent undo check print `silent-undo: UNKNOWN: the history is shallow`. | [`docs/debts/silent-undo-unknown-reads-fail.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/silent-undo-unknown-reads-fail.md) |
 | `silent-write-gh-repo-flag-first` | `silent_write_hit` reads the raw first two words after `gh` (`rest[:2] == ["pr", "merge"]`), not `gh_call_of`. | [`docs/debts/silent-write-gh-repo-flag-first.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/silent-write-gh-repo-flag-first.md) |
 | `sim-boot-cap-outlives-ruling` | The owner ruled out every hard-coded simulator limit, the guard's 2-device cap included. | [`docs/debts/sim-boot-cap-outlives-ruling.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sim-boot-cap-outlives-ruling.md) |
 | `sim-reuse-takes-no-lease` | The sim-test reuse path takes no lease for a phone that is already booted. | [`docs/debts/sim-reuse-takes-no-lease.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sim-reuse-takes-no-lease.md) |
