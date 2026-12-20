@@ -50,7 +50,7 @@ import mutate_guard  # noqa: E402  the one home of the path-call names the selec
 import merge_tool_copy  # noqa: E402  the merge tool's source files: merge.py and each merge/merge_*.py (testing/merge_tool_copy.py)
 from workflow_steps import (  # noqa: E402  the one home of the step parser and of the if: reader
     SUITE_CMD, if_env, job_block, job_if, job_runs, job_workflow, starting_flags, step_blocks, step_commands, step_key,
-    step_runs, suite_paths, _IfParser)
+    step_runs, suite_paths, picked_flags, _IfParser)
 from workflow_steps import _IF_FUNCTIONS, _IF_TOKEN, _as_text, _truthy  # noqa: E402,F401  private helpers of the if: reader, kept importable here
 import test_green_head as green_reader  # noqa: E402  the one home of a checks run as the runs read lists it (checks_run)
 import test_windows_split as split  # noqa: E402  the one home of the checks.yml reader and the `if:` evaluator (eval_with)
@@ -2929,6 +2929,24 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         self.assertIn(" hooks/test_lease.py ", self.suites_of(got), f"precondition: the stub picks the suite: {got}")
         self.assertEqual(got.get("code"), "true", f"the Linux step is chosen over the Windows one, so code is on: {got}")
         self.assertEqual(got.get("checks_windows_rest"), "false", f"the Windows step's flag is not added once the Linux step is chosen: {got}")
+
+    def test_a_draft_pick_derives_no_flag_because_no_job_runs_the_suite_on_a_draft(self):
+        # Named failure: the deriver reads `pr_full` as a flag it can turn on. The script writes pr_full false on a draft, and every job
+        # that holds hooks/test_agent_brief.py skips a draft (checks-hooks and checks-windows-rest need pr_full, the macOS job never runs
+        # on a pull request), so no flag starts that suite there. The deriver answered `code pr_full`: the wrapper added code, which starts
+        # no step, and pr_full, which the script never reads as a flag. Control: the same pick on a merge queue run, whose job runs, derives code.
+        script = successor_tree("pick_brief_draft", "print('hooks/test_agent_brief.py')\n")
+        draft = run(["README.md"], event="pull_request", draft=True, existing=["README.md"], script=script)
+        self.assertIn(" hooks/test_agent_brief.py ", self.suites_of(draft), f"precondition: the stub picks the suite on a draft: {draft}")
+        self.assertEqual(draft.get("code"), "false", f"a draft pick adds no code: no step of the suite runs on a draft: {draft}")
+        with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+            workflow = f.read()
+        off = {name: "false" for name in ALL + DERIVED_FLAGS + list(LINT_FLAGS) + list(DOC_FLAGS) + ["windows_guard"]}
+        found = picked_flags(workflow, {"hooks/test_agent_brief.py"}, off, "pull_request")
+        self.assertEqual(found, set(), f"the deriver adds no flag for a draft pick, pr_full included: {sorted(found)}")
+        queue = run(["README.md"], event="merge_group", base="auto", existing=["README.md"], script=script)
+        self.assertIn(" hooks/test_agent_brief.py ", self.suites_of(queue), f"precondition: the stub picks the suite on a merge queue run: {queue}")
+        self.assertEqual(queue.get("code"), "true", f"control: the same pick on a merge queue run derives code, the flag of its Linux step: {queue}")
 
     def test_an_unreadable_deriver_exit_turns_every_flag_on(self):
         # Named failure: a deriver that exits non-zero leaves the picked suite's flags unset, so the step that needs one is skipped. The run
