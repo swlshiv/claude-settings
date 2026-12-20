@@ -1,1 +1,0 @@
-- waiting-page-behind-main: A lane saw the notice that the published waiting page is behind main's page.html and could not tell the page writer, because the owner had limited its messages. The page writer gets the same notice and republishes. Seen: 2026-12-20 x1
