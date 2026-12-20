@@ -77,11 +77,14 @@ MALFORMED_SWEEP_LABEL = "sweep malformed: two fields"
 UNLABELLED_INDEX = 1  # the 0-based index of the empty row in its sweep table
 MALFORMED_GUARD_LABEL = "guard malformed: two fields"
 GUARD_TABLE_FILE = "hooks/mutate_guard.py"  # the file a guard finding names: the table the row sits in
+NO_CASE = "no such case 7c1e"  # a required case name that no suite of the fixture holds
+NO_CASE_LABEL = "guard no case: named case removed"
+NO_CASE_SWEEP_LABEL = "sweep no case: named case removed"
 
 
-def sweep_row(label, old, target="sweep"):
+def sweep_row(label, old, target="sweep", required=REQUIRED):
     """One row of a sweep table, in mutate_sweep.mutation_parts' order: (label, target, old, new, required)."""
-    return (label, target, old, "", REQUIRED)
+    return (label, target, old, "", required)
 
 
 def setUpModule():
@@ -103,8 +106,8 @@ def load_module(path):
 census = load_module(MODULE)
 
 
-def mutant(label, old, target="guard"):
-    return (label, old, "", target, REQUIRED)
+def mutant(label, old, target="guard", required=REQUIRED):
+    return (label, old, "", target, required)
 
 
 class CensusFindings(unittest.TestCase):
@@ -114,17 +117,22 @@ class CensusFindings(unittest.TestCase):
         self.hooks = os.path.join(self.tree, "hooks")
         self.guard = self.put("hooks/guard.py", GUARD_TEXT)
         self.watch = self.put("hooks/config_watch.py", WATCH_TEXT)
+        # The one suite every target's required case names are read from: it holds REQUIRED and no other name. Each suite path is
+        # absolute, so a reader that joins it to a folder still reads this file.
+        self.suite = self.put("suites/case_names.py", "CASE = 'a case name'\n")
         self.targets = {
-            "guard": (self.guard, None, None, None),
-            "audit": (self.guard, None, None, None),
-            "watch": (self.watch, None, None, None),
-            "plain": (self.guard, None, None, None),  # a non-guard-family target: a guard row named here reads this file alone
+            "guard": (self.guard, self.suite, None, None),
+            "audit": (self.guard, self.suite, None, None),
+            "watch": (self.watch, self.suite, None, None),
+            "plain": (self.guard, self.suite, None, None),  # a non-guard-family target: a guard row named here reads this file alone
         }
         # The guard table is empty and the sweep table holds no row unless a case sets one, so no case reads the real tables.
         self.sweep_file = self.put("janitor/sweep.py", SWEEP_TEXT)
         for patcher in (mock.patch.object(census.mutate_guard, "MUTATIONS", []),
                         mock.patch.object(mutate_sweep, "MUTATIONS", []),
-                        mock.patch.object(mutate_sweep, "SOURCES", dict(mutate_sweep.SOURCES, sweep=self.sweep_file))):
+                        mock.patch.object(mutate_sweep, "SOURCES", dict(mutate_sweep.SOURCES, sweep=self.sweep_file)),
+                        mock.patch.object(mutate_sweep, "SUITE_FOR_TARGET",
+                                          dict(mutate_sweep.SUITE_FOR_TARGET, sweep=self.suite))):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -256,6 +264,16 @@ class CensusFindings(unittest.TestCase):
         self.assertTrue(lines[0].startswith("FAIL unknown mutation target 'nosuch'"), lines[0])
         self.assertIn("unknown target: names a target no table holds", lines[0])
 
+    def test_a_guard_row_whose_named_case_no_suite_holds_fails_naming_the_mutant(self):
+        # The anchor sits once in the guard module, so the one finding can only be the case name the row names.
+        table = [mutant("guard clean: case name present", "return x > 1"),
+                 mutant(NO_CASE_LABEL, 'url = "http://x // y"', required=NO_CASE)]
+        lines = self.findings(table)
+        self.assertFalse(any("guard clean" in line for line in lines), "a clean mutant is reported: %r" % lines)
+        self.assertEqual(len(lines), 1, "want one finding for the row whose named case is gone, got %r" % lines)
+        self.assertTrue(lines[0].startswith("FAIL "), lines[0])
+        self.assertIn(NO_CASE_LABEL, lines[0])
+
     def test_a_sweep_row_whose_anchor_matches_nothing_fails_naming_its_label_and_the_table(self):
         self.assertEqual(SWEEP_TEXT.count(STALE_OLD), 0, "fixture: the stale anchor must be absent from the sweep file")
         code, out = self.run_main([sweep_row(CLEAN_LABEL, CLEAN_OLD), sweep_row(STALE_LABEL, STALE_OLD)])
@@ -308,6 +326,16 @@ class CensusFindings(unittest.TestCase):
         self.assertEqual(self.lines_naming(out, CLEAN_LABEL), [], "a clean sweep row is reported: %s" % out)
         want = "FAIL unknown mutation target 'nosuch' in %s: %s" % (TABLE_FILE, UNKNOWN_LABEL)
         self.assertEqual(self.lines_naming(out, UNKNOWN_LABEL), [want], out)
+        self.assertEqual(code, 1, out)
+
+    def test_a_sweep_row_whose_named_case_no_suite_holds_fails_naming_its_label_and_the_table(self):
+        code, out = self.run_main([sweep_row(CLEAN_LABEL, CLEAN_OLD),
+                                   sweep_row(NO_CASE_SWEEP_LABEL, "def unlock(stale):", required=NO_CASE)])
+        self.assertEqual(self.lines_naming(out, CLEAN_LABEL), [], "a clean sweep row is reported: %s" % out)
+        lines = self.lines_naming(out, NO_CASE_SWEEP_LABEL)
+        self.assertEqual(len(lines), 1, "want one finding for the sweep row whose named case is gone, got:\n%s" % out)
+        self.assertTrue(lines[0].startswith("FAIL "), lines[0])
+        self.assertIn(TABLE_FILE, lines[0], lines[0])
         self.assertEqual(code, 1, out)
 
     def test_the_pass_line_counts_the_guard_rows_and_the_sweep_rows(self):
