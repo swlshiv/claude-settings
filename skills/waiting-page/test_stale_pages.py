@@ -2172,7 +2172,8 @@ class Stale(unittest.TestCase):
 # Fixtures for the found-false cases. A home that names a done step is flagged, bare or as `step <id>`; a bare id may also be a decision
 # or debt id, so its line says to leave the item open then. FOUND_DONE are the step statuses that make an item's premise moot;
 # FOUND_LIVE are the others, folded among them: a folded step is a wait on purpose.
-FOUND_ENV = "ROADMAP_STEPS_FOLDER"  # the folder of step files, <step id>.json, that the check reads (the record's roadmap/data/steps)
+import ruled_store  # noqa: E402  the one home of the step folder's variable name (lint/ruled_store.py), imported where it is first used
+FOUND_ENV = ruled_store.STEP_FOLDER_ENV  # the folder of step files, <step id>.json, that the check reads (the record's roadmap/data/steps)
 FOUND_DONE = ("done", "dropped", "done-obsolete")
 FOUND_LIVE = ("todo", "ready", "doing", "blocked", "open", "parked", "folded")
 
@@ -5583,6 +5584,36 @@ class SessionLine(unittest.TestCase):
                    json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
         self.roadmap(root, self.record(self.other_blob))
         self.assert_one_behind_line(self.turn(root, "turn-a"))
+
+
+class LintlessInstall(FolderCase):
+    """The step folder modes, run from a skill copy with no lint/ beside it or in the fake home, so `import ruled_store` fails.
+    Each mode must answer with an unknown line that names the step folder reader, and exit 2, not raise. The copy is the script
+    and splice.py, as the install cases copy them. Cost: one script run per mode, in this case's folder."""
+
+    def test_the_parked_and_unread_modes_name_the_missing_reader_as_unknown_and_exit_2(self):
+        home = os.path.join(self.tmp.name, "home")
+        skill = os.path.join(home, ".claude", "skills", "waiting-page")
+        os.makedirs(skill)
+        script = os.path.join(skill, "stale_pages.py")
+        shutil.copy2(CMD, script)
+        shutil.copy2(SPLICE, os.path.join(skill, "splice.py"))
+        steps = os.path.join(self.tmp.name, "steps")
+        os.mkdir(steps)
+        write_text(os.path.join(steps, "windows-live-checks.json"), json.dumps({"status": "open"}))
+        self.write_store({"meta": {"writer": "triage", "parked": [PARKED_GONE]}, "items": [], "answers": []})
+        unread = os.path.join(self.tmp.name, "unread")
+        os.mkdir(unread)
+        for name, value in (("meta", {"writer": "triage"}), ("items", []), ("answers", []), ("receipts", [])):
+            write_text(os.path.join(unread, name + ".json"), json.dumps(value))
+        runs = (("--parked", self.folder, "--now", NOW), ("--unread", unread))
+        for argv in runs:
+            with self.subTest(mode=argv[0]):
+                r = Stale.run_script(self, *argv, script=script, home=home, extra_env={FOUND_ENV: steps})
+                self.assertEqual(r.returncode, 2, "%s with no lint/ exited %d, not 2: %s" % (argv[0], r.returncode, r.stderr))
+                unknown = [line for line in r.stdout.splitlines() if line.startswith("unknown:")]
+                self.assertTrue(any("step folder reader" in line and "could not be loaded" in line for line in unknown),
+                                "%s with no lint/ printed no unknown line for the step folder reader: %r" % (argv[0], r.stdout))
 
 
 if __name__ == "__main__":
