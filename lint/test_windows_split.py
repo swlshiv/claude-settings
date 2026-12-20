@@ -135,6 +135,7 @@ REQUIRED = [
     "python merge/test_launch.py",
     "python merge/test_merge.py",
     "python merge/test_cmd.py",
+    "python merge/test_merge_audit_prs.py",
 ]
 
 
@@ -327,6 +328,7 @@ LINUX_SUITES = {
     "python3 merge/test_lane_lint.py": (LINUX_CODE, None),
     "python3 merge/test_merge_split_loader.py": (LINUX_CODE, None),
     "python3 merge/test_merge_lane_lint.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_audit_prs.py": (LINUX_CODE, None),
     "python3 merge/test_idle_lanes.py": (LINUX_CODE, None),
     "python3 merge/test_lost_work.py": (LINUX_CODE, None),
     "python3 merge/test_ledger_out.py": (LINUX_CODE, None),
@@ -631,6 +633,9 @@ GUARD_JOB = "checks-windows-guard"
 # condition, so a run with no flag for the base job runs no shard.
 SHARD_VAR = {"checks-windows-guard": "GUARD_SHARD", "checks-windows-merge": "MERGE_SHARD"}
 SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windows-merge": "python merge/test_merge.py"}
+# A suite step of a base job that is a full step, not a shard: the audit cases (merge/test_merge_audit_prs.py) carry no windows-slice
+# mark, so the ready-PR slice never ran them, and their step is off on a ready pull_request like the base job's full step.
+FULL_OFF_READY_PR = {"checks-windows-merge": "python merge/test_merge_audit_prs.py"}
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
 
 
@@ -3525,6 +3530,8 @@ class ReadyPullFullSuite(unittest.TestCase):
                     want = False  # a shard is off on a ready pull_request at job level (owner, 21:19 CST Nov 24 2026)
                 elif base in SHARD_CMD and key(st) in (SHARD_CMD[base], WINDOWS_PROSE_CMD):
                     want = False  # the full steps are off on a ready pull_request; the slice step runs there instead (owner, 21:19)
+                elif base in FULL_OFF_READY_PR and key(st) == FULL_OFF_READY_PR[base]:
+                    want = False  # the audit cases' full step: no slice mark covers them, so a ready pull_request runs none of them
                 else:
                     want = True
                 with self.subTest(job=name, step=step_label(st)):
