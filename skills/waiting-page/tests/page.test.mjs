@@ -5665,9 +5665,8 @@ const CHANGE_READS = 24;
 test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of the once-a-second render the line's text is written 0 times and the page makes 0 layout reads, and one more receipt makes at most 24 layout reads", async (t) => {
   const seventh = itemFor("a comment", 7);
   const page = await open(t, { items: [...STACK6, seventh], viewport: { width: 390, height: 844 }, hasTouch: true, timers: true }); if (!page) return;
-  // An Undo window ends when Date.now passes its end, so real time would end an early receipt's window inside a measured window on a slow runner.
-  // setFixedTime holds Date.now for the case and keeps the timers running, so the page still renders and no window ends.
-  await page.clock.setFixedTime(new Date(await page.evaluate(() => Date.now())));
+  // The clock is paused here, so real time cannot move Date or an Undo window: only runFor advances them.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
   await stackComments(page, STACK6);
   await scrollReceipts(page, "bottom");
   await page.waitForFunction(() => { const l = document.querySelector("#sent [data-earlier]"); return !!l && l.getBoundingClientRect().height > 0; });
