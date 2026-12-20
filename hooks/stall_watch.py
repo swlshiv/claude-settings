@@ -1610,9 +1610,16 @@ class OpenedPRs:
         running, ('done', PR) for one that shows it completed, ('anchor', PR, repo, uncovered) for a draft PR's create or a push
         to its branch, and for a push to a PR this session marked ready (uncovered true: no watch starts), else None. Only a status read may be an error result: gh pr
         checks exits 8 while checks run. A failed create opens nothing, though its error text may hold the URL of a PR that
-        already exists."""
+        already exists. A failed call that ran shows what it did: a create prints the new PR's URL on a line of its own, a push
+        its moved ref, a ready call gh's `is marked as "ready for review"` line. That is taken in, and an anchor it gives is
+        uncovered: a PostToolUse hook does not run on a failed call, so no watch started."""
         if kind not in ("checks", "check_runs", "run_view"):
-            return None if is_error else self.learn(kind, data, cwd, text)
+            if not is_error:
+                return self.learn(kind, data, cwd, text)
+            ran = (kind == "push" or (kind == "draft" and not data[1] and READY_MARKED.search(text))
+                   or (kind == "create" and any(PR_FULL_URL.fullmatch(line.strip()) for line in text.splitlines())))
+            act = self.learn(kind, data, cwd, text) if ran else None
+            return act[:3] + (True,) if act else None
         state = read_state(kind, text)
         number = self.tied(kind, data, cwd, text) if state else None
         if number is None:
@@ -1802,6 +1809,7 @@ def names_pr(text, pr):
     return re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(pr), text or "") is not None
 
 
+READY_MARKED = re.compile(r'is marked as "ready for review"')  # gh pr ready's own line
 PR_FULL_URL = re.compile(r"https?://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/([0-9]+)")
 
 
@@ -1928,6 +1936,9 @@ def scan_ci_wait(transcript, cloud=True):
     def hits(w, ev):  # does this merge, close or return to draft close the wait w?
         return ev[0] == "mergeany" or (ev[0] in ("merge", "undo") and (not w[0].isdigit() or w[0] == ev[1]))
 
+    def on_pr(w, number, folder):  # is the wait w on this PR? A wait that names no number is, when its branch is the PR's
+        return w is not None and (w[0] == number or (not w[0].isdigit() and prs.names_wait(number, w, folder)))
+
     def replaced(w):  # a newer anchor takes this wait's place
         if w is not None and w[3] == "draft":
             stale.setdefault(w[0], set()).update(w[1])
@@ -1985,14 +1996,16 @@ def scan_ci_wait(transcript, cloud=True):
                             wait[5] = True  # an errored ready call runs no PostToolUse hook, so no watch starts
                         act = prs.apply(kind, data, folder, ev[2], ev[3])
                         if act and act[0] == "anchor":
+                            # A push to a PR that a ready call marked ready moves a head no watch covers, even when that call has no result yet.
+                            unwatched = act[3] or (on_pr(wait or last, act[1], folder) and (wait or last)[3] == "ready")
                             if wait is None or wait[1] or (wait[0] == act[1] and wait[3] != "ready"):
                                 if wait is not None and wait[3] == "ready" and wait[1]:
                                     parked = wait
                                 replaced(wait or last)
                                 marks = []
-                                wait, last = [act[1], set(entry[1]), act[2], "draft", folder, act[3], None], None
-                            elif act[3] and (wait[0] == act[1] or (not wait[0].isdigit() and prs.names_wait(act[1], wait, folder))):
-                                wait[5] = True  # the push moved a ready PR's head, which no watch covers
+                                wait, last = [act[1], set(entry[1]), act[2], "draft", folder, unwatched, None], None
+                            elif unwatched and on_pr(wait, act[1], folder):
+                                wait[5] = True
                         elif act and act[0] == "open":
                             # A running read is a draft wait's newer anchor: a check-in before it does not cover it.
                             if wait is None or (wait[3] == "draft" and (wait[1] or wait[0] == act[1])):
