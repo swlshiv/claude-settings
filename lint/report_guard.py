@@ -4385,7 +4385,7 @@ def _main_tool_calls(records):
 # its reply is one line unless the turn landed something, the reply reports something broken, or it asks the owner.
 QUEUED_NOTICE_FRAMES = tuple(MACHINE_TAGS) + tuple(NOTICE_FRAMES)  # a queued message that opens with one is a machine's, never the owner's typed words
 # Not relay frames: <system-reminder> is the harness's wrapper and no notice; a ci-monitor-event asks for a fix.
-NOT_ONE_LINE_HEADS = ("<system-reminder>", "<ci-monitor-event")
+NOT_ONE_LINE_HEADS = (SYSTEM_REMINDER_TAG, "<" + CI_MONITOR_EVENT_NAME)
 ONE_LINE_FRAMES = tuple(f for f in QUEUED_NOTICE_FRAMES if not f.startswith(NOT_ONE_LINE_HEADS))
 RELAY_ONE_LINE_REASON = owner_line(
     "One-line relay guard (rule output-tracking-turn-one-line)",
