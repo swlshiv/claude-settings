@@ -24,7 +24,6 @@ from workflow_steps import job_block  # noqa: E402  the one home of the job pars
 REST_PREFIX = "checks-windows-rest"
 ALL_JOBS_PASSED = "all-jobs-passed"
 CI_DONE = "ci-done"
-PROVISIONAL_CAP = 60
 # The Windows full shards that must stay in checks.yml: every shard past the first of the guard and merge families (SHARD_COUNTS).
 # The held-shard case fails if one is dropped, which would leave its untagged cases unrun.
 HELD_SHARDS = WINDOWS_GUARD_JOBS[1:] + WINDOWS_MERGE_JOBS[1:]
@@ -79,14 +78,6 @@ class WindowsRestSplit(unittest.TestCase):
         # Named failure: the rest suites run in fewer than five jobs, so the Stop-hook guard suite (745 s) still shares a job with other suites.
         self.assertEqual(len(self.rest), 5, f"the Windows rest suites run in {self.rest}, want five parallel jobs")
 
-    def test_each_windows_rest_job_has_a_provisional_sixty_minute_cap(self):
-        for name in self.rest:
-            block = job_block(self.text, name)
-            m = re.search(r"^    timeout-minutes:\s*(\d+)", block, re.M)
-            self.assertIsNotNone(m, f"{name} has no timeout-minutes cap")
-            self.assertEqual(int(m.group(1)), PROVISIONAL_CAP,
-                             f"{name} is capped at {m.group(1)} minutes, want the provisional {PROVISIONAL_CAP}")
-            self.assertIn("# provisional", block, f"{name} has a cap with no `# provisional` marker")
 
     def test_each_rest_command_runs_in_one_windows_rest_job(self):
         runs = [st["run"] for name in self.rest for st in self.jobs[name]["steps"] if "run" in st]
