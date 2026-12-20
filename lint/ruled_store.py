@@ -75,7 +75,7 @@ except ImportError:
 ENTRIES_LIFT_GUARDS = True  # an open entry governs the guard rules it names
 MAIN_REF = "origin/main"
 STORE_DIR = "roadmap/rulings/"
-STEP_DIR = "roadmap/data/steps/"  # one JSON file per roadmap step on origin's record branch; its `status` is "done" once landed
+STEP_DIR = "roadmap/data/steps/"  # one JSON file per roadmap step on STORE_REF; its `status` is "done" once landed
 STEP_SLUG = re.compile(r"^[\w.-]+$")
 STEP_FOLDER_ENV = "ROADMAP_STEPS_FOLDER"  # names a checkout's copy of the step folder, for a reader that starts no git
 RULE_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
