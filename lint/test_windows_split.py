@@ -639,9 +639,10 @@ GUARD_JOB = "checks-windows-guard"
 # condition, so a run with no flag for the base job runs no shard.
 SHARD_VAR = {"checks-windows-guard": "GUARD_SHARD", "checks-windows-merge": "MERGE_SHARD"}
 SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windows-merge": "python merge/test_merge.py"}
-# A suite step of a base job that is a full step, not a shard: the audit cases (merge/test_merge_audit_prs.py) carry no windows-slice
-# mark, so the ready-PR slice never ran them, and their step is off on a ready pull_request like the base job's full step.
-FULL_OFF_READY_PR = {"checks-windows-merge": "python merge/test_merge_audit_prs.py"}
+# A suite step of a base job that is a whole-file step, not a shard: the audit cases (merge/test_merge_audit_prs.py) and the queue cases
+# (merge/test_merge_queue.py) carry no windows-slice mark, so the ready-PR slice never ran them, and their steps are off on a ready
+# pull_request like the base job's full step. Each value is the tuple of the run commands of those steps.
+FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_queue.py")}
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
 
 
@@ -3536,8 +3537,8 @@ class ReadyPullFullSuite(unittest.TestCase):
                     want = False  # a shard is off on a ready pull_request at job level (owner, 21:19 CST Nov 24 2026)
                 elif base in SHARD_CMD and key(st) in (SHARD_CMD[base], *WINDOWS_SHARDED_CMDS):
                     want = False  # the full steps are off on a ready pull_request; the slice step runs there instead (owner, 21:19)
-                elif base in FULL_OFF_READY_PR and key(st) == FULL_OFF_READY_PR[base]:
-                    want = False  # the audit cases' full step: no slice mark covers them, so a ready pull_request runs none of them
+                elif base in FULL_OFF_READY_PR and key(st) in FULL_OFF_READY_PR[base]:
+                    want = False  # the audit and queue cases' whole-file steps: no slice mark covers them, so a ready pull_request runs none of them
                 else:
                     want = True
                 with self.subTest(job=name, step=step_label(st)):
