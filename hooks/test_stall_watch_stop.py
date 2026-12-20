@@ -3240,8 +3240,8 @@ PASS_LINE = "lint\tpass\t2m3s\thttps://github.com/%s/%s/actions/runs/%s/job/7001
 def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None, repo=CI_REPO, check_in=True):
     """The call that opens a PR this session created, with its result. route 'gh' is a Bash `gh pr create`, whose
     stdout names the PR's URL. route 'mcp' is the GitHub create_pull_request, whose result is the PR object: its number,
-    html_url, draft and head ref. ok False is a failed gh create: its error text holds the URL of a PR that already
-    existed, and no PR is opened. out, when given, is the stdout of the call (a chained command prints more). repo is
+    html_url, draft and head ref. ok False is a failed gh create, gh 2.105.0's text when the branch's PR already exists:
+    the message on one line, then that PR's URL on a line of its own. No PR is opened. out, when given, is the stdout of the call (a chained command prints more). repo is
     the repo the PR is in, CI_REPO when left out. check_in: a successful create is followed by one check-in, so the
     wait a draft create opens is covered and a case reads only what it tests. check_in False leaves the create alone."""
     url = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, repo, number)
@@ -3258,7 +3258,7 @@ def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, ou
     rec = call(cid(), cmd, desc="Open the PR")
     call_id = rec["message"]["content"][0]["id"]
     if not ok:
-        text = "Exit code 1\naborted: a pull request for this branch already exists: " + url
+        text = 'Exit code 1\na pull request for branch "%s" into branch "main" already exists:\n%s' % (head or OWN_HEAD, url)
         return [rec, tool_result(call_id, text, is_error=True, tool_use_result="Error: " + text)]
     return [rec, bash_result(call_id, out if out is not None else url + "\n")] + after
 
@@ -5311,8 +5311,9 @@ def CI129_set_monitor_of_this_pr_in_a_desktop_session_is_silent_for_green_and_re
 def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
     """CI130. the owner merged the PR by hand, so no merge is in the transcript. A wait with an unfired check-in reads
     the PR's state once (pr_state, injected here): merged closes the wait, so no block prints and the check-in gets the
-    cancel line. Control: a desktop wait with no check-in starts no read, and its one block is the Auto-fix ask
-    (autofix_ask_problems), run as a desktop session (remote False)"""
+    cancel line. Control: a desktop wait with no check-in reads the PR state once, and with the PR open its one block is
+    the Auto-fix ask (autofix_ask_problems), run as a desktop session (remote False). Second control: an uncovered block, a
+    cloud ready wait with no check-in, prints its block and reads the PR state not at all"""
     recs, call_id = cron_set(RET_A)
     reads = []
 
@@ -5332,8 +5333,18 @@ def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
 
     _, bare_out, _, _ = stop_in_process(transcript(desktop([ready()])), patch={"pr_state": still_open}, remote=False)
     problems += ["control, desktop with no check-in: " + p for p in autofix_ask_problems(bare_out, pr=CI_PR)]
-    problems += expect(bare_reads == [], f"a wait with no check-in read the PR state: {bare_reads!r}")
-    return problems
+    problems += expect(bare_reads == [CI_PR],
+                       f"the PR state was read {bare_reads!r} for a desktop wait with no check-in, want one read of PR {CI_PR}")
+    uncovered_reads = []
+
+    def open_pr(repo, number):
+        uncovered_reads.append(str(number))
+        return "open"
+
+    _, uncovered_out, _, _ = stop_in_process(transcript([ready()]), patch={"pr_state": open_pr}, remote=True)
+    problems += expect('"block"' in uncovered_out, f"a cloud ready wait with no check-in printed no block: {uncovered_out[:200]!r}")
+    return problems + expect(uncovered_reads == [],
+                             f"an uncovered block read the PR state {uncovered_reads!r}, want no read")
 
 
 @case
@@ -5752,10 +5763,18 @@ def CI169_completed_read_of_own_pr_opens_no_wait():
 
 @case
 def CI170_failed_create_opens_no_pr_even_with_its_url_in_the_error():
-    """CI170. a gh pr create that failed opens no PR, though its error text holds the URL of the PR that already
-    existed, so a running read of that number opens no wait. Control: as CI166"""
+    """CI170. a gh pr create that failed because the branch's PR already exists opens no PR, though its error text holds
+    that PR's URL on its own line, so a running read of that number opens no wait. Silent in a cloud, local and desktop
+    session, with no Auto-fix ask. Control: as CI166 in a cloud session, and a create that printed its URL and then
+    exited non-zero demands a check-in locally (CI215's shape, run here)"""
     run = opened("gh", head=OWN_HEAD, ok=False) + status_read("checks", CI_PR, "pending")
-    return silent_with_control(run, run + [ready()])
+    problems = silent_with_control(run, run + [ready()])
+    problems += ["local: " + p for p in expect_silent(run, remote=False)]
+    problems += ["desktop: " + p for p in expect_silent(desktop(run), remote=False)]
+    failed = failed_create('gh pr create --draft --head %s --title "Lane" --body "x" && false' % OWN_HEAD,
+                           "%s\nExit code 1" % OPENED_URL)
+    return problems + ["control, create that printed its URL then failed: " + p
+                       for p in expect_block(failed, remote=False)]
 
 
 @case
@@ -6429,6 +6448,125 @@ def CI219_green_on_an_older_head_does_not_close_the_newer_heads_wait():
     problems += ["after green for the older head: " + p for p in expect_block(drafted + [prompt(OLDER_GREEN)])]
     return problems + ["control, green for the newest head: " + p
                        for p in expect_silent(drafted + [prompt(NEWEST_GREEN)])]
+
+
+def ready_and_green():
+    """A draft PR this session opened with no check-in (its watch covers it), marked ready, and a green verdict for it.
+    The ready call has its result: a real result marks the PR ready in the watcher, and a push to its branch after that
+    moves a head no watch covers, so the result is what the cases below test."""
+    marked = answered(ready(), 'Pull request %s/%s#%s is marked as "ready for review"\n' % (CI_OWNER, CI_REPO, CI_PR))
+    return opened("gh", head=OWN_HEAD, check_in=False) + marked + [prompt(GREEN)]
+
+
+def merged_by_gh(number=CI_PR):
+    """A Bash call of `gh pr merge N --squash` and its stdout."""
+    return answered(shell("gh pr merge %s --squash" % number), "Squashed and merged pull request #%s\n" % number)
+
+
+def closed_by_gh(number=CI_PR):
+    """A Bash call of `gh pr close N` and its stdout."""
+    return answered(shell("gh pr close %s" % number), "Closed pull request #%s\n" % number)
+
+
+@case
+def CI220_push_after_ready_green_and_merge_is_silent_and_a_push_with_no_merge_demands():
+    """CI220. a draft PR this session opened, marked ready, a green verdict, then `gh pr merge N`, then a push of the PR's
+    branch: the merge leaves no wait for the push, so the Stop is silent. Local session (remote False). Control: the same
+    ready, green and push with no merge demands a check-in naming the PR (CI217's rule)"""
+    merged = ready_and_green() + merged_by_gh() + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    problems = expect_silent(merged, remote=False) + ["cloud: " + p for p in expect_silent(merged)]
+    problems += ["desktop: " + p for p in expect_silent(desktop(merged), remote=False)]
+    return problems + ["control, no merge: " + p for p in expect_block(
+        ready_and_green() + pushed(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)]
+
+
+@case
+def CI221_push_after_ready_green_and_close_is_silent_and_a_push_with_no_close_demands():
+    """CI221. as CI220, with `gh pr close N` in place of the merge: the closed PR leaves no wait for the push, so the Stop
+    is silent. Local session (remote False). Control: the same ready, green and push with no close demands a check-in
+    naming the PR (CI217's rule)"""
+    closed = ready_and_green() + closed_by_gh() + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    problems = expect_silent(closed, remote=False) + ["cloud: " + p for p in expect_silent(closed)]
+    problems += ["desktop: " + p for p in expect_silent(desktop(closed), remote=False)]
+    return problems + ["control, no close: " + p for p in expect_block(
+        ready_and_green() + pushed(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)]
+
+
+@case
+def CI222_replacement_draft_after_the_merge_has_a_covered_wait_that_a_push_leaves_silent():
+    """CI222. a draft PR this session opened, marked ready, a green verdict, and merged with `gh pr merge N`; then a
+    replacement draft PR, number CI_OTHER_PR, on the same branch, and a push of that branch. The replacement's own wait is
+    covered by its watch in a local session, so the Stop is silent. Scope, cloud (remote True): the same records block and
+    name CI_OTHER_PR and not CI_PR, so the replacement opens a wait the Stop can see. Control: the same ready, green and
+    push with no merge demands a check-in naming CI_PR (CI217's rule)"""
+    merged = ready_and_green() + merged_by_gh()
+    replaced = opened("gh", number=CI_OTHER_PR, head=OWN_HEAD, check_in=False) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    problems = ["scope, cloud: " + p for p in expect_block(merged + replaced, pr=CI_OTHER_PR, not_named=(CI_PR,))]
+    problems += ["local: " + p for p in expect_silent(merged + replaced, remote=False)]
+    return problems + ["control, no merge: " + p for p in expect_block(
+        ready_and_green() + pushed(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)]
+
+
+@case
+def CI223_desktop_wait_merged_by_hand_prints_no_auto_fix_block():
+    """CI223. a desktop session with Auto-fix off (no watcher call), whose ready wait was merged by hand: pr_state reads
+    the PR as merged (faked as CI203 fakes it). With no check-in the Stop must print no block, so no Auto-fix ask. With an
+    unfired CronCreate check-in, which covers the wait, it prints no block either, only the cancel line (CI130).
+    Desktop session (remote False). Scope: the same no-check-in records with the PR open print the Auto-fix ask"""
+    def stop_out(records, state):
+        _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(state, [])}, remote=False)
+        return out
+    problems = ["scope, PR open: " + p for p in autofix_ask_problems(stop_out(desktop_wait(), "open"), pr=CI_PR)]
+    no_checkin = stop_out(desktop_wait(), "merged")
+    problems += expect('"block"' not in no_checkin, f"PR {CI_PR} merged by hand with no check-in, the Stop blocked: "
+                                                     f"{no_checkin[:200]!r}")
+    checked = stop_out(desktop_wait(*cron_set(RET_A)[0]), "merged")
+    return problems + expect('"block"' not in checked, f"PR {CI_PR} merged by hand with a check-in, the Stop blocked: "
+                                                       f"{checked[:200]!r}")
+
+
+def backgrounded(command, job_id):
+    """A Bash call of command run with run_in_background, its launch result, and the job's completed notice. The launch
+    result names no ref, PR or sha, and the notice closes the job, so the Stop reads the call and nothing else of it."""
+    call_id = cid()
+    return [call(call_id, command, background=True, desc="Run in the background"),
+            started(call_id, job_id, win_path(job_id), False), notice(job_id)]
+
+
+@case
+def CI224_background_push_of_the_pr_branch_leaves_the_wait_uncovered():
+    """CI224. a draft PR this session opened, covered locally (CI205), then `git push origin <branch>` run in the background.
+    The launch result names no ref and the ci_wake hook starts no watch for the pushed head, so the wait is uncovered and
+    the Stop demands a check-in naming the PR. Local session (remote False). Desktop session, the same records: the demand
+    is a timer block (DESKTOP_CHECKIN_TOOLS), as CI217. Pinned: a background push that names the wait's branch matches in
+    any folder, since the transcript cannot tell the repo, so one from another folder demands the check-in too; a background
+    push that names no branch matches only in the wait's folder. Controls: a background push of another branch is silent;
+    the same push in the foreground stays covered (CI206); a background `gh pr ready N` stays covered, and is silent"""
+    push = "git push origin %s" % OWN_HEAD
+    problems = ["scope, the draft create alone: " + p
+                for p in expect_silent(opened("gh", head=OWN_HEAD, check_in=False), remote=False)]
+    problems += ["local: " + p for p in expect_block(
+        opened("gh", head=OWN_HEAD, check_in=False) + backgrounded(push, "bgpush1"), remote=False)]
+    desk = desktop([prompt("merge when green")] + opened("gh", head=OWN_HEAD, check_in=False)
+                   + backgrounded(push, "bgpush2"))
+    run_problems, out = ci_run(desk, remote=False)
+    problems += ["desktop: " + p for p in run_problems + block_problems(out, must_name=DESKTOP_CHECKIN_TOOLS)]
+    problems += ["control, background push of another branch: " + p for p in expect_silent(
+        opened("gh", head=OWN_HEAD, check_in=False) + backgrounded("git push origin feat-other", "bgpush3"), remote=False)]
+    named_elsewhere = in_folder(opened("gh", head=OWN_HEAD, check_in=False), FOLDER_A) \
+        + in_folder(backgrounded(push, "bgpush4"), FOLDER_B)
+    problems += ["pinned, a background push naming the branch from another folder: " + p
+                 for p in expect_block(named_elsewhere, remote=False)]
+    problems += ["pinned, a background push naming no branch, in the wait's folder: " + p for p in expect_block(
+        in_folder(opened("gh", head=OWN_HEAD, check_in=False), FOLDER_A)
+        + in_folder(backgrounded("git push", "bgpush5"), FOLDER_A), remote=False)]
+    problems += ["control, a background push naming no branch, from another folder: " + p for p in expect_silent(
+        in_folder(opened("gh", head=OWN_HEAD, check_in=False), FOLDER_A)
+        + in_folder(backgrounded("git push", "bgpush6"), FOLDER_B), remote=False)]
+    problems += ["control, foreground push: " + p for p in expect_silent(
+        opened("gh", head=OWN_HEAD, check_in=False) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)]
+    return problems + ["control, background gh pr ready: " + p for p in expect_silent(
+        opened("gh", head=OWN_HEAD, check_in=False) + backgrounded("gh pr ready %s" % CI_PR, "bgready1"), remote=False)]
 
 
 if __name__ == "__main__":
