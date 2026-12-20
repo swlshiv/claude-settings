@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Decides which checks jobs and suites a run needs. Writes name=<bool> lines to $GITHUB_OUTPUT:
-#   per job: checks_guard (set when code and guard are both set, or directly by a path the checks-guard job installs from: actions/playwright-setup, .github/shoot), checks_windows checks_windows_merge checks_windows_rest checks_windows_sweep (the janitor sweep suites, set with checks_windows_rest) checks_macos shell_macos pointer_windows, and shoot (below)
+#   per job: checks_guard (set when code and guard are both set, or directly by a path the checks-guard job installs from: actions/playwright-setup, .github/shoot), checks_windows checks_windows_merge checks_windows_rest checks_windows_sweep (the janitor sweep suites, set with checks_windows_rest, except for the waiting-page files that only a rest suite reads and the .py files of the whole-tree case below) checks_macos shell_macos pointer_windows, and shoot (below)
 #   per suite: code (any non-docs file changed), mods (a path under mods/, or a .md path under skills/plain-english-map/: the mod tests and the
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
 #   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`; checks-install-checkout and -2 and -3 also read install_pr, below). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
@@ -169,6 +169,28 @@ if [ -n "$files" ]; then
       skills/plain-english-map/*.md) on="$on $W $X mods " ;;
       # Docs: nothing runs on them but the lints in `checks`. (hooks/*.md, the precompact prompt, matches hooks/* above.)
       *.md) ;;
+      # The lane touched-tests timing list: the guard suite reads it (GUARD_READ_FILES, hooks/mutate_guard.py). The runner,
+      # touched-tests.py, takes no arm: product code loads it by path, which the selector cannot see, so it falls to `*)`.
+      .github/scripts/suite-seconds.json) on="$on code guard " ;;
+      # tests/guard reads the workflow; merge/test_merge.py reads the guard inputs list.
+      .github/workflows/lane-touched-tests.yml|.github/guard-inputs.txt) on="$on $M code guard " ;;
+      # Read in the Linux jobs only: lint/test_cancel_on_close.py. nightly-skip.py takes no arm: actions/push-skip/push-skip.py
+      # loads it by path, which the selector cannot see, so it falls to `*)`.
+      .github/workflows/cancel-on-close.yml) on="$on code " ;;
+      # hooks/test_nowindow.py names it.
+      .github/scripts/cancel_closed_pr_runs.py) on="$on $R $Z code " ;;
+      # The hooks suites and tests/guard import it.
+      tests/lift_line.py) on="$on $W $R $Z $X code guard " ;;
+      # Its own suites, in skills/project-ops/tests/.
+      skills/project-ops/*) on="$on code " ;;
+      # The page suites run in the browser jobs (shoot), and tests/guard copies page files.
+      # These also have readers in the checks-windows-rest suites (hooks/ tests load or read them).
+      skills/waiting-page/stale_pages.py|skills/waiting-page/page.html|skills/waiting-page/tests/placement_cases.json) on="$on $R code shoot guard " ;;
+      # These also reach janitor/sweep.py's suites: sweep.py loads export_page.py, which imports splice.py and page_check.py.
+      skills/waiting-page/splice.py|skills/waiting-page/export_page.py|skills/waiting-page/page_check.py) on="$on $R $Z code shoot guard sweep " ;;
+      skills/waiting-page/*) on="$on code shoot guard " ;;
+      # actions/ste-lint/test_action.py runs the shim.
+      bin/ste-changed|bin/ste-changed.cmd) on="$on code " ;;
       *) on="$on $ALL " ;;
     esac
     # The sim-test suite runs bin/sim-lease, which loads hooks/guard_load_brake.py and so some hooks modules (the closure
@@ -181,11 +203,18 @@ if [ -n "$files" ]; then
     case "$f" in
       hooks/compile_queue.py|hooks/config_watch.py|hooks/launch_guard.py|hooks/sim_boot_record.py|hooks/cc_compaction_baseline.json) on="$on $S " ;;
     esac
-    # The sim-test suite also reads these lint/ and janitor/ files (the closure lint/test_ci_scope.py walks as SIM_SUITE_ROOTS follows
-    # lint/ and janitor/ too), so each also sets $S. A second case, so the flags each path sets above stay as they are. An explicit
-    # list, not lint/* or janitor/*: those folders hold files the suite never reads. The walk fails on a file missing here.
+    # The sim-test suite also reads these lint/, janitor/ and skills/waiting-page/ files (the closure lint/test_ci_scope.py walks as
+    # SIM_SUITE_ROOTS follows those folders too), so each also sets $S. A second case, so the flags each path sets above stay as they
+    # are. An explicit list, not a folder glob: those folders hold files the suite never reads. The walk fails on a file missing here.
     case "$f" in
+      skills/waiting-page/export_page.py|skills/waiting-page/page_check.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py) on="$on $S " ;;
       janitor/sweep.py|janitor/temp_sweep.py|lint/_clause.py|lint/_guard_sections.py|lint/_transcript.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_plan_refuter.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/guard_log_report.py|lint/hook_catalog.py|lint/layout.py|lint/pace_numbers.py|lint/report_guard.py|lint/rule_audit.py|lint/ruled_store.py|lint/search_claims.py) on="$on $S " ;;
+    esac
+    # Some suites read every non-test .py file of the checkout, so a .py file the table above takes off `*)` also sets the flags
+    # that start their steps. A case of its own: the flags each path sets above stay as they are, and a non-.py path of a shared
+    # arm gains nothing. lint/test_ci_scope.py (DerivedRows) fails on a file missing here.
+    case "$f" in
+      .github/scripts/cancel_closed_pr_runs.py|skills/project-ops/scripts/brief_from_step.py|skills/project-ops/scripts/check_handoff.py|skills/project-ops/scripts/check_runner_state.py|skills/project-ops/scripts/protect.py|skills/project-ops/scripts/scaffold.py|skills/waiting-page/export_page.py|skills/waiting-page/page_check.py|skills/waiting-page/page_grant.py|skills/waiting-page/question_source.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py) on="$on $M $R guard windows_guard " ;;
     esac
     # shoot also covers the files the waiting page export suite (skills/waiting-page/test_export_page.py) imports, lazy
     # imports included: page_check.py reaches the guard family (guard_merge.py imports ci_wake.py, lint/check_red_run.py, which imports lint/comment_only.py, which imports lint/check_comment_narration.py and lint/diff_moves.py, and, lazily, lint/check_silent_undo.py, which lazy-imports lint/check_debt_retire.py; guard_stream.py imports merge_options.py; guard_search_claim.py lazy-imports lint/check_plan_refuter.py and lint/pace_numbers.py; guard_merge.py lazy-imports lint/hook_catalog.py, which imports lint/check_skill_model_rows.py), question_form.py, _nowindow.py, report_guard.py and its lint/_clause.py and lint/search_claims.py;

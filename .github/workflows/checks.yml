@@ -2458,8 +2458,8 @@ jobs:
         with:
           package-dir: .github/shoot
 
-      # The waiting page template (skill waiting-page) in the same browser, in its own job. Its paths fall to the
-      # all-on arm of ci-scope.sh, so a change there runs this job. The merged-page cases run the
+      # The waiting page template (skill waiting-page) in the same browser, in its own job. Its non-.md paths take their
+      # own arm of ci-scope.sh (code shoot guard), so a change there runs this job. The merged-page cases run the
       # roadmap build and the splice (tests/merged_page.py), so the runner needs python3 and git.
       # ubuntu-latest has both; the first line fails the step at once if one goes missing.
       - name: waiting page suite
