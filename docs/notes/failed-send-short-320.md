@@ -1,0 +1,1 @@
+- failed-send-short-320: at 320 by 300 in a wide font (DejaVu Sans), a refused Send's row is still 71px and the ask receipt's first line is 14% in view. No page case covers that size (builder's measure, 13:56 CST Dec 20). Seen: 2026-12-20 x1
