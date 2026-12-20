@@ -2945,6 +2945,18 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         self.assertEqual(got.get("mods"), "true", f"control: a deriver that exits 0 adds the flag it prints: {got}")
         self.assertEqual(got.get("checks_windows_merge"), "false", f"control: a deriver that exits 0 adds its own flag alone: {got}")
 
+    def test_a_silent_deriver_stopped_as_a_hang_turns_every_flag_on(self):
+        # Named failure: a deriver that the hang stop ends gives its picks no flags, so the step that needs one is skipped. The stub sleeps
+        # 20 s with no output, so the hang stop (2 s) ends it before its `mods` line, and the run must turn every flag on. Control: a deriver
+        # that prints its flag at once adds that flag alone. `timeout=120` is this case's hang guard, well above the run.
+        silent = successor_tree("deriver_hang", "print('hooks/test_lease.py')\n", deriver_text="import time\ntime.sleep(20)\nprint('mods')\n")
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"], script=silent, hang_seconds=2, timeout=120)
+        self.assertFlags(got, want_true=ALL)
+        quick = successor_tree("deriver_quick", "print('hooks/test_lease.py')\n", deriver_text="print('mods')\n")
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"], script=quick, hang_seconds=2, timeout=120)
+        self.assertEqual(got.get("mods"), "true", f"control: a deriver that prints its flag at once adds it: {got}")
+        self.assertEqual(got.get("checks_windows_merge"), "false", f"control: a deriver that prints its flag adds that flag alone: {got}")
+
 
 def suite_steps(text, job):
     """(name, if) of each step of `job` that runs a test suite (runs_suite), in file order."""
