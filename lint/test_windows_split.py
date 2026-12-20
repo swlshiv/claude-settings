@@ -136,6 +136,7 @@ REQUIRED = [
     "python merge/test_merge.py",
     "python merge/test_cmd.py",
     "python merge/test_merge_audit_prs.py",
+    "python merge/test_merge_queue.py",
 ]
 
 
