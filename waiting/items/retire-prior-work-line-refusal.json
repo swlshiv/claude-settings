@@ -42,7 +42,10 @@
    "label": "Retire the refusal"
   }
  ],
- "status": "open",
+ "status": "closed",
  "title": "Should the old refusal of a spawn with no Prior work line be retired now?",
- "why": "The session's lean: measure the new block first."
+ "why": "The session's lean: measure the new block first.",
+ "closed": "2026-12-20T14:01:34-06:00",
+ "replied": "2026-12-20T14:01:34-06:00",
+ "reply": "Kept for now by triage, after a refuter read it: the new hits block searches only the words of the run that the old refusal forces, so retiring the refusal would silence the block too. Say if you want it retired anyway; the card can be reopened."
 }

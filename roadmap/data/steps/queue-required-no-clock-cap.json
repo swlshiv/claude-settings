@@ -1,0 +1,11 @@
+{
+ "title": "A hung queued compile child is stopped, never a clock cap",
+ "status": "todo",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T14:01:34-06:00",
+ "why": "Lane queue-required (local_8956eb39-c96d-48aa-83c6-373177dc7520), 13:54 CST Dec 20, wants sessions never to drop out of the compile queue on a clock. Its owner ruling of Dec 13 19:34 CST is recorded only on branch queue-required (commit 85e69fd2c83), per the refuter that read it; plan in queue-required-plan.md in the shared notes folder.",
+ "note": "Picks, Dec 20 13:55 (triage, after a refuter read): the no-cap ruling reaches the compile slot wait only, not the sim lock or lease (bin/sim-test:516 takes the slot after them, so an uncapped wait holds a booted device); the guard that refuses a foreground compile-queue run with no --wait is dropped, since a long foreground call is moved to the background, not killed (READY_BACKGROUND_MARKERS in hooks/guard_merge.py); stopping a hung queued child with the hang stop goes to the owner (page card 1207), because a stalled background command is reported, never stopped, outside verdict checks.",
+ "source": "message from lane queue-required, Dec 20 2026 (relayed); refuter read of the two files"
+}
