@@ -769,7 +769,7 @@ class Scope(FlagAsserts, unittest.TestCase):
 
     # actions/ci-alarm/events.json and clear_rule.py: the Windows merge slice (checks-windows-merge, flag checks_windows_merge) runs
     # merge/test_merge.py on windows-latest. That suite reads events.json (test_base_events_are_the_keys_of_the_events_file) and runs
-    # clear_rule through merge.py (load_clear_rule). So an edit to either sets checks_windows_merge. Named failure: the Windows slice
+    # clear_rule through merge/merge_main_run.py (load_clear_rule). So an edit to either sets checks_windows_merge. Named failure: the Windows slice
     # skips an edit to a file it tests. The Linux runs of the same files (the `checks` job and checks-merge-git) carry `code` already.
     def test_a_ci_alarm_file_edit_turns_on_the_windows_merge_slice(self):
         for p in ("actions/ci-alarm/events.json", "actions/ci-alarm/clear_rule.py"):

@@ -1,0 +1,1 @@
+- audit-judge-flags: the after-merge model check of PR 5152 (the audit family move) called two lines unbacked, the command output that debt `draft-skips-moved-prose-cases` states and the 172 s runtime in decision `merge-split-by-family`, and left 12 lines unjudged past its call cap. Nobody has checked them against the code. Seen: 2026-12-20 x1
