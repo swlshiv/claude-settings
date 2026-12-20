@@ -73,11 +73,16 @@ TASK_NOTIFICATION_TAG = "<task-notification>"
 AGENT_WAITING_TEXT = "is waiting on its own background work"
 # An agent hand-back (CLI 2.1.316 text), bare or after a frame line: the plain one or the
 # mid-turn one. The tag name ends at `>` or whitespace.
-_HAND_BACK_TAGS = tuple("<agent-message" + end for end in "> \t\n\r")
+HAND_BACK_NAME = "agent-message"
+_HAND_BACK_TAGS = tuple("<" + HAND_BACK_NAME + end for end in "> \t\n\r")
 # Bandaid (debt inbox-saves-other-notices): a peer's send_message frame, bare at the start of the
 # prompt. The tag name ends at `>` or whitespace.
-_PEER_FRAME_TAGS = tuple("<cross-session-message" + end for end in "> \t\n\r")
-MACHINE_TAGS = ("<system-reminder>", TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + tuple(
+PEER_FRAME_NAME = "cross-session-message"
+_PEER_FRAME_TAGS = tuple("<" + PEER_FRAME_NAME + end for end in "> \t\n\r")
+# lint/report_guard.py NOTIFICATION_TAGS reads the tag names of this file (the *_NAME constants and the *_TAG ones), so it
+# repeats none of them. It spells only local-command-caveat, child-session-event and event (override.py also names local-command-caveat).
+SYSTEM_REMINDER_TAG = "<system-reminder>"
+MACHINE_TAGS = (SYSTEM_REMINDER_TAG, TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + tuple(
     frame + "\n" + tag
     for frame in ("Another Claude session sent a message:",
                   "Another Claude session sent a message while you were working:")
@@ -86,8 +91,14 @@ MACHINE_TAGS = ("<system-reminder>", TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + 
 # of MACHINE_TAGS is ruled one tag at a time (debt inbox-saves-other-notices), and test_shared_names pins its copy.
 # The desktop app's own frames are here too: a <side-sessions-event> frame that follows an app block, and a bare
 # <ci-monitor-event> frame. Their words are the app's, never the owner's.
-NOTICE_FRAMES = tuple(tag + end
-                      for tag in ("<webhook-payload", "<wake", "<teammate-message", "<side-sessions-event", "<ci-monitor-event")
+WEBHOOK_PAYLOAD_NAME = "webhook-payload"
+WAKE_NAME = "wake"
+TEAMMATE_MESSAGE_NAME = "teammate-message"
+SIDE_SESSIONS_EVENT_NAME = "side-sessions-event"
+CI_MONITOR_EVENT_NAME = "ci-monitor-event"
+NOTICE_FRAMES = tuple("<" + name + end
+                      for name in (WEBHOOK_PAYLOAD_NAME, WAKE_NAME, TEAMMATE_MESSAGE_NAME, SIDE_SESSIONS_EVENT_NAME,
+                                   CI_MONITOR_EVENT_NAME)
                       for end in "> \t\n\r") + ("[SYSTEM NOTIFICATION",)
 
 # The first line of the brief a host writes as the first prompt of a session that another session started: one of these
@@ -186,6 +197,9 @@ LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "my-step" + _FORM_TAIL
 # lane-effort-pin and lane-one-topic).
 LANE_GRANT_MARKER = "Grant:"
 CREATE_SESSION_TOOL = REMOTE_SERVER + "__create_session"
+# The start-lane mod's tool (mods/start-lane/hooks/register.mjs: server start-lane, tool start_lane). It starts a session
+# through the desktop start tool, so each check that reads a start call after it runs reads this name too.
+START_LANE_TOOL = "mcp__start-lane__start_lane"
 # The one lane start: bin/lane-start prints these values and the guard's lane-start rules judge the same ones, so a
 # start the helper prints is never refused for a value it chose. lint/check_agent_models.py reads LANE_EFFORT through
 # hooks/guard.py and checks the lane row of the model table against it.
@@ -251,11 +265,26 @@ def lane_brief_line(slug: str, topic: str) -> str:
     return "%s %s. Topic: %s." % (LANE_BRIEF_MARKER, slug, topic)
 
 
+def lane_switch_line(slug: str) -> str:
+    """The prompt line that follows the Lane brief line (ruling own-1051-a-lane-switches-to-lane-branch): the lane switches its checkout to its lane branch
+    first, since the guard proves a cloud lane by that branch (ruling own-998-b-lane-branch-proof) and the branch is one of lane_head_refs.
+    The worktree comes before the switch: rule pointer-head refuses a switch in the pointer checkout, which a cloud claude-settings checkout is."""
+    return ("Before any other act, call the EnterWorktree tool with `name` set to `%s` and no `path` (when it answers that the session is already "
+            "in a worktree, go on). Then run `git switch -c lane/%s` (`git switch lane/%s` when that branch already exists), "
+            "then run `git branch --show-current` so its output is in the session: this lane's checkout must sit on that branch, which proves the lane "
+            "to the merge guard." % (slug, slug, slug))
+
+
 def lane_head_refs(slug: str) -> tuple[str, str]:
     """The head refs a lane's pull request may carry for its step `slug`: the bare slug and `lane/<slug>`. The one
     home, read by the roadmap build (idle lanes, stalled steps) and by the archive guard, so the two forms cannot
     drift apart."""
     return (slug, "lane/" + slug)
+
+
+def step_lease_name(slug: str) -> str:
+    """The name of the lease on roadmap step `slug`, the NAME that `lease take` is given (decision lease)."""
+    return "step-" + slug
 
 
 def repo_tag_names(tag: object, slug: str) -> bool:

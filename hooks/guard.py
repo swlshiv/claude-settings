@@ -252,9 +252,11 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        and the reason names it, unless the brief or prompt says `continues #N` or `replaces #N`, or the
                        target carries the step. A pull request read that fails is a refusal. An override lifts it.
   message-time-matches-clock
-                       deny. A send_message whose first non-blank line opens with a header stamp: a label of 1 to 4 words,
-                       then `,` or `:` or a dash spaced on both sides, an optional date, then `H:MM` or `HH:MM`, an
-                       optional `:SS`, and `CST` or `CDT` in any case, after optional markdown lead characters. The
+                       deny. A send_message, or a Bash or PowerShell `mail send` body, whose first non-blank line opens
+                       with a header stamp: a label of 1 to 4 words, then `,` or `:` or a dash spaced on both sides or a
+                       plain space, an optional `[` or `(`, an optional date, then `H:MM` or `HH:MM`, an optional
+                       `:SS`, and `CST` or `CDT` in any case, after optional markdown lead characters and an optional
+                       list marker (`-`, a bullet, a dash, `N.`). The
                        refusal fires when the zone name is not the clock's own (local_time's DST rule), whatever the
                        minutes; when a dated stamp is more than 1 minute ahead of the clock (local_time.clock); or
                        when an undated stamp is 2 to 60 minutes ahead, as a signed minute-of-day offset mod 1440. An
@@ -286,8 +288,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        unreadable settings.json covers nothing. An override lifts it.
   sendmessage-session-id
                        deny. A SendMessage whose `to` is a string starting `session_`: that is no agent name, and the
-                       hand-off could go missing. A missing or non-string `to`, an agent name, @parent and the
-                       mcp__claude-code-remote__send_message tool pass. An override lifts it.
+                       hand-off could go missing. A lane's `to` that is the bare agentId of a named spawn is denied; an
+                       unnamed spawn's id passes (decision agent-name-on-spawn). A missing or non-string `to`, an agent
+                       name, @parent and the mcp__claude-code-remote__send_message tool pass. An override lifts it.
   draft-pr             deny. A `gh pr create` without `--draft`. (draft-until-reviewed)
   gh-write-cloud       deny. In a cloud session, a gh write: `gh pr` create, merge, comment, edit, close, review or
                        ready; `gh issue` create, comment, edit or close; `gh api` with a write method, or with a field
@@ -316,9 +319,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        that cannot be read refuses as unknown. A draft true or body-only update and a pass on the current head pass.
                        A missing or unreadable transcript is not judged here: rule records-page-ready reads that page. (ready-mcp-mark-guard)
   pr-create-session-link
-                       deny. A pull request opened by the MCP create tool whose body has no `Session: https://claude.ai/code/<id>`
-                       line for this cloud session, in a repo that uses the merge tool. The reason gives the line to add. A body with
-                       the link, a local session (no session id), another tool and a repo with no merge tool pass.
+                       deny. A pull request whose body does not name this session, in any repo and folder: by the MCP create tool, or
+                       by a desktop session's shell `gh pr create`. A cloud session's line is `Session: https://claude.ai/code/<id>`,
+                       a desktop session's `Session: local_<uuid>` on a line of its own. The reason gives the line to add. A body
+                       the guard cannot read holds no line. A body with the line, a session with no id and another tool pass.
                        An override lifts it. (pr-create-session-link)
   records-page         deny. A `git commit` whose docs/records.md differs from the base's page.
                        A merge's own page at MERGE_HEAD passes: MERGE_HEAD is on the base's first-parent
@@ -351,10 +355,12 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        with none keeps the commit's own); a message the guard cannot read, a failed read and a
                        default base it cannot read are no hit. A lone `git commit` (no push after it in the
                        call) that stages added lines on a test path is judged too, by its own `-m` text (or the heredoc body of `-F -`), and a test path written by an earlier step of the call counts when the commit takes the working tree; a
-                       merge or other replay in progress is no hit. The refusal for a flagged tip names only
+                       merge or other replay in progress is no hit. A push with no such gap is refused too when
+                       the check's Case read (`case_findings`) fails a commit it sends. The refusal for a flagged tip names only
                        commit and push; for a flagged commit below the tip (under a merge at the tip too) it
                        names commit, rebase and push; for a branch rewritten since its push it names the reword
-                       and a `git push --force-with-lease=<ref>:<sha> origin HEAD:<branch>` push. Cost: one `git log` per push, more only when a commit is a gap.
+                       and a `git push --force-with-lease=<ref>:<sha> origin HEAD:<branch>` push. Cost: one `git log` per push, more
+                       only when a commit is a gap or the range holds a test line or a Case-fix line.
                        (red-run-trailer-on-test-commits)
   octopus-push         deny. A `git push` whose range (the pushed ref, else HEAD, less every ref of the pushed
                        remote, else origin) adds a merge commit of more than two parents; a merge that a
@@ -525,6 +531,9 @@ Other tools, in `judge` order:
                        error or a timeout passes with one stderr line. An override lifts it. (answered-claims-match-page)
   search-claim-matches-search, check-before-add, case-new-searched, refuter-line-unread
                        deny. Text: hooks/guard_search_claim.py
+  pick-cites-ruling    deny. Text: hooks/guard_pick_cite.py
+  verdict-claim-needs-run
+                       deny. A send that forecasts a check's verdict with no run this turn and no cite. Text: hooks/guard_send_verdict.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   run-cancel           deny. Text: hooks/guard_run_cancel.py
   pr-body-empty-edit-guard
@@ -615,7 +624,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start")
@@ -749,10 +758,10 @@ while True:
             gh_call_of, git_call_of,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BARE_MERGE_REASON, CONFLICT_MARKERS_CD_REASON, CONFLICT_MARKERS_CHAIN_REASON, CONFLICT_MARKERS_PUSH_REASON, CONFLICT_MARKERS_REASON,
             DRAFT_PR_REASON, drops_lines_reason, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
-            HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
+            HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, case_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
-            record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
+            record_reason, TRUST_REASON, agent_send_hit, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
             undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
         _loading = "guard_run_cancel"
@@ -1029,7 +1038,7 @@ while True:
             disables_tests,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BUILDER_TEST_REASON,
             AUTHOR_SCOPE_REASON,
-            WRITER_SCOPE_REASON,
+            WRITER_NEW_CAPABILITY_REASON, WRITER_SCOPE_REASON,
             DESIGNER_SCOPE_REASON,
             is_test_rel,
             SPEC_DOC_EXTENSIONS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1357,6 +1366,10 @@ while True:
         )
         _loading = "guard_search_claim"
         import guard_search_claim  # noqa: F401  its hit(call) runs through guard_core.run_family_hits
+        _loading = "guard_pick_cite"
+        import guard_pick_cite  # noqa: F401  its hit(call) and shell_hit(call) run through guard_core.run_family_hits
+        _loading = "guard_send_verdict"
+        import guard_send_verdict  # noqa: F401  its hit(call) and shell_hit(call) run through guard_core.run_family_hits
         # Flat modules the guard reads on every call. A failed import takes this same wait-then-refuse
         # path (decision install-hooks-whole), never a fallback that judges with the read missing.
         # guard_kill imports proc_env above, so its failure surfaces under guard_kill's name.
@@ -1963,6 +1976,11 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         if any(undrafted_pr_create(seg) for seg in split_segments(text) if seg.strip()):
             refuse(tool, "deny", "draft-pr", DRAFT_PR_REASON, "gh pr create")
 
+    # 6b1. A desktop session's pull request whose body does not name it (rule pr-create-session-link). After draft-pr, which refuses first.
+    unlinked = create_pr_link_hit(tool, {"command": raw}, cite_where)
+    if unlinked:
+        refuse(tool, "deny", "pr-create-session-link", unlinked[0], unlinked[1])
+
     # 6c. A lane commit of the generated records page (decision records-index-at-merge).
     matched = records_page_hit(stripped, cwd)
     if matched:
@@ -1991,14 +2009,17 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # 6c2. A commit or push that would carry all three conflict markers in one file (rule conflict-markers).
     # Cost: per judged commit, one `git rev-parse --show-toplevel --verify -q HEAD` (one more for an add in
     # another folder) and one `git diff --check`; none for an add alone, or a command with no commit or push.
-    # A push of a test commit with no Red-run trailer is refused here too (rule red-run): it shares the push's
-    # range, and adds one `git log` per push. A commit in the same call, before the push, is read from its
+    # A push of a test commit with no Red-run trailer, or with a Case line the check fails, is refused here too (rule
+    # red-run): it shares the push's range, and adds one `git log` per push, more for a range that holds test lines. A commit in the same call, before the push, is read from its
     # `-m` text; so is a lone commit with no push after it, which adds one `git diff --numstat` only when its
     # message holds no trailer. A git write after a cd into a missing folder adds one `git rev-parse` of the
     # folder the shell stays in; the scan for folders the call makes is parsing only. guard_merge states the cost.
     kind, matched = conflict_markers_hit(stripped, cwd, is_test_rel, raw, lambda text: shell_written_test_rels(text, cwd))
     if kind in ("red-run", "red-run-commit"):
         red_reason, red_shown = red_run_reason(matched, kind == "red-run-commit")
+        refuse(tool, "deny", "red-run", red_reason, red_shown)
+    elif kind == "red-run-case":
+        red_reason, red_shown = case_reason(matched)
         refuse(tool, "deny", "red-run", red_reason, red_shown)
     elif matched and kind == "cd" and PENDING_ASK and PENDING_ASK[0][3] == "force-push, " + FORCED_PUSH_LABEL:
         # A forced push after a failed cd is already held (its folder is unknown), and settle_ask names the push. Let
@@ -2114,6 +2135,10 @@ SENDMESSAGE_REASON = ("A session_ id is not an agent name, so this SendMessage m
                       "mcp__claude-code-remote__send_message, passing the id as session_id, the sure route. "
                       "Rule sendmessage-session-id "
                       "(decision sendmessage-session-id-refused, a SendMessage names an agent, not a cloud session).")
+SENDMESSAGE_AGENT_REASON = ("This SendMessage goes to the bare agent id of an agent you named at spawn, and that id may not reach it. "
+                            "Send it to the name you gave the agent at spawn. "
+                            "Rule sendmessage-session-id "
+                            "(decision agent-name-on-spawn, a lane addresses each agent by its name).")
 
 
 # The same gate for the protected-path rule, which reads more write forms (`writes_to`, protected=True).
@@ -2476,6 +2501,9 @@ def judge(payload) -> None:
         target = tool_input.get("to")
         if isinstance(target, str) and target.startswith("session_"):
             refuse(tool, "deny", "sendmessage-session-id", SENDMESSAGE_REASON, target[:120])
+        agent_send = agent_send_hit(payload, tool, tool_input, payload.get("transcript_path"))
+        if agent_send and agent_send[0] == "deny":
+            refuse(tool, "deny", "sendmessage-session-id", SENDMESSAGE_AGENT_REASON, agent_send[1])
 
     # A send_message whose header stamp is off the clock (rule message-time-matches-clock).
     stamped = header_time_hit(tool, tool_input)
@@ -2657,6 +2685,8 @@ def judge(payload) -> None:
                              WRITER_ROLE: ("record-writer-scope", WRITER_SCOPE_REASON),
                              DESIGNER_ROLE: ("designer-scope", DESIGNER_SCOPE_REASON)}.get(
                     role, ("builder-test-edit", BUILDER_TEST_REASON))
+                if role == WRITER_ROLE and matched.lower().endswith(".md"):  # a Markdown refusal is a new capability file
+                    why = WRITER_NEW_CAPABILITY_REASON
                 refuse(tool, "deny", code, why, matched)
 
         # 5. The environment file. Every writing tool is refused. A read is not judged here: no hook
@@ -2742,7 +2772,7 @@ def main() -> None:
     except Exception:
         pass  # a git_reads without the memo still judges: it reads git again each time
     try:
-        guard_core.set_log_session(payload.get("session_id"))  # the last column of every log line
+        guard_core.set_log_session(payload.get("session_id"))  # the session column of every log line
     except Exception:
         pass  # a guard_core without the setter still judges: its line has no session cell (unknown session)
     try:

@@ -88,6 +88,10 @@ unmeasured until it is built. The build states the cost, and a test proves it.
 - An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
   on its line.
 - The reader cannot check a `time-pinned-ok:` reason, so a marker on an IN number is caught only by review.
+- An on-screen number chosen to give the best view is approved when the code names it so: a comment by the number
+  says what it keeps in view and how it was chosen. A random one falls under the rule. Owner, 2026-12-13 12:15 CST:
+  "if they were just random the rule holds on them, if its to give us the best product then they're named as such
+  and are approved".
 
 This scope replaces the broader one in restart plan item R37, whose home is decision `plain-prose-lint` (the plain-prose lint).
 
