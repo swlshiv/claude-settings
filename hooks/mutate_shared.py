@@ -879,12 +879,13 @@ def split_suite(name: str):
     return file, (family or None)
 
 
-def run_suite_file(folder: str, rel: str, timeout: float, argv=None, classify=None, cwd=None):
+def run_suite_file(folder: str, rel: str, timeout: float = None, argv=None, classify=None, cwd=None):
     """Run one suite from `folder`. Return (class, seconds). By default the suite is `python3 <rel>`
     read by `classify_run`. A replay passes `argv` (the whole command), `classify` (a function of
     (code, output, timed_out)) and `cwd` (a folder inside `folder`). The child gets its own process
-    group, killed whole at the timeout. Output goes to a file: a grandchild that holds a pipe open
-    would make a pipe read wait for it. `rel` may be `file::family` (see `split_suite`): the child gets
+    group (`run_in_group`): with no `timeout` only the hang stop ends it, and a `timeout` is a cap a
+    caller passed. Output goes to a file: a grandchild that holds a pipe open would make a pipe read
+    wait for it. `rel` may be `file::family` (see `split_suite`): the child gets
     GUARD_FAMILY=family. Any other suite runs with GUARD_FAMILY removed, since an inherited value would
     narrow its cases."""
     file, family = split_suite(rel)
@@ -906,22 +907,41 @@ _STOP = threading.Event()  # set by `request_stop`: no child starts after it
 CUT = object()  # a mutant the budget cut: `_replay_in` scores it not_run and counts it in a note
 
 
-def run_in_group(command, cwd: str, timeout: float, env=None):
-    """Run `command` in its own process group, killed whole at the timeout. Return (exit code, output,
-    timed_out). Output goes to a file: a grandchild that holds a pipe open would make a pipe read wait
-    for it. Raises RuntimeError once `request_stop` has been called."""
+_VERDICT = {}  # bin/verdict as a module, loaded once: its hang_wait is the one hang check
+
+
+def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None):
+    """Run `command` in its own process group and return (exit code, output, timed_out). Output goes to a file:
+    a grandchild that holds a pipe open would make a pipe read wait for it. `stderr` None merges the error
+    stream into the output; a file takes it apart. The child is registered while it runs, so `request_stop` kills it.
+
+    With no `timeout`, the only stop is the hang stop: bin/verdict's `hang_wait`, at the N of
+    `_nowindow.hang_seconds_default()`, which ends a child that prints nothing and uses no CPU for N seconds.
+    A `timeout` in seconds is a cap a caller passed on purpose, and past it the group is killed. Either stop
+    returns timed_out True. Raises RuntimeError once `request_stop` has been called."""
     import _nowindow  # lazy: this module defines names only at import (see the docstring)
+    hang = 0
+    if timeout is None:
+        if "module" not in _VERDICT:
+            _VERDICT["module"] = _nowindow.load_verdict()
+        hang = _nowindow.hang_seconds_default()
+        _nowindow.warm_job_api()  # Windows: the CPU read of the tree needs the job API before the child starts
     timed_out = False
     with tempfile.TemporaryFile() as log:
         extra = {"start_new_session": True} if os.name == "posix" else {}
         with _LIVE_LOCK:
             if _STOP.is_set():
                 raise RuntimeError("the replay was stopped")
-            proc = _nowindow.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
+            proc = _nowindow.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT if stderr is None else stderr,
                                    stdin=subprocess.DEVNULL, env=env, **extra)
             _LIVE_GROUPS.add(proc.pid)
         try:
-            proc.wait(timeout=timeout)
+            if timeout is not None:
+                proc.wait(timeout=timeout)
+            else:
+                if hang:
+                    _nowindow.put_in_job(proc)
+                timed_out = _VERDICT["module"].hang_wait(proc, log, hang)[1] is not None
         except subprocess.TimeoutExpired:
             timed_out = True
             _kill_group(proc.pid, proc)
@@ -929,6 +949,8 @@ def run_in_group(command, cwd: str, timeout: float, env=None):
         finally:
             with _LIVE_LOCK:
                 _LIVE_GROUPS.discard(proc.pid)
+        if timed_out:
+            _kill_group(proc.pid, proc)  # a process the stop's tree walk missed may still hold the group
         log.seek(0)
         output = log.read().decode("utf-8", "replace")
     return proc.returncode, output, timed_out
@@ -1013,19 +1035,17 @@ def score_target(root: str, target: str, tests, limit: int = 10, timeout=None, j
         _copy_scaffold(root, clean, repo_init)
         _write(os.path.join(clean, target), normalize(source))
         with ThreadPoolExecutor(max_workers=jobs) as pool:
-            control = list(pool.map(lambda rel: run_suite_file(clean, rel, timeout or 1800), present))
+            control = list(pool.map(lambda rel: run_suite_file(clean, rel, timeout), present))
         usable = []
-        slowest = 0.0
-        for rel, (kind, seconds) in zip(present, control):
+        for rel, (kind, _seconds) in zip(present, control):
             if kind == "pass":
                 usable.append(rel)
-                slowest = max(slowest, seconds)
             else:
                 row["unusable"][rel] = "not green on the clean source (%s)" % kind
         if not usable:
             row["reason"] = "no suite is green on the clean source"
             return row
-        bound = timeout or max(60.0, 4 * slowest)
+        bound = timeout  # None: a suite ends only on the hang stop
         # A copy that raises on import: a suite that loads the target cannot stay green on it.
         broken = os.path.join(work, "broken")
         shutil.copytree(clean, broken, symlinks=True)
@@ -1357,7 +1377,7 @@ def _replay_row(repo: str, sha: str) -> dict:
             "unusable": {}, "skipped": {}, "notes": []}
 
 
-def replay_pr(repo: str, sha: str, profile: dict, limit: int = 20, seed: int = 0, suite_timeout: float = 120,
+def replay_pr(repo: str, sha: str, profile: dict, limit: int = 20, seed: int = 0, suite_timeout: float = None,
               jobs=None, deps=None, pr_budget=None, progress=None, base=None, select_all: bool = False,
               wall_deadline: bool = False) -> dict:
     """Score the suites the pull request merged at `sha` changed against mechanical mutants of the product
@@ -1432,7 +1452,7 @@ def _head_copy(repo: str, rel: str, own: str):
     return found if os.path.isfile(found) else None
 
 
-def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float, head=None):
+def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float = None, head=None):
     """The changed `suites` that the profile's `select` lists for product file `path`, run in checkout `dest`:
     (suites or None, note). None means no list: select is missing from the profile, or failed, and the note says why
     for a failure. A suite name is a line of the output; any other line is ignored. A line may be `file::family`
@@ -1578,18 +1598,15 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
         with ThreadPoolExecutor(max_workers=count) as pool:
             control = list(pool.map(lambda suite: borrow(lambda dest: run_one(dest, suite, suite_timeout)), suites))
         usable = []
-        slowest = 0.0
         for suite, (kind, seconds) in zip(suites, control):
             if kind == "pass":
                 usable.append((seconds, suite))
-                slowest = max(slowest, seconds)
             else:
                 row["unusable"][suite] = "not green on the clean source (%s)" % kind
         if not usable and not select_all:
             row["reason"] = "no suite is green on the clean source"
             return row
         usable = [suite for _seconds, suite in sorted(usable)]  # the quickest first: the first assertion ends a mutant
-        bound = min(suite_timeout, max(10.0, 5 * slowest))
 
         # The suites to run on the mutants of each file: the usable suites that `select` lists for it, or the usable
         # changed ones when there is no list. A file no usable suite reaches gets none: its mutants are not_run.
@@ -1618,7 +1635,7 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
             try:
                 kinds = set()
                 for suite in allowed[path]:
-                    kind = run_one(dest, suite, bound)[0]
+                    kind = run_one(dest, suite, suite_timeout)[0]
                     kinds.add(kind)
                     if kind == "assert":
                         break
@@ -1792,7 +1809,7 @@ def format_changed(rows) -> str:
     return "\n".join(lines)
 
 
-def run_known_defects(repo: str, defects, profile: dict, deps: str, suite_timeout: float = 120) -> list:
+def run_known_defects(repo: str, defects, profile: dict, deps: str, suite_timeout: float = None) -> list:
     """Replay planted defects against a clone's HEAD. Each defect is {id, name, file, old, new, argv, classify}: `old` is the one
     text in `file` that the plant replaces with `new`, and `argv` is the catcher suite, read by the classifier `classify`.
     Returns [{id, name, verdict, reason}] with the verdict CAUGHT (the suite prints an assertion on the planted copy), MISS
