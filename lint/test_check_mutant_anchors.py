@@ -80,6 +80,8 @@ GUARD_TABLE_FILE = "hooks/mutate_guard.py"  # the file a guard finding names: th
 NO_CASE = "no such case 7c1e"  # a required case name that no suite of the fixture holds
 NO_CASE_LABEL = "guard no case: named case removed"
 NO_CASE_SWEEP_LABEL = "sweep no case: named case removed"
+UNREADABLE_LABEL = "guard unparsable suite: row names a case"
+READABLE_LABEL = "guard readable suite beside it: named case absent"
 
 
 def sweep_row(label, old, target="sweep", required=REQUIRED):
@@ -386,6 +388,27 @@ class CensusFindings(unittest.TestCase):
         code, out = self.run_main(sweep_rows, guard_rows)
         self.assertEqual(out.splitlines()[-1:], ["mutant anchor census failed: 2 of 5 mutants have a bad row or anchor"], out)
         self.assertEqual(code, 1, out)
+
+    def test_an_unparsable_suite_prints_unknown_and_checks_no_row_of_it(self):
+        # The run goes on past the unreadable suite: the row of a readable suite beside it still prints its FAIL.
+        broken = self.put("suites/broken.py", "def broken(:\n")
+        self.targets["plain"] = (self.guard, broken, None, None)  # a non-guard target reads its anchor in its own file, not the real hooks
+        code, out = self.run_main([], [mutant(UNREADABLE_LABEL, "return x > 1", "plain", required="a case name"),
+                                       mutant(READABLE_LABEL, "WATCH_LIMIT = 5", "watch", required=NO_CASE)])
+        self.assertNotIn("Traceback", out, out)
+        self.assertIn("UNKNOWN case names not checked, suite cannot be read: %s" % broken, out.splitlines(), out)
+        self.assertEqual(self.lines_naming(out, UNREADABLE_LABEL), [], "a row of an unreadable suite is checked: %s" % out)
+        self.assertEqual(len(self.lines_naming(out, READABLE_LABEL)), 1, "the row of a readable suite lost its FAIL: %s" % out)
+        self.assertEqual(code, 1, out)
+
+    def test_an_unreadable_suite_never_prints_the_pass_line(self):
+        # The module docstring: a suite that cannot be read leaves its rows unchecked and the run never reads clean.
+        missing = os.path.join(self.tree, "suites", "absent.py")
+        for kind, path in (("missing", missing), ("unparsable", self.put("suites/broken.py", "def broken(:\n"))):
+            with self.subTest(suite=kind):
+                self.targets["plain"] = (self.guard, path, None, None)
+                code, out = self.run_main([], [mutant(UNREADABLE_LABEL, "return x > 1", "plain", required="a case name")])
+                self.assertNotIn("PASS mutant anchor census", out, "a suite that cannot be read prints a clean read: %s" % out)
 
 
 def probe_rows(label, old):
