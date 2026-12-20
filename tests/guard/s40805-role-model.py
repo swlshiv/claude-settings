@@ -2865,12 +2865,11 @@ ROUND_SONNET_ONE_HAIKU_THREE_CFG = role_config("roundsonethreehaiku", ROUND_SONN
 
 
 
-role_model_refuse("role-model: general-purpose with no model is denied when the default is unset",
-          "general-purpose", None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,),
-          env=UNSET_DEFAULT)
+role_model_allow("role-model: general-purpose with no model is allowed when the default is unset, its row fills sonnet",
+          "general-purpose", None, "Find the file.", config=ROLE_UNPINNED_CFG, env=UNSET_DEFAULT)
 
-role_model_refuse("role-model: claude with no model is denied when the default is unset",
-          "claude", None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
+role_model_allow("role-model: claude with no model is allowed when the default is unset, its row fills sonnet",
+          "claude", None, "Find the file.", config=ROLE_UNPINNED_CFG, env=UNSET_DEFAULT)
 
 role_model_allow("role-model: Explore with no model is allowed when the default is unset (its file pins haiku)",
            "Explore", None, "Audit the glossary for meaning drift.", env=UNSET_DEFAULT)
