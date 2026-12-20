@@ -125,7 +125,7 @@ Stop: stall_watch.py --stop
   covered only when ci_wake really watches that head, so these are not covered: a ready, create or push call whose result is an
   error (a PostToolUse hook does not run on it), a push to a PR this session marked ready, by gh, MCP or `merge N --ready` (no
   watch starts), a `merge N --ready` that failed after its mark or ran in the background, and a ready or create call that
-  settings.json starts no watch for (CI_WAKE_READY, CI_WAKE_DRAFT, the server of CI_WAKE_MCP_READY), and a page commit that `merge N --ready` pushes. A verdict that
+  settings.json starts no watch for (CI_WAKE_READY, CI_WAKE_DRAFT, mcp_watched), and a page commit that `merge N --ready` pushes. A verdict that
   names a commit the transcript shows as another head is ignored; one that names a commit it never shows counts (with another
   opened PR, its green closes nothing), as does one that names a PR or no commit. The Stop prints nothing for a covered wait, and in a desktop session with no Auto-fix on it
   asks for Auto-fix instead (CI_REMEDY_DESKTOP_AUTOFIX), with no check-in needed first. The block above stays for a cloud
@@ -215,10 +215,6 @@ try:
     from proc_env import AGENT_TAG_NAME  # the one home of the agent marker's name
 except ImportError:  # without it the hook cannot mark an agent call: it leaves the call unmarked
     AGENT_TAG_NAME = None
-try:
-    from ci_wake import MCP_READY_TOOL as CI_WAKE_MCP_READY  # the watcher's own matcher name
-except ImportError:  # no watcher, so no MCP call is watched
-    CI_WAKE_MCP_READY = ""
 try:
     from guard_stream import until_note  # the one parser of the `until:` note
 except ImportError:  # the Stop check is a recovery control: it runs without notes, never dies
@@ -1202,8 +1198,8 @@ CI_KEYS = ((b"ready", b"pull_request", b"merge") + tuple(t.encode() for t in CI_
 CHECKIN_KEYS = tuple(t.encode() for t in CI_CHECKIN_TOOLS) + (b'"is_error":true', b'"is_error": true')
 CI_SEGMENT = re.compile(r"[;&|\n]+")
 # Which calls hooks/ci_wake.py is started for; a call that settings.json rejects has no watch. The two patterns are the
-# shell prefilters of its PostToolUse rows, copied because the Stop reads only the transcript. The MCP rows match the
-# watcher's own server.
+# shell prefilters of its PostToolUse rows, copied because the Stop reads only the transcript. mcp_watched reads its MCP
+# matchers.
 CI_WAKE_READY = re.compile(r"[gG][hH].{0,16}pr.{0,16}ready|--confirm|--ready")
 CI_WAKE_DRAFT = re.compile(r"git.{0,200} push|[gG][hH].{0,16}pr.{0,16}create")
 # What `merge N --ready` prints (merge.py draft_step): the mark it made or found, the mark it did not make, and the sha of
@@ -1722,6 +1718,19 @@ APP_PREFIX = "mcp__ccd_pr__"  # the desktop app's PR watcher tools
 APP_TOOLS = ("set_monitor", "get_status")
 
 
+def mcp_watched(name, create):
+    """True when settings.json starts hooks/ci_wake.py for this MCP ready or create call: its matchers are the two names the
+    watcher takes. They are loaded here, not at the top, since this file also runs on every background shell call."""
+    try:
+        if create:
+            from guard_merge import CREATE_PR_MCP_TOOL as watched
+        else:
+            from ci_wake import MCP_READY_TOOL as watched
+    except ImportError:  # unsure, so not watched
+        return False
+    return name == watched
+
+
 def ci_events(rec):
     """The CI-wait events one transcript record holds, in order: ('ready', pr, call id, repo), ('checkin', call id, input
     text, tool), ('failed', call id, refused), ('merge', pr, call id, how, merged), ('mergeany', None, call id, how,
@@ -1730,7 +1739,7 @@ def ci_events(rec):
     ('verdict', word, what it names: a sha7, a PR or `?`), ('track', call id, kind, data, folder) for a call that opens a PR or reads one's status or head (see
     track_events; an MCP create_pull_request is kind 'create_mcp', and a `merge N --ready` is kind 'markready' with data
     N), ('blind', call id, 'ready' or 'draft') for a call that hooks/ci_wake.py is not started for on that route
-    (CI_WAKE_READY, CI_WAKE_DRAFT and the server of CI_WAKE_MCP_READY), ('result', call id, text, is_error, refused) for every
+    (CI_WAKE_READY, CI_WAKE_DRAFT, mcp_watched), ('result', call id, text, is_error, refused) for every
     tool result. A user or queued message holds a verdict line; only an assistant call holds the rest. A tool result
     is no message, so a verdict it prints is not one, but its error flag voids the check-in it answers. refused is true
     when the error text is a PreToolUse hook refusal (HOOK_REFUSAL): the call never ran. ('merge', pr) is a merge or close
@@ -1784,7 +1793,7 @@ def ci_events(rec):
             if inp.get("pullNumber"):
                 events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", True))
         elif tool == "update_pull_request" and inp.get("draft") is False:
-            if name != CI_WAKE_MCP_READY:
+            if not mcp_watched(name, create=False):
                 events.append(("blind", b.get("id"), "ready"))
             events.append(("ready", str(inp.get("pullNumber") or ""), b.get("id"),
                            "%s/%s" % (inp["owner"], inp["repo"]) if inp.get("owner") and inp.get("repo") else None,
@@ -1794,7 +1803,7 @@ def ci_events(rec):
             events.append(("undo", str(inp.get("pullNumber") or ""), b.get("id"), "now"))
             events.append(("track", b.get("id"), "draft", (str(inp.get("pullNumber") or ""), True), rec.get("cwd")))
         elif tool == "create_pull_request":
-            if name.rsplit("__", 1)[0] != CI_WAKE_MCP_READY.rsplit("__", 1)[0]:
+            if not mcp_watched(name, create=True):
                 events.append(("blind", b.get("id"), "draft"))
             events.append(("track", b.get("id"), "create_mcp",
                            (inp.get("head"), "%s/%s" % (inp["owner"], inp["repo"]) if inp.get("owner") and inp.get("repo") else None,
