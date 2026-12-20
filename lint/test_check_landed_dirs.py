@@ -141,32 +141,25 @@ class CheckLandedDirsTests(unittest.TestCase):
         result = run_in_copy(move_frozen_dirs_to_sibling)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_file_in_a_subfolder_of_a_landed_folder_fails(self):
-        # Why: install.sh's land_dir lands only the top-level files of a landed folder, so a file under
-        # hooks/testdata/ never reaches ~/.claude. The check must refuse it, not pass it.
+    def test_file_in_a_subfolder_of_a_landed_folder_passes(self):
+        # Why: install.sh lands every file in a subfolder of a landed folder, so a file under hooks/testdata/ is not a
+        # defect the check refuses. install.ps1 lands subfolder files too; its cases are in the Windows suites.
         result = run_in_copy(add_file("hooks/testdata/fixture.txt", "case\n"))
-        self.assertEqual(result.returncode, 1,
-                         "a file in hooks/testdata/, a subfolder of landed hooks/, passed the check: %s" % result.stdout)
-        self.assertIn("fixture.txt", result.stderr)
-
-    def test_a_file_directly_in_the_mutant_row_folder_passes(self):
-        # Why: hooks/mutants holds row files that only the CI mutant run reads from the checkout, so a file directly
-        # in that folder need not reach ~/.claude (decision mutants-one-file-per-rule).
-        result = run_in_copy(add_file("hooks/mutants/x.py", "case\n"))
         self.assertEqual(result.returncode, 0,
-                         "a file directly in hooks/mutants/ was refused by the nested-file check: %s" % result.stderr)
+                         "a file in hooks/testdata/, a subfolder of landed hooks/, was refused: %s" % result.stderr)
 
-    def test_a_file_in_a_subfolder_of_the_mutant_row_folder_still_fails(self):
-        # Why: the exception covers the mutant folder's direct files only. A deeper subfolder of it is still a
-        # nested file that install.sh's land_dir never lands, so the check must refuse it.
-        result = run_in_copy(add_file("hooks/mutants/sub/y.py", "case\n"))
-        self.assertEqual(result.returncode, 1,
-                         "a file in hooks/mutants/sub/, a subfolder of the mutant folder, passed the check: %s"
-                         % result.stdout)
-        self.assertIn("hooks/mutants/sub/y.py", result.stderr)
+    def test_a_file_in_the_mutant_row_folder_and_its_subfolder_passes(self):
+        # Why: hooks/mutants is a landed subfolder like any other, so its direct files and a deeper subfolder's
+        # files pass the check. The mutant row folder has no exception.
+        def edit(tree):
+            add_file("hooks/mutants/x.py", "case\n")(tree)
+            add_file("hooks/mutants/sub/y.py", "case\n")(tree)
+        result = run_in_copy(edit)
+        self.assertEqual(result.returncode, 0,
+                         "a file in hooks/mutants/ or hooks/mutants/sub/ was refused: %s" % result.stderr)
 
     def test_file_at_the_top_of_a_landed_folder_still_passes(self):
-        # Why: land_dir lands the top-level files of a landed folder, so the nested rule must not refuse them.
+        # Why: a top-level file of a landed folder passes the check, as it always has.
         result = run_in_copy(add_file("hooks/landed_probe.txt", "case\n"))
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -184,45 +177,22 @@ class CheckLandedDirsTests(unittest.TestCase):
         result = run_in_copy(edit)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_file_in_a_pytest_cache_under_a_landed_folder_passes(self):
-        # Why: .pytest_cache is a test tool's cache, a build leftover like __pycache__, never a shipped file.
-        result = run_in_copy(add_file("hooks/.pytest_cache/v/cache/lastfailed", "case\n"))
-        self.assertEqual(result.returncode, 0,
-                         "a file in hooks/.pytest_cache/, a tool cache, was refused as a nested file: %s" % result.stderr)
-
-    def test_file_in_a_mypy_cache_under_a_landed_folder_passes(self):
-        # Why: .mypy_cache is a type checker's cache, a build leftover like __pycache__, never a shipped file.
-        result = run_in_copy(add_file("hooks/.mypy_cache/3.11/guard.data.json", "case\n"))
-        self.assertEqual(result.returncode, 0,
-                         "a file in hooks/.mypy_cache/, a tool cache, was refused as a nested file: %s" % result.stderr)
-
-    def test_file_in_a_ruff_cache_under_a_landed_folder_passes(self):
-        # Why: .ruff_cache is a linter's cache, a build leftover like __pycache__, never a shipped file.
-        result = run_in_copy(add_file("hooks/.ruff_cache/0.1.0/probe.msgpack", "case\n"))
-        self.assertEqual(result.returncode, 0,
-                         "a file in hooks/.ruff_cache/, a tool cache, was refused as a nested file: %s" % result.stderr)
-
-    def test_file_in_a_pycache_under_a_landed_folder_still_passes(self):
-        # Why: __pycache__ is already pruned; this pins that existing filter, so the cache fix cannot drop it.
-        result = run_in_copy(add_file("hooks/__pycache__/guard.cpython-311.pyc", "case\n"))
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_file_in_a_dot_folder_that_is_no_cache_still_fails(self):
-        # Why: the cache names are an allow list. A fix that skips every dot-folder would let a hidden shipped
-        # file under a landed folder pass, so a dot-folder that is no cache must still be refused.
+    def test_file_in_a_dot_folder_under_a_landed_folder_passes(self):
+        # Why: a hidden subfolder of a landed folder is a subfolder like any other, so its files pass the check.
+        # The check names no folder by its dot, so no dot-folder is refused.
         result = run_in_copy(add_file("hooks/.notes/probe.txt", "case\n"))
-        self.assertEqual(result.returncode, 1,
-                         "a file in hooks/.notes/, a dot-folder that is no cache, passed the check: %s" % result.stdout)
-        self.assertIn("probe.txt", result.stderr)
+        self.assertEqual(result.returncode, 0,
+                         "a file in hooks/.notes/, a dot-folder under landed hooks/, was refused: %s" % result.stderr)
 
-    def test_a_helper_in_a_subfolder_is_refused_and_named(self):
-        # Why: a subfolder of a landed folder stays refused, and the refusal names the file. The wording of the
-        # message is not pinned here: the helper home is the testing/ folder, which the record names.
-        result = run_in_copy(add_file("hooks/test_support/x.py", "case\n"))
-        self.assertEqual(result.returncode, 1,
-                         "a helper in hooks/test_support/, a subfolder of landed hooks/, passed the check: %s" % result.stdout)
-        self.assertIn("hooks/test_support/x.py", result.stderr,
-                      "the refusal does not name the refused helper: %s" % result.stderr)
+    def test_a_helper_in_a_subfolder_of_a_landed_folder_passes(self):
+        # Why: a test helper in a subfolder of a landed folder is landed with its folder, so the check refuses
+        # no helper by its name. The helper home is the testing/ folder, which nothing lands.
+        def edit(tree):
+            add_file("hooks/test_support/x.py", "case\n")(tree)
+            add_file("hooks/test_support/cost_probe.py", "case\n")(tree)
+        result = run_in_copy(edit)
+        self.assertEqual(result.returncode, 0,
+                         "a helper in hooks/test_support/, a subfolder of landed hooks/, was refused: %s" % result.stderr)
 
     def test_a_file_at_the_testing_folder_is_not_reported(self):
         # Why: testing/ holds the shared test helpers (tracked_tree.py), and landed-dirs.txt does not list it,
@@ -238,13 +208,6 @@ class CheckLandedDirsTests(unittest.TestCase):
         self.assertIn("check_landed_dirs: ok", result.stdout,
                       "the check did not reach its ok line: %s" % result.stderr)
         self.assertEqual(result.returncode, 0, "a file at testing/sub/y.py was reported: %s" % result.stderr)
-
-    def test_a_helper_in_a_test_support_subfolder_still_fails_the_check(self):
-        # Why: the verdict must not widen. A helper in a subfolder of a landed folder stays refused.
-        result = run_in_copy(add_file("hooks/test_support/cost_probe.py", "case\n"))
-        self.assertEqual(result.returncode, 1,
-                         "a helper in hooks/test_support/ passed the check, so the verdict widened: %s" % result.stdout)
-        self.assertIn("cost_probe.py", result.stderr, "the refusal does not name the helper: %s" % result.stderr)
 
     def test_a_commented_out_guard_entry_is_not_counted(self):
         # Why: a commented-out os.path.normcase("...") line in CONFIG_FROZEN_DIRS is no frozen dir, so the check
