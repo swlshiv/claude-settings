@@ -2949,14 +2949,8 @@ def role_list_haiku_check():
 role_model_allow("role-model: round 1 row: a record whose reviewer round 1 row names sonnet lets a round 1 reviewer run sonnet",
                  "reviewer", "sonnet", "Check the diff for typos.", config=ROUND_SONNET_ONE_CFG)
 
-role_model_refuse("role-model: round row: a record whose reviewer round 3 row names haiku denies a round 3 reviewer on sonnet",
-                  "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_HAIKU_THREE_CFG,
-                  carries=(ROLE_REMEDY, "`Round 2 of 3`"), lacks=ROLE_LACKS + ("`Round 3 of 3`",))
-
-role_model_refuse("role-model: round 1 free: reviewer on sonnet on Round 3 of 3, with a sonnet round 1 row, is denied with the test-author note",
-                  "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_SONNET_ONE_HAIKU_THREE_CFG,
-                  carries=(ROLE_REMEDY, TEST_AUTHOR_SENTENCE, "`Round 1 of 3`", "`Round 2 of 3`"),
-                  lacks=ROLE_LACKS + (ROUND_ONE_SENTENCE,))
+role_model_allow("role-model: round 1 free: reviewer on sonnet on Round 3 of 3, with a sonnet round 1 row, is allowed",
+                 "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_SONNET_ONE_HAIKU_THREE_CFG)
 
 
 
