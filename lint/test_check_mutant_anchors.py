@@ -451,9 +451,13 @@ class CensusFindings(unittest.TestCase):
         self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
 
 
-def probe_rows(label, old):
-    """A folder file of one row, in the table's shape, whose anchor is `old` and whose target is a guard module."""
-    return "ROWS = [\n    (%r, %r, 'x', 'guard', 'a case name'),\n]\n" % (label, old)
+FOLDER_SUITE = "CASE = %r\n" % REQUIRED  # the one suite a folder case's copy holds: the case name the census reads for a guard row
+
+
+def probe_rows(label, old, required=REQUIRED):
+    """A folder file of one row, in the table's shape, whose anchor is `old`, whose target is a guard module and whose required case
+    name is `required`."""
+    return "ROWS = [\n    (%r, %r, 'x', 'guard', %r),\n]\n" % (label, old, required)
 
 
 class FolderRowsAreCensused(unittest.TestCase):
@@ -461,12 +465,15 @@ class FolderRowsAreCensused(unittest.TestCase):
     the tree, under the run folder, with one probe file in hooks/mutants/. The copy holds hooks/, janitor/ and testing/ flat,
     without test files, as the census reads them. The census imports janitor/mutate_sweep.py, so the copy needs janitor/."""
 
-    def tree(self, name):
+    def tree(self, name, suite=False):
+        """A copy of the census and its folders. `suite` adds the fixture suite hooks/test_guard.py, which holds REQUIRED only: the
+        copy has no test files, so without it every guard row reads UNKNOWN and no case name is checked."""
         root = os.path.join(RUN_FOLDER, name)
         os.makedirs(os.path.join(root, "lint"))
         shutil.copyfile(os.path.join(os.path.dirname(HERE), "lint", "check_mutant_anchors.py"),
                         os.path.join(root, "lint", "check_mutant_anchors.py"))
         repo = os.path.dirname(HERE)
+        shutil.copyfile(os.path.join(repo, "lint", "rule_audit.py"), os.path.join(root, "lint", "rule_audit.py"))  # suite_files imports it
         for folder in ("hooks", "janitor", "testing"):
             dest = os.path.join(root, folder)
             os.makedirs(dest)
@@ -476,6 +483,9 @@ class FolderRowsAreCensused(unittest.TestCase):
                     shutil.copyfile(source, os.path.join(dest, entry))
         os.makedirs(os.path.join(root, "bin"))
         shutil.copyfile(os.path.join(repo, "bin", "sim-lease"), os.path.join(root, "bin", "sim-lease"))
+        if suite:
+            with open(os.path.join(root, "hooks", "test_guard.py"), "w", encoding="utf-8") as handle:
+                handle.write(FOLDER_SUITE)
         return root
 
     def probe(self, root, name, text):
@@ -512,6 +522,25 @@ class FolderRowsAreCensused(unittest.TestCase):
         proc = self.census(root)
         self.assertEqual(proc.returncode, 0, "the census failed a valid folder row:\n" + proc.stdout)
         self.assertIn("PASS mutant anchor census", proc.stdout)
+
+    def test_a_folder_row_whose_named_case_the_fixture_suite_holds_passes_the_name_check(self):
+        # The copy's suite is read, so no UNKNOWN names it, and the probe's own FAIL is absent. Its anchor is valid, so the only
+        # line the name check could print for it is that FAIL.
+        root = self.tree("held", suite=True)
+        self.probe(root, "aa-held.py", probe_rows("census probe: case held", "    question_form.use_hooks_home(_HERE)"))
+        proc = self.census(root)
+        unknown = [line for line in proc.stdout.splitlines() if line.startswith("UNKNOWN") and "test_guard.py" in line]
+        self.assertEqual(unknown, [], "the fixture suite was not read:\n" + proc.stdout)
+        failed = [line for line in proc.stdout.splitlines() if line.startswith("FAIL") and "census probe: case held" in line]
+        self.assertEqual(failed, [], "a name the fixture suite holds is reported missing:\n" + proc.stdout)
+
+    def test_a_folder_row_whose_named_case_the_fixture_suite_lacks_fails_the_name_check(self):
+        root = self.tree("absent", suite=True)
+        self.probe(root, "aa-absent.py", probe_rows("census probe: case absent", "    question_form.use_hooks_home(_HERE)", required=NO_CASE))
+        proc = self.census(root)
+        failed = [line for line in proc.stdout.splitlines() if line.startswith("FAIL") and "census probe: case absent" in line]
+        self.assertEqual(len(failed), 1, "want one FAIL naming the probe's missing case, got:\n" + proc.stdout)
+        self.assertIn("no case named %r" % NO_CASE, failed[0])
 
 
 if __name__ == "__main__":
