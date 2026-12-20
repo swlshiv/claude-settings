@@ -147,8 +147,7 @@ any, bumps them is set per repo.
    The runner names each conflicting PR to its lane and picks nothing per PR, so no coordinator pick is
    needed. The owner's ruling holds the route after a PASS fix verifier (record `pr-review-record`, The review
    a changed head owes). On a log with no Fix check line, the ledger and `--fix-check` take one fix verifier
-   too, but the record's line on an older head asks for a full review. That clash is open with the
-   coordinator. Each named lane does these acts in its own checkout:
+   too. A passing one ends review, so an older head owes no full review (record `pr-review-record`, The review a changed head owes). Each named lane does these acts in its own checkout:
    1. If the PR is ready, return it to draft first. Merge main into the lane branch once: `git fetch origin main`, then `git merge origin/main`.
       Resolve the conflicted paths only. Never rebase, never force-push, never edit a path git merged
       without conflict. Push the merge. A review log can only name a head that is live.
