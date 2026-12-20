@@ -101,6 +101,14 @@ sh("cap probe: a hooks/probe.py with no guard.py beside it, a quoted cap write i
    PROBE_ELSEWHERE_CAP, "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID,
    carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
 
+# A relative hooks/probe.py after a cd is no probe of this guard: the folder move leaves the probe's folder unknown, so the
+# --command value is judged as shell text and the cap write in it asks. The cd names PROBE_ELSEWHERE, outside the call's
+# checkout. Dropping the folder-move check in hooks/guard_frozen.py (_own_probe) resolves the relative path in the call's
+# own checkout, which holds the three probe files, and this case goes red.
+sh("cap probe: a cd to another folder before a relative hooks/probe.py with a cap write in --command still asks, no agent",
+   "cd " + slash(PROBE_ELSEWHERE) + " && python3 hooks/probe.py --command '" + PROBE_CAP_WRITE + "'",
+   "ask", "agent-model-cap", cwd=PROBE_CHECKOUT, carries=(CAP_KEY,))
+
 # A double-quoted --command runs its $(...) or backtick, so a cap write inside it is still a write.
 sh("cap probe: a double-quoted --command with a $(...) cap write asks, no agent",
    "python3 " + PROBE_HERE + " --command \"$(printf %s '" + PROBE_CAP_TEXT + "' > .claude/settings.json)\"",
