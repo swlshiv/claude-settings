@@ -1362,6 +1362,10 @@ role_floor_refuse("role-model: reviewer on haiku with no round line is floor-den
 role_opus_refuse("role-model: builder on fable is denied under agent-model-cap and names no reviewer form or round 1 sentence",
                  "builder", "fable", "Fix the failing case.",
                  lacks=ROLE_LACKS + (ROUND_MARKER, FIX_MARKER, ROUND_FIX_FORM, ROUND_ONE_SENTENCE) + FREE_ROUND_MARKERS)
+# A reviewer on a model the table does not rank, with no round line, and no free round left to name: the refusal's remedy holds
+# no round blanks, so its text has no empty `()` and no `N = ` (a typo'd model word gets the same remedy, with no family).
+role_model_refuse("role-model: reviewer on an unranked model with no round line is denied, with no empty round blanks in its remedy",
+                  "reviewer", "mystery-model-7", "Check the diff for typos.", lacks=ROLE_LACKS + ROLE_NAMING + ("()", "N = "))
 # A fix check on a later round lifts a reviewer on Sonnet when its first line is the round marker and the fix check words.
 # The round row reads that line, so the lift comes from the row, not from the fix check marker.
 role_model_allow("role-model: round row: reviewer on sonnet with Round 2 of 3 (fix check) on line one is allowed, as a round 2 brief",
