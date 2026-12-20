@@ -5103,6 +5103,20 @@ def CI124_merged_by_hand_lists_no_checkin_whose_text_names_another_pr():
 
 
 @case
+def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
+    """CI125. a bin/merge whose result is the merge tool's enqueue line ("merge: enqueued, not merged. ...", the first
+    sentence of merge/merge.py QUEUED_LINE) merged nothing, so the Stop lists no check-in and prints no cancel line. The
+    scan reads the call, and a bin/merge call counts as a merge whatever its result says. Control: the same call with
+    "merged as <sha>" prints the cancel line (CI122's shape)"""
+    recs, call_id = cron_set(RET_A)
+    queued = "merge: enqueued, not merged. The merge queue merges the pull request when its group run is green."
+    problems = expect_silent([ready()] + recs + answered(merge_bin(CI_PR), queued), path_first=gh_open_path())
+    return problems + ["control, merged: " + p for p in cancel_line(
+        [ready()] + recs + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
+        tool="CronCreate", not_named=[call_id], says=["delete"])]
+
+
+@case
 def CI127_block_names_every_checkin_tool_from_the_constant():
     """CI127. a ready call with no check-in blocks, and the block's reason names every tool in CI_CHECKIN_TOOLS, read
     from the module under test (hooks/stall_watch.py), not send_later alone. The block itself is CI02's control, which
