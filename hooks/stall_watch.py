@@ -142,7 +142,9 @@ Stop: stall_watch.py --stop
   A desktop ready wait that holds a check-in but whose PR has no Auto-fix on blocks too, asking for Auto-fix
   (CI_REMEDY_DESKTOP_AUTOFIX; owner, 19:37 CST Dec 16, 2026): a timer does not turn Auto-fix on. It stays silent when the app
   refused set_monitor for that PR as one whose repository does not match the session's folders (AUTO_FIX_REFUSAL), since the
-  block could never clear. A get_status error is read as no call: the block stays.
+  block could never clear. A get_status error is read as no call: the block stays. A desktop wait with no check-in that names
+  a PR number whose PR got that refusal prints nothing too (owner, 10:13 CST Dec 17, 2026: "Print nothing in that case").
+  A wait with no number that is not covered keeps the block.
   Second anchor: a read that shows a run of a PR this session opened still going also opens a wait (anchored at the read; a
   check-in set between its call and its result covers it), but only when no wait is open: a running read never closes or
   replaces an open wait. A read of the PR it names keeps it and its check-ins, and a read of another PR changes nothing. A
@@ -1233,7 +1235,7 @@ CI_REMEDY_DESKTOP_WATCHED = ("Auto-fix is on for this PR: it covers red CI, merg
 
 # A desktop session's ready wait that holds a check-in, or a covered wait, whose PR has no Auto-fix on: a timer does not turn Auto-fix on, so the
 # Stop asks for it (owner, 19:37 CST Dec 16, 2026). The app's own refusal (AUTO_FIX_REFUSAL) means it cannot be set: the block is
-# not printed then.
+# not printed then, and neither is the block of a desktop wait with no check-in that names a PR number.
 CI_REMEDY_DESKTOP_AUTOFIX = ("Turn on Auto-fix for PR %s: call mcp__ccd_pr__set_monitor with auto_fix true. It arms no timer, so "
                              "the app still takes start_session, and it wakes this session on a red check, a merge conflict "
                              "or a review comment, which no check-in covers. Then stop. If set_monitor "
@@ -1909,7 +1911,9 @@ def scan_ci_wait(transcript, cloud=True):
     time in epoch ms) tuples. live is the wait still open at the end when its PR has a number, as (PR, repo, its
     check-ins in the same tuple form), else None: the caller reads that PR's state, for a PR merged by hand.
     The first is the PR of a CI wait that is open with no check-in, as a string ('' when the call named none), or
-    None. The newest ready call opens a wait. A draft PR this session opened opens one too, on its create and on each push
+    None, which it also is in a desktop session when the wait names a PR number and the app refused Auto-fix for that PR.
+    The newest ready call opens
+    a wait. A draft PR this session opened opens one too, on its create and on each push
     that moves its branch ('draft'), unless the open wait has no check-in and is a ready wait or another PR's. A running
     read of its PR turns a draft wait into a read wait, which the watcher covers when it replaced that PR's own draft wait
     (kind 'coveredread') and does not cover otherwise (kind 'read'). A green, cancelled or none verdict closes it; an unknown verdict
@@ -2128,6 +2132,11 @@ def scan_ci_wait(transcript, cloud=True):
     seen_watch, seen_refused = (bare_watch, bare_refused) if src and src[0] == "" else (watch, refused)
     ask_autofix = src[0] if (src and src[1] and desktop and not app_watches(seen_watch, src[0], src[2])
                              and not app_refused(seen_refused, src[0], src[2])) else None
+    # A desktop wait with no check-in whose PR the app refused Auto-fix for prints nothing. Only a wait that names a PR number
+    # can show the refusal is its own. A later set_monitor that turned Auto-fix on keeps the block.
+    if desktop and open_pr is not None and open_pr.isdigit():
+        if not app_watches(watch, open_pr, wait[2]) and app_refused(refused, open_pr, wait[2]):
+            open_pr = None
     # A covered desktop wait with no check-in asks for Auto-fix first: the watcher wakes on green, Auto-fix wakes on red. A draft
     # wait that holds its own check-in stays as it was: it gets no ask unless a parked ready wait owes one (src above).
     now_watch, now_refused = (bare_watch, bare_refused) if covered and wait[0] == "" else (watch, refused)
