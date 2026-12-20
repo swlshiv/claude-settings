@@ -1,0 +1,1 @@
+- start-check-lane-send-message: hooks/start_check.py tells a lane to `send_message` to `@parent`, while the routing reference says cloud to cloud goes by `mail send`; the cut-over is listed as open in decision session-messages. Seen: 2026-12-20 x1

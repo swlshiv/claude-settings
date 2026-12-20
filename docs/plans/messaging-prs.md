@@ -56,7 +56,7 @@ The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is t
 
 ### Old ledger PR
 
-- PR 4442, "List every messaging pull request with a verdict", is the old ledger PR. It is an open draft on main. Its merge state is dirty (merge conflicts). Its head is the old messaging branch `claude/messaging-final-plan-76209d` (REST, 12:40 CST).
+- PR 4442, "List every messaging pull request with a verdict", is the old ledger PR. It was a draft on main with merge conflicts, from the old messaging branch `claude/messaging-final-plan-76209d` (REST, 2026-12-17 12:40 CST). It is closed.
 - This ledger replaces it. It is closed with a pointer to #5082. The old branch is copied to `archive/messaging-final-plan-76209d`; the old branch itself stays until the ports of #4619 and #4689 are done.
 
 ### Held: group 1, the mailbox core
