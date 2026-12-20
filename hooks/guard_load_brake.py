@@ -619,10 +619,10 @@ def load_full(reading, disk_only=False) -> list:
 # A HEAVY SHELL COMMAND AT THE CPU BUSY LIMIT (owner, 22:05 CST Dec 6 2026; decision machine-load-brake). A heavy shell command (the
 # foreground long list, read by cpu_heavy_hit: a test run, a build, an installer) is refused while the CPU is at or over the Busy
 # limit, whoever runs it and in the foreground or the background: the orchestrator, a lane or an agent. Recovery commands are
-# never refused (cpu_heavy_hit), so the load can always be brought down. `compile-queue run` waits for the CPU itself (by default up to 540 s, then it exits 1 and the
-# command never starts) and then runs the command, so it is the remedy. The load is read only for a heavy command: any other call reads nothing.
+# never refused (cpu_heavy_hit), so the load can always be brought down. `compile-queue run` waits for the CPU itself, with no time limit unless the caller passes `--wait`, and then runs the
+# command, so it is the remedy. A foreground call ends at the tool's own limit, so the reason says to start the queued run in the background. The load is read only for a heavy command: any other call reads nothing.
 LOAD_CPU_SHELL_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push and let GitHub CI run it, or wait for the load to drop, then retry. Or run it through "
-                         "`compile-queue run -- <command>`, which waits for the CPU to fall (by default up to 540 s; past that it exits 1 and the command never starts) and then runs it. "
+                         "`compile-queue run -- <command>`, which waits for the CPU to fall for as long as it needs and then runs it; start it in the background (run_in_background), since a foreground call ends at the tool's own limit. "
                          "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
 
