@@ -1120,7 +1120,8 @@ QUEUE_MODULE = os.path.join(ROOT, "hooks", "compile_queue.py")
 STAND_IN = None  # the __main__ block sets it from --stand-in PATH (a path from the repo root); the caller's environment is never read
 QUEUE_MISSING = "hooks/compile_queue.py is missing: the compile queue does not exist yet"
 COMPILE_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_HOME",
-                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_CPUS", "COMPILE_QUEUE_FROM_SIM_TEST", "CI", "GITHUB_ACTIONS")
+                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_CPUS", "COMPILE_QUEUE_FROM_SIM_TEST", "CI", "GITHUB_ACTIONS",
+                "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU", "COMPILE_QUEUE_PLATFORM")
 HANG_S = 20  # a hang guard well above one case's run; each poll ends the moment its state holds, so no case waits on a clock
 SLOT_WAIT_CAP_S = 60  # a hang guard for a run that waits behind a holder or one store poll (5 s): well above that
 POLL_S = 0.05
@@ -1249,6 +1250,14 @@ CLOCK_BODY = ("import time as _time\n"
               "_clock = [0.0]\n"
               "_time.monotonic = lambda: _clock[0]\n"
               "_time.sleep = lambda seconds: _clock.__setitem__(0, _clock[0] + seconds)\n")
+# CLOCK_NOTE_BODY goes after CLOCK_BODY, with the events file's path (%r). Each fake sleep appends one `clock-<s>` event, so a case reads the
+# fake second from the run's events (CompileCase.clock_at) and no case reads a real clock.
+CLOCK_NOTE_BODY = ("_note_inner_sleep = _time.sleep\n"
+                   "def _note_sleep(seconds):\n"
+                   "    _note_inner_sleep(seconds)\n"
+                   "    with open(%r, 'a', encoding='utf-8') as handle:\n"
+                   "        handle.write('clock-%%d\\n' %% int(_clock[0]))\n"
+                   "_time.sleep = _note_sleep\n")
 # SCRIPTED_STORE_BODY runs one acquire() on a store whose takes are scripted: a take of a slot named by LOSE_N loses, and a live rival
 # (this child's own pid) holds that cell after it, as a take another run won does. Each read, take, sleep and give back is logged in
 # order. The call prints the events, then the grant or the timeout, as one JSON line. The prelude sets SLOTS, LOSE_N and WAIT_S first.
@@ -1532,6 +1541,11 @@ class CompileCase(LeaseCase):
     def events_list(self):
         return read_text(self.events).split()
 
+    def clock_at(self):
+        """The largest fake second a run's events name (`clock-<s>`, one per fake sleep), 0 when none is named yet."""
+        seconds = [int(word[len("clock-"):]) for word in self.events_list() if word.startswith("clock-")]
+        return max(seconds, default=0)
+
     def wait_for(self, event):
         self.wait_until(lambda: event in self.events_list(), "%s never happened: %s" % (event, self.events_list()))
 
@@ -1706,6 +1720,28 @@ class CompileWaitTest(CompileCase):
         self.open_latch("B")
         self.finish(a)
         self.finish(b)
+
+    def test_a_queued_run_with_no_wait_is_still_waiting_at_fake_second_600_and_runs_once_its_slot_frees(self):
+        """One slot held by live run A. Run C gives no --wait and COMPILE_QUEUE_WAIT_S is unset, so its wait is the default. The
+        default is no cap (decision machine-load-brake): C is still waiting at fake second 600, past the old 540 s, and runs its
+        command once A has given its slot back. The CPU is pinned quiet, so only the slot holds C."""
+        self.need_queue()
+        quiet = self.queue_env(COMPILE_QUEUE_LOAD_PER_CPU="0.5", COMPILE_QUEUE_PLATFORM="darwin")
+        a = self.spawn("A", [], self.latch_cmd("A"), env=quiet)
+        self.wait_for("A-start")
+        c = self.spawn("C", [], self.touch_cmd("C"), env=quiet, via="main", body=CLOCK_BODY + CLOCK_NOTE_BODY % self.events)
+        self.wait_until(lambda: "waiting:" in self.text("C"), "C never printed its waiting: line")
+        self.wait_until(lambda: self.clock_at() >= 600 or c.poll() is not None,
+                        "C neither reached fake second 600 nor ended", SLOT_WAIT_CAP_S)
+        ended = c.poll()
+        self.assertIsNone(ended, "the queued run with no --wait ended at fake second %d, exit %s, while its slot was still held: "
+                                 "the default wait is capped" % (self.clock_at(), ended))
+        self.assertFalse(os.path.exists(self.mark("C")), "the command ran while its slot was still held")
+        self.open_latch("A")
+        self.finish(a)
+        rc = self.finish(c, SLOT_WAIT_CAP_S)
+        self.assertEqual(rc, 0, "the queued run did not exit 0 once its slot freed: rc=%s %s" % (rc, self.text("C")))
+        self.assertTrue(os.path.exists(self.mark("C")), "the command did not run once its slot freed")
 
 
 class CompileLostTakeTest(CompileCase):
