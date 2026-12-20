@@ -7,7 +7,7 @@ A grant counts only as an owner message; an automated notice's grant is unverifi
 The test-author and builder each get their own isolated worktree, never shared. A test commit lands on the lane branch before the builder starts. The builder's worktree starts from that head. The builder never cherry-picks, amends or rewrites a test commit.
 Each fix round is a fresh isolated spawn from the branch head. A follow-up that answers a question goes to the finished agent by name within minutes. The finished agent's worktree is removed after 30 idle minutes; after that, a fresh agent of the same role takes its prior report (rule `roles-resume-by-name`; decision `when-a-worktree-may-be-removed`).
 Agents run their role row in decision `agent-model-cap`. A lane start names the lane row's `model`: the coordinator's session start, or a Mac lane's `start_session` call (see "The lane start settings" in that decision).
-A builder or test-author spawn at its row carries no `model` field. A builder spawned above its row sets its model per spawn, under the owner's override. Its agent file pins the model of its row (decision `agent-model-cap`, "Every agent file pins").
+An `Agent` spawn names no `model` and no `effort`: the spawn hook fills both from the role row or round row. A builder spawned above its row sets its model per spawn, under the owner's override. Its agent file pins the model of its row (decision `agent-model-cap`, "Every agent file pins").
 Never rebase onto main after review. Only triage publishes the page.
 Run `git fetch origin +refs/heads/roadmap:refs/remotes/origin/roadmap` before an Opus spawn and after a step grant.
 
@@ -66,5 +66,5 @@ Markers: `Fix check` (the fix verifier row), `Round 2 of 3` and `Round 3 of 3` (
 
 None for product code or docs.
 
-An `Audit:` Explore sets `model` from the `Explore that audits or judges meaning` row of `agent-model-cap`.
+An `Audit:` Explore names no `model`: the spawn hook fills the `Explore that audits or judges meaning` row of `agent-model-cap`.
 Each spawn but an exempt role's (Explore, reviewer, refuter, design-reviewer, claude-code-guide, web-fetch, record-writer) or one the owner asked to be blind needs a `Prior work:` line, backed by a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.

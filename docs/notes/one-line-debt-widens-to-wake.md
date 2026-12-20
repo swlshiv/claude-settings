@@ -1,0 +1,1 @@
+- one-line-debt-widens-to-wake: ONE_LINE_FRAMES (added by PR 5087 in `lint/report_guard.py`) takes the wake frame and the other NOTICE_FRAMES, so the one-line guard may judge a turn that a wake started, which could widen debt one-line-guard-vs-pace-report. Unmeasured: whether check-in turns arrive as wake frames. Seen: 2026-12-20 x1

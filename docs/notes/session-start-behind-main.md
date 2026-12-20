@@ -1,0 +1,1 @@
+- session-start-behind-main: the session-start line that says the page is behind main's page.html means the page is not proven current. Its writer republishes the page first, with `stale_pages.py --page <file> --write <out>` (skill `waiting-page`, reference republish). Seen: 2026-12-20 x1

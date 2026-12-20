@@ -1,0 +1,1 @@
+- nested-verdict-own-log-beats: a `bin/verdict` inside another with its own log, or with no `VERDICT_LOG`, still writes its beat lines into the outer log through stderr, so the outer hang stop does not fire. Read in review of PR 5132. Seen: 2026-12-20 x1

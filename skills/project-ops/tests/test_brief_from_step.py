@@ -276,7 +276,9 @@ def spawn_brief(block, marker=None):
 
 
 def guard_reason(config, prompt, model="sonnet", role="reviewer"):
-    """The real guard's answer to one Agent spawn, as Claude Code reads it: "" for an allow, else the deny reason."""
+    """The real guard's answer to one Agent spawn, as Claude Code reads it: "" for an allow, else the deny reason.
+    An allow is empty stdout, or a reply with updatedInput and no permissionDecision: the spawn hook's fill of the
+    call's model and effort (decision agent-model-cap). A deny or an ask carries permissionDecision and reads as its reason."""
     payload = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "cwd": config,
                "tool_input": {"subagent_type": role, "model": model, "prompt": prompt}}
     env = dict(fixture.ENV, CLAUDE_CONFIG_DIR=config)
@@ -290,6 +292,8 @@ def guard_reason(config, prompt, model="sonnet", role="reviewer"):
         body = json.loads(text)["hookSpecificOutput"]
     except (ValueError, KeyError, TypeError):
         return "unreadable guard output: %s" % text[:200]
+    if "updatedInput" in body and "permissionDecision" not in body:
+        return ""
     return body.get("permissionDecisionReason") or body.get("permissionDecision") or "unreadable guard output"
 
 

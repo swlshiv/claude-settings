@@ -39,7 +39,7 @@ Cost: this module keeps no process and writes no file. It keeps one timer thread
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch and ruling_file_count
 one ls-tree. record_refs reads the repo's layout extras file and
-starts no git; record_lines starts no process itself (its caller's run starts the one git grep); step_slug reads
+starts no git; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_slug and ruling_path read
 nothing. A missing ref, a missing folder or a failed git start
 gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
 commit is missing, at most one `git fetch origin roadmap` per process (timeout GIT_TIMEOUT, output kept on stderr).
@@ -150,6 +150,16 @@ def _batch_blobs(repo_dir, specs, missing=None, failed=None):
         elif missing is not None and head[-1:] == [b"missing"]:
             missing.append(spec)
     return found
+
+
+def ruling_path(rid):
+    """The path in the store's tree of the file of ruling `rid`."""
+    return STORE_DIR + rid + ".json"
+
+
+def has_ruling(commit, rid, run):
+    """True when `commit` holds the file of ruling `rid`. `run(argv)` is the caller's git start: it returns (exit code, text)."""
+    return run(["cat-file", "-e", commit + ":" + ruling_path(rid)])[0] == 0
 
 
 def parse_at(value):

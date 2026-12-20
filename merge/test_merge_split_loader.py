@@ -18,6 +18,7 @@ a list kept here. The cases pin that:
       patch string, with a literal name read through the module's string constants, and a patch whose owner one tuple conditional
       binds (each arm pairs its own owner and name);
   (g) merge.py loads the prose judge family, the second family the decision names.
+  (h) merge.py loads the lost-work family as _lw, rebinds each of its 19 names from _lw, and binds none of them any other way.
 Cost: one subprocess (the by-path loader, run with -I); no temp files beyond the run folder; copies of merge.py load in this process.
 """
 import ast
@@ -47,6 +48,13 @@ TEST_FILES = os.path.join(HERE, "test_*.py")
 NO_TREE = os.path.join(HERE, "no-such-tree")  # a path git cannot enter: a probe whose sh is not patched stops at once, with no read of a repo
 SHA = "a" * 40
 PROSE_JUDGE_FAMILY = "merge/merge_prose_judge.py"  # the second family the decision names: merge.py loads it with load_family
+LOST_WORK_FAMILY = "merge/merge_lost_work.py"  # the lost-work family: merge.py loads it as LOST_WORK_HANDLE
+LOST_WORK_HANDLE = "_lw"
+LOST_WORK_NAMES = (  # the 19 names the lost-work cut moves (decision merge-split-by-family): footer_session and the lost-work code's 18 names
+    "footer_session", "review_tally", "reviewed_lines", "reviewed_json", "LOST_WORK_OWNER", "LOST_WORK_UNKNOWN_OWNER",
+    "LOST_WORK_DONE_HOURS", "LOST_WORK_IDLE_HOURS", "lost_work_branches", "lost_work_rows", "VERDICT_COLUMNS", "LEDGER_VERDICTS",
+    "LEDGER_UNKNOWN", "LEDGER_FIELDS", "read_verdicts", "read_subsumed", "LOST_WORK_UNKNOWN_LINE", "reviewed_ledger", "reviewed_block",
+)
 
 
 class Reached(Exception):
@@ -115,32 +123,39 @@ def family_map(merge_tree):
     return {handle: (rel, parse(os.path.join(REPO, rel))) for handle, rel in family_handles(merge_tree).items()}
 
 
+def is_rebind(node, handle):
+    """-> the name a statement binds from a family handle when it is `name = <handle>.name`, else None."""
+    if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+            and isinstance(node.value, ast.Attribute) and isinstance(node.value.value, ast.Name) \
+            and node.value.value.id == handle and node.value.attr == node.targets[0].id:
+        return node.targets[0].id
+    return None
+
+
 def rebound(merge_tree, handle):
     """-> the names merge.py binds from a family handle: `name = <handle>.name` at its top level."""
-    names = []
-    for node in module_scope(merge_tree):
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
-                and isinstance(node.value, ast.Attribute) and isinstance(node.value.value, ast.Name) \
-                and node.value.value.id == handle and node.value.attr == node.targets[0].id:
-            names.append(node.targets[0].id)
-    return names
+    return [name for node in module_scope(merge_tree) for name in [is_rebind(node, handle)] if name]
+
+
+def top_binding_nodes(tree):
+    """-> (name, statement) for each name a module binds at its top level, one pair per bind: defs, classes, assignments and imports, all
+    of them. An import counts: a family's own `import time` would leave a patch of merge.time reaching nothing."""
+    pairs = []
+    for node in module_scope(tree):
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            pairs.append((node.name, node))
+        elif isinstance(node, ast.Assign):
+            pairs += [(n.id, node) for target in node.targets for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            pairs.append((node.target.id, node))
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            pairs += [((a.asname or a.name).split(".")[0], node) for a in node.names if a.name != "*"]
+    return pairs
 
 
 def top_binds(tree):
-    """-> the names a module binds at its top level: defs, classes, assignments and imports, all of them. An import counts: a family's own
-    `import time` would leave a patch of merge.time reaching nothing."""
-    names = set()
-    for node in module_scope(tree):
-        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
-            names.add(node.name)
-        elif isinstance(node, ast.Assign):
-            for target in node.targets:
-                names.update(n.id for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            names.add(node.target.id)
-        elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            names.update((a.asname or a.name).split(".")[0] for a in node.names if a.name != "*")
-    return names
+    """-> the names a module binds at its top level (top_binding_nodes, without the statements)."""
+    return {name for name, _ in top_binding_nodes(tree)}
 
 
 def top_defs(tree):
@@ -478,6 +493,24 @@ class FamilyBindsNoKeptName(unittest.TestCase):
         path = sibling_text_file("def lane_head_and_base(root, head, base):\n    return root\n")
         keeps = merge_keeps(parse(MERGE_PY), family_map(parse(MERGE_PY)))
         self.assertNotIn("lane_head_and_base", top_binds(parse(path)) & keeps, "a name the family moves is read as one merge.py keeps")
+
+
+class LostWorkFamily(unittest.TestCase):
+    # The names are pinned, not derived: the cases above read only the names a family binds, so a name the cut leaves out would pass them.
+    def test_merge_py_loads_the_lost_work_family_as_lw(self):
+        self.assertEqual(family_handles(parse(MERGE_PY)).get(LOST_WORK_HANDLE), LOST_WORK_FAMILY,
+                         "merge.py does not load %s as %s with load_family, so the lost-work family has not moved out of merge/merge.py"
+                         % (LOST_WORK_FAMILY, LOST_WORK_HANDLE))
+
+    def test_merge_py_rebinds_each_lost_work_name_from_lw(self):
+        self.assertEqual(sorted(rebound(parse(MERGE_PY), LOST_WORK_HANDLE)), sorted(LOST_WORK_NAMES),
+                         "merge.py does not rebind exactly the 19 lost-work names from %s (decision merge-split-by-family)" % LOST_WORK_HANDLE)
+
+    def test_merge_py_binds_each_lost_work_name_only_from_lw(self):
+        own = sorted({name for name, node in top_binding_nodes(parse(MERGE_PY))
+                      if name in LOST_WORK_NAMES and is_rebind(node, LOST_WORK_HANDLE) != name})
+        self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s: the name then has two binds, and which one "
+                                  "a patch reaches depends on their order" % (", ".join(own), LOST_WORK_HANDLE))
 
 
 class NoTestPatchReachesNothing(unittest.TestCase):

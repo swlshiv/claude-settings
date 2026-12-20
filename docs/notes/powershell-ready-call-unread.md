@@ -1,0 +1,1 @@
+- powershell-ready-call-unread: a ready call in a PowerShell block is never read. Seen: 2026-12-20 x1
