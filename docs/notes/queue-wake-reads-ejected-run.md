@@ -1,0 +1,1 @@
+- queue-wake-reads-ejected-run: `watch_queue` in `hooks/ci_wake.py` reads the newest merge_group run of the PR. After an ejection, a new `merge N --confirm` can wake red on the old ejected run before its own group run shows. Foreground and background alike, and on main before PR 5098. Decision: ci-wait-reads-run-status. Seen: 2026-12-19 x1
