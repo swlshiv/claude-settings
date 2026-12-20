@@ -435,29 +435,29 @@ class CensusFindings(unittest.TestCase):
     def test_a_name_on_a_line_of_a_multi_line_string_is_a_case(self):
         self.assertEqual(self.case_reads('CASE = """first\nsecond\n"""\n', "second"), "held")
 
-    def test_a_percent_template_names_each_string_its_hole_takes(self):
+    def test_a_percent_template_names_each_string_its_slot_takes(self):
         suite = 'WORDS = ("fast", "slow")\nPUSH = "push to: %s" % word\n'
         self.assertEqual(self.case_reads(suite, "push to: fast"), "held")
         self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
 
-    def test_an_fstring_names_each_string_its_hole_takes(self):
+    def test_an_fstring_names_each_string_its_slot_takes(self):
         suite = 'WORDS = ("fast", "slow")\nPUSH = f"push to: {word}"\n'
         self.assertEqual(self.case_reads(suite, "push to: fast"), "held")
         self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
 
-    def test_a_plus_chain_names_each_string_its_hole_takes(self):
+    def test_a_plus_chain_names_each_string_its_slot_takes(self):
         suite = 'WORDS = ("fast", "slow")\nPUSH = "push to: " + word\n'
         self.assertEqual(self.case_reads(suite, "push to: fast"), "held")
         self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
 
     # Limits, pinned as read today. A hole's text that no suite string holds is read by its 3-character slices, so a name
     # built from slices of other strings counts as held.
-    def test_limit_a_middle_hole_is_read_by_the_slices_of_a_suite_string(self):
+    def test_limit_a_middle_slot_is_read_by_the_slices_of_a_suite_string(self):
         suite = 'WORDS = ("fast", "sloth")\nPUSH = "push to: %s, done" % word\n'
         self.assertEqual(self.case_reads(suite, "push to: slot, done"), "held")
         self.assertEqual(self.case_reads(suite, "push to: nope, done"), "absent")
 
-    def test_limit_a_trailing_hole_is_read_by_the_slices_of_a_suite_string(self):
+    def test_limit_a_trailing_slot_is_read_by_the_slices_of_a_suite_string(self):
         suite = 'WORDS = ("fast", "sloth")\nPUSH = "push to: %s" % word\n'
         self.assertEqual(self.case_reads(suite, "push to: slot"), "held")
         self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
