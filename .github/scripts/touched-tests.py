@@ -72,7 +72,7 @@ Each selected test then lands in one of these places, each printed with its reas
 An unreadable diff (no BASE_SHA on a HEAD with one parent, a base that names no commit, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
 flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
-an interpreter (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
+an interpreter, a leading `bin/verdict` word apart (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
 The exit names the line. A Linux job's line may lead with `VAR=value` words before its interpreter: the leg skips that test
 with a reason, and a line with no interpreter after the words still exits 1. A trailing backslash joins a line to the next. A step with `shell: powershell` or `pwsh` is read
 with each backslash as a slash, and a trailing backtick joins its line to the next.
@@ -840,7 +840,7 @@ def line_command(start, text, match, join, env_ok=False):
     """The command the run line that names the path `match` found starts with: a word of INTERPRETERS, or `node --test`
     for node's test runner. `start` is the line number of text's first line. The line is the logical line, so a
     trailing `join` (a backslash, or a backtick in a powershell step) joins the next line. Anything else before the
-    interpreter (an env prefix, `cd a &&`, `if`, the path itself), or a chain between the interpreter and the path,
+    interpreter, a leading `bin/verdict` word apart (an env prefix, `cd a &&`, `if`, the path itself), or a chain between the interpreter and the path,
     exits 1 naming the line: the run could not be reproduced from its command word alone.
     Returns (command, env words). `env_ok` (a Linux job's lines, whose shell reads `VAR=value command`): leading `VAR=value`
     words are read past and returned, and the command is the interpreter after them. A line with no interpreter after them
@@ -861,6 +861,8 @@ def line_command(start, text, match, join, env_ok=False):
     if env_ok:
         while words and ENV_ASSIGNMENT.fullmatch(words[0]):
             env.append(words.pop(0))
+    if words[:1] == ["bin/verdict"]:  # the hang-stop wrapper; every leg runs its files through bin/verdict itself, so the command is what follows
+        words = words[1:]
     interpreter = interpreter_word(words[0]) if words else None
     if interpreter is None:
         fail(f"{CI_PATH} line {start + first} names a test after {words[0] if words else 'nothing'!r}, not an interpreter "

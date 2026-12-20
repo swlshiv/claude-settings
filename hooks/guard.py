@@ -316,9 +316,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        that cannot be read refuses as unknown. A draft true or body-only update and a pass on the current head pass.
                        A missing or unreadable transcript is not judged here: rule records-page-ready reads that page. (ready-mcp-mark-guard)
   pr-create-session-link
-                       deny. A pull request opened by the MCP create tool whose body has no `Session: https://claude.ai/code/<id>`
-                       line for this cloud session, in a repo that uses the merge tool. The reason gives the line to add. A body with
-                       the link, a local session (no session id), another tool and a repo with no merge tool pass.
+                       deny. A pull request whose body does not name this session, in any repo and folder: by the MCP create tool, or
+                       by a desktop session's shell `gh pr create`. A cloud session's line is `Session: https://claude.ai/code/<id>`,
+                       a desktop session's `Session: local_<uuid>` on a line of its own. The reason gives the line to add. A body
+                       the guard cannot read holds no line. A body with the line, a session with no id and another tool pass.
                        An override lifts it. (pr-create-session-link)
   records-page         deny. A `git commit` whose docs/records.md differs from the base's page.
                        A merge's own page at MERGE_HEAD passes: MERGE_HEAD is on the base's first-parent
@@ -351,10 +352,12 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        with none keeps the commit's own); a message the guard cannot read, a failed read and a
                        default base it cannot read are no hit. A lone `git commit` (no push after it in the
                        call) that stages added lines on a test path is judged too, by its own `-m` text (or the heredoc body of `-F -`), and a test path written by an earlier step of the call counts when the commit takes the working tree; a
-                       merge or other replay in progress is no hit. The refusal for a flagged tip names only
+                       merge or other replay in progress is no hit. A push with no such gap is refused too when
+                       the check's Case read (`case_findings`) fails a commit it sends. The refusal for a flagged tip names only
                        commit and push; for a flagged commit below the tip (under a merge at the tip too) it
                        names commit, rebase and push; for a branch rewritten since its push it names the reword
-                       and a `git push --force-with-lease=<ref>:<sha> origin HEAD:<branch>` push. Cost: one `git log` per push, more only when a commit is a gap.
+                       and a `git push --force-with-lease=<ref>:<sha> origin HEAD:<branch>` push. Cost: one `git log` per push, more
+                       only when a commit is a gap or the range holds a test line or a Case-fix line.
                        (red-run-trailer-on-test-commits)
   octopus-push         deny. A `git push` whose range (the pushed ref, else HEAD, less every ref of the pushed
                        remote, else origin) adds a merge commit of more than two parents; a merge that a
@@ -416,7 +419,7 @@ Other tools, in `judge` order:
                        has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
                        (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
                        only when the session transcript shows a `bin/item-search --prior-work` run of those words that
-                       read every source; a named line needs such a run too, sharing two roots with the brief. A
+                       read every source, and the none names that run's first printed hit; a named line needs such a run too, sharing two roots with the brief. A
                        test-author none needs a 0-hit item-search of the test suite instead. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide, a web-fetch and a record-writer pass. An override lifts it.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
@@ -749,7 +752,7 @@ while True:
             gh_call_of, git_call_of,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BARE_MERGE_REASON, CONFLICT_MARKERS_CD_REASON, CONFLICT_MARKERS_CHAIN_REASON, CONFLICT_MARKERS_PUSH_REASON, CONFLICT_MARKERS_REASON,
             DRAFT_PR_REASON, drops_lines_reason, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
-            HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
+            HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, case_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
             record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
@@ -1029,7 +1032,7 @@ while True:
             disables_tests,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BUILDER_TEST_REASON,
             AUTHOR_SCOPE_REASON,
-            WRITER_SCOPE_REASON,
+            WRITER_NEW_CAPABILITY_REASON, WRITER_SCOPE_REASON,
             DESIGNER_SCOPE_REASON,
             is_test_rel,
             SPEC_DOC_EXTENSIONS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1963,6 +1966,11 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         if any(undrafted_pr_create(seg) for seg in split_segments(text) if seg.strip()):
             refuse(tool, "deny", "draft-pr", DRAFT_PR_REASON, "gh pr create")
 
+    # 6b1. A desktop session's pull request whose body does not name it (rule pr-create-session-link). After draft-pr, which refuses first.
+    unlinked = create_pr_link_hit(tool, {"command": raw}, cite_where)
+    if unlinked:
+        refuse(tool, "deny", "pr-create-session-link", unlinked[0], unlinked[1])
+
     # 6c. A lane commit of the generated records page (decision records-index-at-merge).
     matched = records_page_hit(stripped, cwd)
     if matched:
@@ -1991,14 +1999,17 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # 6c2. A commit or push that would carry all three conflict markers in one file (rule conflict-markers).
     # Cost: per judged commit, one `git rev-parse --show-toplevel --verify -q HEAD` (one more for an add in
     # another folder) and one `git diff --check`; none for an add alone, or a command with no commit or push.
-    # A push of a test commit with no Red-run trailer is refused here too (rule red-run): it shares the push's
-    # range, and adds one `git log` per push. A commit in the same call, before the push, is read from its
+    # A push of a test commit with no Red-run trailer, or with a Case line the check fails, is refused here too (rule
+    # red-run): it shares the push's range, and adds one `git log` per push, more for a range that holds test lines. A commit in the same call, before the push, is read from its
     # `-m` text; so is a lone commit with no push after it, which adds one `git diff --numstat` only when its
     # message holds no trailer. A git write after a cd into a missing folder adds one `git rev-parse` of the
     # folder the shell stays in; the scan for folders the call makes is parsing only. guard_merge states the cost.
     kind, matched = conflict_markers_hit(stripped, cwd, is_test_rel, raw, lambda text: shell_written_test_rels(text, cwd))
     if kind in ("red-run", "red-run-commit"):
         red_reason, red_shown = red_run_reason(matched, kind == "red-run-commit")
+        refuse(tool, "deny", "red-run", red_reason, red_shown)
+    elif kind == "red-run-case":
+        red_reason, red_shown = case_reason(matched)
         refuse(tool, "deny", "red-run", red_reason, red_shown)
     elif matched and kind == "cd" and PENDING_ASK and PENDING_ASK[0][3] == "force-push, " + FORCED_PUSH_LABEL:
         # A forced push after a failed cd is already held (its folder is unknown), and settle_ask names the push. Let
@@ -2657,6 +2668,8 @@ def judge(payload) -> None:
                              WRITER_ROLE: ("record-writer-scope", WRITER_SCOPE_REASON),
                              DESIGNER_ROLE: ("designer-scope", DESIGNER_SCOPE_REASON)}.get(
                     role, ("builder-test-edit", BUILDER_TEST_REASON))
+                if role == WRITER_ROLE and matched.lower().endswith(".md"):  # a Markdown refusal is a new capability file
+                    why = WRITER_NEW_CAPABILITY_REASON
                 refuse(tool, "deny", code, why, matched)
 
         # 5. The environment file. Every writing tool is refused. A read is not judged here: no hook
@@ -2742,7 +2755,7 @@ def main() -> None:
     except Exception:
         pass  # a git_reads without the memo still judges: it reads git again each time
     try:
-        guard_core.set_log_session(payload.get("session_id"))  # the last column of every log line
+        guard_core.set_log_session(payload.get("session_id"))  # the session column of every log line
     except Exception:
         pass  # a guard_core without the setter still judges: its line has no session cell (unknown session)
     try:

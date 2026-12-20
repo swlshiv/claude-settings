@@ -1,0 +1,1 @@
+- lane-lint-selector-cap-on-load: `bin/ci-job` stops the suite selector at `SELECTOR_LIMIT`, so a slow selector on a loaded Mac reads as unknown suites. At load average 49 it ran past 60 s; with `CI_JOB_SELECTOR_LIMIT=900` the same read finished. Seen: 2026-12-19 x1
