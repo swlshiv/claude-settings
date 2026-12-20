@@ -4098,11 +4098,11 @@ def case_queued_pr_with_no_group_run_gives_up_before_the_deadline():
 
 def queued_confirm_on_fakes(background):
     """A confirm of a queued PR on a base with a merge queue. The queue's group run shows at the sixth `run list` (150 s on
-    the pauses schedule), and the PR reads open at its first ten reads and merged at the eleventh (300 s)."""
+    the pauses schedule), and the PR reads open at its first nine reads and merged at the tenth (300 s)."""
     group = group_run(1801, 4399, "success", [job("unit", "success")])
     group["appears_at_list"] = 6
     lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
-    return watch_merge_on_fakes([pr(4399)] * 10 + [MERGED_PR], [group], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir,
+    return watch_merge_on_fakes([pr(4399)] * 9 + [MERGED_PR], [group], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir,
                                 background=background)
 
 
