@@ -39,7 +39,7 @@ Cost: this module keeps no process and writes no file. It keeps one timer thread
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch and ruling_file_count
 one ls-tree. step_folder reads one env value. folder_step_files starts
-no process: it lists its folder once and reads each `*.json` file in it. record_refs reads the repo's layout extras file and
+no process: it lists its folder once and reads each `*.json` file in it. has_step starts none: one stat. record_refs reads the repo's layout extras file and
 starts no git; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_slug and ruling_path read
 nothing. A missing ref, a missing folder or a failed git start
 gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
@@ -682,6 +682,11 @@ def step_blob(repo_dir, ref, slug):
 def step_folder():
     """The folder STEP_FOLDER_ENV names, or None when it is unset or empty."""
     return os.environ.get(STEP_FOLDER_ENV) or None
+
+
+def has_step(folder, slug):
+    """True when os.path.exists finds `<slug>.json` in `folder`, so the disk's own case and link rules decide."""
+    return os.path.exists(os.path.join(folder, slug + ".json"))
 
 
 def folder_step_files(folder):

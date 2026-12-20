@@ -108,7 +108,7 @@ A park closes its item, so a parked entry whose item is closed or missing gets a
 else `parked-pressing`, its step's `updatedAt` is later than `at`. Age alone gives no signal. The steps are read from
 the env ROADMAP_STEPS_FOLDER. When it is unset, or the folder holds no step file, an entry that names a step prints
 `parked-undated` with no `at`, else an `unknown:` line. A steps folder, step file or time that cannot be read prints an
-`unknown:` line. So does a step folder reader (lint/ruled_store.py) that cannot be loaded, here, in --items and in --unread.
+`unknown:` line. So does a step folder reader (lint/ruled_store.py) that cannot be loaded, here and in --unread; --items says so on stderr.
 Cost: one python process, reads 3 files (plus the step files with ROADMAP_STEPS_FOLDER), writes none, starts no git, no timer.
 
 Unread mode, run by the writer at a comment wake, never at turn start (SKILL.md, "Read the answers").
@@ -669,10 +669,7 @@ def load_docs(path, what="items", keyed=False):
     (doc id, data): the file name of a folder doc, None for a bare list entry, whose data alone says which item it answers. A list entry shaped
     {"id": str, "data": dict} (what `ArtifactData list` returns) unwraps to (id, data), as a folder doc does, with or without `keyed`; so `--items`
     reads that shape's data, where it once read the wrapper. Raises ValueError with the cause."""
-    try:
-        from export_page import MARKER, Stop, docs_in, load_json  # lazy: only --items and --answers read a folder
-    except ImportError as err:  # export_page needs lint/
-        raise ValueError("export_page.py could not be loaded (%s)" % err)
+    from export_page import MARKER, Stop, docs_in, load_json  # lazy: only --items and --answers read a folder
     try:
         if os.path.isdir(path):
             found = docs_in(path, path)
@@ -1005,13 +1002,20 @@ def single_page(argv):
                 lines += kept_answer_lines(items, answers, complete, answers_complete)
             except ValueError as err:
                 lines.append("kept-answer: unknown (%s)" % err)
+        # Only the home names the step folder's variable, so with no reader a set folder cannot be told from an unset one: stdout stays
+        # that of an unset run, and stderr says no folder was checked.
         try:
-            folder = step_reader().step_folder()
-            if folder:
-                from question_form import _page_repo  # the one reader of a checkout's origin: the page's repo is the checkout that holds the steps
-                lines += found_false_lines(named, statuses_of_files(listed_step_files(folder)), _page_repo(folder))
+            reader = step_reader()
         except ValueError as err:
-            lines.append("found-false: unknown (%s)" % err)
+            print("stale_pages: no step folder was checked: %s" % err, file=sys.stderr)
+        else:
+            folder = reader.step_folder()
+            if folder:
+                try:
+                    from question_form import _page_repo  # the one reader of a checkout's origin: the page's repo is the checkout that holds the steps
+                    lines += found_false_lines(named, statuses_of_files(listed_step_files(folder)), _page_repo(folder))
+                except ValueError as err:
+                    lines.append("found-false: unknown (%s)" % err)
         for line in lines:
             print(line)
     elif args.answers is not None:
@@ -1094,14 +1098,14 @@ def parse_utc(text):
         return None
 
 
-def parked_signal(entry, steps, slugs):
+def parked_signal(entry, steps, folder):
     """(line, unknown) for one parked entry: its `parked-<signal> <id>` line, or an `unknown:` line, or ("", "").
-    `steps` is statuses_of_files(files, updated=True), or None when no step file could be listed, and `slugs` the names of the listed
-    step files. A line goes stale only when other work swallows it, never by age."""
+    `steps` is statuses_of_files(files, updated=True) of `folder`, or None when no step file could be listed. A line goes stale only when
+    other work swallows it, never by age."""
     step = entry.get("step")
     step = step if isinstance(step, str) and step else None
     found = steps.get(step) if step and steps is not None else None
-    if step and steps is not None and (found[0] in FOUND_DONE if found else step not in slugs):
+    if step and steps is not None and (found[0] in FOUND_DONE if found else not step_reader().has_step(folder, step)):
         return "parked-swallowed %s" % entry["id"], ""
     if step and steps is not None and not found:  # the file is there but gave no status
         return "", "unknown: the step %s of parked line %s cannot be read" % (step, entry["id"])
@@ -1147,17 +1151,17 @@ def parked_mode(argv):
     lines = ["parked-open %s" % p["id"] for p in parked if isinstance(p, dict) and p.get("id") in open_ids]
     unknown = []
     waiting = [p for p in parked if isinstance(p, dict) and isinstance(p.get("id"), str) and p["id"] not in open_ids]
-    steps, slugs = None, set()
+    folder, steps = None, None
     if waiting:
         try:
             folder = step_reader().step_folder()
             files = listed_step_files(folder) if folder else []
             if files:  # an empty folder says nothing about any step, so none reads as gone
-                steps, slugs = statuses_of_files(files, updated=True), {slug for slug, _data, _error in files}
+                steps = statuses_of_files(files, updated=True)
         except ValueError as err:
             unknown.append("unknown: %s" % err)
     for p in waiting:
-        line, why = parked_signal(p, steps, slugs)
+        line, why = parked_signal(p, steps, folder)
         lines += [line] if line else []
         unknown += [why] if why else []
     for r in entries(answers):
