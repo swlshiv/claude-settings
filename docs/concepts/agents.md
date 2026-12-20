@@ -1,6 +1,6 @@
 # Concept: agents
 
-Built from commit 56abb541327c880a8c1622037812cb1732699c9b
+Built from commit 7834b5d0b027939e767f5b67e2dc807ea5e049b3
 
 Agents covers a spawned agent's role, brief, standing rules, tools and model. The agent is a builder, test-author, reviewer, Explore, Plan, record-writer, designer, design reviewer or refuter. The page covers four things about it: its scope limits, what its brief must carry and what it must not, the standing rules and tools it gets, and its model and effort. Session powers are on the roles page. Process cleanup, waits and review-gate counting are on their own pages. Each ruling or record that governs those four things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -64,7 +64,7 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 <!-- concept-rulings:begin -->
 Built from store commit a5586c83a69487e40f74226e3946d4811d58ed9a
 
-Built from records commit 56abb541327c880a8c1622037812cb1732699c9b
+Built from records commit 7834b5d0b027939e767f5b67e2dc807ea5e049b3
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
@@ -110,7 +110,7 @@ Built from records commit 56abb541327c880a8c1622037812cb1732699c9b
 - record, 2026-11-08: A spawn brief never orders a working-tree discard, ruling text: `` Rule `brief-destructive-git` in `hooks/guard_brief.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rul… `` — brief-destructive-git, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
 - record, 2026-11-13: Target scope: every agent brief is built from its step and checked against the step's rulings, ruling text: `Owner, 2026-11-13 13:37 CST (step brief-from-step, the roadmap step that builds the brief tool).` — lane-brief-from-step, no step
-- record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no… `` — spawn-searches-existing-builds, no step
+- record, 2026-12-17: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no… `` — spawn-searches-existing-builds, no step
 - record, 2026-11-10: A Workflow call never runs with a placeholder as its args, ruling text: `` The guard refuses a `Workflow` call whose `args` is a placeholder (rule `workflow-args-shape-check`). `` — workflow-args-shape-check, no step
 - record, 2026-11-23: An agent runs only its own read copy of a scratchpad file, and never overwrites another agent's, ruling text: `` The rule `scratchpad-owner` in `hooks/guard.py` refuses when an agent runs a scratchpad file that another agent of its session wrote, writes over it, removes it… `` — scratchpad-owner, no step
 - record, no date: An agent commits the message it wrote itself, never a file from the shared scratchpad, ruling text: `` The guard refuses a `git commit` from an agent's call when a `-F` or `--file` message file (not `-`) resolves, by real path, into any session's scratchpad. `` — scratchpad-commit-msg-owner, no step
