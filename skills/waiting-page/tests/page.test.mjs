@@ -7443,8 +7443,8 @@ test("ask sheet: with an ask receipt showing at 667 by 375, Add to list and Send
   assert.ok(at.send >= 0.9, `with an ask receipt showing, Send ask is ${Math.round(at.send * 100)}% in view at 667 by 375`);
 });
 // Removing the last of six queued asks keeps the form where it was scrolled: the fit toggles .tight, which clamps the form's scroll, and fitSheet
-// puts the scroll back. The form still overflows after the removal and stays within one visible band of its end, not at the top. The focused
-// Undo remove must sit whole in view, which can leave the form short of its end (a taller last row), so the end is not the bar. A resize keeps
+// puts the scroll back. The form still overflows after the removal, and it is either at its end (2 px slack) or the focused Undo remove sits
+// flush with the band edge the reveal moved it to (1 px slack). A taller last row can leave the form short of its end with the Undo remove in view, so the end alone is not the bar. A resize keeps
 // the form where the removal left it.
 test("ask sheet: six queued asks at 568 by 320: removing the last ask keeps the form near its end with the focused Undo remove in view, and a resize keeps the form where it was", async (t) => {
   const page = await open(t, { items: [mk("ask-remove", 1)], viewport: { width: 568, height: 320 } }); if (!page) return;
@@ -7467,7 +7467,9 @@ test("ask sheet: six queued asks at 568 by 320: removing the last ask keeps the 
   assert.equal(removed.tight, true, "after the removal the sheet is not .tight, so the form does not scroll as one");
   assert.ok(removed.max > 0, `after the removal the form no longer overflows (max ${removed.max}), so its near end is not tested`);
   assert.ok(removed.top > 0, `after removing the last of six asks the form is back at the top`);
-  assert.ok(removed.max - removed.top < removed.band, `after removing the last of six asks the form is ${removed.max - removed.top} short of its end, more than one visible band of ${removed.band}`);
+  const edge = await page.evaluate(() => { const f = document.getElementById("askForm"), u = document.querySelector('li.gone [data-act="undo"]'), fr = f.getBoundingClientRect(), r = u.getBoundingClientRect(); return { top: fr.top, foot: Math.min(fr.bottom, f.querySelector(".askrow").getBoundingClientRect().top), ut: r.top, ub: r.bottom }; });
+  const atEnd = removed.max - removed.top <= 2, flush = Math.abs(edge.ut - edge.top) <= 1 || Math.abs(edge.ub - edge.foot) <= 1;
+  assert.ok(atEnd || flush, `after removing the last of six asks the form is ${removed.max - removed.top} short of its end, and the focused Undo remove (top ${edge.ut}, bottom ${edge.ub}) is flush with neither the band top ${edge.top} nor its foot ${edge.foot}`);
   assert.equal(await undoFocused(), true, "after Remove on ask 6, focus is not on the Undo remove button of its row");
   const shown = await undoOf();
   assert.ok(shown >= 0.9, `after Remove on ask 6, the focused Undo remove is ${Math.round(shown * 100)}% in view at 568 by 320`);
