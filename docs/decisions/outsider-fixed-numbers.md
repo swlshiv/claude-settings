@@ -122,7 +122,7 @@ number set in code outside the home. The lint flags a fixed number. The glossary
 - The table: `docs/catalog.md` gets an "Outsider fixed numbers" section, rendered by `lint/hook_catalog.py`
   from the rows.
 - The lint: `lint/find_time_pinned.py` gets the category `fixed-number`. Under `--check --base REF` it reads
-  added lines of non-test `.py` files. It flags a number bound to a name of any case that a time or size word
+  added lines of non-test `.py` files and `bin/` Python scripts. It flags a number bound to a name of any case that a time or size word
   matches (plain, `self.x`, local, or a function default), including a literal default in an env read and both
   arms of a conditional. It also flags a call with `timeout=<number>` and a bare number given to `.wait(`,
   `.settimeout(` or `sleep(`. It passes a line that calls `limits.limit("<id>")` or holds the
