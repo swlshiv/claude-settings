@@ -2705,22 +2705,30 @@ class WholeTreeCensus(unittest.TestCase):
                          "a listing under a root named ROOT that a run folder binds reads no repository file")
 
 
-def successor_tree(name, selector_text=None):
+def successor_tree(name, selector_text=None, deriver_text=None):
     """A scratch tree with the scope script as the successor of this one, and a selector stub: the script finds its selector by its own
     location (`$(dirname ...)/../../hooks/mutate_guard.py`), so the stub sits at that path in the tree. Returns the script's path there.
     `selector_text` is the stub's source; None runs the real selector. lint/layout.json is copied too, as the script reads it. The
-    selector runs under the hang stop, so hooks/_nowindow.py and bin/verdict are copied too: _nowindow loads bin/verdict beside its folder."""
+    selector runs under the hang stop, so hooks/_nowindow.py and bin/verdict are copied too: _nowindow loads bin/verdict beside its folder.
+    The deriver is lint/workflow_steps.py and reads the tree's checks.yml, so both are copied; `deriver_text` is a stub in place of the
+    deriver, to make it fail or hang."""
     tree = os.path.join(RUN_DIR, name)
     tracked_tree.copy_tracked(tree, ".github/scripts")
     os.makedirs(os.path.join(tree, "hooks"), exist_ok=True)
     os.makedirs(os.path.join(tree, "lint"), exist_ok=True)
     os.makedirs(os.path.join(tree, "bin"), exist_ok=True)
+    os.makedirs(os.path.join(tree, ".github", "workflows"), exist_ok=True)
     shutil.copy(os.path.join(REPO, "lint", "layout.json"), os.path.join(tree, "lint", "layout.json"))
     shutil.copy(os.path.join(REPO, "hooks", "_nowindow.py"), os.path.join(tree, "hooks", "_nowindow.py"))
     shutil.copy(os.path.join(REPO, "bin", "verdict"), os.path.join(tree, "bin", "verdict"))
+    shutil.copy(os.path.join(REPO, "lint", "workflow_steps.py"), os.path.join(tree, "lint", "workflow_steps.py"))
+    shutil.copy(os.path.join(REPO, ".github", "workflows", "checks.yml"), os.path.join(tree, ".github", "workflows", "checks.yml"))
     if selector_text is not None:
         with open(os.path.join(tree, SELECTOR), "w", encoding="utf-8") as f:
             f.write(selector_text)
+    if deriver_text is not None:
+        with open(os.path.join(tree, "lint", "workflow_steps.py"), "w", encoding="utf-8") as f:
+            f.write(deriver_text)
     return os.path.join(tree, ".github", "scripts", "ci-scope.sh")
 
 
