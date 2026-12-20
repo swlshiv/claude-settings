@@ -38,6 +38,10 @@ def setUpModule():
     disk_floor.start_clear()
 
 
+class ModelGuard(tm.ModelGuard):
+    """Inherits the test base's model guard case (test_merge.py), so this file's setUpModule is checked by it."""
+
+
 def route_count_line(text, route, count):
     """The line, among the last few output lines, that names `route` with its call count `count`. None when there is none."""
     tail = [l for l in text.splitlines() if l.strip()][-6:]
