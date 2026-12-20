@@ -2248,19 +2248,19 @@ async function openCopyBoxAfterDenied(page, it, key) {
   await page.waitForFunction(() => !document.getElementById("copyBox").hidden, null, { timeout: 3000 }).catch(() => {});
 }
 
-// The open copy box lifts the bar's floor, and the bar may not pass the approved cap, max(40dvh, 15rem). The cap binds only when the bar's
-// content is taller than it: the two-row box leaves the bar at its content's height, so the red run makes the box taller.
-test("the bar with the copy box open after a refused Send stays within max(40dvh, 15rem) at 390 by 500, with the box, the Send row and the status line in view", async (t) => {
-  const page = await open(t, { items: [DECISION, SECOND], failSet: true, viewport: { width: 390, height: 500 } }); if (!page) return;
-  await installShown(page);
-  await openCopyBoxAfterDenied(page, SECOND, "a");
-  assert.equal(await page.evaluate(() => !document.getElementById("copyBox").hidden), true, "the refused clipboard did not open the copy box at 390 by 500");
+// The open copy box lifts the bar's floor, and the bar may not pass the approved cap, max(40dvh, 15rem). With an ask receipt and send receipts
+// showing, the bar's content is taller than the cap, so the cap is what holds the bar. A refused answer opens the box.
+for (const [width, height] of [[360, 300], [390, 500]]) test(`the bar with the copy box open after a refused Send stays within max(40dvh, 15rem) at ${width} by ${height}, with the box, the Send row and the status line in view`, async (t) => {
+  const page = await askAndSendReceipts(t, width, height, null, { sends: 3, askFirst: true, spare: 0 }); if (!page) return;
+  await page.evaluate(() => { window.__failAnswers = true; });
+  await openCopyBoxAfterDenied(page, CARD_1130, "a");
+  assert.equal(await page.evaluate(() => !document.getElementById("copyBox").hidden), true, `the refused clipboard did not open the copy box at ${width} by ${height}`);
   const cap = await page.evaluate(() => Math.max(0.4 * innerHeight, 15 * parseFloat(getComputedStyle(document.documentElement).fontSize)));
   const barH = await page.evaluate(() => document.querySelector(".bar").getBoundingClientRect().height);
-  assert.ok(barH <= cap, `with the copy box open at 390 by 500 the bar is ${barH}px, over its cap of ${cap}px`);
+  assert.ok(barH <= cap, `with the copy box open and an ask receipt and send receipts showing at ${width} by ${height}, the bar is ${barH}px, over its cap of ${cap}px`);
   for (const sel of ["#copyBox", "#send", "#barStatus"]) {
     const shown = await page.evaluate((s) => window.__shown(s), sel);
-    assert.ok(shown >= 0.9, `with the copy box open at 390 by 500, ${sel} is ${Math.round(shown * 100)}% in view`);
+    assert.ok(shown >= 0.9, `with the copy box open at ${width} by ${height}, ${sel} is ${Math.round(shown * 100)}% in view`);
   }
 });
 
@@ -7836,7 +7836,7 @@ test("ask receipt: with a send receipt beside it and a long writer, at 568 by 32
   await underLimitWithReceipts(page, 568, 320);
 });
 
-// A Send the page refuses, with an ask receipt and three send receipts showing (the known gap failed-send-runs-off-short). One refused answer gives the
+// A Send the page refuses, with an ask receipt and three send receipts showing (the known gap failed-send-short-320). One refused answer gives the
 // plain "Not saved (denied)." line. With two answers in the Send, the first saves and the second is refused, which gives the longer line "from No. N".
 // Both lines leave the Send row whole and the bar within its floor, as underLimitWithReceipts asks at rest.
 const REFUSED_SEND_CASES = [[360, 300, 0], [480, 320, 1]];
