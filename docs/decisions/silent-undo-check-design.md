@@ -113,8 +113,22 @@ changed lines are a new edit, so the reversal dial stays at one line until a mea
   Numbers may differ only when both sides changed the base line (a third value).
 
 **Unknown is red in CI.** No upstream, a shallow clone, an old git, or a
-failed git read prints UNKNOWN. Locally it exits 0 unless the UNKNOWN carries a finding. With env `CI` or `--strict` it exits 1
-(ci-unknown-is-red). `merge.py` refuses on unknown, because its merge cannot be taken back. The
+failed git read prints UNKNOWN. The exit codes of `lint/check_silent_undo.py`:
+
+- 0: no finding, or an UNKNOWN with no finding on a plain run.
+- 1: a finding, also when the read then turned UNKNOWN.
+- 2: an UNKNOWN with no finding, with env `CI` or `--strict` (ci-unknown-is-red). 2 is the repo's code for a read
+  that could not run, so CI is red and a named `ci-job --step` run, the merge tool's ready row among them, reads
+  `unknown`, never `fail` (`named_state` in `bin/ci-job`; case
+  `test_a_silent_undo_ready_row_on_a_shallow_clone_reads_unknown_and_exits_two` in `lint/test_ci_job.py`).
+  A `--lint` run reads any nonzero exit of the step as FAIL. A ready row that the merge tool reads from CI
+  has a limit, stated in the docstring of `draft_ready_rows` in `merge/merge.py`.
+
+`actions/silent-undo/check.sh` exits 2 when it stands in no git checkout or cannot fetch the base
+(case `unreadable-base-red` in `actions/silent-undo/test_action.sh`), so a named run of the action reads
+`unknown`, never `fail`.
+
+`merge.py` refuses on unknown, because its merge cannot be taken back. The
 way out that does not depend on the check is the reason flag
 `merge <pr> --confirm --undo-check-unknown-ok "<reason>"`. Claude may type it, with a reason (owner
 ruling, Cockpit item 178 a, 2026-11-03 22:31 CST). Each lift is printed and written to the merge

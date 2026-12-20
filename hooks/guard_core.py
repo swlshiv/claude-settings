@@ -2255,7 +2255,7 @@ _log_session = SESSION_LOG_PLACEHOLDER
 def session_log_field(value) -> str:
     """Return the guard.log session column: the id without control characters, cut at 64, else "-".
 
-    A guard.log line ends in this field. It reads the hook input's id only, never the environment
+    A guard.log line carries it sixth, and an agent's call adds the agent's id after it. It reads the hook input's id only, never the environment
     (an environment id can belong to a parent session), so it is not session_id_of. It never raises.
     """
     try:
@@ -2408,6 +2408,9 @@ _service_lifts: list = []  # the names an in service grant lifted in this call (
 # the call. A hook prints one JSON object: guard_handoff.audit_flag_clear_after_allow prints the lines on the allow path, and
 # a lift in refuse() carries them in its own line. A refusal drops them.
 CALL_CONTEXT: list = []
+# The filled tool input of the call judged, at most one (guard_agent_spawn.spawn_fill). It goes out as `updatedInput`, with no
+# permissionDecision, in the same object as CALL_CONTEXT: on the allow path and on a lift. A refusal or an ask drops it.
+CALL_REWRITE: list = []
 
 
 def lift_notice() -> str:
@@ -2460,9 +2463,10 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
                     return True  # a later refusal of this call carries the notice, so stdout holds one object
                 # Claude never sees the stderr of a hook that exits 0, so the lift goes on stdout as one context line with
                 # no permissionDecision. Compact separators keep it short; it grows by one rule name for each rule lifted in the call.
-                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                                         "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT)}},
-                                 separators=(",", ":")))
+                block = {"hookEventName": "PreToolUse", "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT)}
+                if CALL_REWRITE:
+                    block["updatedInput"] = CALL_REWRITE[0]
+                print(json.dumps({"hookSpecificOutput": block}, separators=(",", ":")))
                 sys.exit(0)
     record(tool, decision, rule, matched)
     # A reason that ends with COMPLY_TAIL keeps it last: the notice and the override line go before it.
@@ -2532,9 +2536,12 @@ DESIGNER_ROLE = "designer"
 REFUTER_ROLE = "refuter"
 # The spawn roles that make nothing, so a spawn of one names no prior work (rule spawn-searches-existing-builds, owner
 # 22:29 CST Dec 5 2026: every spawn gets the check unless it is named here; first ruled 21:54 CST, page item 921 pick a).
-# A docs reader (claude-code-guide) and a web reader (web-fetch) make nothing either.
+# A docs reader (claude-code-guide) and a web reader (web-fetch) make nothing either. Notes, debts, decisions and steps
+# get no write-time gate, and a record-writer writes the first three (owner, 08:54 CST Dec 17 2026, decision check-before-add
+# rulings 15:03 Dec 2 and 18:16 Dec 5). Its write tools refuse it a new capability file (owner, 19:25 CST Dec 19 2026,
+# decision spawn-searches-existing-builds).
 # Lowercase, since the guard matches the role without case. A fix check is a reviewer spawn. The one home of the list.
-PRIOR_WORK_EXEMPT_ROLES = ("reviewer", "explore", REFUTER_ROLE, "design-reviewer", "claude-code-guide", "web-fetch")
+PRIOR_WORK_EXEMPT_ROLES = ("reviewer", "explore", REFUTER_ROLE, "design-reviewer", "claude-code-guide", "web-fetch", "record-writer")
 
 
 def agent_role(payload) -> str:

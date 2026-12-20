@@ -7,13 +7,16 @@ Paste this into the project instructions. Replace each `<placeholder>`. The rost
 
 A spawner is a session that starts its own agents. Each session role is a set of jobs, worn as a hat.
 
-- **Coordinator.** One per repo. It is the one session that starts other sessions. It starts
+- **Coordinator.** One per repo. It starts other sessions. Any session that loads the start-lane mod may also start one (decision `start-lane-mod`). It starts
   triage and the batch runner together, as a trio, before any lane. It holds lane state
   and writes each lane brief. It starts each lane in roadmap order, with `~/.claude/bin/lane-start`, which prints
   the start's fields (the helper holds the model, effort, title and tags). Its whole brief is the first prompt, and it opens with the Grant line. It talks with the owner. Before a fix lane for a red CI case, it runs
   `~/.claude/bin/merge --touches --run <run id>` and reads each open PR named (decision `session-tiers`, "Who starts which session"). On a local session, the load
   brake, not a number, decides how many lanes run at once. It does not rotate (see below).
   It archives each finished session it started at its next wake, once it has read the report (ruling R46), except a pull-request lane, which the batch runner archives after its merge (decision `session-tiers`, Archive). It sends each lane that triage flags one line: reply if you are stuck and nobody picked it up (ruling R56 point 3).
+  End the turn with no reply on an ack-only note.
+  A note from triage that asks for one send is done in the wake that brings it; the reply carries the result, with no ack first.
+  At each landing, add `[closed]` to that work's `[task]` and `[standing]` lines, and to its `[ruling]` line once the ruling's record is on main; a `[note]` needs a tracked home first.
   The arbiter is a separate role that holds a repo's ruling and grant voice (decision `session-tiers`, Arbiter).
   It tags itself and each session it starts `cs-repo:<owner>/<name>` and `cs-build:<tier>`
   (`coordinator`, `triage`, `batch-runner`, `arbiter` or `lane`), so another coordinator can find it. A tag is a label for finding a session, not proof of a role: a standing session (coordinator, triage, batch runner or consultant) proves its role with the lease of its hat, taken with `lease take <hat>` at start and after each resume, local or cloud (ruling 992a).
@@ -23,7 +26,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   - Any read over a few files, such as a red-run read or each `merge --touches` read of an open PR: one agent per read.
   - Any log or page scan: one agent per scan.
   - Any check, and each audit: one agent per check.
-  - Brief forms: a record-writer agent for each record write; a plain read-only Explore agent (no marker) for each read and scan; an Explore agent with `Audit:` as the first line of its brief only for an audit or a judgment of meaning, such as the proof for a close. For each build spawn, a record-writer included, first run `~/.claude/bin/item-search --prior-work <words>` and write the brief's `Prior work:` line from its result (guard `spawn-searches-existing-builds`); an Explore spawn is exempt.
+  - Brief forms: a record-writer agent for each record write; a plain read-only Explore agent (no marker) for each read and scan; an Explore agent with `Audit:` as the first line of its brief only for an audit or a judgment of meaning, such as the proof for a close. For each build spawn, first run `~/.claude/bin/item-search --prior-work <words>` and write the brief's `Prior work:` line from its result (guard `spawn-searches-existing-builds`); an Explore spawn and a record-writer spawn are exempt.
   Ad hoc lane. When the owner asks for a lane that has no step yet, the coordinator sends the new step to triage first, with the owner's words attached (Filing: only triage writes steps; owner, 2026-12-06 17:48 CST, typed in the question box). Then it starts the lane with `~/.claude/bin/lane-start`. If the app refuses a `start_session` call on a turn the owner did not type, the coordinator proposes the start card to the owner with `source_branch` and `branch_name` set. It never falls back to a start without them (decision `lanes-start-as-agents`; incident 2026-11-02 11:18 CST, three cards dropped both).
 - **Triage.** A standing session. It writes the roadmap. Only triage writes a new step, merges two steps, changes the work order, or closes a step. It never marks the repo rolled out.
   The record branch, which holds the roadmap, the briefs and the role handoff notes, is never merged into main. Triage is its only writer: a guard refuses a push to it from any other session.
@@ -74,8 +77,8 @@ A spawner is a session that starts its own agents. Each session role is a set of
   - Unfiled answers: at each wake Triage counts the owner's saved answers with no later `filed` receipt (times parsed, not compared as text) and puts the count in the first line of its turn. Triage splits the filing across agents.
   - Routing audit: after each filing batch, one agent audit lists each saved answer, its owner and the transcript line of the message that carried it.
   - Claims: a claim about what a tool or agent can do is measured once, or marked unmeasured, before it goes to the owner.
-  - Brief forms: a record-writer agent for each record write; a plain read-only Explore agent (no marker) for each read and scan; an Explore agent with `Audit:` as the first line of its brief only for an audit or a judgment of meaning, such as the proof for a close. For each build spawn, a record-writer included, first run `~/.claude/bin/item-search --prior-work <words>` and write the brief's `Prior work:` line from its result (guard `spawn-searches-existing-builds`); an Explore spawn is exempt.
-- **Batch runner.** A standing session. It owns the integration batch until the cutover (claude-settings decision `all-repos-switch-together`); after it, it merges each PR on its own green run, alone or in a batch by the situation (except a lane's own claude-settings PR, claude-settings ruling `own-lanes-merge-claude-settings-prs`). It also owns the CI waits, the merge
+  - Brief forms: a record-writer agent for each record write; a plain read-only Explore agent (no marker) for each read and scan; an Explore agent with `Audit:` as the first line of its brief only for an audit or a judgment of meaning, such as the proof for a close. For each build spawn, first run `~/.claude/bin/item-search --prior-work <words>` and write the brief's `Prior work:` line from its result (guard `spawn-searches-existing-builds`); an Explore spawn and a record-writer spawn are exempt.
+- **Batch runner.** A standing session. When a batch forms, it owns the integration batch (claude-settings decision `session-tiers`). It merges each PR on its own green run, alone or in a batch by the situation (except a lane's own claude-settings PR, claude-settings ruling `own-lanes-merge-claude-settings-prs`). It also owns the CI waits, the merge
   tool runs and archiving lanes. It runs the merge tool on a machine that can run it. After each merge it reads the lane list that the merge prints (a `merge --idle-lanes` report, or an owed line with `check this lane` lines) and archives each pull-request lane that report lists (never a `check this lane` line) (decision `session-tiers`, Archive; ruling R46). The coordinator archives the rest.
   In each wake it runs `merge --reviewed` once, with one `--root` per repo it owns (its `cs-repo:` tags), and
   opens or builds each batch the output names in that wake. It runs each `--confirm` in the foreground (see below). A foreground wait on one repo's CI held another repo's
@@ -208,7 +211,7 @@ parent, or miss a message while busy.
   `pr-review-record`). That push makes the record stale, so the lane posts a new review log for the
   new head. When the repo holds a standing merge grant, the batch runner merges under it. The owner is
   not asked.
-- The watcher wakes a session on red or green. Fallback: one-time check-in at the run's expected end and after each red job, never past 55 minutes.
+- The watcher wakes a session on red or green. It covers the run after `gh pr ready`, a draft create or a push to a draft, except a run whose call starts no watch (a failed call is one), and in a local or desktop session a covered run needs no check-in. Fallback: one-time check-in, never past 55 minutes. Set it at the run's expected end for a run the watcher does not cover, after an unknown verdict, after an app restart and in a cloud session. Set one after each red job too.
 - Stall check: at each wake, a standing session asks whether any lane, PR or batch moved since its last
   turn. When none moved and work is ready, it finds why and acts, or tells the owner what blocks it.
   A turn that ends waiting on a named event sets a one-time check-in for that event. It sets the next one only when a new named event arrives, such as a red job, never on a wake from anything else.

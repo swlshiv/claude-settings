@@ -32,8 +32,8 @@ lines and each step's log lines in workflow order, and treats an install step as
 LocalActionUnderLint: --lint runs a local uses: action only when the read of its action.yml before any step runs accepts it; FAIL beats unknown, and each refusal
 names its file, line or value and runs no step. A plain run never runs one.
 OwnLogPrune: ci-job removes its own ci-job-* logs over one day old when it starts, and keeps the rest.
-HangStopDefault: a step with no VERDICT_HANG_SECONDS of its own runs with 600 (the caller's value and the step's own win); the
-  quiet mutation fixture suite gets none. HangLineFromVerdict: a real bin/verdict hang stop reads as ci-job's hang line.
+HangStopDefault: a step with no VERDICT_HANG_SECONDS of its own runs with 600 (the caller's value and the step's own win), and the
+  quiet mutation fixture suite runs with 600 too. HangLineFromVerdict: a real bin/verdict hang stop reads as ci-job's hang line.
   HangExitsOne: a HANG-shaped line with exit 1 is no hang: with no verdict line the step reads unknown, with a FAIL line it reads FAIL.
 RerunCache: a rerun at the same key runs no passing step and prints PASS (cached); a failed, unknown, unrun, edited, renamed or
   corrupt step runs again. The control case is a first run, which runs every step and prints no cached line. A changed ambient
@@ -99,7 +99,6 @@ ENV = _test_git.apply(dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_
                            GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t"))
 ENV.pop("VERDICT_LOG", None)
 ENV.pop("CI_JOB_LINT_WORKERS", None)
-ENV.pop("CI_JOB_SELECTOR_LIMIT", None)  # the selector's limit: the hang case sets it, and every other case needs the 60 s default
 ENV.pop("CI_JOB_HEAD_SHA", None)  # the lane lint's pushed head: a case sets it, and the unset case needs it absent
 ENV.pop("CI_JOB_NO_CACHE", None)  # the rerun cache's knob: a case sets it, and the cache cases need it absent
 ENV["XDG_CACHE_HOME"] = os.path.join(RUN_FOLDER, "xdg-cache")  # the rerun cache's store: no case writes the real ~/.cache
@@ -580,9 +579,9 @@ class Unknowns(Job):
 
 
 class HangStopDefault(Job):
-    """ci-job gives each step's verdict the hang stop's 600 s default (decision hang-stop, lane code-caps-hang-stop). The caller's value
-    and the step's own value win. The mutation fixture suite gets none: checks.yml's checks-rest step runs it, its quiet time is 462-615 s
-    in 10 of 10 runs (consultant facts: never wrap it at 600 s), and decision hang-stop's scope leaves mutation steps out."""
+    """ci-job gives each step's verdict the hang stop's 600 s default (decision hang-stop). The caller's value and the step's own value
+    win. A mutation fixture suite is no exception: it gets the same default as every step (owner, 23:30 CST Dec 13, 2026: every CI run
+    step takes the hang stop, and no time cap is left)."""
 
     PROBE = 'echo "${VERDICT_HANG_SECONDS-unset}" > hang-env.txt'  # the value the step sees, written into the run's folder
 
@@ -605,12 +604,12 @@ class HangStopDefault(Job):
         self.run_job(step("probe", self.PROBE, env={"VERDICT_HANG_SECONDS": "900"}))
         self.assertEqual(self.seen(), "900", "a step's own VERDICT_HANG_SECONDS was replaced: it ran with %r" % self.seen())
 
-    def test_the_quiet_mutation_fixture_suite_gets_no_default(self):
+    def test_the_quiet_mutation_fixture_suite_gets_the_600_second_default(self):
         os.makedirs(os.path.join(self.root, "hooks"))
         with open(os.path.join(self.root, "hooks", "test_mutate_ci.py"), "w", encoding="utf-8", newline="\n") as f:
             f.write("import os\nwith open('hang-env.txt', 'w') as g:\n    g.write(os.environ.get('VERDICT_HANG_SECONDS', 'unset'))\n")
         self.run_job(step("Mutation CI report fixture suite", "python3 hooks/test_mutate_ci.py"))
-        self.assertEqual(self.seen(), "unset", "the mutation fixture suite got the hang stop default %r; its quiet time is above 600 s, so it takes none" % self.seen())
+        self.assertEqual(self.seen(), "600", "the mutation fixture suite ran with VERDICT_HANG_SECONDS %r, not the hang stop's 600 s default, so its hang stop is off" % self.seen())
 
 
 class HangLineFromVerdict(Job):
@@ -881,6 +880,13 @@ class StepSelect(Job):
         self.assertIn("act", lines[0], out)
         self.assertEqual(rc, 2, out)
         self.assertFalse(os.path.exists(os.path.join(self.root, "ran.txt")), out)
+
+    def test_a_named_run_step_that_exits_two_reads_unknown_and_exits_two(self):
+        """A named run's exit 2 is a read that could not run, as a named local action's probe exit 2 is (bin/ci-job local_action):
+        the row reads unknown and the run exits 2, never FAIL."""
+        rc, lines, out = self.run_job(step("two", "exit 2"), args=("--step", "two"))
+        self.assertEqual(by_step(lines).get("two"), "unknown", "a named run that exits 2 does not read unknown\n" + out)
+        self.assertEqual(rc, 2, "a named run that exits 2 does not exit 2, the unknown code\n" + out)
 
     def test_a_named_pull_request_step_with_no_base_is_one_unknown_line_and_exit_two(self):
         rc, lines, out = self.run_job(step("pr", "echo pr > pr.txt", **{"if": self.PR}), args=("--step", "pr"))
@@ -2123,8 +2129,8 @@ class SuiteSteps(Job):
 
     PREP_WIRING = step("Wiring suite", "echo prep\npython3 hooks/test_wiring.py")
     WIRING_WITH_ARG = step("Wiring suite", "python3 hooks/test_wiring.py -v")
-    SELECTOR_ENV_LIMIT = "2"  # CI_JOB_SELECTOR_LIMIT in the hang case: the selector's limit in seconds, far under bin/ci-job's 60 s default
-    SELECTOR_BOUND = 30  # seconds the job may run before the case fails: the limit plus load margin, under the 60 s default a setting that is ignored would wait out
+    SELECTOR_HANG_SECONDS = "2"  # VERDICT_HANG_SECONDS in the hang case: the hang stop ends the silent selector after 2 s
+    SELECTOR_BOUND = 30  # seconds the job may run before the case fails: the 2 s stop plus load margin, under the 600 s default a setting that is ignored would wait out
 
     def stub_ci_job(self, selector):
         """A copy of bin/ci-job in its own root, with `selector` as its hooks/mutate_guard.py: ci-job asks for the selector
@@ -2244,7 +2250,7 @@ class SuiteSteps(Job):
                        {"hooks/bridge.py": "V = 2\n"})
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
         argv, env = self.job_call(self.WIRING, args=self.LINT,
-                                  env={"PYTHONDONTWRITEBYTECODE": "1", "CI_JOB_SELECTOR_LIMIT": self.SELECTOR_ENV_LIMIT},
+                                  env={"PYTHONDONTWRITEBYTECODE": "1", "VERDICT_HANG_SECONDS": self.SELECTOR_HANG_SECONDS},
                                   script=self.stub_ci_job("import time\ntime.sleep(3600)\n"))
         # Its own session, so the hung selector, a child of ci-job, is killed with it on every path.
         proc = subprocess.Popen(argv, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
@@ -2261,34 +2267,13 @@ class SuiteSteps(Job):
                 pass
             proc.wait()
         if out is None:
-            self.fail("ci-job ran past %d s with CI_JOB_SELECTOR_LIMIT=%s: the setting did not stop the hung selector"
-                      % (self.SELECTOR_BOUND, self.SELECTOR_ENV_LIMIT))
+            self.fail("ci-job ran past %d s with VERDICT_HANG_SECONDS=%s: the hang stop did not end the hung selector"
+                      % (self.SELECTOR_BOUND, self.SELECTOR_HANG_SECONDS))
         lines = [ln for ln in out.splitlines() if not ln.startswith("log=")]
         self.assertEqual((proc.returncode, by_step(lines)), (2, {"Wiring suite": "unknown"}),
                          "a selector that hangs must read as unknown on the CI step, and the job must exit 2\n" + out + err)
-        self.assertIn("ran past %s s" % self.SELECTOR_ENV_LIMIT, out + err,
-                      "the unknown must be the selector's own stop at CI_JOB_SELECTOR_LIMIT, not another exit\n" + out + err)
-
-    def test_the_selector_limit_is_60_when_the_env_setting_is_unset_or_invalid(self):  # the default, read from the module and from the selector's timeout: no case waits 60 s
-        for value in (None, "", " ", "abc", "0", "-5"):
-            with self.subTest(CI_JOB_SELECTOR_LIMIT=value):
-                limit, timeout = self.selector_limit_under(value)
-                self.assertEqual(limit, 60, "CI_JOB_SELECTOR_LIMIT=%r: bin/ci-job's SELECTOR_LIMIT is not the 60 s default" % (value,))
-                self.assertEqual(timeout, 60, "CI_JOB_SELECTOR_LIMIT=%r: the selector runs with a timeout other than the 60 s default" % (value,))
-
-    def selector_limit_under(self, value):
-        """(SELECTOR_LIMIT of bin/ci-job loaded with CI_JOB_SELECTOR_LIMIT set to value, None: unset; and the timeout its selector
-        runs with). The selector is a fake, so no case waits out a limit. The env is restored on exit."""
-        with mock.patch.dict(os.environ):
-            os.environ.pop("CI_JOB_SELECTOR_LIMIT", None)
-            if value is not None:
-                os.environ["CI_JOB_SELECTOR_LIMIT"] = value
-            mod = load_ci_job()
-            fake = subprocess.CompletedProcess([], 0, stdout="", stderr="")
-            with mock.patch.object(mod._nowindow, "run", return_value=fake) as run:
-                mod.select_suites(self.root, "origin/main")
-        self.assertEqual(run.call_count, 1, "scope: the selector ran once, so the timeout it got is the one read")
-        return mod.SELECTOR_LIMIT, run.call_args.kwargs["timeout"]
+        self.assertIn("the selector printed nothing and used no CPU for %s s, so the hang stop ended it" % self.SELECTOR_HANG_SECONDS, out + err,
+                      "the unknown must be the selector's own hang stop at VERDICT_HANG_SECONDS, not another exit\n" + out + err)
 
     @staticmethod
     def counted(text):
@@ -3036,6 +3021,25 @@ class Shallow(Job):
         self.clone()
         rc, lines, out = self.run_job(step("ok", "true"))
         self.assertEqual((rc, self.verdicts(lines), self.shallow()), (0, ["PASS"], "true"), out)
+
+    SILENT_UNDO = "Silent undo check"  # the ready row's declared name (merge.readyChecks in .github/stamp.json)
+    SILENT_UNDO_RUN = 'python3 "%s" --upstream origin/main --head HEAD --strict' % os.path.join(HERE, "check_silent_undo.py")  # checks.yml's step
+
+    def test_a_silent_undo_ready_row_on_a_shallow_clone_reads_unknown_and_exits_two(self):
+        """The ready row (--step, as merge's ready pass runs it) on a clone that stays shallow: the check reads UNKNOWN, a read
+        that could not run, so the row reads unknown and the run exits 2, never FAIL (decision silent-undo-check-design)."""
+        self.clone()
+        self.remove_origin()
+        self.assertEqual(self.shallow(), "true", "premise: the clone is not shallow")
+        rc, lines, out = self.run_job(step(self.SILENT_UNDO, self.SILENT_UNDO_RUN), job="checks",
+                                      args=("--pinned", "--step", self.SILENT_UNDO, "--base", "origin/main", "--scoped"))
+        self.assertEqual(by_step(lines).get(self.SILENT_UNDO), "unknown", "the shallow silent undo row does not read unknown\n" + out)
+        self.assertEqual(rc, 2, "the shallow silent undo row exits %d, not the unknown code 2\n%s" % (rc, out))
+        row = next((ln for ln in lines if ln.startswith("unknown") and self.SILENT_UNDO in ln), "")
+        self.assertIn(" log=", row, "the shallow silent undo row names no log of the step's output\n" + out)
+        with open(row.rpartition(" log=")[2], encoding="utf-8") as f:  # a run step's output goes to the log its row names, not under the row
+            step_output = f.read()
+        self.assertIn("silent-undo: UNKNOWN", step_output, "the exit 2 has no silent undo UNKNOWN line in the step's log, so another cause made it\n" + step_output)
 
 
 def checks_step(name, job="checks"):
@@ -5463,6 +5467,7 @@ class ScopeLint(Job):
     SCOPE_ENV = ("EVENT", "BASE_SHA", "HEAD_REF", "GREEN_HEAD", "PR_HEAD", "GITHUB_OUTPUT")  # the script's inputs and its output
     EXPECT = {"true": "PASS", "false": "skipped"}  # a flag's value, and the verdict of a step gated on it
     FAILS = "echo 'scope: the script broke' >&2\nexit 1\n"
+    HANGS = "exec sleep 600\n"  # silent and idle: the hang stop ends it at the 1 s VERDICT_HANG_SECONDS that the case sets
     OMITS_CODE = 'echo "guard=false" >> "$GITHUB_OUTPUT"\n'
     STUB_CODE_FALSE = 'touch scope-stub-ran.txt\necho "code=false" >> "$GITHUB_OUTPUT"\n'
 
@@ -5584,6 +5589,14 @@ class ScopeLint(Job):
         rc, lines, out = self.lint(self.probe("code"))
         self.assertTrue(self.ran("code"), "scope: a step gated on a flag the script omits did not run\n" + out)
         self.assertIn("UNKNOWN scope", out, "scope: the log does not say UNKNOWN scope for a flag the script omits\n" + out)
+
+    def test_a_scope_script_the_hang_stop_ends_runs_the_step_and_logs_unknown_scope_with_the_hang(self):
+        self.commit_base(self.HANGS)
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.run_job(self.probe("code"), args=("--lint", "--base", "main"), env={"VERDICT_HANG_SECONDS": "1"})
+        self.assertTrue(self.ran("code"), "scope: a step gated on a flag from the hung script did not run\n" + out)
+        self.assertIn("UNKNOWN scope", out, "scope: the log does not say UNKNOWN scope when the script hangs\n" + out)
+        self.assertIn("used no CPU", out, "scope: the UNKNOWN scope line does not say the hang stop ended the script\n" + out)
 
     def test_ci_job_takes_its_flags_from_the_scope_script_the_repo_holds(self):
         # The stub says code false for a hooks/guard.py change, which the real script calls true, so only a run of the stub skips the step.
@@ -6105,6 +6118,21 @@ class ScopeLint(Job):
 
     def test_a_suite_line_in_a_multi_line_run_block_with_other_commands_is_still_a_suite_step(self):  # the control
         self.assert_suite_step_reads_unknown("echo prep\nsh hooks/test_install_src.sh")
+
+    def test_the_scope_script_gets_no_draft_from_a_draft_runners_environment(self):
+        """Named failure: a runner whose environment holds DRAFT=true hands it to the scope script, which then picks suites for a
+        pull request as a draft does, so the lint runs fewer suites than CI's ready run (suites all). bin/ci-job clears DRAFT from
+        the environment it gives the script (scope_flags). The probe script reports the DRAFT and EVENT it receives; EVENT is the
+        control that the script ran as a pull request run."""
+        probe = 'echo "draft=${DRAFT:-unset}" >> "$GITHUB_OUTPUT"\necho "event=${EVENT:-unset}" >> "$GITHUB_OUTPUT"\n'
+        self.commit_base(probe)
+        head = subprocess.run(["git", "-C", self.root, "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
+                              env=ENV).stdout.strip()
+        with mock.patch.dict(os.environ, {"DRAFT": "true"}):
+            flags, why = load_ci_job().scope_flags(self.root, head, "lane", head)
+        self.assertIsNone(why, f"scope: the probe script did not run: {why}")
+        self.assertEqual(flags.get("event"), "pull_request", f"control: the script ran as a pull request run: {flags}")
+        self.assertEqual(flags.get("draft"), "unset", f"bin/ci-job hands the scope script the runner's DRAFT, so it picks as a draft: {flags}")
 
 
 class LintListedSuites(Job):
@@ -6678,6 +6706,18 @@ class ProgramNamed(unittest.TestCase):
 
     def test_empty_args_name_no_program(self):
         self.assertFalse(program_named([], "claude"), "empty args name claude")
+
+
+class SuiteLineBehindVerdict(unittest.TestCase):
+    """A CI step that wraps its suite in bin/verdict for the hang stop (decision hang-stop) names the same suite as the bare line, so lane
+    lint still picks and carries it (decision lanes-run-no-full-ci-job)."""
+
+    def test_a_wrapped_suite_line_names_its_suite(self):
+        mod = load_ci_job()
+        wrapped = step("beat", "bin/verdict python3 hooks/test_s.py")
+        self.assertEqual(mod.suite_paths(wrapped), ["hooks/test_s.py"], "lane lint picks the wrapped suite")
+        self.assertEqual(mod.carry_suites(wrapped), ["hooks/test_s.py"], "the wrapped step carries a saved pass as the bare line does")
+        self.assertEqual(mod.suite_paths(step("lint", "bin/verdict python3 lint/test_s.py")), [], "a wrapped lint line is no suite")
 
 
 class SuitesTermCondition(unittest.TestCase):

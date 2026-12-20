@@ -1,0 +1,1 @@
+- dollar-redirect-variable-pr: a `$` in a redirect counts as a variable PR name. Seen: 2026-12-20 x1

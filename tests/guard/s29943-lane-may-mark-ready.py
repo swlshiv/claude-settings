@@ -3,12 +3,14 @@ FAMILY = "lane-may-mark-ready"  # GUARD_FAMILY=lane-may-mark-ready selects this 
 #
 # Decision draft-until-reviewed, ruling Q2: a lane marks its own lane PR ready once. The lane runs
 # `merge --role lane --step <its step> <pr> --ready`. The guard lets that call through only when the
-# lane's own record proves the step (a cs-step tag, with the claude-settings repo tag) and the pull
-# request's head is that step's branch, in either lane head form (shared_names.lane_head_refs).
+# checkout is on its step's branch (ruling own-998-b-lane-branch-proof: lane_head_refs, in either form, of an origin that is
+# claude-settings), and the pull request's head is that step's branch, in either lane head form (shared_names.lane_head_refs).
+# A cs-step tag of the own record proves nothing (ruling 992a, "a tag proves nothing").
 #
 # The bare `merge <pr> --ready` from a lane has no step, so it stays refused. s29942 pins that row.
-# Case 1 and case 1b are red on the guard before the change: the lane ready refusal denies them with
-# merge-role-proof. The other cases are controls, green on the old guard too.
+# The cases that name LANE_BR_ON and LANE_BR_FORM run from a checkout on the step's branch (s13406 builds them). The case
+# that runs from LANE_REPO, a checkout on main, is red on the guard before the change: its tagged record matches the step, so
+# the old guard allows it. The other cases are controls, green on the old guard too.
 
 LANE_READY_ROLE = MERGE_SHIM + " --role lane --step " + ARCHIVE_SLUG + " 12"  # pull request 12 is the fake gh's own number
 LANE_READY_NOW = LANE_READY_ROLE + " --ready"
@@ -39,21 +41,37 @@ def lane_ready_path(folder):
     return folder + os.pathsep + PY_PATH + os.pathsep + GIT_PATH
 
 
-# Case 1 (red on the old guard): the lane's own step, and the head is the step's branch.
+# Case 1: the lane's own step, its checkout on the step's branch, and the head is the step's branch. Green on both guards.
 sh("merge-role-proof: a lane marks its own lane PR ready with --role lane --step <its step> <pr> --ready is allowed",
-   LANE_READY_NOW, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   LANE_READY_NOW, "allow", silent=True, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
-# Case 1b (red on the old guard): the same, with the head in the lane/<step> form.
+# Case 1b: the same, with the head in the lane/<step> form, from a checkout on lane/<step>.
 sh("merge-role-proof: a lane marks its lane PR ready when the head is lane/<its step>, the other form of its branch, is allowed",
-   LANE_READY_NOW, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   LANE_READY_NOW, "allow", silent=True, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+# Case 1c (red on the old guard): the tagged record names the step, the head is the step's branch, and the checkout is main. The
+# tags prove the step on the old guard; the checkout must prove it, so the mark is refused from main. role_proof_hit refuses it first
+# (6a, the checkout is not on the step's branch), so this case never reaches _lane_ready_own_pr. The head cases from the step's branch
+# below do.
+sh("merge-role-proof: a lane marks its lane PR ready from a checkout on main is refused, though its tagged record names the step",
+   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
 
-# Case 2 (control, green on the old guard): the same lane on a pull request whose head is not its step's branch is refused.
+# Case 2 (control, green on the old guard): the same lane on a pull request whose head is not its step's branch is refused. From main,
+# role_proof_hit refuses these before the head is read; the cases from the step's branch after them reach the head check.
 sh("merge-role-proof: a lane marks a lane PR ready when its head is another step's branch is refused",
    LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_OTHER), config=LT_EMPTY)
 sh("merge-role-proof: a lane marks a lane PR ready when its head is a prefix of its step's slug is refused",
    LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   env_path=lane_ready_path(LANE_READY_PREFIX), config=LT_EMPTY)
+# Case 2b (reaches _lane_ready_own_pr): the checkout is on the step's branch, so the role check and the repo check pass, and the pull
+# request's head is another step's branch. lane_ready_hit refuses the head (rule merge-role-proof), not the checkout.
+sh("merge-role-proof: a lane on its step's branch marks a lane PR ready whose head is another step's branch is refused by the head check",
+   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+   env_path=lane_ready_path(LANE_READY_OTHER), config=LT_EMPTY)
+sh("merge-role-proof: a lane on its step's branch marks a lane PR ready whose head is a prefix of its step's slug is refused by the head check",
+   LANE_READY_NOW, "deny", rule=ROLE_RULE, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_PREFIX), config=LT_EMPTY)
 # A pull request read that cannot run is refused, whatever rule names it: the guard fails closed.
 sh("merge-role-proof: a lane marks a lane PR ready when the pull request read fails is refused",
@@ -68,9 +86,11 @@ sh("merge-role-proof: a lane marks a lane PR ready with a --step its record does
    transcript=role_path("lane-step"), env_path=lane_ready_path(LANE_READY_OTHER), config=LT_EMPTY)
 
 # Controls (green on the old guard): --confirm is judged as before, so the lane ready change does not widen it.
-sh("merge-role-proof: a lane's --confirm of its own lane PR, in its own checkout, is allowed as before",
-   LANE_READY_CONFIRM, "allow", silent=True, cwd=LANE_REPO, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+sh("merge-role-proof: a lane's --confirm of its own lane PR, in its own checkout on the step's branch, is allowed as before",
+   LANE_READY_CONFIRM, "allow", silent=True, cwd=LANE_BR_ON, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
-sh("merge-confirm-repo: a lane's --confirm run from another repo's checkout is refused as before",
-   LANE_READY_CONFIRM, "deny", rule=REPO_RULE, cwd=REPO_A, env=LANE_READY_ENV, transcript=role_path("lane-step"),
+# The role arm judges first (guard.py, step 6a, before the repo proof of 6a1), so a lane's role check refuses the call from a
+# checkout that is not on its step's branch, and the rule that prints is merge-role-proof, not merge-confirm-repo.
+sh("merge-role-proof: a lane's --confirm run from another repo's checkout is refused by the lane branch, before the repo proof",
+   LANE_READY_CONFIRM, "deny", rule=ROLE_RULE, cwd=REPO_A, env=LANE_READY_ENV, transcript=role_path("lane-step"),
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)

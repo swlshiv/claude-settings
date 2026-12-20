@@ -19,6 +19,9 @@ Decision ci-wait-reads-run-status, section "The CI wake-up":
   reads the head the push printed (git's `old..new branch -> branch` line on stderr), never an older one.
   Any other push starts none, and makes at most one gh call: the PR read by branch. A push git refused
   (`! [rejected]`) starts none.
+- A `git push` run with run_in_background gets no output, so the hook takes the pushed branch's local tip at launch,
+  re-reads the PR's head on the pauses schedule until it equals that tip, then watches as for a foreground push. A
+  refspec whose local source does not resolve starts none.
 - Each `gh pr ready` in one command gets its own watch, in one process. The hook prints one
   verdict line per PR, then exits 2 once. A red line is followed by its detail lines: the failing
   lines of the first red job (at most 12, each at most 200 characters), or one `log unread:` line.
@@ -35,8 +38,8 @@ Decision ci-wait-reads-run-status, section "The CI wake-up":
   what closes the CI wait in the transcript. An unreadable workflow list writes no such line.
 - `merge N --confirm` on a merged PR watches the push run of the merge commit, not the PR head. The
   merge tool's verdict on that commit (merge/merge.py main_run_verdict, faked by VERDICT_LAUNCHER here)
-  decides the wake: exit 2 with the line `main run <sha9>: <outcome>` for the five outcomes that need a
-  person, exit 0 with no output for the other four. An unmerged PR on a base with no merge_queue rule reads
+  decides the wake: exit 2 with the line `main run <sha9>: <outcome>` for green and the five outcomes that need a
+  person, exit 0 with no output for no verdict, carried and superseded. An unmerged PR on a base with no merge_queue rule reads
   the PR once and the base's rules once, and starts no run watch. A merge that is not `--confirm` reads
   nothing. An open PR on a base with a merge_queue rule is watched on its merge_group run (the queue cases).
 
@@ -183,6 +186,8 @@ TMP = tempfile.mkdtemp(prefix="ci-wake-test-")
 atexit.register(shutil.rmtree, TMP, True)
 BIN = os.path.join(TMP, "bin")
 os.makedirs(BIN)
+EMPTY_HOME = os.path.join(TMP, "home")  # an empty folder for HOME and USERPROFILE: gh() reads ~/.claude/bin/gh from HOME
+os.makedirs(EMPTY_HOME)
 
 STUB_SRC = r'''
 import json, os, socket, sys, time
@@ -360,6 +365,38 @@ def job_log(job_id, fx):
     sys.stdout.write(fx.get("job_logs", {}).get(job_id, ""))
     return 0
 
+def pull_number(plain):
+    """The PR number of a `gh api repos/O/R/pulls/N` call, in its plain words, whichever repo the path names: the
+    {owner}/{repo} placeholder (a call with no URL) or the PR's own repo (the watch's later reads). Else None."""
+    if plain[:1] != ["api"] or len(plain) < 2:
+        return None
+    parts = plain[1].split("/")
+    return parts[4] if len(parts) == 5 and parts[0] == "repos" and parts[3] == "pulls" else None
+
+def list_branch(plain):
+    """The head branch a `pulls` list read names (its head=OWNER:BRANCH field), else None."""
+    for w in plain:
+        if w.startswith("head="):
+            return w.partition(":")[2]
+    return None
+
+def head_reads(p):
+    """The reads of PR p so far, by its number or by its head branch, this one too (log_call ran first). The first read of a
+    watch is by branch, its re-reads are by number, so both count toward head_until_read."""
+    n = 0
+    for a in read_log(os.environ["GH_STUB_LOG"]):
+        plain = strip_repo(a)
+        if pull_number(plain) == str(p["number"]) or list_branch(plain) == p["headRefName"]:
+            n += 1
+    return n
+
+def pr_head_at(p):
+    """A PR as its head reads at its read count (head_reads): head_before until head_until_read, then headRefOid. A PR with
+    no head_until_read reads its headRefOid at every read."""
+    if p.get("head_until_read") and head_reads(p) < p["head_until_read"]:
+        return dict(p, headRefOid=p["head_before"])
+    return p
+
 def rest(path, full, args, fx):
     """The pulls endpoints: `repos/O/R/pulls/N`, and `repos/O/R/pulls` with fields head=OWNER:BRANCH, state=open.
     And the job log of `repos/O/R/actions/jobs/<id>/logs`."""
@@ -382,10 +419,15 @@ def rest(path, full, args, fx):
             sys.stdout.write('{"message":"Not Found","status":"404"}\n')
             sys.stderr.write("gh: Not Found (HTTP 404)\n")
             return 1
-        hit = hits[0]
-        reads = sum(1 for a in read_log(os.environ["GH_STUB_LOG"]) if strip_repo(a)[:2] == ["api", path])
+        hit = pr_head_at(hits[0])
+        # Every read of this PR counts, in either path form (the placeholder read at launch, then the PR's own repo).
+        reads = sum(1 for a in read_log(os.environ["GH_STUB_LOG"]) if pull_number(strip_repo(a)) == parts[4])
         if hit.get("merged_at_read") and reads >= hit["merged_at_read"]:   # the queue merged it at that read
             hit = dict(hit, merge_commit_sha=hit["merged_commit"])
+        if hit.get("turns_ready_at_read") and reads >= hit["turns_ready_at_read"]:   # its author marks it ready at that read
+            hit = dict(hit, isDraft=False)
+        if hit.get("closes_at_read") and reads >= hit["closes_at_read"]:   # it is closed at that read
+            hit = dict(hit, state="CLOSED")
         sys.stdout.write(json.dumps(rest_pr(hit)) + "\n")
         return 0
     if len(parts) == 6 and parts[5] == "files":
@@ -404,7 +446,9 @@ def rest(path, full, args, fx):
     want = [p for p in mine if p["headRefName"] == branch and query.get("state") == "open"
             and p["state"] == "OPEN" and (owner.startswith("{") or not call_repo(args, fx)
                                     or owner == call_repo(args, fx).split("/")[0])]
-    sys.stdout.write(json.dumps([rest_pr(p) for p in want]) + "\n")
+    # A PR whose head reads as head_before until its head_until_read-th read (the push cases; pr_head_at counts them).
+    seen = [pr_head_at(p) for p in want]
+    sys.stdout.write(json.dumps([rest_pr(p) for p in seen]) + "\n")
     return 0
 
 def main(args):
@@ -580,6 +624,8 @@ with open(FAST_SLEEP_LAUNCHER, "w", encoding="utf-8") as f:
 # - MAIN_VERDICT_RUN: a run id. Until that run has completed, as the stub reports it, the answer is unknown. The run
 #   completed once the stub has shown it past its in_progress_reads (the same reads the stub counts).
 # - MAIN_VERDICT_STILL_CALLS: the first N calls answer unknown (a covering run still going), then the outcome.
+# - MAIN_VERDICT_RATE_CALLS: the first N calls answer unknown with MAIN_VERDICT_RATE_LINE, the line the merge tool gives when
+#   its own read is refused by a rate limit (the line carries the rate-limit text).
 # MAIN_VERDICT_FAST caps the hook's sleeps, as FAST_SLEEP does, so a re-read schedule costs no real wait.
 VERDICT_SRC = r'''
 import json, os, runpy, sys, time
@@ -624,8 +670,11 @@ def fake_main_run_verdict(*args, **kwargs):
     gate = os.environ.get("MAIN_VERDICT_RUN") or ""
     done = run_done(gate) if gate else True
     still = before < int(os.environ.get("MAIN_VERDICT_STILL_CALLS") or 0)
+    rate = before < int(os.environ.get("MAIN_VERDICT_RATE_CALLS") or 0)
     if not done or still:
         outcome, line = merge.RUN_UNKNOWN, os.environ["MAIN_VERDICT_STILL_LINE"]
+    elif rate:
+        outcome, line = merge.RUN_UNKNOWN, os.environ["MAIN_VERDICT_RATE_LINE"]
     else:
         outcome, line = os.environ["MAIN_VERDICT_OUTCOME"], os.environ["MAIN_VERDICT_LINE"]
     with open(log, "a", encoding="utf-8") as f:
@@ -711,8 +760,11 @@ def flip_pr(number, merged_at):
     return dict(pr(number), merged_at_read=merged_at, merged_commit=MERGE_SHA)
 
 
-def bash(command):
-    return {"tool_name": "Bash", "tool_input": {"command": command}}
+def bash(command, background=False):
+    tool_input = {"command": command}
+    if background:
+        tool_input["run_in_background"] = True   # the Bash call the harness runs in the background
+    return {"tool_name": "Bash", "tool_input": tool_input}
 
 
 def powershell(command):
@@ -900,15 +952,17 @@ def merge_tool_outcome(name):
     return getattr(guard_merge.merge_module(), name, None)
 
 
-def verdict_env(outcome, line, run=None, still_calls=0, still_line=None, fast=False):
+def verdict_env(outcome, line, run=None, still_calls=0, still_line=None, fast=False, rate_calls=0, rate_line=None):
     """The fake merge verdict of one hook run (VERDICT_LAUNCHER): the outcome and line it answers once it may, the run
     whose completion gates it (run), the number of calls that read unknown first (still_calls, with still_line), the
-    cap on the hook's sleeps (fast), and the log of its calls."""
+    number that read unknown with the rate-limit line first (rate_calls, with rate_line), the cap on the hook's sleeps
+    (fast), and the log of its calls."""
     folder = tempfile.mkdtemp(prefix="verdict-", dir=TMP)
     return {"MAIN_VERDICT_OUTCOME": outcome, "MAIN_VERDICT_LINE": line,
             "MAIN_VERDICT_LOG": os.path.join(folder, "calls.jsonl"),
             "MAIN_VERDICT_RUN": str(run or ""), "MAIN_VERDICT_STILL_CALLS": str(still_calls),
             "MAIN_VERDICT_STILL_LINE": still_line or "main run %s: unknown. still going" % SHA9,
+            "MAIN_VERDICT_RATE_CALLS": str(rate_calls), "MAIN_VERDICT_RATE_LINE": rate_line or "",
             "MAIN_VERDICT_SLEEPS": os.path.join(folder, "sleeps.jsonl"),
             "MAIN_VERDICT_CONFIG_LOG": os.path.join(folder, "config-reads.txt"),
             "MAIN_VERDICT_FAST": "1" if fast else ""}
@@ -943,14 +997,14 @@ def fresh_host_per_read(env):
     return len(hosts) >= 2 and len(set(hosts)) == len(hosts)
 
 
-def reread_sleeps(env):
-    """The sleeps the merge watch's verdict loop asked for, in order (the caller is watch_merge, not wait_for). The
-    argument is what the hook asked for, before the launcher caps it."""
+def reread_sleeps(env, caller="watch_merge"):
+    """The sleeps the launcher logged, in order: those of the caller named (the merge watch's, by default: watch_merge, not
+    wait_for), or every sleep for caller None. The argument is what the hook asked for, before the launcher caps it."""
     path = env["MAIN_VERDICT_SLEEPS"]
     if not os.path.isfile(path):
         return []
     recs = [json.loads(x) for x in read_text(path).splitlines() if x.strip()]
-    return [rec["seconds"] for rec in recs if rec["caller"] == "watch_merge"]
+    return [rec["seconds"] for rec in recs if caller is None or rec["caller"] == caller]
 
 
 def merge_line(outcome, sha=MERGE_SHA):
@@ -989,6 +1043,7 @@ def merge_watch_footprint(label, res, run_ids, sha=MERGE_SHA, number=4399):
 
 FAILS = []
 COUNT = [0]
+SKIPPED = []  # labels of the checks that cannot run on this platform, named in the end-of-run summary
 CALL_LOGS = []  # (the fixture's api_writes_ok, the call log) of every case, swept once at the end of the run
 LINE = re.compile(r"^CI (green|red|cancelled|unknown|none) on (\S+?): ?(.*)$")
 
@@ -1031,9 +1086,11 @@ def checkout_folder(checkout, prefix="checkout-", git=None, stamp=None):
 
 
 def git_run(cwd, *args):
-    """One git command in `cwd`, with the caller's GIT_* variables dropped so the folder is its own repo."""
+    """One git command in `cwd`, with the caller's GIT_* variables dropped so the folder is its own repo. -> its stdout, stripped."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    subprocess.run(["git", *args], cwd=cwd, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    p = subprocess.run(["git", *args], cwd=cwd, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       encoding="utf-8")
+    return p.stdout.strip()
 
 
 def write_origin_main(folder, stamp):
@@ -1090,12 +1147,19 @@ def new_case(scen, checkout=CHECKOUT_DEFINES, stamp=None):
     return case, fixture_path, log
 
 
+def home_env():
+    """HOME and USERPROFILE at EMPTY_HOME, for a mock.patch.dict over os.environ in an in-process case. On a Mac,
+    resolve_program finds ~/.claude/bin/gh (the App shim) from HOME, so a caller's real home would reach the real shim."""
+    return {"HOME": EMPTY_HOME, "USERPROFILE": EMPTY_HOME}
+
+
 def base_env(search, fixture_path, log, lock, extra):
-    # Drop every spelling of PATH first: on Windows os.environ keys are case-insensitive.
+    # Drop every spelling of PATH and of the home variables first: on Windows os.environ keys are case-insensitive.
     # Drop CI_WAKE_* from the caller's shell too, so only the case sets the seams.
     env = {k: v for k, v in os.environ.items()
-           if k.upper() != "PATH" and not k.startswith("CI_WAKE_") and k.upper() != "GH_REPO"}
-    env.update(PATH=search, GH_STUB_FIXTURE=fixture_path, GH_STUB_LOG=log, CI_WAKE_LOCK_DIR=lock)
+           if k.upper() not in ("PATH", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH")
+           and not k.startswith("CI_WAKE_") and k.upper() != "GH_REPO"}
+    env.update(home_env(), PATH=search, GH_STUB_FIXTURE=fixture_path, GH_STUB_LOG=log, CI_WAKE_LOCK_DIR=lock)
     env.update(extra or {})
     return env
 
@@ -1238,9 +1302,9 @@ def why(res):
         res.rc, res.hung, res.elapsed, " | ".join(res.lines[:2])[:160], len(res.calls))
 
 
-def expect_verdict(label, res, verdict, names_in=(), names_out=()):
+def expect_verdict(label, res, verdict, names_in=(), names_out=(), sha7=SHA7):
     v = verdict_of(res)
-    sha_ok = verdict == "unknown" or (v is not None and v[1] == SHA7)
+    sha_ok = verdict == "unknown" or (v is not None and v[1] == sha7)
     check("%s: exit 2, one CI %s line" % (label, verdict),
           res.rc == 2 and not res.hung and v is not None and v[0] == verdict and sha_ok, why(res))
     for name in names_in:
@@ -1858,10 +1922,11 @@ T0 = 1000.0   # where the fake clock starts
 
 class FakeTime:
     """The module's `time`. It moves only when the code sleeps. A loop that never ends fails
-    after 400 sleeps, so it cannot hang the run."""
+    after 400 sleeps, so it cannot hang the run. probe(clock), when given, runs before each sleep moves the clock,
+    so a case reads the state the watch holds at that moment."""
 
-    def __init__(self):
-        self.now, self.sleeps = T0, []
+    def __init__(self, probe=None):
+        self.now, self.sleeps, self.probe = T0, [], probe
 
     def monotonic(self):
         return self.now
@@ -1870,6 +1935,8 @@ class FakeTime:
         return self.now
 
     def sleep(self, seconds):
+        if self.probe is not None:
+            self.probe(self)
         self.sleeps.append(seconds)
         if len(self.sleeps) > 400:
             raise AssertionError("runaway wait: 400 sleeps")
@@ -1934,7 +2001,8 @@ def watch_run_on_fakes(replies, budget):
     fake_shutil = types.SimpleNamespace(which=lambda name, *a, **kw: "gh-fake")
     deadline = clock.now + budget
     with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
-            mock.patch.object(mod, "subprocess", fake_subprocess), mock.patch.object(mod, "shutil", fake_shutil):
+            mock.patch.object(mod, "subprocess", fake_subprocess), mock.patch.object(mod, "shutil", fake_shutil), \
+            mock.patch.dict(os.environ, home_env()):
         try:
             mod.watch_run(7, os.getcwd(), deadline)
             raised = None
@@ -2214,13 +2282,14 @@ def runs_gh(runs, clock, calls, ends_at=None, routes=None):
     return fake_gh
 
 
-def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", ends_at=None):
+def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", ends_at=None, background=False, probe=None):
     """Run watch_merge(number) in process on the fake clock and the fake gh. states: the PR as each REST read of it finds
     it (the last state repeats). runs: the fixture runs, read as runs_gh reads them. rules: the base's rules, read at
-    repos/O/R/rules/branches/main. budget: seconds from the clock's start to the deadline. The folder is a checkout with
-    its workflows. -> (module, the line watch_merge returned or None, clock, gh calls [(time, args)], deadline)."""
+    repos/O/R/rules/branches/main. budget: seconds from the clock's start to the deadline. background: the hook was
+    backgrounded, so the queue wait runs to the deadline. The folder is a checkout with its workflows. probe: see FakeTime.
+    -> (module, the line watch_merge returned or None, clock, gh calls [(time, args)], deadline)."""
     mod = ci_wake_module()
-    clock, calls = FakeTime(), []
+    clock, calls = FakeTime(probe), []
     deadline = clock.now + budget
 
     def pr_and_rules(args):
@@ -2238,8 +2307,68 @@ def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", e
     folder = checkout_folder(CHECKOUT_DEFINES)
     with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
             mock.patch.object(mod, "shutil", fake_shutil):
-        line = mod.watch_merge(number, "", folder, deadline, lock_dir)
+        line = mod.watch_merge(number, "", folder, deadline, lock_dir, background=background)
     return mod, line, clock, calls, deadline
+
+
+def locks_held(lock_dir):
+    """The names (without .lock) of the lock files in lock_dir that another open handle holds now. A new handle asks for
+    each lock without waiting, so a lock this process holds through its own handle refuses it, as it refuses a second
+    watch. It keeps no lock: the probe drops each one at once."""
+    held = []
+    for name in sorted(os.listdir(lock_dir)) if os.path.isdir(lock_dir) else []:
+        if not name.endswith(".lock"):
+            continue
+        fd = os.open(os.path.join(lock_dir, name), os.O_RDWR)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            held.append(name[:-len(".lock")])
+        finally:
+            os.close(fd)
+    return held
+
+
+def pair_on_fakes(number, pr_at, reads_ready, background_call, foreground_call, lock_dir, runs, ends_at=None, rules=None):
+    """Two watch calls on one PR, in process on the fake clock and the fake gh, as two hook calls run in two processes. The
+    background call starts at the clock's start: background_call(mod, folder, deadline). pr_at(t): the PR that the REST reads
+    of PR `number` find t seconds after the clock's start. reads_ready(pr): True once the foreground call's state holds. The
+    foreground call, foreground_call(mod, folder, deadline), starts inside the first read that finds that state, while the
+    background call waits there, so the foreground takes its lock first. Each call gets WATCH_BUDGET from its own start.
+    runs and ends_at: as runs_gh reads them. rules: the base's rules, read at repos/O/R/rules/branches/main.
+    -> (the background call's result, the foreground call's result or None, the clock, [(seconds, locks held)] at each sleep)."""
+    mod = ci_wake_module()
+    probes = []
+    clock = FakeTime(probe=lambda c: probes.append((c.now - T0, locks_held(lock_dir))))
+    calls, started, out = [], [False], {}
+    folder = checkout_folder(CHECKOUT_DEFINES)
+
+    def route(args):
+        if args[:1] == ["workflow"]:
+            return 0, json.dumps([{"id": 1, "state": "active"}]) + "\n", ""   # no_workflows reads only that the list is not empty
+        if args[:1] != ["api"] or len(args) < 2:
+            return None
+        if args[1].endswith("/rules/branches/main"):
+            return 0, json.dumps(rules or []) + "\n", ""
+        if args[1].endswith("/pulls/" + number):
+            now_pr = pr_at(clock.now - T0)
+            if not started[0] and reads_ready(now_pr):
+                started[0] = True
+                out["foreground"] = foreground_call(mod, folder, clock.now + WATCH_BUDGET)
+            return 0, json.dumps(GH.rest_pr(now_pr)) + "\n", ""
+        return None
+
+    fake_gh = runs_gh(list(runs), clock, calls, ends_at=ends_at, routes=route)
+    with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh):
+        out["background"] = background_call(mod, folder, clock.now + WATCH_BUDGET)
+    return out.get("background"), out.get("foreground"), clock, probes
 
 
 def wait_for_on_fakes(runs, budget, ends_at=None, line=False, checkout=CHECKOUT_DEFINES, cwd=None, sha=SHA, push=False):
@@ -2258,7 +2387,7 @@ def wait_for_on_fakes(runs, budget, ends_at=None, line=False, checkout=CHECKOUT_
     deadline = clock.now + budget
     clock.result, clock.line = None, None
     with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
-            mock.patch.object(mod, "shutil", fake_shutil):
+            mock.patch.object(mod, "shutil", fake_shutil), mock.patch.dict(os.environ, home_env()):
         try:
             clock.result = mod.wait_for(sha, cwd or checkout_folder(checkout), deadline, push=push)
             raised = None
@@ -2593,12 +2722,14 @@ def after_pr_view(res):
     return [] if idx is None else res.calls[idx + 1:]
 
 
-def pins_pr_repo_after_pr_view(label, command):
-    """Run the hook from the folder, with the PR in REPO_APP. The verdict must be the PR's green run. The
-    gh calls after the pr view must include a workflow list and a run list, and each must carry -R REPO_APP."""
-    fx = fixture([pr(214, repo=REPO_APP)], [in_repo(GREEN, REPO_APP)], cwd_repo=REPO_HOME,
+def pins_pr_repo_after_pr_view(label, command, pr_fields=None, background=False):
+    """Run the hook from the folder, with the PR in REPO_APP (pr_fields: the PR as the stub reads it, by default ready).
+    background: the call ran in the background, so the watch's PR reads follow the schedule. The verdict must be the PR's
+    green run. The gh calls after the pr view must include a workflow list and a run list, and each must carry -R REPO_APP."""
+    fx = fixture([pr_fields or pr(214, repo=REPO_APP)], [in_repo(GREEN, REPO_APP)], cwd_repo=REPO_HOME,
                  workflows=[wf(repo=REPO_APP)])
-    res = run_hook(bash(command), fx, extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
+    res = run_hook(bash(command, background=background), fx, extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE},
+                   launcher=FAST_SLEEP_LAUNCHER if background else None)
     expect_verdict(label, res, "green")
     after = after_pr_view(res)
     kinds = [GH.strip_repo(c)[:2] for c in after]
@@ -2610,7 +2741,12 @@ def pins_pr_repo_after_pr_view(label, command):
 
 
 def case_url_selector_pins_pr_repo_on_later_calls():
+    """A URL selector with no -R names the PR's own repo on every later call. Two rows: a foreground call on a ready PR,
+    and a background call on a PR that reads draft at its first read and ready at its second, so the watch's later PR
+    reads come from the schedule. They name the URL's repo, never the folder's."""
     pins_pr_repo_after_pr_view("URL selector, no -R", "gh pr ready " + URL_APP)
+    pins_pr_repo_after_pr_view("background URL selector, no -R, PR ready at its second read", "gh pr ready " + URL_APP,
+                               pr_fields=dict(pr(214, draft=True, repo=REPO_APP), turns_ready_at_read=2), background=True)
 
 
 def case_gh_repo_prefix_pins_pr_repo_on_later_calls():
@@ -2892,6 +3028,38 @@ def case_gh_json_passes_its_timeout_to_gh():
     got, err = call(timeout=5)
     check("gh_json(timeout=5): a failed read with no `gone` text still raises Unknown",
           isinstance(err, mod.Unknown), "err=%r" % (err,))
+
+
+def write_gh_stub(path, who):
+    """A POSIX sh gh stand-in at path. It prints which stub ran and the CLAUDECODE it was given."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write('#!/bin/sh\necho "%s CLAUDECODE=${CLAUDECODE-unset}"\n' % who)
+    os.chmod(path, 0o755)
+
+
+def case_gh_call_runs_the_app_shim_not_a_gh_on_path_with_claudecode_set():
+    """The watch's gh call runs the App shim at HOME/.claude/bin/gh, not a gh earlier on PATH, and the child gets CLAUDECODE=1
+    when the caller has none (the shim steps aside without it). hooks/test_nowindow.py pins resolve_program, which finds the
+    shim; this pins the call that uses it. POSIX only: resolve_program skips the shim on Windows. In process, on two stub
+    folders: HOME's shim, and a gh on PATH."""
+    label = "gh call with HOME's shim and a gh on PATH"
+    if os.name == "nt":
+        SKIPPED.append(label)   # the shim is not looked up on Windows: named in the end-of-run summary, not counted as a pass
+        print("SKIP  %s: not run on Windows, where the shim is not looked up" % label)
+        return
+    home, other = os.path.join(TMP, "shim-home"), os.path.join(TMP, "shim-path")
+    write_gh_stub(os.path.join(home, ".claude", "bin", "gh"), "shim")
+    write_gh_stub(os.path.join(other, "gh"), "path")
+    mod = load_module()
+    with mock.patch.dict(os.environ, {"HOME": home, "PATH": other + os.pathsep + os.environ.get("PATH", "")}):
+        os.environ.pop("CLAUDECODE", None)
+        rc, out, err = mod.gh(["api", "x"], None)
+    got = out.strip()
+    check("%s: the shim ran, not the gh on PATH" % label, got.startswith("shim "),
+          "got=%r rc=%r err=%r" % (got, rc, err))
+    check("%s: the child has CLAUDECODE=1 when the caller has none" % label, got.endswith("CLAUDECODE=1"),
+          "got=%r" % got)
 
 
 MCP_READY = "mcp__github__update_pull_request"   # the cloud's ready route: draft false marks a PR ready
@@ -3180,6 +3348,20 @@ class CostTests(unittest.TestCase):
         self.assertLess(self.mod.DEFAULT_DEADLINE, row,
                         "the watch budget %s s ends before the row timeout %s s" % (self.mod.DEFAULT_DEADLINE, row))
 
+    def test_a_background_ready_call_on_a_draft_reads_its_pr_no_more_than_the_schedule_allows(self):
+        """The cost of the background ready wait (rule outcomes-mechanize-rules): a backgrounded `gh pr ready 12` on a PR
+        that stays draft reads the PR on the pauses schedule until the watch's own deadline. The most reads that allows is
+        the schedule's count, pr_read_schedule: one at launch, one after each gap, and one at the deadline. The reads never
+        exceed that, the last one is at the deadline, and no run is read."""
+        code, emitted, clock, calls = main_on_fakes(bash("gh pr ready 12", background=True), lambda n: pr(12, draft=True))
+        reads = pr_read_times(calls)
+        schedule = pr_read_schedule(self.mod)
+        self.assertEqual((code, emitted), (0, []))
+        self.assertGreater(len(reads), 1, "reads=%r" % reads)
+        self.assertLessEqual(len(reads), len(schedule), "reads=%r schedule=%r" % (reads, schedule))
+        self.assertEqual(reads[-1:], [WATCH_BUDGET], "the last read is at the deadline, reads=%r" % reads)
+        self.assertEqual([a for _, a in calls if a[:1] == ["run"]], [], "no run is read")
+
 
 def post_read_faults(calls, opt_in):
     """The gh api calls in calls that send a non-GET method, unless the case set api_writes_ok. A read that gh sends
@@ -3311,6 +3493,33 @@ def case_failed_job_log_unread_still_wakes_with_one_line():
               "details=%r" % d)
         check("%s: no line of the second red job's log" % label,
               bool(d) and not any("e2e-only-marker" in x for x in d), "details=%r" % d)
+
+
+def case_refused_job_log_naming_the_escape_flag_is_read_once_more_with_it():
+    """A job-log read that gh refuses for terminal escape sequences, the refusal naming --allow-escape-sequences, is read once
+    more with that flag, and the failing lines of the retried read show. The first read never sends the flag, since an older
+    gh rejects it as unknown. In process, on a fake gh that refuses until the flag is given. The other refusals are read once:
+    case 3's refused row."""
+    label = "job log refused for escape sequences"
+    refusal = "gh: the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway"
+    mod = load_module()
+    calls = []
+
+    def fake_gh(args, cwd, timeout=None):
+        calls.append(list(args))
+        if "--allow-escape-sequences" in args:
+            return 0, LOG_UNIT, ""
+        return 1, "", refusal
+
+    runs = [{"name": "checks", "status": "completed", "conclusion": "failure", "jobs": [job_row("unit", "failure", 1002)]}]
+    with mock.patch.object(mod, "gh", fake_gh):
+        lines = mod.detail_lines(runs, None, "o/r")
+    check("%s: the first read sends no flag" % label,
+          len(calls) >= 1 and "--allow-escape-sequences" not in calls[0], "calls=%r" % calls)
+    check("%s: read once more with the flag" % label,
+          len(calls) == 2 and "--allow-escape-sequences" in calls[1], "calls=%r" % calls)
+    check("%s: the failing lines of the retried read show" % label,
+          any("test_unit.py::test_one" in x for x in lines), "lines=%r" % lines[:2])
 
 
 def case_green_and_cancelled_wakes_read_no_job_log():
@@ -3453,26 +3662,48 @@ def case_failed_job_push_run_waits_for_completion_then_new_break_wakes_with_its_
 
 
 def case_cancelled_push_run_waits_for_its_covering_run_before_it_speaks():
-    """A push run a newer push cancelled, its covering run still going: the merge tool answers unknown until the covering
-    run completes, and the watch does not wake on that answer; it asks again on the pauses schedule. Then the outcome
-    decides: superseded is silent, a new break wakes once with its line."""
+    """A push run a newer push cancelled, its covering run not yet done. Two kinds of unknown answer: the covering run still
+    going, and the merge tool's own read refused by a rate limit (its line carries the rate-limit text, with both rate-limit
+    texts in turn). The watch does not wake on either; it asks again on the pauses schedule. Then the outcome decides:
+    superseded is silent, a new break wakes once with its line."""
     superseded, new = merge_tool_outcome("RUN_SUPERSEDED"), merge_tool_outcome("RUN_NEW_BREAK")
     unknown = merge_tool_outcome("RUN_UNKNOWN")
-    if None in (superseded, new, unknown):
-        check("merge tool loads for the superseded, new break and unknown words", False, "guard_merge.merge_module() is None")
+    primary, secondary = rate_line(RATE_PRIMARY), rate_line(RATE_SECONDARY)
+    if None in (superseded, new, unknown, primary, secondary):
+        check("merge tool loads for the superseded, new break and unknown words and the rate lines", False,
+              "guard_merge.merge_module() is None")
         return
-    for final, wakes in ((superseded, False), (new, True)):
-        label = "cancelled push run, covering run still going, then %s" % final
-        env = verdict_env(final, merge_line(final), still_calls=2, still_line=COVER_STILL, fast=True)
-        res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_CANCELLED]), extra=env, launcher=VERDICT_LAUNCHER)
-        answers = [r["answer"] for r in verdict_records(env)]
-        check("%s: asked again while the covering run goes on (unknown twice), then the outcome: %r" % (label, answers),
-              len(answers) >= 3 and answers[:2] == [unknown, unknown] and answers[-1] == final, why(res))
-        check("%s: each ask gets a fresh Host (%d asks)" % (label, len(answers)), fresh_host_per_read(env), why(res))
-        if wakes:
-            expect_main_run_wake(label, res, final)
-        else:
-            expect_silent(label, res)
+    kinds = (("still going", dict(still_calls=2, still_line=COVER_STILL)),
+             ("read rate limited, primary text", dict(rate_calls=2, rate_line=primary)),
+             ("read rate limited, secondary text", dict(rate_calls=2, rate_line=secondary)))
+    for kind, unknown_calls in kinds:
+        for final, wakes in ((superseded, False), (new, True)):
+            label = "cancelled push run, covering run %s, then %s" % (kind, final)
+            env = verdict_env(final, merge_line(final), fast=True, **unknown_calls)
+            res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_CANCELLED]), extra=env, launcher=VERDICT_LAUNCHER)
+            answers = [r["answer"] for r in verdict_records(env)]
+            check("%s: asked again while unknown (twice), then the outcome: %r" % (label, answers),
+                  len(answers) >= 3 and answers[:2] == [unknown, unknown] and answers[-1] == final, why(res))
+            check("%s: each ask gets a fresh Host (%d asks)" % (label, len(answers)), fresh_host_per_read(env), why(res))
+            if wakes:
+                expect_main_run_wake(label, res, final)
+            else:
+                expect_silent(label, res)
+
+
+def case_merge_verdict_other_unknown_wakes_at_once():
+    """Control for the rate-limit re-read: a main-run unknown whose line is not a rate-limit read (the covering run is
+    absent from the page) wakes once, at its first answer. The watch asks the merge tool once and sleeps no re-read."""
+    unknown = merge_tool_outcome("RUN_UNKNOWN")
+    if unknown is None:
+        check("merge tool loads for the unknown word", False, "guard_merge.merge_module() is None")
+        return
+    label = "main run unknown, not rate limited, no covering run on the page"
+    env = verdict_env(unknown, "main run %s: unknown. no run of this commit is on the page" % SHA9, fast=True)
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_RED]), extra=env, launcher=VERDICT_LAUNCHER)
+    expect_main_run_wake(label, res, unknown)
+    check("%s: the merge tool is asked once" % label, len(verdict_calls(env)) == 1, "asks=%r" % (verdict_calls(env),))
+    check("%s: no re-read sleep is asked for" % label, reread_sleeps(env) == [], "sleeps=%r" % (reread_sleeps(env),))
 
 
 def case_cancelled_push_run_covering_run_still_going_at_the_deadline_wakes_unknown():
@@ -3692,6 +3923,122 @@ def case_push_with_no_open_draft_pr_starts_no_watch_and_reads_one_pr():
     expect_no_gh("PowerShell merge without --confirm starts no watch", res)
 
 
+# A background `git push` (run_in_background). The PostToolUse hook gets no output for it, so the payload names no pushed
+# ref. The hook takes the pushed branch's local tip at launch, re-reads the PR's head on the pauses schedule until the head
+# equals that tip, then watches the tip's run as a foreground push does. In the first case the PR's head lags the push.
+BG_PUSHES = [
+    "git push origin hook-wave-2",
+    "git push -u origin hook-wave-2",
+    "git push origin HEAD:hook-wave-2",
+]
+BG_OLD_READS = 10     # the PR's reads (its first by branch, then by number) show its old head at reads 1 to 10, the tip from 11
+BG_DEADLINE = "200"   # seconds: above the longest pause (BACKOFF_CAP), so no pause is cut short by the deadline
+BG_CUT = "3"          # seconds: a watch that never sees its tip ends at this deadline
+
+
+def tip_checkout(branch="hook-wave-2"):
+    """A checkout (its workflow files, CHECKOUT_DEFINES) that is a git repo, with `branch` naming its one commit: the local
+    tip that a background push reads at launch. -> (folder, the tip's full sha)."""
+    folder = checkout_folder(CHECKOUT_DEFINES, prefix="tip-")
+    git_run(folder, "init", "-q")
+    git_run(folder, "add", ".github")
+    git_run(folder, "-c", "user.name=ci-wake-test", "-c", "user.email=ci-wake-test@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "-q", "-m", "tip")
+    git_run(folder, "branch", branch)
+    return folder, git_run(folder, "rev-parse", "--verify", branch + "^{commit}")
+
+
+def background_push(command, folder):
+    """The PostToolUse payload of `command` run in the background, in `folder`. Its streams are empty, so the payload
+    names no pushed ref."""
+    return dict(bash(command, background=True), cwd=folder,
+                tool_response={"stdout": "", "stderr": "", "interrupted": False})
+
+
+def is_pr_read(plain, number=12, branch="hook-wave-2"):
+    """True for a read of PR `number` by its number, or of the open PR of head `branch` by its list (head=OWNER:BRANCH).
+    The words are the ones the fixture's head_reads counts (GH.pull_number, GH.list_branch): read_pr sends the list call as
+    `api -X GET repos/O/R/pulls -F head=...`, so the path is not always the second word."""
+    if plain[:1] != ["api"]:
+        return False
+    if GH.pull_number(plain) == str(number):
+        return True
+    return GH.list_branch(plain) == branch and any(w.startswith("repos/") and w.split("/")[3:] == ["pulls"] for w in plain)
+
+
+def pr_reads_before_watch(res):
+    """The reads of the PR made before the watch's first run call: the first by branch, the re-reads by number."""
+    n = 0
+    for c in map(GH.strip_repo, res.calls):
+        if c[:1] == ["run"]:
+            break
+        n += is_pr_read(c)
+    return n
+
+
+def case_background_push_watches_the_tip_once_the_pr_head_shows_it():
+    """A `git push` run in the background starts its draft PR's watch on the local tip of the pushed branch. The hook takes
+    the tip at launch, re-reads the PR's head on the pauses schedule until the head equals the tip, then watches the tip's
+    run as a foreground push does. The PR's reads show the old head (OLD_PUSH_SHA, with a red run OLD_RED on it) at reads 1
+    to 10 and the tip from read 11, so a watch that takes the first head read wakes red on the old sha7. The sleeps before
+    the re-reads are the first ten gaps of pauses(). Red today: a push with no output starts no watch."""
+    import itertools
+    expected = list(itertools.islice(ci_wake_module().pauses(), BG_OLD_READS))
+    for command in BG_PUSHES:
+        label = "background %s" % command
+        folder, tip = tip_checkout()
+        env = dict(verdict_env("", "", fast=True), CI_WAKE_DEADLINE=BG_DEADLINE)   # the sleep log and cap; no merge verdict asked
+        lagging = dict(pr(12, draft=True, sha=tip), head_before=OLD_PUSH_SHA, head_until_read=BG_OLD_READS + 1)
+        res = run_hook(background_push(command, folder), fixture([lagging], [dict(GREEN, headSha=tip), OLD_RED]),
+                       extra=env, launcher=VERDICT_LAUNCHER)
+        expect_verdict(label, res, "green", sha7=tip[:7])
+        expect_watch(label, res, ["901"])
+        check("%s: the PR is read until it shows the tip, at least %d reads before the watch" % (label, BG_OLD_READS + 1),
+              pr_reads_before_watch(res) >= BG_OLD_READS + 1, why(res))
+        got = reread_sleeps(env, caller="read_until")
+        check("%s: the pauses asked for are the first %d gaps of pauses()" % (label, BG_OLD_READS),
+              got[:BG_OLD_READS] == expected, "got=%r want=%r" % (got[:BG_OLD_READS], expected))
+
+
+def case_background_push_whose_tip_never_reaches_the_pr_ends_silent():
+    """Control, green on the old code: a background push whose tip never shows on the PR ends silent, with no output and no
+    run read, as the CI-wait decision (ci-wait-reads-run-status) says: the watch ends silent when the deadline passes. The PR
+    keeps its old head (OLD_PUSH_SHA, with the red run OLD_RED on it), and the tip's run is green in the fixture. A watch that
+    took the tip's run without the PR's head showing the tip would wake green on the tip, which the PR does not yet show, so
+    the case goes red for that watch."""
+    folder, tip = tip_checkout()
+    fx = fixture([pr(12, draft=True, sha=OLD_PUSH_SHA)], [OLD_RED, dict(GREEN, headSha=tip)])
+    res = run_hook(background_push("git push origin hook-wave-2", folder), fx, launcher=FAST_SLEEP_LAUNCHER,
+                   extra={"CI_WAKE_DEADLINE": BG_CUT})
+    expect_silent("background push, tip never on the PR", res)
+    expect_no_watch("background push, tip never on the PR", res)
+
+
+def case_background_push_that_starts_no_watch():
+    """Control, green on the old code: a background push the hook cannot watch starts no watch: no output and no run read.
+    A source that is not a local ref makes at most one gh call, the PR read by branch. A push after a commit in the same
+    command (the tip moves) or after `cd -` (the folder moves) makes no gh call at all: the walk stops before any read. The
+    PR's head is the tip and its run is green, so a walk that goes on past either break would watch and wake green."""
+    folder, tip = tip_checkout()
+
+    def fire(command):
+        return run_hook(background_push(command, folder), fixture([pr(12, draft=True, sha=tip)], [dict(GREEN, headSha=tip)]),
+                        launcher=FAST_SLEEP_LAUNCHER, extra={"CI_WAKE_DEADLINE": BG_CUT})
+
+    for command in ("git push origin no-such-branch:hook-wave-2", "git push -u origin no-such-branch:hook-wave-2"):
+        label = "background %s" % command
+        res = fire(command)
+        expect_silent(label, res)
+        expect_no_watch(label, res)
+        check("%s: at most one gh call, the PR read by branch" % label, branch_read_only(res), why(res))
+    for command in ("git commit -m x && git push origin hook-wave-2", "cd - && git push origin hook-wave-2"):
+        label = "background %s" % command
+        res = fire(command)
+        expect_silent(label, res)
+        expect_no_watch(label, res)
+        expect_no_gh(label, res)
+
+
 def case_merge_verdict_host_holds_the_ignore_list_read_from_origin_main():
     """The merge watch's verdict Host carries merge.ignoreChecks from the stamp on origin's main: the fake verdict logs the
     ignore list it was handed, and the list holds `pages`, so a pages run is left out of the verdict (merge/merge.py
@@ -3717,9 +4064,10 @@ def case_merge_watch_unreadable_merge_config_wakes_once_as_unknown_with_no_verdi
 
 def case_hung_pages_run_beside_green_checks_run_ends_green_and_reads_the_config_once():
     """A pages run of the merge commit that hangs (in progress, never completing) beside a green checks run. merge.ignoreChecks
-    names pages, so the watch leaves that run out of its wait and of its verdict: the checks run ends the watch green, silent,
-    exit 0, and not unknown at the deadline the hung run would reach. The verdict is asked three times (two still going), each
-    with pages ignored, and the merge config is read once for the watch, not once per verdict read."""
+    names pages, so the watch leaves that run out of its wait and of its verdict: the checks run ends the watch green, which
+    wakes once with the green verdict line (exit 2), and not unknown at the deadline the hung run would reach. The verdict is
+    asked three times (two still going), each with pages ignored, and the merge config is read once for the watch, not once
+    per verdict read."""
     green = merge_tool_outcome("RUN_GREEN")
     if green is None:
         check("merge tool loads for the green word", False, "guard_merge.merge_module() is None")
@@ -3730,7 +4078,7 @@ def case_hung_pages_run_beside_green_checks_run_ends_green_and_reads_the_config_
     env = verdict_env(green, merge_line(green), still_calls=2, still_line=still, fast=True)
     res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN, hung]), extra=dict(env, CI_WAKE_DEADLINE="8"),
                    launcher=VERDICT_LAUNCHER)
-    expect_silent("hung pages run beside a green checks run", res)
+    expect_main_run_wake("hung pages run beside a green checks run", res, green)
     check("hung pages run beside a green checks run: only the checks run is watched, the pages run never is",
           watched(res) == [str(PUSH_GREEN["databaseId"])], why(res))
     recs = verdict_records(env)
@@ -3744,31 +4092,33 @@ def case_hung_pages_run_beside_green_checks_run_ends_green_and_reads_the_config_
 
 def case_merge_confirm_watches_the_push_run_of_the_merge_commit():
     """`merge N --confirm` on a merged PR watches the push run of the merge commit, not the PR head: one REST read of
-    the PR, one status read of the push run, and the merge tool judges the merge commit's sha. A green push run ends the
-    watch silently, though its all-jobs-passed job is skipped on a push."""
+    the PR, one status read of the push run, and the merge tool judges the merge commit's sha. A green push run wakes once
+    with the green verdict line (exit 2), though its all-jobs-passed job is skipped on a push."""
     shapes = [(bash, MERGE_CMD), (bash, "~/.claude/bin/merge 4399 --confirm"), (powershell, MERGE_CMD)]
     for tool, command in shapes:
         label = "%s (%s tool)" % (command, "PowerShell" if tool is powershell else "Bash")
         env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
         res = run_hook(tool(command), fixture([MERGED_PR], [PUSH_GREEN]), extra=env, launcher=VERDICT_LAUNCHER)
         merge_watch_footprint(label, res, [str(PUSH_GREEN["databaseId"])])
-        expect_silent("%s: a green push run ends the watch silently" % label, res)
+        expect_main_run_wake("%s: a green push run wakes once with the green line" % label, res,
+                             merge_tool_outcome("RUN_GREEN"))
         calls = verdict_calls(env)
         check("%s: the merge tool judges the merge commit's sha, once" % label,
               len(calls) == 1 and MERGE_SHA in calls[0] and SHA not in calls[0], "calls=%r %s" % (calls, why(res)))
 
 
 def case_each_main_run_outcome_wakes_or_stays_silent():
-    """The merge tool's main-run outcomes, read by constant name, split into the five that wake a person and the four
-    that end silently. Every outcome sits in exactly one set. A wake is exit 2 with the verdict line first. A silent
-    outcome is exit 0 with no output."""
+    """The merge tool's main-run outcomes, read by constant name, split into the six that wake (green, and the five that
+    need a person) and the three that end silently (no verdict, carried, superseded). Every outcome sits in exactly one
+    set. A wake is exit 2 with the verdict line first. A silent outcome is exit 0 with no output."""
     import guard_merge
     merge = guard_merge.merge_module()
     if merge is None:
         check("merge tool loads for the outcome words", False, "guard_merge.merge_module() is None")
         return
-    wake = [merge_tool_outcome(n) for n in ("RUN_FIRST_RED", "RUN_NEW_BREAK", "RUN_UNKNOWN", "RUN_CLEARED", "RUN_DID_NOT_CLEAR")]
-    silent = [merge_tool_outcome(n) for n in ("RUN_GREEN", "RUN_NO_VERDICT", "RUN_CARRIED", "RUN_SUPERSEDED")]
+    wake = [merge_tool_outcome(n) for n in ("RUN_GREEN", "RUN_FIRST_RED", "RUN_NEW_BREAK", "RUN_UNKNOWN", "RUN_CLEARED",
+                                            "RUN_DID_NOT_CLEAR")]
+    silent = [merge_tool_outcome(n) for n in ("RUN_NO_VERDICT", "RUN_CARRIED", "RUN_SUPERSEDED")]
     outcomes = getattr(merge, "RUN_OUTCOMES", ())
     check("main-run outcomes: the wake and silent sets together are RUN_OUTCOMES, with no overlap",
           sorted(wake + silent) == sorted(outcomes) and not set(wake) & set(silent),
@@ -3959,6 +4309,68 @@ def case_queued_pr_with_no_group_run_gives_up_before_the_deadline():
           "now=%r deadline=%r" % (clock.now, deadline))
 
 
+def queued_confirm_on_fakes(background):
+    """A confirm of a queued PR on a base with a merge queue. The queue's group run shows at the sixth `run list` (150 s on
+    the pauses schedule), and the PR reads open at its first nine reads and merged at the tenth (300 s)."""
+    group = group_run(1801, 4399, "success", [job("unit", "success")])
+    group["appears_at_list"] = 6
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    return watch_merge_on_fakes([pr(4399)] * 9 + [MERGED_PR], [group], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir,
+                                background=background)
+
+
+def case_background_queued_confirm_waits_past_the_queue_window_for_the_merge():
+    """A backgrounded confirm on a base with a merge queue waits to its deadline, not the 120 s queue window. The group run
+    shows at 150 s, after the window, and the PR merges at 300 s: the watch wakes `merged as` with the merge commit's sha,
+    at 300 s."""
+    _, line, clock, calls, deadline = queued_confirm_on_fakes(background=True)
+    check("queued PR, backgrounded confirm, group run shows at 150 s: the wake is merged as the merge commit",
+          line is not None and line.startswith("PR 4399 merged as " + MERGE_SHA[:9]), "line=%r" % (line,))
+    check("queued PR, backgrounded confirm: the wake comes at the merge's read, 300 s after the start",
+          clock.now - T0 == 300, "ended at %r s" % (clock.now - T0))
+
+
+def case_foreground_queued_confirm_gives_up_at_the_queue_window():
+    """A foreground confirm on a base with a merge queue keeps the 120 s queue window. The group run shows at 150 s, after
+    the window, so the watch gives up at 120 s with no line."""
+    _, line, clock, calls, deadline = queued_confirm_on_fakes(background=False)
+    check("queued PR, foreground confirm, group run shows at 150 s: no line", line is None, "line=%r" % (line,))
+    check("queued PR, foreground confirm: gives up at the 120 s queue window", clock.now - T0 == 120,
+          "ended at %r s" % (clock.now - T0))
+
+
+def case_background_queued_confirm_takes_the_queue_lock_when_a_group_run_shows():
+    """A backgrounded confirm on a base with a merge queue holds no queue lock while no group run has shown. The group run
+    shows at the sixth list (150 s), and the watch takes the queue lock on that list, holding it to the merge. The probe reads
+    the locks at each sleep: none before 150 s, the queue lock from 150 s on."""
+    group = group_run(1801, 4399, "success", [job("unit", "success")])
+    group["appears_at_list"] = 6
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    probes = []
+    _, line, clock, calls, deadline = watch_merge_on_fakes(
+        [pr(4399)] * 9 + [MERGED_PR], [group], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir, background=True,
+        probe=lambda c: probes.append((c.now - T0, locks_held(lock_dir))))
+    before = [held for t, held in probes if t < 150]
+    after = [held for t, held in probes if t >= 150]
+    check("queued PR, backgrounded confirm: no lock is held before the group run shows (%d sleeps before 150 s)" % len(before),
+          bool(before) and all(held == [] for held in before), "held=%r" % (before,))
+    check("queued PR, backgrounded confirm: the queue lock is held from the list that shows the group run (150 s)",
+          bool(after) and all(any(n.startswith("queue-") for n in held) for held in after), "held=%r" % (after,))
+
+
+def case_foreground_queued_confirm_takes_the_queue_lock_at_its_first_poll():
+    """Control for the backgrounded queued confirm: a foreground confirm on a base with a merge queue takes the queue lock at
+    its first poll (0 s), before any group run shows, as the watch always has. No group run here, so the watch gives up at
+    the 120 s window."""
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    probes = []
+    watch_merge_on_fakes([pr(4399)], [], MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir,
+                         probe=lambda c: probes.append((c.now - T0, locks_held(lock_dir))))
+    first = probes[0] if probes else (None, [])
+    check("queued PR, foreground confirm: the queue lock is held at the first poll (%r s)" % (first[0],),
+          first[0] == 0 and any(n.startswith("queue-") for n in first[1]), "probes=%r" % (probes[:2],))
+
+
 def case_queued_pr_closed_unmerged_wakes_with_the_eject_cause():
     """PR closed and not merged on a base with a merge_queue rule, and its merge_group run failed (the queue ejected it):
     the watch wakes once, exit 2, on a line that says the PR was ejected and names the group run's failed job. A failed
@@ -3976,17 +4388,18 @@ def case_queued_pr_closed_unmerged_wakes_with_the_eject_cause():
     check("queued PR, closed unmerged: the eject line does not name the decoy's job", "other-pr-unit" not in out, why(res))
 
 
-def case_queued_pr_already_merged_at_watch_start_stays_silent():
+def case_queued_pr_already_merged_at_watch_start_watches_main():
     """PR already merged when the watch starts, on a base with a merge_queue rule: the queue, or the `merge N --confirm`
-    that starts this watch, merged it before the first read. Nothing is left to wait for, so the watch says nothing:
-    exit 0, no output. The fake merge verdict is green. The case does not choose between silence with no merge-tool
-    call and silence after a green verdict, so either fix passes it."""
+    that starts this watch, merged it before the first read. The after-merge confirm starts the main watch: its push run
+    on main is judged, and a green verdict wakes once with the green line (exit 2). The fake merge verdict is green."""
     env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
     res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN], branch_rules=MERGE_QUEUE_RULES),
                    extra=env, launcher=VERDICT_LAUNCHER)
     check("queued PR, already merged at watch start: the PR is read first",
           len(pr_reads(res, 4399)) >= 1, why(res))
-    expect_silent("queued PR, already merged at watch start", res)
+    expect_main_run_wake("queued PR, already merged at watch start", res, merge_tool_outcome("RUN_GREEN"))
+    check("queued PR, already merged at watch start: the merge tool judges the merge commit's sha, once",
+          len(verdict_calls(env)) == 1 and MERGE_SHA in verdict_calls(env)[0], why(res))
     check("queued PR, already merged at watch start: no line says merged as",
           "merged as" not in "\n".join(res.lines), why(res))
 
@@ -4025,14 +4438,14 @@ def case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued(
 
 def case_failed_rules_read_stays_silent_for_an_open_pr_and_a_merged_pr_keeps_today_s_watch():
     """The base's rules read is refused with HTTP 502. An OPEN PR stays silent, as on main: no `unknown` wake. A MERGED PR
-    keeps today's watch: the merge tool judges its push run, and a green verdict stays silent."""
+    keeps today's watch: the merge tool judges its push run, and a green verdict wakes once with the green line (exit 2)."""
     env = verdict_env("unused", "unused")
     res = run_hook(bash(MERGE_CMD), fixture([pr(4399)], [], rules_error=True), extra=env, launcher=VERDICT_LAUNCHER)
     expect_silent("queued PR, failed rules read, PR open", res)
     env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
     res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN], rules_error=True),
                    extra=env, launcher=VERDICT_LAUNCHER)
-    expect_silent("merged PR, failed rules read, green push run", res)
+    expect_main_run_wake("merged PR, failed rules read, green push run", res, merge_tool_outcome("RUN_GREEN"))
     check("merged PR, failed rules read: the merge tool judges the push run, as today",
           len(verdict_calls(env)) == 1, why(res))
 
@@ -4090,6 +4503,250 @@ def case_one_watcher_per_merge_sha():
                      extra=verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN"))))
     check("merge watch after the holder was killed (its lock is released): status read of the push run",
           watched(after) == ["930"], why(after))
+
+
+# The rate-limit reads (decision ci-wait-reads-run-status). The values are written here, not read from the hook: a name
+# missing from the hook fails a case, not a crash.
+RATE_PRIMARY = "gh: API rate limit exceeded for user ID 1234. (HTTP 403)"
+RATE_SECONDARY = "gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)"
+
+
+def rate_line(text):
+    """The merge tool's verdict line for a main-run read that a rate limit refused: main_run_verdict collapses the refusal's
+    whitespace and ends the line with UNKNOWN_CITE, after the outcome word. Both are read from the merge tool by name.
+    None when the tool does not load."""
+    import guard_merge
+    merge = guard_merge.merge_module()
+    if merge is None:
+        return None
+    return "main run %s: %s. %s %s" % (SHA9, merge.RUN_UNKNOWN, " ".join(text.split()), merge.UNKNOWN_CITE)
+
+
+
+def pr_read_times(calls):
+    """The times of each REST read of PR 12 in a fake-gh call log, relative to the clock's start."""
+    return [t - T0 for t, a in calls if a[:1] == ["api"] and len(a) > 1 and a[1].endswith("/pulls/12")]
+
+
+def pr_read_schedule(mod, deadline=WATCH_BUDGET):
+    """The times, from the clock's start, of the PR reads a watch that never ends early makes: one at launch, then one
+    after each `pauses` gap, and one at the deadline. The most reads a background ready call on a draft can make."""
+    gaps = mod.pauses()
+    times, t = [0.0], 0.0
+    while t < deadline:
+        t = min(t + next(gaps), deadline)
+        times.append(t)
+    return times
+
+
+def main_on_fakes(payload, pr_at, runs=(), budget=WATCH_BUDGET, rate_limited_reads=0):
+    """Run the hook's main() in process, as one hook call, on the fake clock and the fake gh. payload: the hook's stdin
+    without its cwd (a checkout with its workflows is given). pr_at(n): the PR that REST read n of PR 12 finds, n counting
+    every read from 1, the failed ones too. rate_limited_reads: the first that many reads of PR 12 fail with the primary
+    rate-limit text. runs: the fixture runs, as runs_gh reads them. budget: seconds from the clock's start to the deadline.
+    -> (exit code, the lines the hook emitted, clock, gh calls [(time, args)])."""
+    mod = ci_wake_module()
+    clock, calls, emitted, reads = FakeTime(), [], [], [0]
+
+    def route(args):
+        if args[:1] == ["workflow"]:
+            return 0, json.dumps([{"id": 1, "state": "active"}]) + "\n", ""   # no_workflows reads only that the list is not empty
+        if args[:1] == ["api"] and len(args) > 1 and args[1].endswith("/pulls/12"):
+            reads[0] += 1
+            if reads[0] <= rate_limited_reads:
+                return 1, "", RATE_PRIMARY
+            return 0, json.dumps(GH.rest_pr(pr_at(reads[0]))) + "\n", ""
+        return None
+
+    def fake_emit(lines):
+        got = [x for x in lines if x]
+        emitted.extend(got)
+        return 2 if got else 0
+
+    fake_gh = runs_gh(list(runs), clock, calls, routes=route)
+    fake_shutil = types.SimpleNamespace(which=lambda name, *a, **kw: None)
+    env = dict(home_env(), CI_WAKE_DEADLINE=str(budget), CI_WAKE_LOCK_DIR=tempfile.mkdtemp(prefix="main-lock-", dir=TMP))
+    text = json.dumps(dict(payload, cwd=checkout_folder(CHECKOUT_DEFINES)))
+    with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
+            mock.patch.object(mod, "shutil", fake_shutil), mock.patch.object(mod, "emit", fake_emit), \
+            mock.patch.object(sys, "stdin", io.StringIO(text)), mock.patch.dict(os.environ, env):
+        code = mod.main()
+    return code, emitted, clock, calls
+
+
+def case_watch_run_rate_limited_reads_keep_going_to_the_deadline():
+    """Every status read fails with the primary rate-limit text. A rate-limited read does not end the wait: the watch keeps
+    reading on the pauses schedule until a read works or the deadline passes. At the deadline it is Unknown, and its reason
+    names the rate limit. Reads stay 30 s or more apart, and none falls at or past the deadline."""
+    label = "watch_run, every status read rate limited (primary text)"
+    mod, raised, clock, calls, direct = watch_run_on_fakes([(1, "", RATE_PRIMARY)], 3600)
+    times, detail = read_times(calls), watch_detail(raised, clock, calls, direct)
+    check("%s: ends in Unknown, and the reason names the rate limit" % label,
+          isinstance(raised, mod.Unknown) and "rate limit" in str(raised), detail)
+    check("%s: keeps reading past the second read" % label, len(times) > 2, detail)
+    check("%s: the clock ends at the deadline, where the last pause ends" % label, clock.now == T0 + 3600, detail)
+    check("%s: reads stay 30 s or more apart" % label, spaced(times), detail)
+    check("%s: no read at or past the deadline" % label, all(t < T0 + 3600 for t in times), detail)
+
+
+def case_watch_run_secondary_rate_limit_then_a_good_read_completes():
+    """Three status reads fail with the secondary rate-limit text, then one reads completed. The wait does not end at the
+    first failure: the watch returns with no Unknown after four status reads of run 7 and no other gh call."""
+    label = "watch_run, three secondary rate-limit reads, then completed"
+    replies = [(1, "", RATE_SECONDARY)] * 3 + [status_reply("completed")]
+    mod, raised, clock, calls, direct = watch_run_on_fakes(replies, 3600)
+    detail = watch_detail(raised, clock, calls, direct)
+    check("%s: returns, no Unknown" % label, raised is None, detail)
+    check("%s: four status reads of run 7, and no other gh call" % label, only_polls(calls, 4), detail)
+
+
+def case_foreground_ready_rate_limited_pr_read_keeps_reading_then_green():
+    """A foreground `gh pr ready 12` whose first two PR reads fail with the primary rate limit. The watch keeps reading the
+    PR until a read works (the third, which reads ready), then watches the head: the line is green on sha7."""
+    code, emitted, clock, calls = main_on_fakes(bash("gh pr ready 12"), lambda n: pr(12, draft=(n < 3)), runs=[GREEN],
+                                                rate_limited_reads=2)
+    label = "gh pr ready 12, PR reads rate limited twice"
+    check("%s: exit 2, the green CI line on sha7" % label,
+          code == 2 and bool(emitted) and emitted[0].startswith("CI green on %s" % SHA7), "code=%r lines=%r" % (code, emitted))
+    check("%s: the PR is read three times" % label, len(pr_read_times(calls)) == 3,
+          "reads=%r" % pr_read_times(calls))
+
+
+def case_background_ready_on_a_draft_reads_the_pr_to_the_deadline_then_ends_silent():
+    """A backgrounded `gh pr ready 12` on a PR that stays draft: the watch re-reads the PR on the pauses schedule until the
+    watch's own deadline, then ends silent. Its reads are the schedule (pr_read_schedule), and it reads no run."""
+    label = "background gh pr ready 12, PR stays draft"
+    code, emitted, clock, calls = main_on_fakes(bash("gh pr ready 12", background=True), lambda n: pr(12, draft=True),
+                                                runs=[GREEN])
+    reads, schedule = pr_read_times(calls), pr_read_schedule(ci_wake_module())
+    check("%s: exit 0, no output" % label, code == 0 and emitted == [], "code=%r lines=%r" % (code, emitted))
+    check("%s: the PR is read at each schedule time, to the deadline" % label, reads == schedule,
+          "reads=%r schedule=%r" % (reads, schedule))
+    check("%s: the watch ends at the deadline, %d s after its start" % (label, WATCH_BUDGET),
+          clock.now == T0 + WATCH_BUDGET, "ended at %r s" % (clock.now - T0))
+    check("%s: no run is read" % label, not any(a[:1] == ["run"] for _, a in calls),
+          "calls=%r" % [a for _, a in calls])
+
+
+def case_background_ready_that_reads_ready_after_600_s_is_watched():
+    """A backgrounded `gh pr ready 12` on a PR that reads draft until its first read at or after 1300 s, then ready. The
+    wait does not end at 600 s: the watch reads the PR ready, watches the head, and wakes the green CI line on sha7."""
+    schedule = pr_read_schedule(ci_wake_module())
+    ready_read = next(n for n, t in enumerate(schedule, 1) if t >= 1300)
+    label = "background gh pr ready 12, PR ready at read %d (%d s)" % (ready_read, schedule[ready_read - 1])
+    code, emitted, clock, calls = main_on_fakes(bash("gh pr ready 12", background=True),
+                                                lambda n: pr(12, draft=(n < ready_read)), runs=[GREEN])
+    check("%s: exit 2, the green CI line on sha7" % label,
+          code == 2 and bool(emitted) and emitted[0].startswith("CI green on %s" % SHA7), "code=%r lines=%r" % (code, emitted))
+
+
+def case_background_ready_watches_the_head_once_the_pr_reads_ready():
+    """A backgrounded `gh pr ready 12` on a PR that reads draft at its first two reads: the watch re-reads the PR on the
+    pauses schedule until its third read, which reads ready, then watches the head. Run 901 is green, so the line is the
+    green CI line on sha7, and run 901 is the only run read."""
+    label = "background gh pr ready 12, PR ready at its third read"
+    res = run_hook(bash("gh pr ready 12", background=True), fixture([dict(pr(12, draft=True), turns_ready_at_read=3)], [GREEN]),
+                   launcher=FAST_SLEEP_LAUNCHER)
+    check("%s: exit 2, the green CI line on sha7" % label,
+          res.rc == 2 and not res.hung and first_line(res).startswith("CI green on %s" % SHA7), why(res))
+    check("%s: the PR is read three times" % label, len(pr_reads(res, 12)) == 3, why(res))
+    check("%s: run 901 is the only run watched" % label, watched(res) == [str(GREEN["databaseId"])], why(res))
+
+
+def case_background_ready_ends_silent_when_the_pr_closes():
+    """A backgrounded `gh pr ready 12` on a PR that is closed at its second read: the watch ends silent at that read, with
+    no run listed and no run watched. Two rows: a PR closed while still draft, and a PR that reads ready and closed at its
+    second read (a closed PR that is not draft ends silent too)."""
+    rows = [("background gh pr ready 12, PR closed at its second read, still draft",
+             dict(pr(12, draft=True), closes_at_read=2)),
+            ("background gh pr ready 12, PR ready and closed at its second read",
+             dict(pr(12, draft=True), turns_ready_at_read=2, closes_at_read=2))]
+    for label, fields in rows:
+        res = run_hook(bash("gh pr ready 12", background=True), fixture([fields], [GREEN]), launcher=FAST_SLEEP_LAUNCHER)
+        expect_silent(label, res)
+        check("%s: the PR is read exactly twice" % label, len(pr_reads(res, 12)) == 2, why(res))
+        check("%s: no run is listed or watched" % label, count(res, "run", "list") == 0 and watched(res) == [], why(res))
+
+
+def case_background_merge_ready_watches_the_head_then_says_the_next_step():
+    """A backgrounded `merge 12 --ready` on a PR that reads draft at its first read and ready at its second: the watch
+    re-reads the PR on the pauses schedule, then watches the head. Green wakes with the CI line and the next step, `run merge
+    12 --confirm`."""
+    label = "background merge 12 --ready, PR ready at its second read"
+    res = run_hook(bash("merge 12 --ready", background=True), fixture([dict(pr(12, draft=True), turns_ready_at_read=2)], [GREEN]),
+                   launcher=FAST_SLEEP_LAUNCHER)
+    check("%s: exit 2, the green CI line on sha7 names the next step" % label,
+          res.rc == 2 and not res.hung and first_line(res).startswith("CI green on %s" % SHA7)
+          and "run merge 12 --confirm" in first_line(res), why(res))
+
+
+def case_background_merge_confirm_waits_for_the_merge_then_judges_main():
+    """A backgrounded `merge 4399 --confirm` on a base with no merge queue: the PR reads open at its first read and merged
+    at its second. The watch waits for MERGED inside the window, then runs the merge watch: the merge tool judges the merge
+    commit once, and a new break wakes with its verdict line."""
+    new = merge_tool_outcome("RUN_NEW_BREAK")
+    if new is None:
+        check("merge tool loads for the new break word", False, "guard_merge.merge_module() is None")
+        return
+    label = "background merge 4399 --confirm, PR merged at its second read"
+    env = verdict_env(new, merge_line(new), fast=True)
+    res = run_hook(bash(MERGE_CMD, background=True), fixture([flip_pr(4399, 2)], [PUSH_RED]), extra=env,
+                   launcher=VERDICT_LAUNCHER)
+    expect_main_run_wake(label, res, new)
+    check("%s: the merge tool judges the merge commit's sha, once" % label,
+          len(verdict_calls(env)) == 1 and MERGE_SHA in verdict_calls(env)[0], why(res))
+
+
+def case_background_ready_on_a_draft_holds_no_lock_then_the_foreground_ready_wakes_once():
+    """A backgrounded `gh pr ready 12` on a draft holds no lock while it waits. The PR reads ready at 1300 s, and a foreground
+    `gh pr ready 12` starts then: it takes the PR's lock and watches with its own budget. The background call finds that lock
+    held when it reads ready, so it ends silent. The run is green at 3400 s, past the background call's deadline (3300 s), so
+    only a watch with its own deadline wakes green. One wake in total."""
+    label = "background ready on a draft, foreground ready at 1300 s, run green at 3400 s"
+    lock_dir = tempfile.mkdtemp(prefix="ready-pair-lock-", dir=TMP)
+    bg, fg, clock, probes = pair_on_fakes(
+        "12", lambda t: pr(12, draft=t < 1300), lambda p: not p["isDraft"],
+        lambda mod, folder, deadline: mod.watch_pr("12", "", folder, deadline, lock_dir, background=True),
+        lambda mod, folder, deadline: mod.watch_pr("12", "", folder, deadline, lock_dir),
+        lock_dir, [GREEN], ends_at={GREEN["databaseId"]: 3400})
+    early = [held for t, held in probes if t < 1300]
+    check("%s: no lock is held while the PR reads draft (%d sleeps)" % (label, len(early)),
+          bool(early) and all(held == [] for held in early), "held=%r" % (early,))
+    check("%s: the foreground call wakes the green CI line on sha7" % label,
+          fg is not None and fg.startswith("CI green on %s" % SHA7), "background=%r foreground=%r" % (bg, fg))
+    check("%s: the background call ends silent" % label, bg is None, "background=%r" % (bg,))
+    check("%s: one wake in total" % label, [x is not None for x in (bg, fg)].count(True) == 1,
+          "background=%r foreground=%r" % (bg, fg))
+    check("%s: the foreground watch ran past the background deadline (%d s), on its own budget" % (label, WATCH_BUDGET),
+          clock.now - T0 > WATCH_BUDGET, "ended at %r s" % (clock.now - T0))
+
+
+def case_background_confirm_on_an_open_pr_holds_no_lock_then_the_foreground_confirm_wakes_once():
+    """A backgrounded `merge 4399 --confirm` on a base with no merge queue holds no lock while its PR reads open: the merge
+    commit's lock alone decides. The PR reads merged at 300 s, and a foreground confirm starts then: it takes the merge
+    commit's lock and judges main. The background call finds that lock held, so it ends silent. One wake in total: the
+    foreground call's main-run line. The merge tool's own reads are faked here (green)."""
+    import guard_merge
+    label = "background confirm on an open PR, foreground confirm once the PR reads merged (300 s)"
+    merge = guard_merge.merge_module()
+    if merge is None:
+        check("%s: the merge tool loads" % label, False, "guard_merge.merge_module() is None")
+        return
+    lock_dir = tempfile.mkdtemp(prefix="confirm-pair-lock-", dir=TMP)
+    green_line = "main run %s: green. (the merge tool's verdict, faked for this case)" % SHA9
+    with mock.patch.object(merge, "main_run_ignored", lambda sha, cwd: (set(), None)), \
+            mock.patch.object(merge, "main_run_judged", lambda sha, cwd, ignore=None: (merge.RUN_GREEN, green_line)):
+        bg, fg, clock, probes = pair_on_fakes(
+            "4399", lambda t: MERGED_PR if t >= 300 else pr(4399), lambda p: p["state"] == "MERGED",
+            lambda mod, folder, deadline: mod.watch_merge("4399", "", folder, deadline, lock_dir, background=True),
+            lambda mod, folder, deadline: mod.watch_merge("4399", "", folder, deadline, lock_dir),
+            lock_dir, [PUSH_GREEN])
+    open_probes = [held for t, held in probes if t < 300]
+    check("%s: no lock is held while the PR reads open (%d sleeps)" % (label, len(open_probes)),
+          bool(open_probes) and all(held == [] for held in open_probes), "held=%r" % (open_probes,))
+    check("%s: the foreground call wakes the main-run line" % label, fg == green_line,
+          "background=%r foreground=%r" % (bg, fg))
+    check("%s: the background call ends silent" % label, bg is None, "background=%r" % (bg,))
 
 
 def main():
@@ -4264,6 +4921,9 @@ def main():
     case_import_error_wakes_unknown()
     case_final_flush_error_wakes_unknown()
     case_background_separator_starts_each_watch()
+    case_background_push_watches_the_tip_once_the_pr_head_shows_it()
+    case_background_push_whose_tip_never_reaches_the_pr_ends_silent()
+    case_background_push_that_starts_no_watch()
     case_lock_folder_unusable_wakes_unknown()
 
     # Decision ci-wait-reads-run-status: watch_run on fakes.
@@ -4338,6 +4998,7 @@ def main():
     case_empty_selector_without_a_branch_is_unknown()
     case_read_pr_maps_rest_fields()
     case_gh_json_passes_its_timeout_to_gh()
+    case_gh_call_runs_the_app_shim_not_a_gh_on_path_with_claudecode_set()
     case_hash_number_selector_reads_the_number_route()
     case_api_reads_are_gets_unless_the_case_opts_in()
 
@@ -4346,6 +5007,7 @@ def main():
     case_failed_job_wakes_a_run_still_going()
     case_failed_job_wake_carries_the_first_red_jobs_failing_lines()
     case_failed_job_log_unread_still_wakes_with_one_line()
+    case_refused_job_log_naming_the_escape_flag_is_read_once_more_with_it()
     case_green_and_cancelled_wakes_read_no_job_log()
     case_one_job_log_read_per_watch_with_two_red_jobs()
     case_failed_job_wakes_once_and_exits()
@@ -4366,8 +5028,12 @@ def main():
     case_queued_pr_the_queue_merges_wakes_run_merge_confirm()
     case_queued_pr_still_queued_at_the_deadline_wakes_still_queued()
     case_queued_pr_with_no_group_run_gives_up_before_the_deadline()
+    case_background_queued_confirm_waits_past_the_queue_window_for_the_merge()
+    case_foreground_queued_confirm_gives_up_at_the_queue_window()
+    case_background_queued_confirm_takes_the_queue_lock_when_a_group_run_shows()
+    case_foreground_queued_confirm_takes_the_queue_lock_at_its_first_poll()
     case_queued_pr_closed_unmerged_wakes_with_the_eject_cause()
-    case_queued_pr_already_merged_at_watch_start_stays_silent()
+    case_queued_pr_already_merged_at_watch_start_watches_main()
     case_queued_pr_watch_judges_the_newest_group_run_only()
     case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued()
     case_failed_rules_read_stays_silent_for_an_open_pr_and_a_merged_pr_keeps_today_s_watch()
@@ -4379,10 +5045,22 @@ def main():
     case_failed_job_push_run_waits_for_completion_then_new_break_wakes_with_its_line()
     case_cancelled_push_run_waits_for_its_covering_run_before_it_speaks()
     case_cancelled_push_run_covering_run_still_going_at_the_deadline_wakes_unknown()
+    case_merge_verdict_other_unknown_wakes_at_once()
     case_merge_watch_rereads_sleep_on_the_pauses_schedule()
     case_merge_watch_lists_follow_the_pauses_until_its_push_run_shows()
     case_merge_watch_takes_one_lock_file()
     case_the_still_going_line_is_the_merge_tools_wording()
+    case_watch_run_rate_limited_reads_keep_going_to_the_deadline()
+    case_watch_run_secondary_rate_limit_then_a_good_read_completes()
+    case_foreground_ready_rate_limited_pr_read_keeps_reading_then_green()
+    case_background_ready_on_a_draft_reads_the_pr_to_the_deadline_then_ends_silent()
+    case_background_ready_that_reads_ready_after_600_s_is_watched()
+    case_background_ready_watches_the_head_once_the_pr_reads_ready()
+    case_background_ready_ends_silent_when_the_pr_closes()
+    case_background_merge_ready_watches_the_head_then_says_the_next_step()
+    case_background_merge_confirm_waits_for_the_merge_then_judges_main()
+    case_background_ready_on_a_draft_holds_no_lock_then_the_foreground_ready_wakes_once()
+    case_background_confirm_on_an_open_pr_holds_no_lock_then_the_foreground_confirm_wakes_once()
 
     if not cost_probe.run_class(CostTests):
         FAILS.append("CostTests")
@@ -4390,6 +5068,8 @@ def main():
 
     print()
     print("%d checks, %d failed" % (COUNT[0], len(FAILS)))
+    if SKIPPED:
+        print("%d case(s) not run on this platform: %s" % (len(SKIPPED), "; ".join(SKIPPED)))
     return 1 if FAILS else 0
 
 

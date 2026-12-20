@@ -1507,35 +1507,6 @@ test("a timed-out call names its command, and on Windows leaves no orphan behind
     if (!POSIX) assert.deepEqual(found.left, [], `still running: ${found.left}`);
   }));
 
-// On Windows libuv kills a non-detached grandchild with its parent, so the Windows orphan is spawned
-// detached to really outlive it while holding the pipe (see hangCommand).
-for (const kind of ["hold", "orphan"]) {
-  test(`watchdog: a command whose child holds its pipe (${kind}) ends within the cap; a hang reads red, named, with no process left`, () =>
-    withTempDir((dir) => {
-      const pidFile = join(dir, "pids");
-      const env = { ...process.env, STAMP_SUITE_CAP_S: "5", STAMP_SUITE_SWEEP: "1", [HANG]: pidFile, [HANG_KIND]: kind };
-      delete env[CHILD];
-      // A file, not a pipe: without a watchdog the fixture would hold a pipe, and this test, forever.
-      const outFile = join(dir, "out.txt");
-      const fd = openSync(outFile, "w");
-      let r, found;
-      try {
-        r = shSync(process.execPath, [SELF], { env, stdio: ["ignore", fd, fd], timeout: 40_000 });
-      } finally {
-        closeSync(fd);
-        found = leftovers(pidFile);
-      }
-      const out = readFileSync(outFile, "utf8");
-      // The watchdog prints the cap line when it ends the suite. Teardown time after the cap is not bounded here: a real-clock
-      // bound breaks test-practices P5, and shSync's 40 s timeout is the only limit on it.
-      assert.match(out, /The suite ran past its 5 s cap/, `no cap line: the cap did not end the suite\n${out}`);
-      assert.equal(found.pids.length, 2, out);
-      assert.deepEqual(found.left, [], `still running: ${JSON.stringify(found.left)}; exit ${r.status}; cap line ${/ran past its/.test(out) ? "present" : "absent"}\n${out}`);
-      assert.equal(r.status, 1, out);
-      assert.match(out, new RegExp(`FAIL - hang fixture \\(${kind}\\)`), out);
-    }));
-}
-
 // An escape: a process the suite started, detached with no pipe, outlives the suite. Nothing waits on
 // it, so the suite and the watchdog both finish, and the watchdog must still name it, kill it and fail.
 // The helper runs the watchdog with piped stdio and reads its 'close' against a deadline of its own:

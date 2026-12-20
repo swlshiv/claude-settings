@@ -29,11 +29,16 @@ env:
   GIT_CONFIG_KEY_1: maintenance.auto
   GIT_CONFIG_VALUE_1: "false"
 
+# Every run step goes through bin/hang-shell, which stops it only on a hang (decision hang-stop). A step with its own
+# shell: names that shell in the same line. No job and no step sets timeout-minutes (decision time-limits-end-hangs-only).
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
 jobs:
   touched:
     if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     # actions: read lets the green-head step read this pull request's earlier runs. Without it that read fails, prints an empty line, and
     # the skip never fires. A job's permissions replace the workflow's, so contents: read is named again.
     permissions:
@@ -56,7 +61,7 @@ jobs:
       # passes it for the fetches only, and the step that runs the PR's code gets none. Fetch the base by sha, then deepen until the two
       # commits share a merge base, and only then fetch it all. A fetch that fails fails the step: an unreadable diff is red, never 0.
       - name: Reach the merge base
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -94,7 +99,7 @@ jobs:
       # An empty line keeps the whole-diff pick, and so does every failed read.
       - name: Find the newest green draft head
         id: green
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -119,7 +124,7 @@ jobs:
 
       - name: Select the touched tests
         id: select
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           # Through env, never in the script text: a branch name is the PR author's text.
@@ -144,14 +149,14 @@ jobs:
       # leg, and lint/test_lane_touched_fetch.py and the draft flags of suite-seconds.json read the list.
       - name: Keep the legs this workflow runs
         id: legs
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         env:
           MATRIX: ${{ steps.select.outputs.matrix }}
         run: |
           python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("macos-latest", "ubuntu-latest", "windows-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
 
   run:
-    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 3`), and so has a guard section entry (`windows-latest, guard sections`), so each entry's check run has its own name; the merge tool reads each by its system token.
+    # A Linux or Windows shard's entry has a name (`windows-latest, shard 1 of 3`), and so has a guard section entry (`windows-latest, guard sections`), so each entry's check run has its own name; the merge tool reads each by its system token.
     name: run (${{ matrix.name || matrix.os }})
     needs: touched
     if: ${{ github.event.pull_request.draft && needs.touched.outputs.any == 'true' }}
@@ -160,7 +165,8 @@ jobs:
     # not the guard, since a fork's own copy can name the Mac's label. The guard is the repository's Actions setting that holds every
     # outside contributor's run for a maintainer (decision mac-runner-try). The Windows leg never reads the variable.
     runs-on: ${{ (matrix.os == 'macos-latest' && github.event.pull_request.head.repo.full_name == github.repository && vars.MAC_RUNS_ON) || matrix.os }}
-    # One entry per system that has tests to run: the selector leaves a system out when its list is empty.
+    # One entry for macOS and one per Linux or Windows shard that has tests to run: the selector writes no empty shard and leaves a
+    # system out when its list is empty.
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.touched.outputs.matrix) }}
@@ -174,10 +180,21 @@ jobs:
         with:
           python-version: "3.15"
 
+      # Each step below starts its hang shell as `python3`, which a Windows runner may answer with the Microsoft Store alias. A step's
+      # shell cannot vary by matrix system, so this leg puts a python3.exe beside the python.exe that setup-python put on PATH. Where
+      # python3.exe is already there (a link to python.exe), a copy would overwrite the file with itself and fail, so the copy is skipped.
+      - name: Give the Windows leg a python3
+        if: ${{ runner.os == 'Windows' }}
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" pwsh {0}
+        run: |
+          $py = (Get-Command python).Source
+          $py3 = Join-Path (Split-Path $py) 'python3.exe'
+          if (-not (Test-Path $py3)) { Copy-Item $py $py3 }
+
       # The map skill's tests load typescript from this checkout's node_modules, as mod-tests.sh does.
       - name: Install the map skill's packages
         if: ${{ contains(matrix.files, 'skills/plain-english-map/') }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       # A guard section entry carries the edited section files as env, {"GUARD_SECTIONS": "path[,path...]"} as JSON text; an entry of files
@@ -187,7 +204,7 @@ jobs:
       # Linux run step alone reads its env, so it reaches no other step.
       - name: Export the entry's env
         if: ${{ matrix.env && !contains(matrix.files, 'hooks/mutate_guard.py') }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         env:
           ENTRY_ENV: ${{ matrix.env }}
         run: |
@@ -217,7 +234,7 @@ jobs:
       # Every file runs and keeps its exit code, so a red first file hides no other. A file with no runner here is red.
       - name: Run the touched tests
         if: ${{ runner.os == 'Windows' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         env:
           FILES: ${{ matrix.files }}
           # The Windows map of path to interpreter.
@@ -241,36 +258,30 @@ jobs:
             esac
           }
           # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
-          # A file whose path holds bin/ci-job's HANG_DEFAULT_SKIP is a mutation suite, quiet for longer than that stop: it runs bare,
-          # as bin/ci-job runs it (decision hang-stop). skip is that constant, read from bin/ci-job's source with ast and never by running it.
-          # An empty read is red: an empty skip would match every path and run every file bare. buffer.write keeps a CR off the value on Windows.
-          skip=$(python -c 'import ast, sys; t = ast.parse(open("bin/ci-job", encoding="utf-8").read()); sys.stdout.buffer.write(next((n.value.value for n in t.body if isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "HANG_DEFAULT_SKIP" for x in n.targets)), "").encode())') || { echo "cannot read HANG_DEFAULT_SKIP from bin/ci-job"; exit 1; }
-          [ -n "$skip" ] || { echo "HANG_DEFAULT_SKIP in bin/ci-job reads empty"; exit 1; }
           verdict="$PWD/bin/verdict"
-          wrap=()
           run_one() {
             case "$1" in
-              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
-              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1##*/}") ;;
-              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
-              test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
+              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && "$verdict" "${cmd[@]}" "${1##*/}") ;;
+              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
+              test_*.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               # 77 is a skip: on Windows the PowerShell step below runs it.
               *.test.ps1) if [ "$RUNNER_OS" = Windows ]; then return 77; fi; echo "no PowerShell step on $RUNNER_OS"; return 1 ;;
               # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
-              *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1%%::*}" "$cls" ;;
-              *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
-              *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              # A unit `path::Class::i/n` is one shard of that class: class-shard.py checks i/n and runs it (the selector's Windows split).
+              *.py::*) unit="${1#*::}"; cls="${unit%%::*}"; shard="${unit#"$cls"}"; shard="${shard#::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" || return 1; if [ -n "$shard" ]; then "$verdict" "${cmd[@]}" .github/scripts/class-shard.py "${1%%::*}" "$cls" "$shard"; else "$verdict" "${cmd[@]}" "${1%%::*}" "$cls"; fi ;;
+              *.py) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
+              *.sh) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;
             esac
           }
           failed=0
           while IFS=$'\t' read -r f c; do
-            case "$f" in *"$skip"*) wrap=(); wrapped= ;; *) wrap=("$verdict"); wrapped=1 ;; esac
             echo "::group::$f"
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 
@@ -278,7 +289,7 @@ jobs:
       # and a step gated to the other system never runs.
       - name: Run the touched macOS tests
         if: ${{ runner.os == 'macOS' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         env:
           FILES: ${{ matrix.files }}
           # The macOS map of path to interpreter: this step runs only the files the selector listed for macOS.
@@ -302,34 +313,28 @@ jobs:
             esac
           }
           # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
-          # A file whose path holds bin/ci-job's HANG_DEFAULT_SKIP is a mutation suite, quiet for longer than that stop: it runs bare,
-          # as bin/ci-job runs it (decision hang-stop). skip is that constant, read from bin/ci-job's source with ast and never by running it.
-          # An empty read is red: an empty skip would match every path and run every file bare. buffer.write keeps a CR off the value on Windows.
-          skip=$(python -c 'import ast, sys; t = ast.parse(open("bin/ci-job", encoding="utf-8").read()); sys.stdout.buffer.write(next((n.value.value for n in t.body if isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "HANG_DEFAULT_SKIP" for x in n.targets)), "").encode())') || { echo "cannot read HANG_DEFAULT_SKIP from bin/ci-job"; exit 1; }
-          [ -n "$skip" ] || { echo "HANG_DEFAULT_SKIP in bin/ci-job reads empty"; exit 1; }
           verdict="$PWD/bin/verdict"
-          wrap=()
           run_one() {
             case "$1" in
-              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
-              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1##*/}") ;;
-              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
-              test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
+              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && "$verdict" "${cmd[@]}" "${1##*/}") ;;
+              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
+              test_*.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
-              *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1%%::*}" "$cls" ;;
-              *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
-              *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              # A unit `path::Class::i/n` is one shard of that class: class-shard.py checks i/n and runs it (the selector's Windows split).
+              *.py::*) unit="${1#*::}"; cls="${unit%%::*}"; shard="${unit#"$cls"}"; shard="${shard#::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" || return 1; if [ -n "$shard" ]; then "$verdict" "${cmd[@]}" .github/scripts/class-shard.py "${1%%::*}" "$cls" "$shard"; else "$verdict" "${cmd[@]}" "${1%%::*}" "$cls"; fi ;;
+              *.py) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
+              *.sh) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;
             esac
           }
           failed=0
           while IFS=$'\t' read -r f c; do
-            case "$f" in *"$skip"*) wrap=(); wrapped= ;; *) wrap=("$verdict"); wrapped=1 ;; esac
             echo "::group::$f"
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 
@@ -337,7 +342,7 @@ jobs:
       # the Windows PowerShell step runs it, and this leg has no PowerShell step.
       - name: Run the touched Linux tests
         if: ${{ runner.os == 'Linux' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         env:
           FILES: ${{ matrix.files }}
           # This shard's map of path to interpreter: the matrix entry holds only the files of this shard.
@@ -376,36 +381,29 @@ jobs:
             esac
           }
           # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
-          # A file whose path holds bin/ci-job's HANG_DEFAULT_SKIP is a mutation suite, quiet for longer than that stop: it runs bare,
-          # as bin/ci-job runs it (decision hang-stop). skip is that constant, read from bin/ci-job's source with ast and never by running it.
-          # An empty read is red: an empty skip would match every path and run every file bare. buffer.write keeps a CR off the value on Windows.
-          skip=$(python -c 'import ast, sys; t = ast.parse(open("bin/ci-job", encoding="utf-8").read()); sys.stdout.buffer.write(next((n.value.value for n in t.body if isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "HANG_DEFAULT_SKIP" for x in n.targets)), "").encode())') || { echo "cannot read HANG_DEFAULT_SKIP from bin/ci-job"; exit 1; }
-          [ -n "$skip" ] || { echo "HANG_DEFAULT_SKIP in bin/ci-job reads empty"; exit 1; }
           verdict="$PWD/bin/verdict"
-          wrap=()
           run_one() {
             case "$1" in
-              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
-              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1##*/}") ;;
-              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
-              test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
+              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && "$verdict" "${cmd[@]}" "${1##*/}") ;;
+              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
+              test_*.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               # 77 is a skip: the Windows PowerShell step runs a PowerShell test; this step has none.
               *.test.ps1) return 77 ;;
               # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
-              *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1%%::*}" "$cls" ;;
-              *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ${extra[@]+"${extra[@]}"} ;;
-              *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && "$verdict" "${cmd[@]}" "${1%%::*}" "$cls" ;;
+              *.py) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ${extra[@]+"${extra[@]}"} ;;
+              *.sh) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;
             esac
           }
           failed=0
           while IFS=$'\t' read -r f c; do
-            case "$f" in *"$skip"*) wrap=(); wrapped= ;; *) wrap=("$verdict"); wrapped=1 ;; esac
             echo "::group::$f"
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 
@@ -414,7 +412,7 @@ jobs:
       # pwsh run, with fixed arguments.
       - name: Run the touched PowerShell tests
         if: ${{ !cancelled() && runner.os == 'Windows' }}
-        shell: powershell
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
         env:
           FILES: ${{ matrix.files }}
           COMMANDS: ${{ needs.touched.outputs.commands_windows }}

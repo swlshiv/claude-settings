@@ -26,10 +26,12 @@ Output names pinned (the `scope` job re-exports them as job outputs):
 Run with:  python3 lint/test_ci_scope.py -v
 """
 import ast
+import fnmatch
 import json
 import os
 import re
 from collections import defaultdict
+from itertools import combinations
 import shutil
 import subprocess
 import tempfile
@@ -45,6 +47,8 @@ sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: no hook module shadows one this suite imports
 import tracked_tree  # noqa: E402  copies the script under test into a scratch tree; rm_tree removes the run folder
 import test_nowindow  # noqa: E402  the one home of the whole-repo walk's skip list (SKIP_DIRS)
+import mutate_guard  # noqa: E402  the one home of the path-call names the selector reads (_PATH_NAMES, hooks/mutate_guard.py)
+import merge_tool_copy  # noqa: E402  the merge tool's source files: merge.py and each merge/merge_*.py (testing/merge_tool_copy.py)
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser
 import test_green_head as green_reader  # noqa: E402  the one home of a checks run as the runs read lists it (checks_run)
 import test_windows_split as split  # noqa: E402  the one home of the checks.yml reader and the `if:` evaluator (eval_with)
@@ -52,8 +56,9 @@ SCRIPT = os.environ.get("CI_SCOPE") or os.path.join(HERE, "..", ".github", "scri
 JOB_FLAGS = ["checks_windows", "checks_windows_merge", "checks_windows_rest", "checks_macos", "shell_macos", "pointer_windows"]
 STEP_FLAGS = ["code", "guard", "sweep", "mods", "shoot"]
 # Flags derived from others, kept out of JOB_FLAGS so the exact-set cases below stay about the base flags:
-# checks_windows_sweep is set with checks_windows_rest. checks_guard is set when both `code` and `guard` are set, or
-# directly by the arm for actions/playwright-setup and .github/shoot (the paths checks-guard installs from).
+# checks_windows_sweep is set with checks_windows_rest, except for the waiting-page files that only a rest suite reads (the
+# script header names them). checks_guard is set when both `code` and `guard` are set, or directly by the arm for
+# actions/playwright-setup and .github/shoot (the paths checks-guard installs from).
 DERIVED_FLAGS = ["checks_windows_sweep", "checks_guard"]
 ALL = JOB_FLAGS + STEP_FLAGS
 # install_pr is not in ALL: a draft, a push and a merge group set it false, so the exact-set cases derive it with with_install_pr.
@@ -210,7 +215,8 @@ exit 1
 def run(paths, event="pull_request", base="auto", existing=(), landed=None, head_ref="", green=None,
         green_sibling=False, green_head=None, contents=None, green_contents=None, facts=None, merged=None, moves=None,
         guard_inputs=REAL_GUARD_INPUTS, scope_files=None, proven=False, modes=(), guard_set=None, rules=PLAIN_RULES, draft=False,
-        queue_proven=None, pr_action=None, runs=None, jobs=None, base_texts=None, script=None, selector_limit=None, timeout=None):
+        queue_proven=None, pr_action=None, runs=None, jobs=None, base_texts=None, script=None, selector_limit=None, hang_seconds=None,
+        timeout=None):
     """-> {name: 'true'|'false'} the script wrote. `pr_action` is PR_ACTION (a ready run's `ready_for_review`) and sets PR_HEAD to HEAD. `runs`
     is the checks workflow's run list for the reads of draft_proven (a run whose head_sha is `HEAD` gets this case's head), and `jobs` maps a
     run id to {job: conclusion}; the run that asks is GITHUB_RUN_ID 9, and PR is 7. Without `runs` that read fails. `paths` are committed on top of one base commit. `scope_files` (a list of paths), when
@@ -242,7 +248,8 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
     given; a caller's QUEUE_PROVEN never reaches the script.
     `base_texts` maps a path in `existing` to its base text, in place of "old\\n". `script` is the ci-scope.sh to run (a successor tree's
     copy, with its own hooks/mutate_guard.py stub: successor_tree). `selector_limit` sets CI_SCOPE_SELECTOR_LIMIT, the seconds the
-    selector may run; `timeout` is the test's own hang guard on the run, not a setting of the script."""
+    selector may run; `hang_seconds` sets VERDICT_HANG_SECONDS, the seconds of silence the hang stop allows (a caller's value never
+    reaches the script). `timeout` is the test's own hang guard on the run, not a setting of the script."""
     contents = contents or {}
     green_texts = {**contents, **(green_contents or {})}  # the earlier head's text: its own, else the head's
     moves = moves or {}
@@ -356,6 +363,9 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
         env.pop("CI_SCOPE_SELECTOR_LIMIT", None)  # a caller's value never reaches the script; only `selector_limit` sets it
         if selector_limit is not None:
             env["CI_SCOPE_SELECTOR_LIMIT"] = str(selector_limit)
+        env.pop("VERDICT_HANG_SECONDS", None)  # a caller's value never reaches the script; only `hang_seconds` sets it
+        if hang_seconds is not None:
+            env["VERDICT_HANG_SECONDS"] = str(hang_seconds)
         # The scope job's rules read: a stub gh first on PATH answers it from a fixture file, and the workflow's REPO and GH_TOKEN are set.
         # The stub folder sits beside the scratch repo, under the run folder, and is removed after the script runs.
         stub_dir = os.path.join(d, "..", f"gh-stub-{os.getpid()}")
@@ -515,29 +525,135 @@ def data_file_names():
     return sorted(n for n in os.listdir(os.path.join(REPO, "hooks")) if n.endswith((".json", ".md", ".txt")))
 
 
-def literal_data_reads(root, rels, names):
-    """-> {hooks/<name>: [module, ...]}: the data files in `names` that a .py module in `rels` names in a string literal. A literal
-    counts when it is the bare name (os.path.join(d, "limits.json")) or a path that ends in hooks/<name> ("hooks/route_rows.json").
-    A name inside a longer literal (a message that says "the installed precompact_handoff_prompt.md") does not count. Found by ast,
-    so a name in a comment is never seen. A docstring is skipped: it names a file, and the module need not open it."""
+def path_literals(tree, paths):
+    """-> {Constant node: [path, ...]}: each string literal of `tree` that names a path in `paths`. A literal names a path when it is
+    the path itself, the bare basename (os.path.join(d, "nightly-skip.py")), or a path that ends in /<path>. A path inside a longer
+    literal (a message that says "the installed precompact_handoff_prompt.md") names none. A docstring is skipped: it names a file,
+    and the module need not open it. Found by ast, so a name in a comment is never seen."""
+    docs = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body \
+                and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
+            docs.add(node.body[0].value)
+    found = {}
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or node in docs:
+            continue
+        for path in paths:
+            if node.value in (path, path.rsplit("/", 1)[-1]) or node.value.endswith("/" + path):
+                found.setdefault(node, []).append(path)
+    return found
+
+
+def _parsed(root, rel):
+    with open(os.path.join(root, rel), encoding="utf-8") as f:
+        return ast.parse(f.read())
+
+
+def literal_reads(root, rels, paths):
+    """-> {path: [module, ...]}: each repo path in `paths` that a .py module in `rels` names in a string literal (path_literals).
+    It serves the data files (literal_data_reads). The by-path loaders take loaded_reads."""
     found = {}
     for rel in sorted(rels):
-        if not rel.endswith(".py"):
-            continue
-        with open(os.path.join(root, rel), encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        docs = set()
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body \
-                    and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
-                docs.add(node.body[0].value)
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or node in docs:
-                continue
-            for name in names:
-                if node.value == name or node.value == "hooks/" + name or node.value.endswith("/hooks/" + name):
-                    found.setdefault("hooks/" + name, []).append(rel)
+        if rel.endswith(".py"):
+            for names in path_literals(_parsed(root, rel), paths).values():
+                for path in names:
+                    found.setdefault(path, []).append(rel)
     return {k: sorted(set(v)) for k, v in found.items()}
+
+
+# A literal whose path reaches one of LOAD_CALLS is opened or imported by its module. PATH_CALLS build a path from their arguments,
+# so a literal inside one reaches a load through it. A copy list that joins a path and hands it to shutil.copy reaches none.
+LOAD_CALLS = ("open", "Path", "spec_from_file_location")
+PATH_CALLS = mutate_guard._PATH_NAMES
+
+
+def _callee(call):
+    """-> the last name of a call's function: `open`, `join` for os.path.join, `Path` for pathlib.Path, else ''."""
+    f = call.func
+    return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+
+
+def _scoped(tree):
+    """-> (scope, node) for each node of `tree`: the scope is the def that runs the node, None at module level."""
+    stack = [(tree, None)]
+    while stack:
+        node, scope = stack.pop()
+        yield scope, node
+        inner = node if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) else scope
+        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+
+
+def _carried(expr, scope, names, seeds):
+    """-> the literals of `seeds` that `expr` carries as a path: the literal itself, a name bound to one (in `scope`, else at module
+    level), a tuple, list, starred or subscript holding one, a PATH_CALLS call over one, or a method call on one (`TOUCHED.split("/")`)."""
+    if isinstance(expr, ast.Constant):
+        return {expr} if expr in seeds else set()
+    if isinstance(expr, ast.Name):
+        return names.get((scope, expr.id)) or names.get((None, expr.id)) or set()
+    if isinstance(expr, (ast.Tuple, ast.List, ast.Set)):
+        return set().union(*(_carried(e, scope, names, seeds) for e in expr.elts))
+    if isinstance(expr, (ast.Starred, ast.Subscript)):
+        return _carried(expr.value, scope, names, seeds)
+    if isinstance(expr, ast.BinOp):
+        return _carried(expr.left, scope, names, seeds) | _carried(expr.right, scope, names, seeds)
+    if isinstance(expr, ast.Call):
+        if _callee(expr) in PATH_CALLS:
+            return set().union(*(_carried(a, scope, names, seeds) for a in expr.args))
+        if isinstance(expr.func, ast.Attribute):
+            return _carried(expr.func.value, scope, names, seeds)
+    return set()
+
+
+def _loaded_literals(tree, seeds):
+    """-> the literals of `seeds` whose value reaches a LOAD_CALLS call in `tree`. A name carries what its assignments and loop
+    iterations carry, found to a fixed point, in its own def and at module level."""
+    names, binds, calls = {}, [], []
+    for scope, node in _scoped(tree):
+        if isinstance(node, ast.Assign):
+            binds += [(scope, t.id, node.value) for t in node.targets if isinstance(t, ast.Name)]
+        elif isinstance(node, ast.AnnAssign) and node.value is not None and isinstance(node.target, ast.Name):
+            binds.append((scope, node.target.id, node.value))
+        elif isinstance(node, ast.For) and isinstance(node.target, ast.Name):
+            binds.append((scope, node.target.id, node.iter))
+        elif isinstance(node, ast.Call) and _callee(node) in LOAD_CALLS:
+            calls.append((scope, node))
+    grew = True
+    while grew:
+        grew = False
+        for scope, name, value in binds:
+            got = _carried(value, scope, names, seeds) - names.get((scope, name), set())
+            if got:
+                names[(scope, name)] = names.get((scope, name), set()) | got
+                grew = True
+    reached = set()
+    for scope, call in calls:
+        for arg in call.args + [k.value for k in call.keywords]:
+            reached |= _carried(arg, scope, names, seeds)
+    return reached
+
+
+def loaded_reads(root, rels, paths):
+    """-> {path: [module, ...]}: each repo path in `paths` that a .py module in `rels` loads by its path. A literal that names the path
+    (path_literals) counts when its value reaches a LOAD_CALLS call in that module: as an argument, through a PATH_CALLS call
+    (`os.path.join(root, *TAIL)`), a method on it, a tuple, a starred argument, or a name bound to one of these. Not followed: a
+    literal passed to a helper function, a call's return value, a module imported by name. So a message, a copy list (a join
+    handed to shutil.copy) and an unused constant name no load. Found by ast, as literal_reads is."""
+    found = {}
+    for rel in sorted(rels):
+        if rel.endswith(".py"):
+            tree = _parsed(root, rel)
+            seeds = path_literals(tree, paths)
+            for node in _loaded_literals(tree, seeds):
+                for path in seeds[node]:
+                    found.setdefault(path, []).append(rel)
+    return {k: sorted(set(v)) for k, v in found.items()}
+
+
+def literal_data_reads(root, rels, names):
+    """-> {hooks/<name>: [module, ...]}: the data files in `names` that a .py module in `rels` names in a string literal ("hooks/<name>"
+    as literal_reads counts it: the bare name, the hooks/ path, or a path that ends in hooks/<name>)."""
+    return literal_reads(root, rels, ["hooks/" + name for name in names])
 
 
 class FlagAsserts:
@@ -554,6 +670,31 @@ class FlagAsserts:
     def assertSuitesAll(self, got):
         """The suites output is `all`: every suite step runs (the scope script's fail-safe for this run)."""
         self.assertEqual(got.get("suites"), "all", f"suites must be all on this run, got {got.get('suites')!r}: {got}")
+
+
+# The hot-path rows: paths that the case table names with an arm of their own, which before that arm fell to `*)` (every flag). Each
+# string holds the flags the path's readers need; checks_guard is on where code and guard are both on. Each row is an edit
+# (existing), so a landed-dir rule never sets a flag for it. Named failure: a row sets a flag no reader of its path needs, or leaves
+# one off that a reader needs. The comment on each row names the reader that sets the flag.
+HOT_PATH_ROWS = (
+    (".github/scripts/suite-seconds.json", "code guard checks_guard"),  # GUARD_READ_FILES lists it
+    (".github/workflows/lane-touched-tests.yml", "checks_windows_merge code guard checks_guard"),  # tests/guard/s43885 reads it
+    (".github/guard-inputs.txt", "checks_windows_merge code guard checks_guard"),  # merge/test_merge.py reads it
+    (".github/workflows/cancel-on-close.yml", "code"),  # lint/test_cancel_on_close.py reads it
+    (".github/scripts/cancel_closed_pr_runs.py", "checks_windows_merge checks_windows_rest checks_windows_sweep code guard checks_guard"),  # hooks/test_nowindow.py names it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("tests/lift_line.py", "checks_windows checks_windows_rest checks_windows_sweep checks_macos code guard checks_guard"),  # hooks suites and tests/guard import it
+    ("skills/project-ops/scripts/scaffold.py", "checks_windows_merge checks_windows_rest code guard checks_guard"),  # skills/project-ops/tests/test_scaffold.py runs it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/project-ops/templates/runner-state.json", "code"),  # skills/project-ops/tests/test_runner_state.py reads it
+    ("skills/waiting-page/stale_pages.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py loads it lazily (its parse_utc import), and janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep); hooks/test_session_start.py loads it, and hooks/test_question_form.py reaches it through question_form.py: both in checks-windows-rest steps; tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/waiting-page/splice.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # stale_pages.py imports it (the two rest suites above), and export_page.py imports it: janitor/test_sweep.py (sweep, checks_windows_sweep) and test_export_page.py (shoot); tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/waiting-page/page.html", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); tests/guard/s25539 copies it; skills/waiting-page/tests/page.test.mjs (shoot)
+    ("skills/waiting-page/tests/placement_cases.json", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); skills/waiting-page/tests/page.test.mjs reads it (shoot)
+    ("skills/waiting-page/export_page.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # janitor/sweep.py loads it for SECRET_SHAPES (sweep, checks_windows_sweep, checks_windows_rest); test_export_page.py (shoot); a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/waiting-page/page_check.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py imports it, so every reader of export_page.py reads it: janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep, checks_windows_rest); hooks/test_waiting_export.py runs export_page.py by path (checks_windows_rest); test_export_page.py (shoot); the sim-test suite (shell_macos); a whole-tree suite reads every non-test .py file (DerivedRows check 1)
+    ("skills/waiting-page/check_designs.mjs", "code shoot guard checks_guard"),  # the arm's sample: test_export_page.py runs it (shoot, EXPORT_SUITE_FILES); hooks/guard_pages.py runs it (guard)
+    ("bin/ste-changed", "code"),  # actions/ste-lint/test_action.py runs it
+    ("bin/ste-changed.cmd", "code"),  # no suite runs it by name: the Windows launcher of bin/ste-changed, which actions/ste-lint/test_action.py runs
+)
 
 
 @unittest.skipUnless(BASH, "bash not on PATH")
@@ -593,17 +734,18 @@ class Scope(FlagAsserts, unittest.TestCase):
     # holds merge.py and the files GUARD_READ_FILES names, so a family file the list leaves out is missing there, and the load fails.
     # Named failure: merge.py loads a family file that GUARD_READ_FILES does not name.
     def test_every_merge_family_file_merge_loads_is_a_guard_read_file(self):
-        with open(os.path.join(HERE, "..", "merge", "merge.py"), encoding="utf-8") as handle:
-            tree = ast.parse(handle.read())
-        loaded = [node.args[0].value for node in ast.walk(tree)
-                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "load_family"
-                  and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)]
-        self.assertTrue(loaded, "merge/merge.py loads no family file with load_family, so the scope is unknown")
+        loaded = []  # (file, family name) of each load_family call in a merge tool source
+        for rel, text in merge_tool_copy.source_texts(os.path.join(HERE, "..")):
+            tree = ast.parse(text, rel)
+            loaded += [(rel, node.args[0].value) for node in ast.walk(tree)
+                       if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "load_family"
+                       and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)]
+        self.assertTrue(loaded, "no merge tool source loads a family file with load_family, so the scope is unknown")
         listed = set(guard_read_files())
-        for name in loaded:
-            with self.subTest(name=name):
+        for rel, name in loaded:
+            with self.subTest(file=rel, name=name):
                 self.assertIn("merge/" + name, listed,
-                              f"merge/merge.py loads {name} with load_family, but GUARD_READ_FILES does not name merge/{name}: "
+                              f"{rel} loads {name} with load_family, but GUARD_READ_FILES does not name merge/{name}: "
                               "a copied guard tree has no such file, so the load fails")
 
     # hooks/guard.py role_agent_keys reads every top-level agents/*.md of the checkout, and ci-scope.sh's arm names only today's ten. So an
@@ -661,12 +803,39 @@ class Scope(FlagAsserts, unittest.TestCase):
             with self.subTest(path=p):
                 self.assertFlags(run([p]), want_true=ALL + DERIVED_FLAGS)
 
+    # The unmapped path, and two siblings that no hot-path row names, so each must still fall to `*)`: .github/scripts/zz-new.py sits
+    # beside the rows' files, and skills/roadmap/build.py is the one `skills/*/*.py` would catch (its shoot flag would drop). Each path
+    # runs alone: one run unions the flags of its paths, so one path's drop would hide behind another's full set.
     def test_unmapped_path_runs_everything(self):
         for event in ("pull_request", "merge_group"):
-            with self.subTest(event=event):
-                got = run(["zz-unmapped/blob.bin"], event=event)
-                self.assertFlags(got, want_true=ALL)
-                self.assertSuitesAll(got)  # fail-safe: a path no table row names runs every suite
+            for path in ("zz-unmapped/blob.bin", ".github/scripts/zz-new.py", "skills/roadmap/build.py"):
+                with self.subTest(event=event, path=path):
+                    got = run([path], event=event)
+                    self.assertFlags(got, want_true=ALL)
+                    self.assertSuitesAll(got)  # fail-safe: a path no table row names runs every suite
+
+    def test_each_hot_path_row_sets_its_readers_flags(self):
+        names = ALL + DERIVED_FLAGS
+        for path, flags in HOT_PATH_ROWS:
+            want = set(flags.split())
+            with self.subTest(path=path):
+                got = run([path], existing=[path])
+                self.assertEqual([n for n in names if n not in got], [], f"{path}: the script writes no output for these flags")
+                true = {n for n in names if got[n] == "true"}
+                self.assertEqual(true - want, set(), f"{path}: sets flags that none of its readers needs")
+                self.assertEqual(want - true, set(), f"{path}: leaves off a flag that one of its readers needs")
+
+    # .github/guard-inputs.txt lists the files the guard suite reads, one glob per line. A hot-path row whose path a glob matches must
+    # carry `guard`. The list is read from the checkout, not copied. Named failure: the list gains a glob for a row that has no guard.
+    def test_each_hot_path_row_a_guard_input_matches_carries_guard(self):
+        with open(os.path.join(HERE, "..", GUARD_INPUTS_REL), encoding="utf-8") as f:
+            globs = [s for s in (line.split("#", 1)[0].strip() for line in f) if s]
+        self.assertTrue(globs, f"{GUARD_INPUTS_REL} holds no glob, so the rows cannot be checked against it")
+        matched = [(p, flags) for p, flags in HOT_PATH_ROWS if any(fnmatch.fnmatchcase(p, g) for g in globs)]
+        self.assertTrue(matched, f"no hot-path row matches a glob of {GUARD_INPUTS_REL}, so the check would pass with nothing to check")
+        for path, flags in matched:
+            with self.subTest(path=path):
+                self.assertIn("guard", flags.split(), f"{path} matches a glob of {GUARD_INPUTS_REL}, so its row must carry guard: {flags}")
 
     def test_unreadable_diff_runs_everything(self):
         bogus = "f" * 40
@@ -689,14 +858,17 @@ class Scope(FlagAsserts, unittest.TestCase):
 
     # Map gaps found in review: each path is read by a suite in another job.
     def test_merge_tool_change_turns_on_the_suites_that_load_it(self):
-        # merge.py loads merge/merge_lane_lint.py (decision merge-split-by-family), so the sibling sets merge.py's flags, new file and edit alike.
+        # merge.py loads each family file beside it (decision merge-split-by-family), so each family file sets merge.py's flags, new file and
+        # edit alike. The arm matches merge/merge_*.py, so a family file the arm left out would fall to the catch-all and lose these flags.
         want = run(["merge/merge.py"])
         self.assertFlags(want, want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
-        with self.subTest(path="merge/merge_lane_lint.py", existing=False):
-            self.assertEqual(run(["merge/merge_lane_lint.py"]), want)
-        with self.subTest(path="merge/merge_lane_lint.py", existing=True):
-            self.assertEqual(run(["merge/merge_lane_lint.py"], existing=["merge/merge_lane_lint.py"]),
-                             run(["merge/merge.py"], existing=["merge/merge.py"]))
+        family = [rel for rel in merge_tool_copy.source_files(os.path.join(HERE, "..")) if rel != "merge/merge.py"]
+        self.assertTrue(family, "source_files lists no family file beside merge.py, so the loop below checks none")
+        for path in family:
+            with self.subTest(path=path, existing=False):
+                self.assertEqual(run([path]), want)
+            with self.subTest(path=path, existing=True):
+                self.assertEqual(run([path], existing=[path]), run(["merge/merge.py"], existing=["merge/merge.py"]))
 
     def test_layout_change_turns_on_the_guard_and_merge_suites(self):
         for path in ("lint/layout.json", "lint/layout.py"):
@@ -1107,6 +1279,29 @@ class Scope(FlagAsserts, unittest.TestCase):
             self.fail("shoot stays off when a pull request changes only one of these export suite files, "
                       "so the suite is skipped:\n  " + "\n  ".join(missing))
 
+    # janitor/sweep.py loads export_page.py by path (_secret_shapes), so the sweep suite reads what export_page.py imports. The walk
+    # roots at export_page.py and stays in its folder: each waiting-page file it reaches must set the sweep flags. A module outside
+    # export_page.py loads stale_pages.py lazily (its parse_utc import), and the walk counts that load, so stale_pages.py sets the sweep
+    # flags too. hooks/guard_merge.py also loads stale_pages.py, but it sits outside the folder the walk stays in.
+    # Named failure: a waiting-page file export_page.py reaches sets no sweep flag, so an edit to it skips janitor/test_sweep.py.
+    def test_every_page_file_export_page_reaches_sets_the_sweep_flags(self):
+        reached = sorted(import_closure(REPO, ["skills/waiting-page/export_page.py"], ["skills/waiting-page"]))
+        self.assertIn("skills/waiting-page/page_check.py", reached, "the walk from export_page.py does not reach page_check.py")
+        misses = [p for p in reached if not all(run([p], existing=[p])[n] == "true" for n in ("sweep", "checks_windows_sweep"))]
+        self.assertEqual(misses, [], "janitor/sweep.py loads export_page.py, which reads these, and an edit to each sets no sweep flag")
+        # The same walk from every non-test .py row (scope_rows), in the row's own folder: a module the closure reaches must set each
+        # flag the row sets, since the suites that read the row read it through that module. Named failure: a row's closure reaches a
+        # module that lacks one of the row's flags, so an edit to that module skips a suite that reads the row.
+        closure_misses = []
+        for row in test_nowindow.repo_python_paths(scope_rows()):
+            want = [n for n in TEST_FLAGS if row_flags(row).get(n) == "true"]
+            for mod in sorted(import_closure(REPO, [row], [os.path.dirname(row) or "."]) - {row}):
+                off = [n for n in want if row_flags(mod).get(n) != "true"]
+                if off:
+                    closure_misses.append(f"{mod} (reached from {row}) sets no {' '.join(off)}")
+        self.assertEqual(closure_misses, [], "a module the closure of a row's folder reaches sets no flag the row sets:\n  "
+                         + "\n  ".join(closure_misses))
+
     # actions/playwright-setup has four callers (checks.yml): checks-guard and checks-guard-2 are conditioned on checks_guard
     # alone, and checks-shoot and checks-waiting-page are conditioned on shoot alone. An edit to the action must set
     # checks_guard directly, with `shoot` for the two shoot jobs.
@@ -1152,6 +1347,155 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertFlags(got, want_false=["code", "shoot"])
         self.assertIn("checks_guard", got, got)
         self.assertEqual(got["checks_guard"], "false", f"checks_guard: {got}")
+
+
+# The derived check (fix-5086). A scope row is a repo file that an arm after `*.md` takes off the `*)` fallback: the first arm that
+# matches the file lies between them. The rows are read from ci-scope.sh, never typed (decision copied-lists-fail), so a row added
+# or moved in the script is checked without an edit here. Three checks then read each non-test .py row from the repo.
+ARM_HEADER = re.compile(r"^      ([^\s#][^)\n]*)\)", re.M)  # an arm's header: six spaces, its patterns, `)`; a nested case sits deeper
+
+
+def repo_files():
+    """-> every file of the repository, repo-relative with forward slashes, sorted. A filesystem walk, not git ls-files: a red run's
+    copy has no .git. The folders test_nowindow.SKIP_DIRS names are left out."""
+    found = []
+    for folder, dirs, files in os.walk(REPO):
+        dirs[:] = [d for d in dirs if d not in test_nowindow.SKIP_DIRS]
+        found.extend(os.path.relpath(os.path.join(folder, f), REPO).replace(os.sep, "/") for f in files)
+    return sorted(rel for rel in found if rel != ".git")
+
+
+def script_arms():
+    """-> the arms of ci-scope.sh's first `case "$gk"` block in file order, each one a list of its glob patterns."""
+    with open(SCRIPT, encoding="utf-8") as f:
+        text = f.read()
+    start = text.index('case "$gk" in')
+    end = text.index("\n    esac", start)
+    return [m.group(1).split("|") for m in ARM_HEADER.finditer(text, start, end)]
+
+
+def first_arm(rel, arms):
+    """-> the index of the first arm with a pattern that matches `rel`, or None (bash `case` order, fnmatch globs)."""
+    for i, pats in enumerate(arms):
+        if any(fnmatch.fnmatchcase(rel, p) for p in pats):
+            return i
+    return None
+
+
+def scope_rows():
+    """-> the repo files the arms after `*.md` take off `*)`, sorted: the first arm that matches the file lies after `*.md` and before
+    `*`. Every file of the repository is tested, so a file no arm names is never a row."""
+    arms = script_arms()
+    lo, hi = arms.index(["*.md"]), arms.index(["*"])
+    rows = []
+    for rel in repo_files():
+        i = first_arm(rel, arms)
+        if i is not None and lo < i < hi:
+            rows.append(rel)
+    return rows
+
+
+_ROW_FLAGS = {}
+
+
+def row_flags(rel):
+    """-> run()'s flags for the repo file `rel` as an edit (existing), memoized: each file runs once per test process."""
+    if rel not in _ROW_FLAGS:
+        _ROW_FLAGS[rel] = run([rel], existing=[rel])
+    return _ROW_FLAGS[rel]
+
+
+def whole_tree_steps(text):
+    """-> (job, step name, step if:, job if:, suite) for each checks.yml step that runs a WHOLE_TREE_SUITES suite, in file order. Such a
+    step reads every non-test .py file of the checkout, so each row must start it."""
+    whole = set(whole_tree_suites())
+    return [(job, step_key(step, "name"), step_key(step, "if"), job_if(text, job), suite)
+            for job in job_names(text) for step in step_blocks(job_block(text, job)) for suite in suite_paths(step) if suite in whole]
+
+
+def starting_flags(job_expr, step_if, flags, names):
+    """-> the smallest tuple of the off flags in `names` that starts the step on a pull request, or None when no set of them does. A
+    step that no flag starts on a pull request (a schedule or dispatch job) has no flag to set, so it is no miss."""
+    off = [n for n in sorted(names) if flags.get(n) == "false"]
+    for size in range(1, len(off) + 1):
+        for combo in combinations(off, size):
+            trial = dict(flags, **{n: "true" for n in combo})
+            if job_runs(job_expr, trial, "pull_request") and step_runs(step_if, trial, "pull_request"):
+                return combo
+    return None
+
+
+def step_misses(rel, flags, steps):
+    """-> one line for `rel` naming each whole-tree step that a flag would start on a pull request but that does not start on `flags`,
+    with the flags that start it (`a+b` when both are needed). [] when no such step is missed."""
+    missed = []
+    for job, name, step_if, job_expr, suite in steps:
+        if job_runs(job_expr, flags, "pull_request") and step_runs(step_if, flags, "pull_request"):
+            continue
+        reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{step_if or ''} {job_expr or ''}"))
+        combo = starting_flags(job_expr, step_if, flags, reads)
+        if combo is not None:
+            missed.append(f"{suite} ({job}) needs {'+'.join(combo)}")
+    return [f"{rel}: whole-tree steps that do not start: {'; '.join(missed)}"] if missed else []
+
+
+# The selector, as lint_suites_main calls it (union and chain), for each path. One process for all paths: the selector scans from its
+# working folder, so the child runs in the repo, and `tracked` is the walk, not git ls-files (a red run's copy has no .git).
+SELECTOR_CODE = (
+    "import json, sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import mutate_guard as m\n"
+    "req = json.load(sys.stdin)\n"
+    "cache = {}\n"
+    "print(json.dumps({p: sorted(m.suites_for_paths([p], req['tracked'], union=True, chain=True, cache=cache)) for p in req['paths']}))\n"
+)
+
+
+def selector_picks(paths):
+    """-> {path: [suite, ...]}: the suites the CI selector picks for each path."""
+    done = subprocess.run([sys.executable, "-c", SELECTOR_CODE, os.path.join(REPO, "hooks")], cwd=REPO,
+                          input=json.dumps({"tracked": repo_files(), "paths": sorted(paths)}), capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout.splitlines()[-1])
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class DerivedRows(unittest.TestCase):
+    """The three checks over the derived rows. The control case proves the derivation reads the table: a row it misses fails the check."""
+
+    def test_derived_rows_are_the_files_the_table_arms_take(self):
+        rows = scope_rows()
+        self.assertIn(".github/scripts/cancel_closed_pr_runs.py", rows, "the derivation finds no row of a literal arm after *.md")
+        self.assertTrue(any(r.startswith("skills/waiting-page/") for r in rows), "the derivation finds no waiting-page row")
+        self.assertNotIn("README.md", rows, "a *.md file is no row: the *.md arm takes it before the arms that follow")
+
+    # Check 1: a whole-tree suite reads every non-test .py file, so each row must start each step that runs one. The misses name the
+    # flag the step's if reads. Named failure: test_nowindow.py's Windows step does not start for touched-tests.py (checks_windows_rest_2 off).
+    def test_each_python_row_starts_every_whole_tree_step(self):
+        with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+            steps = whole_tree_steps(f.read())
+        self.assertTrue(steps, "no checks.yml step runs a WHOLE_TREE_SUITES suite, so the check would pass with nothing to check")
+        misses = []
+        for rel in test_nowindow.repo_python_paths(scope_rows()):
+            misses += step_misses(rel, row_flags(rel), steps)
+        self.assertEqual(misses, [], "a whole-tree step reads every non-test .py file, so each row must start it:\n  " + "\n  ".join(misses))
+
+    # Check 2: a non-test .py file that loads a row by its path (loaded_reads: the literal reaches an open, a Path or a spec in that
+    # module) loads it, so the loader's suites must be picked for the row too. A miss means the row goes back to `*)`. Named failure:
+    # actions/push-skip/push-skip.py loads nightly-skip.py, and lint/test_push_skip.py is picked for the loader but not for the row.
+    def test_each_python_row_a_loader_names_gets_the_loaders_suites(self):
+        loaders = loaded_reads(REPO, test_nowindow.repo_python_files(REPO), test_nowindow.repo_python_paths(scope_rows()))
+        self.assertTrue(loaders, "no non-test .py file names a row by path, so the check would pass with nothing to check")
+        mods = {m for ms in loaders.values() for m in ms}
+        picks = selector_picks(set(loaders) | mods)
+        whole = set(whole_tree_suites())
+        misses = []
+        for row in sorted(loaders):
+            for mod in loaders[row]:
+                lack = sorted((set(picks[mod]) - whole) - set(picks[row]))
+                if lack:
+                    misses.append(f"{row}: loaded by {mod}, whose suites {' '.join(lack)} are not picked for it; return {row} to *)")
+        self.assertEqual(misses, [], "a row a loader names by path must get the loader's suites, or go back to *):\n  " + "\n  ".join(misses))
 
 
 # The guard arm of ci-scope.sh takes the guard set's files from hooks/guard-set.txt at run time, the one list the installers read too.
@@ -2529,12 +2873,16 @@ class WholeTreeCensus(unittest.TestCase):
 def successor_tree(name, selector_text=None):
     """A scratch tree with the scope script as the successor of this one, and a selector stub: the script finds its selector by its own
     location (`$(dirname ...)/../../hooks/mutate_guard.py`), so the stub sits at that path in the tree. Returns the script's path there.
-    `selector_text` is the stub's source; None runs the real selector. lint/layout.json is copied too, as the script reads it."""
+    `selector_text` is the stub's source; None runs the real selector. lint/layout.json is copied too, as the script reads it. The
+    selector runs under the hang stop, so hooks/_nowindow.py and bin/verdict are copied too: _nowindow loads bin/verdict beside its folder."""
     tree = os.path.join(RUN_DIR, name)
     tracked_tree.copy_tracked(tree, ".github/scripts")
     os.makedirs(os.path.join(tree, "hooks"), exist_ok=True)
     os.makedirs(os.path.join(tree, "lint"), exist_ok=True)
+    os.makedirs(os.path.join(tree, "bin"), exist_ok=True)
     shutil.copy(os.path.join(REPO, "lint", "layout.json"), os.path.join(tree, "lint", "layout.json"))
+    shutil.copy(os.path.join(REPO, "hooks", "_nowindow.py"), os.path.join(tree, "hooks", "_nowindow.py"))
+    shutil.copy(os.path.join(REPO, "bin", "verdict"), os.path.join(tree, "bin", "verdict"))
     if selector_text is not None:
         with open(os.path.join(tree, SELECTOR), "w", encoding="utf-8") as f:
             f.write(selector_text)
@@ -2551,20 +2899,39 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         """The suites output as the script wrote it: a missing key reads as empty, so an absent output fails the assert that uses it."""
         return got.get("suites", "")
 
-    def test_a_notes_only_merge_group_with_a_proven_base_gives_the_whole_tree_set(self):
+    def test_a_notes_only_queue_or_draft_run_with_a_proven_base_gives_the_whole_tree_set(self):
         # Named failure: a queue run on a notes change picks nothing, and the selector's whole-tree suites are left out, so a suite that
-        # reads every path never runs on the queue. The set is WHOLE_TREE_SUITES, read by AST from the selector.
+        # reads every path never runs on the queue. The set is WHOLE_TREE_SUITES, read by AST from the selector. A draft pull request
+        # (DRAFT=true) picks from its own diff the same way (decision push-skip-on-proven-tree): the draft's notes change gives the set too.
         whole = whole_tree_suites()
         self.assertTrue(whole, f"{SELECTOR} must name the suites every path reads (WHOLE_TREE_SUITES), and it names none")
-        for label, kw in (("a modified note", {"existing": ["decisions/some-record.md"]}), ("an added note", {})):
-            with self.subTest(note=label):
-                got = run(["decisions/some-record.md"], event="merge_group", base="auto", **kw)
-                self.assertEqual(got.get("code"), "false", f"{label}: the flags must read a notes change first, got {got.get('code')!r}")
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            for label, kw in (("a modified note", {"existing": ["decisions/some-record.md"]}), ("an added note", {})):
+                with self.subTest(event=event, note=label):
+                    got = run(["decisions/some-record.md"], event=event, base="auto", **mode, **kw)
+                    self.assertEqual(got.get("code"), "false", f"{label} on {event}: the flags must read a notes change first, got {got.get('code')!r}")
+                    suites = self.suites_of(got)
+                    self.assertNotEqual(suites, "all", f"{label} on {event} with a proven base gives the whole-tree set, not all")
+                    self.assertEqual(sorted(suites.split()), sorted(whole), f"{label} on {event}: suites must be the whole-tree set: {suites!r}")
+                    for name in whole:
+                        self.assertIn(f" {name} ", suites, f"{label} on {event}: each suite is written padded, with a space each side: {suites!r}")
+
+    # Named failure: a queue run or a draft pull request runs every suite for a .py change beside a docs note, so the suite that imports
+    # the changed module is run with the rest. The docs note is exempt from the "any non-.py path means all" rule (ci-scope.sh's case
+    # table), so both runs pick. Control: the ready run (the same diff, not a draft) keeps `all`, which shows the draft pick narrows it.
+    # The record arm (a record file beside the same change gives `all`) is pinned by the records loop of the case above.
+    def test_a_docs_note_beside_a_code_change_picks_its_suites_on_a_queue_or_draft_run(self):
+        changed = ["hooks/limits.py", "docs/decisions/some-record.md"]
+        existing = ["hooks/limits.py", "hooks/test_limits.py", "docs/decisions/some-record.md"]
+        texts = {"hooks/test_limits.py": "import limits\n"}
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            with self.subTest(event=event):
+                got = run(changed, event=event, base="auto", existing=existing, base_texts=texts, **mode)
+                self.assertEqual(got.get("code"), "true", f"precondition: the .py change sets code, so a docs note beside it is judged as a code run: {got.get('code')!r}")
                 suites = self.suites_of(got)
-                self.assertNotEqual(suites, "all", f"{label}: a proven-base queue run on a notes change gives the whole-tree set, not all")
-                self.assertEqual(sorted(suites.split()), sorted(whole), f"{label}: suites must be the whole-tree set: {suites!r}")
-                for name in whole:
-                    self.assertIn(f" {name} ", suites, f"{label}: each suite is written padded, with a space each side: {suites!r}")
+                self.assertNotEqual(suites, "all", f"a {event} run picks its suites for a .py change beside a docs note, not all: {suites!r}")
+                self.assertIn(" hooks/test_limits.py ", suites, f"the {event} pick names the suite that imports the changed module: {suites!r}")
+        self.assertSuitesAll(run(changed, draft=False, existing=existing, base_texts=texts))  # control: the same diff on a ready pull request
 
     def test_a_change_to_a_mapped_test_helper_picks_the_suite_that_reads_it(self):
         # Named failure: a queue run on hooks/limits.py picks no suite, so hooks/test_limits.py, which imports it, never runs there.
@@ -2583,24 +2950,41 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
 
     def test_an_unreadable_selector_exit_gives_all(self):
         # Named failure: the selector exits 2 (its git diff or tracked-file read failed), and the script writes no picks: the run must
-        # then run every suite. The control stub exits 0 with no picks, so the run is not `all` for that reason alone.
-        stub = "import sys\nsys.exit(2)\n"
-        script = successor_tree("exit2", stub)
-        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=script)
-        self.assertSuitesAll(got)
+        # then run every suite, on a queue run and on a draft pull request alike. The control stub exits 0 with no picks, so the run is
+        # not `all` for that reason alone.
+        script = successor_tree("exit2", "import sys\nsys.exit(2)\n")
         quiet = successor_tree("exit0", "import sys\nsys.exit(0)\n")
-        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=quiet)
-        self.assertNotEqual(self.suites_of(got), "all", "control: a selector that exits 0 with no picks gives no `all` by itself")
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            with self.subTest(event=event):
+                got = run(["decisions/some-record.md"], event=event, base="auto", script=script, **mode)
+                self.assertSuitesAll(got)
+                got = run(["decisions/some-record.md"], event=event, base="auto", script=quiet, **mode)
+                self.assertNotEqual(self.suites_of(got), "all", "control: a selector that exits 0 with no picks gives no `all` by itself")
 
-    def test_a_selector_past_its_time_limit_gives_all(self):
-        # Named failure: a selector that hangs holds the queue run until the job's timeout. The script caps it at CI_SCOPE_SELECTOR_LIMIT
-        # seconds (1 here) and then runs every suite. The stub sleeps 60 s; `timeout=120` is this test's hang guard, well above the run.
-        slow = successor_tree("slow", "import time\ntime.sleep(60)\n")
+    def test_a_silent_selector_stopped_as_a_hang_gives_all(self):
+        # Named failure: a selector that hangs (no output, no CPU) is stopped by the hang stop at VERDICT_HANG_SECONDS, never by a time
+        # cap (decision hang-stop), and a stopped selector gives every suite. The stub is silent for 20 s, then prints a pick: the hang
+        # stop ends it at 2 s and the run is `all`. A script that lets the selector run on reads the pick instead. `timeout=120` is this
+        # test's hang guard, well above the run. The control is a selector that prints its pick at once: that pick is used.
+        quiet = successor_tree("quiet", "print('hooks/test_late.py')\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=quiet, hang_seconds=2, timeout=120)
+        self.assertIn(" hooks/test_late.py ", self.suites_of(got), "control: a selector that prints its pick at once gives that pick")
+        silent = successor_tree("silent", "import time\ntime.sleep(20)\nprint('hooks/test_late.py')\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=silent, hang_seconds=2, timeout=120)
+        self.assertEqual(self.suites_of(got), "all", "a silent selector must be stopped by the hang stop at 2 s and give all; this one ran "
+                         "its 20 s to the end and its pick was used, so no hang stop ended it")
+
+    def test_a_selector_past_the_old_one_second_limit_keeps_its_pick(self):
+        # Named failure: a time cap on the selector gives every suite once the selector runs past it. CI_SCOPE_SELECTOR_LIMIT is the cap
+        # the script read before. It is set to 1 here and must do nothing: the stub is silent for 3 s, far under the default hang seconds,
+        # so no hang stop ends it, and its pick is used. The control is the same run with a selector that prints its pick at once.
+        quick = successor_tree("quick", "print('hooks/test_late.py')\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=quick, selector_limit=1, timeout=120)
+        self.assertIn(" hooks/test_late.py ", self.suites_of(got), "control: a selector that answers at once gives its pick")
+        slow = successor_tree("slow", "import time\ntime.sleep(3)\nprint('hooks/test_late.py')\n")
         got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=slow, selector_limit=1, timeout=120)
-        self.assertSuitesAll(got)
-        fast = successor_tree("fast", "import sys\nsys.exit(0)\n")
-        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=fast, selector_limit=1, timeout=120)
-        self.assertNotEqual(self.suites_of(got), "all", "control: a selector that answers inside the limit gives no `all`")
+        self.assertIn(" hooks/test_late.py ", self.suites_of(got), "a selector past the old 1 s limit must keep its pick, not give all "
+                      "(no time cap)")
 
     def test_a_change_to_the_selector_or_any_file_it_imports_gives_all(self):
         # Named failure: an edit to the selector, or to a module it loads, changes what the selector picks, so the run can no longer
@@ -2624,13 +3008,18 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         # Named failure: a code run whose diff also changes a data file or doc that product code may read and no suite names (a JSON
         # data file, or a .md under agents/ or skills/) narrows to the picks of the .py change, so a product read of that file goes
         # untested. Each data path is a modification of a file the base holds, paired with a .py change the selector maps. Green control:
-        # the .py change alone narrows the run.
-        for data in ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md"):
-            with self.subTest(data=data):
-                got = run(["hooks/limits.py", data], event="merge_group", base="auto", existing=["hooks/limits.py", data])
-                self.assertEqual(self.suites_of(got), "all", f"a changed path that product code may read and no suite names makes a code run run every suite: {self.suites_of(got)!r}")
-        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
-        self.assertNotEqual(self.suites_of(got), "all", "control: a .py change alone narrows the run, so the `all` above is the data path's doing")
+        # the .py change alone narrows the run. A draft pull request is a code run too: its pick is the queue's, and it gives `all` for
+        # the same paths. The README and the five records of ci-scope.sh's unmapped arm are paths no suite reads by name.
+        records = ("docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "docs/decisions/standing-merge-grant.md",
+                   "docs/decisions/auto-mode-owner-acts.md", "docs/debts/windows-merge-dead-pid-trees.md")
+        paths = ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md", "README.md", *records)
+        for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
+            for data in paths:
+                with self.subTest(event=event, data=data):
+                    got = run(["hooks/limits.py", data], event=event, base="auto", existing=["hooks/limits.py", data], **mode)
+                    self.assertEqual(self.suites_of(got), "all", f"a changed path that product code may read and no suite names makes a code run run every suite on {event}: {self.suites_of(got)!r}")
+            got = run(["hooks/limits.py"], event=event, base="auto", existing=["hooks/limits.py"], **mode)
+            self.assertNotEqual(self.suites_of(got), "all", f"control on {event}: a .py change alone narrows the run, so the `all` above is the data path's doing")
 
 
 def suite_steps(text, job):
@@ -3885,6 +4274,63 @@ class DataFileReads(unittest.TestCase):
         self.assertEqual(reads, {"hooks/limits.json": ["hooks/m.py"], "hooks/route_rows.json": ["hooks/m.py"],
                                  "hooks/precompact_handoff_prompt.md": ["hooks/m.py"]},
                          "a name in a comment, a docstring, a longer message or a multi-line string counted as a read")
+
+
+class LoaderReads(unittest.TestCase):
+    """loaded_reads: a module loads a row by its path when the literal reaches an open, a Path or a spec in that module. A literal in
+    a message, a copy list, an unused name or another def's name is no load. The shapes are the repo's own: push-skip's join named
+    then handed to a spec, guard_stream's starred tuple, merge_lane_lint's split string, sweep's direct join, and mutate_guard's copy list."""
+
+    NIGHTLY, TOUCHED = ".github/scripts/nightly-skip.py", ".github/scripts/touched-tests.py"
+
+    def loaded(self, files, paths):
+        with tempfile.TemporaryDirectory(dir=RUN_DIR) as d:
+            for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                with open(os.path.join(d, rel), "w", encoding="utf-8") as f:
+                    f.write(text)
+            return loaded_reads(d, list(files), paths)
+
+    def test_a_literal_that_reaches_an_open_or_a_spec_counts_as_loaded(self):
+        files = {
+            "actions/push-skip/push-skip.py": ('import importlib.util\n'
+                                               'NIGHTLY_SKIP = os.path.join(ROOT, ".github", "scripts", "nightly-skip.py")\n'
+                                               'spec = importlib.util.spec_from_file_location("nightly_skip", NIGHTLY_SKIP)\n'),
+            "hooks/guard_stream.py": ('TAIL = (".github", "scripts", "touched-tests.py")\n'
+                                      'def heavy(root):\n'
+                                      '    path = os.path.join(root, *TAIL)\n'
+                                      '    if os.path.isfile(path):\n'
+                                      '        with open(path, encoding="utf-8") as f:\n'
+                                      '            return f.read()\n'),
+            "merge/merge_lane_lint.py": ('SELECTOR = ".github/scripts/touched-tests.py"\n'
+                                         'def load(wt):\n'
+                                         '    return spec_from_file_location("sel", os.path.join(wt, *SELECTOR.split("/")))\n'),
+            "janitor/sweep.py": ('spec = spec_from_file_location("t", os.path.join(root, ".github", "scripts", "touched-tests.py"))\n'),
+        }
+        got = self.loaded(files, [self.NIGHTLY, self.TOUCHED])
+        self.assertEqual(got, {self.NIGHTLY: ["actions/push-skip/push-skip.py"],
+                               self.TOUCHED: ["hooks/guard_stream.py", "janitor/sweep.py", "merge/merge_lane_lint.py"]},
+                         "a path that reaches an open or a spec in its own module was not counted as loaded")
+
+    def test_a_message_a_copy_list_an_unused_name_and_another_defs_name_are_no_load(self):
+        files = {
+            "hooks/message.py": ('EXPECTED = "touched-tests.py"\n'
+                                 'def explain():\n'
+                                 '    print("run touched-tests.py again")\n'
+                                 '    return "the selector is " + EXPECTED\n'),
+            "hooks/copy_list.py": ('COPY = (os.path.join(".github", "scripts", "touched-tests.py"),)\n'
+                                   'def lay_out(root, checkout):\n'
+                                   '    for rel in COPY:\n'
+                                   '        shutil.copy(os.path.join(checkout, rel), os.path.join(root, os.path.dirname(rel)))\n'),
+            "hooks/scoped.py": ('def named():\n'
+                                '    name = "touched-tests.py"\n'
+                                '    return name\n'
+                                'def read(name):\n'
+                                '    with open(name) as f:\n'
+                                '        return f.read()\n'),
+        }
+        self.assertEqual(self.loaded(files, [self.TOUCHED]), {},
+                         "a message, a copy list, an unused name or another def's name was counted as a load")
 
 
 @unittest.skipUnless(BASH, "bash not on PATH")

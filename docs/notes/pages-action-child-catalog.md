@@ -1,0 +1,1 @@
+- pages-action-child-catalog: a repo that has a `settings.json` and a top-level `hooks/`, `skills/` or `mods/` folder, and whose catalog the generator cannot read, gets a red `pages` run and no records page. Seen: 2026-12-20 x1 (a review probe, no child).

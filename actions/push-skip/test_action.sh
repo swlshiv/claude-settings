@@ -190,7 +190,14 @@ def repo_queue_jobs(changes=None):
     rows = {name: ("skipped", []) if name in off else ("success", [step("Run")]) for name in sorted(test_windows_split.all_jobs(text))}
     for name, change in (changes or {}).items():
         rows[name] = change if isinstance(change, tuple) else (change, [] if change == "skipped" else [step("Run", change)])
-    return [{"name": name, "status": "completed", "conclusion": conclusion, "steps": steps} for name, (conclusion, steps) in rows.items()]
+    return [{"name": row(name), "status": "completed", "conclusion": conclusion, "steps": steps} for name, (conclusion, steps) in rows.items()]
+
+
+def row(job_id):
+    """The name the check row of job `job_id` carries in the pinned checks.yml, through the one map (lint/test_windows_split.py)."""
+    sys.path.insert(0, os.path.join(pin, "lint"))
+    import test_windows_split
+    return test_windows_split.check_row_name(job_id)
 
 
 def caller_jobs():
@@ -203,12 +210,12 @@ def caller_jobs():
 
 def skipped_runs(jobs, skipped):
     """The check runs of a ready batch head: each job in `skipped` skipped, every other job passed."""
-    return [run(name, "skipped" if name in skipped else "success") for name in jobs]
+    return [run(row(name), "skipped" if name in skipped else "success") for name in jobs]
 
 
 def skipped_jobs(jobs, skipped):
     """The jobs of a ready lone-lane run: each job in `skipped` skipped with no steps, every other job passed."""
-    return [job(name, "skipped", steps=[]) if name in skipped else job(name) for name in jobs]
+    return [job(row(name), "skipped", steps=[]) if name in skipped else job(row(name)) for name in jobs]
 
 
 ALL_JOBS, MACOS = caller_jobs()

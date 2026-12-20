@@ -407,10 +407,6 @@ class WorkflowShape(unittest.TestCase):
     def test_job_runs_on_ubuntu_latest(self):
         self.assertEqual(job_value(self.job(), "runs-on"), "ubuntu-latest", "the job does not run on ubuntu-latest")
 
-    def test_job_sets_a_timeout(self):
-        value = job_value(self.job(), "timeout-minutes")
-        self.assertIsNotNone(value, "the job has no timeout-minutes")
-        self.assertRegex(value, r"^\d+$", "the job's timeout-minutes is not a number of minutes")
 
     def test_job_permissions_are_actions_write_contents_read_and_pull_requests_read(self):
         perms = mapping_at(self.job().split("\n"), "permissions", 4)
