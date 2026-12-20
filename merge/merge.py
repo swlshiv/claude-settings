@@ -5011,8 +5011,8 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
         f"  {base} run: {verdict}" + ("" if verdict == "green" else f": {detail}. --confirm refuses it unless --base-red-ok \"<reason>\" is given." if refused
                                      else f": {detail}. {red_line(host)}. --confirm merges onto the red {base} (ruling Q5 v)."),
         "  base:   " + (current or f"holds {base}'s tip"),
-        "  claim:  " + (f"already claimed ({resumed}); " + ((f"run `merge {n} --confirm` on the draft first: it runs the ready checks (" + ", ".join(m["readyChecks"]) + "), then refuses this head, so mark it ready by hand after they pass (route pr-ready-mcp-cloud in cloud)"
-                         if m.get("readyChecks") else "--confirm on the draft refuses this head, so mark it ready by hand (route pr-ready-mcp-cloud in cloud)") if info["draft"] else "a run resumes at the wait")
+        "  claim:  " + (f"already claimed ({resumed}); " + ((f"run `merge {n} --confirm` on the draft first: it runs the ready checks (" + ", ".join(m["readyChecks"]) + f"), then refuses this head, so run `merge {n} --ready` after they pass: it names the ready mark (route pr-ready-mcp-cloud in cloud)"
+                         if m.get("readyChecks") else f"--confirm on the draft refuses this head, so run `merge {n} --ready`: it names the ready mark (route pr-ready-mcp-cloud in cloud)") if info["draft"] else "a run resumes at the wait")
                         if resumed and not trailer else trailer or "nothing to claim"),
         *([f"  records: {records}"] if records else []),
         *([] if base == cfg["defaultBranch"] else [f"  ids:    stay pending: {base} is not the default branch ({cfg['defaultBranch']}); they are claimed when it merges there."]),
@@ -5024,8 +5024,9 @@ def stale_page_remedy(n, claim=""):
     PR to draft by its own route (route pr-draft-mcp-cloud). `claim`: the Record-claim the head holds, if any.
     The draft step refuses a claim head, so the claim commit is reverted first or the remedy would loop."""
     steps = (f"Return #{n} to draft (in cloud: MCP update_pull_request draft=true; on a computer: gh pr ready {n} --undo, route pr-draft-gh-cli-local; "
-             f"route pr-draft-mcp-cloud), and after its draft run shows, run merge {n} --ready on the draft (the records step, the ready checks and the ready mark; "
-             f"a run that says #{n} stays a draft says what comes next, in cloud MCP update_pull_request draft=false, route pr-ready-mcp-cloud), "
+             f"route pr-draft-mcp-cloud), and after its draft run shows, run merge {n} --ready on the draft. On a stale page that first run pushes the rebuilt page and stays a draft. "
+             f"After the draft run of the new head shows, run merge {n} --ready again (the ready checks and the ready mark; "
+             f"in cloud, when it says #{n} stays a draft (, mark ready by MCP update_pull_request draft=false, route pr-ready-mcp-cloud), "
              f"then run merge {n} --confirm to merge.")
     none = ' A base with merge.requiredChecks "none" heals a page on a head with no claim in --confirm itself: no draft step.'
     if not claim:

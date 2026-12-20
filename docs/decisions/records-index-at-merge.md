@@ -83,7 +83,7 @@ Each walk makes the page proof again for a commit that touches the catalog or a 
 Take a ready PR on the default branch with no record number to claim or resume. Unless the base sets requiredChecks "none" (below), when its rebuilt page would
 change the tree, `--confirm` refuses before any wait, claim or push. The refusal and the preview name
 the remedy: return the PR to draft (route pr-draft-mcp-cloud), after its draft run shows run
-`merge <n> --ready` on the draft (in cloud, then mark it by MCP when that run says it stays a draft), then run `merge <n> --confirm`. A head that holds a
+`merge <n> --ready` on the draft (on a stale page that run pushes the rebuilt page and stays a draft), after the draft run of the new head shows run `merge <n> --ready` again (in cloud, then mark by MCP when that run says `stays a draft (`), then run `merge <n> --confirm`. A head that holds a
 Record-claim on a base with no stamp kinds first reverts that claim commit, since the draft step refuses a
 claim head. A push that changes only docs/records.md after a head whose run was fully green starts no
 second full run of the jobs. CI scope turns off the job and suite flags for that push (`.github/scripts/ci-scope.sh`,
