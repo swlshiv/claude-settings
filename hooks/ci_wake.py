@@ -68,7 +68,7 @@ Draft watch. Three calls start the same watch on an open draft PR (`draft_calls`
 above): a `git push` whose output
 shows a ref moved (`stall_watch.pushed_refs`, stdout and stderr), a `gh pr create --draft` whose stdout names the PR's
 URL, and an MCP `create_pull_request` with `draft` true. A foreground push reads the PR once, by the pushed branch; a ready
-or absent PR is silent. It watches the sha the push printed, made full by the PR's head or a local `git rev-parse`
+or absent PR is silent. It watches the sha the push printed, made full by the PR's head or a local `git rev-list`
 (`pushed_head`). The rollup job is skipped on a draft, so any run that ran settles the wait: green when every one completed
 and none is red. Its lock is per PR and sha, so a later push gets its own watch. A cancelled verdict for a head the PR no
 longer has prints nothing. Cost: one python start per matched call, one REST read per pushed branch, then the ready watch's
@@ -507,12 +507,12 @@ def background_pushes(command, powershell, cwd):
             source = "HEAD" if source in ("", "@") else source
             if not branch or _UNPLAIN_REV.search(branch) or _UNPLAIN_REV.search(source):
                 continue
-            tip = git_read(["rev-parse", "--verify", "-q", source + "^{commit}"], folder, "git tip read")
-            if tip.returncode != 0:
+            tip = local_commit(source, folder, "git tip read")
+            if not tip:
                 continue
             url = git_read(["remote", "get-url", "--push", remote or "origin"], folder, "git remote read")
             found = stall_watch.GITHUB_REMOTE.match(url.stdout.strip() if url.returncode == 0 else remote)
-            calls.append(("", found.group(1) if found else "", (branch, tip.stdout.strip(), folder)))
+            calls.append(("", found.group(1) if found else "", (branch, tip, folder)))
     return calls
 
 
@@ -891,13 +891,19 @@ def git_read(args, cwd, what):
         raise Unknown("%s failed: %s" % (what, type(e).__name__))
 
 
+def local_commit(rev, folder, what):
+    """The full sha of the commit `rev` names in `folder`, else "". No `^{commit}` in the argument: a git found as a .cmd
+    starts through cmd.exe, which drops the `^` (_nowindow.resolve_program). `rev-list` peels a tag to its commit."""
+    p = git_read(["rev-list", "-n", "1", rev, "--"], folder, what)
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
 def pushed_head(short, head, folder):
     """The full sha of the commit a push printed as `short`: the PR's read head when it is that commit, else the local
     object (the PR read can lag the push). `gh run list --commit` takes a full sha, so `short` stays only when both miss."""
     if head.startswith(short):
         return head
-    p = git_read(["rev-parse", "--verify", "-q", short + "^{commit}"], folder, "git head read")
-    return p.stdout.strip() if p.returncode == 0 and p.stdout.strip() else short
+    return local_commit(short, folder, "git head read") or short
 
 
 def current_branch(cwd):
