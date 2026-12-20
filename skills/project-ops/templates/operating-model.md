@@ -7,7 +7,7 @@ Paste this into the project instructions. Replace each `<placeholder>`. The rost
 
 A spawner is a session that starts its own agents. Each session role is a set of jobs, worn as a hat.
 
-- **Coordinator.** One per repo. It is the one session that starts other sessions. It starts
+- **Coordinator.** One per repo. It starts other sessions. Any session that loads the start-lane mod may also start one (decision `start-lane-mod`). It starts
   triage and the batch runner together, as a trio, before any lane. It holds lane state
   and writes each lane brief. It starts each lane in roadmap order, with `~/.claude/bin/lane-start`, which prints
   the start's fields (the helper holds the model, effort, title and tags). Its whole brief is the first prompt, and it opens with the Grant line. It talks with the owner. Before a fix lane for a red CI case, it runs
@@ -78,7 +78,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   - Routing audit: after each filing batch, one agent audit lists each saved answer, its owner and the transcript line of the message that carried it.
   - Claims: a claim about what a tool or agent can do is measured once, or marked unmeasured, before it goes to the owner.
   - Brief forms: a record-writer agent for each record write; a plain read-only Explore agent (no marker) for each read and scan; an Explore agent with `Audit:` as the first line of its brief only for an audit or a judgment of meaning, such as the proof for a close. For each build spawn, first run `~/.claude/bin/item-search --prior-work <words>` and write the brief's `Prior work:` line from its result (guard `spawn-searches-existing-builds`); an Explore spawn and a record-writer spawn are exempt.
-- **Batch runner.** A standing session. It owns the integration batch until the cutover (claude-settings decision `all-repos-switch-together`); after it, it merges each PR on its own green run, alone or in a batch by the situation (except a lane's own claude-settings PR, claude-settings ruling `own-lanes-merge-claude-settings-prs`). It also owns the CI waits, the merge
+- **Batch runner.** A standing session. When a batch forms, it owns the integration batch (claude-settings decision `session-tiers`). It merges each PR on its own green run, alone or in a batch by the situation (except a lane's own claude-settings PR, claude-settings ruling `own-lanes-merge-claude-settings-prs`). It also owns the CI waits, the merge
   tool runs and archiving lanes. It runs the merge tool on a machine that can run it. After each merge it reads the lane list that the merge prints (a `merge --idle-lanes` report, or an owed line with `check this lane` lines) and archives each pull-request lane that report lists (never a `check this lane` line) (decision `session-tiers`, Archive; ruling R46). The coordinator archives the rest.
   In each wake it runs `merge --reviewed` once, with one `--root` per repo it owns (its `cs-repo:` tags), and
   opens or builds each batch the output names in that wake. It runs each `--confirm` in the foreground (see below). A foreground wait on one repo's CI held another repo's
@@ -211,7 +211,7 @@ parent, or miss a message while busy.
   `pr-review-record`). That push makes the record stale, so the lane posts a new review log for the
   new head. When the repo holds a standing merge grant, the batch runner merges under it. The owner is
   not asked.
-- The watcher wakes a session on red or green. Fallback: one-time check-in at the run's expected end and after each red job, never past 55 minutes.
+- The watcher wakes a session on red or green. It covers the run after `gh pr ready`, a draft create or a foreground push to a draft, and in a local or desktop session such a run needs no check-in. Fallback: one-time check-in, never past 55 minutes. Set it at the run's expected end for a run the watcher does not cover, after an unknown verdict, after an app restart and in a cloud session. Set one after each red job too.
 - Stall check: at each wake, a standing session asks whether any lane, PR or batch moved since its last
   turn. When none moved and work is ready, it finds why and acts, or tells the owner what blocks it.
   A turn that ends waiting on a named event sets a one-time check-in for that event. It sets the next one only when a new named event arrives, such as a red job, never on a wake from anything else.

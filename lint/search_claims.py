@@ -42,7 +42,7 @@ if HOOKS_DIR not in sys.path:
     sys.path.append(HOOKS_DIR)  # last, so no hooks module shadows a lint one; cut_list is the only one read here
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
-import ruled_store  # noqa: E402  the one home of the ruled store's folder on the record branch
+import ruled_store  # noqa: E402  the one home of the reads of the record branch: its refs, steps and ruled store
 from _transcript import result_text, tool_results, tool_uses
 
 # One search: `words` is the set of word stems its pattern holds (None for a whole Read, which holds every word), `sheet`
@@ -56,10 +56,12 @@ from _transcript import result_text, tool_results, tool_uses
 # `hits` is the tuple of paths of the hit lines an item-search printed. `capped` says it printed `(N more hits not shown)`, or a
 # --prior-work run printed `showing K of N`: the tool shows at most SHOWN_MAX (PRIOR_HITS_MAX) lines, so `hits` may leave out a hit.
 # `closest` is the step id a --prior-work run's last line names as its closest step (`(closest: <id>)`), else None.
+# `first_hit` is the id of the first hit line a --prior-work run printed (a file hit's path, a pull request's `#N`, a commit's short
+# hash, a branch's name), None when it printed no hit line, and FIRST_HIT_UNSEEN when the output cannot show it (a pipe cut its top).
 # `cut` is set only on the mark of a --prior-work run that a pipe cut: the filter text after the `|`. The mark is no search:
 # it has no words, roots, stores or sources, so it backs nothing, and a refusal quotes it.
-Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut closest",
-                    defaults=(None, False, None, None, None, (), (), False, None, None))
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut closest first_hit",
+                    defaults=(None, False, None, None, None, (), (), False, None, None, None))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
@@ -467,6 +469,16 @@ MORE_HITS_RE = re.compile(r"^\(\d+ more hits not shown\)\r?$", re.M)  # `\r?`: a
 SHOWN_OF_RE = re.compile(r"^showing \d+ of \d+\r?$", re.M)
 # `path:line: text`; the path may hold a drive colon (`C:/x.py:3: t`). A `closest step:` or `closest record:` line is no hit.
 HIT_LINE_RE = re.compile(r"^(?!closest (?:step|record): )(?P<path>.+?):\d+: ", re.M)
+# What a --prior-work run prints between its sources line and its first hit: the unreadable and unknown lines. The hits end at the
+# total line (cut_list.TOTAL_LINE_RE, the home of its shapes).
+PRIOR_PREFACE_RE = re.compile(r"^(?:unreadable|unknown): ")
+# Readers of the hit lines that prior_sources prints for a pull request, a commit and a branch (_prior_pull_requests, _prior_commits,
+# _prior_branches below). A printer and its reader cannot share one format string, so each line shape is written twice, here and at
+# its printer; the tests in lint/test_item_search.py PriorWorkTests read a real run's first hit of each shape.
+PR_HIT_RE = re.compile(r"^pull request (?P<id>#\d+) ")
+COMMIT_HIT_RE = re.compile(r"^commit (?P<id>[0-9a-f]{4,}): ")
+BRANCH_HIT_RE = re.compile(r"^branch (?P<id>\S+)$")
+FIRST_HIT_UNSEEN = "\n"  # a first hit the output cannot show: no real id holds a line break
 PYTHON_NAME_RE = re.compile(r"(?:python[\d.]*|py)(?:\.exe)?$")
 PATH_SPLIT_RE = re.compile(r"[\\/]")
 # A redirect token: `2>&1`, `>f`, `2>>f`, `>&2`. With no target glued on (`>`, `2>`), the next token is the target.
@@ -541,6 +553,32 @@ def _pipe_after(segments, ends, index):
     return " | ".join(stages)
 
 
+def _first_hit(body):
+    """The id of the first hit line in `body`, the text a --prior-work run printed before its last line: the text before `:<line>: `
+    of a file hit line (a drive path keeps its drive), a pull request's `#N`, a commit's short hash, a branch's name. None when the
+    body holds no hit line. FIRST_HIT_UNSEEN when it cannot show the first hit: it holds the run's total line (so it is a run's own
+    output) but its first sources line is not before that line (a pipe cut the top), or its first line is of no known hit shape. A
+    body with no total line, such as a run read by an older guard, gives the first hit line before its sources line. The caller
+    reads None as a first hit not shown when the run was piped and counted hits: a pipe such as `tail -2` cut every hit line."""
+    lines = [line.rstrip("\r") for line in body.splitlines()]
+    total = next((i for i, line in enumerate(lines) if cut_list.TOTAL_LINE_RE.fullmatch(line)), None)
+    first = next((i for i, line in enumerate(lines) if SOURCES_RE.match(line)), None)
+    if total is not None:
+        if first is None or first > total:
+            return FIRST_HIT_UNSEEN
+        lines = lines[first + 1:total]
+    for line in lines:
+        if SOURCES_RE.match(line) or PRIOR_PREFACE_RE.match(line) or line.startswith(("closest step: ", "closest record: ")):
+            continue
+        for shape in (PR_HIT_RE, COMMIT_HIT_RE, BRANCH_HIT_RE):
+            named = shape.match(line)
+            if named:
+                return named.group("id")
+        named = HIT_LINE_RE.match(line)
+        return named.group("path") if named else FIRST_HIT_UNSEEN
+    return None
+
+
 def _cut_run(pipe):
     """The mark of a --prior-work run that the filter `pipe` cut."""
     return Search(frozenset(), False, False, False, cut=pipe)
@@ -572,7 +610,7 @@ def _item_searches(command, text):
         body = text[start:last.start()]
         hits = tuple(m.group("path").replace("\\", "/") for m in HIT_LINE_RE.finditer(body))
         printed.append((last.group("count"), last.group("stores"), hits, bool(MORE_HITS_RE.search(body) or SHOWN_OF_RE.search(body)),
-                        (last.group("closest") or "").strip() or None))
+                        (last.group("closest") or "").strip() or None, _first_hit(body) if int(last.group("count")) else None))
         start = last.end()
     if not calls or len(calls) != len(printed):
         return [_cut_run(call[2]) for call in calls if call and call[2]]
@@ -585,18 +623,20 @@ def _item_searches(command, text):
         at = last.end()
     unknown = tuple(m.group("label").strip() for m in UNKNOWN_RE.finditer(text))
     found = []
-    for call, (count, stores, hits, capped, closest), source in zip(calls, printed, sources):
+    for call, (count, stores, hits, capped, closest, first_hit), source in zip(calls, printed, sources):
         if not call or not call[0]:
             continue
         words, prior, pipe = call
         if pipe and not source:
             found.append(_cut_run(pipe))
             continue
+        if pipe and prior and first_hit is None and int(count):
+            first_hit = FIRST_HIT_UNSEEN  # a pipe cut every hit line (`| tail -2`): an unpiped run that counted hits prints them
         labels = tuple(w.strip() for w in stores.split(", "))
         run = {"sources": (int(source[0]), int(source[1])), "unknown": unknown} if prior and source else {}
         found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
                             roots_of(words_of(" ".join(words), True)), int(count) == 0, labels, hits=hits, capped=capped,
-                            closest=closest if prior else None, **run))
+                            closest=closest if prior else None, first_hit=first_hit if prior else None, **run))
     return found
 
 
@@ -1033,9 +1073,10 @@ def prior_none_gap(claim, found, brief=None):
     """None when one --prior-work run in `found` backs the none `claim`, else a sentence naming what is missing. The run must
     share, with each term of the none, two distinct roots (every root of a term that holds fewer), and, with the brief's
     roots and the none's own together, at least min(2, the brief's roots) roots: so a one-word none is backed only when the
-    run holds that word and the brief holds one root of work. The run must also have shown every hit (not `showing K of N`), and
-    when its last line names a closest step the none must name that id. `brief` is the spawn's text less its Prior work lines;
+    run holds that word and the brief holds one root of work. The run must also have shown every hit (not `showing K of N`); the none must name the run's first printed hit, and
+    its closest step when its last line names one, each as a whole token (_names_id). `brief` is the spawn's text less its Prior work lines;
     None reads as no brief (the none's own roots then set the minimum)."""
+    import guard_merge  # hooks/guard_merge.py: the one home of the cut of a parenthesised qualifier
     terms = [_text_roots(" ".join(term)) for term in claim.terms]
     if not terms or not all(terms):
         return "the none names no word that names work"
@@ -1066,17 +1107,36 @@ def prior_none_gap(claim, found, brief=None):
             problem = problem or ("the run showed only part of its hits (`showing K of N`), and the hits not shown may hold the work: "
                                   "run `bin/item-search --prior-work` with more words until it shows every hit")
             continue
-        if run.closest and not _names_id(claim.line, run.closest):
-            problem = problem or ("the run printed a closest step (`closest: %s`), and the none must name it: write `none found for <words> "
-                                  "(closest: %s, unrelated because ...)`" % (run.closest, run.closest))
+        named = " ".join(guard_merge.split_prior_work_qualifiers(claim.line)[1])  # an id counts inside a parenthesis, not in the words
+        unnamed = [run.closest] if run.closest and not _names_id(named, run.closest) else []
+        if run.first_hit == FIRST_HIT_UNSEEN:
+            problem = problem or ("the run's output does not show its first hit (a pipe cut the hit lines or the top of the output, or its first "
+                                  "line is of no hit shape), and the none must name that hit: run `bin/item-search --prior-work` with no pipe, "
+                                  "or with a tail long enough to keep its first hit")
+            continue
+        if run.first_hit and not _names_id(named, run.first_hit):
+            unnamed.append(run.first_hit)
+        if unnamed:
+            problem = problem or _unnamed_gap(run, unnamed)
             continue
         return None
     return _naming_cut(problem, found)
 
 
+def _unnamed_gap(run, unnamed):
+    """The refusal sentence for a none that leaves out an id its run printed: `unnamed` is the id of each one left out, the closest
+    step and the first printed hit. The sentence shows the line to write: both ids the run printed, in the one parenthesis, then why."""
+    ids = [("closest", run.closest)] if run.closest else []
+    ids += [("hit", run.first_hit)] if run.first_hit else []
+    return "the run printed %s, and the none must name %s: write `none found for <words> (%s, unrelated because ...)`" % (
+        " and ".join("a closest step" if label == "closest" else "a hit" for label, _ in ids), " and ".join(unnamed),
+        ", ".join("%s: %s" % pair for pair in ids))
+
+
 def _names_id(text, ident):
-    """True when `text` holds `ident` as a whole token: no letter, digit, `-` or `_` touches either end of it."""
-    return re.search(r"(?<![\w-])" + re.escape(ident) + r"(?![\w-])", text) is not None
+    """True when `text` holds `ident` as a whole token: no letter, digit, `-`, `_` or `/` touches either end of it, and no `.` that a
+    word character follows (`beta-step.json`) or precedes. A `.` that ends a sentence does not."""
+    return re.search(r"(?<![\w/-])(?<!\w\.)" + re.escape(ident) + r"(?![\w/-])(?!\.\w)", text) is not None
 
 
 def prior_none_backed(claim, found, brief=None):
@@ -1154,8 +1214,6 @@ HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a h
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
 # The stores a --prior-work run adds to the repo's own: the concept pages, the glossary and the child list, each read when it exists.
 PRIOR_STORES = ("docs/concepts", "GLOSSARY.md", "docs/children.txt")
-ROADMAP_REFS = ("refs/remotes/origin/roadmap", "refs/heads/roadmap")  # the record branch as the checkout holds it, never fetched
-ROADMAP_STEPS = "roadmap/data/steps"
 PRIOR_TIMEOUT = 60  # seconds for one gh or git read of a --prior-work run; a read that runs longer prints `unknown`  # time-pinned-ok: a hang guard on one read; no outside system sets it, and a miss prints `unknown`, never a pass
 PR_LIMIT = 1000  # GitHub search returns at most this many results, whatever --limit says (measured Dec 11, 2026: `gh pr list --state all --search a --limit 5000` printed 1000 of 4657); a search that returns this many is capped, so the source is unknown  # time-pinned-ok: GitHub's own search cap, measured on that date; a run that hits it prints `unknown`, never a pass
 INDEX_FILE = "prior-work-index.json.gz"  # the saved prior-work index, one per repo, in its git folder (never tracked, so never pushed)
@@ -1477,18 +1535,9 @@ def _roadmap_lines(ref, sha, repo, index):
     saved = index.get("roadmap")
     if isinstance(saved, dict) and saved.get("ref") == ref and saved.get("sha") == sha and isinstance(saved.get("lines"), list):
         return saved["lines"], None
-    done = _child(["git", "grep", "-n", "-e", "", sha, "--", ROADMAP_STEPS, ruled_store.STORE_DIR], repo)
-    if isinstance(done, str):
-        # git grep exits 1 when the folders hold no line: that is a read with no hit, not a gap
-        if not done.endswith("exited 1"):
-            return None, done
-        done = None
-    rows = []
-    for line in (done.stdout.splitlines() if done else []):
-        where, _, rest = line.partition(":")  # `<sha>:<path>:<line>:<text>`
-        path, _, rest = rest.partition(":")
-        number, _, text = rest.partition(":")
-        rows.append([path, number, text.strip()])
+    rows, why = ruled_store.record_lines(sha, lambda args: _child(args, repo))
+    if why:
+        return None, why
     index["roadmap"] = {"ref": ref, "sha": sha, "lines": rows}
     return rows, None
 
@@ -1531,11 +1580,10 @@ def _step_units(rows):
     """[(step id, [text line, ...])] of the roadmap step files among `rows` ([path, line number, text] of _roadmap_lines), in the
     order the rows came in. A row of the ruled store is no step."""
     units = {}
-    prefix = ROADMAP_STEPS + "/"
     for path, _, text in rows:
-        if path.startswith(prefix):
-            ident = posixpath.basename(path)
-            units.setdefault(posixpath.splitext(ident)[0], []).append(text)
+        ident = ruled_store.step_slug(path)
+        if ident is not None:
+            units.setdefault(ident, []).append(text)
     return list(units.items())
 
 
@@ -1566,7 +1614,8 @@ def closest_records(words, stores, repo):
 
 def prior_sources(words, repo):
     """The PriorSource of each source of prior work outside the stores, in print order: the pull requests in every state
-    (gh), the branches and the commit messages (git), the roadmap ref when the checkout holds one. The commit messages and the
+    (gh), the branches and the commit messages (git), the roadmap ref: the record branch the repo's layout names, searched
+    when the checkout holds it, and printed `unknown` when that name cannot be read. The commit messages and the
     roadmap lines come from the saved index (_load_index) and the part that changed since. Cost: a run whose refs have not
     moved starts two processes (gh, git for-each-ref) and writes no file; a run with new commits adds a `git log` and a
     `git rev-list --count`, a moved roadmap ref adds a `git grep`, and either writes the index once; a first run starts
@@ -1580,8 +1629,11 @@ def prior_sources(words, repo):
         found.append(_prior_commits(repo, patterns, index, tips))
     else:
         found.append(PriorSource(SRC_COMMITS, [], 0, branches.why or "no ref to read"))
-    ref = next((r for r in ROADMAP_REFS if r in refs), None)
-    if ref:
+    pair, why = ruled_store.record_refs(repo)  # the pair is empty when there is a reason
+    ref = next((r for r in pair if r in refs), None)
+    if why:
+        found.append(PriorSource(SRC_ROADMAP, [], 0, why))
+    elif ref:
         found.append(_prior_roadmap(ref, tips[ref], repo, patterns, index))
     if len(index) > 1 and json.dumps(index, sort_keys=True) != before:
         _save_index(repo, index)  # written only when this run changed it

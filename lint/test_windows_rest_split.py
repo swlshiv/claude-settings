@@ -18,7 +18,7 @@ from test_windows_split import (CHECKS, RECORDS_ONLY_CONDITION, SPEC_JOBS, SUITE
                                 condition_problem, job_if_without_records, spec_conditioned, suite_names)
 from all_jobs_passed_rules import needs_of  # noqa: E402  the one home of the needs reader
 from test_windows_split import CHECKS_JOB, SUITE_FLAG, WINDOWS_GUARD_JOBS, WINDOWS_MERGE_JOBS, eval_with  # noqa: E402  the one home of the merge and rest flags, the shard families and the flag evaluator
-from test_windows_split import FULL_OFF_READY_PR, GUARD_JOB, GUARD_SLICE, SHARD_CMD, SLICE, key, shard_base  # noqa: E402  the one home of the step keys, the slice commands, the shard bases and the whole-file steps that are off on a ready pull request
+from test_windows_split import FULL_OFF_READY_PR, GUARD_JOB, GUARD_SLICE, SHARD_CMD, SLICE, WINDOWS_PROSE_CMD, key, shard_base  # noqa: E402  the one home of the step keys, the slice commands, the shard bases and the prose judge step
 from workflow_steps import job_block  # noqa: E402  the one home of the job parser
 
 REST_PREFIX = "checks-windows-rest"
@@ -53,15 +53,15 @@ def pull_request_lint_steps():
 
 def open_events(name, st):
     """The events run step `st` of job `name` runs on with the records-only condition open, read after the Nov 24 cut (owner, 21:19 CST
-    Nov 24 2026). A base job's Windows slice runs on a ready pull request alone. A base job's full shard-1 step, and its whole-file step
-    (FULL_OFF_READY_PR), run on a push, a schedule and a dispatch, never on a ready pull request. A pull-request lint step of `checks` runs on a pull request alone: it reads base..HEAD
+    Nov 24 2026). A base job's Windows slice runs on a ready pull request alone. A base job's full suite step, its prose judge step and
+    its whole-file step (FULL_OFF_READY_PR), run on a push, a schedule and a dispatch, never on a ready pull request. A pull-request lint step of `checks` runs on a pull request alone: it reads base..HEAD
     through the base ref, which a push has none of. Every other step keeps all four events: a shard job past the first gates its start at
     the job level, which the held-shard case pins."""
     if name in (GUARD_JOB, "checks-windows-merge"):
         k = key(st)
         if k in (SLICE, GUARD_SLICE):
             return ("pull_request",)
-        if k == SHARD_CMD[name] or (name in FULL_OFF_READY_PR and k == FULL_OFF_READY_PR[name]):
+        if k in (SHARD_CMD[name], WINDOWS_PROSE_CMD) or (name in FULL_OFF_READY_PR and k == FULL_OFF_READY_PR[name]):
             return ("push", "schedule", "workflow_dispatch")
     if name == CHECKS_JOB and st.get("name") in pull_request_lint_steps():
         return ("pull_request",)
@@ -253,8 +253,8 @@ class MergeAndRestScopeFlags(unittest.TestCase):
                     self.assertFalse(runs, f"{name} / {label} runs on a ready pull_request with {flag} false: if {st.get('if')}")
 
     # The Nov 24 cut (owner, 21:19 CST Nov 24 2026): a ready pull_request starts no daily-only shard (checks-windows-merge-2 to -10), so its
-    # flag alone runs nothing there. The base job's full shard-1 step is off on a ready pull_request, and its Windows slice runs with the
-    # flag alone. Named failure: a daily-only shard or a full Windows step runs on a ready pull_request with only its flag set.
+    # flag alone runs nothing there. The base job's full suite step and its prose judge step are off on a ready pull_request, and its Windows
+    # slice runs with the flag alone. Named failure: a daily-only shard or a full Windows step runs on a ready pull_request with only its flag set.
     def test_with_its_flag_alone_true_a_ready_pull_request_runs_the_slice_and_no_shard(self):
         for name, flag in SUITE_FLAG.items():
             self.assertIn(name, self.jobs, f"{name} is not a job in checks.yml, so its flag gates nothing")
@@ -264,7 +264,7 @@ class MergeAndRestScopeFlags(unittest.TestCase):
                 with self.subTest(job=name, step=label):
                     runs = runs_flagged(job, st, {"records_only_skip": "false", flag: "true"}, default="false")
                     full_off = name in FULL_OFF_READY_PR and key(st) == FULL_OFF_READY_PR[name]
-                    if shard_base(name) or key(st) == SHARD_CMD.get(name) or full_off:
+                    if shard_base(name) or key(st) in (SHARD_CMD.get(name), WINDOWS_PROSE_CMD) or full_off:
                         self.assertFalse(runs, f"{name} / {label} runs on a ready pull_request with only {flag} true: if {st.get('if')}")
                     else:
                         self.assertTrue(runs, f"{name} / {label} does not run on a ready pull_request with only {flag} true: if {st.get('if')}")

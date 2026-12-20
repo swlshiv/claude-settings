@@ -80,7 +80,7 @@ _n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
 os.environ.update(GIT_CONFIG_COUNT=str(_n + 1), **{"GIT_CONFIG_KEY_%d" % _n: "user.useConfigOnly", "GIT_CONFIG_VALUE_%d" % _n: "true"})
 # CI sets none of these and a cloud session sets all three. A cloud session's values would make every `--confirm` case below meet the
 # merge-role check and make a role writer write the live session's role file. A case that needs one sets it (CloudSession.cloud).
-for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
+for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID"):
     os.environ.pop(_name, None)  # the local session id reads must not leak into a case
 # The config folder is one that does not exist, under this run's folder: no session record is read, as on CI, and the real
 # ~/.claude is never read. A case that needs a record sets its own folder.
@@ -2620,12 +2620,16 @@ class ClaudeMdFlag(Env):
         self.assert_flagged(rc, out, ".Claude/claude.md", "Output-Styles/A.md")
 
     PAGE_PATH = "skills/waiting-page/page.html"
-    PAGE_LINE = ('merge: #7 changes skills/waiting-page/page.html: republish each live waiting page now (skill waiting-page, '
-                 '"Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
+    # Decision page-stale-publish: each repo's page writer republishes its own page. The merging session republishes only its
+    # own repo's page, and only when it is that writer. The line is pinned word for word.
+    PAGE_LINE = ('merge: #7 changes skills/waiting-page/page.html: each repo\'s page writer republishes its own waiting page. '
+                 'If this session is that writer, republish only this repo\'s page now (skill waiting-page, "Update a repo\'s pages"), '
+                 'and put "republished: <pages>" or a reason in the report.')
 
     def page_flags(self, out):
-        """The republish lines of the waiting page. A page line is the only line with this text."""
-        return [l for l in out.splitlines() if "republish each live waiting page now" in l]
+        """The republish lines of the waiting page: the line that names page.html and says it changed. The UNKNOWN line names page.html
+        too, but it says UNKNOWN, so it is no republish line."""
+        return [l for l in out.splitlines() if "changes skills/waiting-page/page.html:" in l]
 
     def page_unknowns(self, out):
         """The UNKNOWN lines of the waiting page: a read that could not run, named by its file."""
@@ -3659,6 +3663,10 @@ def lane_batch(env, *names):
     env.tips = tips
     return tips
 
+def tool_sources():
+    """(path, text) of merge/merge.py and each merge/merge_*.py: the one list the source scans read (testing/merge_tool_copy.py)."""
+    return merge_tool_copy.source_texts(os.path.dirname(HERE))
+
 def raw_tab_strings(source):
     """Source scan through tokenize. -> (line, text) of each string token that holds a raw TAB character. Tokenize reads a string
     whole, so a '#' or a quote inside a string, and a string over several lines, are never taken for code or for a comment."""
@@ -4030,26 +4038,20 @@ class CutLanes(Env):
 
 class CutLanesHome(unittest.TestCase):
     """The names the merge's reads and config are built on. One home each: the keepBranches field, the ls-remote tab split,
-    and the rule that merge.py copies no guard function."""
-    def tree(self):
-        with open(merge.__file__, encoding="utf-8") as f:
-            return ast.parse(f.read())
-
+    and the rule that no merge tool source copies a guard function or a literal of the guard's."""
     def test_the_config_field_exists(self):
         self.assertIn("keepBranches", merge.MERGE_FIELDS)
 
-    def test_the_cherry_test_is_not_copied_into_merge_py(self):
-        tree = self.tree()
-        copies = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "branch_cherry_empty"
-                  or isinstance(n, ast.Constant) and n.value == "cherry"]
-        self.assertEqual(copies, [], "merge.py copies guard.branch_cherry_empty at line %s. Call it." % copies)
+    def test_the_cherry_test_is_not_copied_into_a_tool_source(self):
+        copies = [(rel, n.lineno) for rel, text in tool_sources() for n in ast.walk(ast.parse(text, rel))
+                  if isinstance(n, ast.FunctionDef) and n.name == "branch_cherry_empty" or isinstance(n, ast.Constant) and n.value == "cherry"]
+        self.assertEqual(copies, [], "a merge tool source copies guard.branch_cherry_empty or holds a cherry literal, at (file, line) %s. Call it." % copies)
 
     def test_the_ls_remote_split_is_an_escape_not_a_raw_tab(self):
         # The ls-remote parse splits on the escape \t. A raw TAB in a string is invisible in review and breaks on a re-save.
-        # The scan reads merge.py through tokenize, so a string over several lines or a '#' in a string is read as a string.
-        with open(merge.__file__, encoding="utf-8") as f:
-            found = raw_tab_strings(f.read())
-        self.assertEqual(found, [], "merge.py holds a raw TAB in a string, at line %s. Write it as \\t." % (found[:1],))
+        # The scan reads each tool source through tokenize, so a string over several lines or a '#' in a string is read as a string.
+        found = [(rel, line) for rel, text in tool_sources() for line, _text in raw_tab_strings(text)]
+        self.assertEqual(found, [], "a merge tool source holds a raw TAB in a string, at (file, line) %s. Write it as \\t." % (found[:1],))
 
     def test_the_tab_scan_reads_strings_and_comments_as_tokenize_does(self):
         # Scanner self-checks, per building-scanner-respects-strings. <TAB> stands for a raw TAB character in each source.
@@ -16158,12 +16160,11 @@ class ParserOptions(unittest.TestCase):
         self.assertEqual(stale, [], "MERGE_OR_MODIFIER_OPTIONS names options build_parser() no longer adds: %s" % stale)
 
 class RecordsPageHome(unittest.TestCase):
-    """The records page path has one home, lint/hook_catalog.py. merge.py imports it and holds no copy."""
-    def test_merge_holds_no_copy_of_the_records_page_path(self):
-        with open(merge.__file__, encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        copies = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Constant) and n.value == "docs/records.md"]
-        self.assertEqual(copies, [], "merge.py copies the records page path at line %s. Import it from the generator." % copies)
+    """The records page path has one home, lint/hook_catalog.py. merge.py and its family files import it and hold no copy."""
+    def test_no_tool_source_copies_the_records_page_path(self):
+        copies = [(rel, n.lineno) for rel, text in tool_sources() for n in ast.walk(ast.parse(text, rel))
+                  if isinstance(n, ast.Constant) and n.value == "docs/records.md"]
+        self.assertEqual(copies, [], "a merge tool source copies the records page path, at (file, line) %s. Import it from the generator." % copies)
 
     def test_merge_and_the_generator_name_one_value(self):
         self.assertTrue(hasattr(merge, "RECORDS_PAGE"), "merge.py must bind RECORDS_PAGE, from the generator")
@@ -16888,7 +16889,6 @@ class LockProseStatesTheCode(unittest.TestCase):
     GRANT = os.path.join(os.path.dirname(HERE), "docs", "decisions", "standing-merge-grant.md")
     LOCK = os.path.join(os.path.dirname(HERE), "docs", "decisions", "merge-lock.md")
     README = os.path.join(os.path.dirname(HERE), "README.md")
-    MERGE = os.path.join(HERE, "merge.py")
 
     def read(self, path):
         with open(path, encoding="utf-8") as f:
@@ -16929,7 +16929,8 @@ class LockProseStatesTheCode(unittest.TestCase):
         self.assertIn("20 minutes", bullet, f"the bullet does not state the twenty-minute take expiry: {bullet}")
 
     def test_the_take_call_passes_the_lock_ttl_constant(self):
-        take = self.read(self.MERGE)
+        # merge.py's own take call: a copy of the line in a family file proves nothing, so the scan reads merge.py alone.
+        take = dict(tool_sources())["merge/merge.py"]
         self.assertIsNotNone(re.search(r'(?m)^\s*token = lock\.acquire\(base, LOCK_TTL_SECONDS\)', take),
                              "merge.py's take call does not pass LOCK_TTL_SECONDS as its TTL")
 
@@ -20913,9 +20914,8 @@ class ExpressPath(ScopedRepo, Env):
         for m in markers:
             self.assertIn(m.lower(), out.lower(), "the refusal does not name %r:\n%s" % (m, out))
 
-    def test_the_store_path_is_one_constant(self):
-        self.assertEqual(getattr(merge, "RULED_STORE_PATH", None), "roadmap/rulings/{id}.json",
-                         "merge.RULED_STORE_PATH is not the one store path the express check reads")
+    def test_merge_keeps_no_store_path_constant(self):
+        self.assertFalse(hasattr(merge, "RULED_STORE_PATH"), "merge.RULED_STORE_PATH is a second spelling of the store path")
 
     def test_the_express_usage_text_does_not_say_the_batch_brake_holds(self):
         """The --express block of merge's usage text (its docstring, the block that starts at `merge <pr> --confirm --express`) does not
@@ -22540,7 +22540,24 @@ class MergeRoleCheck(CloudSession):
         self.put_role("lane", step="feat")  # the lane tier is the one the writer records, so the earlier record it must leave alone is a lane's
         self.assert_writer_refused("--role", "lane")
         with self.cloud():
-            self.assertEqual(merge.read_merge_role(self.co), "lane")
+            self.assertTrue(hasattr(merge, "lane_role_record"),
+                            "merge/merge.py defines no lane_role_record(): the lane role file has no one reader of its step")
+            self.assertEqual(merge.lane_role_record(), {"role": "lane", "step": "feat"})
+
+    # Ruling own-998-b-lane-branch-proof: the lane role file is read in one place, lane_role_record(), which takes no argument and
+    # returns {"role": "lane", "step": <step>} for this session's lane file, or None. The guard reads the step from it on a confirm.
+    def test_the_lane_role_record_gives_the_step_of_this_sessions_lane_file(self):
+        self.put_role("lane", step="feat")
+        with self.cloud():
+            self.assertTrue(hasattr(merge, "lane_role_record"),
+                            "merge/merge.py defines no lane_role_record(): the lane role file has no one reader of its step")
+            self.assertEqual(merge.lane_role_record(), {"role": "lane", "step": "feat"})
+
+    def test_the_lane_role_record_is_none_with_no_lane_file(self):
+        with self.cloud():
+            self.assertTrue(hasattr(merge, "lane_role_record"),
+                            "merge/merge.py defines no lane_role_record(): the lane role file has no one reader of its step")
+            self.assertIsNone(merge.lane_role_record())
 
     def test_role_refuses_outside_the_cloud_and_writes_nothing(self):
         for remote in (None, "", "false", "1", "TRUE"):
@@ -22568,6 +22585,52 @@ OTHER_PR_BODY = "Small edit.\n\nhttps://claude.ai/code/session_another_session\n
 CARRIED_BODY = OTHER_PR_BODY + "Carried by: " + OWN_SESSION_LINK + "\n"  # another session's pull request, carried here by a line that names this session (owner pick a, standing-merges-stragglers)
 CARRIED_ELSEWHERE_BODY = OTHER_PR_BODY + "Carried by: https://claude.ai/code/session_third_session\n"  # the same, with the carry line naming a third session
 BARE_MENTION_BODY = "Small edit, raised in " + OWN_SESSION_LINK + ".\n\nhttps://claude.ai/code/session_another_session\n"  # this session's link named in the text, with no carry line; the closing link is another session's
+DESKTOP_ID = "local_11111111-2222-3333-4444-555555555555"        # a desktop session's CLAUDE_CODE_HOST_SESSION_ID: fixed digits, never the runner's own
+DESKTOP_OTHER_ID = "local_66666666-7777-8888-9999-aaaaaaaaaaaa"   # another desktop session's id
+
+
+class OwnSessionLinkReads(unittest.TestCase):
+    """The one reader of a pull request body's session line is hooks/own_session.py (own_session_link), and merge.py imports it. A cloud
+    session names itself by its session_<x> URL. A desktop session with no cloud id names itself by a `Session: <local id>` line, the
+    plain id, not a URL. With both ids set, the cloud id decides. Ruling of 20:48 CST Dec 13 2026: every pull request names its session."""
+
+    def link_with(self, body, env):
+        """merge.own_session_link(body) with the session variables set to `env` (None unsets one) and the cloud and desktop ids unset otherwise."""
+        values = {"CLAUDE_CODE_REMOTE_SESSION_ID": None, "CLAUDE_CODE_HOST_SESSION_ID": None, **env}
+        with unittest.mock.patch.dict(os.environ):
+            for name, value in values.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+            return merge.own_session_link(body)
+
+    def test_the_session_link_reader_has_one_home_in_the_own_session_module(self):
+        import own_session  # hooks/own_session.py, on sys.path from merge.py's import
+        home = getattr(own_session, "own_session_link", None)
+        self.assertIsNotNone(home, "hooks/own_session.py holds no own_session_link, so the session link has no one home there")
+        self.assertIs(merge.own_session_link, home, "merge.py's own_session_link is a second copy, not the one in hooks/own_session.py")
+
+    def test_a_desktop_session_with_no_cloud_id_is_named_by_its_plain_local_line(self):
+        import own_session
+        import re
+        self.assertIsNotNone(re.fullmatch(own_session._LOCAL_ID, DESKTOP_ID), "the case's id is not the local id shape the rule reads")
+        body = "Summary of the change.\n\nSession: " + DESKTOP_ID + "\n"
+        self.assertTrue(self.link_with(body, {"CLAUDE_CODE_HOST_SESSION_ID": DESKTOP_ID}),
+                        "a body with this desktop session's Session line does not name the session")
+
+    def test_another_desktop_sessions_line_does_not_name_this_one(self):
+        body = "Summary of the change.\n\nSession: " + DESKTOP_OTHER_ID + "\n"
+        self.assertFalse(self.link_with(body, {"CLAUDE_CODE_HOST_SESSION_ID": DESKTOP_ID}),
+                         "another desktop session's Session line names this session")
+
+    def test_with_both_ids_set_the_cloud_id_decides(self):
+        both = {"CLAUDE_CODE_REMOTE_SESSION_ID": "cse_x", "CLAUDE_CODE_HOST_SESSION_ID": DESKTOP_ID}
+        self.assertFalse(self.link_with("Summary.\n\nSession: " + DESKTOP_ID + "\n", both),
+                         "the desktop line named the session while a cloud id is set")
+        self.assertTrue(self.link_with("Summary.\n\nhttps://claude.ai/code/session_x\n", both),
+                        "the cloud line did not name the session while both ids are set")
+
 
 class StandingMergeRole(CloudSession):
     """Ruling own-tiny-fixes-b: a standing session (a coordinator, a triage or a consultant, decision session-tiers)
@@ -31330,6 +31393,18 @@ def setUpModule():
     disk_floor.start_clear()  # the ready checks refuse a full disk: a live floor reads this host's drives, so the module stands it in
 
 
+class ModelGuard(unittest.TestCase):
+    """The model guard that setUpModule installs, checked in this file's own process. A family file inherits this class, so the
+    setUpModule of that file is checked the same way."""
+
+    def test_the_model_stub_and_the_claude_guard_are_in_place(self):
+        # Without setUpModule, decision_watch.invoke_model is the real function, and it starts `claude -p` through _nowindow.run.
+        # The identity asserts read names only, so a red run starts no program.
+        self.assertIs(decision_watch.invoke_model, base_model_stub,
+                      "decision_watch.invoke_model is not the test base's stub, so a case could start claude -p")
+        self.assertIs(decision_watch._nowindow.run, guarded_run, "decision_watch._nowindow.run is not the claude guard")
+
+
 BATCH_BEGIN, BATCH_END = "<!-- batch-freeze:begin -->", "<!-- batch-freeze:end -->"  # the marker lines of a batch pull request's frozen block
 
 
@@ -34014,10 +34089,10 @@ class LockTtlFixed(Env):
         self.assertTrue(ttls, "no lock take was recorded")
         self.assertLessEqual(max(ttls), 1800, f"the take at deadline 360 holds the lock for {max(ttls)} s, over thirty minutes")
 
-    def test_merge_py_names_no_WAITS(self):
-        tree = ast.parse(pathlib.Path(merge.__file__).read_text(encoding="utf-8"))  # the parser reads names, so a comment or string cannot pass
-        named = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-        self.assertNotIn("WAITS", named, "merge.py still names WAITS, which sizes the take's TTL from waits that are gone")
+    def test_no_tool_source_names_WAITS(self):
+        named = [(rel, node.lineno) for rel, text in tool_sources() for node in ast.walk(ast.parse(text, rel))  # the parser reads names, so a comment or string cannot pass
+                 if isinstance(node, ast.Name) and node.id == "WAITS"]
+        self.assertEqual(named, [], "a merge tool source still names WAITS, which sizes the take's TTL from waits that are gone, at (file, line) %s" % named)
 
 
 class StaleBatchCites(unittest.TestCase):

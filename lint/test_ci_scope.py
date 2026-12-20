@@ -43,6 +43,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies the script under test into a scratch tree; rm_tree removes the run folder
+import merge_tool_copy  # noqa: E402  the merge tool's source files: merge.py and each merge/merge_*.py (testing/merge_tool_copy.py)
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser
 import test_green_head as green_reader  # noqa: E402  the one home of a checks run as the runs read lists it (checks_run)
 import test_windows_split as split  # noqa: E402  the one home of the checks.yml reader and the `if:` evaluator (eval_with)
@@ -578,17 +579,18 @@ class Scope(FlagAsserts, unittest.TestCase):
     # holds merge.py and the files GUARD_READ_FILES names, so a family file the list leaves out is missing there, and the load fails.
     # Named failure: merge.py loads a family file that GUARD_READ_FILES does not name.
     def test_every_merge_family_file_merge_loads_is_a_guard_read_file(self):
-        with open(os.path.join(HERE, "..", "merge", "merge.py"), encoding="utf-8") as handle:
-            tree = ast.parse(handle.read())
-        loaded = [node.args[0].value for node in ast.walk(tree)
-                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "load_family"
-                  and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)]
-        self.assertTrue(loaded, "merge/merge.py loads no family file with load_family, so the scope is unknown")
+        loaded = []  # (file, family name) of each load_family call in a merge tool source
+        for rel, text in merge_tool_copy.source_texts(os.path.join(HERE, "..")):
+            tree = ast.parse(text, rel)
+            loaded += [(rel, node.args[0].value) for node in ast.walk(tree)
+                       if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "load_family"
+                       and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)]
+        self.assertTrue(loaded, "no merge tool source loads a family file with load_family, so the scope is unknown")
         listed = set(guard_read_files())
-        for name in loaded:
-            with self.subTest(name=name):
+        for rel, name in loaded:
+            with self.subTest(file=rel, name=name):
                 self.assertIn("merge/" + name, listed,
-                              f"merge/merge.py loads {name} with load_family, but GUARD_READ_FILES does not name merge/{name}: "
+                              f"{rel} loads {name} with load_family, but GUARD_READ_FILES does not name merge/{name}: "
                               "a copied guard tree has no such file, so the load fails")
 
     # hooks/guard.py role_agent_keys reads every top-level agents/*.md of the checkout, and ci-scope.sh's arm names only today's ten. So an
@@ -668,7 +670,9 @@ class Scope(FlagAsserts, unittest.TestCase):
         # edit alike. The arm matches merge/merge_*.py, so a family file the arm left out would fall to the catch-all and lose these flags.
         want = run(["merge/merge.py"])
         self.assertFlags(want, want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
-        for path in ("merge/merge_lane_lint.py", "merge/merge_prose_judge.py", "merge/merge_audit_prs.py"):
+        family = [rel for rel in merge_tool_copy.source_files(os.path.join(HERE, "..")) if rel != "merge/merge.py"]
+        self.assertTrue(family, "source_files lists no family file beside merge.py, so the loop below checks none")
+        for path in family:
             with self.subTest(path=path, existing=False):
                 self.assertEqual(run([path]), want)
             with self.subTest(path=path, existing=True):

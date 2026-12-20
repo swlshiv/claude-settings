@@ -80,7 +80,7 @@ any, bumps them is set per repo.
    marks the PR ready after its last review, and again after any return to draft. The PR merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or a `~/.claude/bin/merge --lane-lint <PR number>` PASS on the head, which runs after the draft step's page push. The ready route (`merge <pr> --ready`) runs the records step and the repo's ready checks (`merge.readyChecks`).
    Start each run with no load read of your own: the run waits on the load brake (decision `machine-load-brake`), and refuses at a full disk. Each `merge --lane-lint` run goes through `verdict` in the background, in its own command, with no Bash `timeout`
    (the check-timeout guard rule refuses any `timeout` on it, a pick of the Sim Manager, decision `background-check-through-verdict`); only a hang stops it (decision `hang-stop`). When the disk refuses one, free space first, then retry (decision `lanes-run-no-full-ci-job`).
-   A lane's `merge --lane-lint <pr> --touched-tests` runs each test file the diff touches, once, in the lint worktree, after the lint passes. That catches a test that fails only on that head before the CI run. A ref target posts no comment, so it cannot
+   A lane's `merge --lane-lint <pr> --touched-tests` runs each test file the diff touches, once, in the lint worktree, after the lint passes. HEAVY and needs-setup tests skip, each printed as `skip <test>: <reason>`. A test with no output and no CPU for 600 s is stopped by the hang stop and reads unknown, which no `--lint-unknown-ok` reason lifts; a test whose path names `mutate` runs with no hang stop. That catches a test that fails only on that head before the CI run. A ref target posts no comment, so it cannot
    satisfy the join. The integration PR's lint runs the mutation test when the batch touches a mutation test file. A FAIL keeps it a draft. The lint counts a clash between two heads only when both
    merge clean with their base (decision `lanes-run-no-full-ci-job`). A hand list of checks never stands in for that run: `bin/ci-job`
    reads its steps from the workflow, so it cannot miss one. A lane never runs a whole CI job
@@ -147,8 +147,7 @@ any, bumps them is set per repo.
    The runner names each conflicting PR to its lane and picks nothing per PR, so no coordinator pick is
    needed. The owner's ruling holds the route after a PASS fix verifier (record `pr-review-record`, The review
    a changed head owes). On a log with no Fix check line, the ledger and `--fix-check` take one fix verifier
-   too, but the record's line on an older head asks for a full review. That clash is open with the
-   coordinator. Each named lane does these acts in its own checkout:
+   too. A passing one ends review, so an older head owes no full review (record `pr-review-record`, The review a changed head owes). Each named lane does these acts in its own checkout:
    1. If the PR is ready, return it to draft first. Merge main into the lane branch once: `git fetch origin main`, then `git merge origin/main`.
       Resolve the conflicted paths only. Never rebase, never force-push, never edit a path git merged
       without conflict. Push the merge. A review log can only name a head that is live.
@@ -178,8 +177,8 @@ any, bumps them is set per repo.
    23:31 CST Nov 28, 2026, question 20, option 20a, "approved"; decision `merge-needs-current-base`). The
    `--ready` step merges main into no head: a clean head is kept and the green draft run stands (owner, 21:53 CST Dec 7, 2026, extending pick 1072 a; decision `merge-needs-current-base`).
    Batches across sessions follow the same situation rule, in every repo (`git-integration-branch-merge`).
-9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`. A push starts no
-   notice. Where the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route
+9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`, a draft
+   create or a foreground push to a draft. A push to a ready PR starts no notice. Where the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route
    pr-ready-mcp-cloud). Never mark before `--ready` has run. After the draft run of the pushed head shows, mark ready, then run `merge <pr> --confirm`. The tool's printed hint gives those last two steps (decision `records-index-at-merge`). The same CI-wake notice is meant to follow (decision `ci-wait-reads-run-status`; unmeasured in cloud), so
    also wait on the PR subscription and a check-in. Never run `gh run watch`. One watch made 131 API calls in one minute (decision
    `ci-wait-reads-run-status`, CI waits read the run status). Never poll with a sleep loop. Repeated
@@ -187,7 +186,7 @@ any, bumps them is set per repo.
    Monitor tool (decision `agents-wait-with-monitor`, agents wait with the Monitor tool). See
    `snippets.md`, section 9.
    A cloud session waits on its PR subscription, with a `send_later` check-in (`git-ci-wait-checks-in`).
-   A red run's `ci-done-comment` posts from the last job. In the desktop app a plain comment woke nothing, so the check-in and Auto-fix stay (`git-ci-wait-checks-in`).
+   A red run's `ci-done-comment` posts from the last job. In the desktop app, keep Auto-fix on, and set a check-in after a red or unknown verdict (`git-ci-wait-checks-in`).
 10. **Prove each new check red once** (`verification-trust-guard-after-red`; recipe: skill `fresh-prose`,
     Proof). A pipe hides a check's
     exit code. `lint | tail -1` exits 0 when lint fails. So a commit after it runs on a red check.
@@ -229,8 +228,8 @@ any, bumps them is set per repo.
     starts no macOS job (a job-level `github.event_name != 'push'`, since a step-level skip still starts
     the runner). Slow legs run daily (owner item 880, 11:53 CST Nov 15). A push runs the Linux fast jobs
     only. The Windows and mutation jobs run in the one daily scheduled run, a pull request and a
-    manual run. The macOS jobs run on a manual run, and on a daily that runs, never on a pull request or a push (owner,
-    01:33 CST Nov 16: "turn off all mac runs for now"). The lane-touched-tests workflow has no macOS leg either. `all-jobs-passed` does not need them. The daily skips (the `nightly-skip` job) only when main has not moved since the last green daily; a failed read runs everything. `scope` waits on that job,
+    manual run. The `checks.yml` macOS jobs run on a manual run, and on a daily that runs, never on a pull request or a push (each macOS job's `if:`
+    names the event). The lane-touched-tests workflow (a separate file, not `checks.yml`) runs on a draft pull request only, with one leg for each of Windows, macOS and Linux that the touched tests list names. `all-jobs-passed` does not need them. The daily skips (the `nightly-skip` job) only when main has not moved since the last green daily; a failed read runs everything. `scope` waits on that job,
     so nothing is cancelled.
 18. **Profile before you refactor test setup.** Compare setup time to test-body time. If the saving is
     under 20%, stop.

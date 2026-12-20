@@ -2456,10 +2456,10 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assertEqual(got, want, "git %s calls per store are %r, want one each for %r; logged: %r"
                          % (command, got, want, self.where_lines(folder)))
 
-    def assert_one_origin_main_fetch(self, starts, branch=None):
+    def assert_one_origin_main_fetch(self, starts, branch=None, record=None):
         """Exactly one git fetch: quiet and untagged, origin first among its names, and refspecs for origin/main alone,
-        plus one for `branch` when origin/HEAD names another branch. It never prunes and names no wildcard. Flag order
-        is not pinned."""
+        plus one for `branch` when origin/HEAD names another branch, and one for `record` when the repo's record branch
+        is one origin lists. It never prunes and names no wildcard. Flag order is not pinned."""
         fetches = self.fetch_starts(starts)
         self.assertEqual(len(fetches), 1, "want one git fetch at session start, got %r" % starts)
         tokens = fetches[0].split()
@@ -2475,6 +2475,8 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         want = ["+refs/heads/main:refs/remotes/origin/main"]
         if branch is not None:
             want.append("+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch))
+        if record is not None:
+            want.append("+refs/heads/%s:refs/remotes/origin/%s" % (record, record))
         self.assertEqual(sorted(refspecs), sorted(want),
                          "the fetch's refspecs are not the one-ref set: %r" % fetches[0])
 
@@ -3253,6 +3255,157 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assertTrue(wired("SessionStart"), "scope: SessionStart runs no session_start hook")
         for event in ("UserPromptSubmit", "PreToolUse"):
             self.assertEqual(wired(event), [], "session_start is wired to %s" % event)
+
+    # The repo's record branch (lint/layout.py record_branch): the extras key "record-branch" names it, else "roadmap". The
+    # start names it in the same ls-remote and fetch as origin/main, and only when origin lists it.
+    RECORD_KEY = "record-branch"
+    RECORD_DEFAULT = "roadmap"
+
+    def put_origin_branch(self, name, message):
+        """A commit on origin's `name`, made inside the bare, so this checkout's tracking refs move only on a fetch. Its tree
+        and its parent are origin's main, so `name` may be main itself, moved on by one commit. Returns its sha."""
+        tree = vcs(self.origin_repo, "rev-parse", "main^{tree}").stdout.strip()
+        parent = vcs(self.origin_repo, "rev-parse", "refs/heads/main").stdout.strip()
+        made = vcs(self.origin_repo, "commit-tree", tree, "-p", parent, "-m", message).stdout.strip()
+        vcs(self.origin_repo, "update-ref", "refs/heads/" + name, made)
+        return made
+
+    def test_the_default_record_branch_rides_the_one_fetch_when_origin_lists_it(self):
+        self.write_extras({})
+        made = self.put_origin_branch(self.RECORD_DEFAULT, "default record")
+        self.assertIsNone(self.resolve("refs/remotes/origin/" + self.RECORD_DEFAULT),
+                          "scope: this checkout already tracks origin/%s" % self.RECORD_DEFAULT)
+        _, starts = self.run_traced()
+        self.assertEqual(self.resolve("refs/remotes/origin/" + self.RECORD_DEFAULT), made,
+                         "the start did not fetch origin/roadmap, the record branch of a repo with no extras key")
+        self.assertEqual(len(self.ls_remote_starts(starts)), 1, "want one ls-remote, got %r" % starts)
+        self.assert_one_origin_main_fetch(starts, record=self.RECORD_DEFAULT)
+
+    def test_the_record_branch_key_names_the_branch_fetched_and_not_roadmap(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        made = self.put_origin_branch("records-x", "record")
+        self.put_origin_branch(self.RECORD_DEFAULT, "default record, which the key does not name")
+        self.assertIsNone(self.resolve("refs/remotes/origin/records-x"),
+                          "scope: this checkout already tracks origin/records-x")
+        _, starts = self.run_traced()
+        self.assertEqual(self.resolve("refs/remotes/origin/records-x"), made,
+                         "the start did not fetch origin/records-x, the branch the record-branch key names")
+        self.assertIsNone(self.resolve("refs/remotes/origin/" + self.RECORD_DEFAULT),
+                          "the start fetched roadmap, though the record-branch key names records-x")
+        self.assertEqual(len(self.ls_remote_starts(starts)), 1, "want one ls-remote, got %r" % starts)
+        self.assert_one_origin_main_fetch(starts, record="records-x")
+
+    def test_a_record_branch_origin_lacks_never_fails_the_fetch_or_falls_back_to_roadmap(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        self.put_origin_branch(self.RECORD_DEFAULT, "default record, which the key does not name")
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        lines, starts = self.run_traced()
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "the start did not refresh origin/main, though origin lacks the record branch the key names")
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "the refresh did not run when origin lacks the record branch: %r" % lines)
+        self.assertIsNone(self.resolve("refs/remotes/origin/records-x"),
+                          "the start made a tracking ref for records-x, which origin lacks")
+        self.assertIsNone(self.resolve("refs/remotes/origin/" + self.RECORD_DEFAULT),
+                          "the start fetched roadmap, though the record-branch key names records-x")
+        self.assertEqual(len(self.ls_remote_starts(starts)), 1, "want one ls-remote, got %r" % starts)
+        self.assert_one_origin_main_fetch(starts)
+
+    def test_an_extras_key_that_is_no_branch_name_refreshes_main_and_stable_and_fetches_no_record_branch(self):
+        self.write_extras({self.RECORD_KEY: "roadmap fork"})
+        stable = self.put_origin_branch("stable", "stable")
+        self.put_origin_branch(self.RECORD_DEFAULT, "default record")
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        self.assertIsNone(self.resolve("refs/remotes/origin/stable"), "scope: this checkout already tracks origin/stable")
+        lines, starts = self.run_traced()
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "the start did not refresh origin/main when the record-branch key is no branch name")
+        self.assertEqual(self.resolve("refs/remotes/origin/stable"), stable,
+                         "the start did not refresh origin/stable when the record-branch key is no branch name")
+        self.assertIsNone(self.resolve("refs/remotes/origin/" + self.RECORD_DEFAULT),
+                          "the start fetched roadmap for a record-branch key that names no branch")
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "the refresh did not run for a record-branch key that is no branch name: %r" % lines)
+        fetches = self.fetch_starts(starts)
+        self.assertEqual(len(fetches), 1, "want one git fetch, got %r" % starts)
+        names = [token for token in fetches[0].split()[1:] if not token.startswith("-")]
+        self.assertEqual(sorted(names[1:]), sorted(["+refs/heads/main:refs/remotes/origin/main",
+                                                    "+refs/heads/stable:refs/remotes/origin/stable"]),
+                         "the fetch names a refspec the record-branch key does not allow: %r" % fetches[0])
+
+    def test_an_unreadable_extras_file_refreshes_main_and_fetches_no_record_branch(self):
+        self.put(os.path.join(self.primary, ".claude", "layout-extras.json"), "{broken\n")
+        self.put_origin_branch(self.RECORD_DEFAULT, "default record")
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        lines, starts = self.run_traced()
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "the start did not refresh origin/main when the extras file is unreadable")
+        self.assertIsNone(self.resolve("refs/remotes/origin/" + self.RECORD_DEFAULT),
+                          "the start fetched roadmap from an extras file it cannot read")
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "the refresh did not run when the extras file is unreadable: %r" % lines)
+        self.assert_one_origin_main_fetch(starts)
+
+    # The record branch never stops the refresh of main and stable. A failed combined fetch is retried once without the
+    # record refspec, and only a retry that also fails is a refresh that did not run. Each case below makes the combined
+    # fetch fail on the record ref alone.
+
+    def test_a_stale_nested_record_ref_does_not_stop_the_main_refresh(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        self.put_origin_branch("records-x", "record")
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        stable_tip = self.put_origin_branch("stable", "origin stable")
+        vcs(self.primary, "update-ref", "refs/remotes/origin/records-x/x", self.head_sha())
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        self.assertIsNone(self.resolve("refs/remotes/origin/stable"), "scope: this checkout already tracks origin/stable")
+        self.assertIsNotNone(self.resolve("refs/remotes/origin/records-x/x"), "scope: the stale nested ref is not set")
+        lines = self.run_checked()
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "a stale refs/remotes/origin/records-x/x stopped the refresh of origin/main: %r" % lines)
+        self.assertEqual(self.resolve("refs/remotes/origin/stable"), stable_tip,
+                         "a stale refs/remotes/origin/records-x/x stopped the refresh of origin/stable: %r" % lines)
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "a stale refs/remotes/origin/records-x/x made the refresh print did-not-run: %r" % lines)
+
+    def test_a_record_fetch_killed_by_the_time_bound_still_refreshes_main_and_stable(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        self.put_origin_branch("records-x", "record")
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        stable_tip = self.put_origin_branch("stable", "origin stable")
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        self.assertIsNone(self.resolve("refs/remotes/origin/stable"), "scope: this checkout already tracks origin/stable")
+        # Only the fetch that names records-x sleeps past the bound. The ls-remote and the retry name no records-x refspec.
+        folder = self.make_git_stub("record-hung-shim", 'case "$*" in fetch*refs/heads/records-x*) sleep 30 ;; esac')
+        lines = self.run_checked(path_dir=folder, fetch_timeout="5")
+        self.assert_stub_reached(folder, "fetch", "refs/heads/records-x")
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "a record fetch killed by the time bound stopped the refresh of origin/main: %r" % lines)
+        self.assertEqual(self.resolve("refs/remotes/origin/stable"), stable_tip,
+                         "a record fetch killed by the time bound stopped the refresh of origin/stable: %r" % lines)
+        self.assertEqual([line for line in lines if "did not run" in line], [],
+                         "a record fetch killed by the time bound made the refresh print did-not-run: %r" % lines)
+
+    def test_a_local_record_ref_origin_lacks_is_kept_when_the_refresh_runs(self):
+        self.write_extras({self.RECORD_KEY: "records-x"})
+        main_tip = self.put_origin_branch("main", "origin main moves on")
+        kept = self.head_sha()
+        vcs(self.primary, "update-ref", "refs/remotes/origin/records-x", kept)
+        self.assertFalse(self.remote_has_ref("refs/heads/records-x"), "scope: origin has records-x")
+        self.assertNotEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                            "scope: this checkout already tracks origin's new main")
+        lines = self.run_checked()
+        self.assertEqual(self.resolve("refs/remotes/origin/main"), main_tip,
+                         "scope: the refresh did not run, so a kept ref proves nothing: %r" % lines)
+        self.assertEqual(self.resolve("refs/remotes/origin/records-x"), kept,
+                         "the refresh dropped the local origin/records-x that origin lacks: %r" % lines)
 
 
 # The platform's Stop-hook script, trimmed to what the stop-push cases need. The anchor line and the two lines around it

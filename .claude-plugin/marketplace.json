@@ -29,6 +29,11 @@
       "name": "decision-watch",
       "source": "./mods/decision-watch",
       "description": "decision-watch mod: turn-end decision watch on the session's own model login, shows a FLAG or UNKNOWN, /dw (our own code)"
+    },
+    {
+      "name": "start-lane",
+      "source": "./mods/start-lane",
+      "description": "start-lane mod: the start_lane tool starts a session from installed code, so a woken turn can start a lane (our own code)"
     }
   ]
 }

@@ -125,6 +125,14 @@ Text: `ANSWERED_REASON`, rule `answered-needs-source` (a claim of "answered" nee
 - A mention of the word, not a claim, can go in an inline code span.
 - Lines inside a code fence, and lines that end in a question mark, are not checked.
 
+### Notification-markup guard (any reply)
+
+Text: `NOTIFICATION_REASON`, rule `no-self-written-notification` (a reply holds no notification markup as an opening tag).
+
+- On each listed line, say the event in plain words instead of writing the tag. A tag you wrote in your own reply is not an agent, a result or an owner event.
+- Or put a mention of the tag in an inline code span or a code fence, which are not checked.
+- A closing tag alone is not markup.
+
 ### Recovered guard (any reply whose report shape holds)
 
 Text: two inline facts in `recovered_problem`. The two line forms below live here only. The refusal states each form with its `none` variant. It adds that a label counts where it starts an item in the report blockquote, also after a bullet and a Done-item tag.
@@ -134,9 +142,16 @@ Text: two inline facts in `recovered_problem`. The two line forms below live her
   - `Handoff gave: <facts the handoff supplied that the summary did not>`, or `Handoff gave: none`.
 - If a Recovered item names no source, end it with git, page or digest. Items split on ";" outside parentheses. An item that starts with "none" or "nothing" needs no source.
 
+### Consult guard (any reply with a pick)
+
+Text: `CONSULT_FACT` and `CONSULT_REMEDY` in `hooks/guard_search_claim.py`, in the owner line. Rule `consult-before-ask` (a question with options reaches the owner after a refuter run or a send to the consultant read it; decision `plan-refuter`).
+
+- Spawn a refuter, or send to the consultant, with the question, its options and your lean, word for word. Read the report, cite the refuter's agent id on a `Refuter: <agent id>` line inside the Based on or Problem line, then ask again.
+- A question that only the owner can answer says so with `Owner-only: meaning` or `Owner-only: test`. A grant is no reason.
+
 ### Departs-from guard (any reply with a pick)
 
-Text: the miss from `departs_hit` in `hooks/question_form.py`, in the owner line. `DEPARTS_REASON` is not shown here; it stays for the waiting page and the question box. Rule `question-departs` (a pick says how it departs from main).
+Text: the miss from `departs_hit` in `hooks/question_form.py`, in the owner line. `DEPARTS_REASON` is not shown here; it stays for the page and the question box. Rule `question-departs` (a pick says how it departs from main).
 
 - Write one line: "Departs from: <what on main> — <what changes>". Fill both sides. The change must differ from main.
 - If the change is new, write "Departs from: main — adds <X>".
@@ -174,9 +189,16 @@ Text: `MISTAKE_REASON`. Rule `building-mistake-names-its-guard` (a mistake names
 Text: `OWNER_REFUSAL`. Owner ruling, 2026-11-01 23:31 CST.
 
 - Send the question to the page writer in the same turn it is asked.
-- The route: `send_message` to the page writer by its session id. The refusal names the writer's id when it is known. If the writer is unknown, the refusal names the waiting page: read it with `ArtifactData` get, then `send_message` the question to its writer.
+- The route: `send_message` to the page writer by its session id. The refusal names the writer's id when it is known. If the writer is unknown, the refusal names the page: read it with `ArtifactData` get, then `send_message` the question to its writer.
 - A queued desktop send (result text `(delivery: queued;`) counts only once `queued_send_cleared` is true: the writer replied, or a one-time check-in has fired and a later send to another session names the writer. A same-turn check-in alone does not count. Rule home: decision `questions-go-to-owner`, which holds the check-in tools and the failed-send cases. At the check-in, the session reads the writer's session to verify the message reached it: that verify is practice, and no check reads it.
-- In a repo with no waiting page, this check does not refuse. The question box counts instead.
+- In a repo with no page, this check does not refuse. The question box counts instead.
+
+### Pick guard: chat form (any reply whose question is on the page)
+
+Text: `ON_PAGE_FORM_REASON`. Owner ruling own-713-a, 2026-11-15 11:57 CST (page item plus option lines), for a reply with options; the wording for a reply with no options is a lane pick of 17:26 CST Dec 10, 2026, as decision `questions-go-to-owner` says.
+
+- Once the question is on the page (a counted send, or an items write), the reply takes the chat form. `on_page_form_problem` reads two line shapes and refuses no other line. A reply with options holds `Page item: <id>` and one `a) <label>` line per option. The reply's side sets which option lines a cite owns. Cites above their options own the lines after them, up to the next cite. Cites below their options own the lines before them, back to the cite before. The reply reads as below when an option line comes before the first cite and the last option line comes before the last cite. So two questions, each with its cite below its own options, pass. An option line after the last cite is refused when an option line also comes before the first cite. A letter in the `a)` or `a.` list form that repeats under one cite is refused: it is a second block with no cite. A reply with no options holds one cite line, `Page item: <id>`. The Goal, Problem, Based on, Departs from and Unvetted lines are judged by `form_problem` and the past-ruling check, so this check keeps no list of allowed lines. No code check stops a long evidence paragraph in chat: that rests on the one-sentence rule (ruling own-1122-c) as prose. Ruling for the lines a pick keeps: owner, Dec 12, 2026 21:56 CST (the Goal, Problem and Based on lines on every reply with a pick), in decision `question-form`.
+- The refusal names the form and what was sent, never an item number, which only the page writer knows. A lane keeps its own route.
 
 ### Lane pick guard (lane sessions)
 
@@ -286,7 +308,7 @@ Text: `HASSIO_REASON`. Home Assistant app pages are `/<app slug>` now, so a `/ha
 
 ### Hand-off placeholder guard (any reply)
 
-Text: `PLACEHOLDER_REASON`. Rule `style-hand-off-runs-as-is` (a handed block runs as it stands). The detector is `question_form.command_placeholder`, the one home the waiting page's `command` also reads.
+Text: `PLACEHOLDER_REASON`. Rule `style-hand-off-runs-as-is` (a handed block runs as it stands). The detector is `question_form.command_placeholder`, the one home the page's `command` also reads.
 
 - A fenced bash, sh, zsh, powershell, pwsh, ps1 or shell block outside the report blockquote holds an unfilled token: `/dev/sdX` with an optional digit, an angle-bracket word like `<branch>`, a word starting `YOUR_` or `your-`, `REPLACE_ME`, `CHANGEME`, or a standalone `xxx` or `XXX`. Look the value up and put it in the block, or ask the owner for it in Input Needed.
 - A heredoc body that is data (a file written with `cat > f <<'EOF'`) is not read; a body that a shell runs is. An angle-bracket word passes when its name is a known HTML or XML tag (`KNOWN_MARKUP_TAGS`: `br`, `title`, `div`, `html`, `body`, `head`, `p`, `b`, `i`, `a`, `span`, `dict`, `key`, `string`, `array`, `plist`, `true`, `false`, `integer`, `real`, `data`, `date`) or is a closing tag like `</b>`, so `sed 's/<br>//g'` passes; any other angle word counts, quoted or not (`cd "<repo>"` is refused). A comment (`#` to the end of its line, outside quotes, at line start or after whitespace) is not read. Redirects, `$VAR` and `${VAR}`, all-caps env vars, `/dev/sda1`, regex alternation, URL queries, git ranges and `xxx` inside a longer word pass.

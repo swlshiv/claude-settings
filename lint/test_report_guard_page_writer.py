@@ -101,7 +101,7 @@ class PickFixture(trg.SameTurnWriter):
     and the desktop cases (one home). A TestCase mixes it in. make_repo is QuestionReachesPageTests' fixture repo: an
     extras file that names the waiting page and, when given, the page writer."""
 
-    PICK = trg.QuestionReachesPageTests.PICK
+    PICK = trg.QuestionReachesPageTests.CHAT_PICK  # the chat form a counted send to the writer requires
     reply = trg.QuestionReachesPageTests.reply
     make_repo = trg.QuestionReachesPageTests.make_repo
     PAGE = trg.QuestionReachesPageTests.PAGE
