@@ -6463,6 +6463,11 @@ def merged_by_gh(number=CI_PR):
     return answered(shell("gh pr merge %s --squash" % number), "Squashed and merged pull request #%s\n" % number)
 
 
+def merged_bare():
+    """A Bash call of `gh pr merge --squash` with no PR number, which merges the current branch's PR, and its stdout."""
+    return answered(shell("gh pr merge --squash"), "Squashed and merged pull request #%s\n" % CI_PR)
+
+
 def closed_by_gh(number=CI_PR):
     """A Bash call of `gh pr close N` and its stdout."""
     return answered(shell("gh pr close %s" % number), "Closed pull request #%s\n" % number)
@@ -6471,11 +6476,14 @@ def closed_by_gh(number=CI_PR):
 @case
 def CI220_push_after_ready_green_and_merge_is_silent_and_a_push_with_no_merge_demands():
     """CI220. a draft PR this session opened, marked ready, a green verdict, then `gh pr merge N`, then a push of the PR's
-    branch: the merge leaves no wait for the push, so the Stop is silent. Local session (remote False). Control: the same
-    ready, green and push with no merge demands a check-in naming the PR (CI217's rule)"""
+    branch: the merge leaves no wait for the push, so the Stop is silent. Row: a bare `gh pr merge --squash` (no number),
+    which merges the current branch's PR, ends the same wait, so its push is silent too. Local session (remote False).
+    Control: the same ready, green and push with no merge demands a check-in naming the PR (CI217's rule)"""
     merged = ready_and_green() + merged_by_gh() + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
     problems = expect_silent(merged, remote=False) + ["cloud: " + p for p in expect_silent(merged)]
     problems += ["desktop: " + p for p in expect_silent(desktop(merged), remote=False)]
+    problems += ["bare merge, no number: " + p for p in expect_silent(
+        ready_and_green() + merged_bare() + pushed(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)]
     return problems + ["control, no merge: " + p for p in expect_block(
         ready_and_green() + pushed(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)]
 
