@@ -3362,12 +3362,14 @@ RET_A = "5c1e0a11"  # the id a CronCreate check-in returns in these cases
 FIRED_AHEAD, UNFIRED_AHEAD = -60, 600  # seconds from NOW: a check-in's fire time, before or after the Stop
 
 
-def checkin_answered(name, is_error, returned=None, fires_in=UNFIRED_AHEAD, pr=CI_PR):
+def checkin_answered(name, is_error, returned=None, fires_in=UNFIRED_AHEAD, pr=CI_PR, text=None):
     """A check-in call and its result, in file order. An error result carries its text as toolUseResult, as a
     failed call does in a transcript. A CronCreate with returned takes the measured form: its input, and a result
-    text with no CI_KEYS word, so only toolUseResult carries the id and nextFireAt (epoch ms, fires_in s from NOW)."""
+    text with no CI_KEYS word, so only toolUseResult carries the id and nextFireAt (epoch ms, fires_in s from NOW).
+    text, when given, is the check-in's prompt in place of "CI check on PR <pr>" (CI126)."""
     if name == "CronCreate" and returned is not None:
-        call_rec = tool_call(name, {"cron": "14 22 24 11 *", "recurring": False, "prompt": "CI check on PR %s" % pr})
+        call_rec = tool_call(name, {"cron": "14 22 24 11 *", "recurring": False,
+                                    "prompt": text or "CI check on PR %s" % pr})
         call_id = call_rec["message"]["content"][0]["id"]
         text = ("Scheduled one-shot task %s (14 22 24 11 *). Session-only (not written to disk, dies when Claude "
                 "exits). It will fire once then auto-delete." % returned)
@@ -4982,9 +4984,9 @@ def answered(call_rec, text):
     return [call_rec, bash_result(call_rec["message"]["content"][0]["id"], text)]
 
 
-def cron_set(returned, fires_in=UNFIRED_AHEAD, pr=CI_PR):
+def cron_set(returned, fires_in=UNFIRED_AHEAD, pr=CI_PR, text=None):
     """A CronCreate check-in with its result (checkin_answered), and the call's own tool_use id."""
-    recs = checkin_answered("CronCreate", False, returned=returned, fires_in=fires_in, pr=pr)
+    recs = checkin_answered("CronCreate", False, returned=returned, fires_in=fires_in, pr=pr, text=text)
     return recs, recs[0]["message"]["content"][0]["id"]
 
 
@@ -5114,6 +5116,39 @@ def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
     return problems + ["control, merged: " + p for p in cancel_line(
         [ready()] + recs + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
         tool="CronCreate", not_named=[call_id], says=["delete"])]
+
+
+RET_GLUED, RET_GLUED_LOWER = "5c1e0a26", "5c1e0a27"  # the ids of check-ins whose text names CI_PR glued to its letters (CI126)
+RET_BARE, RET_SHORT, RET_LONG = "5c1e0a28", "5c1e0a29", "5c1e0a2a"  # CI126's controls: a check-in with no PR number, PR 45, PR 4525
+PR_SHORT, PR_LONG = "45", "4525"  # PR_SHORT is a token of no text that names PR_LONG, so only the number boundary tells them apart
+
+
+@case
+def CI126_checkin_naming_the_merged_pr_glued_to_its_letters_is_listed():
+    """CI126. a check-in whose text names the merged PR glued to its letters ("CI check on PR4217", "pr4217") waits on that
+    PR, so a merge of PR 4217 lists it as it lists a spaced "PR 4217" check-in. names_pr needs a non-word character before
+    the digits, so the glued form reads as a PR the check-in waits on instead, and it is not listed. The controls are green
+    on the head: the spaced form is listed; a check-in that names no PR is listed; and on a merge of PR 45 the check-in that
+    names PR 4525 is not listed while the one that names PR 45 is"""
+    problems = []
+    glued, glued_call = cron_set(RET_GLUED, text="CI check on PR%s" % CI_PR)
+    lower, lower_call = cron_set(RET_GLUED_LOWER, text="pr%s" % CI_PR)
+    merged = answered(merge_bin(CI_PR), "merged as %s" % CI_SHA)
+    problems += cancel_line([ready()] + glued + lower + merged, CI_PR, ids=[RET_GLUED, RET_GLUED_LOWER],
+                            tool="CronCreate", not_named=[glued_call, lower_call], says=["delete"])
+    spaced, spaced_call = cron_set(RET_A, text="CI check on PR %s" % CI_PR)
+    problems += ["control, spaced: " + p for p in cancel_line(
+        [ready()] + spaced + merged, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[spaced_call], says=["delete"])]
+    bare, bare_call = cron_set(RET_BARE, text="CI check")
+    problems += ["control, no PR number: " + p for p in cancel_line(
+        [ready()] + bare + merged, CI_PR, ids=[RET_BARE], tool="CronCreate", not_named=[bare_call], says=["delete"])]
+    short, short_call = cron_set(RET_SHORT, text="CI check on PR %s" % PR_SHORT)
+    long_, long_call = cron_set(RET_LONG, text="CI check on PR %s" % PR_LONG)
+    merged_short = answered(merge_bin(PR_SHORT), "merged as %s" % CI_SHA)
+    problems += ["control, PR 45 with PR 4525 open: " + p for p in cancel_line(
+        [ready(PR_SHORT)] + long_ + short + merged_short, PR_SHORT, ids=[RET_SHORT], tool="CronCreate",
+        not_named=[RET_LONG, short_call, long_call], says=["delete"])]
+    return problems
 
 
 @case
