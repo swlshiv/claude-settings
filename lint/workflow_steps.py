@@ -57,6 +57,37 @@ def job_workflow(top, job):
 WAKE_STEP = re.compile(r"uses:\s*\$/actions/ci-done-comment\s*\n\s*with:\s*\n\s*job:")
 
 
+def job_name(text, job):
+    """The name a job's check row and job row carry: its `name:` line, quotes and an inline comment removed, else its id. A name written with an
+    expression reads as the id, since the text of its rows is not in the file."""
+    m = re.search(r"^    name:[ \t]*(.*?)[ \t]*$", job_block(text, job) or "", re.M)
+    value = drop_comment(m.group(1)).strip() if m else ""
+    if len(value) > 1 and value[0] in "'\"" and value[-1] == value[0]:
+        value = value[1:-1]
+    return job if not value or "${{" in value else value
+
+
+def job_names(text):
+    """{job id: its check name} for each job under `jobs:`. The one reader that maps an id (the stamp, the ready rows, `needs:`) to the name a check row carries."""
+    top = re.search(r"^jobs:", text, re.M)
+    ids = re.findall(r"^  ([\w-]+):[ \t]*$", text[top.end():] if top else "", re.M)
+    return {job: job_name(text, job) for job in ids}
+
+
+def folder_job_names(folder):
+    """job_names over each workflow file in `folder`, merged; an id that two files hold keeps the first file's name. {} when the folder cannot be read."""
+    found = {}
+    try:
+        for name in sorted(os.listdir(folder)):
+            if name.endswith((".yml", ".yaml")):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    for job, label in job_names(f.read()).items():
+                        found.setdefault(job, label)
+    except (OSError, UnicodeError):
+        pass
+    return found
+
+
 def step_blocks(block):
     """Each `      - ` step of a job block, as raw text. Block scalars stay whole.
 

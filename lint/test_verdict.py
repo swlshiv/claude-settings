@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fixture test for bin/verdict. Run: python lint/test_verdict.py -v"""
-import ast, contextlib, ctypes, os, re, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, types, unittest
+import ast, contextlib, ctypes, io, os, re, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, types, unittest
 from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -3077,6 +3077,37 @@ class WindowsHangStop(unittest.TestCase):
         self.assertEqual(sorted(rows), ["10", "11", "12"], "scope: the fake snapshot's rows are not all in the table")
         self.assertIn("11", kids.get("10", []), "a child created after its parent is not listed as the parent's kid")
         self.assertNotIn("12", kids.get("10", []), "a process created before its parent is listed as the parent's kid")
+
+
+class QuietRecord(unittest.TestCase):
+    """The stderr line bin/verdict prints for each stretch of more than QUIET_RECORD s with no new output (decision hang-stop).
+    The recorder reads the clock it is given, so a stretch of 61 s is a number, not a minute: no case sleeps.
+    Named failure: a stretch past the limit prints no record line, or a stretch at the limit prints one."""
+
+    def recorded(self, quiet_s):
+        """What Quiet prints for one stretch of quiet_s seconds with no new output: a sample at its start, then the record at its end."""
+        verdict = load_verdict_module()
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d, open(os.path.join(d, "log.txt"), "ab") as f:
+            f.write(b"LAST-LINE-BEFORE-SILENCE\n")
+            f.flush()
+            proc = types.SimpleNamespace(pid=1)
+            with mock.patch.object(verdict, "hang_sample", lambda p: ({}, {"1": 2.5})), mock.patch.object(sys, "stderr", stderr):
+                quiet = verdict.Quiet(proc, f, 0.0)
+                quiet.sample()
+                quiet.record(quiet_s)
+        return stderr.getvalue()
+
+    def test_a_stretch_past_the_limit_prints_one_record_line_with_its_length(self):
+        limit = load_verdict_module().QUIET_RECORD
+        out = self.recorded(limit + 1)
+        self.assertRegex(out, r"^verdict: quiet stretch: seconds_quiet=%d cpu_seconds=\S+ new_processes=\S+ bytes_read=\S+\n$" % (limit + 1),
+                         "a stretch of %d s with no output printed no record line: %r" % (limit + 1, out))
+
+    def test_a_stretch_at_the_limit_prints_no_record_line(self):
+        limit = load_verdict_module().QUIET_RECORD
+        out = self.recorded(limit)
+        self.assertEqual(out, "", "a stretch of %d s, at the limit, printed a record line: %r" % (limit, out))
 
 
 FULL_FALLING = [(4.0, 100.0), (3.0, 100.0)]  # a drive of 100 GB: under the floor (5 GB), and the second read is lower than the first
