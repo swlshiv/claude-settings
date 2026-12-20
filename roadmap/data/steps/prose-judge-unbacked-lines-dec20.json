@@ -1,0 +1,11 @@
+{
+ "title": "Five lines the prose judge flags as unbacked after PR 5151's merge, and 22 not judged",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T15:08:57-06:00",
+ "why": "Relay lane Messaging revive 3 (local_0a3998e0-01fa-4bf9-82db-e4fefad3bc77), 15:08 CST Dec 20: the after-merge step of PR 5151 (`merge 5151 --confirm`, 15:05 CST) printed that the prose judge flagged 5 unbacked lines. None is the lane's; it edited none. The judge saw only the guard.py docstring head for each line, so a flag may be a false alarm.",
+ "note": "Flagged: CLAUDE.md:37 (cloud sessions refusing gh pr, issue or api writes); docs/debts/notes.md:390 (impeccable_shell_hit, the impeccable script unread forms); docs/debts/notes.md:543 (role_write_hit, scratchpads, session ids, guard_shared_tree.py); docs/debts/notes.md:583 (agent_type, how the judge counts an agent); docs/debts/other-clone-unread-writers.md:3 (_cd_targets, session_home_git_hit, OTHER_CHECKOUT_GIT_VERBS, other_checkout_hit, guard_frozen.py). 22 more lines were not judged, past the call cap. Not read by triage. Done check: each flagged line is backed by a check or fixed, and the 22 are judged. Related: steps note-prose-judge-shown-text and prose-restate-scans-code-skills. No owner.",
+ "source": "message from lane Messaging revive 3, Dec 20 2026 (relayed)"
+}
