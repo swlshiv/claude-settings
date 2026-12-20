@@ -28,6 +28,7 @@ keeps it equal.
 
 Run folders: every fixture is made under the run folder of lint/_test_temp.py, which the teardown removes. No fixture is committed.
 """
+import ast
 import collections
 import concurrent.futures
 import contextlib
@@ -58,6 +59,7 @@ SCRIPT = ".github/scripts/ci-scope.sh"
 WORKFLOW = ".github/workflows/checks.yml"
 GUARD_INPUTS = ".github/guard-inputs.txt"
 SELECTOR = "hooks/mutate_guard.py"
+NOWINDOW = "hooks/_nowindow.py"  # the inline Python block imports it (block_reads), and it runs the selector under the hang stop
 THIS_FILE = "lint/test_scope_differential.py"
 # The draft run's draft_proven read runs this file (`bash "$(dirname "$0")/green-head.sh"`, the queued_ready branch).
 GREEN_HEAD = ".github/scripts/green-head.sh"
@@ -65,8 +67,13 @@ GREEN_HEAD = ".github/scripts/green-head.sh"
 COMMENT_ONLY = "lint/comment_only.py"
 # The files the script reads in SCOPE_FILES mode (guard-inputs.txt is read only by a diff run, and the skip rule keeps it anyway).
 SCOPE_INPUTS = ("hooks/guard-set.txt", "landed-dirs.txt", "lint/layout.json", GUARD_INPUTS)
-# The skip list: the script, the files it runs, its inputs, the selector F3 runs, and this file. A change to any of them runs the differential.
-SKIP_LIST = (SCRIPT, GREEN_HEAD, COMMENT_ONLY) + SCOPE_INPUTS + (SELECTOR, THIS_FILE)
+# A file the block loads through an import, not by a name in its code: NOWINDOW's load_verdict loads bin/verdict when
+# VERDICT_HANG_SECONDS is in the environment (hang_seconds_default). Each entry names the module that loads it.
+LOADED_BY_IMPORT = {"bin/verdict": NOWINDOW}
+# The skip list: the script, the files it runs, its inputs, the selector F3 runs, the files its inline block imports or loads, and this
+# file. A change to any of them runs the differential. The selector's own imports are not listed: ci-scope.sh sets suites=all for any
+# diff that touches them and never runs the block then (its selector_changed arm).
+SKIP_LIST = (SCRIPT, GREEN_HEAD, COMMENT_ONLY) + SCOPE_INPUTS + (SELECTOR, NOWINDOW, THIS_FILE) + tuple(LOADED_BY_IMPORT)
 # Names the script reads or names that the skip list leaves out, each with its reason (ScopeInputs.test_skip_list_names_each_file_the_script_reads).
 NOT_TAKEN = {
     "hooks/precompact_handoff.py": "named in a comparison (`$f != hooks/precompact_handoff.py`), never read",
@@ -518,13 +525,24 @@ class ScopeInputs(unittest.TestCase):
     """The skip rule's list, the scanner that keeps it equal to the script's reads, and the probe paths."""
 
     def test_skip_list_names_each_file_the_script_reads(self):
+        """Each file the script reads, by a name in its shell code or in its inline Python block, or loads by an import of that block."""
         with open(os.path.join(REPO, SCRIPT), encoding="utf-8") as f:
-            scanned = script_reads(f.read())
-        expected = set(SKIP_LIST) - {SCRIPT, THIS_FILE}
+            text = f.read()
+        self.assertTrue(INLINE_PYTHON.search(text), "F7 the script's inline Python block is not found, so block_reads reads nothing")
+        scanned = script_reads(text) | block_reads(text)
+        expected = set(SKIP_LIST) - {SCRIPT, THIS_FILE} - set(LOADED_BY_IMPORT)
         self.assertEqual(sorted(expected - scanned), [],
                          "F7 the skip list names a file the script never reads: remove it from SKIP_LIST")
         self.assertEqual(sorted(scanned - expected - set(NOT_TAKEN)), [],
                          "F7 the script reads a file the skip list lacks (add it to SKIP_LIST, or to NOT_TAKEN with its reason)")
+        self.assertEqual(sorted(set(LOADED_BY_IMPORT) - set(SKIP_LIST)), [],
+                         "F7 the inline block loads a file the skip list lacks (add it to SKIP_LIST)")
+        for rel, loader in LOADED_BY_IMPORT.items():
+            with open(os.path.join(REPO, loader), encoding="utf-8") as f:
+                strings = {node.value for node in ast.walk(ast.parse(f.read()))
+                           if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+            self.assertTrue(set(rel.split("/")) <= strings,
+                            "F7 %s no longer names %s, so its LOADED_BY_IMPORT entry is stale" % (loader, rel))
 
     def test_scanner_keeps_a_hash_inside_quotes_as_text(self):
         self.assertEqual(script_reads("sed 's/#.*//' hooks/guard-set.txt\n"), {"hooks/guard-set.txt"},
@@ -620,6 +638,30 @@ def script_reads(text):
         if not re.fullmatch(r"[A-Za-z0-9_./-]+\.(?:txt|json|py|sh)", rest):
             continue
         found.add(posixpath.normpath(posixpath.join(".github/scripts" if prefix else ".", rest)))
+    return found
+
+
+INLINE_PYTHON = re.compile(r"python3 -I -c '(.*?)'[ \t]+\"\$\(dirname", re.S)  # the script's inline program: its single-quoted argument
+
+
+def block_reads(text):
+    """The hooks files the script's inline Python program reads: a name it gives as a string (the selector it runs), or an import. The
+    shell scanner reads the program as quoted text, so ast reads its code here. A name that is no file of hooks/ is no read."""
+    found = set()
+    for program in INLINE_PYTHON.findall(text):
+        for node in ast.walk(ast.parse(program)):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module]
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                names = [node.value]
+            else:
+                continue
+            for name in names:
+                rel = "hooks/" + (name if name.endswith(".py") else name + ".py")
+                if re.fullmatch(r"hooks/[A-Za-z_][A-Za-z0-9_]*\.py", rel) and os.path.isfile(os.path.join(REPO, rel)):
+                    found.add(rel)
     return found
 
 
