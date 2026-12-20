@@ -16,6 +16,7 @@ so a line that names the wrong mutant cannot pass.
 import contextlib
 import importlib.util
 import io
+import itertools
 import os
 import shutil
 import subprocess
@@ -116,6 +117,7 @@ class CensusFindings(unittest.TestCase):
     def setUp(self):
         self.tree = tempfile.mkdtemp(prefix="mac_", dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, self.tree, True)
+        self.serial = itertools.count()  # numbers each suite a case writes, so no two cases share a suite path (the census caches by path)
         self.hooks = os.path.join(self.tree, "hooks")
         self.guard = self.put("hooks/guard.py", GUARD_TEXT)
         self.watch = self.put("hooks/config_watch.py", WATCH_TEXT)
@@ -165,6 +167,17 @@ class CensusFindings(unittest.TestCase):
 
     def findings(self, table):
         return census.findings(table, self.targets, self.hooks)
+
+    def case_reads(self, suite_text, required):
+        """-> 'held', 'absent' or 'unread': how the census reads the case name `required` in a suite holding `suite_text`. A row whose
+        anchor is the guard's `return x > 1` reaches the case check through findings(), so the reader is the census's own."""
+        path = self.put("suites/read_%d.py" % next(self.serial), suite_text)
+        self.targets["plain"] = (self.guard, path, None, None)
+        unread = set()
+        lines = census.findings([mutant("scan probe", "return x > 1", "plain", required)], self.targets, self.hooks, unread)
+        if path in unread:
+            return "unread"
+        return "absent" if any("no case named" in line for line in lines) else "held"
 
     def test_an_empty_table_has_no_findings(self):
         self.assertEqual(self.findings([]), [])
@@ -409,6 +422,33 @@ class CensusFindings(unittest.TestCase):
                 self.targets["plain"] = (self.guard, path, None, None)
                 code, out = self.run_main([], [mutant(UNREADABLE_LABEL, "return x > 1", "plain", required="a case name")])
                 self.assertNotIn("PASS mutant anchor census", out, "a suite that cannot be read prints a clean read: %s" % out)
+
+    def test_a_name_in_a_hash_comment_is_no_case(self):
+        self.assertEqual(self.case_reads("# 'a case name'\nCASE = 1\n", REQUIRED), "absent")
+
+    def test_a_hash_inside_a_string_is_text_and_its_name_is_a_case(self):
+        self.assertEqual(self.case_reads('CASE = "# a case name"\n', "# a case name"), "held")
+
+    def test_a_name_holding_a_lone_quote_is_a_case(self):
+        self.assertEqual(self.case_reads("NOTE = \"don't\"\nCASE = \"don't push\"\n", "don't push"), "held")
+
+    def test_a_name_on_a_line_of_a_multi_line_string_is_a_case(self):
+        self.assertEqual(self.case_reads('CASE = """first\nsecond\n"""\n', "second"), "held")
+
+    def test_a_percent_template_names_each_string_its_hole_takes(self):
+        suite = 'WORDS = ("fast", "slow")\nPUSH = "push to: %s" % word\n'
+        self.assertEqual(self.case_reads(suite, "push to: fast"), "held")
+        self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
+
+    def test_an_fstring_names_each_string_its_hole_takes(self):
+        suite = 'WORDS = ("fast", "slow")\nPUSH = f"push to: {word}"\n'
+        self.assertEqual(self.case_reads(suite, "push to: fast"), "held")
+        self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
+
+    def test_a_plus_chain_names_each_string_its_hole_takes(self):
+        suite = 'WORDS = ("fast", "slow")\nPUSH = "push to: " + word\n'
+        self.assertEqual(self.case_reads(suite, "push to: fast"), "held")
+        self.assertEqual(self.case_reads(suite, "push to: nope"), "absent")
 
 
 def probe_rows(label, old):
