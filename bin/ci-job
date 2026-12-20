@@ -721,7 +721,7 @@ def plan(step, pr, values, top, lint=False, pinned=False):
         return "unknown", no_shell(SHELLS[shell][0]), None, None, None
     # A CI step with a suite scans only its suite lines: a preamble tool in a block the shell skips must not refuse it,
     # and one the shell reaches and cannot find still reads unknown, from missing_in_log.
-    scanned = "\n".join(ln for ln in run_lines(step) if pick_line(ln)) if suite_paths(step) else body
+    scanned = "\n".join(unwrapped(ln) for ln in run_lines(step) if pick_line(ln)) if suite_paths(step) else body
     need = [argv[0]] + (commands(scanned) if shell in (None, "bash", "sh") else [])
     gone = sorted({w for w in need if not shutil.which(w)})
     if gone:
@@ -1370,10 +1370,17 @@ def simple_command(ln):
     return (env, tokens) if tokens else None
 
 
+def unwrapped(ln):
+    """`ln` less a leading `bin/verdict` word: this runner runs each step through bin/verdict itself, so a CI line that wraps itself for the
+    hang stop (decision hang-stop) names the same command. Only the reading of the line: the step still runs as written."""
+    first, _, rest = ln.partition(" ")
+    return rest.lstrip() if posixpath.basename(first) == "verdict" else ln
+
+
 def test_file_line(ln):
     """The repo path of the test file a run: line runs when it is `[NAME=value ...] python3 <folder>/test_<name>.py`, arguments allowed, in any folder
     (a lint test file too), else None."""
-    cmd = simple_command(ln)
+    cmd = simple_command(unwrapped(ln))
     if not cmd or len(cmd[1]) < 2 or cmd[1][0] != "python3" or not PICK_PATH.fullmatch(cmd[1][1]):
         return None
     return cmd[1][1]
@@ -1383,7 +1390,7 @@ def pick_line(ln):
     """The repo path of the suite a run: line runs when it is `[NAME=value ...] python3 <folder>/test_<name>.py`, arguments allowed, and no lint
     command (a `python3 lint/...` or `python3 actions/...` line is a lint step's, which --lint always runs), else None."""
     path = test_file_line(ln)
-    return None if path is None or LINT_CMD.fullmatch(" ".join(simple_command(ln)[1])) else path
+    return None if path is None or LINT_CMD.fullmatch(" ".join(simple_command(unwrapped(ln))[1])) else path
 
 
 def suite_paths(step):
@@ -1673,7 +1680,7 @@ def carry_suites(step):
     """The suites of a CI step whose every run: line is a suite line: the steps that may carry a saved pass. () for any other step, since a line
     that is not a suite line may read git history or the pull request's diff."""
     lines = run_lines(step)
-    return suite_paths(step) if lines and all(SUITE_LINE.fullmatch(ln) for ln in lines) else []
+    return suite_paths(step) if lines and all(SUITE_LINE.fullmatch(unwrapped(ln)) for ln in lines) else []
 
 
 def log_text(log, start):

@@ -1,0 +1,1 @@
+- wrapped-step-hang-stop-in-lint: `bin/ci-job` runs each step through `bin/verdict`, and a step that calls `bin/verdict` itself shares one `VERDICT_LOG` with it. The inner heartbeat grows the outer log, so the outer hang stop never fires: a 6 s limit on a silent child stopped a single run at 7.9 s and let a nested run pass at 20.4 s. Seen: 2026-12-19 x1

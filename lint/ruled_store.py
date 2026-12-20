@@ -106,6 +106,7 @@ CAUSE_NO_LOG = "git log of the store failed (a lost commit in its history, or gi
 CAUSE_ERROR = "an error while reading the store"
 
 
+REF_LINE = re.compile(r"^[^:]+:" + re.escape(STORE_DIR) + r"([^:/]+)\.json:(.*)$")  # <ref>:<path>:<line>
 SHA = re.compile(r"[0-9a-f]{40}")  # a full commit id: the only commit a read may be held for, since a ref can move
 
 
@@ -697,6 +698,25 @@ def record_lines(commit, run):
         path, _, rest = rest.partition(":")
         number, _, text = rest.partition(":")
         rows.append([path, number, text.strip()])
+    return rows, None
+
+
+def ruling_ref_lines(refs, run):
+    """([(ruling id, line text), ...], None) for every `"ref":` line of the ruled store on each of `refs`, through one
+    git grep, or (None, reason). The file stem is the ruling id. `run(argv)` is the caller's child start: it returns a
+    CompletedProcess with text stdout and stderr, or a reason string. Every ref in `refs` must resolve."""
+    done = run(["git", "grep", "-I", "--no-color", "-e", '"ref":', *refs, "--", STORE_DIR.rstrip("/")])
+    if isinstance(done, str):
+        return None, done
+    # Exit 1 with no stderr is "no ref lines". Exit 1 with stderr is a blob git could not read.
+    if done.returncode not in (0, 1) or done.stderr.strip():
+        return None, "unreadable: git grep exit %d: %s" % (done.returncode, " ".join(done.stderr.split())[:120])
+    rows = []
+    for line in done.stdout.splitlines():
+        match = REF_LINE.match(line)
+        if not match:
+            return None, "unreadable: odd git grep line"
+        rows.append((match.group(1), match.group(2)))
     return rows, None
 
 
