@@ -1821,6 +1821,41 @@ class RulingPathTests(unittest.TestCase):
                          "ruling_path('own-12') is not STORE_DIR, the id and .json joined")
 
 
+class HasRulingTests(unittest.TestCase):
+    def home_has_ruling(self):
+        has_ruling = getattr(ruled_store, "has_ruling", None)
+        self.assertIsNotNone(has_ruling, "lint/ruled_store.py has no has_ruling, so a ruling file's presence has no one home")
+        return has_ruling
+
+    def test_has_ruling_is_true_when_cat_file_exits_0(self):
+        has_ruling = self.home_has_ruling()
+
+        def answer(argv):
+            return (0, "")
+
+        self.assertTrue(has_ruling("c0ffee", "own-12", answer), "has_ruling is not True when cat-file -e exits 0")
+
+    def test_has_ruling_is_false_when_cat_file_exits_nonzero(self):
+        has_ruling = self.home_has_ruling()
+
+        def answer(argv):
+            return (128, "fatal: path not in tree")
+
+        self.assertFalse(has_ruling("c0ffee", "own-12", answer), "has_ruling is not False when cat-file -e exits nonzero")
+
+    def test_has_ruling_asks_cat_file_for_the_commit_and_the_ruling_path(self):
+        has_ruling = self.home_has_ruling()
+        asked = []
+
+        def answer(argv):
+            asked.append(argv)
+            return (0, "")
+
+        has_ruling("c0ffee", "own-12", answer)
+        want = [["cat-file", "-e", "c0ffee:" + ruled_store.ruling_path("own-12")]]
+        self.assertEqual(asked, want, "has_ruling hands run %r, not cat-file -e of the commit and the home's ruling_path" % asked)
+
+
 # StepReadersOneHome: the roadmap step folder and the ruled store are read in one home, lint/ruled_store.py. Which
 # files count, and what a read is, is in reader_hits. Reads are keyed by (file, function), so a second reader inside a
 # kept file still fails. KEPT holds today's readers; a kept reader names the later item that moves it, or why it stays.
