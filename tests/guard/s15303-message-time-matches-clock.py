@@ -11,10 +11,10 @@ from _transcript import SEND_TOOLS  # the tools whose message field the rule jud
 # then a stamp is no header. A list marker before a label (`- `, `1. `, a bullet, an em dash) is read past, so
 # `- Coordinator, 20:40 CST` is a header. The zone must be the clock's own: a CDT stamp in CST season and a CST stamp in
 # CDT season are refused, whatever the minutes.
-# The window. An undated stamp is a signed minute-of-day offset mod 1440. It is refused when it is 2 minutes behind the
-# clock through 60 minutes ahead, and it passes beyond either edge: more than 2 minutes behind is a past time, and more
+# The window. An undated stamp is a signed minute-of-day offset mod 1440. It is refused when it is 1 minute behind the
+# clock through 60 minutes ahead, and it passes beyond either edge: 2 or more minutes behind is a past time, and more
 # than 60 ahead reads as a quote from an earlier day. A dated stamp is an instant with its zone's offset, refused from
-# 2 minutes behind with no upper limit. The clock fills `@@NOW@@` in every send, so a sender has no reason to type a
+# 1 minute behind with no upper limit. The clock fills `@@NOW@@` in every send, so a sender has no reason to type a
 # time near the clock.
 # The relayed quote. A label whose first word is `Owner` or `Owner's` passes at or behind the clock, and 1 minute ahead as
 # before. Its ahead refusals and its wrong-zone refusals stand, as they do for every label.
@@ -122,26 +122,29 @@ mtc_refuse("a header 2 minutes ahead is refused: the incident, pick taken at 13:
 mtc_refuse("a header 3 minutes ahead is refused: the limit is 1 minute",
            "Coordinator, 13:25 CST")
 # Refused: exactly 1 minute ahead is inside the window. Only a relayed Owner quote passes 1 minute ahead (below).
-mtc_refuse("a header exactly 1 minute ahead is refused: the window starts 2 minutes behind",
+mtc_refuse("a header exactly 1 minute ahead is refused: the window starts 1 minute behind",
            "Coordinator, 13:23 CST")
-# Refused: 2 minutes behind is the window's lower edge, so it is inside the window.
-mtc_refuse("a header 2 minutes behind is refused: the window starts 2 minutes behind",
-           "Coordinator, 13:20 CST")
-# Passes: 3 minutes behind is past the window's lower edge, so it passes.
-mtc_allow("a header 3 minutes behind is allowed: a stamp more than 2 minutes behind passes",
-          "Coordinator, 13:19 CST")
-# Refused: 23:59 at 00:01 is 2 minutes behind across midnight, inside the window's lower edge.
-mtc_refuse("a header of 23:59 CST at 00:01 CST, 2 minutes behind across midnight, is refused",
-           "Coordinator, 23:59 CST", clock=MTC_NEXT_DAY)
-# Passes: 23:58 at 00:01 is 3 minutes behind across midnight, so it passes.
-mtc_allow("a header of 23:58 CST at 00:01 CST, 3 minutes behind across midnight, is allowed",
-          "Coordinator, 23:58 CST", clock=MTC_NEXT_DAY)
+# Passes: 2 minutes behind is past the window's lower edge, so it passes.
+mtc_allow("a header 2 minutes behind is allowed: the window starts 1 minute behind",
+          "Coordinator, 13:20 CST")
+# Refused: 1 minute behind is the window's lower edge, so it is inside the window.
+mtc_refuse("a header 1 minute behind is refused: the window starts 1 minute behind",
+           "Coordinator, 13:21 CST")
+# Passes: 23:59 at 00:01 is 2 minutes behind across midnight, so it passes.
+mtc_allow("a header of 23:59 CST at 00:01 CST, 2 minutes behind across midnight, is allowed",
+          "Coordinator, 23:59 CST", clock=MTC_NEXT_DAY)
+# Refused: 00:00 at 00:01 is 1 minute behind across midnight, inside the window's lower edge.
+mtc_refuse("a header of 00:00 CST at 00:01 CST, 1 minute behind across midnight, is refused",
+           "Coordinator, 00:00 CST", clock=MTC_NEXT_DAY)
 # Refused: a dated header exactly 1 minute ahead is inside the window: a dated stamp has no upper limit.
 mtc_refuse("a dated header exactly 1 minute ahead is refused",
            "Coordinator, 2026-11-07 13:23 CST")
-# Refused: a dated header 2 minutes behind is the dated window's lower edge.
-mtc_refuse("a dated header 2 minutes behind is refused",
-           "Coordinator, 2026-11-07 13:20 CST")
+# Passes: a dated header 2 minutes behind is past the dated window's lower edge, so it passes.
+mtc_allow("a dated header 2 minutes behind is allowed: the dated window starts 1 minute behind",
+          "Coordinator, 2026-11-07 13:20 CST")
+# Refused: a dated header 1 minute behind is the dated window's lower edge, so it is inside the window.
+mtc_refuse("a dated header 1 minute behind is refused: the dated window starts 1 minute behind",
+           "Coordinator, 2026-11-07 13:21 CST")
 # Passes: a ruling quoted mid-line carries its own stamp. Only the header stamp is read.
 mtc_allow("a quoted ruling mid-line is allowed: the owner's stamp sits inside the line",
           'Coordinator, 13:12 CST: owner ruled (owner 2026-10-30 16:20 CDT) yes')
