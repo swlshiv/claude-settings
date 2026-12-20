@@ -1309,7 +1309,7 @@ MUTATIONS = [
     ("role-model: a reviewer's Round N of 3 line selects no round row, so a round 2 reviewer on sonnet is denied",
      'for kind, n in brief_markers(prompt) if kind.lower() == "round"]',
      'for kind, n in brief_markers("") if kind.lower() == "round"]', "guard",
-     'role-model: reviewer on sonnet with a Round 2 of 3 line is allowed'),
+     'role-model: reviewer on sonnet with a Round 2 of 3 line three is allowed'),
     ("role-model: the round 1 row is fixed to the fallback's round 1 sonnet, so a reviewer on sonnet with Round 1 of 3 walks past",
      'ROLE_REVIEWER_FREE_ROUNDS = ("2", "3")',
      'ROLE_REVIEWER_FREE_ROUNDS = ("1", "2", "3")', "guard",
