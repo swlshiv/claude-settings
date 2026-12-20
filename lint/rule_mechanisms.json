@@ -233,7 +233,7 @@
     "git-red-main-reverts": {
       "mechanism": {
         "kind": "check",
-        "ref": "merge/merge_main_run.py",
+        "ref": "merge/merge.py",
         "test": "merge/test_merge_main_run.py::RedMainBrake.test_a_revert_merged_with_its_tree_proven_lifts_a_red_main"
       }
     },
