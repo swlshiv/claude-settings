@@ -4017,17 +4017,29 @@ def case_background_push_whose_tip_never_reaches_the_pr_ends_quiet_or_unknown():
     expect_no_watch("background push, tip never on the PR", res)
 
 
-def case_background_push_with_an_unresolvable_refspec_starts_no_watch():
-    """Control, green on the old code: a background push whose source is not a local ref starts no watch, as a refused push
-    does: no output, no run read, and at most one gh call, the PR read by branch."""
+def case_background_push_that_starts_no_watch():
+    """Control, green on the old code: a background push the hook cannot watch starts no watch: no output and no run read.
+    A source that is not a local ref makes at most one gh call, the PR read by branch. A push after a commit in the same
+    command (the tip moves) or after `cd -` (the folder moves) makes no gh call at all: the walk stops before any read. The
+    PR's head is the tip and its run is green, so a walk that goes on past either break would watch and wake green."""
     folder, tip = tip_checkout()
+
+    def fire(command):
+        return run_hook(background_push(command, folder), fixture([pr(12, draft=True, sha=tip)], [dict(GREEN, headSha=tip)]),
+                        launcher=FAST_SLEEP_LAUNCHER, extra={"CI_WAKE_DEADLINE": BG_CUT})
+
     for command in ("git push origin no-such-branch:hook-wave-2", "git push -u origin no-such-branch:hook-wave-2"):
         label = "background %s" % command
-        res = run_hook(background_push(command, folder), fixture([pr(12, draft=True, sha=tip)], [dict(GREEN, headSha=tip)]),
-                       launcher=FAST_SLEEP_LAUNCHER, extra={"CI_WAKE_DEADLINE": BG_CUT})
+        res = fire(command)
         expect_silent(label, res)
         expect_no_watch(label, res)
         check("%s: at most one gh call, the PR read by branch" % label, branch_read_only(res), why(res))
+    for command in ("git commit -m x && git push origin hook-wave-2", "cd - && git push origin hook-wave-2"):
+        label = "background %s" % command
+        res = fire(command)
+        expect_silent(label, res)
+        expect_no_watch(label, res)
+        expect_no_gh(label, res)
 
 
 def case_merge_verdict_host_holds_the_ignore_list_read_from_origin_main():
@@ -4914,7 +4926,7 @@ def main():
     case_background_separator_starts_each_watch()
     case_background_push_watches_the_tip_once_the_pr_head_shows_it()
     case_background_push_whose_tip_never_reaches_the_pr_ends_quiet_or_unknown()
-    case_background_push_with_an_unresolvable_refspec_starts_no_watch()
+    case_background_push_that_starts_no_watch()
     case_lock_folder_unusable_wakes_unknown()
 
     # Decision ci-wait-reads-run-status: watch_run on fakes.
