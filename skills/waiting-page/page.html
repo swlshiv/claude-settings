@@ -4560,7 +4560,8 @@ function renderStack() {
   const caret = keep && fa.tagName === "TEXTAREA" ? [fa.selectionStart, fa.selectionEnd] : null;
   const old = box.querySelector(".stack"), kept = old ? old.scrollTop : 0;
   // A sheet that scrolls as one, at its end, stays at its end: a changed row can be taller (a removed one says so), and the old place would fall short.
-  const form = $("askForm"), atEnd = form.scrollTop > 0 && form.scrollTop >= form.scrollHeight - form.clientHeight - 1;
+  // Not when the caret goes to an edit box: its row grows downward, so a move to the end would push the box's first line out of sight.
+  const form = $("askForm"), atEnd = want?.act !== "text" && form.scrollTop > 0 && form.scrollTop >= form.scrollHeight - form.clientHeight - 1;
   box.replaceChildren(...(s.stack.length || s.copyBox ? [
     s.stack.length ? h("p", { class: "stackh", id: "stackH" }, h("span", {}, s.busy && s.busyAt === "box" ? "Sending" : "Not sent yet"), h("span", { class: "earlier", id: "stackEarlier" })) : null,
     s.stack.length ? h("ol", { class: "stack", "aria-labelledby": "stackH" }, s.stack.map(stackRow)) : null,
