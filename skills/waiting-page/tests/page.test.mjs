@@ -5685,17 +5685,18 @@ test("strip polish: earlier line: six comment receipts at rest: over 3.5 s of th
   const change = await page.evaluate(() => window.__reads);
   assert.ok(change <= CHANGE_READS, `one more receipt made ${change} layout reads, over the ${CHANGE_READS} allowed`);
 });
-// The receipt box takes at most its max-height, a share of the screen that the page sets (40vh). Receipts fit whole when that share holds the box at its
-// content: the row, the box's border and the receipts. The case reads the share from the page's computed max-height and sets the screen so it holds them.
+// The bar takes at most its max-height, a share of the screen that the page sets (40dvh, with a 9.5rem floor on a short screen). The receipts and the Send row
+// share that bar, so the share must hold the bar at its content: the Send row, the receipts' box and every receipt. The case reads the share from the
+// bar's computed max-height and sets the screen so it holds them.
 const fitScreen = async (page) => {
   const { need, share } = await page.evaluate(() => {
-    const list = document.getElementById("sentIn"), box = document.getElementById("sent");
+    const list = document.getElementById("sentIn"), bar = document.getElementById("bar");
     return {
-      need: box.getBoundingClientRect().height - list.clientHeight + list.scrollHeight,
-      share: parseFloat(getComputedStyle(box).maxHeight) / innerHeight,
+      need: bar.getBoundingClientRect().height - list.clientHeight + list.scrollHeight,
+      share: parseFloat(getComputedStyle(bar).maxHeight) / innerHeight,
     };
   });
-  assert.ok(share > 0, `the receipt box has no max-height in px (${share}), so no screen height fits it`);
+  assert.ok(share > 0, `the bar has no max-height in px (${share}), so no screen height fits it`);
   await page.setViewportSize({ width: await page.evaluate(() => innerWidth), height: Math.ceil(need / share) });
   await waitFrames(page);
 };
