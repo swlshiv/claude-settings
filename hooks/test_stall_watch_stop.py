@@ -6281,8 +6281,8 @@ def S30_leading_pause_is_quiet_time_at_stop():
 
 
 @case
-def CI205_local_draft_create_is_silent_and_cloud_still_blocks():
-    """CI205. a local session that opens a draft PR with no check-in (gh pr create --draft, or the GitHub
+def CI233_local_draft_create_is_silent_and_cloud_still_blocks():
+    """CI233. a local session that opens a draft PR with no check-in (gh pr create --draft, or the GitHub
     create_pull_request with draft true) starts a watched wait, which the CI watcher covers, so the Stop prints nothing.
     Local session (remote False). Control: the same transcript in a cloud session blocks, naming the PR"""
     problems = []
@@ -6294,8 +6294,8 @@ def CI205_local_draft_create_is_silent_and_cloud_still_blocks():
 
 
 @case
-def CI206_local_push_of_a_draft_branch_is_silent_and_cloud_still_blocks():
-    """CI206. a local session that opens a draft PR with no check-in, then pushes its branch: the push moves the draft's
+def CI234_local_push_of_a_draft_branch_is_silent_and_cloud_still_blocks():
+    """CI234. a local session that opens a draft PR with no check-in, then pushes its branch: the push moves the draft's
     branch, a watched call, and the CI watcher covers the wait, so the Stop prints nothing. Local session (remote
     False). Control: the same transcript in a cloud session blocks, naming the PR"""
     run = opened("gh", head=OWN_HEAD, check_in=False) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
@@ -6303,8 +6303,8 @@ def CI206_local_push_of_a_draft_branch_is_silent_and_cloud_still_blocks():
 
 
 @case
-def CI207_desktop_auto_fix_on_silences_a_draft_create_and_a_push():
-    """CI207. a desktop session whose app turns Auto-fix on for this PR (set_monitor, no error) covers the wait a
+def CI235_desktop_auto_fix_on_silences_a_draft_create_and_a_push():
+    """CI235. a desktop session whose app turns Auto-fix on for this PR (set_monitor, no error) covers the wait a
     draft create opens and the wait a push of its branch keeps, with no check-in: the Stop prints nothing. Desktop
     session (remote False). Control: the same create and push with no set_monitor get the Auto-fix ask (autofix_ask)"""
     inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
@@ -6435,7 +6435,7 @@ def CI214_desktop_ready_that_ran_and_failed_demands_a_checkin():
 def CI215_local_draft_create_that_ran_and_failed_with_its_url_blocks():
     """CI215. a local session whose `gh pr create --draft --head <branch> && false` made the PR and printed its URL, then
     exited non-zero: the PR is open, but the failed call starts no watch, so the Stop demands a check-in naming the PR.
-    Local session (remote False). Control: the same create that exits zero is silent (CI205). CI170 holds the other failed
+    Local session (remote False). Control: the same create that exits zero is silent (CI233). CI170 holds the other failed
     create, whose error names a PR that already existed: that one opens nothing"""
     command = 'gh pr create --draft --head %s --title "Lane" --body "x" && false' % OWN_HEAD
     failed = failed_create(command, "%s\nExit code 1" % OPENED_URL)
@@ -6449,7 +6449,7 @@ def CI216_local_push_that_ran_and_failed_with_its_moved_ref_blocks():
     """CI216. a local session whose draft PR this session opened, then `git push origin <branch> && false` moved the branch
     and exited non-zero: the new head has no watch, since the failed push's PostToolUse hook did not run, so the Stop demands
     a check-in naming the PR. Local session (remote False). Scope: the draft create alone is silent. Control: the same push
-    that exits zero is silent (CI206)"""
+    that exits zero is silent (CI234)"""
     made = opened("gh", head=OWN_HEAD, check_in=False)
     problems = ["scope, the draft create alone: " + p for p in expect_silent(made, remote=False)]
     problems += expect_block(made + failed_push(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)
@@ -6727,7 +6727,7 @@ def CI230_gh_R_draft_create_blocks_locally_since_the_watcher_prefilter_rejects_i
     """CI230. `gh -R <repo> pr create --draft` in a local session, with its URL in the result. As CI229, the watcher's
     draft-create prefilter rejects the call (watcher_prefilter), so the draft's wait has no watch and the Stop blocks,
     naming the PR. Scope: the prefilter rejects the call. Control: the plain `gh pr create --draft`, which the prefilter
-    accepts, is silent locally (CI205)"""
+    accepts, is silent locally (CI233)"""
     problems = expect(watcher_accepts(True, "gh pr create --draft --title Lane"),
                       "scope: the parsed draft prefilter does not accept a plain gh pr create --draft, so the read of "
                       "settings.json is wrong")
