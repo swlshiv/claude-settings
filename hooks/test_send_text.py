@@ -24,6 +24,8 @@ Standard library only, and no test runner. The contract the cases state:
   written, or a directory). False for a readable file, an empty one included, for `--body-file -`, for a command that
   runs no send, and for a non-mail tool. The reader reports it; a guard chooses whether to fail closed.
 - Not sends: `mail read`, `take`, `wait`, `status`, and a command that only quotes the words.
+- The target of a send, as `addressed_sends` and `mail_sends` give it: the `--to=` form, an argparse prefix (`--t`),
+  the last `--to` kept, and two sends in one command each with its own target and body.
 - A malformed payload fails open: [] and no exception.
 
 With hooks/send_text.py absent, the cases run against a stub that sends nothing (and body_unreadable a stub that
@@ -50,6 +52,7 @@ sys.path.insert(0, os.path.join(ROOT, "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 from answered_claims import TEXT_FIELDS  # noqa: E402  the send tools and their text fields (the one home)
 from shared_names import CREATE_SESSION_TOOL  # noqa: E402  the one home of the create_session tool name
+from _transcript import mail_sends  # noqa: E402  the one home of what a mail send counts (lint/_transcript.py)
 
 RUN_FOLDER = _test_temp.run_folder()
 FILES = os.path.join(RUN_FOLDER, "files")
@@ -94,6 +97,7 @@ IMPL = load_module()
 # positive assert then fails on its own line and not on an import or attribute error.
 send_texts = IMPL.send_texts if IMPL else (lambda payload: [])
 body_unreadable = getattr(IMPL, "body_unreadable", None) or (lambda payload: False)
+addressed_sends = getattr(IMPL, "addressed_sends", None) or (lambda payload: [])
 
 
 @contextlib.contextmanager
@@ -145,6 +149,34 @@ def heredoc_send(body, op="<<EOF", term="EOF"):
 def bodies(payload):
     """send_texts(payload) with the final newline of each text removed."""
     return [text.rstrip("\n") for text in send_texts(payload)]
+
+
+MAIL_CMD = "bin/mail send %s --kind inform --body-file body.md"
+README_CMD = "bin/mail send --to cloud/session_c --kind inform --body-file README.md"
+
+
+def addressed(cmd):
+    """(to, texts) of each send addressed_sends gives for a Bash command, each text with its final newline removed."""
+    return [(to, [text.rstrip("\n") for text in texts]) for to, texts in addressed_sends(bash(cmd))]
+
+
+def success_lines(*addresses):
+    """The bin/mail success line for each address, as a result holds them, one per line."""
+    return "".join("sent 0123456789ab to %s\n" % address for address in addresses)
+
+
+def mail_records(cmd, result):
+    """The assistant call and the user result a transcript holds for one Bash call, the result text given."""
+    use = {"type": "tool_use", "id": "toolu_send", "name": "Bash", "input": {"command": cmd}}
+    return [{"type": "assistant", "cwd": FILES, "message": {"content": [use]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_send",
+                                                       "content": result}]}}]
+
+
+def counted(cmd, result):
+    """(addresses, body lines) that mail_sends counts for one Bash call, or None when it counts no send."""
+    found = mail_sends(mail_records(cmd, result)).get("toolu_send")
+    return None if found is None else (found[0], [line for line in found[1].splitlines() if line])
 
 
 class SendToolCases(unittest.TestCase):
@@ -517,6 +549,73 @@ class FifoBodyCases(unittest.TestCase):
         with self.subTest(call="body_unreadable"):
             self.assertEqual(bounded(body_unreadable, payload), ("ok", True),
                              "a --body-file FIFO with no writer ends the read and is unreadable")
+
+
+class AddressedSendsCases(unittest.TestCase):
+    """The `--to` each send names, as addressed_sends gives it. Each pin sits beside a control with one plain `--to`."""
+
+    def test_equals_form_names_the_same_address(self):
+        self.assertEqual(addressed(MAIL_CMD % "--to cloud/session_b"), [("cloud/session_b", ["from a file"])],
+                         "control: a spaced --to names its address")
+        self.assertEqual(addressed(MAIL_CMD % "--to=cloud/session_b"), [("cloud/session_b", ["from a file"])],
+                         "--to=<address> names the same address")
+
+    def test_argparse_prefix_of_to_names_the_same_address(self):
+        self.assertEqual(addressed(MAIL_CMD % "--to cloud/session_b"), [("cloud/session_b", ["from a file"])],
+                         "control: a spaced --to names its address")
+        self.assertEqual(addressed(MAIL_CMD % "--t cloud/session_b"), [("cloud/session_b", ["from a file"])],
+                         "the prefix --t names the same address, as argparse reads it")
+
+    def test_the_last_to_wins(self):
+        self.assertEqual(addressed(MAIL_CMD % "--to cloud/session_c"), [("cloud/session_c", ["from a file"])],
+                         "control: one --to names its address")
+        self.assertEqual(addressed(MAIL_CMD % "--to cloud/session_b --to cloud/session_c"),
+                         [("cloud/session_c", ["from a file"])], "two --to flags: the last one is the address")
+
+    def test_two_sends_keep_their_own_targets(self):
+        one = MAIL_CMD % "--to cloud/session_b"
+        self.assertEqual(addressed(one), [("cloud/session_b", ["from a file"])], "control: one send, one target")
+        self.assertEqual(addressed(one + " && " + README_CMD),
+                         [("cloud/session_b", ["from a file"]), ("cloud/session_c", ["from the readme"])],
+                         "each send keeps its own --to and its own body")
+
+
+class MailSentsCases(unittest.TestCase):
+    """The sends _transcript.mail_sends counts: a send counts under the address its own `--to` names, and only when
+    the result holds the success line for that address. Each pin sits beside a control."""
+
+    def test_equals_form_counts_its_address(self):
+        line = success_lines("cloud/session_b")
+        self.assertEqual(counted(MAIL_CMD % "--to cloud/session_b", line), ({"cloud/session_b"}, ["from a file"]),
+                         "control: a spaced --to counts when the result holds its line")
+        self.assertEqual(counted(MAIL_CMD % "--to=cloud/session_b", line), ({"cloud/session_b"}, ["from a file"]),
+                         "--to=<address> counts when the result holds the line for that address")
+
+    def test_argparse_prefix_of_to_counts_its_address(self):
+        line = success_lines("cloud/session_b")
+        self.assertEqual(counted(MAIL_CMD % "--to cloud/session_b", line), ({"cloud/session_b"}, ["from a file"]),
+                         "control: a spaced --to counts when the result holds its line")
+        self.assertEqual(counted(MAIL_CMD % "--t cloud/session_b", line), ({"cloud/session_b"}, ["from a file"]),
+                         "the prefix --t counts under the address it names")
+
+    def test_the_last_to_wins_for_the_counted_address(self):
+        line = success_lines("cloud/session_c")
+        self.assertEqual(counted(MAIL_CMD % "--to cloud/session_c", line), ({"cloud/session_c"}, ["from a file"]),
+                         "control: one --to counts under its address")
+        self.assertEqual(counted(MAIL_CMD % "--to cloud/session_b --to cloud/session_c", line),
+                         ({"cloud/session_c"}, ["from a file"]),
+                         "two --to flags: the line must name the last address, which is the one counted")
+
+    def test_two_sends_count_their_own_targets_and_bodies(self):
+        one = MAIL_CMD % "--to cloud/session_b"
+        both = one + " && " + README_CMD
+        self.assertEqual(counted(one, success_lines("cloud/session_b")), ({"cloud/session_b"}, ["from a file"]),
+                         "control: one send that landed counts under its address")
+        self.assertEqual(counted(both, success_lines("cloud/session_b", "cloud/session_c")),
+                         ({"cloud/session_b", "cloud/session_c"}, ["from a file", "from the readme"]),
+                         "both sends landed: each counts under its own address, with its own body")
+        self.assertEqual(counted(both, success_lines("cloud/session_b")), ({"cloud/session_b"}, ["from a file"]),
+                         "only the first send landed: the second body does not count under the first address")
 
 
 class FailOpenControl(unittest.TestCase):
