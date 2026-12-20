@@ -2679,7 +2679,7 @@ def consult_problem(records, turn, text, hook):
     if not gap:
         return ""
     return owner_line("Consult guard (rule consult-before-ask)",
-                      "the Input Needed pick %s. %s" % (guard_search_claim.CONSULT_FACT, guard_search_claim.CONSULT_REMEDY)
+                      "the Input Needed pick %s. %s" % (guard_search_claim.CONSULT_FACT, guard_search_claim.CONSULT_STOP_FACTS)
                       ) + cut_list.bulleted(gap, guard_search_claim.LISTED_MAX)
 
 

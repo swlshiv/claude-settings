@@ -144,7 +144,7 @@ Text: two inline facts in `recovered_problem`. The two line forms below live her
 
 ### Consult guard (any reply with a pick)
 
-Text: `CONSULT_FACT` and `CONSULT_REMEDY` in `hooks/guard_search_claim.py`, in the owner line. Rule `consult-before-ask` (a question with options reaches the owner after a refuter run or a send to the consultant read it; decision `plan-refuter`).
+Text: `CONSULT_FACT` and `CONSULT_STOP_FACTS` in `hooks/guard_search_claim.py`, in the owner line. The question box refusal keeps `CONSULT_REMEDY`. Rule `consult-before-ask` (a question with options reaches the owner after a refuter run or a send to the consultant read it; decision `plan-refuter`).
 
 - Spawn a refuter, or send to the consultant, with the question, its options and your lean, word for word. Read the report, cite the refuter's agent id on a `Refuter: <agent id>` line inside the Based on or Problem line, then ask again.
 - A question that only the owner can answer says so with `Owner-only: meaning` or `Owner-only: test`. A grant is no reason.
