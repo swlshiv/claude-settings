@@ -1,12 +1,12 @@
 {
-  "id": "prior-work-reads-sessions",
-  "title": "bin/item-search --prior-work also reads live sessions",
-  "status": "todo",
-  "phase": "next",
-  "blockedBy": [],
-  "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-19T13:50:38-06:00",
-  "why": "His words, typed in the prior-work planning session's chat, read 12:43 CST Dec 17 (relayed): \"a step i'd wanna take further on it is somehow being able to track listsessions / the roadmap too in a sense but honestly maybe in reality priorwork and roadmap are connected too and i'm duplicating stuff rather than fixing the arching concept\".",
-  "note": "An idea he raised, not an order to build. Add live sessions as a source of bin/item-search --prior-work (one home, decision check-before-add; not a second check). The roadmap is already a source. Kin: step prior-work-saved-index, step prior-work-search-depth. Not started.",
-  "source": "message from the prior-work planning session (local_7ff809d5), 13:50 CST Dec 19 2026 (relayed)"
+ "id": "prior-work-reads-sessions",
+ "title": "bin/item-search --prior-work also reads live sessions",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T10:16:08-06:00",
+ "why": "His words, typed in the prior-work planning session's chat, read 12:43 CST Dec 17 (relayed): \"a step i'd wanna take further on it is somehow being able to track listsessions / the roadmap too in a sense but honestly maybe in reality priorwork and roadmap are connected too and i'm duplicating stuff rather than fixing the arching concept\".",
+ "note": "Dec 20: the prior-work hits lane asks again for list_sessions as a source of the prior-work search. An idea he raised, not an order to build. Add live sessions as a source of bin/item-search --prior-work (one home, decision check-before-add; not a second check). The roadmap is already a source. Kin: step prior-work-saved-index, step prior-work-search-depth. Not started.",
+ "source": "message from the prior-work planning session (local_7ff809d5), 13:50 CST Dec 19 2026 (relayed)"
 }

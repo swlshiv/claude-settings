@@ -1,0 +1,12 @@
+{
+ "id": "ready-runs-merged-tree-suites",
+ "title": "The ready step runs the suites the diff selects on the head merged with main",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T10:16:08-06:00",
+ "why": "PR 5108 was dropped from the merge queue twice after green draft and ready runs: first on the handoff wave-2 suite and mutation shards, then on lint/test_checks_step_scope.py, which main added after the lane's last merge. The ready step should run the suites the diff selects on the merge of the head and main.",
+ "note": "Unclaimed. The two drops are the lane's report; triage read one failed queue run (50629503511).",
+ "source": "prior-work hits lane message to triage, 10:15 CST Dec 20"
+}

@@ -1,12 +1,13 @@
 {
  "id": "prior-work-hits-in-brief",
  "title": "The guard puts prior-work hits into a build spawn's prompt",
- "status": "doing",
+ "status": "done",
  "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-20T07:47:16-06:00",
- "why": "His words \"build c\", 12:53 CST Dec 17 (relayed; ruling own-prior-work-hits-build-c). Decision spawn-searches-existing-builds.",
- "note": "Dec 20 07:46: PR 5108 failed merge queue run 50629503511 (group 958852f, with 5146); the Coordinator names the failing suite-step test on hooks/test_guard_inject.py, which the PR adds. Passed to the lane. Lane local_c78dc623-721e-4782-89e3-4471237f50d0, branch worktree-prior-work-hits-c, no PR yet, test-author starting (13:38 CST Dec 19, relayed). Overlap: the paused model-fill lane (branch model-fill-tests) also rewrites the Agent call's input and only one hook rewrite applies, so both go through one seam in hooks/guard.py (planned guard_core.CALL_INPUT). Kin step agent-model-drift-guard.",
- "source": "message from the lane, 13:38 CST Dec 19 2026 (relayed)"
+ "updatedAt": "2026-12-20T10:16:08-06:00",
+ "why": "His words \"build c\", 12:53 CST Dec 17 (relayed; ruling own-prior-work-hits-build-c). Decision spawn-searches-existing-builds.\n\nOlder note text (moved Dec 20): Dec 20 07:46: PR 5108 failed merge queue run 50629503511 (group 958852f, with 5146); the Coordinator names the failing suite-step test on hooks/test_guard_inject.py, which the PR adds. Passed to the lane. Lane local_c78dc623-721e-4782-89e3-4471237f50d0, branch worktree-prior-work-hits-c, no PR yet, test-author starting (13:38 CST Dec 19, relayed). Overlap: the paused model-fill lane (branch model-fill-tests) also rewrites the Agent call's input and only one hook rewrite applies, so both go through one seam in hooks/guard.py (planned guard_core.CALL_INPUT). Kin step agent-model-drift-guard.",
+ "note": "Done. PR 5108 merged as 7834b5d0b027, 10:00 CST Dec 20 (read on GitHub): the guard writes prior-work hits into a build spawn's prompt. The lane reports a re-probe of the merged hook passed. Debt start-session-skips-prior-work stays open.",
+ "source": "message from the lane, 13:38 CST Dec 19 2026 (relayed)",
+ "pr": 5108
 }
