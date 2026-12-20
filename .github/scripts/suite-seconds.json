@@ -15,7 +15,6 @@
   "lint/test_compliance_probes.py": {"s": 178, "leg": "linux", "n": 8, "src": "draft+queue", "draft": true},
   "skills/project-ops/tests/test_brief_from_step.py": {"s": 175, "leg": "linux", "n": 7, "src": "draft+queue", "draft": true},
   "skills/roadmap/test_build.py": {"s": 172, "leg": "linux", "n": 5, "src": "draft+queue", "draft": true},
-  "merge/test_merge_audit_prs.py": {"s": 172, "leg": "local", "n": 1, "src": "local run 2026-12-19 at load 46 to 50: the nine audit classes, 66 cases, one whole run, 171.9 s; a floor on a busy Mac, no CI median", "draft": true},
   "hooks/test_feedback_inbox.py": {"s": 146, "leg": "linux", "n": 4, "src": "draft+queue", "draft": true},
   "hooks/test_session_start.py": {"s": 144, "leg": "macos", "n": 5, "src": "draft", "draft": true},
   "skills/waiting-page/test_export_page.py": {"s": 142, "leg": "linux", "n": 3, "src": "queue", "draft": false},
