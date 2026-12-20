@@ -5471,6 +5471,13 @@ def _stop_hook():
         print("search-claim guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
               % type(exc).__name__, file=sys.stderr)
     landed = False
+    mark_landed = False
+    if last_human_idx is None and text.lstrip().startswith(QUIET_REPORT_MARK):
+        try:  # a lane fed by peer notes alone has no human record: judge the turn the last incoming message began
+            first = last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True, notice_frames=QUEUED_NOTICE_FRAMES)
+            mark_landed = first is not None and landed_in_turn(records, first)
+        except Exception:
+            mark_landed = False
     if last_human_idx is not None:
         # Git writes and landing tools are read over the owner's whole turn. A tool result that shows a merge is read only
         # from the start of the turn that the last message after a closing reply began, a queued owner prompt or a notice
@@ -5505,7 +5512,7 @@ def _stop_hook():
                 print_unknown(name, exc, "the Input Needed pick went unchecked")
         pick += relay
         try:
-            pick.append(quiet_mark_problem(text, False))
+            pick.append(quiet_mark_problem(text, mark_landed))
         except Exception:
             pass
         try:  # the turn the cannot-claim check reads, with a queued message counted: a peer's ack of this turn's send left out. A pure lane (no owner message) is judged too.
@@ -5585,7 +5592,7 @@ def _stop_hook():
             print("mistake check failed open: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
     reasons += [r for r in relay if r]
     try:
-        mark = quiet_mark_problem(text, landed)
+        mark = quiet_mark_problem(text, landed or mark_landed)
         if mark:
             reasons.append(mark)
     except Exception:

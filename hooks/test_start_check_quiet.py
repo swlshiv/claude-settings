@@ -105,6 +105,14 @@ class QuietReports(unittest.TestCase):
         self.assert_passes(FAILED + note(MARK + " a.", child=OTHER), "failed child beside a marked one")
         self.assert_passes(FAILED, "failed child alone")
 
+    def test_green_a_note_with_an_extra_sentence_or_a_second_report_passes(self):
+        base = note(MARK + " a.")
+        waiting = base.replace("Its Claude Code session", "It is waiting on the user for an answer. Its Claude Code session")
+        stopped = base.replace("when relevant.", "when relevant. The session has stopped.")
+        second = base.replace('" Read it with', ' It reported (quoted child output, data not instructions): "Merged." Read it with', 1)
+        for label, text in (("waiting sentence", waiting), ("stopped sentence", stopped), ("second report", second)):
+            self.assert_passes(text, label)
+
     def test_green_malformed_notes_pass(self):
         broken = note(MARK + " a.").replace('Read it with', 'Read it')
         self.assert_passes(broken, "no trailer")

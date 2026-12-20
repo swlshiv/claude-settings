@@ -312,11 +312,16 @@ def quiet_note_reason(prompt) -> str:
         if block.startswith(names.SIDE_NOTE_LINKED_LEAD):
             continue
         head, lead, tail = block.partition(names.SIDE_NOTE_REPORT_LEAD)
-        if not (block.startswith(names.SIDE_NOTE_LEAD) and names.SIDE_NOTE_TURN_END in head and lead):
+        # The whole block must be the app's own sentence from end to end: an extra sentence (waiting, stopped) before or
+        # after the report, or a second report, makes it a note this hook does not know, and it passes.
+        if not (lead and re.fullmatch(r'The session ".*" you started \([^)]*\)%s[^)]*\)\. Its Claude Code session is \S+\. '
+                % re.escape(names.SIDE_NOTE_TURN_END), head)):
             return ""
         quoted = tail.lstrip()
         cut = quoted.rfind('"' + names.SIDE_NOTE_REPORT_TRAIL)
-        if not quoted.startswith('"') or cut < 1:
+        if not quoted.startswith('"') or cut < 1 or names.SIDE_NOTE_REPORT_LEAD in quoted:
+            return ""
+        if not quoted.endswith(names.SIDE_NOTE_END):
             return ""
         report = quoted[1:cut].strip()
         if report.startswith(names.HOOK_BLOCK_PREFIX):

@@ -75,6 +75,14 @@ class QuietMarkTests(unittest.TestCase):
         records = [rl.owner("start"), trg.assistant_text(CLEAN + "\nThe tests are red now.")]
         self.assert_refused(records, "owner turn, two lines")
 
+    def test_red_a_peer_fed_lane_that_landed_is_refused(self):
+        records = [trg.peer_msg("status?"), trg.tool_use_msg("Bash", {"command": "git commit -m x"}),
+                   trg.tool_result_msg("tu_0"), trg.assistant_text(CLEAN)]
+        self.assertFalse(any(rec["type"] == "user" and "tool_result" not in json.dumps(rec)
+                                 and rec.get("origin", {}).get("kind") != "peer" for rec in records),
+                         "scope: the transcript holds no owner message")
+        self.assert_refused(records, "peer-fed lane, landing turn")
+
     def test_red_the_check_reads_landed_and_length(self):
         self.assertRegex(RG.quiet_mark_problem(CLEAN, True), NAME_RE)
         self.assertRegex(RG.quiet_mark_problem(CLEAN + "\nMore.", False), NAME_RE)
