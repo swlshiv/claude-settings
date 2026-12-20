@@ -3995,7 +3995,7 @@ def case_background_push_watches_the_tip_once_the_pr_head_shows_it():
         expect_watch(label, res, ["901"])
         check("%s: the PR is read until it shows the tip, at least %d reads before the watch" % (label, BG_OLD_READS + 1),
               pr_reads_before_watch(res) >= BG_OLD_READS + 1, why(res))
-        got = reread_sleeps(env, caller=None)
+        got = reread_sleeps(env, caller="read_until")
         check("%s: the pauses asked for are the first %d gaps of pauses()" % (label, BG_OLD_READS),
               got[:BG_OLD_READS] == expected, "got=%r want=%r" % (got[:BG_OLD_READS], expected))
 
