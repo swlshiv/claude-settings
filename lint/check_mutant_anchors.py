@@ -16,7 +16,7 @@ SECTION_DIR (lint/rule_audit.py `section_dir`), read with the AST, never run. A 
 a function or class name, or the text a template renders to (`"push: %s" % what`, an f-string, `"head, " + word[:40]`) whose holes each take text built from
 the suite's strings (every 3-character slice of it sits in some string). A suite that cannot be read leaves its rows' names unchecked and the run prints an `UNKNOWN` line, never a clean read.
 
-Prints `PASS mutant anchor census: N mutants` and exits 0, or one `FAIL` line per bad mutant (a row with too few fields counts) and a closing count line, naming its label, its target and the
+Prints `PASS mutant anchor census: N mutants` and exits 0, or, when a suite is unread and no row is bad, only its `UNKNOWN` lines and exits 2, or one `FAIL` line per bad mutant (a row with too few fields counts) and a closing count line, naming its label, its target and the
 file or folder searched, and exits 1. It does not check the mutant file names: the mutation run does.
 Cost: one read of each target file and of the guard modules, and one parse of each suite file; the sweep module is imported once. No suite run, no child process, no file written.
 """
@@ -271,7 +271,7 @@ def main() -> int:
         print("mutant anchor census failed: %d of %d mutants have a bad row or anchor" % (len(bad), total))
         return 1
     if unread:
-        return 0  # no PASS line: a read with an unread suite is unknown, not clean
+        return 2  # UNKNOWN exits 2 as in lint/check_hook_dup_names.py: a read with an unread suite is never clean
     print("PASS mutant anchor census: %d mutants" % total)
     return 0
 
