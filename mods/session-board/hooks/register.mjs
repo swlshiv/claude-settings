@@ -1148,7 +1148,7 @@ async function brakePaneTree($, Box, Text, Button) {
       const a = edges[i]
       const w = b - a
       const fill = pct === null || w <= 0 ? 0 : Math.max(0, Math.min(100, Math.round(((pct - a) / w) * 100)))
-      return box({ width: w + '%', height: 1, backgroundColor: 'subtle' }, fill ? box({ width: fill + '%', height: 1, backgroundColor: colour }) : null)
+      return box({ width: w + '%', height: 1, backgroundColor: 'promptBorder' }, fill ? box({ width: fill + '%', height: 1, backgroundColor: colour }) : null)
     }))
   }
 
