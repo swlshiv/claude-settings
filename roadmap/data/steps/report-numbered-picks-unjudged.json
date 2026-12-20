@@ -1,0 +1,12 @@
+{
+ "id": "report-numbered-picks-unjudged",
+ "title": "Judge numbered picks in a report before they reach him",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T20:35:31-06:00",
+ "why": "PR 5020's guard does not judge them.",
+ "note": "A follow-up PR to step refuter-before-asking: numbered picks in a report are not judged at Stop (lane report).",
+ "source": "Lane guard-case-practices, Dec 19."
+}

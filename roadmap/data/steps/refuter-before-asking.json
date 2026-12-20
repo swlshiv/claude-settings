@@ -1,0 +1,13 @@
+{
+ "id": "refuter-before-asking",
+ "title": "A question with options is read by a refuter or the consultant first",
+ "status": "done",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T20:35:31-06:00",
+ "why": "He asked for it (10:14 CST Dec 17).",
+ "note": "Landed: PR 5020 (b4b88a9dd6, read merged), 20:25 CST Dec 19, after three review rounds.",
+ "source": "Lane guard-case-practices, Dec 19.",
+ "pr": 5020
+}
