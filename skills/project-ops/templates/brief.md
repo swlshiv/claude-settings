@@ -54,7 +54,7 @@ A coordinator-started lane hands in a draft PR to the batch runner. Only in clau
 ## Report cap
 
 [lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". The owner never reads a lane: put each question and owner act (an override too), with its exact line, in your report, sent to your parent that turn; triage files it on the page under its step (`waiting-page`). Send the green head and branch to the coordinator.
-[lane] A turn that begins with a peer note, a `task-notification` or a `side-sessions-event` frame and lands nothing gets one line (the one-line rule, `output-tracking-turn-one-line`). A reply with a word from `RELAY_BROKEN_RE`, or one that asks a question (an Input Needed item or a line ending in `?`), may run longer.
+[lane] A turn that a machine notice or a peer note began and that lands nothing gets one line (the one-line rule, `output-tracking-turn-one-line`), a ci-monitor event excepted. A reply with a word from `RELAY_BROKEN_RE`, or one that asks a question (an Input Needed item or a line ending in `?`), may run longer.
 [agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
 End archive-ready (operating model, Lane bullet).
