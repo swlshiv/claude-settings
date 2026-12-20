@@ -65,6 +65,10 @@ Interface the hook must match:
   line, `past-ruling search unknown:`, and never says clear.
 - A relative file_path on an items set or update with no `data`: the file is read against the payload's `cwd`, as
   question_form._write_data reads it, so that write is judged like inline data (the section "a relative file_path").
+- The yes/no hint (owner, 13:03 CST Dec 17, 2026): when the model answers `yes_no: true` beside `ok` for a judged page
+  write with non-empty `options`, the hook prints one fixed hint as PreToolUse additionalContext. The hint rides the allow,
+  past-ruling pass and refusal paths, and never refuses anything. It never reaches an AskUserQuestion. The page prompt
+  names the `yes_no` key. The cases read the hint by its phrase `yes/no`.
 """
 import atexit
 import hashlib
@@ -3753,6 +3757,129 @@ def case_page_guard_names_export_page():
           "stubbed ok", r.out == "" and page_call(r), detail(r))
 
 
+# ------------------------------------------------------------------ the yes/no hint (owner, 13:03 CST Dec 17, 2026)
+#
+# A judged page write whose model answer carries `yes_no: true` gets one fixed hint as PreToolUse additionalContext: the
+# pick fits yes/no, so re-file it as yes/no items. The hint nudges and never refuses. AskUserQuestion never gets it, since
+# that is too late there. The page prompt names the key. The cases read the hint by its stable phrase, never its whole text.
+YES_NO_PHRASE = "yes/no"
+YES_NO_ALLOW = '{"ok": true, "yes_no": true}'
+PAGE_MARK_C = "PAGEMARK-5e77"
+
+
+def yes_no_answer(ok, reason=None, yes_no=True):
+    """A model answer with the yes_no key beside ok, and the reason when it refuses."""
+    body = {"ok": ok, "yes_no": yes_no}
+    if reason is not None:
+        body["reason"] = reason
+    return json.dumps(body)
+
+
+def hint_of(r):
+    """The additionalContext of the hook's one JSON output, or "" when the output holds none."""
+    try:
+        value = json.loads(r.out).get("hookSpecificOutput", {}).get("additionalContext")
+    except (ValueError, AttributeError):
+        return ""
+    return value if isinstance(value, str) else ""
+
+
+def denied_by_hook(r):
+    """True when the hook's one JSON output is a deny. Output that is not one JSON object is not a deny."""
+    try:
+        return (r.deny() or {}).get("permissionDecision") == "deny"
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def case_yes_no_page_item_gets_the_hint_and_no_refusal():
+    r = run_hook(page_input("set", good_page_item()), answer=YES_NO_ALLOW)
+    check("yes/no page item: the item the model allows with yes_no true makes one model call, and is not refused",
+          len(r.calls) == 1 and r.code == 0 and not denied_by_hook(r) and "\tdeny\t" not in r.log, detail(r))
+    check("yes/no page item: the hook's additionalContext holds the yes/no hint", YES_NO_PHRASE in hint_of(r), detail(r))
+
+
+def case_yes_no_hint_on_a_past_ruling_pass():
+    # A page item that names a listed ruling in its own Based on (ruling) line passes by code when the judge refuses it
+    # with that ruling named (call_judge.main returns 0 on an empty reason). The hint still prints on that pass.
+    import question_form  # the one form check (hooks/question_form.py)
+    item = good_page_item(context="\n".join((APPS_GOAL, APPS_PROBLEM, APPS_CITED[0], DEPARTS_LINE, WAITING_LINE)))
+    got = question_form.item_hit("set", {"collection": PAGE_ITEMS, "doc_id": "p1", "data": item})
+    check("yes/no past ruling fixture: the cited item passes question_form.item_hit", got == ("", ""), got)
+    base = run_hook(page_input("set", item, cwd=DECISIONS_REPO), answer=judged_refusal(APPS_REASON))
+    check("yes/no past ruling: with no yes_no key the cited item passes by code, with no refusal and no output",
+          base.code == 0 and base.out == "" and not denied_by_hook(base), detail(base))
+    r = run_hook(page_input("set", item, cwd=DECISIONS_REPO), answer=yes_no_answer(False, APPS_REASON))
+    check("yes/no past ruling: the pass makes one model call, and refuses nothing", len(r.calls) == 1
+          and r.code == 0 and not denied_by_hook(r), detail(r))
+    check("yes/no past ruling: the pass still prints the yes/no hint", YES_NO_PHRASE in hint_of(r), detail(r))
+
+
+def case_yes_no_refusal_keeps_its_reason_and_the_hint():
+    reason = json.loads(PAGE_FLAG)["reason"]
+    r = run_hook(page_input("set", good_page_item()), answer=yes_no_answer(False, reason))
+    check("yes/no refusal: the item is denied by question-judge with the judge's reason, in one deny line",
+          len(r.calls) == 1 and denied_by_hook(r) and r.reason().startswith("question-judge: ")
+          and "plain effect" in r.reason() and r.log.count("\tdeny\tquestion-judge\t") == 1, detail(r))
+    check("yes/no refusal: the same deny output carries the yes/no hint", YES_NO_PHRASE in hint_of(r), detail(r))
+
+
+def case_yes_no_batch_gets_one_hint():
+    context_c, options_c = good_page_item(PAGE_MARK_C)["context"], good_page_item(PAGE_MARK_C)["options"]
+    writes = [{"op": "set", "collection": PAGE_ITEMS, "doc_id": "p1", "data": good_page_item(PAGE_MARK)},
+              {"op": "set", "collection": PAGE_ITEMS, "doc_id": "p2", "data": good_page_item(PAGE_MARK_B)},
+              {"op": "update", "collection": PAGE_ITEMS, "doc_id": "p3",
+               "data": with_frozen_fields({"kind": "decision", "context": context_c, "options": options_c})}]
+    r = run_hook(page_batch_input(writes), answer=YES_NO_ALLOW)
+    check("yes/no batch: three qualifying writes make one model call, and none is refused",
+          len(r.calls) == 1 and r.code == 0 and not denied_by_hook(r) and "\tdeny\t" not in r.log, detail(r))
+    check("yes/no batch: the hook prints one output line, so one hint for the batch",
+          len([line for line in r.out.splitlines() if line.strip()]) == 1, detail(r))
+    single = run_hook(page_input("set", good_page_item()), answer=YES_NO_ALLOW)
+    check("yes/no batch: the batch's hint is the same text one write gets, and it names yes/no",
+          YES_NO_PHRASE in hint_of(single) and hint_of(r) == hint_of(single), detail(r))
+
+
+def case_yes_no_prompt_names_the_key():
+    r = run_hook(page_input("set", good_page_item()), answer=YES_NO_ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("yes/no prompt: one model call, and the page item's prompt names the yes_no key the model answers with",
+          len(r.calls) == 1 and "yes_no" in prompt, detail(r))
+
+
+def case_yes_no_box_never_gets_the_hint():
+    # AskUserQuestion is too late for the hint, so a box the model marks yes_no: true gets none, allowed or refused.
+    allowed = run_hook(question_input(), answer=YES_NO_ALLOW)
+    check("yes/no box: an AskUserQuestion box the model allows with yes_no true makes one model call",
+          len(allowed.calls) == 1 and allowed.code == 0, detail(allowed))
+    check("yes/no box: the allowed box prints no yes/no text", YES_NO_PHRASE not in allowed.out, detail(allowed))
+    refused = run_hook(question_input(), answer=yes_no_answer(False, json.loads(FLAG)["reason"]))
+    check("yes/no box: an AskUserQuestion box refused with yes_no true is denied", denied_by_hook(refused), detail(refused))
+    check("yes/no box: the refused box's deny output holds no yes/no text", YES_NO_PHRASE not in refused.out, detail(refused))
+
+
+def case_yes_no_task_write_with_no_options_gets_no_hint():
+    r = run_hook(page_input("set", good_task_item()), answer=YES_NO_ALLOW)
+    check("yes/no task: a task write with no options makes one model call, and is not refused",
+          len(r.calls) == 1 and r.code == 0 and not denied_by_hook(r), detail(r))
+    check("yes/no task: a task write with no options prints no yes/no text", YES_NO_PHRASE not in r.out, detail(r))
+
+
+def case_yes_no_string_gets_no_hint():
+    r = run_hook(page_input("set", good_page_item()), answer='{"ok": true, "yes_no": "true"}')
+    check("yes/no string: a yes_no given as the string \"true\" makes one model call, and is not refused",
+          len(r.calls) == 1 and r.code == 0 and not denied_by_hook(r), detail(r))
+    check("yes/no string: a yes_no given as the string \"true\" prints no yes/no text", YES_NO_PHRASE not in r.out,
+          detail(r))
+
+
+def case_yes_no_refusal_without_the_key_gets_no_hint():
+    r = run_hook(page_input("set", good_page_item()), answer=PAGE_FLAG)
+    check("yes/no refusal without the key: one model call, and the item is denied", len(r.calls) == 1
+          and denied_by_hook(r), detail(r))
+    check("yes/no refusal without the key: the deny output holds no yes/no text", YES_NO_PHRASE not in r.out, detail(r))
+
+
 def main():
     for case in (case_agent_refusal, case_builder_spawn_makes_no_model_call, case_non_string_prompt_behaves_as_main,
                  case_page_item_order_refuses_a_write_order_on_the_model_call,
@@ -3839,7 +3966,12 @@ def main():
                  case_item_eight_float_without_a_listed_id_holds_no_judge_words,
                  case_item_float_two_keeps_the_judge_reason,
                  case_item_true_is_no_mark_keeps_the_judge_reason,
-                 case_item_true_leaves_the_opener_to_decide, case_judge_call_unknown_row_raises):
+                 case_item_true_leaves_the_opener_to_decide,
+                 case_yes_no_page_item_gets_the_hint_and_no_refusal, case_yes_no_hint_on_a_past_ruling_pass,
+                 case_yes_no_refusal_keeps_its_reason_and_the_hint, case_yes_no_batch_gets_one_hint,
+                 case_yes_no_prompt_names_the_key, case_yes_no_box_never_gets_the_hint,
+                 case_yes_no_task_write_with_no_options_gets_no_hint, case_yes_no_string_gets_no_hint,
+                 case_yes_no_refusal_without_the_key_gets_no_hint, case_judge_call_unknown_row_raises):
         try:
             case()
         except Exception as exc:
