@@ -5,9 +5,9 @@
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-20T01:41:11-06:00",
+ "updatedAt": "2026-12-20T05:19:56-06:00",
  "why": "PR 5020's guard does not judge them.",
- "note": "Landed: PR 5124 merged; numbered options in a report's Input Needed pick are held to the consult rule (lane, Dec 20). Still open there: PR 5123 (yes/no question hint), which waits for PR 5102; both edit refuse in hooks/guard_core.py. A follow-up PR to step refuter-before-asking: numbered picks in a report are not judged at Stop (lane report).",
+ "note": "Landed: PR 5124 merged; numbered options in a report's Input Needed pick are held to the consult rule (lane, Dec 20). PR 5123 merged as 9a918208cd at 05:17 CST Dec 20 (read on GitHub): the question judge now hints when a waiting-page pick can be asked as yes/no. It never refuses, and shows on allowed writes only (lane report).",
  "source": "Lane guard-case-practices, Dec 19.",
  "pr": 5124
 }
