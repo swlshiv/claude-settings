@@ -838,6 +838,21 @@ class FixtureFailureClasses(unittest.TestCase):
         self.assertEqual(verdict.problems, [], "a widening does not fail")
         self.assertIn(("bin/ci-job", "guard"), verdict.widenings)
 
+    def test_a_suite_drop_does_not_clear_a_flag_narrowing(self):
+        # F17: a Scope-drop-suite trailer covers only the `suite:<path>` narrowing it names. Under the mutant that lets it cover any path and
+        # flag (covers returns `trailer.kind == "suite"`), the dropped `code` and `install_pr` are declared and no F1 cause prints.
+        base, head = fixture_sides(
+            "f17-suite-drop", FIXTURE_FILES,
+            mutate=lambda rel, text: replace_once(text, 'bin/ci-job) on="$on code " ;;', 'bin/ci-job) on="$on " ;;')
+            if rel == SCRIPT else text)
+        trailers, _ = parse_trailers("Scope-drop-suite: lint/test_ci_scope.py reason: retired with its check\n")
+        verdict = differential(base, head, ["bin/ci-job"], trailers)
+        self.assertIn(("bin/ci-job", "code"), verdict.narrowings, "the head drops code, so there is a flag narrowing to refuse")
+        self.assertEqual([p for p in verdict.problems if p.startswith("F1 ")],
+                         ["F1 undeclared narrowing: bin/ci-job drops code (base true, head not true) and no Scope-narrow trailer names it",
+                          "F1 undeclared narrowing: bin/ci-job drops install_pr (base true, head not true) and no Scope-narrow trailer names it"],
+                         "a Scope-drop-suite trailer names a suite, never a flag: both dropped flags stay undeclared")
+
 
 class ProbePaths(unittest.TestCase):
     """A folder rule that stops covering a new file shows up on the probe path of that folder."""
