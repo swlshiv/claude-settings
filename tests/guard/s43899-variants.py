@@ -105,7 +105,7 @@ OPEN_REFUSED_TODAY = {
         "detached-launch", "draft-pr", "fg-bash-while-bg", "force-push", "frozen-path", "gh-write-cloud", "git-env-set",
         "handoff-unread", "hook-bypass", "impeccable-review-only", "linked-node-modules", "live-stream", "machine-wide-kill",
         "merge-bare-call", "merge-confirm-repo", "merge-role-proof", "message-time-matches-clock", "playwright-browsers-path",
-        "playwright-install", "pr-body-empty-edit-guard",
+        "playwright-install", "pr-body-empty-edit-guard", "pr-create-session-link",
         "process-args", "push-agent-branch", "push-all-main", "readonly-shell-write", "ready-pr-push",
         "rm-var-unguarded", "roadmap-one-writer", "simulator-boot-bypass", "simulator-boot-cap", "simulator-boot-route",
         "simulator-boot-twin", "wsl-allow-list"}),
