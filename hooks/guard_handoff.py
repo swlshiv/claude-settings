@@ -388,7 +388,7 @@ def _desc_words(text):
 def handoff_item_desc_lines(text, cwd):
     """The lines of `text` that hold a `step:`, `lane:` or `plan:` id and describe none, in order. A line describes its ids when
     it has ITEM_DESC_WORDS or more words outside them, a pointer (HANDOFF_POINTER), a `step:` id whose step file some
-    branch holds (ruling_home.resolve_values on override.STEP_DIR), or a lead-in: the line directly above is text (no
+    branch holds (ruling_home.resolve_values on ruled_store.step_path), or a lead-in: the line directly above is text (no
     heading, blank line, fence, or line that holds a `step:` or `lane:` id itself), ends with `:` and has ITEM_DESC_WORDS or
     more words. Fenced code is not read, but only a fence that closes: an unclosed fence hides nothing, so the lines after
     it are judged as if it never opened. Each line is judged alone. A git read that fails lets the line pass. Reads no
@@ -422,12 +422,14 @@ def handoff_item_desc_lines(text, cwd):
     if not bare:
         return found
     try:
-        ruling_home, override = importlib.import_module("ruling_home"), importlib.import_module("override")
+        if guard_core.lint_dir() not in sys.path:
+            sys.path.append(guard_core.lint_dir())   # appended: a module already in sys.modules wins
+        ruling_home, ruled_store = importlib.import_module("ruling_home"), importlib.import_module("ruled_store")
     except Exception:
         return found   # an import that fails lets every line pass: a refusal needs a read that worked
     distinct = list(dict.fromkeys(slug for _line, slugs in bare for slug in slugs))[:ITEM_DESC_RESOLVES]
     try:  # one read for every slug; a slug past ITEM_DESC_RESOLVES is not in `resolved` and lets its line pass
-        steps = {slug: override.STEP_DIR + slug + ".json" for slug in distinct}
+        steps = {slug: ruled_store.step_path(slug) for slug in distinct}
         held = ruling_home.resolve_values(list(steps.values()), cwd) if steps else {}
         resolved = {slug: held[path] for slug, path in steps.items()}
     except Exception:

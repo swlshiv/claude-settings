@@ -512,6 +512,38 @@ sh("frozen data: a quoted cat-write onto the config settings, piped to python, d
    "echo \"cat > " + CFG_SETTINGS + "\" | python hooks/guard.py", "deny", "frozen-path", cwd=NOGIT)
 sh("frozen: a real cat-write onto the config settings stays denied",
    "cat > " + CFG_SETTINGS, "deny", "frozen-path", cwd=NOGIT)
+# THE PROBE FOLDERS. hooks/guard_frozen.py reads a hooks/probe.py as this guard's probe only beside the guard it tests:
+# the folder's hooks/ holds guard.py and guard_core.py. The probe cases name a folder by its absolute path, so the
+# probe rule decides them and each case's cwd still holds its own redirect target. PROBE_ELSEWHERE holds a probe.py
+# and guard_core.py but no guard.py, so the one sibling the rule needs is the one missing. The cases in
+# s43892-cap-agent-refuse.py share these folders.
+PROBE_CHECKOUT = os.path.join(ROOT, "probe-checkout")
+PROBE_ELSEWHERE = os.path.join(ROOT, "probe-elsewhere")
+PROBE_HERE = slash(os.path.join(PROBE_CHECKOUT, "hooks", "probe.py"))
+PROBE_ELSEWHERE_PY = slash(os.path.join(PROBE_ELSEWHERE, "hooks", "probe.py"))
+PROBE_STUB = "# a stand-in: the guard reads where this file sits, never its text\n"
+
+
+def _build_probe_folders():
+    for name in ("probe.py", "guard.py", "guard_core.py"):
+        write(os.path.join(PROBE_CHECKOUT, "hooks", name), PROBE_STUB)
+    write(os.path.join(PROBE_ELSEWHERE, "hooks", "probe.py"), PROBE_STUB)
+    write(os.path.join(PROBE_ELSEWHERE, "hooks", "guard_core.py"), PROBE_STUB)
+    # The scope before the subject: the checkout holds its three files, and the elsewhere folder has no guard.py.
+    if (not all(os.path.isfile(os.path.join(PROBE_CHECKOUT, "hooks", name)) for name in ("probe.py", "guard.py", "guard_core.py"))
+            or os.path.exists(os.path.join(PROBE_ELSEWHERE, "hooks", "guard.py"))
+            or not os.path.isfile(os.path.join(PROBE_ELSEWHERE, "hooks", "probe.py"))):
+        sys.exit("fixture setup failed in _build_probe_folders: the probe folders lack the files the cases name")
+
+
+lazy_fixture([PROBE_CHECKOUT, PROBE_ELSEWHERE], _build_probe_folders)
+
+# hooks/probe.py never runs its --command value, so a single-quoted value that writes a frozen path is text and
+# allows. A redirect outside the quotes is still a write.
+sh("frozen probe: a single-quoted --command value redirecting onto a frozen hook is allowed",
+   "python3 " + PROBE_HERE + " --command 'echo x > " + CFG_HOOK + "'", "allow", cwd=NOGIT)
+sh("frozen probe: a redirect outside the quotes of a probe --command onto a frozen hook still denies",
+   "python3 " + PROBE_HERE + " --command 'x' > " + CFG_HOOK, "deny", "frozen-path", cwd=NOGIT)
 # The PowerShell reading of a `\"` stays fail-closed: the quote may open a string, so the write is
 # still judged and denied. The bash reading of the same text is a plain echo and is allowed.
 sh("frozen: a PowerShell call with a backslash-quote before a config write stays denied",

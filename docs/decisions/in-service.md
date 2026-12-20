@@ -28,7 +28,7 @@ What is ruled:
 - Reach: every session by default, as pick 84b (inbox entry fb-2157-4) already said. This session only when the owner asks.
 - It ends on an end word only (pick 84b, inbox entry fb-2157-4, as relayed).
 - It is always in the owner's view (pick 84b, inbox entry fb-2157-4, as relayed). The form of the note is a plan pick of the Roles lane, not an owner ruling.
-- The in service state is an exception to the line "An override covers only the session where the owner typed it" in decision `owner-override`, by the 18:27 CST ruling's "every session by default".
+- The in service state reaches every session by default, by the 18:27 CST ruling's "every session by default". A timed override reaches the session where the owner typed it, its agents, and a session that receives a relay of his words (decision `owner-override`, section "The owner's words only").
 
 Plan picks of the Roles lane, not owner words. The owner has not confirmed them.
 
