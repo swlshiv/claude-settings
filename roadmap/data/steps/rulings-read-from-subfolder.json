@@ -1,0 +1,12 @@
+{
+ "id": "rulings-read-from-subfolder",
+ "title": "A send from a repo subfolder still reads the rulings",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T20:29:30-06:00",
+ "why": "From a subfolder the past-ruling check reads nothing and allows the send with no word of it.",
+ "note": "hooks/sendmessage_state.py read_rulings runs git with -C the payload cwd and greps roadmap/rulings, so from a subfolder it reads none and reports ok. The lane's review of PR 5111 measured 78 rulings at the repo root and 0 from docs/, on origin/main. Fix: run git at the repo root. Older than PR 5111, which does not change it.",
+ "source": "Lane step-readers-one-reader, Dec 19."
+}
