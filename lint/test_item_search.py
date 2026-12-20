@@ -1327,6 +1327,22 @@ class PriorWorkTests(unittest.TestCase):
             self.assertIsNotNone(gap, "the closest-only none is allowed over the unpiped run, which printed the hit %r" % hits[:1])
             self.assertIn(hit_id(hits[0])[1], gap, "the unpiped refusal does not name the hit the run printed: %s" % gap)
 
+    def test_a_none_over_a_redirected_run_that_was_then_tailed_is_refused(self):
+        # Catches: a none over `--prior-work words > f; tail -2 f` passing. The command holds no pipe, yet the output shows no
+        # hit line, so the none cannot name the first printed hit. The refusal's remedy names no tail, since no tail keeps it.
+        self.assert_tool()
+        env, _, folder = stub_env(gh_rows=0)
+        self.addCleanup(shutil.rmtree, folder, True)
+        command, text = piped_run(self.repo, env, "")
+        output = "\n".join(text.splitlines()[-2:])
+        found = search_claims.searches(bash_transcript(command + " > run.txt; tail -2 run.txt", output))
+        gap = search_claims.prior_none_gap(search_claims.none_claim("none found for prune"), found, "Prune.")
+        self.assertIsNotNone(gap, "a bare none over a redirected, tailed run is allowed: %r" % output)
+        self.assertIn("first hit", gap)
+        self.assertIn("no pipe and no redirect", gap)
+        self.assertNotIn("longer tail", gap)
+        self.assertNotIn("tail long enough", gap)
+
     def test_a_file_hit_whose_path_begins_with_branch_is_not_read_as_a_branch(self):
         # Catches: a file hit whose path begins `branch ` and holds a space (`branch plan.md:3: ...`) read as a branch line, so its id
         # is the rest of the line and the none that names the file by its path is refused. A branch id holds no space, so a line that

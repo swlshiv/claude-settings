@@ -95,6 +95,8 @@ The handoff holds these sections, in this order:
 - Working premises: the facts the next steps lean on, at most about 15, under the heading
   `## Working premises`. One line each, in this form:
   `- P1 [ruling|measured|read|notes|assumed] <statement>. Source: <where>. Checked <date or never>.`
+  A rule stated as the owner's, here or in a brief that starts a new session on this work, carries his
+  words in double quotes and the date and time he said them. Without both, do not state it as his.
   The kinds and what each means: docs/decisions/premise-format.md. A fact with no source is
   `assumed`. A premise about starting a lane names the helper `bin/lane-start` and holds no recipe: no
   field list and no tag list, which the helper prints.
