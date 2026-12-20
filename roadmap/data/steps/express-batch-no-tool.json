@@ -1,0 +1,12 @@
+{
+ "id": "express-batch-no-tool",
+ "title": "Ready express lanes share one batch by a tool, or the rule stops saying so",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-20T12:45:10-06:00",
+ "why": "Decision express-batch and skill ci-hygiene (line 134) say ready express lanes share one express batch. Nothing in merge/combine_train.py or merge/merge.py builds one (--express is one prose PR), so it happens by hand or not at all; which is unmeasured.",
+ "note": "Unclaimed. Batching work (walk-through: batching PRs, session local_46588057). The lane's read, not checked by triage. Kin: step express-combined-pr (done, one hand-built combined PR).",
+ "source": "cutover-and-brake lane message to triage, 12:44 CST Dec 20"
+}
