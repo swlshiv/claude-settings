@@ -5024,8 +5024,9 @@ def stale_page_remedy(n, claim=""):
     PR to draft by its own route (route pr-draft-mcp-cloud). `claim`: the Record-claim the head holds, if any.
     The draft step refuses a claim head, so the claim commit is reverted first or the remedy would loop."""
     steps = (f"Return #{n} to draft (in cloud: MCP update_pull_request draft=true; on a computer: gh pr ready {n} --undo, route pr-draft-gh-cli-local; "
-             f"route pr-draft-mcp-cloud), run merge {n} --confirm on the draft (the records step), "
-             f"then mark it ready after its draft run shows.")
+             f"route pr-draft-mcp-cloud), and after its draft run shows, run merge {n} --ready on the draft (the records step, the ready checks and the ready mark; "
+             f"a run that says #{n} stays a draft says what comes next, in cloud MCP update_pull_request draft=false, route pr-ready-mcp-cloud), "
+             f"then run merge {n} --confirm to merge.")
     none = ' A base with merge.requiredChecks "none" heals a page on a head with no claim in --confirm itself: no draft step.'
     if not claim:
         return steps + none
