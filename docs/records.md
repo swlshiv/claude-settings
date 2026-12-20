@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 489a1b46da575a03c1d47a7512da7e4e38518dbd
+Built from commit 40de6aeb89919e3d2d552c6d4b58933eb5fb8350
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -567,7 +567,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `desktop-self-archive-refused` | The archive guard refuses a desktop `self` archive, the call `mcp__ccd_session_mgmt__archive_session` with `session_id: "self"`. | [`docs/debts/desktop-self-archive-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/desktop-self-archive-refused.md) |
 | `dirty-copy-loads-unchecked` | `skills/waiting-page/export_page.py` reads commits, not the working tree. | [`docs/debts/dirty-copy-loads-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/dirty-copy-loads-unchecked.md) |
 | `disk-busy-never-first-under-50gb` | PR 4827 (disk stop) is on main (commit bc5782f09e). | [`docs/debts/disk-busy-never-first-under-50gb.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/disk-busy-never-first-under-50gb.md) |
-| `draft-skips-moved-prose-cases` | The prose judge split (PR 5085, decision `merge-split-by-family`, the merge tool's family split) moved the prose judge cases out of `merge/test_merge.py` into `merge/test_merge_prose_judge.py`. | [`docs/debts/draft-skips-moved-prose-cases.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/draft-skips-moved-prose-cases.md) |
+| `draft-skips-moved-prose-cases` | The merge tool's family split (decision `merge-split-by-family`) moved the prose judge cases (PR 5085) into `merge/test_merge_prose_judge.py`, and the audit and status-label cases (PR 5152) into `merge/test_merge_audit_prs.py`. | [`docs/debts/draft-skips-moved-prose-cases.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/draft-skips-moved-prose-cases.md) |
 | `duo-fold-pin-bump-stale-clone` | `duo_fold_fetch_hinge` skips the clone when `$work/hinge/.git` exists, then runs `git checkout` of the pinned sha. | [`docs/debts/duo-fold-pin-bump-stale-clone.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/duo-fold-pin-bump-stale-clone.md) |
 | `duo-fold-test-trips-rm-shim` | Inside a Claude session, `lint/test_duo_fold.sh` fails 2 of its 38 cases. | [`docs/debts/duo-fold-test-trips-rm-shim.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/duo-fold-test-trips-rm-shim.md) |
 | `env-file-recursive-grep` | After a `cd` into a scratchpad folder, a read-only search that names no env file was refused as env-file. | [`docs/debts/env-file-recursive-grep.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/env-file-recursive-grep.md) |
@@ -632,6 +632,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `install-worktree-check-gaps` | Two refusal shapes have no test. | [`docs/debts/install-worktree-check-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-worktree-check-gaps.md) |
 | `install-writes-in-place` | CLAUDE.md pointer, settings.json, skills folder, log and marker are written in place; non-guard hooks import guard modules with no reload. | [`docs/debts/install-writes-in-place.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-writes-in-place.md) |
 | `intercom-resume-gets-message` | An unfiltered `/intercom` message reaches a conversation that was resumed in a process that loaded at or before the due time. | [`docs/debts/intercom-resume-gets-message.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/intercom-resume-gets-message.md) |
+| `ios-template-timeout-minutes` | Decision `hang-stop` removed every time cap from CI. | [`docs/debts/ios-template-timeout-minutes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ios-template-timeout-minutes.md) |
 | `item-search-long-query-miss` | `bin/item-search --prior-work` counts a hit only when one line holds every query word, and its closest list is short. | [`docs/debts/item-search-long-query-miss.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/item-search-long-query-miss.md) |
 | `jobs-over-80pct-of-cap` | In the window of 2026-11-05 (decision `ci-job-caps`, each job's cap leaves its slowest run under 80%), nine jobs had a green run past 80% of the cap. | [`docs/debts/jobs-over-80pct-of-cap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/jobs-over-80pct-of-cap.md) |
 | `js-layout-reader` | The map skill reads the debts folder from `lint/layout.json` in JS. | [`docs/debts/js-layout-reader.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/js-layout-reader.md) |
