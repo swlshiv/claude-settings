@@ -18,7 +18,7 @@ from guard_checkout import drive_form_cwd
 from guard_cite import RECORD_LAYOUT_FILE
 from guard_core import (
     AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, MARK_START, MARK_STOP, POWERSHELL_CALL, REPLAY_MARKS, ROLE_MARK,
-    WRITER_ROLE, _expanded, agent_role, basename, is_worktree, mark_role, norm, record, refuse,
+    WRITER_ROLE, _expanded, agent_role, basename, is_worktree, layout_module, mark_role, norm, record, refuse,
 )
 from guard_frozen import _shell_write_hit, interpreter_write_hit
 from guard_merge import settings_roots
@@ -97,6 +97,12 @@ WRITER_SCOPE_REASON = (
     "A record-writer changes only Markdown (*.md) files. Report the needed change to any other "
     "file in your report. The orchestrator assigns it to a builder."
 )
+# A record-writer's spawn carries no prior-work line (decision spawn-searches-existing-builds), so it creates no new capability
+# file: a builder writes it, and a builder's spawn names what it searched. Edits to a file that exists stay allowed.
+WRITER_NEW_CAPABILITY_REASON = (
+    "A record-writer creates no new skill, agent file, output style, rule, concept page or instruction file. Report it. The orchestrator assigns the new file to a builder, whose spawn names the prior work it searched."
+)
+CAPABILITY_FILE_NAMES = frozenset(("CLAUDE.md", "AGENTS.md", "SKILL.md"))  # in any folder, in this case only: a record slug is lower case
 DESIGNER_SCOPE_REASON = (
     "A designer changes only files in the repo's design folder. Report the needed change to any "
     "other file in your report. The orchestrator assigns it to a builder."
@@ -836,6 +842,26 @@ def builder_rename_diff(root: str, top: str, rel: str, names, old: str, new=None
     return before != after and same_test_shape(before, after)
 
 
+def new_capability_file(rel: str, full: str, cwd: str) -> bool:
+    """True when the write creates a file in a capability home: a name in CAPABILITY_FILE_NAMES, or a path under a layout
+    kind flagged `capability`. A file in no repository (a scratchpad, say) is not judged. A layout
+    that cannot be read leaves the names only, with a note on stderr."""
+    if repo_rel(full, cwd, outside=False) is None or os.path.exists(full):
+        return False
+    path = norm(rel).strip("/").lower()
+    if norm(rel).rsplit("/", 1)[-1] in CAPABILITY_FILE_NAMES:
+        return True
+    where = norm(os.path.normpath(full))
+    if not where.lower().endswith(path):
+        return False
+    try:
+        homes = layout_module().folders(where[:len(where) - len(path)] or ".", "capability")
+    except Exception as error:
+        print("record-writer capability check failed open (folders unknown): %s" % type(error).__name__, file=sys.stderr)
+        return False
+    return any(path == home.lower() or path.startswith(home.lower() + "/") for home in homes)
+
+
 def role_write_hit(role: str, tool_input, target: str, cwd: str, session_id: str = "") -> str:
     """The early warning for a write tool call: the target path a role may not change, else ''.
 
@@ -877,7 +903,9 @@ def role_write_hit(role: str, tool_input, target: str, cwd: str, session_id: str
                     return ""
         return target
     if role == WRITER_ROLE:
-        return "" if rel.lower().endswith(".md") else target
+        if not rel.lower().endswith(".md") or new_capability_file(rel, _expanded(target, cwd), cwd):
+            return target
+        return ""
     if (builder_test_path(target, cwd) and not builder_merge_write_ok(target, cwd, rel)
             and not builder_rename_only(rel, tool_input, target, cwd)):
         return target
