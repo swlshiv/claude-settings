@@ -66,7 +66,7 @@ The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is t
 - The lane reads PR 4607 as the mailbox core. Triage has not checked that reading. The lane later called that narrowing an over-read (roadmap step `messaging-via-git-goes-to-the-ro`).
 - The lane's HOLD reading came from the parent lane's relayed ask of 12:08 CST Dec 17.
 - It is rebuilt for main in #5082, the HOLD draft PR (branch `msg-mailbox-core-hold`).
-- That branch holds `mail status` and the cloud route. It does not yet hold the guard part (row #3211, step `mail-guards-read-send-message`), which waits for the send reader in PR 4996. It must not merge without it: main's Stop guard for lanes counts only `send_message`, so a lane that follows the new route with `mail send` is refused.
+- That branch holds `mail status`, the cloud route and the guard part (row #3211, step `mail-guards-read-send-message`): the feedback and report guards count a `mail send`, read through the send reader that PR 5122 put on main.
 - owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may fetch main and resume from main. Ruling record: `own-messaging-split-mailbox-waits`. Decision `mailbox-core-waits`, in PR 4996, holds the owner's words. It is not on main yet.
 
 ## Revive: messaging
