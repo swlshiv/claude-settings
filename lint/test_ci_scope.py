@@ -2930,6 +2930,21 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         self.assertEqual(got.get("code"), "true", f"the Linux step is chosen over the Windows one, so code is on: {got}")
         self.assertEqual(got.get("checks_windows_rest"), "false", f"the Windows step's flag is not added once the Linux step is chosen: {got}")
 
+    def test_an_unreadable_deriver_exit_turns_every_flag_on(self):
+        # Named failure: a deriver that exits non-zero leaves the picked suite's flags unset, so the step that needs one is skipped. The run
+        # turns every flag on and keeps its picks. Controls: the same failing deriver on a docs/ path, where no deriver runs, so no flag is
+        # on; and a deriver that exits 0 and prints one flag, which adds that flag alone.
+        failing = successor_tree("deriver_exit", "print('hooks/test_lease.py')\n", deriver_text="import sys\nsys.exit(1)\n")
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"], script=failing)
+        self.assertIn(" hooks/test_lease.py ", self.suites_of(got), f"precondition: the stub picks the suite: {got}")
+        self.assertFlags(got, want_true=ALL)
+        docs = run(["docs/decisions/x.md"], event="merge_group", base="auto", script=failing)
+        self.assertFlags(docs, want_false=ALL)  # control: a docs/ diff runs no deriver, so its failure adds nothing
+        ok = successor_tree("deriver_ok", "print('hooks/test_lease.py')\n", deriver_text="print('mods')\n")
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"], script=ok)
+        self.assertEqual(got.get("mods"), "true", f"control: a deriver that exits 0 adds the flag it prints: {got}")
+        self.assertEqual(got.get("checks_windows_merge"), "false", f"control: a deriver that exits 0 adds its own flag alone: {got}")
+
 
 def suite_steps(text, job):
     """(name, if) of each step of `job` that runs a test suite (runs_suite), in file order."""
