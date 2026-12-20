@@ -1,0 +1,1 @@
+- closed-stdout-escapes-beat: queued PR 5159 (bin/verdict hang_wait): the beat write catches OSError only. A closed stdout raises ValueError, which escapes hang_wait, and the child runs on. Review nit F11. Not run.

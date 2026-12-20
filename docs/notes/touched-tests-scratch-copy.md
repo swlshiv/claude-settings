@@ -1,0 +1,1 @@
+- touched-tests-scratch-copy: lint/test_touched_tests.py builds its scratch repo from .github/scripts and .github/workflows only (copy_tracked), so the repo holds no hooks/_nowindow.py or bin/verdict unless a case writes them. Found by code reading; not run.

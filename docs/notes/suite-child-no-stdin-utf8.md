@@ -1,0 +1,1 @@
+- suite-child-no-stdin-utf8: queued PR 5159 (hooks/mutate_shared.py run_in_group): the suite child now gets no stdin (DEVNULL), so a read of stdin returns end of file, and its output decodes as UTF-8 with replacement. Review nit F7. Whether a suite reads stdin is unchecked.
