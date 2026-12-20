@@ -7049,5 +7049,24 @@ def CI246_each_tool_pattern_matches_a_print_string_of_the_merge_tool():
     return problems
 
 
+@case
+def CI249_second_ready_after_a_background_merge_ready_and_a_push_blocks_locally():
+    """CI249. a draft this session opened, `merge N --ready` run in the background, a push of its branch, then `gh pr ready N`
+    again. The background watch waits with no lock until the PR reads ready, then takes the PR's lock (hooks/ci_wake.py,
+    watch_pr with background true). The push lands on a ready PR, which starts no watch, and the second ready finds the lock
+    held, so it starts no watch either. A local Stop blocks and names CI_PR. The lock is not in the transcript; the case reads
+    the sequence the transcript shows. Local session (remote False). Control: the same records with a green verdict for
+    OLD_SHA, the head the push moved from, placed before the second ready. The verdict ends the background watch's hold, so
+    the second ready's watch starts and the Stop is silent"""
+    job = "bgmerge%s" % CI_PR
+    launch = call(cid(), "merge %s --ready" % CI_PR, background=True, desc="Mark the PR ready")
+    launched = started(launch["message"]["content"][0]["id"], job, win_path(job), False)
+    flow = opened("gh", head=OWN_HEAD, check_in=False) + [launch, launched, notice(job)]
+    flow += pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    problems = expect_block(flow + [ready()], remote=False)
+    return problems + ["control, green on the pushed-from head: " + p
+                       for p in expect_silent(flow + [prompt(green_on(OLD_SHA)), ready()], remote=False)]
+
+
 if __name__ == "__main__":
     sys.exit(run_cases(CASES))
