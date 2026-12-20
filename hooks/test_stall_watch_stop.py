@@ -6314,5 +6314,122 @@ def CI212_pending_read_of_a_draft_wait_stays_silent_when_watched():
                        for p in expect_block(rerun, remote=False)]
 
 
+MID_SHA = "3d6a9e0f1b2c4d5e6f708192a3b4c5d6e7f80912"  # the branch head after the first of two pushes to a draft (CI218, CI219)
+OLDER_RED = "CI red on %s: lint, unit" % MID_SHA[:7]
+OLDER_UNKNOWN = "CI unknown on %s: still running" % MID_SHA[:7]
+OLDER_GREEN = "CI green on %s: no failing jobs" % MID_SHA[:7]
+NEWEST_RED = "CI red on %s: lint, unit" % OWN_SHA[:7]
+NEWEST_GREEN = "CI green on %s: no failing jobs" % OWN_SHA[:7]
+
+
+def failed_create(command, text):
+    """A Bash call of command that ran and exited non-zero, and its error result, whose text is text: is_error true, as a
+    failed Bash call leaves it. The text is what the create printed, so it names the PR the create made."""
+    rec = call(cid(), command, desc="Open the PR")
+    return [rec, tool_result(rec["message"]["content"][0]["id"], text, is_error=True, tool_use_result="Error: " + text)]
+
+
+def failed_push(branch, old, new):
+    """A `git push origin <branch> && false` call that moved the branch from old to new, then exited non-zero: git's
+    old..new line is its error result, with is_error true."""
+    rec = call(cid(), "git push origin %s && false" % branch, desc="Push the lane branch")
+    text = "   %s..%s  %s -> %s\nExit code 1" % (old[:7], new[:7], branch, branch)
+    return [rec, tool_result(rec["message"]["content"][0]["id"], text, is_error=True, tool_use_result="Error: " + text)]
+
+
+@case
+def CI213_local_ready_that_ran_and_failed_has_no_watch_and_blocks():
+    """CI213. a local session whose `gh pr ready N && false` ran, so the PR is ready, and whose result is an error that is no
+    refusal: no PostToolUse hook runs for a failed call, so no watch covers the wait, and the Stop demands a check-in naming
+    the PR. Local session (remote False). Control: the same local ready that succeeds is silent, since the watch covers it"""
+    failed = failed_ready("gh pr ready %s && false" % CI_PR, "Exit code 1")
+    return expect_block(failed, remote=False) + ["control, ready that succeeds: " + p
+                                                 for p in expect_silent([ready()], remote=False)]
+
+
+@case
+def CI214_desktop_ready_that_ran_and_failed_demands_a_checkin():
+    """CI214. a desktop session whose `gh pr ready N && false` ran, with an error result that is no refusal: the wait has no
+    watch (CI213), so the Stop demands a check-in, and its block names CronCreate or ScheduleWakeup (DESKTOP_CHECKIN_TOOLS).
+    Desktop session (remote False). Control: the same desktop ready that succeeds gets the Auto-fix ask (autofix_ask), since
+    the watch covers it"""
+    failed = desktop([prompt("merge when green")] + failed_ready("gh pr ready %s && false" % CI_PR, "Exit code 1"))
+    run_problems, out = ci_run(failed, remote=False)
+    return run_problems + block_problems(out, must_name=DESKTOP_CHECKIN_TOOLS) \
+        + ["control, ready that succeeds: " + p for p in autofix_ask(desktop_wait())]
+
+
+@case
+def CI215_local_draft_create_that_ran_and_failed_with_its_url_blocks():
+    """CI215. a local session whose `gh pr create --draft --head <branch> && false` made the PR and printed its URL, then
+    exited non-zero: the PR is open, but the failed call starts no watch, so the Stop demands a check-in naming the PR.
+    Local session (remote False). Control: the same create that exits zero is silent (CI205). CI170 holds the other failed
+    create, whose error names a PR that already existed: that one opens nothing"""
+    command = 'gh pr create --draft --head %s --title "Lane" --body "x" && false' % OWN_HEAD
+    failed = failed_create(command, "%s\nExit code 1" % OPENED_URL)
+    return expect_block(failed, remote=False) + ["control, create that exits zero: " + p
+                                                 for p in expect_silent(opened("gh", head=OWN_HEAD, check_in=False),
+                                                                        remote=False)]
+
+
+@case
+def CI216_local_push_that_ran_and_failed_with_its_moved_ref_blocks():
+    """CI216. a local session whose draft PR this session opened, then `git push origin <branch> && false` moved the branch
+    and exited non-zero: the new head has no watch, since the failed push's PostToolUse hook did not run, so the Stop demands
+    a check-in naming the PR. Local session (remote False). Scope: the draft create alone is silent. Control: the same push
+    that exits zero is silent (CI206)"""
+    made = opened("gh", head=OWN_HEAD, check_in=False)
+    problems = ["scope, the draft create alone: " + p for p in expect_silent(made, remote=False)]
+    problems += expect_block(made + failed_push(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)
+    return problems + ["control, push that exits zero: " + p
+                       for p in expect_silent(made + pushed(OWN_HEAD, OLD_SHA, OWN_SHA), remote=False)]
+
+
+@case
+def CI217_draft_marked_ready_then_pushed_demands_a_checkin():
+    """CI217. a draft PR this session opened, marked ready with `gh pr ready N`, then pushed to its branch. No
+    watch covers the new head (ci_wake.py starts none for a push to a ready PR), so the Stop demands a check-in. Local
+    session (remote False), then a desktop session, whose block names CronCreate or ScheduleWakeup (DESKTOP_CHECKIN_TOOLS).
+    Scope and control: the same draft and ready with no later push is silent locally"""
+    ready_only = opened("gh", head=OWN_HEAD, check_in=False) + [ready()]
+    problems = ["scope, ready with no later push: " + p for p in expect_silent(ready_only, remote=False)]
+    pushed_later = ready_only + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    problems += expect_block(pushed_later, remote=False)
+    run_problems, out = ci_run(desktop([prompt("merge when green")] + pushed_later), remote=False)
+    return problems + ["desktop: " + p for p in run_problems + block_problems(out, must_name=DESKTOP_CHECKIN_TOOLS)]
+
+
+@case
+def CI218_verdict_on_an_older_head_does_not_touch_the_newer_heads_wait():
+    """CI218. a draft this session opened, then two pushes to its branch (old..mid, mid..new), so its wait is on
+    the newest head. A red or unknown verdict for the older head (mid) does not touch that wait, which the watch still covers,
+    so the Stop is silent. Local session (remote False). Scope: the two pushes alone are silent. Controls: a red verdict for
+    the newest head demands, and with no push (the wait's head unknown) a red verdict demands, as today"""
+    created = opened("gh", head=OWN_HEAD, check_in=False)
+    drafted = created + pushed(OWN_HEAD, OLD_SHA, MID_SHA) + pushed(OWN_HEAD, MID_SHA, OWN_SHA)
+    problems = ["scope, two pushes and no verdict: " + p for p in expect_silent(drafted, remote=False)]
+    for label, verdict in (("red", OLDER_RED), ("unknown", OLDER_UNKNOWN)):
+        problems += ["%s for the older head: %s" % (label, p)
+                     for p in expect_silent(drafted + [prompt(verdict)], remote=False)]
+    problems += ["control, red for the newest head: " + p
+                 for p in expect_block(drafted + [prompt(NEWEST_RED)], remote=False)]
+    return problems + ["control, head unknown, red: " + p
+                       for p in expect_block(created + [prompt(NEWEST_RED)], remote=False)]
+
+
+@case
+def CI219_green_on_an_older_head_does_not_close_the_newer_heads_wait():
+    """CI219. the same two pushes to a draft, in a cloud session, where the wait has no check-in
+    and blocks. A green verdict for the older head (mid) does not close that wait, so the Stop still blocks and names the
+    PR. Scope: the cloud wait blocks before any verdict. Control: a green verdict for the newest head closes it, so the Stop
+    is silent"""
+    drafted = opened("gh", head=OWN_HEAD, check_in=False) + pushed(OWN_HEAD, OLD_SHA, MID_SHA) \
+        + pushed(OWN_HEAD, MID_SHA, OWN_SHA)
+    problems = ["scope, two pushes and no verdict: " + p for p in expect_block(drafted)]
+    problems += ["after green for the older head: " + p for p in expect_block(drafted + [prompt(OLDER_GREEN)])]
+    return problems + ["control, green for the newest head: " + p
+                       for p in expect_silent(drafted + [prompt(NEWEST_GREEN)])]
+
+
 if __name__ == "__main__":
     sys.exit(run_cases(CASES))
