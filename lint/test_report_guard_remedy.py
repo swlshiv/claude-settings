@@ -45,6 +45,8 @@ import test_report_guard as trg  # noqa: E402  the transcript records, the guard
 import test_call_judge as tcj  # noqa: E402  the repo fixtures, the waiting-page url and the ruling (one home)
 import test_report_guard_stalled as trs  # noqa: E402  the triage wake's build run and own record (one home)
 import test_report_guard_sheet_check as sc  # noqa: E402  the Sheet check's search records and its placeholder sheet path (one home)
+import guard_search_claim as GSC  # noqa: E402  the consult remedy the question box refusal carries (one home)
+import question_form as QF  # noqa: E402  CONSULT_EXEMPT_REASONS, the owner-only reasons a pick may declare (one home)
 
 CITE = "guard-remedy-not-to-owner"
 RECORD = os.path.join(HERE, "..", "docs", "decisions", CITE + ".md")
@@ -552,6 +554,34 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
         self.assertIn("send", RG.SESSION_IMPERATIVES, "1a scope: 'send' is no longer an imperative word")
         problem = RG.session_wording(reason)
         self.assertEqual(problem, "", "1a the three-tool refusal reason reads as an order to the session: %r" % problem)
+
+    def test_consult_pick_refusal_states_the_facts_a_session_needs(self):
+        # Catches: the consult Stop refusal, once it holds facts only, dropping a fact the session acts on: what a refuter
+        # run must hold to count, the Refuter cite that backs a pick, or an owner-only reason that exempts it. The words
+        # are checked, not one sentence, so a builder may reword each fact and keep its words.
+        reason, _ = self.refusal_for("consult_pick")
+        self.assertIn("consult-before-ask", reason, "scope: the refusal is not the consult refusal: %r" % reason)
+        low = reason.lower()
+        for word in ("brief", "question", "options", "lean"):
+            with self.subTest(fact="a run counts when its brief holds the question, its options and the lean", word=word):
+                self.assertRegex(low, r"\b%s\b" % word, "the refusal does not state the brief rule: no %r in %r" % (word, reason))
+        with self.subTest(fact="a pick cites a run on a Refuter line"):
+            self.assertIn("Refuter: <agent id>", reason, "the refusal does not name the Refuter cite line: %r" % reason)
+        for exempt in QF.CONSULT_EXEMPT_REASONS:
+            with self.subTest(fact="an owner-only reason exempts the pick", reason=exempt):
+                self.assertIn("Owner-only: %s" % exempt, reason,
+                              "the refusal does not name the exemption Owner-only: %s: %r" % (exempt, reason))
+
+    def test_question_box_refusal_still_carries_its_remedy(self):
+        # Control: the question box refusal (hooks/guard_search_claim.py consult_refusal) keeps its remedy. Only the Stop
+        # refusal moves to facts only (decision guard-remedy-not-to-owner, scope: Stop refusals only).
+        path = trg.write_transcript([trg.human("decide"), trg.assistant_text(self.PICK)],
+                                    tempfile.mkdtemp(dir=trg.RUN_FOLDER))
+        why = GSC.consult_refusal([("Fold or hook?", ["fold the guard", "add a second hook"])], path, "")
+        self.assertTrue(why, "scope: the box with two options and no consult was not refused")
+        remedy = getattr(GSC, "CONSULT_REMEDY", "")
+        self.assertTrue(remedy, "the box refusal holds no CONSULT_REMEDY constant to carry")
+        self.assertIn(remedy, why, "the box refusal lost its remedy: %r" % why)
 
     def test_3_record_has_a_step_heading_and_step_line_for_each_owner_line_check(self):
         # The names come from report_guard.py's own source, the one place each owner_line call is written.
