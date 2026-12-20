@@ -16,7 +16,6 @@ package.json
 landed-dirs.txt
 GLOSSARY.md
 AGENTS.md
-CLAUDE.md
 docs/children.txt
 docs/decisions/agent-model-cap.md
 docs/decisions/brief-ids-in-roster.md
