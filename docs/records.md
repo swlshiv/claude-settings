@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 318d11ad723137caa2d3e1cebdd50b97290d749e
+Built from commit de93ea929edda236a73db41b4b04cc9cc5b74cb6
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -851,6 +851,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `verdict-rewritten-xcode-output` | `verdict` needs a sign of a test run to fail a run with no test count. | [`docs/debts/verdict-rewritten-xcode-output.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verdict-rewritten-xcode-output.md) |
 | `verdict-skip-label-false-alarm` | `bin/verdict` prints `SKIP <cmd>, N skipped` for a run that passes, when the unittest labels in its output contain the word "skipped". | [`docs/debts/verdict-skip-label-false-alarm.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verdict-skip-label-false-alarm.md) |
 | `verifier-chain-refuses-prose` | `merge --review-record --fix-check` refuses to chain from the newest review log on a pull request when that log has a prose line below the line `CI: read live by merge --reviewed`. | [`docs/debts/verifier-chain-refuses-prose.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/verifier-chain-refuses-prose.md) |
+| `wait-closed-takes-all-checkins` | The "CI wait of this turn is closed" notice asked a session to delete check-ins that waited on another, still open pull request, and named a merged pull request for them. | [`docs/debts/wait-closed-takes-all-checkins.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wait-closed-takes-all-checkins.md) |
 | `wait-pid-unknown-no-next-step` | On macOS, a session's own job whose program is Apple-signed (`sleep`, `sh`, `env`) hides its environment from other processes. | [`docs/debts/wait-pid-unknown-no-next-step.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wait-pid-unknown-no-next-step.md) |
 | `waiting-on-template-passes` | The check accepts the copied template `Waiting on: <what is stopped until his answer>; <who acts next>` as a filled line, and a `why` of `<the one-line reason>` as filled. | [`docs/debts/waiting-on-template-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/waiting-on-template-passes.md) |
 | `win-orphans-dead-parent` | `run(..., tree=True)` and `kill_tree` end a Windows tree with `taskkill /F /T /PID <root>`, which walks parent pids from a root that is alive (`hooks/_nowindow.py` `taskkill_tree`). | [`docs/debts/win-orphans-dead-parent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/win-orphans-dead-parent.md) |
