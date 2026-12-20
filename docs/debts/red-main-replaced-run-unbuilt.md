@@ -6,4 +6,4 @@
 
 **Decision.** `test-strategy-reset`, the replaced-run half of the owner ruling (12:38 CST Nov 25 2026, option a).
 
-**Retire.** When the newest main push run fails, the merge tool runs the replaced run to find the last green point. `merge/test_merge.py` gets a red case for it: a red newest push run, a replaced run above the green point, and a verdict that names the green point. The fix PR deletes this debt file.
+**Retire.** When the newest main push run fails, the merge tool runs the replaced run to find the last green point. `merge/test_merge_main_run.py` gets a red case for it: a red newest push run, a replaced run above the green point, and a verdict that names the green point. The fix PR deletes this debt file.
