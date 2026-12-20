@@ -111,7 +111,7 @@ def renders(pieces, text, held):
     must also be anchored: the literal text it reads, plus each hole it fills with a whole string of the suite, adds up to MIN_ANCHORED
     characters. Else `cp %s %s` would take any two words. Known limit: text added after the last literal still reads as a hole's."""
     @functools.lru_cache(maxsize=None)
-    def hole(visible, whole):
+    def fill(visible, whole):
         """-> the characters of `visible` that count as anchored, or None when the suite cannot build it. `whole`: only a whole string of
         the suite fills the hole, since the name opens inside it and no literal text before it says which template it is."""
         if not visible:
@@ -138,13 +138,13 @@ def renders(pieces, text, held):
                 return None
             more = walk(index + 1, 0, pos + len(piece), True)
             return None if more is None else more + len(piece)
-        best = hole(rest, False) if left else None  # the read ends inside this hole
+        best = fill(rest, False) if left else None  # the read ends inside this hole
         if index + 1 == len(pieces):
             return best
         following = pieces[index + 1]
         for size in range(len(rest) + 1):
             if following is None or rest.startswith(following, size) or following.startswith(rest[size:]):
-                more, part = walk(index + 1, 0, pos + size, True), hole(rest[:size], not left)
+                more, part = walk(index + 1, 0, pos + size, True), fill(rest[:size], not left)
                 if more is not None and part is not None and (best is None or more + part > best):
                     best = more + part
         return best

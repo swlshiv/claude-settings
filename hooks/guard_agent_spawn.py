@@ -819,7 +819,7 @@ MODEL_SPAWN_STANDING = (
 )
 # The remedy ends the tail. The hook fills a model only for a call that names a subagent_type (hook_fill_model).
 MODEL_SPAWN_FILLED = "drop the model field and the spawn hook fills it (a Workflow agent() names it)"
-MODEL_SPAWN_UNFILLED = ("name a subagent_type and drop the model field, since the hook sets a model only for a call that names "
+MODEL_SPAWN_UNFILLED = ("name an agent type and drop the model field, since the hook sets a model only for a call that names "
                         "one (a Workflow agent() names it)")
 MODEL_SPAWN_TAIL = (
     " (decision agent-model-cap). A step grant lifts the model its words name. Remedy: run this spawn on the role's "
