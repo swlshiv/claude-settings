@@ -2937,6 +2937,14 @@ class BadRecordBranchKeyReadTests(RepoCase):
 RULINGS_FULL = 40  # a full-size ruling folder: the count reads every file, not a first page of names
 
 
+def store_ref_of(repo):
+    """The store ref that lint/ruled_store.py derives for this repo. A home with no such name fails as an assert that names it."""
+    fn = getattr(ruled_store, "store_ref", None)
+    if not callable(fn):
+        raise AssertionError("scope: lint/ruled_store.py holds no store_ref, the one place the store ref is derived")
+    return fn(repo)[0]
+
+
 class StepBlobTests(RepoCase):
     """step_blob in lint/ruled_store.py: the bytes of one step file at a ref, or None when the file or the ref is missing.
     Cost: one git start (_batch_blobs) in its own repo under this run's folder. Writes only there, which teardown removes."""
@@ -2950,20 +2958,20 @@ class StepBlobTests(RepoCase):
     def test_returns_the_step_file_bytes_at_the_ref(self):
         repo = self.make_repo("present", store=step_tree("alpha"))
         self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
-        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF, "alpha"),
+        self.assertEqual(self.reader()(repo, store_ref_of(repo), "alpha"),
                          step_tree("alpha")[STEP_FILE % "alpha"].encode("utf-8"))
 
     def test_a_step_missing_at_the_ref_gives_none(self):
         repo = self.make_repo("missing-step", store=step_tree("alpha"))
         self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob",
                          "control: the ref does not hold the step that is present")
-        self.assertIsNone(self.reader()(repo, ruled_store.STORE_REF, "beta"))
+        self.assertIsNone(self.reader()(repo, store_ref_of(repo), "beta"))
 
     def test_a_ref_that_is_missing_gives_none(self):
         repo = self.make_repo("no-ref", store=None)
         self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", STORE_REF), "",
                          "control: the repo holds the store ref")
-        self.assertIsNone(self.reader()(repo, ruled_store.STORE_REF, "alpha"))
+        self.assertIsNone(self.reader()(repo, store_ref_of(repo), "alpha"))
 
 
 class RulingFileCountTests(RepoCase):
@@ -2982,25 +2990,25 @@ class RulingFileCountTests(RepoCase):
         repo = self.make_repo("json-and-other", store=store)
         listing = fixture.git(repo, "ls-tree", "--name-only", STORE_REF, ruled_store.STORE_DIR)
         self.assertEqual(len(listing.splitlines()), 3, "control: the ruling folder does not list three names: %r" % listing)
-        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF), 2)
+        self.assertEqual(self.reader()(repo, store_ref_of(repo)), 2)
 
     def test_a_folder_with_no_json_name_counts_zero(self):
         repo = self.make_repo("no-json", store={RULINGS_DIR + "/README.txt": "no rulings yet\n"})
         self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + RULINGS_DIR), "tree",
                          "control: the ruling folder is not at the ref")
-        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF), 0)
+        self.assertEqual(self.reader()(repo, store_ref_of(repo)), 0)
 
     def test_a_ref_that_is_missing_counts_zero(self):
         repo = self.make_repo("no-ref", store=None)
         self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", STORE_REF), "",
                          "control: the repo holds the store ref")
-        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF), 0)
+        self.assertEqual(self.reader()(repo, store_ref_of(repo)), 0)
 
     def test_a_full_size_store_counts_every_json_ruling_file(self):
         store = fixture.ruling_files({"r%02d" % n: entry("r%02d" % n) for n in range(RULINGS_FULL)})
         store[RULINGS_DIR + "/README.txt"] = "not a ruling\n"
         repo = self.make_repo("full", store=store)
-        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF), RULINGS_FULL)
+        self.assertEqual(self.reader()(repo, store_ref_of(repo)), RULINGS_FULL)
 
 
 class RecordLinesTests(RepoCase):
