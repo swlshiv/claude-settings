@@ -5121,7 +5121,6 @@ def CI125_enqueued_merge_lists_no_checkin_and_prints_no_cancel_line():
 RET_GLUED, RET_GLUED_LOWER = "5c1e0a26", "5c1e0a27"  # the ids of check-ins whose text names CI_PR glued to its letters (CI126)
 RET_BARE, RET_SHORT, RET_LONG = "5c1e0a28", "5c1e0a29", "5c1e0a2a"  # CI126's controls: a check-in with no PR number, one naming the short number, one naming the longer number that starts with it
 RET_DASH_CI, RET_DASH_PR, RET_UNDERSCORE = "5c1e0a2b", "5c1e0a2c", "5c1e0a2d"  # the ids of check-ins that name CI_PR with a hyphen or an underscore before its number, and CI_OTHER_PR in spaced form (CI126)
-RET_OTHER = "5c1e0a2e"  # CI126's control: a check-in that names only CI_OTHER_PR, in spaced form
 PR_SHORT, PR_LONG = "45", "4525"  # PR_SHORT is a token of no text that names PR_LONG, so only the number boundary tells them apart
 
 
