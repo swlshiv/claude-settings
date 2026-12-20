@@ -966,8 +966,8 @@ class FixedLayout(BriefCase):
 
     def test_explore_brief_says_it_writes_no_file(self):
         # OFCI row 54: an Explore agent tries a write and reports it late. agents/explore.md says it never writes a
-        # file (control). The explore brief must say so up front; the builder and test-author briefs must not, since
-        # they write files.
+        # file (control). The explore brief's Task must say so up front; the builder and test-author Tasks must not,
+        # since they write files. Each check reads the ## Task section, where the rule lives, not the whole brief.
         with open(os.path.join(AGENTS, "explore.md"), encoding="utf-8") as handle:
             agent_file = handle.read()
         self.assertTrue(has_sentence(sentences(agent_file), r"\bwrit", r"\bfiles?\b", NEGATION),
@@ -976,16 +976,20 @@ class FixedLayout(BriefCase):
         explore = self.role_run(repo, "explore")
         self.assertEqual(explore.returncode, 0, "control: the explore brief did not exit 0 (exit %d): %s"
                          % (explore.returncode, explore.stderr.strip()))
-        self.assertIsNotNone(section(explore.stdout, "Task"), "control: the explore brief has no ## Task section")
+        explore_task = section(explore.stdout, "Task")
+        self.assertIsNotNone(explore_task, "control: the explore brief has no ## Task section")
         for role in ("builder", "test-author"):
             with self.subTest(role=role):
                 done = self.role_run(repo, role, "--prior-work", PRIOR)
                 self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
                                  % (role, done.returncode, done.stderr.strip()))
-                self.assertFalse(has_sentence(sentences(done.stdout), r"\bwrit", r"\bfiles?\b", NEGATION),
-                                 "control: the %s brief says it writes no file, but a %s writes files" % (role, role))
-        self.assertTrue(has_sentence(sentences(explore.stdout), r"\bwrit", r"\bfiles?\b", NEGATION),
-                        "the explore brief does not say it writes no file")
+                task = section(done.stdout, "Task")
+                self.assertIsNotNone(task, "control: the %s brief has no ## Task section" % role)
+                self.assertFalse(has_sentence(sentences(task), r"\bwrit", r"\bfiles?\b", NEGATION),
+                                 "control: the %s brief's Task says it writes no file, but a %s writes files"
+                                 % (role, role))
+        self.assertTrue(has_sentence(sentences(explore_task), r"\bwrit", r"\bfiles?\b", NEGATION),
+                        "the explore brief's Task does not say it writes no file")
 
 
 class TemplateTail(unittest.TestCase):
