@@ -1908,12 +1908,8 @@ KEPT = {
     ("skills/roadmap/build.py", "Tree.jsons"): "lists the json files of a roadmap data folder in the checkout, the steps among them; the callers item moves it",
     ("skills/roadmap/build.py", "added_at"): "reads each step's first-commit time from the git log of roadmap/data/steps; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "<module>"): "RECORD_REF, the ref a page stamp is read from; the callers item moves it",
-    ("skills/waiting-page/stale_pages.py", "parked_mode"): "lists and reads the folder ROADMAP_STEPS_FOLDER names, for the parked lines; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "read_record_stamp"): "reads the page stamp from RECORD_REF; the callers item moves it",
-    ("skills/waiting-page/stale_pages.py", "read_steps"): "reads the step files of the folder its caller gives, the one ROADMAP_STEPS_FOLDER names; the callers item moves it",
-    ("skills/waiting-page/stale_pages.py", "single_page"): "reads the folder ROADMAP_STEPS_FOLDER names, for the found-false lines; the callers item moves it",
     ("skills/waiting-page/stale_pages.py", "turn_line"): "stats the ref file RECORD_REF names, among the files it watches, to know whether the page-version check must rerun; the callers item moves it",
-    ("skills/waiting-page/stale_pages.py", "unread_mode"): "lists the folder ROADMAP_STEPS_FOLDER names, for the notify and undelivered lines; the callers item moves it",
 }
 
 
