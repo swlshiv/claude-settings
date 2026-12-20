@@ -36,6 +36,9 @@ Contract the builder codes against. The names are pinned in this block, and each
 - Start time. On a Mac it is the `ps -o lstart=` read, and on Windows the GetProcessTimes read. Both go through
   hooks/git_reads.py `_process_start_ms`, the one home, with its no-window run (hooks/_nowindow.py) and its Windows arm.
   A read that fails is None, never a stale value.
+- Pid alive. On Windows, `_pid_alive` reads a null OpenProcess handle as dead only for error 87 (no such process).
+  Error 5 (access denied) reads as alive: the process exists, and this read cannot open it. The Windows arm runs on a
+  fake kernel in the cases, so no case makes an OS call.
 - hooks/mail.py git(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None) keeps main's route on every
   platform: its child starts through _nowindow.run. git_bounded takes the same arguments and raises
   MailError("timeout in <git subcommand>") on a timeout. Its Windows branch runs when mail.WINDOWS is True, read at call time, and that
@@ -47,6 +50,7 @@ Contract the builder codes against. The names are pinned in this block, and each
   During a poll nothing is written, and no listing-*.json file is ever written.
 """
 import contextlib
+import ctypes
 import io
 import json
 import os
@@ -56,6 +60,7 @@ import subprocess
 import sys
 import unittest
 from collections import Counter
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -85,6 +90,7 @@ MAC_PID, MAC_LATER_PID, WIN_PID, WIN_LATER_PID, GONE_PID = 99999981, 99999982, 9
 FAILED_GIT = (128, "", "fatal: unable to access 'store': Could not resolve host: store")  # one transient git failure
 SKILL_REL =os.path.join("skills", "waiting-page", "reference", "routing-and-sessions.md")
 RECORD_REL = os.path.join("docs", "decisions", "session-messages.md")
+ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER = 5, 87  # the Windows last errors of a refused OpenProcess
 
 
 class HourEnded(BaseException):
@@ -877,6 +883,65 @@ class StartTimeReaders(WaitCase):
         self.assertIn("at", probe, "the waiter exited %r without taking over the lock of a reused Mac pid" % (code,))
         self.assertEqual(probe["holder"], WAITER_PID,
                          "the reused Mac pid's lock was not replaced: it still names pid %r" % (probe["holder"],))
+
+
+class FakeKernel:
+    """The kernel32 that hooks/mail.py `_pid_alive` reads on Windows, with no OS call. OpenProcess returns a null handle
+    and sets the last error to `refused[pid]` for each pid in `refused`. Any other pid opens, and its exit code reads
+    STILL_ACTIVE. `opened` records each pid that OpenProcess was asked for."""
+
+    STILL_ACTIVE = 259
+
+    def __init__(self, refused):
+        self.refused, self.opened, self.error = refused, [], 0
+
+    def OpenProcess(self, access, inherit, pid):
+        self.opened.append(pid)
+        if pid in self.refused:
+            self.error = self.refused[pid]
+            return 0
+        return pid + 1  # a non-null handle; GetExitCodeProcess ignores it
+
+    def GetExitCodeProcess(self, handle, code):
+        code.value = self.STILL_ACTIVE
+        return 1
+
+    def CloseHandle(self, handle):
+        return 1
+
+    def GetLastError(self):
+        return self.error
+
+
+@contextlib.contextmanager
+def windows_arm(kernel):
+    """Runs hooks/mail.py on its Windows arm: WINDOWS is True, and each ctypes name the arm may read is the fake kernel.
+    The names are patched with create=True, since this runner may have none of them."""
+    patches = [mock.patch.object(mail_mod, "WINDOWS", True), mock.patch.object(ctypes, "byref", lambda obj: obj)]
+    patches += [mock.patch.object(ctypes, name, value, create=True) for name, value in (
+        ("windll", SimpleNamespace(kernel32=kernel)), ("WinDLL", lambda *args, **kwargs: kernel),
+        ("GetLastError", kernel.GetLastError), ("get_last_error", kernel.GetLastError))]
+    with contextlib.ExitStack() as stack:
+        for patch in patches:
+            stack.enter_context(patch)
+        yield
+
+
+class PidAliveWindows(unittest.TestCase):
+    """A null OpenProcess handle reads dead only for error 87, no such process. Error 5, access denied, means the process
+    exists and this read cannot open it, so it reads alive, as hooks/git_reads.py does. A waiter whose session pid reads
+    dead exits 3 at its first poll, so the session check needs this verdict."""
+
+    def test_access_denied_pid_reads_alive_on_windows(self):
+        kernel = FakeKernel({DEAD_PID: ERROR_INVALID_PARAMETER, SESSION_PID: ERROR_ACCESS_DENIED})
+        with windows_arm(kernel):
+            missing = mail_mod._pid_alive(DEAD_PID)  # control: the fake reaches the arm, and a missing pid reads dead
+            denied = mail_mod._pid_alive(SESSION_PID)
+        self.assertIn(SESSION_PID, kernel.opened, "the Windows arm never asked OpenProcess for the session pid: the "
+                      "verdict below is not its read")
+        self.assertFalse(missing, "control: a pid with error 87 (no such process) read alive on Windows")
+        self.assertTrue(denied, "a pid with error 5 (access denied) read dead on Windows: a live session would make its "
+                        "waiter exit 3 at the first poll")
 
 
 class Cost(WaitCase):
