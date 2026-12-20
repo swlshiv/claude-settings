@@ -16929,9 +16929,10 @@ class LockProseStatesTheCode(unittest.TestCase):
         self.assertIn("20 minutes", bullet, f"the bullet does not state the twenty-minute take expiry: {bullet}")
 
     def test_the_take_call_passes_the_lock_ttl_constant(self):
-        pattern = r'(?m)^\s*token = lock\.acquire\(base, LOCK_TTL_SECONDS\)'
-        self.assertTrue(any(re.search(pattern, text) for _rel, text in tool_sources()),
-                        "no merge tool source's take call passes LOCK_TTL_SECONDS as its TTL")
+        # merge.py's own take call: a copy of the line in a family file proves nothing, so the scan reads merge.py alone.
+        take = dict(tool_sources())["merge/merge.py"]
+        self.assertIsNotNone(re.search(r'(?m)^\s*token = lock\.acquire\(base, LOCK_TTL_SECONDS\)', take),
+                             "merge.py's take call does not pass LOCK_TTL_SECONDS as its TTL")
 
     def test_the_grant_and_merge_lock_records_state_the_twenty_minute_take_expiry(self):
         for doc in (self.GRANT, self.LOCK):
