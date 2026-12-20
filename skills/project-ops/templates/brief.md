@@ -57,6 +57,7 @@ A coordinator-started lane hands in a draft PR to the batch runner. Only in clau
 [lane] A turn that begins with a peer note, a `task-notification` or a `side-sessions-event` frame and lands nothing gets one line (the one-line rule, `output-tracking-turn-one-line`). A reply with a word from `RELAY_BROKEN_RE`, or one that asks a question (an Input Needed item or a line ending in `?`), may run longer.
 [agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
+When your step is done, give its lease back: `~/.claude/bin/lease give back <name>`, the name in your start prompt's `lease take` line (decision `lease`).
 End archive-ready (operating model, Lane bullet).
 
 Agent spawn brief head
