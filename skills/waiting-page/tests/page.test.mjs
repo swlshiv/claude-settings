@@ -11978,6 +11978,39 @@ test("control: Show more stalled steps lists all seven stalled steps and offers 
   assert.match(await wip(page).locator("li.more").textContent(), /Show fewer stalled steps/, "the press does not offer Show fewer stalled steps");
 });
 
+// The three lists at a phone and a tablet width, with long titles that have no space to break at, so only overflow-wrap can keep them
+// inside the box. Narrow coverage for the Status tab was lost with the old phase list.
+const LONG_WORD = "Unbrokenword".repeat(12);
+const LISTS = [["Work in progress", "#svWip"], ["Recently landed", "#svLanded"], ["Open items", "#svOpen"]];
+const longTitlesPage = () => {
+  const steps = stalledFixture();
+  steps.c1.title = LONG_WORD; steps.a3.title = LONG_WORD;
+  return withStalled(phasePageWithLive(steps, freshLive({
+    threads: [], pulls: [{ number: 7, title: LONG_WORD, branch: "lane-seven" }],
+    landedPulls: [{ number: 101, branch: "lane-a", merged: true, title: LONG_WORD, mergedAt: "2026-07-01T03:30:00Z" }],
+  })), STALLED);
+};
+test("the three Status tab lists do not scroll sideways at 390 and 800 wide, with long titles, in light and dark", async (t) => {
+  for (const width of [390, 800]) {
+    const page = await open(t, { pageHtml: longTitlesPage(), viewport: { width, height: 900 } }); if (!page) return;
+    await openStatus(page);
+    await page.locator("details.live > summary").click(); // the open pull request's long title sits in Live work
+    for (const [name, sel] of LISTS) {
+      assert.equal(await page.locator(sel).count(), 1, `the Status tab has no ${name} list at ${width} wide`);
+      assert.ok((await page.locator(sel).textContent()).includes(LONG_WORD), `${name} does not draw a long title at ${width} wide`);
+    }
+    for (const scheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const over = await page.evaluate((lists) => ({
+        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        lists: lists.map(([name, sel]) => [name, document.querySelector(sel).scrollWidth - document.querySelector(sel).clientWidth]),
+      }), LISTS);
+      assert.equal(over.page, 0, `in ${scheme} the page scrolls sideways by ${over.page} px at ${width} wide`);
+      for (const [name, px] of over.lists) assert.equal(px, 0, `in ${scheme} ${name} scrolls sideways by ${px} px at ${width} wide`);
+    }
+  }
+});
+
 // ---------------------------------------------------------------- the row tint: edges, not background tints, mark a stalled or a paused row (lane status-tab-lists-rebuild)
 // The Status tab's lists draw no row tint (mockup option Edge and mark): a stalled row carries a 3px left edge in --holds, a paused row a
 // 3px edge in --muted, and an in-progress row no tint. Each row is read where its box is drawn, so these cases do not depend on the list
