@@ -58,29 +58,30 @@ add("cap agent: an Edit turning the force flag off by an agent is denied",
 
 # hooks/probe.py prints one verdict and never runs its --command value, so a single-quoted value is text for the
 # guard. A redirect that writes the cap inside that value is no write: the probe call is allowed, for no agent and
-# for an agent. Accepted loss: a probe.py edited to run its argument could hide a write.
+# for an agent. Accepted loss: a probe.py edited to run its argument could hide a write. The probe cases run
+# PROBE_HERE, a probe.py beside guard.py and guard_core.py (s18211-frozen.py), since the rule reads only that shape.
 PROBE_CAP_TEXT = cap_settings(compact=True)
 PROBE_CAP_WRITE = "echo " + PROBE_CAP_TEXT + " > .claude/settings.json"
 
 # RED. A single-quoted --command value that redirects the cap into a settings file is allowed.
 sh("cap probe: a single-quoted --command value redirecting the cap into a settings file is allowed, no agent",
-   "python3 hooks/probe.py --command '" + PROBE_CAP_WRITE + "'", "allow", cwd=PROJ)
+   "python3 " + PROBE_HERE + " --command '" + PROBE_CAP_WRITE + "'", "allow", cwd=PROJ)
 sh("cap probe: a single-quoted --command value redirecting the cap into a settings file is allowed, by an agent",
-   "python3 hooks/probe.py --command '" + PROBE_CAP_WRITE + "'", "allow", cwd=PROJ, agent_id=AGENT_ID)
+   "python3 " + PROBE_HERE + " --command '" + PROBE_CAP_WRITE + "'", "allow", cwd=PROJ, agent_id=AGENT_ID)
 
 # GREEN CONTROLS. A real redirect outside the quotes still writes the file: the cap is asked for no agent and denied for
 # an agent. The cap sits in a second quoted word, or in the --command value, beside that redirect.
 sh("cap probe: a cap word beside the --command value and a redirect outside the quotes asks, no agent",
-   "python3 hooks/probe.py --command 'x' '" + PROBE_CAP_TEXT + "' > .claude/settings.json",
+   "python3 " + PROBE_HERE + " --command 'x' '" + PROBE_CAP_TEXT + "' > .claude/settings.json",
    "ask", "agent-model-cap", cwd=PROJ, carries=(CAP_KEY,))
 sh("cap probe: a cap word beside the --command value and a redirect outside the quotes is denied, by an agent",
-   "python3 hooks/probe.py --command 'x' '" + PROBE_CAP_TEXT + "' > .claude/settings.json",
+   "python3 " + PROBE_HERE + " --command 'x' '" + PROBE_CAP_TEXT + "' > .claude/settings.json",
    "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID, carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
 sh("cap probe: a cap in the --command value and a redirect outside the quotes asks, no agent",
-   "python3 hooks/probe.py --command '" + PROBE_CAP_TEXT + "' > .claude/settings.json",
+   "python3 " + PROBE_HERE + " --command '" + PROBE_CAP_TEXT + "' > .claude/settings.json",
    "ask", "agent-model-cap", cwd=PROJ, carries=(CAP_KEY,))
 sh("cap probe: a cap in the --command value and a redirect outside the quotes is denied, by an agent",
-   "python3 hooks/probe.py --command '" + PROBE_CAP_TEXT + "' > .claude/settings.json",
+   "python3 " + PROBE_HERE + " --command '" + PROBE_CAP_TEXT + "' > .claude/settings.json",
    "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID, carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
 
 # A probe.py outside hooks/ is no probe: its --command value is judged as the shell text it is.
@@ -90,20 +91,48 @@ sh("cap probe: a bare probe.py outside hooks/ with a quoted cap write in --comma
    "python3 probe.py --command '" + PROBE_CAP_WRITE + "'", "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID,
    carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
 
+# A hooks/probe.py with no guard.py beside it is no probe of this guard, so its --command value is judged as the shell
+# text it is, as the bare probe.py above is. PROBE_ELSEWHERE holds that probe.py beside a guard_core.py, so the one
+# sibling missing is guard.py.
+PROBE_ELSEWHERE_CAP = "python3 " + PROBE_ELSEWHERE_PY + " --command '" + PROBE_CAP_WRITE + "'"
+sh("cap probe: a hooks/probe.py with no guard.py beside it, a quoted cap write in --command, asks, no agent",
+   PROBE_ELSEWHERE_CAP, "ask", "agent-model-cap", cwd=PROJ, carries=(CAP_KEY,))
+sh("cap probe: a hooks/probe.py with no guard.py beside it, a quoted cap write in --command, is denied, by an agent",
+   PROBE_ELSEWHERE_CAP, "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID,
+   carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
+
 # A double-quoted --command runs its $(...) or backtick, so a cap write inside it is still a write.
 sh("cap probe: a double-quoted --command with a $(...) cap write asks, no agent",
-   "python3 hooks/probe.py --command \"$(printf %s '" + PROBE_CAP_TEXT + "' > .claude/settings.json)\"",
+   "python3 " + PROBE_HERE + " --command \"$(printf %s '" + PROBE_CAP_TEXT + "' > .claude/settings.json)\"",
    "ask", "agent-model-cap", cwd=PROJ, carries=(CAP_KEY,))
 sh("cap probe: a double-quoted --command with a $(...) cap write is denied, by an agent",
-   "python3 hooks/probe.py --command \"$(printf %s '" + PROBE_CAP_TEXT + "' > .claude/settings.json)\"",
+   "python3 " + PROBE_HERE + " --command \"$(printf %s '" + PROBE_CAP_TEXT + "' > .claude/settings.json)\"",
    "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID, carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
 sh("cap probe: a double-quoted --command with a backtick cap write asks, no agent",
-   "python3 hooks/probe.py --command \"`printf %s '" + PROBE_CAP_TEXT + "' > .claude/settings.json`\"",
+   "python3 " + PROBE_HERE + " --command \"`printf %s '" + PROBE_CAP_TEXT + "' > .claude/settings.json`\"",
    "ask", "agent-model-cap", cwd=PROJ, carries=(CAP_KEY,))
 sh("cap probe: a double-quoted --command with a backtick cap write is denied, by an agent",
-   "python3 hooks/probe.py --command \"`printf %s '" + PROBE_CAP_TEXT + "' > .claude/settings.json`\"",
+   "python3 " + PROBE_HERE + " --command \"`printf %s '" + PROBE_CAP_TEXT + "' > .claude/settings.json`\"",
    "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID, carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
 
 # The stdin here-doc form: its body is the probe's input, never shell text, so a cap write line in it stays allowed.
 sh("cap probe: a stdin here-doc to hooks/probe.py holding a cap write line is allowed, by an agent",
-   "python3 hooks/probe.py <<'EOF'\n" + PROBE_CAP_WRITE + "\nEOF", "allow", cwd=PROJ, agent_id=AGENT_ID)
+   "python3 " + PROBE_HERE + " <<'EOF'\n" + PROBE_CAP_WRITE + "\nEOF", "allow", cwd=PROJ, agent_id=AGENT_ID)
+
+# THE --command= FORM. The value is one word with the equals sign, and the probe rule reads it as data, as it reads
+# the spaced form. Dropping that branch of hooks/guard_frozen.py turns this case red.
+sh("cap probe: a --command= value redirecting the cap into a settings file is allowed, by an agent",
+   "python3 " + PROBE_HERE + " --command='" + PROBE_CAP_WRITE + "'", "allow", cwd=PROJ, agent_id=AGENT_ID)
+
+# GREEN CONTROLS FOR A SHAPE INSIDE THE VALUE. A # in the value is text, so a redirect after the closing quote still
+# writes the file. A newline, or a lone double quote, in the value is text, so the cap write beside it stays data.
+sh("cap probe: a # in a --command value holding a cap write, with a redirect outside the quotes, is denied, by an agent",
+   "python3 " + PROBE_HERE + " --command 'x # " + PROBE_CAP_TEXT + "' > .claude/settings.json",
+   "deny", "agent-model-cap", cwd=PROJ, agent_id=AGENT_ID, carries=CAP_REFUSE_CARRIES, lacks=CAP_REFUSE_LACKS)
+sh("cap probe: a # in a --command value holding a cap write, with a redirect outside the quotes, asks, no agent",
+   "python3 " + PROBE_HERE + " --command 'x # " + PROBE_CAP_TEXT + "' > .claude/settings.json",
+   "ask", "agent-model-cap", cwd=PROJ, carries=(CAP_KEY,))
+sh("cap probe: a newline in a --command value holding a cap write is allowed, by an agent",
+   "python3 " + PROBE_HERE + " --command 'x\n" + PROBE_CAP_WRITE + "'", "allow", cwd=PROJ, agent_id=AGENT_ID)
+sh("cap probe: a lone double quote in a --command value holding a cap write is allowed, by an agent",
+   "python3 " + PROBE_HERE + " --command 'x \" " + PROBE_CAP_WRITE + "'", "allow", cwd=PROJ, agent_id=AGENT_ID)
