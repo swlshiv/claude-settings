@@ -1,11 +1,11 @@
 {
-  "title": "A guard lane's test-author reproduces the incident and records it before writing refusal cases",
-  "status": "ready",
-  "order": 264.6,
-  "lane": "",
-  "why": "Coordinator, 15:03 CST, topic guard-quality: a guard built without reproducing its incident can guard the wrong shape (for example draft-pr-guard-heredoc, where the lane's first guess at the shape did not reproduce).",
-  "note": "The test-author records the command and the observed harm before refusal cases; no reproduction stops the lane. Homes: agents/test-author.md, the guard part of the brief rules, and a check in the merge tool or lane-lint that refuses a review record with `Guard or check: yes` and no reproduction line. Back to ready 07:22 CST Nov 12 (coordinator yes 07:21 CST): no live lane (was [ended:guard-brief-reproduces-incident]). PR 4794 (merged 19:37 CST Dec 13) does part of this step, per its body.",
-  "owner": "coordinator",
-  "phase": "now",
-  "updatedAt": "2026-12-13T21:35:00-06:00"
+ "title": "A guard lane's test-author reproduces the incident and records it before writing refusal cases",
+ "status": "dropped",
+ "order": 264.6,
+ "lane": "",
+ "why": "Coordinator, 15:03 CST, topic guard-quality: a guard built without reproducing its incident can guard the wrong shape (for example draft-pr-guard-heredoc, where the lane's first guess at the shape did not reproduce).",
+ "note": "The test-author records the command and the observed harm before refusal cases; no reproduction stops the lane. Homes: agents/test-author.md, the guard part of the brief rules, and a check in the merge tool or lane-lint that refuses a review record with `Guard or check: yes` and no reproduction line. Back to ready 07:22 CST Nov 12 (coordinator yes 07:21 CST): no live lane (was [ended:guard-brief-reproduces-incident]). PR 4794 (merged 19:37 CST Dec 13) does part of this step, per its body. Dec 20 13:47 (lane Subagent brief templates, relayed; PR state read on GitHub): the brief-side rule landed (PR 4794, merged); the planned check has nothing to read, because merge/merge.py (origin/main) reads and ignores a `Guard or check:` line. Dropped: no check to build. A new scope can reopen it.",
+ "owner": "coordinator",
+ "phase": "now",
+ "updatedAt": "2026-12-20T13:47:46-06:00"
 }
