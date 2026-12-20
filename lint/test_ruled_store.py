@@ -2789,6 +2789,75 @@ class RecordRefsTests(RepoCase):
         self.assertEqual(self.reader()(repo), ((), "unreadable: BranchNameError"))
 
 
+RULINGS_FULL = 40  # a full-size ruling folder: the count reads every file, not a first page of names
+
+
+class StepBlobTests(RepoCase):
+    """step_blob in lint/ruled_store.py: the bytes of one step file at a ref, or None when the file or the ref is missing.
+    Cost: one git start (_batch_blobs) in its own repo under this run's folder. Writes only there, which teardown removes."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "step_blob", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no step_blob, the one reader of a step file at a ref")
+        return fn
+
+    def test_returns_the_step_file_bytes_at_the_ref(self):
+        repo = self.make_repo("present", store=step_tree("alpha"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob")
+        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF, "alpha"),
+                         step_tree("alpha")[STEP_FILE % "alpha"].encode("utf-8"))
+
+    def test_a_step_missing_at_the_ref_gives_none(self):
+        repo = self.make_repo("missing-step", store=step_tree("alpha"))
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "alpha"), "blob",
+                         "control: the ref does not hold the step that is present")
+        self.assertIsNone(self.reader()(repo, ruled_store.STORE_REF, "beta"))
+
+    def test_a_ref_that_is_missing_gives_none(self):
+        repo = self.make_repo("no-ref", store=None)
+        self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", STORE_REF), "",
+                         "control: the repo holds the store ref")
+        self.assertIsNone(self.reader()(repo, ruled_store.STORE_REF, "alpha"))
+
+
+class RulingFileCountTests(RepoCase):
+    """ruling_file_count in lint/ruled_store.py: the `*.json` names in the ruling folder at a ref, 0 when git fails.
+    Cost: one git start (ls-tree) in its own repo under this run's folder. Writes only there, which teardown removes."""
+
+    def reader(self):
+        """The home's reader. Checked present first, so a home with no such name fails as an assert, not an AttributeError."""
+        fn = getattr(ruled_store, "ruling_file_count", None)
+        self.assertTrue(callable(fn), "lint/ruled_store.py holds no ruling_file_count, the one count of the ruling folder")
+        return fn
+
+    def test_counts_each_json_ruling_file_and_no_other_name(self):
+        store = fixture.ruling_files({"alpha": entry("alpha"), "beta": entry("beta")})
+        store[RULINGS_DIR + "/README.txt"] = "not a ruling\n"
+        repo = self.make_repo("json-and-other", store=store)
+        listing = fixture.git(repo, "ls-tree", "--name-only", STORE_REF, ruled_store.STORE_DIR)
+        self.assertEqual(len(listing.splitlines()), 3, "control: the ruling folder does not list three names: %r" % listing)
+        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF), 2)
+
+    def test_a_folder_with_no_json_name_counts_zero(self):
+        repo = self.make_repo("no-json", store={RULINGS_DIR + "/README.txt": "no rulings yet\n"})
+        self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + RULINGS_DIR), "tree",
+                         "control: the ruling folder is not at the ref")
+        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF), 0)
+
+    def test_a_ref_that_is_missing_counts_zero(self):
+        repo = self.make_repo("no-ref", store=None)
+        self.assertEqual(fixture.git(repo, "for-each-ref", "--format=%(refname)", STORE_REF), "",
+                         "control: the repo holds the store ref")
+        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF), 0)
+
+    def test_a_full_size_store_counts_every_json_ruling_file(self):
+        store = fixture.ruling_files({"r%02d" % n: entry("r%02d" % n) for n in range(RULINGS_FULL)})
+        store[RULINGS_DIR + "/README.txt"] = "not a ruling\n"
+        repo = self.make_repo("full", store=store)
+        self.assertEqual(self.reader()(repo, ruled_store.STORE_REF), RULINGS_FULL)
+
+
 class RecordLinesTests(RepoCase):
     """record_lines in lint/ruled_store.py: the rows of a git grep of the step folder and the ruled store at one commit, as
     ([path, line number, stripped text] rows, None), or (None, reason) when the run failed. The run is the caller's. The
