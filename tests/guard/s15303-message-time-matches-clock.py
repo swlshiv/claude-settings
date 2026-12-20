@@ -39,7 +39,7 @@ NOW_CENTRAL_PATH = "~/.claude/bin/now-central"
 # The reason tells the sender to write @@NOW@@ where its own header time goes, and no longer tells it to re-stamp with a
 # typed time. Every refusal in this section holds the first and lacks the second.
 MTC_NOW_CARRIES = ("@@NOW@@",)
-MTC_NO_RESTAMP = ("re-stamp",)
+MTC_NO_RESEND = ("then send it again",)
 
 
 def mtc_env(clock):
@@ -52,7 +52,7 @@ def mtc_refuse(name, message, clock=MTC_CLOCK, carries=(), lacks=(), tool=SEND_M
     now-central helper, names @@NOW@@ for the sender's own time, and does not tell the sender to re-stamp with a typed time."""
     add("message-time-matches-clock: " + name, "deny", rule=MTC_RULE, tool=tool, cwd=NOGIT,
         env=mtc_env(clock), session_id=ROLE_OTHER, message=message, **fields,
-        carries=tuple(carries) + (NOW_CENTRAL_PATH,) + MTC_NOW_CARRIES, lacks=tuple(lacks) + MTC_NO_RESTAMP)
+        carries=tuple(carries) + (NOW_CENTRAL_PATH,) + MTC_NOW_CARRIES, lacks=tuple(lacks) + MTC_NO_RESEND)
 
 
 def mtc_allow(name, message, clock=MTC_CLOCK, transcript=None, tool=SEND_MESSAGE):
@@ -713,7 +713,7 @@ def mtc_send_refuse(name, command, cwd=NOGIT, clock=MTC_CLOCK, carries=("13:22 C
     rule, the clock, @@NOW@@ and the now-central helper, and does not tell the sender to re-stamp. `carries` is the
     clock's time the reason must print."""
     sh("message-time-matches-clock: " + name, command, "deny", rule=MTC_RULE, cwd=cwd, env=mtc_env(clock),
-       carries=tuple(carries) + (NOW_CENTRAL_PATH,) + MTC_NOW_CARRIES, lacks=MTC_NO_RESTAMP)
+       carries=tuple(carries) + (NOW_CENTRAL_PATH,) + MTC_NOW_CARRIES, lacks=MTC_NO_RESEND)
 
 
 def mtc_send_allow(name, command, cwd=NOGIT, clock=MTC_CLOCK):
