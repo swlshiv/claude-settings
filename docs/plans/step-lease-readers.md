@@ -18,7 +18,7 @@ Rule for every slice: a new key refuses at least what the tag read refuses. Each
 
 ## Picks that keep what main does
 
-- The dead tag check in the load brake is deleted. Local lanes get no new brake.
+- The load brake's tag check runs only where a local session holds a cloud session id in its env, which is unmeasured. Measure it; if none does, delete the check. Local lanes get no new brake.
 - A lane dropped for a bad slug still prints an unknown line.
 - An untagged lane is still listed as before.
 - The slice 7 gate is a command, with no new CI check.
