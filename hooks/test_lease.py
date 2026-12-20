@@ -844,6 +844,16 @@ class LeaseCommandTest(LeaseCase):
         brief = os.path.join(templates, "brief-%s.md" % hat)
         self.assertEqual(lines[1], "brief: " + brief, "%s: the brief line does not name %s: %r" % (cause, brief, lines[1]))
 
+    def delegate_lines(self, run):
+        """The lines a take printed that say delegate and are not role lines."""
+        return [line for line in run.stdout.splitlines() if "delegat" in line.lower() and line not in self.role_lines(run)]
+
+    def delegate_first_text(self):
+        """The delegate-first text hooks/lease.py holds. A missing or empty one fails here, by name."""
+        text = getattr(lease, "DELEGATE_FIRST", None)
+        self.assertTrue(isinstance(text, str) and text, "hooks/lease.py has no DELEGATE_FIRST text: %r" % (text,))
+        return text
+
     def test_a_take_of_a_hat_that_is_taken_prints_the_role_text_and_brief_paths(self):
         self.need()
         run = self.command("take", NAME, "--holder", ALPHA)
@@ -874,6 +884,38 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "a take of a free name did not exit 0: " + run.stdout + run.stderr)
         self.assertIn("lease merge: taken by %s" % ALPHA, run.stdout, "control: the take did not read taken")
         self.assertEqual(self.role_lines(run), [], "a take of a name that is no hat printed role lines: %r" % run.stdout)
+
+    def test_a_take_of_the_coordinator_hat_prints_one_delegate_first_line(self):
+        self.need()
+        run = self.command("take", "coordinator", "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "a take of the free coordinator hat did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease coordinator: taken by %s" % ALPHA, run.stdout, "control: the take did not read taken")
+        self.assert_role_lines(run, "coordinator", "control: a take of the coordinator hat prints the role lines")
+        lines = self.delegate_lines(run)
+        self.assertEqual(len(lines), 1, "a take of the coordinator hat did not print one delegate-first line: %r" % run.stdout)
+        line = lines[0].lower()
+        self.assertIn("agent", line, "the delegate-first line does not name agents: %r" % lines[0])
+        self.assertRegex(line, r"\breads\b", "the delegate-first line does not name reads: %r" % lines[0])
+        self.assertIn("check", line, "the delegate-first line does not name checks: %r" % lines[0])
+        self.assertIn(self.delegate_first_text(), lines[0], "the delegate-first line is not lease.DELEGATE_FIRST: %r" % lines[0])
+
+    def test_a_take_of_another_hat_prints_no_delegate_first_line(self):
+        self.need()
+        for hat in ("triage", "consultant", "batch-runner"):
+            with self.subTest(hat=hat):
+                run = self.command("take", hat, "--holder", ALPHA)
+                self.assertEqual(run.returncode, 0, "a take of the free hat %s did not exit 0: %s%s" % (hat, run.stdout, run.stderr))
+                self.assertIn("lease %s: taken by %s" % (hat, ALPHA), run.stdout, "control: the take of %s did not read taken" % hat)
+                self.assertEqual(len(self.role_lines(run)), 2, "control: a take of the hat %s did not print its role lines: %r" % (hat, run.stdout))
+                self.assertEqual(self.delegate_lines(run), [], "a take of the hat %s printed a delegate-first line: %r" % (hat, run.stdout))
+
+    def test_an_own_retake_of_the_coordinator_hat_prints_one_delegate_first_line(self):
+        self.need()
+        self.assertEqual(self.command("take", "coordinator", "--holder", ALPHA).returncode, 0, "control: the first take of the coordinator hat did not exit 0")
+        run = self.command("take", "coordinator", "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "the holder's own re-take of the coordinator hat did not exit 0: " + run.stdout + run.stderr)
+        self.assertIn("lease coordinator: own by %s" % ALPHA, run.stdout, "control: the re-take did not read own")
+        self.assertEqual(self.delegate_lines(run), [self.delegate_first_text()], "the holder's own re-take of the coordinator hat did not print one delegate-first line: %r" % run.stdout)
 
     def test_give_back_exits_0_for_the_holder_and_1_for_another(self):
         self.need()
