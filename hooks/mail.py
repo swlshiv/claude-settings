@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import limits  # noqa: E402  the one home of the limit rows
 import cut_list  # noqa: E402  the one home of a cut list's total line
+import git_reads  # noqa: E402  the one home of a process start-time read (POSIX `ps`, Windows GetProcessTimes)
 
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds, read from the owner's rows mail-remote-seconds, mail-fetch-seconds,
@@ -49,7 +50,8 @@ HELD_PLATFORMS = ()
 HOLD_OFF = "MAILBOX_HOLD_OFF"
 NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says "[remote rejected]" and is not retried
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
-WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
+WAIT_INTERVAL = 30  # time-pinned-ok: the poll gap, chosen from a measured ls-remote (decision session-messages); a wait has no default time cap
+NO_DEADLINE = 10 ** 12  # a lock's deadline when no --max-seconds was given: finite, so the lock stays valid JSON
 BODY_LIMIT = 160  # characters of a message's first body line that the wake line shows
 WAKE_MAX_NAMED = 5  # time-pinned-ok: only how many new messages one poll names in full, then one "showing K of N" line
 BASELINE_RETRY_SECONDS = 300  # how long a failed start read is retried before `mail wait` gives up with exit 2
@@ -453,7 +455,7 @@ def _pid_alive(pid):
             kernel.CloseHandle(handle)
             return bool(ok) and code.value == 259  # STILL_ACTIVE
         except Exception:
-            return True  # unknown reads as alive: the lock deadline still ends a stale waiter
+            return True  # unknown reads as alive: a lock whose pid reads alive and whose start is unreadable stays held until a start time or a deleted lock shows otherwise
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -464,13 +466,10 @@ def _pid_alive(pid):
 
 
 def _start_time(pid):
-    """The process start time in clock ticks since boot, or None where /proc has none. It tells a reused pid from the
-    process that wrote a lock."""
-    try:
-        with open("/proc/%d/stat" % pid, encoding="utf-8") as handle:
-            return float(handle.read().rpartition(")")[2].split()[19])
-    except (OSError, ValueError, IndexError):
-        return None
+    """The process start time in epoch milliseconds, or None when it cannot be read. It tells a reused pid from the
+    process that wrote a lock. None covers a dead pid and an unreadable read alike: a caller treats it as alive."""
+    started = git_reads._process_start_ms(pid)
+    return None if started is None or started is git_reads.PROCESS_START_UNREADABLE else started
 
 
 def _read_lock(path):
@@ -552,11 +551,12 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     (the first WAKE_MAX_NAMED, then one count line), and return the exit code:
     0 new mail. 2 not started: MAILBOX_REPO unset, no address, a live waiter holds the lock, the lock cannot be taken, or the
     baseline stayed unreadable for BASELINE_RETRY_SECONDS (bin/mail also exits 2 for a bad --interval or --max-seconds).
-    3 ended at max_seconds with no mail, or the lock was deleted, or the parent died. One waiter per address, held by a
+    3 ended with no mail: the lock was deleted, the parent died, or the session is gone (env CLAUDE_PID names the Claude
+    process; it is dead, or its start time changed, which is a reused pid; an unreadable start counts as alive). It also
+    ends at max_seconds when one is given. With none given there is no time cap. One waiter per address, held by a
     lock file in the cache. `run_git` replaces git_bounded for every git call."""
     run_git = run_git or git_bounded
     interval = interval or WAIT_INTERVAL
-    max_seconds = max_seconds or WAIT_MAX_SECONDS
     pid_alive, start_time = pid_alive or _pid_alive, start_time or _start_time
     pid = os.getpid() if pid is None else pid
     ppid = os.getppid() if ppid is None else ppid
@@ -566,9 +566,14 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     cache = cache_path(env)
     path = os.path.join(cache, "wait-%s.lock" % addrs[0].replace("/", "_"))
     now = clock()
-    deadline = now + max_seconds
+    deadline = now + max_seconds if max_seconds else None
+    try:
+        session_pid = int(env.get("CLAUDE_PID") or 0) or None  # the app's own pid, not the wrapper subshell's ppid
+    except ValueError:
+        session_pid = None  # a bad value turns the session check off; the ppid check still applies
+    session_began = start_time(session_pid) if session_pid else None
     record = {"pid": pid, "ppid": ppid, "session": env.get("CLAUDE_CODE_SESSION_ID") or env.get("CLAUDE_CODE_REMOTE_SESSION_ID"),
-              "started": start_time(pid), "deadline": deadline}
+              "started": start_time(pid), "deadline": deadline or NO_DEADLINE}
     try:
         os.makedirs(cache, exist_ok=True)
         holder = _take_lock(path, record, now, pid_alive, start_time)
@@ -583,9 +588,17 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         raise SystemExit(128 + signum)
 
     def still_mine():
-        """False when the lock is gone or replaced, or the parent is dead: the session no longer wants this waiter."""
+        """False when the lock is gone or replaced, the parent is dead, or the session is gone: nothing wants this waiter."""
         held = _read_lock(path)
-        return bool(held) and held.get("pid") == pid and pid_alive(ppid)
+        if not (bool(held) and held.get("pid") == pid and pid_alive(ppid)):
+            return False
+        if session_pid:
+            if not pid_alive(session_pid):
+                return False
+            began = start_time(session_pid)
+            if began is not None and session_began is not None and began != session_began:
+                return False  # the pid now belongs to another process
+        return True
 
     try:
         previous = signal.signal(signal.SIGTERM, stop)
@@ -611,7 +624,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
             if not still_mine():
                 print("mail wait: ended, no mail")
                 return 3
-        while clock() < deadline:
+        while deadline is None or clock() < deadline:
             sleep(interval)
             if not still_mine():
                 break
