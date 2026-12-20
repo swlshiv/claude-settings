@@ -238,8 +238,8 @@
                           with no session URL has no lane PRs, so only --with finds any. A commit or ref target is measured against its base only, and is not cross-measured.
                           A head whose diff against the base touches hooks/mutate_*.py or hooks/mutate_*.mjs also runs, after a passing lint, the command of each of the head's mutation test shard jobs (CI step "Guard mutation test, shard i/M") in that same worktree.
                           The run happens at the hand-off lint; the batch runner's pre-join lint skips it when a hand-off PASS names the live head.
-                          It FAILs on any survivor, on any wrong-cause or unknown mutant (as CI does), on a run past a shard job's
-                          timeout-minutes (stretched by the 5-minute load per CPU, up to four times; a cut-off run reads "stopped at cap under load X"), on a command that cannot start, on a report it cannot read at any exit, and on a tally at a
+                          It FAILs on any survivor, on any wrong-cause or unknown mutant (as CI does), on a shard run the hang stop ends (no new output and no CPU
+                          for 600 s; merge sets no time limit), on a command that cannot start, on a report it cannot read at any exit, and on a tally at a
                           nonzero exit (a table is judged by its counts, not its exit code). It prints its wall time and killed,
                           survived and unknown counts, on the PASS line or in the FAIL text. Extra cost, only then: up to three shard runs
                           one after another (decision lanes-run-no-full-ci-job holds the measured cost); on any other head, one `git diff --name-only`. A pre-join lint that skips
@@ -250,10 +250,9 @@
                           .ps1 tests print `skip <test>: <reason>`. A failing test refuses, with its last output; an
                           unloadable selector or an unreadable diff is an unknown, lifted by --lint-unknown-ok. Each test runs through
                           the tool's own bin/verdict with the hang stop (no output and no CPU for 600 s): a hung test is an unknown that
-                          no --lint-unknown-ok reason lifts, and a test whose path names `mutate` runs with no hang stop. merge sets no
-                          time limit. A step or test that verdict's disk stop ends (a `DISK` line, exit 28; decision machine-load-brake) reads
+                          no --lint-unknown-ok reason lifts, and merge sets no time limit. A step or test that verdict's disk stop ends (a `DISK` line, exit 28; decision machine-load-brake) reads
                           the same way: unknown, and no reason lifts it. The PASS line names the run and skipped counts. Extra cost: the touched tests' own run time, one
-                          bin/verdict start per test, and one read of bin/ci-job.
+                          bin/verdict start per test.
                           A PR number also reads the draft's lane-touched-tests run at the head (Windows and macOS jobs; never a ref or commit), after the cross-measure
                           and before the ci-job run. A failed job FAILs and names its link, never lifted. A run unfinished, or no `touched` job on the head, is an
                           unknown that --lint-unknown-ok lifts, logged. Cost: one check-runs read per call.
@@ -538,13 +537,16 @@ def unattended_git_env(env):
     Dec 17); with both it failed in 1 s."""
     return {**(os.environ if env is None else env), **UNATTENDED_GIT}
 
-def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False):
+def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False, hang=None):
     """-> (code, output): stdout and stderr joined. `stdout_only`: a call that exits 0 gives stdout alone, so a caller that parses the output never reads a
     stderr hint (gh 2.105 prints one with exit 0 in an agent session). A failed call keeps both streams, so a refusal shows the tool's own text.
-    `tree`: on Windows a timeout ends the child's whole process tree (_nowindow.run)."""
+    `tree`: on Windows a timeout ends the child's whole process tree (_nowindow.run).
+    `hang`: N seconds; the run has no time limit and ends early only on a hang (sh_until_hang), and -> (code, stdout)."""
     if os.path.splitext(os.path.basename(args[0]))[0].lower() == "git":
         env = unattended_git_env(env)
     args = [resolve_program(args[0], env), *args[1:]]
+    if hang:
+        return sh_until_hang(args, cwd, env, hang)
     kw = {"tree": True} if tree else {}
     limits = [t for t in (SH_TIMEOUT, timeout) if t is not None]
     timeout = max(0.05, _READ_DEADLINE - time.monotonic()) if _READ_DEADLINE is not None else min(limits) if limits else None
@@ -558,6 +560,12 @@ def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, ra
     if stdout_only and r.returncode == 0:
         return 0, r.stdout.strip()
     return r.returncode, (r.stdout + r.stderr).strip()
+
+def sh_until_hang(args, cwd, env, hang):
+    """A run with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds (_nowindow.run_until_hang, over bin/verdict's
+    check, the one home). stdout is read back from a temp file, and stderr goes straight to ours. -> (code, stdout); HANG_EXIT when the stop ended the run."""
+    code, text, _ = _nowindow.run_until_hang(args, hang, cwd=cwd, env=env)
+    return code, text.strip()
 
 def git(cwd, *a, input=None):
     return sh(["git", "-C", cwd, *a], input=input)
@@ -2234,9 +2242,9 @@ class Host:
     def checks(self, n, warn=True, sha=None):
         """-> {check name: [(bucket, link), ...]}, every entry kept: the check runs of the head AND its commit statuses, all pages of each. A check that
         exists only as a status counts. The combined status is never read: its state says "pending" for a commit with no statuses.
-        `sha` is the head the caller already read; with none, the head of the pull request `n` is read. The same read judges time against each job's cap (`job_caps`, from the workflow files of this checkout). With `warn`, a job over 70% of its cap prints one line.
+        `sha` is the head the caller already read; with none, the head of the pull request `n` is read. The same read judges time against each job's cap (`job_caps`, from the workflow files of this checkout). This repo's workflows set no cap, so there it finds none and warns of none; the read is for a repo that sets `timeout-minutes`. With `warn`, a job over 70% of its cap prints one line.
         A read that must print nothing passes warn=False: the guard's `head_read` shares stdout with the guard's JSON, and the preview builds its lines first.
-        A cancelled check that ran its full cap gets the bucket "timed out ... re-cap or split", so it reads red and apart from a test failure. A pending job has no end time and is skipped.
+        Where a cap is set, a cancelled check that ran its full cap gets the bucket "timed out ... re-cap or split", so it reads red and apart from a test failure. A pending job has no end time and is skipped.
         Per check name the newest run of a workflow is judged: an older run's red row drops when the newest run of that workflow passed or is pending on that name (`superseded`); statuses and rows with no run link stay."""
         sha = sha or self.pr(n)["head"]
         rows = []
@@ -3295,8 +3303,7 @@ def records_proof(wt, base_ref):
         git(wt, "reset", "--hard", "-q", "HEAD")  # also ends a merge in progress
         git(wt, "clean", "-fdq")
 
-TOOL_CI_JOB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "ci-job")  # the tool's own bin/ci-job file, the home of HANG_DEFAULT_SKIP (hang_default_skip reads it, whatever CI_JOB names)
-CI_JOB = TOOL_CI_JOB  # the lint steps of a job, read from the workflow; the tool brings it
+CI_JOB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "ci-job")  # the lint steps of a job, read from the workflow; the tool brings it
 VERDICT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "verdict")  # the tool's own verdict, which stops a silent touched test (hang stop); never the lane's copy, so a lane cannot switch off its own stop
 PR_BODY_ENV = "PR_BODY"  # the aligned probe's body source (lint/compliance_probes.py); a name copied, as the line below
 CI_JOB_HEAD_SHA_ENV = "CI_JOB_HEAD_SHA"  # ci-job's head.sha when set (bin/ci-job HEAD_SHA_ENV); ci-job is a script, not a module, so the name is copied
@@ -4760,9 +4767,8 @@ MUTATE_HEARTBEAT_SECONDS = 60  # gap between the running lines of one shard run;
 
 def mutate_load_per_cpu():
     """The 5-minute load average per CPU, or None where it cannot be read (Windows has no load average). The one reader is the brake's
-    (hooks/guard_load_brake.py read_load_per_cpu); the cap stretch here is no brake, it
-    refuses nothing. A shard's cap is a wall-clock time measured on an idle machine, so a loaded one needs the load average to size it."""
-    import guard_load_brake  # here, not at the top: it loads part of the guard set, and only the cap stretch and the combine train need it
+    (hooks/guard_load_brake.py read_load_per_cpu); the combine train reads it, and it refuses nothing."""
+    import guard_load_brake  # here, not at the top: it loads part of the guard set, and only the combine train needs it
     return guard_load_brake.read_load_per_cpu()
 
 
@@ -5784,9 +5790,9 @@ RULING_ID = re.compile(r"[a-z0-9-]+")
 EXPRESS_PATHS_SHOWN = 8
 
 def flags_on(flags, *skip):
-    """-> the sorted names of ci-scope.sh's flags that are on, less `skip`, the lint_* flags and the doc_* flags. A lint or doc flag on is
-    not a job turned on: --express relies on the PR's own CI lint steps, which run every lint, and on the doc steps, which read a prose change."""
-    return sorted(k for k, v in flags.items() if k not in skip and not k.startswith(("lint_", "doc_")) and v != "false")
+    """-> the sorted names of ci-scope.sh's flags that are on, less `skip`, `suites`, the lint_* flags and the doc_* flags. `suites` is a
+    list of suites, not a flag. A lint or doc flag on is not a job turned on: --express relies on the PR's own CI lint and doc steps."""
+    return sorted(k for k, v in flags.items() if k not in (*skip, "suites") and not k.startswith(("lint_", "doc_")) and v != "false")
 
 def express_refusal(root, wt, base_ref, info):
     """--express: -> why this PR may not take the express path, else None. It needs a `Ruling: <id>` line in the body whose entry is on
@@ -10570,15 +10576,12 @@ MUTATE_STEP = _ll.MUTATE_STEP
 MUTATE_TEST_FILE = _ll.MUTATE_TEST_FILE
 MUTATE_SKIPPED = _ll.MUTATE_SKIPPED
 mutate_report_counts = _ll.mutate_report_counts
-MUTATE_LOAD_MAX_FACTOR = _ll.MUTATE_LOAD_MAX_FACTOR
-mutate_cap_factor = _ll.mutate_cap_factor
 MUTATE_VERDICT_DIR_ENV = _ll.MUTATE_VERDICT_DIR_ENV
 mutate_verdict_dir = _ll.mutate_verdict_dir
 mutate_run_check = _ll.mutate_run_check
 TOUCHED_SELECTOR = _ll.TOUCHED_SELECTOR
 TOUCHED_RUNNERS = _ll.TOUCHED_RUNNERS
 TOUCHED_TAIL_LINES = _ll.TOUCHED_TAIL_LINES
-hang_default_skip = _ll.hang_default_skip
 run_touched_tests = _ll.run_touched_tests
 LINT_TREE_FILES = _ll.LINT_TREE_FILES
 refuse_incomplete_tree = _ll.refuse_incomplete_tree

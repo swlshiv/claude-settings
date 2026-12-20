@@ -3161,11 +3161,9 @@ class ScopedRepo:
 
     @staticmethod
     def turned_on(flags):
-        """The job and suite flags that are on. Not mutation_report (it is set only for a batch branch), not the lint_* flags: merge
-        counts no lint as a job, since every merge runs the lints anyway (ci-job checks --lint), and not the doc_* flags, which a prose
-        change sets and the express check lets through. Not pr_full either."""
-        # pr_full is inverse: true means a full run, so it reads on for every normal PR. It is not a scope a PR turns on.
-        return sorted(k for k, v in flags.items() if k not in ("mutation_report", "pr_full") and not k.startswith(("lint_", "doc_")) and v != "false")
+        """The job and suite flags that are on, counted by merge.flags_on. mutation_report is set only for a batch branch, and pr_full
+        is inverse (true means a full run, so it reads on for every normal PR): both are skipped."""
+        return merge.flags_on(flags, "mutation_report", "pr_full")
 
     @staticmethod
     def lints_on(flags):
@@ -17417,15 +17415,18 @@ class StampDeadlineFloor(Env):
         self.assertNotIn("raise merge.deadlineMinutes", out)
 
 
+GITHUB_JOB_LIMIT_MINUTES = 360  # GitHub's per-job maximum: a job with no timeout-minutes ends there (merge.py clamps its floor at this too)
+
+
 class RepoDeadlineFloor(unittest.TestCase):
-    """The repo's own merge.deadlineMinutes against the job caps in its own workflow files. Red while the wait is below the floor."""
-    def test_the_repos_deadline_is_at_least_the_largest_job_cap_plus_five(self):
+    """The repo's own merge.deadlineMinutes against its workflow files. Decision time-limits-end-hangs-only removes every job
+    time cap, so each job ends at GitHub's own limit, and the deadline must wait at least that long. Red while a job sets a cap or the
+    deadline is below the limit."""
+    def test_the_repos_deadline_is_at_least_github_job_limit(self):
+        # Named failure: merge.deadlineMinutes is under GitHub's job limit, so a job with no cap outruns the merge tool's wait.
         deadline = json.loads((REPO / ".github" / "stamp.json").read_bytes())["merge"]["deadlineMinutes"]
-        caps = [int(m.group(1)) for p in sorted((REPO / ".github" / "workflows").glob("*.yml"))
-                for m in re.finditer(rb"^ {4}timeout-minutes: *(\d+)\r?$", p.read_bytes(), re.M)]
-        self.assertTrue(caps, "no job timeout-minutes found under .github/workflows")
-        self.assertGreaterEqual(deadline, max(caps) + 5,
-                                f"merge.deadlineMinutes is {deadline}; the largest job cap is {max(caps)}, so it must be at least {max(caps) + 5}")
+        self.assertGreaterEqual(deadline, GITHUB_JOB_LIMIT_MINUTES,
+                                f"merge.deadlineMinutes is {deadline}; a job with no cap runs to {GITHUB_JOB_LIMIT_MINUTES} minutes, so it must be at least that")
 
 
 # ------------------------------------------------------------------ CI time caps: guard read, root caps, quoted caps

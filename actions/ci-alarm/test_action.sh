@@ -819,7 +819,7 @@ PINS = ("full-run-alarm-workflow-reruns-then-alarms-after-the-rerun",
 
 
 def trigger_cause(text):
-    """When the alarm runs and what it may use: on:, the job's if:, its permissions and its timeout."""
+    """When the alarm runs and what it may use: on:, the job's if:, its permissions, and no time cap (decision time-limits-end-hangs-only)."""
     on = "\n".join(lines_under(text, "on", 0))
     if re.findall(r"^  ([\w-]+):", on, re.M) != ["workflow_run"]:
         return "on: is not only workflow_run"
@@ -850,8 +850,10 @@ def trigger_cause(text):
             perms[m.group(1)] = m.group(2)
     if perms != {"actions": "write", "contents": "read", "issues": "write"}:
         return "the alarm job's permissions are not exactly actions: write, contents: read, issues: write"
-    if not re.search(r"^    timeout-minutes:[ \t]*\d+[ \t]*(#.*)?$", job, re.M):
-        return "the alarm job has no timeout-minutes"
+    if re.search(r"^    timeout-minutes:", job, re.M):
+        return "the alarm job sets timeout-minutes, a time cap the ruling removes (decision time-limits-end-hangs-only)"
+    if any(ws.step_key(s, "timeout-minutes") is not None for s in ws.step_blocks(job)):
+        return "an alarm step sets timeout-minutes, a time cap the ruling removes (decision time-limits-end-hangs-only)"
     return None
 
 

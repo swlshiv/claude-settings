@@ -747,5 +747,26 @@ class ShellJob(unittest.TestCase):
         self.assertEqual(os.listdir(self.tmp), [], "the keeper wrote a file under TEMP")
 
 
+class HangStopCall(unittest.TestCase):
+    """run_until_hang is the call a caller that watches its own child makes under the hang stop (decision hang-stop). The child
+    sleeps 60 s, so a stop that never fires reads as a failed assert, not a stall."""
+
+    def setUp(self):
+        self.h = load_helper()
+
+    def test_a_child_silent_and_idle_past_its_hang_stop_is_stopped_as_a_hang(self):
+        code, _out, stopped = self.h.run_until_hang([sys.executable, "-c", "import time; time.sleep(60)"], hang=1)
+        self.assertTrue(stopped, "a child silent and idle for 1 s was not stopped as a hang")
+        self.assertEqual(code, self.h.HANG_EXIT, "a hang stop ends the tree with exit %d, not %r" % (self.h.HANG_EXIT, code))
+
+    def test_hang_seconds_default_reads_the_environment_and_falls_back_to_the_default(self):
+        with mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "7"}):
+            self.assertEqual(self.h.hang_seconds_default(), 7, "VERDICT_HANG_SECONDS=7 does not set the hang stop to 7 s")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("VERDICT_HANG_SECONDS", None)
+            self.assertEqual(self.h.hang_seconds_default(), self.h.HANG_SECONDS_DEFAULT,
+                             "with no VERDICT_HANG_SECONDS the hang stop is not the default %d s" % self.h.HANG_SECONDS_DEFAULT)
+
+
 if __name__ == "__main__":
     unittest.main()

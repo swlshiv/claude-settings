@@ -11,7 +11,7 @@
 # module that a module it loads imports. A picked suite that fails is FAIL. A line before the suite that fails, so the
 # shell never reaches the suite, makes the CI step unknown: ci-job echoes a marker right before a top-level first suite
 # line (preamble_marked; not under pwsh) and reads a failure with no marker in the log as the preamble's. A selector that
-# cannot run, or runs past its 60 s limit (SELECTOR_LIMIT; CI_JOB_SELECTOR_LIMIT sets it when it is a positive integer, and it never keys the rerun cache), is unknown on each such CI step, exit 2. With no base or no
+# cannot run is unknown on each such CI step, exit 2. The selector has no time limit: ci-job runs it under the hang stop (decision hang-stop). With no base or no
 # pick, the CI step is `not run`. A suite the diff picks for another job of the workflow runs too, by a second pass over that
 # job (a sibling pass, in the order the workflow lists the jobs): only the steps of that job with a picked suite run, each as
 # CI runs it, and the job's other steps run nowhere here. A job on a runner that is not ubuntu-* prints one `not run` line naming
@@ -106,8 +106,8 @@
 # it leaves out prints `not run`, which is no verdict.
 # A step's `if:` reads a needs.scope.outputs flag (== 'true' or != 'false') as true, except under --lint or --scoped with a base: there the repo's
 # .github/scripts/ci-scope.sh runs as CI's scope job runs it (EVENT=pull_request, BASE_SHA the base, PR_HEAD the head, no GREEN_HEAD), and
-# a step whose flag reads false prints skipped, as CI skips it. A script that is missing or fails, or a flag it omits, leaves the step to
-# run (a negated read of that flag too) and prints one `UNKNOWN scope` line (no exit change). Cost: one bash process and one temp file per --lint or --scoped run with a base, 60 s at most.
+# a step whose flag reads false prints skipped, as CI skips it. A script that is missing, fails or hangs, or a flag it omits, leaves the step to
+# run (a negated read of that flag too) and prints one `UNKNOWN scope` line (no exit change). Cost: one bash process and one temp file per --lint or --scoped run with a base; only the hang stop ends the script (decision hang-stop).
 # --scoped (only with --step and --base; else a usage error, exit 2) reads the same flags for the named steps: merge's ready pass passes it, so
 # a named step whose flag reads false is skipped as CI skips it, and merge reads that one skip as a pass. Without it a named step with a false if: is unknown.
 # !cancelled(), always() and success() read as true,
@@ -198,10 +198,8 @@ from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pa
 import pin_files  # noqa: E402  the one home of the files the ste-lint pin hashes (hooks/pin_files.py)
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 
-SELECTOR_LIMIT = 60  # default seconds the --lint-suites selector may run (about 10 s on this repo's 123 suites) before it reads unknown; CI_JOB_SELECTOR_LIMIT sets it, selector_limit() reads it
 SELECTED = {}  # (top, base) -> (picked suites, why not): the one selector run of this process; the sibling passes read it
 PREAMBLE_MARK = "ci-job-preamble-done"
-HANG_DEFAULT_SKIP = "mutate"  # a step whose command names a mutation script gets no default stop: the mutation fixture suite is quiet for 462-615 s, past the default (decision hang-stop)
 PREAMBLE_DONE = "echo; echo " + PREAMBLE_MARK  # the line preamble_marked adds right before a CI step's first suite line; the bare echo ends a preamble line that has no newline, so the mark lands at line start
 SUITE_LINE = re.compile(r"python3 ((?:hooks|merge)/test_[\w.-]+\.py)(?: [^|&;`<>]*)?")  # a CI step's suite line, arguments allowed
 PICK_PATH = re.compile(r"(?:[\w.-]+/)+test_[\w.-]+\.py")  # the path of any python suite the selector can pick (a lint command is excluded by pick_line)
@@ -293,27 +291,25 @@ SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the one home of the scope flags:
 SCOPE = {"flags": None, "why": None, "unknown": set()}  # flags: {name: "true"|"false"} from the script; None with a base: it did not run, why says so; unknown: the flags read as true
 
 
-def selector_limit():
-    """Seconds the selector may run: CI_JOB_SELECTOR_LIMIT when it is a positive integer, else SELECTOR_LIMIT. The scope script keeps SELECTOR_LIMIT: the setting exists to bound a hung selector, and the scope script has no such case."""
-    raw = os.environ.get("CI_JOB_SELECTOR_LIMIT", "").strip()
-    if raw.isascii() and raw.isdigit() and int(raw) > 0:
-        return int(raw)
-    return SELECTOR_LIMIT
-
-
 def select_suites(top, base):
-    """(the set of suites the one selector, `hooks/mutate_guard.py --lint-suites <base>`, picks for the diff base...HEAD, None) or (None, why it could not run)."""
-    limit = selector_limit()
+    """(the set of suites the one selector, `hooks/mutate_guard.py --lint-suites <base>`, picks for the diff base...HEAD, None) or (None, why it could not run).
+    It has no time limit: the hang stop (_nowindow.run_until_hang, over bin/verdict hang_wait; decision hang-stop) ends it, at $VERDICT_HANG_SECONDS or the
+    default. stderr is kept apart, for the reason."""
+    hang = _nowindow.hang_seconds_default()
     try:
-        done = _nowindow.run([sys.executable, os.path.join(os.path.dirname(BIN), "hooks", "mutate_guard.py"), "--lint-suites", base], cwd=top,
-                             capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=limit, tree=True)
-        if done.returncode == 0:
-            return set(done.stdout.split()), None
-        return None, ((done.stdout + done.stderr).strip().splitlines() or ["exit %d with no message" % done.returncode])[-1]
-    except subprocess.TimeoutExpired:
-        return None, "the selector ran past %d s and was stopped" % limit
+        with tempfile.TemporaryFile() as err:
+            code, text, stopped = _nowindow.run_until_hang(
+                [sys.executable, os.path.join(os.path.dirname(BIN), "hooks", "mutate_guard.py"), "--lint-suites", base],
+                hang, cwd=top, stdin=subprocess.DEVNULL, stderr=err)
+            err.seek(0)
+            errors = err.read().decode("utf-8", errors="replace")
     except OSError as e:
         return None, str(e)
+    if stopped:
+        return None, "the selector printed nothing and used no CPU for %d s, so the hang stop ended it" % hang
+    if code == 0:
+        return set(text.split()), None
+    return None, ((text + errors).strip().splitlines() or ["exit %d with no message" % code])[-1]
 
 
 def scope_term(m, unknown=" T "):
@@ -355,7 +351,7 @@ def suites_term(m, unknown=" T "):
 
 def scope_flags(top, base_sha, head_ref, head_sha, files=None):
     """(flags, why): the name=value lines the repo's ci-scope.sh writes for this diff, run as CI's scope job runs it on a pull
-    request. (None, why) when the script is missing or fails: no flag is known, and each scope-gated step runs.
+    request. (None, why) when the script is missing, fails or hangs: no flag is known, and each scope-gated step runs.
     files: the paths to read in place of the diff (the script's SCOPE_FILES), which leaves out the guard-inputs pass; the landed-dir rule reads the range's added files."""
     script = os.path.join(top, *SCOPE_SCRIPT.split("/"))
     if not os.path.isfile(script):
@@ -372,14 +368,13 @@ def scope_flags(top, base_sha, head_ref, head_sha, files=None):
     if files:
         env["SCOPE_FILES"] = "\n".join(files)
     try:
-        done = _nowindow.run(argv + [slashed(script)], cwd=top, env=env, capture_output=True, text=True, encoding="utf-8",
-                             stdin=subprocess.DEVNULL, timeout=SELECTOR_LIMIT, tree=True)
-        if done.returncode != 0:
-            return None, ((done.stderr + done.stdout).strip().splitlines() or ["exit %d with no message" % done.returncode])[-1]
+        code, text, stopped = _nowindow.run_until_hang(argv + [slashed(script)], cwd=top, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        if stopped:
+            return None, "the script printed nothing and used no CPU for %d s, so the hang stop ended it" % _nowindow.hang_seconds_default()
+        if code != 0:
+            return None, (text.strip().splitlines() or ["exit %d with no message" % code])[-1]
         with open(out, encoding="utf-8") as f:
             return dict(ln.rstrip("\r\n").split("=", 1) for ln in f if "=" in ln), None  # only the line end goes: the suites value is padded (" a b ") and contains(suites, ' x ') reads the spaces
-    except subprocess.TimeoutExpired:
-        return None, "the script ran past %d s and was stopped" % SELECTOR_LIMIT
     except (OSError, ValueError) as e:
         return None, str(e)
     finally:
@@ -909,7 +904,7 @@ CARRY_RECORDS = "docs/records.md"  # a delta of this one file carries every suit
 CARRY_MEMO = {}  # (top, saved head, saved tree, tree) -> {picked: the delta's picked suites, None when it forbids any carry; changed: its paths; flags: its scope flags once read}; one read per run
 SCOPE_APART = {"install_pr", "windows_guard", "mutation_report", "records_only_skip", "records_only_short_run", "skip_comment_delta", "draft_unqueued", "queued_ready", "draft_proven", "pr_full", "suites"}  # ci-scope.sh outputs that an unmapped path does not set to true (suites reads `all`, not true; pr_full is event state): carry_delta_read leaves them out of its read of every flag on
 CACHE_DAYS = 7
-VOLATILE_ENV = {"GITHUB_WORKSPACE", "VERDICT_LOG", "CI_JOB_LINT_WORKERS", "CI_JOB_SELECTOR_LIMIT", "CI_JOB_NO_CACHE", "PWD", "OLDPWD", "SHLVL", "_", "COLUMNS", "LINES",
+VOLATILE_ENV = {"GITHUB_WORKSPACE", "VERDICT_LOG", "CI_JOB_LINT_WORKERS", "CI_JOB_NO_CACHE", "PWD", "OLDPWD", "SHLVL", "_", "COLUMNS", "LINES",
                "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "TRACEPARENT", "CCR_SPAWN_TIMESTAMP_MS", _nowindow.DISK_NEST_ENV}  # a variable that differs between runs and changes no step's result; GITHUB_WORKSPACE repeats the repo path, which the key holds once
 TOOL_TREES = ("bin", "hooks", "lint")  # the folders of this install that a step may run or import
 TOOL_KEYS, TOOL_LOCK = {}, threading.Lock()  # the install's hash, read once per run: no step of a run changes the tool
@@ -1069,10 +1064,10 @@ def pinned_python(pin, dry):
     return None, "interpreter: this job pins Python %s and python%s is not on PATH, so its Python steps run under python3 %s; a bug that shows only on %s can pass here" % (pin, pin, local, pin)
 
 
-def hang_default(detail):
-    """The hang stop's default for a step: {VERDICT_HANG_SECONDS: the default}, or {} for a mutation step. Placed under child_env's merge, so the caller's value and the
+def hang_default():
+    """The hang stop's default for every step: {VERDICT_HANG_SECONDS: the default}, a mutation step included. Placed under child_env's merge, so the caller's value and the
     step's own win. Never part of the cache key: child_env alone feeds it, so a saved pass keeps its key."""
-    return {} if HANG_DEFAULT_SKIP in detail else {"VERDICT_HANG_SECONDS": str(_nowindow.HANG_SECONDS_DEFAULT)}
+    return {"VERDICT_HANG_SECONDS": str(_nowindow.HANG_SECONDS_DEFAULT)}
 
 
 def cache_key(name, install, detail, shell, env, cwd, ctx, suite):
@@ -1281,7 +1276,7 @@ def run_step_uncached(name, step, install, detail, shell, env, cwd, ctx, log, su
         with _nowindow.Popen([sys.executable, os.path.join(BIN, "verdict"), *shell, script],
                              cwd=os.path.join(top, cwd) if cwd else top, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-                             env={**hang_default(detail), **child_env(env, base, values), "VERDICT_LOG": log}) as proc:
+                             env={**hang_default(), **child_env(env, base, values), "VERDICT_LOG": log}) as proc:
             for line in proc.stdout:  # relay each heartbeat at once: the stall watch reads this job's output
                 if line.startswith("verdict: still running"):
                     err_line(line)

@@ -1271,6 +1271,24 @@ class Selector(SelectorBase):
         stderr = self.exits_1(with_checks({a: "old\n"}, text), {a: "new\n"})
         self.assertIn(f"line {self.line_of(text, 'defaults:')}", stderr,
                       f"the exit does not name the job-level defaults line: {stderr}")
+        # Item 3: a near miss to the hang-shell wrapper with no shell name is refused the same way. Each names another shell, sets a
+        # key beside the wrapper, or puts the wrapper's path where the reader does not read it as the wrapper.
+        wrapper = "python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell', run_name='__main__')\" {0}"
+        near_misses = {
+            "a named shell after the wrapper": ["shell: " + wrapper.replace("{0}", "bash {0}")],
+            "a working-directory beside the wrapper": ["shell: " + wrapper, "working-directory: lint"],
+            "the path outside the snippet's quotes": ["shell: python3 -I -c \"import runpy\" bin/hang-shell {0}"],
+            "the wrapper with no -c snippet": ["shell: python3 -I bin/hang-shell {0}"],
+            "bash on the path": ["shell: bash bin/hang-shell {0}"],
+            "a -c snippet that prints the path and never runs it": ["shell: python3 -I -c \"print('bin/hang-shell')\" {0}"],
+            "runpy runs the path with no run_name, so main never runs": ["shell: python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell')\" {0}"],
+        }
+        for label, default_lines in near_misses.items():
+            with self.subTest(near_miss=label):
+                near = self.job_default_workflow(default_lines)
+                stderr = self.exits_1(with_checks({a: "old\n"}, near), {a: "new\n"})
+                self.assertIn(f"line {self.line_of(near, 'defaults:')}", stderr,
+                              f"the exit does not name the job-level defaults line for {label}: {stderr}")
 
     # Item 2: a workflow-level defaults block exits 1, naming its line, with no output.
     def test_a_workflow_level_defaults_exits_1_naming_its_line(self):
@@ -1290,6 +1308,20 @@ class Selector(SelectorBase):
         stderr = self.exits_1(with_checks({a: "old\n"}, text), {a: "new\n"})
         self.assertIn(f"line {self.line_of(text, 'defaults:')}", stderr,
                       f"the exit does not name the workflow-level defaults line: {stderr}")
+
+    @staticmethod
+    def job_default_workflow(default_lines):
+        """A checks.yml whose windows job sets `defaults:` to `default_lines` (each under run:), then runs test_a."""
+        body = "".join("        " + line + "\n" for line in default_lines)
+        return ("name: fixture checks\non: pull_request\njobs:\n  windows:\n    runs-on: windows-latest\n    defaults:\n      run:\n"
+                + body + "    steps:\n      - run: python3 lint/test_a.py\n")
+
+    # Item 3: a job default that is only the hang-shell wrapper, with no shell name, is read, and the job's test is still selected.
+    def test_a_job_default_that_is_only_the_hang_shell_wrapper_is_read(self):
+        a = "lint/test_a.py"
+        text = self.job_default_workflow(["shell: python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell', run_name='__main__')\" {0}"])
+        windows, _, _, _ = self.placed(with_checks({a: "old\n"}, text), {a: "new\n"})
+        self.assertIn(a, windows, f"the wrapper-only job default was refused, or the job's test was dropped: windows={windows}")
 
     # Item 3: a backslash at a line's end joins that line to the next, so the command is the joined line's first word.
     def test_a_line_join_with_a_backslash_resolves_the_command(self):

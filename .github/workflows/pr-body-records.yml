@@ -12,6 +12,12 @@ on:
 
 permissions: {}
 
+# Every run step goes through bin/hang-shell, which stops it only on a hang (decision hang-stop). A step with its own
+# shell: names that shell in the same line. No job and no step sets timeout-minutes (decision time-limits-end-hangs-only).
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
 # One group per pull request. A newer run supersedes the older one, whose description may be out of date. The group names this workflow,
 # so a run here never cancels a `checks` run, and a body edit never cancels a draft run.
 concurrency:
@@ -24,7 +30,6 @@ jobs:
     runs-on: ubuntu-latest
     # A title edit or a label change changes neither the description nor the diff, so it starts no run.
     if: ${{ github.event.action != 'edited' || github.event.changes.body != null || github.event.changes.base != null }}
-    timeout-minutes: 60 # provisional (decision ci-job-caps, rule 6): a checkout, the records probes and one status write, unmeasured as a job of its own.
     permissions:
       contents: read
       statuses: write

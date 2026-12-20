@@ -71,7 +71,7 @@ Each selected test then lands in one of these places, each printed with its reas
                   change to a path it is built from; skipped on each other OS, each skip with its reason
 An unreadable diff (no BASE_SHA on a HEAD with one parent, a base that names no commit, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
-flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
+flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block that is not a hang-shell `run.shell`, or a run line that names a test after anything but
 an interpreter, a leading `bin/verdict` word apart (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
 The exit names the line. A Linux job's line may lead with `VAR=value` words before its interpreter: the leg skips that test
 with a reason, and a line with no interpreter after the words still exits 1. A trailing backslash joins a line to the next. A step with `shell: powershell` or `pwsh` is read
@@ -163,7 +163,7 @@ MUTANTS_DIR = "hooks/mutants"
 # The section files of GUARD_SUITE, which runs them in its own globals.
 SECTION_GLOB = "tests/guard/*"
 
-# The suites checks.yml runs in shard jobs or under a step cap of its own (glob -> reason).
+# The suites checks.yml runs in shard jobs of their own (glob -> reason).
 HEAVY = {
     GUARD_SUITE: "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
     SECTION_GLOB: "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",
@@ -700,6 +700,35 @@ def one_line_scalar(value):
     return value if value and value[0] not in "#[{|>&*!" and "${{" not in value else None
 
 
+def steps_home():
+    """lint/workflow_steps.py, the one reader of a `shell:` line that wraps its shell in bin/hang-shell, loaded from the checkout this script sits in."""
+    lint = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
+    import workflow_steps
+    return workflow_steps
+
+
+def shell_name(value):
+    """The shell a step's `shell:` value names, a hang-shell line read as the shell it wraps."""
+    return steps_home().shell_name(value)
+
+
+def defaults_run_the_hang_shell(lines, start):
+    """True when the `defaults:` block (a workflow's, or a job's) whose key is the line before index `start` holds only `run.shell`, a hang-shell line with no
+    shell name: a step that names no shell then runs the runner's own default shell, as it does without the block. Any other default would change how a step reads."""
+    own = len(lines[start - 1]) - len(lines[start - 1].lstrip(" "))
+    body = []
+    for line in lines[start:]:
+        if line.strip() and not line.lstrip().startswith("#"):
+            if len(line) - len(line.lstrip(" ")) <= own:
+                break
+            body.append(line)
+    if len(body) != 2 or body[0].strip() != "run:" or not body[1].strip().startswith("shell:"):
+        return False
+    return steps_home().is_hang_shell_default(one_line_scalar(body[1].strip()[len("shell:"):]))
+
+
 def ci_jobs(text):
     """{job: (runs-on, [(line, run text, line join)])} for each job under the top-level `jobs:` of a workflow. A hand
     parser: the runner image has no YAML module. `line join` is the step shell's line continuation. A run text is the line's
@@ -720,7 +749,7 @@ def ci_jobs(text):
             fail(f"{CI_PATH} line {i} is indented with a tab")
         m = KEY_LINE.match(line)
         if indent == 0:
-            if m and m["key"] == "defaults":
+            if m and m["key"] == "defaults" and not defaults_run_the_hang_shell(lines, i):
                 fail(f"{CI_PATH} line {i} sets workflow-level defaults, which this cannot read: a default shell would change how a step reads")
             in_jobs = bool(m) and m["key"] == "jobs" and not m["dash"] and one_line_scalar(m["value"]) is None
             job = None
@@ -745,7 +774,7 @@ def ci_jobs(text):
         if indent == prop_indent and m and not m["dash"]:
             in_steps = m["key"] == "steps"
             step_indent, step_col, step_no = None, None, 0
-            if m["key"] == "defaults":
+            if m["key"] == "defaults" and not defaults_run_the_hang_shell(lines, i):
                 fail(f"{CI_PATH} line {i} sets job {job}'s defaults, which this cannot read: a default shell would change how a step reads")
             if in_steps and m["value"] and not m["value"].startswith("#"):
                 fail(f"{CI_PATH} line {i} writes job {job}'s steps on one line, which this cannot read: {line.strip()!r}")
@@ -763,7 +792,7 @@ def ci_jobs(text):
                 fail(f"{CI_PATH} job {job}: cannot read runs-on {m['value']!r}; the OS lists would be unknown")
             jobs[job][0] = runner
         elif m["key"] == "shell" and in_steps and key_col == step_col:
-            jobs[job][2][step_no] = one_line_scalar(m["value"])
+            jobs[job][2][step_no] = shell_name(one_line_scalar(m["value"]))
         elif m["key"] == "run":
             start, body = i, [m["value"] or ""]
             while i < len(lines) and (not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip(" ")) > key_col):
@@ -906,9 +935,9 @@ def command_for(test, runs, env_ok=False):
 LABELS = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}
 
 # The draft run's Linux leg runs its pick in this many shards, one job each. Suite i of the pick, sorted by path, goes to shard i mod
-# LINUX_SHARDS: the split reads only the pick, so no list of suite times can go stale. One leg ran about 70 min against the run job's
-# 60-min cap (decision ci-job-caps); raise this when a shard nears the cap, with the measured shard times in that change. Two shards
-# were not enough: run 47372062971 lost shard 2 of 2 at the cap with 43 of 45 files passed in 57.6 min, while shard 1 took 40 min. Shard 2
+# LINUX_SHARDS: the split reads only the pick, so no list of suite times can go stale. One leg ran about 70 min, so the shards cut the wall
+# time of the run: no job has a time cap (decision hang-stop), and the shard count is a speed choice. Raise it when one shard is the slowest
+# job of the run. Two shards were uneven: run 47372062971 gave shard 2 of 2 57.6 min with 43 of 45 files passed, while shard 1 took 40 min. Shard 2
 # held hooks/test_mutate_ci.py (1058 s), hooks/test_refresh_whole.py (573 s) and hooks/test_checks_never_raise.py (456 s).
 LINUX_SHARDS = 3
 

@@ -203,7 +203,7 @@ def split_jobs(text):
 
 
 def shape_problems(text):
-    """The all-jobs-passed job: no name (its job key is the required check's name), ubuntu-latest, a timeout, and the exact if."""
+    """The all-jobs-passed job: no name (its job key is the required check's name), ubuntu-latest, no time cap, and the exact if."""
     block = job_block(text, ALL_JOBS_PASSED_JOB)
     if block is None:
         return [f"no {ALL_JOBS_PASSED_JOB} job in checks.yml"]
@@ -212,8 +212,8 @@ def shape_problems(text):
         problems.append(f"{ALL_JOBS_PASSED_JOB} sets name:, but its job key is the required check's name")
     if job_key(block, "runs-on") != ALL_JOBS_PASSED_RUNS_ON:
         problems.append(f"{ALL_JOBS_PASSED_JOB} runs on {job_key(block, 'runs-on')}, want {ALL_JOBS_PASSED_RUNS_ON}")
-    if not (job_key(block, "timeout-minutes") or "").isdigit():
-        problems.append(f"{ALL_JOBS_PASSED_JOB} has no timeout-minutes number: {job_key(block, 'timeout-minutes')!r}")
+    if job_key(block, "timeout-minutes") is not None:
+        problems.append(f"{ALL_JOBS_PASSED_JOB} sets timeout-minutes, a time cap (decision time-limits-end-hangs-only)")
     if job_key(block, "if") != ALL_JOBS_PASSED_IF:
         problems.append(f"{ALL_JOBS_PASSED_JOB} if is {job_key(block, 'if')}, want {ALL_JOBS_PASSED_IF}")
     return problems
