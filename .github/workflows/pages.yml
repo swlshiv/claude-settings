@@ -31,5 +31,6 @@ jobs:
           ref: main
           persist-credentials: false
 
-      # The script and the generator come from the commit this run started on; the tree they read is the checkout above, main's tip.
-      - uses: $/actions/pages
+      # The local form on purpose: the action, and so the script and the generator, come from the checkout above, main's tip.
+      # `$/` would take them from the run's own commit, so a re-run of an old run would write main's tip with an old generator.
+      - uses: ./actions/pages # zizmor: ignore[self-repository]
