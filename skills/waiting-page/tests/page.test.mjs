@@ -5082,6 +5082,8 @@ for (const w of [700, 1020, 1100]) {
 // Contract (3). A slow drag is not trapped: each 1 to 4 px step moves the list by exactly that step, down to the bottom stop and back to the top, and
 // the list never takes the held class. The fixtures are the ones the held class trapped: the 14-pick receipt at 390 by 844, and three comment receipts
 // with the oldest closed from the bottom stop at 640 by 300 and 667 by 280 (two receipts leave no room to drag there).
+// On a screen 300px high or less a comment receipt is short enough that the case cannot set up its state, so its receipts are 80px tall.
+const TALL_RECEIPTS = "#sentIn > .sent-one { min-height: 80px; }";
 const DRAG_CASES = [
   { w: 390, h: 844, picks: true, what: "two comments, then a bar Send of 14 picks, the oldest comment closed from the bottom stop" },
   { w: 640, h: 300, picks: false, what: "three comment receipts, the oldest closed from the bottom stop" },
@@ -5093,7 +5095,7 @@ for (const c of DRAG_CASES) {
     const a = itemFor("a comment", 20), b = itemFor("a comment", 21), picks = DENSE_PICKS();
     const page = await open(t, { items: c.picks ? [a, b, ...picks] : EAR_THREE, viewport: { width: c.w, height: c.h }, hasTouch: true }); if (!page) return;
     if (c.picks) { await stackComments(page, [a, b]); await pickAndSend(page, picks, 3); }
-    else await stackComments(page, EAR_THREE);
+    else { await page.addStyleTag({ content: TALL_RECEIPTS }); await stackComments(page, EAR_THREE); }
     await scrollReceipts(page, "bottom");
     await leaveFirst(page, "close", 3);
     await waitFrames(page);
@@ -5831,6 +5833,7 @@ for (const [w, h] of [[640, 300], [667, 280]]) {
   for (const scheme of ["light", "dark"]) {
     test(`strip polish: earlier line: ${scheme}: ${w} by ${h} side by side, a comment Send: the newest receipt's headline lies in the list's visible area, and a receipt taller than the list lands 0 to 2 px below the list's top`, async (t) => {
       const page = await open(t, { items: EAR_THREE, viewport: { width: w, height: h }, hasTouch: true, scheme }); if (!page) return;
+      await page.addStyleTag({ content: TALL_RECEIPTS });
       await stackComments(page, EAR_THREE);
       await waitFrames(page);
       await ensureScroller(page);
