@@ -150,6 +150,11 @@ except ImportError:  # a missing or stale helper: the keyword grants still run, 
     def config_dir():  # a copy by need: an override file must stay readable while the helper lands late
         return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
 
+try:  # its own import: a helper that lacks the name must not cost the lines above
+    from shared_names import SPAWN_JUDGE_RULE
+except ImportError:
+    SPAWN_JUDGE_RULE = None  # no name: a held model lifts no judge refusal
+
 ONCE_WINDOW = timedelta(minutes=10)  # how long a one-act override waits for its act
 CLAIM_KEEP = 2 * ONCE_WINDOW.total_seconds()  # seconds; past it, a marker's override has ended
 # The first word, then one mark (`,` `.` `!` `;` or a dash) that is dropped, then the rest. A mark counts
@@ -227,7 +232,9 @@ ABOVE_SONNET = tuple(family for family in MODEL_FAMILIES if family not in ("haik
 MODEL_ROLE_WORDS = {word: role for role in MODEL_ROLES for word in (role.lower(), role.lower() + "s")}
 MODEL_ROLE_WORDS.update({"explorer": "Explore", "explorers": "Explore"})
 FLOOR_RULE, ROLE_RULE = "agent-model-floor", "agent-role-model"
-HOLD_ONLY_RULES = (FLOOR_RULE, ROLE_RULE)  # the rules take() reads a held model for; their refusals pass no spawn model, so it never lifts them
+# The rules take() reads a held model for. The floor and the role row pass no spawn model, so a held model never lifts them. The spawn
+# judge passes one only for an Explore on a model above Sonnet (hooks/call_judge.py refuse), so a held model lifts only that refusal.
+HOLD_ONLY_RULES = tuple(rule for rule in (FLOOR_RULE, ROLE_RULE, SPAWN_JUDGE_RULE) if rule)
 LOG_REASON_MAX = 300
 ID_CHAR = r"[\w.-]"  # the characters of a session id, for a reader that finds one inside other text
 SESSION_ID = re.compile(ID_CHAR + "{1,128}")  # the id names a file: no separator, no leading dot
@@ -1583,7 +1590,7 @@ def _read_hold(path):
         roles = role if isinstance(role, list) else [role]  # null, one role, or a list of roles
         if (data["kind"] != "opus" or until.tzinfo is None or (isinstance(role, list) and not role)
                 or (model != "opus" and model not in MODEL_FAMILIES) or data.get("end") not in (None, HOLD_END_REPORT)
-                or any(r is not None and (not isinstance(r, str) or (model == "opus" and opus_role(r) != r and r != "Explore"))
+                or any(r is not None and (not isinstance(r, str) or (model == "opus" and opus_role(r) != r and r.lower() != "explore"))
                        for r in roles)):
             return OPUS_UNREAD
     except FileNotFoundError:

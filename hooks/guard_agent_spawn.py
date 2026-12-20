@@ -65,7 +65,7 @@ def brief_markers(brief) -> list:
 def step_up_hit(tool: str, tool_input) -> str:
     """The step-up reason for a spawn whose marker and model disagree, or "". Only a line
     that starts with the marker, or the brief's first line, counts. An Agent or Task call with no model comes here filled (spawn_fill); a call
-    left with none runs the reviewer's frontmatter haiku, so it is refused on a later-round or fix-verifier brief. A reviewer on either that names Opus
+    left with none is refused on a later-round or fix-verifier brief, and on a first-round brief is left to the role model check (role_model_one). A reviewer on either that names Opus
     passes here and is refused by the Opus ceiling (opus_spawn_hit), so the reason names Sonnet only (decision agent-model-cap)."""
     if tool in SPAWN_TOOLS and isinstance(tool_input.get("prompt"), str):
         return step_up_reason(tool_input["prompt"], tool_input.get("subagent_type"), tool_input.get("model"),
@@ -132,9 +132,8 @@ def step_up_reason(prompt: str, role, model, rounds=None, agent_call=False) -> s
                     + step_up_remedy(agent_call, spelled, prompt, want))
     if role == "reviewer" and not fix_verifier_or_later_round(prompt):
         want = role_round_model(rounds, role, "1")
-        # A blank model runs the reviewer's role row (its agent file pins haiku), so it is below only a row above haiku.
-        if want and ((not model and ROLE_MODEL_RANK.index(want) > 0)
-                     or (named is not None and named < ROLE_MODEL_RANK.index(want))):
+        # A blank model runs the reviewer's role row, which the role model check judges (agent-role-model), so only a named model can be below.
+        if want and named is not None and named < ROLE_MODEL_RANK.index(want):
             return "Reviewer round 1 runs on %s." % want.capitalize() + step_up_remedy(agent_call, spelled, prompt, want)
     return ""
 
@@ -860,7 +859,7 @@ def opus_without_grant(tool_input) -> bool:
         return True
     if "opus" not in str(tool_input.get("model") or "").lower():
         return False
-    role, brief = tool_input.get("subagent_type"), tool_input.get("prompt")
+    role = tool_input.get("subagent_type")
     if role in OPUS_STANDING_ROLES:
         return False
     return True

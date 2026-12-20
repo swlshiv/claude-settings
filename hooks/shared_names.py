@@ -114,6 +114,9 @@ BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAW
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
 EXPLORE_AUDIT_MARKER = "Audit:"
 
+# The rule name of the agent spawn judge (hooks/call_judge.py). Here so override.py, which reads a held model for it, and the judge share one name.
+SPAWN_JUDGE_RULE = "spawn-judge"
+
 # A reviewer brief whose first non-blank line starts with this marker is a fix check, which runs the fix verifier round row.
 FIX_CHECK_MARKER = "Fix check"
 
