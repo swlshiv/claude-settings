@@ -1813,6 +1813,14 @@ class LongPathListTests(RepoCase):
                          "read %r, want (None, 'unreadable')" % (LONG_LIST, listed))
 
 
+class RulingPathTests(unittest.TestCase):
+    def test_ruling_path_is_the_store_folder_then_the_id_and_json(self):
+        ruling_path = getattr(ruled_store, "ruling_path", None)
+        self.assertIsNotNone(ruling_path, "lint/ruled_store.py has no ruling_path, so a ruling file's path has no one home")
+        self.assertEqual(ruling_path("own-12"), ruled_store.STORE_DIR + "own-12.json",
+                         "ruling_path('own-12') is not STORE_DIR, the id and .json joined")
+
+
 # StepReadersOneHome: the roadmap step folder and the ruled store are read in one home, lint/ruled_store.py. Which
 # files count, and what a read is, is in reader_hits. Reads are keyed by (file, function), so a second reader inside a
 # kept file still fails. KEPT holds today's readers; a kept reader names the later item that moves it, or why it stays.
