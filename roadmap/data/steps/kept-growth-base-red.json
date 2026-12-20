@@ -1,0 +1,12 @@
+{
+ "id": "kept-growth-base-red",
+ "title": "The kept-pair check compares with the merge commit's parent, not the moving main",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-19T18:29:37-06:00",
+ "why": "A sibling merge makes a green change read red.",
+ "note": "Note kept-growth-base-moves (on main). CI job checks runs lint/test_ruled_store.py --base against the live origin/main but tests a merge commit built earlier, so a sibling merge between them reads a removed KEPT pair as added (run 50538785520, 15:00 CST Dec 19, lane report). Likely fix: compare with the merge commit's first parent.",
+ "source": "Lane derive-not-hand-kept, Dec 19."
+}
