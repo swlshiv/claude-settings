@@ -991,8 +991,6 @@ def _envelope_cause(stdout, scrub, only_errors):
     return scrub(head + " ".join(result.split()))
 
 
-
-
 def _run_model(prompt, model, timeout, shape, effort):
     """The model call itself: (verdict, error), no log line. One child start per stored key, in order, each at most once:
     the next key is tried only after a login, billing or limit failure, inside the call's one timeout. After the last key fails, one more start uses the
