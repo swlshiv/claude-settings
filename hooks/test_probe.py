@@ -111,8 +111,9 @@ def changed_names(before, after):
     return sorted(names)
 
 
-# The model variables the spawn hook reads from the outer session. A session that sets one silences the fill, so a case
-# that judges a spawn drops them as it drops the session ids.
+# The model variables the spawn hook reads from the outer session. CLAUDE_CODE_SUBAGENT_MODEL skips the no-model refusal in
+# role_model_one; CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL sets the model a Workflow agent() call is served, which decides that refusal.
+# A case that judges a spawn drops them as it drops the session ids.
 FILL_ENV = ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL")
 
 
