@@ -32,11 +32,11 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 
 **Git, if this repo uses pull requests.**
 
-- Move main only by pull request. You may merge your own PR in any repo of mine, with the merge tool, under every merge check (decision `standing-merge-grant`). Any other merge needs a repo grant, or my words that name the act.<!-- rule:git-main-only-by-pr -->
+- Move main only by pull request. You may merge any PR in any repo of mine, with the merge tool, under every merge check (decision `standing-merge-grant`). Any other merge needs a repo grant, or my words that name the act.<!-- rule:git-main-only-by-pr -->
 - Never merge a PR whose own run is red.<!-- rule:git-never-merge-failing-ci -->
 - In a cloud session, a `gh` pr, issue or `gh api` write is refused (read hooks/guard.py): write through the GitHub MCP tools or the merge tool.<!-- rule:gh-write-cloud -->
 - A PR may merge onto a red main. When a merge first turns main red, rerun its failed jobs. If the rerun is red too, the red becomes the top lane: a revert of the breaking merge, or a fix. A failed read stays UNKNOWN and refuses. `stable` moves only on green (decision `no-merge-onto-red-main`).<!-- rule:git-red-main-reverts -->
-- The watcher wakes a session on red or green. Fallback: one-time check-in at the run's expected end and after each red job, never past 55 minutes. In the desktop app, enable Auto-fix, and set the check-in for green too: there it is required. A run with a red job sends no "all checks done" wake (decision `ci-wait-reads-run-status`).<!-- rule:git-ci-wait-checks-in -->
+- The watcher wakes a session on red or green. It covers the run after `gh pr ready`, a draft create or a foreground push to a draft, except a run whose call starts no watch (a failed call is one), and in a local or desktop session a covered run needs no check-in. Fallback: one-time check-in, never past 55 minutes. Set it at the run's expected end for a run the watcher does not cover, after an unknown verdict, after an app restart and in a cloud session. Set one after each red job too. In the desktop app, enable Auto-fix. A run with a red job sends no "all checks done" wake (decision `ci-wait-reads-run-status`).<!-- rule:git-ci-wait-checks-in -->
 - Keep git write output. Discarded output hides failures from the reader.<!-- rule:git-never-discard-output -->
 - A refusal's printed remedy never names the forbidden target.<!-- rule:git-remedy-never-names-target -->
 - Never allocate a numbered record on a branch. Write a slug of 32 characters or fewer. Claim the number at merge. Name a lane by its branch slug, never by a session number.<!-- rule:git-slug-then-claim-number -->

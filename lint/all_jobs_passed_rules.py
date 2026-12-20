@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the repo owner, stdlib only
 from test_windows_split import (ALL_JOBS_PASSED_JOB, CHECKS_DEBT_JOB, CHECKS_JOB, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_JOBS, PUSH_SKIP_JOB, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, all_jobs, checks_if_problems, draft_guard_only, drop_condition, eval_if, eval_value, job_needs_of,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
                                 job_if_without_records, push_guard_only, push_off_only, short_run_heavy_jobs, shard_base, shard_push_off, unwrap, yaml_scalar)  # NIGHTLY_SKIP_JOB and PUSH_SKIP_JOB are read from here by actions/push-skip/push-skip.py
-from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the step parser
+from workflow_steps import job_block, job_names, step_blocks, step_key  # noqa: E402,F401  the one home of the step parser, and of the map from a job id to its check name
 
 # The comment delta skip (ci-scope.sh's skip_comment_delta) starts the checks job after a records-only skip: it reads the changed text for
 # its comment lints. Its job-level if is the run guard, then the records-only condition, then the clause named here. A clause only runs
@@ -203,7 +203,7 @@ def split_jobs(text):
 
 
 def shape_problems(text):
-    """The all-jobs-passed job: no name (its job key is the required check's name), ubuntu-latest, a timeout, and the exact if."""
+    """The all-jobs-passed job: no name (its job key is the required check's name), ubuntu-latest, no time cap, and the exact if."""
     block = job_block(text, ALL_JOBS_PASSED_JOB)
     if block is None:
         return [f"no {ALL_JOBS_PASSED_JOB} job in checks.yml"]
@@ -212,8 +212,8 @@ def shape_problems(text):
         problems.append(f"{ALL_JOBS_PASSED_JOB} sets name:, but its job key is the required check's name")
     if job_key(block, "runs-on") != ALL_JOBS_PASSED_RUNS_ON:
         problems.append(f"{ALL_JOBS_PASSED_JOB} runs on {job_key(block, 'runs-on')}, want {ALL_JOBS_PASSED_RUNS_ON}")
-    if not (job_key(block, "timeout-minutes") or "").isdigit():
-        problems.append(f"{ALL_JOBS_PASSED_JOB} has no timeout-minutes number: {job_key(block, 'timeout-minutes')!r}")
+    if job_key(block, "timeout-minutes") is not None:
+        problems.append(f"{ALL_JOBS_PASSED_JOB} sets timeout-minutes, a time cap (decision time-limits-end-hangs-only)")
     if job_key(block, "if") != ALL_JOBS_PASSED_IF:
         problems.append(f"{ALL_JOBS_PASSED_JOB} if is {job_key(block, 'if')}, want {ALL_JOBS_PASSED_IF}")
     return problems

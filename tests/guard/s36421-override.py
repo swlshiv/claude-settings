@@ -106,20 +106,28 @@ def ov_type(config, session, prompt, seconds=0, judge=None):
     return "override.grant raised: %s" % run.stderr.strip()[-120:]
 
 
-def ov_call(tool, tool_input, cwd, config, session, seconds, agent_id=None, agent_type=None,
+def ov_case(tool, tool_input, cwd, config, session, seconds, agent_id=None, agent_type=None,
             temp=None, env=None, load=None, env_path=None, transcript=None):
-    """One guard call at OV_T0 + seconds. Returns (decision, reason). `temp` is the folder the guard
-    reads as the system temp: a git write under it is a throwaway, and silent-write skips it. `env`
+    """The case of one guard call at OV_T0 + seconds, for decide(). decide() leaves the guard's stdout on it as
+    case["stdout"], for a check that reads a rewrite. `temp` is the folder the guard reads as the system temp:
+    a git write under it is a throwaway, and silent-write skips it. `env`
     adds variables to this one guard run. `load` is the machine reading a start call meets
     (LB_NORMAL when None). `env_path` is the PATH of this one guard run (None keeps the runner's).
     `transcript` is the payload's transcript_path (None sends none), for a rule that reads this session's history."""
     fixed = {"LOCAL_TIME_NOW": ov_clock(seconds)}
     fixed.update(env or {})
-    return decide({
+    return {
         "raw": None, "tool": tool, "cwd": cwd, "session": session, "env_path": env_path,
         "config": config, "agent_id": agent_id, "agent_type": agent_type, "temp": temp,
         "env": fixed, "tool_input": tool_input, "load": load, "transcript": transcript,
-    })
+    }
+
+
+def ov_call(tool, tool_input, cwd, config, session, seconds, agent_id=None, agent_type=None,
+            temp=None, env=None, load=None, env_path=None, transcript=None):
+    """One guard call at OV_T0 + seconds. Returns (decision, reason); see ov_case for the arguments."""
+    return decide(ov_case(tool, tool_input, cwd, config, session, seconds, agent_id=agent_id, agent_type=agent_type,
+                          temp=temp, env=env, load=load, env_path=env_path, transcript=transcript))
 
 
 def ov_kill(config, session, seconds, agent_id=None):

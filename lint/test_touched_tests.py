@@ -20,8 +20,10 @@ Output names pinned (the selector writes them to $GITHUB_OUTPUT):
 Run with:  python3 lint/test_touched_tests.py -v
 """
 import ast
+import contextlib
 import fnmatch
 import importlib.util
+import io
 import json
 import os
 import re
@@ -32,6 +34,7 @@ import time
 import unittest
 import uuid
 from textwrap import dedent
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -39,6 +42,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies tracked folders into a scratch repo; rm_tree removes the run folder
+from workflow_steps import job_re, run_body, step_blocks, step_env  # noqa: E402  the one home of the step parser
 SCRIPT = os.environ.get("TOUCHED_TESTS") or os.path.join(HERE, "..", ".github", "scripts", "touched-tests.py")
 # The reason keys a skipped line carries: a word from each bucket's reason, never a whole sentence.
 HEAVY_KEY = re.compile(r"heavy|shard", re.IGNORECASE)
@@ -284,6 +288,25 @@ class SelectorBase(unittest.TestCase):
             self.assertIn(key, outputs, f"the selector writes no {key}= line, so the per-OS lists are not built: {outputs}")
             lists[key] = sorted(self.json_list(outputs[key], key))
         return lists["files_windows"], lists["files_macos"]
+
+    def windows_shards(self, outputs, paths):
+        """The windows-latest matrix entries, one per Windows shard (owner, 07:56 CST Dec 14 2026: "yeah split them"). The count is one
+        job per item up to WINDOWS_SHARDS. Each entry is named `windows-latest, shard n of N`, N the count, and the shards hold `paths`
+        (the Windows pick's items), each in exactly one shard. -> the shards, each as its sorted list of items."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        named = [e for e in self.json_value(outputs["matrix"], "matrix")["include"] if e.get("os") == "windows-latest"]
+        count = len(named)
+        for n, entry in enumerate(named, 1):
+            self.assertEqual(entry.get("name"), f"windows-latest, shard {n} of {count}", f"a Windows matrix entry is not shard {n} of {count}: {entry}")
+        limit = getattr(self.selector_module(), "WINDOWS_SHARDS", None)
+        self.assertIsNotNone(limit, "the selector has no WINDOWS_SHARDS, so the Windows leg is not split into shards")
+        self.assertEqual(count, min(len(paths), limit),
+                         f"the Windows leg has {count} job(s) for {len(paths)} item(s), not one job per item up to the shard count: {outputs['matrix']}")
+        shards = [sorted(self.json_list(e.get("files", "[]"), "files")) for e in named]
+        for shard in shards:
+            self.assertTrue(shard, f"a windows-latest shard holds no item, so a job starts for nothing: {outputs['matrix']}")
+        self.assertEqual(sorted(sum(shards, [])), sorted(paths), f"the Windows shards do not hold each item exactly once: {shards}")
+        return shards
 
     def per_os(self, base, change=None, delete=()):
         """-> (sorted files_windows, sorted files_macos, stdout) for a fixture with a readable diff."""
@@ -980,10 +1003,7 @@ class Selector(SelectorBase):
                   - run: node --test skills/alpha/tests/a.test.mjs
             """)
         outputs, _ = self.run_outputs(with_checks({p: "old\n" for p in files}, text), {p: "new\n" for p in files})
-        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
-        self.assertEqual(self.include_entries(outputs["matrix"]), [{"os": "windows-latest", "files": [
-            "lint/z.test.mjs", "merge/test_y.sh", "skills/alpha/tests/a.test.mjs",
-        ]}], "the windows matrix entry is not the windows job's paths")
+        self.windows_shards(outputs, files)
         self.assertEqual(self.commands_of(outputs, "commands_windows"), {
             "lint/z.test.mjs": "node",
             "merge/test_y.sh": "sh",
@@ -1003,9 +1023,7 @@ class Selector(SelectorBase):
                   - run: bash .github/scripts/mod-tests.sh
             """)
         outputs, _ = self.run_outputs(with_checks({mods: "old\n", skill: "old\n"}, text), {mods: "new\n", skill: "new\n"})
-        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
-        self.assertEqual(self.include_entries(outputs["matrix"]), [{"os": "windows-latest", "files": [mods, skill]}],
-                         "the windows matrix entry is not the runner script's paths")
+        self.windows_shards(outputs, [mods, skill])
         self.assertEqual(self.commands_of(outputs, "commands_windows"), {mods: "node", skill: "node --test"},
                          "a runner-script file did not keep the script's own command form")
 
@@ -1271,6 +1289,24 @@ class Selector(SelectorBase):
         stderr = self.exits_1(with_checks({a: "old\n"}, text), {a: "new\n"})
         self.assertIn(f"line {self.line_of(text, 'defaults:')}", stderr,
                       f"the exit does not name the job-level defaults line: {stderr}")
+        # Item 3: a near miss to the hang-shell wrapper with no shell name is refused the same way. Each names another shell, sets a
+        # key beside the wrapper, or puts the wrapper's path where the reader does not read it as the wrapper.
+        wrapper = "python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell', run_name='__main__')\" {0}"
+        near_misses = {
+            "a named shell after the wrapper": ["shell: " + wrapper.replace("{0}", "bash {0}")],
+            "a working-directory beside the wrapper": ["shell: " + wrapper, "working-directory: lint"],
+            "the path outside the snippet's quotes": ["shell: python3 -I -c \"import runpy\" bin/hang-shell {0}"],
+            "the wrapper with no -c snippet": ["shell: python3 -I bin/hang-shell {0}"],
+            "bash on the path": ["shell: bash bin/hang-shell {0}"],
+            "a -c snippet that prints the path and never runs it": ["shell: python3 -I -c \"print('bin/hang-shell')\" {0}"],
+            "runpy runs the path with no run_name, so main never runs": ["shell: python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell')\" {0}"],
+        }
+        for label, default_lines in near_misses.items():
+            with self.subTest(near_miss=label):
+                near = self.job_default_workflow(default_lines)
+                stderr = self.exits_1(with_checks({a: "old\n"}, near), {a: "new\n"})
+                self.assertIn(f"line {self.line_of(near, 'defaults:')}", stderr,
+                              f"the exit does not name the job-level defaults line for {label}: {stderr}")
 
     # Item 2: a workflow-level defaults block exits 1, naming its line, with no output.
     def test_a_workflow_level_defaults_exits_1_naming_its_line(self):
@@ -1290,6 +1326,20 @@ class Selector(SelectorBase):
         stderr = self.exits_1(with_checks({a: "old\n"}, text), {a: "new\n"})
         self.assertIn(f"line {self.line_of(text, 'defaults:')}", stderr,
                       f"the exit does not name the workflow-level defaults line: {stderr}")
+
+    @staticmethod
+    def job_default_workflow(default_lines):
+        """A checks.yml whose windows job sets `defaults:` to `default_lines` (each under run:), then runs test_a."""
+        body = "".join("        " + line + "\n" for line in default_lines)
+        return ("name: fixture checks\non: pull_request\njobs:\n  windows:\n    runs-on: windows-latest\n    defaults:\n      run:\n"
+                + body + "    steps:\n      - run: python3 lint/test_a.py\n")
+
+    # Item 3: a job default that is only the hang-shell wrapper, with no shell name, is read, and the job's test is still selected.
+    def test_a_job_default_that_is_only_the_hang_shell_wrapper_is_read(self):
+        a = "lint/test_a.py"
+        text = self.job_default_workflow(["shell: python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell', run_name='__main__')\" {0}"])
+        windows, _, _, _ = self.placed(with_checks({a: "old\n"}, text), {a: "new\n"})
+        self.assertIn(a, windows, f"the wrapper-only job default was refused, or the job's test was dropped: windows={windows}")
 
     # Item 3: a backslash at a line's end joins that line to the next, so the command is the joined line's first word.
     def test_a_line_join_with_a_backslash_resolves_the_command(self):
@@ -1416,6 +1466,19 @@ class Selector(SelectorBase):
                          "commands_windows does not read /usr/bin/python3 as python3")
         self.assertEqual(self.commands_of(outputs, "commands_macos"), {a: "python3"},
                          "commands_macos does not read /usr/bin/python3 as python3")
+
+    def test_a_run_line_through_bin_verdict_is_read_as_the_command_it_wraps(self):
+        # The legs run every file through bin/verdict themselves, so the wrapper is read past and the interpreter after it is the command.
+        a = "lint/test_a.py"
+        text = ("name: fixture checks\non: pull_request\njobs:\n  linux:\n    runs-on: ubuntu-latest\n"
+                f"    steps:\n      - run: bin/verdict python3 {a}\n")
+        outputs, _ = self.run_outputs(with_checks({a: "old\n"}, text), {a: "new\n"})
+        entries = [e for e in json.loads(outputs["matrix"])["include"] if e.get("os") == "ubuntu-latest"]
+        self.assertEqual([json.loads(e["commands"]) for e in entries], [{a: "python3"}],
+                         "the Linux leg does not run the file a bin/verdict step runs, with the interpreter after the wrapper")
+
+    def test_a_bin_verdict_line_with_no_interpreter_exits_1_naming_its_line(self):
+        self.run_line_exits_1("bin/verdict lint/test_a.py")
 
     # Controls: a path that names no interpreter, or a basename that only starts with one, still exits 1 naming its line.
     def test_an_absolute_path_that_is_not_an_interpreter_exits_1_naming_its_line(self):
@@ -2593,13 +2656,12 @@ class SectionFilter(unittest.TestCase):
                          f"the setdefault registration is not credited to its file: {run.stdout}")
 
 
-class JanitorSweepSelection(SelectorBase):
-    """janitor/test_sweep.py is HEAVY, so macOS keeps its skip. An edit to it runs as a plain entry on Linux and on Windows (owner
-    ruling, about 15:20 CST Dec 13, 2026): the Linux entry carries no env, so the file runs whole on that leg."""
+class PlainHeavyEntry:
+    """A mixin: an edited suite of PLAIN_HEAVY runs whole on Linux and on Windows, as a plain entry, and macOS keeps its HEAVY skip. The
+    lane's read skips it as HEAVY: merge/merge_lane_lint.py run_touched_tests gates each touched test on reason(test, HEAVY). A subclass
+    names its TEST, and the cases read the selector's own lists for it."""
 
-    TEST = "janitor/test_sweep.py"
-
-    def test_an_edited_sweep_test_runs_as_a_plain_entry_on_linux_and_windows(self):
+    def test_an_edited_plain_heavy_suite_runs_as_a_plain_entry_on_linux_and_windows(self):
         outputs, stdout = self.run_outputs({self.TEST: "old\n"}, {self.TEST: "new\n"})
         windows, macos = self.os_lists(outputs)
         self.assertIn(self.TEST, windows, f"an edited {self.TEST} is not on the Windows list: {stdout}")
@@ -2609,6 +2671,62 @@ class JanitorSweepSelection(SelectorBase):
         self.assertEqual(len(entries), 1, f"an edited {self.TEST} has {len(entries)} Linux entries, not one: {outputs.get('matrix')}")
         self.assertEqual(self.json_value(entries[0].get("env", "{}"), "env"), {},
                          f"the Linux entry for {self.TEST} carries an env, so it is not a plain entry: {entries[0]}")
+
+    def test_the_lane_read_skips_an_edited_plain_heavy_suite_as_heavy(self):
+        mod = self.selector_module()
+        why = mod.reason(self.TEST, mod.HEAVY)  # the lane's gate, as run_touched_tests reads it
+        self.assertTrue(why and HEAVY_KEY.search(why), f"the lane read does not skip {self.TEST} as heavy: its reason is {why!r}")
+
+
+class JanitorSweepSelection(PlainHeavyEntry, SelectorBase):
+    """janitor/test_sweep.py is HEAVY and PLAIN_HEAVY, so the lane skips it and a Windows and Linux run lists it whole."""
+
+    TEST = "janitor/test_sweep.py"
+
+
+class ShardedFamilySelection(PlainHeavyEntry, SelectorBase):
+    """merge/test_merge_prose_judge.py is a MERGE_SHARD suite of checks.yml, so it is HEAVY and PLAIN_HEAVY (MergeShardSuitePins reads that)."""
+
+    TEST = "merge/test_merge_prose_judge.py"
+
+
+class AuditFamilySelection(PlainHeavyEntry, SelectorBase):
+    """merge/test_merge_audit_prs.py is HEAVY and PLAIN_HEAVY: the batch runs it whole and unsharded, so the lane skips it, and a Windows and
+    Linux run lists it whole."""
+
+    TEST = "merge/test_merge_audit_prs.py"
+
+
+class MergeShardSuitePins(SelectorBase):
+    """A suite that a checks.yml step runs with MERGE_SHARD is HEAVY, and is CLASS_UNIT_SUITE or PLAIN_HEAVY. The steps are read from
+    checks.yml by lint/workflow_steps.py and the lists from the selector, so a sharded family file added later with no entry goes red here."""
+
+    SUITE = re.compile(r"[\w./-]+\.(?:py|sh|ps1|mjs|js)\b")
+
+    def sharded_suites(self):
+        """The suites a checks.yml step runs with MERGE_SHARD, sorted. Only a step's own env key counts, so a comment that names the word is no step.
+        The case fails by name when the scan finds none, so it never passes empty."""
+        with open(os.path.join(REPO_ROOT, *CI_PATH.split("/")), encoding="utf-8") as f:
+            text = f.read()
+        top = re.search(r"^jobs:", text, re.M)
+        suites = set()
+        for job in job_re(r"[\w-]+").finditer(text, top.end() if top else 0):
+            for step in step_blocks(job.group(1)):
+                if "MERGE_SHARD" in step_env(step):
+                    suites.update(self.SUITE.findall(run_body(step) or ""))
+        self.assertTrue(suites, f"no step of {CI_PATH} runs a suite with MERGE_SHARD, so the pins below probe nothing")
+        return sorted(suites)
+
+    def test_every_sharded_suite_is_heavy(self):
+        heavy = list(self.selector_module().HEAVY)
+        missing = [s for s in self.sharded_suites() if not covers(heavy, s)]
+        self.assertEqual(missing, [], f"{CI_PATH} runs these suites with MERGE_SHARD, and the selector's HEAVY does not name them: {missing}")
+
+    def test_every_sharded_suite_is_class_units_or_plain_heavy(self):
+        mod = self.selector_module()
+        whole = list(mod.PLAIN_HEAVY)
+        missing = [s for s in self.sharded_suites() if s != mod.CLASS_UNIT_SUITE and not covers(whole, s)]
+        self.assertEqual(missing, [], f"these MERGE_SHARD suites are neither CLASS_UNIT_SUITE nor in PLAIN_HEAVY: {missing}")
 
 
 class MutateEntrySelection(SelectorBase):
@@ -2990,6 +3108,215 @@ class MergedCheckoutBase(SelectorBase):
         r, outputs = self.select(repo, sha, out)
         self.assertIn(f"touched {POSIX_PATH}", r.stdout, f"the selector did not read the edited suite {POSIX_PATH}, so this case probes nothing")
         self.assertEqual(r.returncode, 0, f"the touched job exited {r.returncode}, not 0, on a call only main added:\n{r.stderr}")
+
+
+class WindowsShardSplit(SelectorBase):
+    """The Windows leg of the draft run, split into shards (owner, 07:56 CST Dec 14 2026: "yeah split them"). Each item of the Windows
+    pick runs in exactly one shard, balanced by seconds from the seconds table. A class unit whose `windows_units` row has `parts` runs
+    as `unit::i/parts` items. Each case gives the module a fixture table through `split`, never the real one."""
+
+    TABLE = {
+        "windows_unlisted_s": 60,
+        "files": {},
+        "windows_units": {"merge/test_merge.py::RedMainBrake": {"s": 1620, "parts": 2},
+                          "merge/test_merge.py::GhHalf": {"s": 900, "parts": 3}},
+    }
+    FILES = ["lint/test_w%02d.py" % i for i in range(9)]
+    UNITS = ["merge/test_merge.py::RedMainBrake", "merge/test_merge.py::GhHalf"]
+    HALVES = ["merge/test_merge.py::RedMainBrake::1/2", "merge/test_merge.py::RedMainBrake::2/2",
+              "merge/test_merge.py::GhHalf::1/3", "merge/test_merge.py::GhHalf::2/3", "merge/test_merge.py::GhHalf::3/3"]
+
+    def use_table(self, table_text=None):
+        """-> the module, with its SECONDS_TABLE set to a fixture written from `table_text` (the TABLE dict as JSON when None)."""
+        module = self.selector_module()
+        table = os.path.join(tempfile.mkdtemp(dir=self.run_dir), "suite-seconds.json")
+        with open(table, "w", encoding="utf-8") as f:
+            f.write(json.dumps(self.TABLE) if table_text is None else table_text)
+        module.SECONDS_TABLE = table
+        return module
+
+    def split(self, picks, table_text=None):
+        """-> (items, entries): windows_items and windows_entries of the module for `picks`, read from the fixture table."""
+        module = self.use_table(table_text)
+        items = module.windows_items(picks)
+        return items, module.windows_entries(items)
+
+    def test_every_windows_item_runs_in_exactly_one_shard(self):
+        """Fourteen items (nine files and the five halves of two split classes) over the shards: each item is in exactly one shard, and
+        every shard is used. More items than shards still lands each item in some shard."""
+        items, entries = self.split(self.FILES + self.UNITS)
+        held = [f for e in entries for f in json.loads(e["files"])]
+        self.assertEqual(sorted(held), sorted(items), f"the shards do not hold each item exactly once: {held}")
+        self.assertEqual(len(entries), self.selector_module().WINDOWS_SHARDS, "fourteen items do not fill every Windows shard")
+
+    def test_a_split_class_gives_one_item_per_half_keyed_unit_i_n(self):
+        items, _ = self.split(self.UNITS)
+        self.assertEqual(sorted(items), sorted(self.HALVES), f"the split classes are not the halves their rows give, keyed unit::i/n: {sorted(items)}")
+
+    def test_a_class_the_table_does_not_split_stays_one_whole_item(self):
+        unit = "merge/test_merge.py::Plain"  # no row in the table: one item, the class itself, with no ::i/n
+        items, _ = self.split([unit])
+        self.assertEqual(sorted(items), [unit], f"a class with no parts row is not one whole item: {sorted(items)}")
+
+    def test_the_longest_item_takes_a_shard_alone_and_the_rest_fill_the_lightest(self):
+        """Balance by seconds: the longest item goes first into the lightest shard. The fixture has one more item than shards, and each of
+        its three lookups sets a weight: a class unit's `windows_units` row (1620 s), a file's `files` row (1000 s) and an unlisted entry
+        (`windows_unlisted_s`, 1200 s). Each lookup moves a shard boundary, so a mutant of any one fails here."""
+        n = self.selector_module().WINDOWS_SHARDS
+        heavy, big = self.UNITS[0], "lint/test_big.py"
+        # The lights sort after the heavy unit, so a heavy unit that lost its weight would be placed last and share a shard.
+        lights = ["merge/test_merge.py::Zl%02d" % i for i in range(n - 1)]
+        table = {"windows_unlisted_s": 1200, "files": {big: {"s": 1000}}, "windows_units": {heavy: {"s": 1620, "parts": 1}}}
+        _, entries = self.split([heavy, big] + lights, json.dumps(table))
+        shards = sorted(sorted(json.loads(e["files"])) for e in entries)
+        expected = sorted([[heavy], sorted([big, lights[0]])] + [[light] for light in lights[1:]])
+        self.assertEqual(shards, expected, f"the shards are not the balance by seconds (longest first, into the lightest): {shards}")
+
+    def test_an_unreadable_seconds_table_exits_1_for_a_windows_pick(self):
+        for label, text in (("not JSON", "{ not json"), ("a JSON list, not an object", "[]"), ("no windows_unlisted_s key", '{"files": {}, "windows_units": {}}')):
+            with self.subTest(table=label):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+                    self.split(self.FILES[:1], text)
+                self.assertEqual(cm.exception.code, 1, f"an unreadable seconds table ({label}) did not exit 1 for a Windows pick")
+                self.assertIn("cannot read", err.getvalue(), f"the exit does not name the unreadable table ({label}): {err.getvalue()!r}")
+
+    def test_a_picked_entry_with_a_bad_row_exits_1(self):
+        cases = (
+            ("a zero seconds row", ["lint/test_w00.py"], {"files": {"lint/test_w00.py": {"s": 0}}}),
+            ("a boolean seconds row", ["lint/test_w00.py"], {"files": {"lint/test_w00.py": {"s": True}}}),
+            ("parts on a file", ["lint/test_w00.py"], {"files": {"lint/test_w00.py": {"s": 60, "parts": 2}}}),
+            ("zero parts on a class unit", [self.UNITS[0]], {"windows_units": {self.UNITS[0]: {"s": 60, "parts": 0}}}),
+        )
+        for label, picks, rows in cases:
+            with self.subTest(row=label):
+                table = {"windows_unlisted_s": 60, "files": {}, "windows_units": {}}
+                table.update(rows)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+                    self.split(picks, json.dumps(table))
+                self.assertEqual(cm.exception.code, 1, f"the bad row ({label}) did not exit 1 for its Windows pick")
+                self.assertIn("the Windows split is unknown", err.getvalue(), f"the exit does not name the bad row ({label}): {err.getvalue()!r}")
+
+    def test_an_empty_windows_pick_does_not_read_the_table(self):  # the empty state: a broken table fails no run with nothing to run
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err):
+                items, entries = self.split([], "{ not json")
+        except SystemExit as e:
+            self.fail(f"an empty Windows pick exited {e.code} on a broken seconds table, so a run with nothing to run goes red: {err.getvalue()!r}")
+        self.assertEqual((items, entries), ({}, []), "an empty Windows pick did not give an empty pick")
+
+    def test_write_outputs_gives_each_half_its_units_command(self):
+        """The Windows command map keys each half `unit::i/n` with the command its unit's run line names, so the run step finds the command
+        of the item it runs (lane-touched-tests.yml reads commands_windows per item)."""
+        module = self.use_table()
+        unit = self.UNITS[0]
+        halves = [f"{unit}::1/2", f"{unit}::2/2"]
+        printed = io.StringIO()
+        with mock.patch.dict(os.environ), contextlib.redirect_stdout(printed):
+            os.environ.pop("GITHUB_OUTPUT", None)  # unset, so write_outputs prints its lines
+            module.write_outputs([unit], [], {"windows": {unit: "python3"}, "macos": {}})
+        outputs = dict(line.split("=", 1) for line in printed.getvalue().splitlines() if "=" in line)
+        self.windows_shards(outputs, halves)
+        commands = self.commands_of(outputs, "commands_windows")
+        self.assertEqual({item: commands.get(item) for item in halves}, {item: "python3" for item in halves},
+                         f"commands_windows does not name each half's command from its unit's run line: {commands}")
+
+
+SHARD_CLASSES = {"Halves": ["test_a", "test_b", "test_c", "test_d", "test_e"], "Solo": ["test_only"]}
+
+
+def shard_fixture_text(with_main=True):
+    """A test file with a five-test class Halves and a one-test class Solo. Each test appends its own name to $SHARD_RECORD, so the record
+    names the tests a run ran. `with_main=False` writes the file with no unittest.main."""
+    lines = ["import os", "import unittest", "", "", "def note(name):",
+             "    with open(os.environ['SHARD_RECORD'], 'a', encoding='utf-8') as f:", "        f.write(name + '\\n')", ""]
+    for cls, tests in SHARD_CLASSES.items():
+        lines += ["", f"class {cls}(unittest.TestCase):"]
+        for test in tests:
+            lines += [f"    def {test}(self):", f"        note('{cls}.{test}')"]
+    lines += ["", ""]
+    if with_main:
+        lines += ['if __name__ == "__main__":', "    unittest.main()", ""]
+    return "\n".join(lines)
+
+
+CLASS_SHARD = os.path.join(HERE, "..", ".github", "scripts", "class-shard.py")  # the Windows step's runner for one shard of a class unit
+SHARDS_PY = os.path.join(HERE, "..", "testing", "shards.py")  # the one shard helper, which class-shard.py and MERGE_SHARD both use
+
+
+class ClassShardRunner(SelectorBase):
+    """class-shard.py (the Windows step's runner for a `path::Class::i/n` unit) runs one half of a class through the one shard helper, the
+    same select_shard that testing/shards.py gives MERGE_SHARD. Each case runs the real script on a fixture test file in its own run folder."""
+
+    def write_fixture(self, with_main=True):
+        path = os.path.join(tempfile.mkdtemp(dir=self.run_dir), "test_shard_fixture.py")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(shard_fixture_text(with_main))
+        return path
+
+    def run_class_shard(self, fixture, cls, shard):
+        """-> (the process, the names of the tests it ran). The run's folder is new, so its record holds this run only."""
+        folder = tempfile.mkdtemp(dir=self.run_dir)
+        env = dict(os.environ, SHARD_RECORD=os.path.join(folder, "record.txt"))
+        r = subprocess.run([sys.executable, CLASS_SHARD, fixture, cls, shard], cwd=folder, env=env, capture_output=True, text=True,
+                           timeout=120)
+        record = env["SHARD_RECORD"]
+        names = []
+        if os.path.isfile(record):
+            with open(record, encoding="utf-8") as f:
+                names = f.read().splitlines()
+        return r, names
+
+    def helper_names(self, fixture, cls, shard):
+        """The names the shared select_shard (testing/shards.py) keeps of the class, for `shard`, in the order a run would run them."""
+        spec = importlib.util.spec_from_file_location("shards_helper", SHARDS_PY)
+        shards = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(shards)
+        spec = importlib.util.spec_from_file_location("shard_fixture", fixture)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        suite = unittest.TestLoader().loadTestsFromTestCase(getattr(module, cls))
+        return [f"{t.__class__.__name__}.{t._testMethodName}" for t in shards.iter_tests(shards.select_shard(suite, shard, "MERGE_SHARD"))]
+
+    def test_the_two_halves_of_a_class_run_each_test_once_between_them(self):
+        fixture = self.write_fixture()
+        first_run, first = self.run_class_shard(fixture, "Halves", "1/2")
+        second_run, second = self.run_class_shard(fixture, "Halves", "2/2")
+        self.assertEqual((first_run.returncode, second_run.returncode), (0, 0), f"a half exited non-zero:\n{first_run.stderr}{second_run.stderr}")
+        self.assertFalse(set(first) & set(second), f"the halves both run a test: {first} and {second}")
+        self.assertEqual(sorted(first + second), sorted("Halves." + t for t in SHARD_CLASSES["Halves"]),
+                         "the two halves do not run every test of the class between them")
+
+    def test_each_half_is_the_half_the_shared_shard_helper_keeps(self):
+        fixture = self.write_fixture()
+        for shard in ("1/2", "2/2"):
+            with self.subTest(shard=shard):
+                run, got = self.run_class_shard(fixture, "Halves", shard)
+                self.assertEqual(run.returncode, 0, f"class-shard exited {run.returncode} on {shard}:\n{run.stderr}")
+                want = self.helper_names(fixture, "Halves", shard)
+                self.assertEqual(got, want, f"class-shard ran {got} for {shard}; the shard helper that MERGE_SHARD uses keeps {want}")
+
+    def test_a_bad_shard_value_runs_nothing_and_says_so(self):
+        fixture = self.write_fixture()
+        for bad in ("3/2", "0/2", "x", "1/0", ""):
+            with self.subTest(shard=bad):
+                run, ran = self.run_class_shard(fixture, "Halves", bad)
+                self.assertNotEqual(run.returncode, 0, f"class-shard exited 0 on the shard {bad!r}")
+                self.assertIn("Nothing ran", run.stderr, f"class-shard did not refuse the shard {bad!r} with its message: {run.stderr!r}")
+                self.assertEqual(ran, [], f"class-shard ran tests on the bad shard {bad!r}: {ran}")
+
+    def test_a_shard_that_holds_no_test_runs_nothing(self):
+        run, ran = self.run_class_shard(self.write_fixture(), "Solo", "2/2")
+        self.assertNotEqual(run.returncode, 0, "class-shard exited 0 on a shard of a one-test class that holds no test")
+        self.assertIn("holds no test", run.stderr, f"class-shard did not name the empty shard: {run.stderr!r}")
+        self.assertEqual(ran, [], f"class-shard ran a test in the empty shard: {ran}")
+
+    def test_a_file_with_no_unittest_main_exits_nonzero(self):
+        run, _ = self.run_class_shard(self.write_fixture(with_main=False), "Halves", "1/2")
+        self.assertNotEqual(run.returncode, 0, "class-shard exited 0 on a file that runs no unittest.main, so no test ran")
+        self.assertIn("ran no unittest.main", run.stderr, f"class-shard did not name the file with no unittest.main: {run.stderr!r}")
 
 
 if __name__ == "__main__":

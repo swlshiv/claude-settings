@@ -19,6 +19,7 @@ import subprocess
 import sys
 import unittest
 import uuid
+from unittest import mock
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.dirname(HERE)
@@ -39,11 +40,11 @@ SAMPLE = ("shared_names.py git_reads.py question_form.py own_session.py precompa
 SORT_A, SORT_B = "zz_sort_a.py", "zz_sort_b.py"  # two hooks files for the order cases: each is a real file, so no other cause fails
 INSTALL_SH = "install.sh"
 CI_SCOPE = os.path.join(".github", "scripts", "ci-scope.sh")
-FIXTURE_DIRS = ("hooks", "lint", "testing", os.path.join(".github", "scripts"))
+FIXTURE_DIRS = ("bin", "hooks", "lint", "testing", os.path.join(".github", "scripts"))  # bin: the check's hang stop loads bin/verdict
 FIXTURE_FILES = ("install.sh", "landed-dirs.txt")
 TIMEOUT = 300  # hang guard: the guard-set cases run in about 5 s
 SUITE = os.path.join("hooks", "test_install_src.sh")
-HANG_SUITE = "#!/bin/sh\nexec sleep 60\n"  # runs 60 s, so a cap of 1 s always ends it first
+HANG_SUITE = "#!/bin/sh\nexec sleep 60\n"  # silent and idle for 60 s, so the hang stop at 1 s (VERDICT_HANG_SECONDS) ends it first
 # A suite whose every guard-set case passes at once. A case about the manifest's form, the readers or a copied list runs the check with
 # it, so the only cause of a red verdict is the one the case names, and the run skips the suite's own 5 s.
 PASSING_SUITE = "#!/bin/sh\n" + "".join("echo 'ok   - guardset%d: fake'\n" % n for n in range(1, 21))
@@ -79,10 +80,10 @@ def run_command(command, cwd):
     return done.returncode, done.stdout + done.stderr
 
 
-def make_fixture(name, probe=False, drop_case=None, suite=None, cap=None, manifest=0, edits=(), files=None):
+def make_fixture(name, probe=False, drop_case=None, suite=None, manifest=0, edits=(), files=None):
     """A git-initialised copy of the guard-set tree, built from disk. `probe` adds one flat module that a guard
     file imports and no list names. `drop_case` takes one `run <case>` line out of the case list, so it never runs.
-    `suite` replaces the text of the suite file, and `cap` sets the check's TIMEOUT to that many seconds.
+    `suite` replaces the text of the suite file.
     `manifest` changes hooks/guard-set.txt: a function from its text ("" when the tree has none) to the new text, or None
     to remove it. `edits` is (path, function) pairs: each function turns that file's text into the text written back,
     read and written with no line-end change. `files` maps a new path to its text."""
@@ -112,14 +113,6 @@ def make_fixture(name, probe=False, drop_case=None, suite=None, cap=None, manife
     if suite is not None:
         with open(os.path.join(root, SUITE), "w", encoding="utf-8") as fh:
             fh.write(suite)
-    if cap is not None:
-        path = os.path.join(root, CHECK)
-        with open(path, encoding="utf-8") as fh:
-            text, n = re.subn(r"^TIMEOUT = \d+", "TIMEOUT = %d" % cap, fh.read(), flags=re.M)
-        if n != 1:
-            raise AssertionError("the check holds `TIMEOUT = <n>` %d times, want once" % n)
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(text)
     for rel, text in (files or {}).items():
         with open(os.path.join(root, rel), "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
@@ -229,9 +222,11 @@ class GuardSetCheck(Base):
         self.assertEqual(code, 1, "the step exits %d when guardset7 never runs, want 1:\n%s" % (code, tail(out)))
         self.assertIn("guardset7", out, "the output does not name guardset7:\n%s" % tail(out))
 
-    def test_a_suite_past_its_cap_exits_one_and_says_it_did_not_finish(self):
+    def test_a_suite_the_hang_stop_ends_exits_one_and_says_it_did_not_finish(self):
+        # The hang stop reads VERDICT_HANG_SECONDS (decision hang-stop): 1 s ends the silent suite long before its 60 s.
         _, command = self.locate()
-        code, out = run_command(command, make_fixture("hang", suite=HANG_SUITE, cap=1))
+        with mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "1"}):
+            code, out = run_command(command, make_fixture("hang", suite=HANG_SUITE))
         self.assertEqual(code, 1, "the step exits %d when the suite runs past its cap, want 1:\n%s" % (code, tail(out)))
         self.assertIn("did not finish", out, "the output does not say the suite did not finish:\n%s" % tail(out))
 

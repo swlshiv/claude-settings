@@ -234,6 +234,7 @@ def decide(case):
     env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
     # The desktop host's own id would resolve `self` in every case that names none, so it is dropped here too. A case that
     # resolves self by the host id sets it through `env`.
+    # The session-link rule (pr-create-session-link) reads the same id, so a case that names one for it sets it the same way.
     env.pop("CLAUDE_CODE_HOST_SESSION_ID", None)
     # The home clone that other-checkout's stranded-cwd act reads from CLAUDE_PROJECT_DIR. The runner's own
     # value would reach every case, so it is dropped here, and a case that names one sets it through `env`.
@@ -341,7 +342,9 @@ def _judged(case, command, payload, env):
 
 
 def read_decision(stdout):
-    """The (decision, reason) a guard run printed. Empty output is an allow."""
+    """The (decision, reason) a guard run printed. Empty output is an allow. A line that holds updatedInput and no
+    permissionDecision is an allow whose reason is the line itself: the spawn hook's fill of a call's model and effort
+    (decision agent-model-cap), so a case that must be silent still sees a rewrite, and a case that allows reads it as allowed."""
     out = stdout.strip()
     if not out:
         return "allow", ""
@@ -350,6 +353,8 @@ def read_decision(stdout):
         if parsed.get("decision") == "block":   # a SubagentStop block, not a PreToolUse answer
             return "deny", parsed["reason"]
         block = parsed["hookSpecificOutput"]
+        if "updatedInput" in block and "permissionDecision" not in block:
+            return "allow", out
         return block["permissionDecision"], block["permissionDecisionReason"]
     except Exception:
         return "unparsable", out[:200]

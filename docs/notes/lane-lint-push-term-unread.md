@@ -1,0 +1,1 @@
+- lane-lint-push-term-unread: `bin/ci-job` `condition` cannot read `github.event_name != 'push'`, so lane lint reports unknown for a picked suite step whose `if:` holds that term, such as the guard progress beat suite. Read on origin/main. Seen: 2026-12-19 x1

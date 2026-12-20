@@ -1,0 +1,1 @@
+- session-line-missing-pins: no case in `tests/guard/s43725-pr-create-session-link.py` pins the quoted-string, comment or PowerShell forms of a create, and the allow controls for a desktop session do not cover them. Decision `pr-create-session-link`. Seen: 2026-12-13 x1

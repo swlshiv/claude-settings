@@ -37,7 +37,11 @@ Cost: this module keeps no process and writes no file. It keeps one timer thread
 (one ls-tree, one cat-file --batch). step_records starts one cat-file --batch and that one timer. open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
-rev-parse, to tell a missing ref from a lost commit or tree. A missing ref, a missing folder or a failed git start
+rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch and ruling_file_count
+one ls-tree. step_folder reads one env value. folder_step_files starts
+no process: it lists its folder once and reads each `*.json` file in it. has_step starts none: one stat. record_refs reads the repo's layout extras file and
+starts no git; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_slug and ruling_path read
+nothing. A missing ref, a missing folder or a failed git start
 gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
 commit is missing, at most one `git fetch origin roadmap` per process (timeout GIT_TIMEOUT, output kept on stderr).
 
@@ -47,6 +51,7 @@ lifted_guards skip it, even when it lists a guard ref.
 """
 import json
 import os
+import posixpath
 import re
 import shlex
 import signal
@@ -73,6 +78,7 @@ MAIN_REF = "origin/main"
 STORE_DIR = "roadmap/rulings/"
 STEP_DIR = "roadmap/data/steps/"  # one JSON file per roadmap step on STORE_REF; its `status` is "done" once landed
 STEP_SLUG = re.compile(r"^[\w.-]+$")
+STEP_FOLDER_ENV = "ROADMAP_STEPS_FOLDER"  # names a checkout's copy of the step folder, for a reader that starts no git
 RULE_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 STATUSES = ("open", "closed")
 REQUIRED = ("id", "at", "ruling", "source")
@@ -103,6 +109,7 @@ CAUSE_NO_LOG = "git log of the store failed (a lost commit in its history, or gi
 CAUSE_ERROR = "an error while reading the store"
 
 
+REF_LINE = re.compile(r"^[^:]+:" + re.escape(STORE_DIR) + r"([^:/]+)\.json:(.*)$")  # <ref>:<path>:<line>
 SHA = re.compile(r"[0-9a-f]{40}")  # a full commit id: the only commit a read may be held for, since a ref can move
 
 
@@ -145,6 +152,16 @@ def _batch_blobs(repo_dir, specs, missing=None, failed=None):
         elif missing is not None and head[-1:] == [b"missing"]:
             missing.append(spec)
     return found
+
+
+def ruling_path(rid):
+    """The path in the store's tree of the file of ruling `rid`."""
+    return STORE_DIR + rid + ".json"
+
+
+def has_ruling(commit, rid, run):
+    """True when `commit` holds the file of ruling `rid`. `run(argv)` is the caller's git start: it returns (exit code, text)."""
+    return run(["cat-file", "-e", commit + ":" + ruling_path(rid)])[0] == 0
 
 
 def parse_at(value):
@@ -655,6 +672,45 @@ def step_statuses(repo_dir, slugs):
     return found
 
 
+def step_blob(repo_dir, ref, slug):
+    """The bytes of the step file of `slug` at `ref`, or None when the file or the ref is missing, or git fails.
+    The caller checks the slug against STEP_SLUG."""
+    spec = "%s:%s%s.json" % (ref, STEP_DIR, slug)
+    return _batch_blobs(repo_dir, [spec]).get(spec)
+
+
+def step_folder():
+    """The folder STEP_FOLDER_ENV names, or None when it is unset or empty."""
+    return os.environ.get(STEP_FOLDER_ENV) or None
+
+
+def has_step(folder, slug):
+    """True when os.path.exists finds `<slug>.json` in `folder`, so the disk's own case and link rules decide."""
+    return os.path.exists(os.path.join(folder, slug + ".json"))
+
+
+def folder_step_files(folder):
+    """[(slug, parsed JSON value or None, error text or None)] for each `*.json` file in `folder`, in file-name order. A file
+    that cannot be opened or parsed gives its error text. A listing that fails raises OSError."""
+    found = []
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith(".json"):
+            continue
+        slug = name[:-len(".json")]
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                found.append((slug, json.load(handle), None))
+        except (OSError, ValueError) as err:
+            found.append((slug, None, str(err)))
+    return found
+
+
+def ruling_file_count(repo_dir, ref):
+    """How many `*.json` names the ruling folder lists at `ref`, read or not; 0 when git fails."""
+    code, listing = _git(repo_dir, ["ls-tree", "-z", "--name-only", ref, STORE_DIR])
+    return sum(name.endswith(b".json") for name in listing.split(b"\0")) if code == 0 else 0
+
+
 def _tree_names(body, hash_size):
     """(name, hex sha) for each file entry of a raw git tree object: no subtree and no gitlink."""
     out, pos = [], 0
@@ -666,6 +722,61 @@ def _tree_names(body, hash_size):
         if mode not in (b"40000", b"160000"):  # a subtree or a submodule is no file
             out.append((name.decode("utf-8", "replace"), sha.hex()))
     return out
+
+
+def record_refs(repo_dir):
+    """((origin ref, local ref), None) for the record branch of repo_dir (lint/layout.py record_branch), or
+    ((), "unreadable: <why>") when its key is no branch name or the layout files cannot be read. Starts no git and does
+    not say whether a ref exists."""
+    import layout  # lint/layout.py, the one reader of the record branch key
+    try:
+        branch = layout.record_branch(repo_dir)
+    except (layout.LayoutError, OSError, UnicodeDecodeError) as exc:
+        return (), "unreadable: " + type(exc).__name__
+    return ("refs/remotes/origin/" + branch, "refs/heads/" + branch), None
+
+
+def record_lines(commit, run):
+    """([[path, line number, stripped text], ...], None) for every line of the step folder and the ruled store at
+    `commit`, or (None, reason). `run(argv)` is the caller's child start: it returns a CompletedProcess with text
+    stdout, or a reason string."""
+    done = run(["git", "grep", "-n", "-e", "", commit, "--", STEP_DIR.rstrip("/"), STORE_DIR])
+    if isinstance(done, str):
+        # git grep exits 1 when the folders hold no line: that is a read with no row, not a gap
+        return ([], None) if done.endswith("exited 1") else (None, done)
+    rows = []
+    for line in done.stdout.splitlines():
+        _, _, rest = line.partition(":")  # `<commit>:<path>:<line>:<text>`
+        path, _, rest = rest.partition(":")
+        number, _, text = rest.partition(":")
+        rows.append([path, number, text.strip()])
+    return rows, None
+
+
+def ruling_ref_lines(refs, run):
+    """([(ruling id, line text), ...], None) for every `"ref":` line of the ruled store on each of `refs`, through one
+    git grep, or (None, reason). The file stem is the ruling id. `run(argv)` is the caller's child start: it returns a
+    CompletedProcess with text stdout and stderr, or a reason string. Every ref in `refs` must resolve."""
+    done = run(["git", "grep", "-I", "--no-color", "-e", '"ref":', *refs, "--", STORE_DIR.rstrip("/")])
+    if isinstance(done, str):
+        return None, done
+    # Exit 1 with no stderr is "no ref lines". Exit 1 with stderr is a blob git could not read.
+    if done.returncode not in (0, 1) or done.stderr.strip():
+        return None, "unreadable: git grep exit %d: %s" % (done.returncode, " ".join(done.stderr.split())[:120])
+    rows = []
+    for line in done.stdout.splitlines():
+        match = REF_LINE.match(line)
+        if not match:
+            return None, "unreadable: odd git grep line"
+        rows.append((match.group(1), match.group(2)))
+    return rows, None
+
+
+def step_slug(path):
+    """The step id of `path`, its file name without the extension, when it is under STEP_DIR, else None."""
+    if not path.startswith(STEP_DIR):
+        return None
+    return posixpath.splitext(posixpath.basename(path))[0]
 
 
 def step_records(repo_dir, timeout=GIT_TIMEOUT):
@@ -708,11 +819,10 @@ def step_texts(repo_dir, timeout=GIT_TIMEOUT):
 def _read_step_bytes(repo_dir, timeout):
     """({file name: raw bytes}, state) for each `*.json` file in STEP_DIR on origin's record branch: the one reader
     below step_records and step_texts. state is as step_records gives it; the dict is empty unless it is "ok"."""
-    import layout  # lint/layout.py, the one reader of the record branch key
-    try:
-        ref = "refs/remotes/origin/" + layout.record_branch(repo_dir)
-    except (layout.LayoutError, OSError, UnicodeDecodeError) as exc:
-        return {}, "unreadable: " + type(exc).__name__
+    refs, why = record_refs(repo_dir)
+    if why:
+        return {}, why
+    ref = refs[0]
     env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
     try:
         proc = _nowindow.Popen(["git", "-C", repo_dir, "cat-file", "--batch"], stdin=subprocess.PIPE,
