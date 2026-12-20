@@ -1,0 +1,1 @@
+- typed-time-review-nits: PR 5149 (guard refuses a typed header time): five new cases in `tests/guard/s15303-message-time-matches-clock.py` carry no `Case:` tag, because `case-new-searched` refused them (logged as a false alarm); commit 166f94e6afc says its lacks check still passes on main, and it goes red there. Seen: 2026-12-20 x1

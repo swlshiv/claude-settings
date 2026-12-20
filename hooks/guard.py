@@ -2505,7 +2505,7 @@ def judge(payload) -> None:
         if agent_send and agent_send[0] == "deny":
             refuse(tool, "deny", "sendmessage-session-id", SENDMESSAGE_AGENT_REASON, agent_send[1])
 
-    # A send_message whose header stamp is off the clock (rule message-time-matches-clock).
+    # A send call whose header time is off the clock or typed by hand (rule message-time-matches-clock).
     stamped = header_time_hit(tool, tool_input)
     if stamped:
         refuse(tool, "deny", "message-time-matches-clock", stamped[1], stamped[0])
