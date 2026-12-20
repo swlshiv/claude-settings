@@ -50,7 +50,7 @@ HELD_PLATFORMS = ()
 HOLD_OFF = "MAILBOX_HOLD_OFF"
 NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says "[remote rejected]" and is not retried
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
-WAIT_INTERVAL = 30  # `mail wait`: the poll gap. A wait has no default time cap: its session's liveness ends it.
+WAIT_INTERVAL = 30  # time-pinned-ok: the poll gap, chosen from a measured ls-remote (decision session-messages); a wait has no default time cap
 NO_DEADLINE = 10 ** 12  # a lock's deadline when no --max-seconds was given: finite, so the lock stays valid JSON
 BODY_LIMIT = 160  # characters of a message's first body line that the wake line shows
 WAKE_MAX_NAMED = 5  # time-pinned-ok: only how many new messages one poll names in full, then one "showing K of N" line
