@@ -1,1 +1,1 @@
-- page-behind-main: a session hook reported the published page behind main's skills/waiting-page/page.html; its writer republishes it (skill waiting-page). Unverified by the reporting lane. Decision: none. Seen: 2026-12-20 x1
+- page-behind-main: at 02:27 CST Dec 20 a session's prompt said the page was published from another version of `page.html` than main's. The session was limited to messaging triage and did not tell the page writer. Seen: 2026-12-20 x1
