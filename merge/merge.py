@@ -7212,8 +7212,9 @@ HEAD_MOVED = "the head of #{n} moved since the owner's yes was relayed, so that 
 
 BATCH_RUNNER_NEEDS_HEAD = "the merge needs the head the CI ran on, so pass it with the --head flag (decision auto-mode-owner-acts, a merge runs on the head its CI ran on). Nothing was claimed or pushed."
 
-def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=None, red_ok="", expected_head=None, linted_head=None, express=False, lint_proof=None):
-    """`lint_proof`: a callable(info) -> True when a lane-lint PASS holds for that live head (lint_proves_head), None for a host that reads no comments. It is asked
+def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=None, red_ok="", expected_head=None, linted_head=None, express=False, lint_proof=None, draft_refusal=None):
+    """`draft_refusal`: a callable(info) -> why this session may not run the records step on a draft seen after the first read, or None (draft_records_refusal).
+    `lint_proof`: a callable(info) -> True when a lane-lint PASS holds for that live head (lint_proves_head), None for a host that reads no comments. It is asked
     only when the head's own run is still pending: a PASS lifts a pending run, and main's run after the merge is the check
     (a red main's revert or fix is the top lane, and a PR may merge onto it: decision no-merge-onto-red-main). A finished red run and a PASS for another head are never lifted. A red main gates no PASS: it lifts a pending head as a green main does."""
     m = cfg.get("merge", {})
@@ -7254,6 +7255,9 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             if token is not None:
                 lock.release(base, token)  # the draft step takes no lock, and its ready checks wait on the CPU with no time cap, longer than LOCK_TTL_SECONDS: no wait runs under the lock
             token = host.before_wait = None
+            why = draft_refusal(info) if draft_refusal else None  # the step marks the pull request ready, so the draft rule is judged on this read too
+            if why:
+                raise Stop(why + " " + ROLE_CITE)
             return draft_step(root, cfg, n, host, info)
         host.required_names()  # an empty or unreadable list stops here, before anything is pushed
         queue = getattr(host, "queue_rule", lambda: None)()  # the base's merge_queue rule, or None: under one the merge call is an enqueue, never the PUT. A failed read stops here, before any push
@@ -9720,7 +9724,7 @@ def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
     if not in_repo:
         return "a session with this merge role merges pull requests in this repo only. Hand the pull request to the batch runner. Nothing was claimed or pushed."
     if marking_ready and info["branch"] not in lane_head_refs(record["step"]):
-        return "this session may merge only the pull request its own step carries, and this one has another head. Hand it to the batch runner. Nothing was claimed or pushed."
+        return "this session may act only on the pull request its own step carries, and this one has another head. Hand it to the batch runner. Nothing was claimed or pushed."
     if info["draft"] and not marking_ready:
         return "this session may merge only a ready pull request, and this one is a draft. Its own lane marks it ready, with the ready flag of this tool. Nothing was claimed or pushed."
     return None
@@ -9754,16 +9758,33 @@ def own_session_link(body):
     own = remote_session_id()
     return bool(own) and own in re.findall(r"https://claude\.ai/code/(session_[A-Za-z0-9_-]+)", body or "", re.ASCII)
 
+def standing_draft_refusal(info):
+    """-> why a standing session may not run the records step on `info`'s draft, or "". That step marks the pull request ready, so only the session's own draft passes (own_session_link)."""
+    if info["draft"] and not own_session_link(info.get("body")):
+        return "this session did not open this pull request, so it may not merge it while it is a draft."
+    return ""
+
+def draft_records_refusal(info, h, repo_dir=None):
+    """-> why this cloud session may not run the records step on a draft that a confirm meets after its first read, or None. It is the first read's draft rule,
+    judged on the later read: a lane never may (lane_own_pr_refusal), a standing session only on its own (standing_draft_refusal). A batch runner and a computer may."""
+    if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
+        return None
+    if read_merge_role(repo_dir) == STANDING_ROLE:
+        why = standing_draft_refusal(info)
+        return why and why + " Nothing was claimed or pushed."
+    return lane_own_pr_refusal(info, h, repo_dir=repo_dir)
+
 def standing_refusal(h, n, info, head, main=None, claims=None):
     """-> why a standing session may not merge pull request `n`, or "" when it may (ruling own-tiny-fixes-b). A ready pull request may be any session's
-    (owner, 13:01 CST Dec 17, 2026, "any PR, correct."). A draft must be the session's own (own_session_link), because its confirm is the records step,
+    (owner, 13:01 CST Dec 17, 2026, "any PR, correct."). A draft must be the session's own (standing_draft_refusal), because its confirm is the records step,
     which marks it ready. The head's own checks must be green. A pull request past docs needs one passing reviewer record, of any model, on the relayed head `head`,
     read as `merge --reviewed` reads it (live_review_state): a record carries across a clean merge of `main` (the default branch; None reads the host's base) and, with `claims`
     (the stamp config path), a claim commit, never across a conflicted or edited merge (decision pr-review-record).
     No size bound (decision session-tiers). A docs-only one needs no record.
     The text names no tier and no flag, so a lane learns nothing from it (git-remedy-never-names-target)."""
-    if info["draft"] and not own_session_link(info.get("body")):
-        return "this session did not open this pull request, so it may not merge it while it is a draft."
+    why = standing_draft_refusal(info)
+    if why:
+        return why
     files = h.pr_files(n, info.get("changed_files"))
     paths = [p for p, _, _ in files]
     if not paths:
@@ -10505,7 +10526,8 @@ def run_main(argv, host=None, lock=None, hosts=None):
         if a.confirm:
             with release_on_signals():
                 proof = (lambda live: lint_proves_head(h, a.pr, live, root, a.config)) if hasattr(h, "issue_comments") else None  # read in the cloud and on a computer; a scripted host with no comment read reads no comments
-                return confirm(root, cfg, a.config, a.pr, h, lock, a.undo_check_unknown_ok, a.session, info, a.base_red_ok, a.head, checked, a.express, proof) or 0
+                records_rule = lambda live: draft_records_refusal(live, h, a.repo_dir)
+                return confirm(root, cfg, a.config, a.pr, h, lock, a.undo_check_unknown_ok, a.session, info, a.base_red_ok, a.head, checked, a.express, proof, records_rule) or 0
         return (preview(root, cfg, a.config, a.pr, h, lock, info, a.undo_check_unknown_ok)) or 0
     except Stop as e:
         print(f"merge: {e}" + ("" if isinstance(e, (Liftable, Unproven)) else " No override lifts this refusal, because this tool runs after the guard."), file=sys.stderr)

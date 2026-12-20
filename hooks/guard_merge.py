@@ -2586,6 +2586,7 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/lease.py, the one home of the hat names)
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by a cs-step tag of the own record
+# copy-of: merge/merge.py: the guard loads the merge tool only on the paths that need it, never for one constant at import
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges through the merge tool
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge role; merge.py LANE_MERGE_REPO reads the same constant
@@ -3326,8 +3327,8 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
 CREATE_PR_MCP_TOOL = "mcp__github__create_pull_request"
 PR_SESSION_LINK_FMT = "Session: https://claude.ai/code/%s"
 PR_SESSION_LINK_REASON = (
-    "Rule (Git, pr-create-session-link): this pull request's body has no link to this session. The merge tool reads that link to know who may merge, "
-    "and it refuses the merge without it. Remedy: add this line to the body, on its own line, then retry: `%(line)s`. "
+    "Rule (Git, pr-create-session-link): this pull request's body has no link to this session. The merge tool reads that link to tell which session "
+    "opened the pull request: without it, a standing session may not confirm its own draft. Remedy: add this line to the body, on its own line, then retry: `%(line)s`. "
     "(decision pr-create-session-link, a pull request body carries its session's link)"
 )
 
