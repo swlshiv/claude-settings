@@ -867,7 +867,7 @@ jobs:
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     # The old `checks` job, before the split into
     # checks, checks-2 and checks-3, measured n 19 runs, median 38.2 min, slowest 46.4 min (run 46264427148); the per-step medians put this job at about 15 min
-    # with its setup. Unmeasured as a job of its own.
+    # with its setup. Unmeasured as a job of its own, and unmeasured with the Scope differential suite.
     permissions:
       contents: read
       actions: read
@@ -875,7 +875,8 @@ jobs:
     # Every step after setup carries !cancelled(), so a failed step stops none of the later ones and the job ends red with each red
     # step shown (lint/test_checks_step_scope.py KeepRunningAfterFailure). The checkout and setup steps need no such guard.
     steps:
-      # reads history, so depth 0: find_time_pinned.py reads origin/$BASE_REF, and the lint steps diff against the base (decision ci-checkout-cut)
+      # reads history, so depth 0: find_time_pinned.py reads origin/$BASE_REF, test_scope_differential.py exports the base commit and reads the
+      # commit messages since it, and the lint steps diff against the base (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
@@ -960,6 +961,15 @@ jobs:
       - name: Scope detector fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ci_scope.py ')) }}
         run: python3 lint/test_ci_scope.py
+
+      # Head-versus-base over `git ls-files`. No code or suites term: a change to any path can narrow scope, and the suite's own skip rule
+      # reads the scope inputs. A push, daily or dispatch run has no PR or queue base, and an unset base fails, so it names its own head:
+      # base and head then match and the two real-tree cases skip.
+      - name: Scope differential suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          SCOPE_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
+        run: python3 lint/test_scope_differential.py
 
       - name: install.sh shard pins suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_install_src_shards.py ')) }}

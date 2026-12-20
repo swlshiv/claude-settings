@@ -1540,10 +1540,10 @@ class OtherJobEnv(unittest.TestCase):
         self.ci = load_ci_job()
         self.values = {"base": "", "github.base_ref": "", "github.event.pull_request.head.sha": "0" * 40, "github.token": ""}
 
-    def plan_env(self, raw):
-        """(state, env) that plan gives a step whose one env is `raw`, planned as a pull-request run."""
+    def plan_env(self, raw, values=None):
+        """(state, env) that plan gives a step whose one env is `raw`, planned as a pull-request run over `values`."""
         step = "      - name: probe\n        run: true\n        env:\n          X: %s\n\n" % raw
-        state, _detail, _argv, env, _cwd = self.ci.plan(step, True, self.values, os.path.join(HERE, ".."))
+        state, _detail, _argv, env, _cwd = self.ci.plan(step, True, self.values if values is None else values, os.path.join(HERE, ".."))
         return state, env
 
     def test_a_an_env_over_a_needs_or_steps_result_plans_as_a_run_and_reads_empty(self):
@@ -1601,6 +1601,19 @@ class OtherJobEnv(unittest.TestCase):
         """Text that names a needs result inside a string literal is no read of that result, so it never reads the proof."""
         _state, env = self.plan_env("${{ 'needs.%s.result' == 'success' && 'hooks/test_guard.py' || '' }}" % LINUX_GUARD_JOBS[0])
         self.assertNotEqual((env or {}).get("X"), self.PROOF, "a quoted literal naming a needs result reads as the guard proof")
+
+    # GitHub reads an `a || b` chain as its first term with a value, else its last term. The base sha is the chain's first term.
+    BASE_CHAIN = "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}"
+
+    def test_h_a_base_sha_chain_with_a_base_plans_as_a_run_with_the_base_sha(self):
+        base = "b" * 40
+        values = {**self.values, "github.event.pull_request.base.sha": base}
+        self.assertEqual(self.plan_env(self.BASE_CHAIN, values), ("run", {"X": base}),
+                         "a base-sha chain with a base does not plan as a run with the base sha")
+
+    def test_i_a_base_sha_chain_with_no_base_sha_reads_unknown(self):
+        self.assertEqual(self.plan_env(self.BASE_CHAIN), ("unknown", None),
+                         "a base-sha chain with no base sha reads as something other than unknown")
 
 
 class TokenValue(unittest.TestCase):

@@ -114,7 +114,8 @@
 # and github.event_name == 'pull_request' as true only with a base. ${{ github.base_ref }} is --base without
 # its remote; ${{ github.event.pull_request.head.sha }} is CI_JOB_HEAD_SHA when it is set and not blank (the lane lint sets it to the
 # head the branch holds, since its HEAD is a merge commit), else HEAD; ${{ github.event.pull_request.base.sha }} is the commit of --base. No step's env gets
-# CI_JOB_HEAD_SHA. Any other expression makes the step unknown.
+# CI_JOB_HEAD_SHA. An `a || b` chain of these reads as its first term with a value, so a later term it never reaches needs none.
+# Any other expression makes the step unknown.
 # Each step's env sets GITHUB_BASE_REF to that value (the step's own env: wins), as GitHub does on a pull-request run; with no --base it is unset, as off one.
 # A tool is missing when a line's command is not on PATH, or the step exits 127.
 # --step NAME (repeatable) runs only the steps with those names, of any kind, each as a plain run (never with --lint, which
@@ -421,10 +422,19 @@ def other_job_value(expr):
     return "" if not re.sub(r"==|!=|&&|\|\||!|[\s()]", "", OTHER_JOB_REF.sub("", bare)) else None
 
 
+def known_value(expr, values):
+    """One ${{ }} expression's value, or None. A term, or an `a || b` chain read as GitHub reads it: the first term with a value,
+    else the last one. A term the chain reaches that is not in values leaves the expression to other_job_value."""
+    for term in expr.split("||"):
+        value = values.get(term.strip())
+        if value != "":
+            break
+    return other_job_value(expr) if value is None else value
+
+
 def expand(value, values):
-    """value with each known ${{ }} replaced, or None when one is unknown. A ${{ }} that reads only other jobs' results
-    and outputs reads as other_job_value says."""
-    read = {m.group(1): values[m.group(1)] if m.group(1) in values else other_job_value(m.group(1)) for m in EXPR.finditer(value)}
+    """value with each known ${{ }} replaced, or None when one is unknown, each read by known_value."""
+    read = {m.group(1): known_value(m.group(1), values) for m in EXPR.finditer(value)}
     return None if any(v is None for v in read.values()) else EXPR.sub(lambda m: read[m.group(1)], value)
 
 

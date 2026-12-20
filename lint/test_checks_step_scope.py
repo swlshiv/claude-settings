@@ -1775,13 +1775,17 @@ ALWAYS_ON_SUITE_STEPS = {
     "sim-test fixture suite": "a shell suite (lint/test_sim_test.sh), on its own shell_macos flag, not on the suites term",
     "Opt-in CI template fixture suites": "the selector cannot see their helpers: its shell and Node suites run on every run that is not records-only",
 }
-# The Python suite steps that name no suites term either. The selector reads a test file's imports and reads (hooks/mutate_guard.py), so it
-# cannot follow the runner files that lint/test_zero_case_runs.py takes from a list in a loop: a term would skip the step on a queue run
-# that changes one of them. Each name must be a suite step of a split job that runs only Python test files.
+# The Python suite steps that name no suites term either, each with its reason. A loop-read step: the selector reads a test file's imports
+# and reads (hooks/mutate_guard.py), so it cannot follow the runner files that lint/test_zero_case_runs.py takes from a list in a loop; a
+# term would skip the step on a queue run that changes one of them. A whole-tree CI step: it compares the whole tree against its base commit,
+# so it must run on every run that is not records-only. Each name must be a suite step of a split job that runs only Python test files.
 LOOP_READ_SUITE_STEPS = {
     "Zero-case runs suite": "its runner files come from the RUNNERS list in a loop, which the selector cannot follow: it runs on every run that is not records-only",
 }
-UNTERMED_SUITE_STEPS = {**ALWAYS_ON_SUITE_STEPS, **LOOP_READ_SUITE_STEPS}
+WHOLE_TREE_SUITE_STEPS = {
+    "Scope differential suite": "it compares the whole tree against its base commit, so it must run on every run that is not records-only",
+}
+UNTERMED_SUITE_STEPS = {**ALWAYS_ON_SUITE_STEPS, **LOOP_READ_SUITE_STEPS, **WHOLE_TREE_SUITE_STEPS}
 
 
 class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
@@ -1817,8 +1821,8 @@ class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
                 self.assertIn(RECORDS_ONLY_CONDITION, raw, "%s / %r keeps the records-only skip beside its term" % (job, name))
 
     def test_each_always_on_step_is_a_real_suite_step_of_its_kind(self):
-        """A step in ALWAYS_ON_SUITE_STEPS runs a suite that is not Python. A step in LOOP_READ_SUITE_STEPS runs only Python suites. A
-        stale name fails for either set."""
+        """A step in ALWAYS_ON_SUITE_STEPS runs a suite that is not Python. A step in LOOP_READ_SUITE_STEPS or WHOLE_TREE_SUITE_STEPS runs
+        only Python suites. A stale name fails for any of these sets."""
         found = {identity(st): (job, paths) for job, st in self.suite_steps_of_split_jobs() for paths in [suite_paths(st)]}
         for name, reason in UNTERMED_SUITE_STEPS.items():
             with self.subTest(step=name):
@@ -1830,7 +1834,7 @@ class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
                                      "always-on step %r runs only Python test suites %s: the selector sees those, so it takes the term" % (name, paths))
                 else:
                     self.assertTrue(all(python_test_suite(p) for p in paths),
-                                    "loop-read step %r runs a non-Python suite %s: it belongs in ALWAYS_ON_SUITE_STEPS" % (name, paths))
+                                    "step %r runs a non-Python suite %s, outside ALWAYS_ON_SUITE_STEPS: it belongs there" % (name, paths))
 
     def test_every_non_python_suite_step_is_always_on(self):
         for job, st in self.suite_steps_of_split_jobs():
@@ -1840,13 +1844,38 @@ class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
                     self.assertIn(name, ALWAYS_ON_SUITE_STEPS, "%s / %r runs a non-Python suite %s and has no always-on reason" % (job, name, suite_paths(st)))
 
     def test_each_always_on_step_carries_no_suites_term(self):
-        """An always-on step names no suites term: the selector never picks its suites, so a term would skip them on a queue run."""
+        """A step in UNTERMED_SUITE_STEPS names no suites term: the selector never picks its suites, so a term would skip them on a queue run."""
         for job, st in self.suite_steps_of_split_jobs():
             name = identity(st)
             if name in UNTERMED_SUITE_STEPS:
                 with self.subTest(job=job, step=name):
                     raw = value(st, "if") or ""
                     self.assertNotIn("needs.scope.outputs.suites", raw, "%s / %r is always-on and carries a suites term: %r" % (job, name, raw))
+
+
+class ScopeDifferentialStep(unittest.TestCase):
+    """The Scope differential suite compares the whole tree against its base commit, so its if: is the records-only skip alone (no scope
+    flag, no suites term: WHOLE_TREE_SUITE_STEPS), and its env takes the base from the pull request's base sha."""
+
+    NAME = "Scope differential suite"
+    JOB = "checks-3"
+    IF = "!cancelled() && needs.scope.outputs.records_only_skip != 'true'"
+    BASE_CHAIN = "github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha"
+
+    def step(self):
+        text = read_repo(WORKFLOW)
+        st = next((s for s in ws.step_blocks(ws.job_block(text, self.JOB) or "") if identity(s) == self.NAME), None)
+        self.assertIsNotNone(st, "job %s has no step named %r, so this pin reads nothing" % (self.JOB, self.NAME))
+        return st
+
+    def test_the_step_runs_on_every_run_that_is_not_records_only(self):
+        got = unwrap(value(self.step(), "if"))
+        self.assertEqual(got, self.IF, "the step's if: must be exactly the records-only skip, with no scope flag: %r" % got)
+
+    def test_the_step_takes_its_base_from_the_pull_request_base_sha(self):
+        base = unwrap(ws.step_env(self.step()).get("SCOPE_DIFF_BASE"))
+        self.assertIsNotNone(base, "the step has no SCOPE_DIFF_BASE env, so the differential has no base to compare against")
+        self.assertEqual(base, self.BASE_CHAIN, "the step's SCOPE_DIFF_BASE must take the pull request's base, then the merge group's, then this commit, in that order: %r" % base)
 
 
 class HangStopWrap(unittest.TestCase):
