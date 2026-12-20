@@ -129,6 +129,13 @@ bounded_git() {
 # lists none of these is not fetched, since a fetch with no refspec reads the configured wildcard. Only after a good
 # ls-remote and a good (or skipped) fetch, a remote with no main has its stale origin/main deleted, a remote-tracking
 # ref only. An ls-remote or fetch that fails or is killed counts as not run, deletes nothing and is never retried.
+# For the session repo (<dir> is $toplevel, never the pointer clone), the same two calls also carry its record branch,
+# which lint/layout.py beside the hook names (record_branch). The fetch names it only when the ls-remote lists it, and
+# once when it is also main, stable or the HEAD target. No name (no python3, or an extras file that cannot be read or
+# names no branch) means no record branch, with no line printed. A branch origin lacks keeps its local tracking ref.
+# That name costs one python3 start and its one dirname per session start in a git tree with an origin remote, and none
+# elsewhere; it starts no git process and writes no file. The step added about 66 ms (median of 60 runs less an empty
+# sh, Apple silicon Mac at load average 29, Dec 19, 2026). It reads local files only and runs under no watchdog.
 # Bound: each git call has its own CLAUDE_SETTINGS_FETCH_TIMEOUT watchdog, and a failed ls-remote returns before any
 # fetch starts, so the worst case is two bounds per checkout (four when the pointer clone is another checkout).
 # fetch_target is the remote HEAD's target from this call's ls-remote, and fetch_remote_read is 1 when that read ran;
@@ -159,12 +166,16 @@ EOF
   fetch_remote_read=""
   bf_rc=1
   bf_ls="${ss_tmp:+$ss_tmp/ls}"
+  bf_record=""
+  if [ -n "$bf_ls" ] && [ "$bf_dir" = "$toplevel" ] && command -v python3 >/dev/null 2>&1; then
+    bf_record=$(python3 "$(dirname "$0")/../lint/layout.py" record-branch "$toplevel" 2>/dev/null) || bf_record=""
+  fi
   bf_hat_refs=""
   for bf_h in $fetch_hats; do
     bf_hat_refs="$bf_hat_refs refs/heads/lease/$bf_h"
   done
   # $bf_hat_refs is unquoted on purpose: it must split into one ref argument per hat.
-  if [ -n "$bf_ls" ] && bounded_git "$bf_dir" "$bf_ls" ls-remote --symref origin HEAD refs/heads/main refs/heads/stable $bf_hat_refs; then
+  if [ -n "$bf_ls" ] && bounded_git "$bf_dir" "$bf_ls" ls-remote --symref origin HEAD refs/heads/main refs/heads/stable $bf_hat_refs ${bf_record:+"refs/heads/$bf_record"}; then
     fetch_remote_read=1
     # Lines read: "ref: refs/heads/<t> HEAD" for the target, "<sha> refs/heads/main" when main exists and
     # "<sha> refs/heads/stable" when stable exists. The pattern HEAD also matches refs that end in /HEAD, so only the
@@ -172,6 +183,7 @@ EOF
     bf_has_main=""
     bf_has_stable=""
     bf_leases=""
+    bf_has_record=""
     while read -r bf_f1 bf_f2 bf_f3; do
       if [ "$bf_f1" = "ref:" ] && [ "$bf_f3" = HEAD ]; then
         case "$bf_f2" in
@@ -186,6 +198,10 @@ EOF
           refs/heads/lease/?*/*) ;;
           refs/heads/lease/?*) bf_leases="$bf_leases ${bf_f2#refs/heads/lease/}" ;;
         esac
+      fi
+      # Its own test: the record branch may also be main, stable or a lease, which the arms above take.
+      if [ -n "$bf_record" ] && [ "$bf_f1" != "ref:" ] && [ "$bf_f2" = "refs/heads/$bf_record" ] && [ -z "$bf_f3" ]; then
+        bf_has_record=1
       fi
     done <"$bf_ls"
     set --
@@ -203,6 +219,14 @@ EOF
     for bf_hat in $bf_leases; do
       set -- "$@" "+refs/heads/lease/$bf_hat:refs/remotes/origin/lease/$bf_hat"
     done
+    # Last, so one test drops a record branch that a refspec above already names.
+    if [ -n "$bf_has_record" ]; then
+      bf_spec="+refs/heads/$bf_record:refs/remotes/origin/$bf_record"
+      case " $* " in
+        *" $bf_spec "*) ;;
+        *) set -- "$@" "$bf_spec" ;;
+      esac
+    fi
     bf_rc=0
     if [ "$#" -gt 0 ]; then
       bounded_git "$bf_dir" /dev/null fetch --quiet --no-tags origin "$@"
@@ -388,7 +412,7 @@ default_branch="${default_branch#origin/}"
 # are each bounded by a watchdog (bounded_git): a short-lived subshell and
 # a sleep of at most CLAUDE_SETTINGS_FETCH_TIMEOUT seconds; the sleep is killed when git returns first. When the bound
 # hits, the kill reaches only the subshell that runs git, so on bash the git child may finish after the hook
-# exits. It is bounded by git's own run (an ls-remote, or a fetch of up to seven refs) and is never a daemon. No other
+# exits. It is bounded by git's own run (an ls-remote, or a fetch of up to eight refs) and is never a daemon. No other
 # timer. The hook itself keeps no file; that late git writes only its own refs, objects and FETCH_HEAD.
 gm_unref=""
 gm_remote_read=""
