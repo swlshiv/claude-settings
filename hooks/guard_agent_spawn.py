@@ -66,9 +66,10 @@ def step_up_hit(tool: str, tool_input) -> str:
     """The step-up reason for a spawn whose marker and model disagree, or "". Only a line
     that starts with the marker, or the brief's first line, counts. An Agent or Task call with no model comes here filled (spawn_fill); a call
     left with none runs the reviewer's frontmatter haiku, so it is refused on a later-round or fix-verifier brief. A reviewer on either that names Opus
-    passes here and is refused by the Opus ceiling (opus_spawn_hit), so the remedy names Sonnet only (decision agent-model-cap)."""
+    passes here and is refused by the Opus ceiling (opus_spawn_hit), so the reason names Sonnet only (decision agent-model-cap)."""
     if tool in SPAWN_TOOLS and isinstance(tool_input.get("prompt"), str):
-        return step_up_reason(tool_input["prompt"], tool_input.get("subagent_type"), tool_input.get("model"))
+        return step_up_reason(tool_input["prompt"], tool_input.get("subagent_type"), tool_input.get("model"),
+                              agent_call=True)
     if tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
         for prompt, bodies in script_agent_calls(tool_input["script"]):
             keys, unseen = {}, set()
@@ -84,32 +85,46 @@ def step_up_hit(tool: str, tool_input) -> str:
     return ""
 
 
-def step_up_reason(prompt: str, role, model, rounds=None) -> str:
+def step_up_remedy(agent_call, role, prompt, want) -> str:
+    """The sentence after a step-up reason. An Agent or Task call (`agent_call`) names no model: the sentence says to drop
+    the field when the spawn hook fills `want` from a readable record, and else that the hook does not fill it. A Workflow
+    agent() call is never filled, so it names the model."""
+    if not agent_call:
+        return " Spawn it with model %s." % want
+    pointer = pointer_checkout()
+    table = role_model_table(pointer)
+    if table is not None and spawn_row(pointer, role_name(table, role), prompt)[0] == want:
+        return " Drop the model field: the spawn hook fills it."
+    return " The spawn hook does not fill that model for this call."
+
+
+def step_up_reason(prompt: str, role, model, rounds=None, agent_call=False) -> str:
     """The step-up refusal for a brief whose marker and model disagree, or "". The model each marker needs is its round row
     (role_round_model; `rounds` is role_round_table's read, read here when not given). The second round must name its row's model exactly.
     A later round or a fix verifier must not name a model below its row; above it passes here, and the Opus ceiling judges Opus."""
     model = str(model or "").strip().lower()
-    role = role_key(role)
+    spelled, role = role, role_key(role)
     if rounds is None:
         rounds = role_round_table(pointer_checkout())
     named = role_model_rank(model) if model else None
-    drop = " An Agent call may name no model: the spawn hook fills it."
     for kind, n in brief_markers(prompt):
         if role == "reviewer" and kind.lower() == "round" and n != "1":
             want = role_round_model(rounds, role, n)
             if want and (named is None or named < ROLE_MODEL_RANK.index(want)
                          or (n in ROLE_ROUND_EXACT and named > ROLE_MODEL_RANK.index(want))):
-                return "Reviewer round %s runs on %s. Spawn it with model %s." % (n, want.capitalize(), want) + drop
+                return ("Reviewer round %s runs on %s." % (n, want.capitalize())
+                        + step_up_remedy(agent_call, spelled, prompt, want))
     if role == "reviewer" and ("fixcheck", None) in marker_hits(prompt):
         want = role_round_model(rounds, role, ROLE_ROUND_FIX)
         if want and (not model or (named is not None and named < ROLE_MODEL_RANK.index(want))):
-            return "Reviewer fix verifier runs on %s. Spawn it with model %s." % (want.capitalize(), want) + drop
+            return ("Reviewer fix verifier runs on %s." % want.capitalize()
+                    + step_up_remedy(agent_call, spelled, prompt, want))
     if role == "reviewer" and not fix_verifier_or_later_round(prompt):
         want = role_round_model(rounds, role, "1")
         # A blank model runs the reviewer's role row (its agent file pins haiku), so it is below only a row above haiku.
         if want and ((not model and ROLE_MODEL_RANK.index(want) > 0)
                      or (named is not None and named < ROLE_MODEL_RANK.index(want))):
-            return "Reviewer round 1 runs on %s. Spawn it with model %s." % (want.capitalize(), want)
+            return "Reviewer round 1 runs on %s." % want.capitalize() + step_up_remedy(agent_call, spelled, prompt, want)
     return ""
 
 
@@ -150,7 +165,7 @@ ROLE_MODEL_ENV = "CLAUDE_CODE_SUBAGENT_MODEL"
 ROLE_WORKFLOW_MODEL_ENV = "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"  # the model a no-model Workflow agent() call is served
 ROLE_MODEL_REASON = (
     "Rule (configuration): this spawn names a model above the one its role runs on. Remedy: drop the model "
-    "field, or name the role's model%s. (decision agent-model-cap)"
+    "field%s. (decision agent-model-cap)"
 )
 # A reviewer has a second way past its row, so only its refusal names it. Rounds come from the constant at call time.
 ROLE_REVIEWER_ROUND_REMEDY = ", or, when this brief is for review round %s, open its first line with a `Round N of 3` marker (%s)"
@@ -164,9 +179,11 @@ ROLE_TEST_AUTHOR_NOTE = "; the test-author runs on its role's model"
 ROLE_EXPLORE_AUDIT_REMEDY = ", or, when this brief is an audit, open its first line with the `%s` marker"
 ROLE_NO_MODEL_MATCH = "no model, role "   # the matched text of the no-model refusal, which never_lifted reads
 ROLE_BELOW_REASON = (
-    "Rule (configuration): this spawn names a model below the one its role runs on. Remedy: drop the model "
-    "field, or name the role's model (%s). The spawn hook fills a dropped field. (decision agent-model-cap)"
+    "Rule (configuration): this spawn names a model below the one its role runs on (%s). Remedy: %s. "
+    "(decision agent-model-cap)"
 )
+ROLE_BELOW_FILLED_REMEDY = "drop the model field, and the spawn hook fills it"
+ROLE_BELOW_UNFILLED_REMEDY = "name the role's model"  # a call with no subagent_type, which the hook does not fill
 ROLE_NO_MODEL_REASON = (
     "Rule (configuration): this spawn names no model, its role has no model of its own, and no default "
     "model is set, so it would run on its parent's model. Remedy: name the role's model%s, or name an "
@@ -732,7 +749,9 @@ def role_model_one(tool_input, hold=None, agent_call=False, granted=None):
             want = spawn_row(pointer, role, tool_input.get("prompt"))[0]
             if (want and role_model_rank(want) > named and not owner_holds(hold, role, named)
                     and not (granted and granted(model, role))):
-                return ROLE_BELOW_REASON % want, model, False
+                filled = str(tool_input.get("subagent_type") or "").strip()
+                remedy = ROLE_BELOW_FILLED_REMEDY if filled else ROLE_BELOW_UNFILLED_REMEDY
+                return ROLE_BELOW_REASON % (want, remedy), model, False
         if role == EXPLORE_ROLE and named < top and ("audit", None) in marker_hits(tool_input.get("prompt")):
             return "", "", False
         if role == "reviewer" and any(role_model_rank(word) >= named

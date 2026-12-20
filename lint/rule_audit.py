@@ -469,13 +469,14 @@ def _log_row_labels(node):
     return [r.elts[0] for r in rows if isinstance(r, ast.Tuple) and r.elts]
 
 
-def _joins_log_list(nodes, name):
-    """True when code under `nodes` adds a row to a log list whose label is the variable `name`."""
+def _joins_log_list(nodes, name, live):
+    """True when code under `nodes` adds a row to a log list whose label is the variable `name`. Only a node whose id
+    is in `live` counts."""
     return any(isinstance(label, ast.Name) and label.id == name
-               for top in nodes for n in ast.walk(top) for label in _log_row_labels(n))
+               for top in nodes for n in ast.walk(top) if id(n) in live for label in _log_row_labels(n))
 
 
-def _prefix_wrappers(tree):
+def _prefix_wrappers(tree, live):
     """{name: prefix} of the module-level defs that join a log list under `"prefix" + <first parameter>`, bound once
     to a local. A def that rebinds that parameter or that local is no wrapper."""
     found = {}
@@ -491,7 +492,7 @@ def _prefix_wrappers(tree):
                     and isinstance(n.value, ast.BinOp) and isinstance(n.value.op, ast.Add)
                     and isinstance(n.value.left, ast.Constant) and isinstance(n.value.left.value, str)
                     and isinstance(n.value.right, ast.Name) and n.value.right.id == first
-                    and stores.count(n.targets[0].id) == 1 and _joins_log_list(fn.body, n.targets[0].id)):
+                    and stores.count(n.targets[0].id) == 1 and _joins_log_list(fn.body, n.targets[0].id, live)):
                 found[fn.name] = n.value.left.value
     return found
 
@@ -499,7 +500,9 @@ def _prefix_wrappers(tree):
 def _log_list_labels(tree, nodes):
     """The case labels that join a log list with no registrar call: each row head of a module-level tuple or list
     literal that a top-level `for label, ..` loop adds, and each literal label a call in `nodes` passes to a
-    prefix wrapper, with its prefix."""
+    prefix wrapper, with its prefix. An add to a log list counts only when `nodes` holds it (_live_nodes)."""
+    nodes = list(nodes)
+    live = {id(n) for n in nodes}
     tables = {n.targets[0].id: n.value.elts for n in tree.body
               if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
               and isinstance(n.value, (ast.Tuple, ast.List))}
@@ -508,10 +511,10 @@ def _log_list_labels(tree, nodes):
         if not (isinstance(node, ast.For) and isinstance(node.iter, ast.Name) and isinstance(node.target, ast.Tuple)
                 and node.target.elts and isinstance(node.target.elts[0], ast.Name)):
             continue
-        if _joins_log_list(node.body, node.target.elts[0].id):
+        if _joins_log_list(node.body, node.target.elts[0].id, live):
             labels.update(row.elts[0].value for row in tables.get(node.iter.id, ())
                           if isinstance(row, ast.Tuple) and row.elts and isinstance(row.elts[0], ast.Constant))
-    prefixes = _prefix_wrappers(tree)
+    prefixes = _prefix_wrappers(tree, live)
     for n in nodes:
         if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in prefixes and n.args
                 and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str)):

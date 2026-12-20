@@ -422,8 +422,8 @@ Other tools, in `judge` order:
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), an Agent or Task spawn that names a model below its row,
                        or a spawn left with no model where the role has no `model:` pin and no default
-                       model is set. An Agent or Task call with no model or effort gets its row's first
-                       (spawn_fill, sent as updatedInput). An Explore whose brief's first line
+                       model is set. Before these checks, spawn_fill gives an Agent or Task call the model
+                       and the effort it does not name, from its row (sent as updatedInput). An Explore whose brief's first line
                        carries the `Audit:` marker, a reviewer on a later-round brief, a reviewer
                        whose brief's first non-blank line starts with `Fix check` (up to Sonnet;
                        owner item 444 a) and every Opus spawn pass it. A reviewer's refusal names
