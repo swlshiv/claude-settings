@@ -444,6 +444,12 @@ def _rewrite_bytes(path, change):
     _put_bytes(path, change(raw))
 
 
+def _with_line_ends(raw, ending):
+    """`raw` with each line end (CRLF, LF or lone CR) as `ending`. Each CRLF is read as one LF first: on Windows `write`
+    already wrote CRLF, and a plain LF-to-ending pass would leave CR CR LF."""
+    return raw.replace(b"\r\n", b"\n").replace(b"\n", ending)
+
+
 def _clean_merge_open(w, main_adds=None):
     """Cut at main. The builder commits product work. Main adds each file in `main_adds` (path: bytes) and changes a
     product file. The builder merges main with no commit: the merge is clean and stays in progress, so git's own
@@ -492,14 +498,14 @@ def _conflict_crlf(w):
     CRLF. Only the line endings change."""
     _f2_conflict_open(w)
     _require_conflict(w, TEST_A)
-    _rewrite_bytes(os.path.join(w, TEST_A), lambda raw: raw.replace(b"\n", b"\r\n"))
+    _rewrite_bytes(os.path.join(w, TEST_A), lambda raw: _with_line_ends(raw, b"\r\n"))
 
 
 def _conflict_cr(w):
     """As _conflict_crlf, with each LF as a lone CR."""
     _f2_conflict_open(w)
     _require_conflict(w, TEST_A)
-    _rewrite_bytes(os.path.join(w, TEST_A), lambda raw: raw.replace(b"\n", b"\r"))
+    _rewrite_bytes(os.path.join(w, TEST_A), lambda raw: _with_line_ends(raw, b"\r"))
 
 
 def _invalid_byte_open(w):
@@ -993,8 +999,8 @@ MIXED_OURS = diff_repo("bd-mixed-ours", _mixed_ours_commit, files=MIXED_FILES)
 MERGE_ADDS = diff_repo("bd-merge-adds-test", _merge_adds_test, files=MIXED_FILES)
 
 AUTH_MIXED = dict(agent_id="auth1", agent_type="test-author", cwd=MIXED_MID)
-# Case 1 (red today): a test-author may write a product path its merge conflicts, because git's own merge left
-# it conflicted. The write tool refuses it today (test-author-scope).
+# Case 1 (pin): a test-author may write a product path its merge conflicts, because git's own merge left
+# it conflicted.
 add("test-author: Edit of a product file its merge conflicts is allowed", "allow", tool="Edit",
     file_path=os.path.join(MIXED_MID, "src/app.py"), new_string="x = 7\n", **AUTH_MIXED)
 add("test-author: Write of a product file its merge conflicts is allowed", "allow", tool="Write",
@@ -1116,7 +1122,7 @@ def _crlf_workflow(w):
     """Rewrite the conflicted workflow of a merge in progress with each line end as CRLF, as a Windows checkout holds
     it. Only the line endings change. Each CRLF is read as one LF first: on Windows `write` already wrote CRLF, and a
     plain LF-to-CRLF pass would leave CR CR LF."""
-    _rewrite_bytes(os.path.join(w, CI), lambda raw: raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    _rewrite_bytes(os.path.join(w, CI), lambda raw: _with_line_ends(raw, b"\r\n"))
 
 
 def _mixed_workflow_mid_crlf(w):

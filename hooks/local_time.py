@@ -18,7 +18,7 @@ Modes:
   read its hook list before that change.
 - --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note and each message added to it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
 
-Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
+Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central. In a send_message, SendMessage or `mail send` write `@@NOW@@` and the clock fills it; elsewhere use `now-central --fill`. Never from memory."
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
 `--agent` prints `hookSpecificOutput` with `additionalContext` (Claude Code hooks reference).
@@ -141,7 +141,8 @@ def central_iso(at, seconds=True):
         return ""
 
 
-# The fill marks and the Central form each one stands for. bin/now-central --fill is the caller.
+# The fill marks and the Central form each one stands for. bin/now-central --fill, bin/mail send and
+# hooks/send_fill.py are the callers.
 FILL_TOKENS = (("@@NOW@@", central_hhmm), ("@@NOW:full@@", central_full), ("@@NOW:iso@@", central_iso))
 
 
@@ -666,7 +667,8 @@ def cwd_gone_line(raw):
 
 OLD_FLAG_ENDS = "2026-11-09"
 # Printed after the time line only, never in the capture stamp. The helper is bin/now-central.
-NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
+NOW_CENTRAL_POINTER = (" Later times: run ~/.claude/bin/now-central. In a send_message, SendMessage or `mail send` write `@@NOW@@` "
+                       "and the clock fills it; elsewhere use `now-central --fill`. Never from memory.")
 
 
 def agent_context(clock=clock):

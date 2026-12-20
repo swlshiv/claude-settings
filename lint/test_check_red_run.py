@@ -864,6 +864,72 @@ class CiPendingCase(Fixture):
                     extra=("This reverts commit %s." % self.base_sha,))
         self.assertClean()
 
+    def test_reverted_pending_commit_is_not_judged(self):
+        """A ci-pending test commit that a plain `git revert` undoes, with no ci line, is no gap: the pair nets to nothing, so
+        `--base` exits 0. The control is test_pending_commit_with_no_later_ci_line_is_flagged. The nearest case,
+        test_pending_revert_is_not_judged, puts the pending line on the revert commit itself, so it does not show this."""
+        sha, _rel = self.pending_commit()
+        self.git("revert", "--no-edit", sha)
+        self.assertClean()
+
+    def test_pending_commit_reverted_on_a_branch_is_not_judged_at_a_merge_where_main_changes_its_file(self):
+        """A ci-pending test commit on a branch, then a plain revert of it, while main changes the same test file. HEAD is the
+        merge of the two, as CI checks out. The branch's side adds nothing to that file, so the pending commit is not judged
+        and `--base` exits 0. The control is test_reverted_pending_commit_is_not_judged, which has no merge and no main change."""
+        rel = self.new_test_path()
+        self.base({rel: TEST_TEXT})
+        self.git("checkout", "-q", "-b", "pr")
+        sha = self.commit("add an assert", {rel: TEST_TEXT + "    assert widget() == 2\n"}, red="Red-run: ci-pending: " + rel)
+        self.git("revert", "--no-edit", sha)
+        self.git("checkout", "-q", "main")
+        main_sha = self.commit("add an assert from main", {rel: TEST_TEXT + "    assert widget() == 3\n"}, red=GOOD)
+        self.merge("pr")  # HEAD holds main's change to the file; the branch's side is the same as the base on it
+        rc, out = self.lint(["--base", main_sha])  # CI passes main's tip as --base, which is newer than the fixture base
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Traceback", out, out)
+
+    def assertPendingJudged(self, sha, rc, out):
+        """The pending commit sha is still judged: the check exits 1 and names it as pending by its short sha."""
+        self.assertEqual(rc, 1, "the pending commit is not judged, want exit 1:\n" + out)
+        self.assertIn(self.PENDING_FAIL, out, out)
+        self.assertIn(sha[:7], out, out)
+
+    def test_revert_of_the_revert_restoring_the_tests_keeps_the_pending_commit_judged(self):
+        """A ci-pending test commit, a plain revert of it, then a revert of that revert, which brings the test file back. The
+        file at head is the pending commit's own, so the pending commit is still judged."""
+        sha, _rel = self.pending_commit()
+        self.git("revert", "--no-edit", sha)
+        self.git("revert", "--no-edit", "HEAD")
+        rc, out = self.lint()
+        self.assertPendingJudged(sha, rc, out)
+
+    def test_partial_revert_naming_the_original_keeps_the_pending_commit_judged(self):
+        """A ci-pending test commit, then a commit that removes one of its lines and carries a revert line naming it. The file
+        at head differs from the parent's, so the pending commit is still judged."""
+        sha, rel = self.pending_commit()
+        self.commit("Partially revert add widget tests", {rel: "def test_widget():\n"},
+                    extra=("This reverts commit %s." % sha,))
+        rc, out = self.lint()
+        self.assertPendingJudged(sha, rc, out)
+
+    def test_hand_written_revert_line_on_a_commit_that_removes_nothing_keeps_the_pending_commit_judged(self):
+        """A ci-pending test commit, then a commit with no file change that carries a hand-written revert line naming it. The
+        commit removes nothing, so the pending commit is still judged."""
+        sha, _rel = self.pending_commit()
+        self.commit("Note the revert", {}, extra=("This reverts commit %s." % sha,))
+        rc, out = self.lint()
+        self.assertPendingJudged(sha, rc, out)
+
+    def test_pending_commit_that_only_removes_test_lines_is_judged_past_a_forged_revert_line(self):
+        """A ci-pending commit that only removes a test line, with the removal still in effect at head, then a later commit
+        whose revert line names it. The file at head differs from the parent's, so the pending commit is still judged."""
+        rel = self.new_test_path()
+        self.base({rel: TEST_TEXT})
+        sha = self.commit("remove the assert", {rel: "def test_widget():\n"}, red="Red-run: ci-pending: " + rel)
+        self.commit("Note the revert", {}, extra=("This reverts commit %s." % sha,))
+        rc, out = self.lint()
+        self.assertPendingJudged(sha, rc, out)
+
     def test_pending_line_beside_a_real_red_is_not_pending(self):
         """A commit with a real red run and a ci-pending line has run its tests, so nothing is pending and the check is clean."""
         self.base()

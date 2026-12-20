@@ -124,6 +124,31 @@ def debt_body(slug, seen_line=None):
     return "# %s\n\nWhat. A gap with a fix named.\n%s" % (slug, seen_line + "\n" if seen_line else "")
 
 
+def promoted_gap(slug):
+    """The Where and Retire text --promote writes until a session fills them in."""
+    return "Unknown: promoted from note %s; fill before the fix." % slug
+
+
+def part(text, name):
+    """The value of the `**name.**` line of a debt file, with spaces stripped at its ends and a carriage return kept, so a
+    carried one shows. None when no line holds that marker."""
+    marker = "**%s.**" % name
+    for line in text.split("\n"):
+        if line.startswith(marker):
+            return line[len(marker):].strip(" ")
+    return None
+
+
+def seen_re(count):
+    """The Seen line a debt file holds for `count` sightings, dated today: at column one or after `- `, a CRLF end allowed."""
+    return re.compile(r"(?m)^(?:- )?Seen: %s x%d\r?$" % (PINNED_TODAY, count))
+
+
+def promote_command(slug):
+    """The command a refusal names for a note that holds two or more sightings."""
+    return "lint/check_record_slugs.py --promote " + slug
+
+
 def clean_env(**extra):
     """The environment a check run gets: CI and git's repo variables stripped, the clock pinned, `extra` added.
     A value of None in `extra` removes that variable."""
@@ -825,7 +850,12 @@ class RecordSlugsTests(unittest.TestCase):
         self.assert_added_note_refused("seen-missing", None, "Seen")
 
     def test_added_note_at_two_sightings_is_refused_as_a_debt(self):
-        self.assert_added_note_refused("seen-twice", seen(0, 2), "debt")
+        self.add_note_file("seen-twice", seen(0, 2))
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(flagged(out), [NOTE % "seen-twice"], out)
+        self.assertIn("debt", self.fail_line(out, "seen-twice"), out)
+        self.assertIn(promote_command("seen-twice"), self.fail_line(out, "seen-twice"), out)  # the refusal names the command
 
     def test_added_note_seen_31_days_old_is_refused(self):
         self.assert_added_note_refused("seen-stale", seen(-31, 1), "Seen")
@@ -1037,6 +1067,214 @@ class RecordSlugsTests(unittest.TestCase):
         self.put(NOTE % "loud-note", note_line("loud-note", seen(-1, 9)))
         self.commit_change()
         self.assert_next_debt("small", "small")
+
+    # --promote <note-slug>: writes docs/debts/<slug>.md from the note, then deletes the note. The debt's What is the note
+    # text; its Where and Retire parts are promoted_gap() until a session fills them; its Decision is none; its Seen line
+    # is today's date with N raised by one (kept at 2 or more, and 2 for a note with no Seen line). A debt already at that
+    # slug takes one more sighting. The command runs at the repo root and writes no git state.
+
+    def base_note(self, slug, text):
+        """A rolled-out tree with one note file on origin/main, holding `text`."""
+        self.roll_out()
+        self.put(NOTE % slug, text)
+        self.commit_base()
+
+    def debt_text(self, slug, folder="docs/debts"):
+        """The text of <folder>/<slug>.md in the tree, or None when that file is absent. A legacy repo keeps debts/."""
+        path = os.path.join(self.tree, *folder.split("/"), slug + ".md")
+        if not os.path.isfile(path):
+            return None
+        with open(path, encoding="utf-8", newline="") as f:
+            return f.read()
+
+    def note_exists(self, slug):
+        return os.path.isfile(os.path.join(self.tree, *(NOTE % slug).split("/")))
+
+    def test_promote_writes_the_debt_from_the_note_and_deletes_the_note(self):
+        self.base_note("spin-cap", note_line("spin-cap", seen(-1, 1)))
+        head = self.git_out("rev-parse", "HEAD")
+        rc, out = self.lint("--promote", "spin-cap")
+        self.assertEqual(rc, 0, out)
+        debt = self.debt_text("spin-cap")
+        self.assertIsNotNone(debt, out)  # the debt file is written
+        self.assertEqual(debt.split("\n")[0].lstrip("# ").strip(), "spin cap", debt)  # the title: the slug, hyphens as spaces
+        self.assertEqual(part(debt, "What"), REAL_NOTE_TEXT, debt)  # the note text, without its lead and its Seen tail
+        self.assertEqual(part(debt, "Where"), promoted_gap("spin-cap"), debt)
+        self.assertEqual(part(debt, "Retire"), promoted_gap("spin-cap"), debt)
+        self.assertEqual(part(debt, "Decision"), "none", debt)
+        self.assertRegex(debt, seen_re(2))  # today, one sighting more than the note's x1
+        self.assertFalse(self.note_exists("spin-cap"), out)  # the note file is deleted
+        self.assertEqual(self.git_out("rev-parse", "HEAD"), head, out)  # the promote makes no commit
+        self.assertEqual(self.git_out("diff", "--cached", "--name-only"), "", out)  # and stages nothing
+
+    def test_promote_in_a_legacy_repo_writes_the_debt_into_debts_and_keeps_two_sightings(self):
+        # A repo that is not rolled out keeps its debts in debts/, not docs/debts/ (lint/layout.json, legacy).
+        self.put(NOTE % "legacy-note", note_line("legacy-note", seen(0, 2)))
+        self.commit_base()
+        rc, out = self.lint("--promote", "legacy-note")
+        self.assertEqual(rc, 0, out)
+        debt = self.debt_text("legacy-note", "debts")
+        self.assertIsNotNone(debt, out)  # the debt is written where the legacy repo's debts are read
+        self.assertIsNone(self.debt_text("legacy-note"), out)  # and not under docs/debts/
+        self.assertRegex(debt, seen_re(2), debt)  # kept at x2: the note already holds two sightings
+        self.assertFalse(self.note_exists("legacy-note"), out)  # the note file is deleted
+
+    def test_promote_of_a_slug_with_no_note_exits_1_and_names_it(self):
+        self.base_note("other-note", note_line("other-note", seen(-1, 1)))
+        rc, out = self.lint("--promote", "no-such-note")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no-such-note", out, out)  # the refusal names the note it could not find
+        self.assertIsNone(self.debt_text("no-such-note"), out)  # nothing is written
+        self.assertTrue(self.note_exists("other-note"), out)  # and no other note is deleted
+        self.assertEqual(self.git_out("status", "--porcelain", "--", "docs"), "", out)  # the docs tree is unchanged
+
+    def test_promote_onto_an_existing_debt_raises_its_count_and_deletes_the_note(self):
+        self.roll_out()
+        self.put("docs/debts/spin-cap.md", debt_body("spin-cap", seen(-9, 3)))
+        self.put(NOTE % "spin-cap", note_line("spin-cap", seen(-1, 1)))
+        self.commit_base()
+        rc, out = self.lint("--promote", "spin-cap")
+        self.assertEqual(rc, 0, out)
+        debt = self.debt_text("spin-cap")
+        self.assertIsNotNone(debt, out)
+        self.assertRegex(debt, seen_re(4), debt)  # the debt held x3: one more sighting, dated today
+        self.assertFalse(self.note_exists("spin-cap"), out)  # the note file is deleted
+
+    def test_promote_of_a_note_with_no_seen_line_writes_a_debt_at_two_sightings(self):
+        self.base_note("bare-note", note_line("bare-note"))
+        rc, out = self.lint("--promote", "bare-note")
+        self.assertEqual(rc, 0, out)
+        debt = self.debt_text("bare-note")
+        self.assertIsNotNone(debt, out)
+        self.assertRegex(debt, seen_re(2), debt)
+
+    def test_promote_of_a_crlf_note_writes_its_text_without_a_carriage_return(self):
+        self.base_note("crlf-note", note_line("crlf-note", seen(-1, 1)).replace("\n", "\r\n"))
+        rc, out = self.lint("--promote", "crlf-note")
+        self.assertEqual(rc, 0, out)
+        debt = self.debt_text("crlf-note")
+        self.assertIsNotNone(debt, out)
+        self.assertEqual(part(debt, "What"), REAL_NOTE_TEXT, debt)  # a carried \r would show here
+        self.assertRegex(debt, seen_re(2), debt)
+
+    def test_promote_keeps_the_count_of_a_note_already_at_two_or_more(self):
+        self.base_note("deep-note", note_line("deep-note", seen(-1, 3)))
+        rc, out = self.lint("--promote", "deep-note")
+        self.assertEqual(rc, 0, out)
+        debt = self.debt_text("deep-note")
+        self.assertIsNotNone(debt, out)
+        self.assertRegex(debt, seen_re(3), debt)  # kept at x3, not raised to x4
+
+    def test_promote_after_a_bump_passes_the_whole_check_once_committed(self):
+        self.base_note("spin-cap", note_line("spin-cap", seen(-1, 1)))
+        self.put(NOTE % "spin-cap", note_line("spin-cap", seen(0, 2)))  # the bump: the second sighting
+        self.commit_change()
+        rc, out = self.lint("--promote", "spin-cap")
+        self.assertEqual(rc, 0, out)
+        self.commit_change()
+        statuses = self.git_out("diff", "--name-status", "origin/main", "HEAD").splitlines()
+        self.assertIn("A\tdocs/debts/spin-cap.md", statuses, statuses)  # scope: the promoted debt is in the branch
+        self.assertIn("D\t" + NOTE % "spin-cap", statuses, statuses)  # and the note is deleted
+        self.assert_passes()
+
+    # The branch-history rule: a note the merge base held, that a branch commit raised to two or more sightings, needs a
+    # debt file of its slug that the branch adds or edits and that still exists at HEAD. A branch that raises a note and
+    # reverts it has no net change, so only its history can refuse it. A merge commit is CI's synthetic merge.
+
+    def raise_note(self, slug):
+        self.put(NOTE % slug, note_line(slug, seen(0, 2)))
+        self.commit_change()
+
+    def restore_note(self, slug):
+        self.put(NOTE % slug, note_line(slug, seen(-1, 1)))
+        self.commit_change()
+
+    def net_diff(self):
+        return self.git_out("diff", "--name-status", "origin/main", "HEAD")
+
+    def test_history_bump_then_revert_on_a_straight_branch_is_refused(self):
+        self.base_note("spin-cap", note_line("spin-cap", seen(-1, 1)))
+        self.git("checkout", "-q", "-b", "spin-branch")
+        self.raise_note("spin-cap")
+        self.restore_note("spin-cap")
+        self.assertEqual(self.git_out("log", "--format=%s", "origin/main..HEAD").split(), ["change", "change"])  # scope
+        self.assertEqual(self.net_diff(), "")  # scope: no net change, so only the history can refuse the branch
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(promote_command("spin-cap"), out, out)
+
+    def test_history_bump_then_revert_merged_into_base_is_refused(self):
+        self.base_note("spin-cap", note_line("spin-cap", seen(-1, 1)))
+        self.git("checkout", "-q", "-b", "spin-branch")
+        self.raise_note("spin-cap")
+        self.restore_note("spin-cap")
+        self.git("checkout", "-q", "--detach", "origin/main")
+        self.git("merge", "-q", "--no-ff", "-m", "merge spin-branch", "spin-branch")
+        self.assertEqual(len(self.git_out("rev-list", "--parents", "-n", "1", "HEAD").split()), 3)  # scope: a merge commit
+        self.assertEqual(self.net_diff(), "")  # scope: no net change, as on a straight branch
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(promote_command("spin-cap"), out, out)
+
+    def test_history_bump_promote_then_delete_the_debt_on_a_branch_is_refused(self):
+        self.base_note("spin-cap", note_line("spin-cap", seen(-1, 1)))
+        self.git("checkout", "-q", "-b", "spin-branch")
+        self.raise_note("spin-cap")
+        self.delete(NOTE % "spin-cap")
+        self.put("docs/debts/spin-cap.md", debt_body("spin-cap", seen(0, 2)))  # the debt --promote writes, by hand
+        self.commit_change()
+        self.delete("docs/debts/spin-cap.md")
+        self.commit_change()
+        self.assertEqual(len(self.git_out("log", "--format=%s", "origin/main..HEAD").split()), 3)  # scope: three commits
+        self.assertEqual(self.net_diff().splitlines(), ["D\t" + NOTE % "spin-cap"])  # scope: only the note's delete is net
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(promote_command("spin-cap"), out, out)
+        self.assertTrue(self.fail_line(out, "keep the debt:").endswith("keep the debt: docs/debts/spin-cap.md"), out)
+
+    def test_history_bump_then_promote_on_a_branch_passes(self):
+        self.base_note("spin-cap", note_line("spin-cap", seen(-1, 1)))
+        self.git("checkout", "-q", "-b", "spin-branch")
+        self.raise_note("spin-cap")
+        self.delete(NOTE % "spin-cap")
+        self.put("docs/debts/spin-cap.md", debt_body("spin-cap", seen(0, 2)))  # the debt --promote writes, by hand
+        self.commit_change()
+        statuses = self.net_diff().splitlines()
+        self.assertIn("D\t" + NOTE % "spin-cap", statuses, statuses)  # scope: the note is deleted in the branch
+        self.assertIn("A\tdocs/debts/spin-cap.md", statuses, statuses)  # and the debt is added
+        self.assert_passes()
+
+    def test_history_merging_main_into_a_promoted_branch_passes(self):
+        self.base_note("spin-cap", note_line("spin-cap", seen(-1, 1)))
+        self.git("checkout", "-q", "-b", "spin-branch")
+        self.raise_note("spin-cap")
+        self.delete(NOTE % "spin-cap")
+        self.put("docs/debts/spin-cap.md", debt_body("spin-cap", seen(0, 2)))
+        self.commit_change()
+        self.git("checkout", "-q", "--detach", "origin/main")
+        self.put("other.txt", "main adds a file with no note in it\n")
+        self.commit_change()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")  # main moves on
+        self.git("checkout", "-q", "spin-branch")
+        self.git("merge", "-q", "--no-ff", "-m", "merge main", "origin/main")
+        self.assertEqual(len(self.git_out("rev-list", "--parents", "-n", "1", "HEAD").split()), 3)  # scope: a merge commit
+        self.assert_passes()
+
+    def test_history_legacy_bump_promote_then_delete_the_debt_is_refused(self):
+        # A repo that is not rolled out keeps its debts in debts/, not docs/debts/ (lint/layout.json, legacy).
+        self.put(NOTE % "legacy-cap", note_line("legacy-cap", seen(-1, 1)))
+        self.commit_base()
+        self.git("checkout", "-q", "-b", "spin-branch")
+        self.raise_note("legacy-cap")
+        self.delete(NOTE % "legacy-cap")
+        self.put("debts/legacy-cap.md", debt_body("legacy-cap", seen(0, 2)))
+        self.commit_change()
+        self.delete("debts/legacy-cap.md")
+        self.commit_change()
+        self.assertEqual(self.net_diff().splitlines(), ["D\t" + NOTE % "legacy-cap"])  # scope: only the note's delete is net
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(promote_command("legacy-cap"), out, out)
 
     # --debt-flow START END: the debt files opened and closed between two refs. The window includes START itself, and a
     # debt added and deleted inside it is in neither list. The notes file and the README are not debts.
