@@ -70,7 +70,7 @@ AUDIT_MOVE_SET = (
     "REPLACED_SINCE", "STATUS_SINCE", "STATUS_LABEL_CITE", "STATUS_WRITE_OPEN", "STATUS_WRITE_HELD", "audit_pulls",
     "audit_type_labels", "STATUS_WHY", "pr_status", "status_of", "audit_status_labels", "audit_prs",
 )
-MAIN_RUN_FAMILY = "merge/merge_main_run.py"  # the third family: the main-run verdict readers (decision merge-split-by-family)
+MAIN_RUN_FAMILY = "merge/merge_main_run.py"  # the fifth family: the main-run verdict readers (decision merge-split-by-family)
 MAIN_RUN_HANDLE = "_mr"  # the handle merge.py binds that family to: `_mr = load_family("merge_main_run.py")`
 
 

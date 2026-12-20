@@ -97,7 +97,7 @@ it, or the run before it) is read again on the `pauses` schedule until the deadl
 limit (merge.py RATE_LIMIT: the merge tool's own read ran out its retries); any other unknown wakes at once.
 The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR (a background confirm on a base with no queue reads it once per pause until it merges), the run list (on the
 `pauses` schedule until a push run shows, then once more at once), one status read and one view per push run, then the
-verdict's own reads (merge.py `main_run_verdict`), made once, and again on each pause while a run it reads is still going or a rate limit refused it
+verdict's own reads (merge/merge_main_run.py `main_run_verdict`), made once, and again on each pause while a run it reads is still going or a rate limit refused it
 (at most one per pause up to the deadline: 8 at 30 s, then gaps growing to 120 s, about 35 reads in 3300 s). The read of the merge config is one `git fetch` of main and one file read per
 watch, not per verdict read. It reads no job log itself. The process is the one a ready watch is.
 
@@ -134,7 +134,7 @@ CONFIRM_WORD = "confirm"
 # The words the draft route reads, as the `if` filters on its settings.json rows hold them (`Bash(*push*)`, `Bash(*create*)`).
 PUSH_WORD = "push"
 CREATE_WORD = "create"
-# merge.py main_run_verdict words an unknown that a run still going causes `run N (attempt A) is still <status>, so ...`
+# merge/merge_main_run.py main_run_verdict words an unknown that a run still going causes `run N (attempt A) is still <status>, so ...`
 # (the judged run, or the run before it); a covering run's line repeats those words. A refused read says none of it.
 RUN_STILL_GOING = re.compile(r"\bis still \S+, so\b")
 DEFAULT_DEADLINE = 3300   # seconds; the hook timeout in settings.json is 3600

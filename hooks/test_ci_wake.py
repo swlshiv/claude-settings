@@ -820,7 +820,7 @@ def workflow_text(jobs):
 CHECKOUT_DEFINES = {"checks.yml": workflow_text([REQUIRED_CHECK, "unit"])}   # the repo defines the rollup job
 CHECKOUT_NO_JOB = {"checks.yml": workflow_text(["lint", "unit"])}            # its workflows define no rollup job
 CHECKOUT_NO_FOLDER = None                                                      # no .github folder at all
-# The stamp on origin's main that a merge-watch case reads (merge/merge.py main_run_judged): merge.ignoreChecks names the pages
+# The stamp on origin's main that a merge-watch case reads (merge/merge_main_run.py main_run_judged): merge.ignoreChecks names the pages
 # run, which the verdict leaves out. UNREADABLE_MERGE_CONFIG is a file the merge tool cannot read.
 # defaultBranch is set in the stamp: without it load_config asks gh for the default branch, and the stub gh has no such path.
 PAGES_MERGE_CONFIG = json.dumps({"defaultBranch": "main",
@@ -1095,7 +1095,7 @@ def git_run(cwd, *args):
 
 def write_origin_main(folder, stamp):
     """Make `folder` a git checkout whose origin's main holds .github/stamp.json = `stamp` (text), next to its workflow files.
-    The merge tool reads the stamp on origin's main (merge/merge.py main_run_judged): merge.ignoreChecks, or an unknown when the
+    The merge tool reads the stamp on origin's main (merge/merge_main_run.py main_run_judged): merge.ignoreChecks, or an unknown when the
     text is not readable. The origin is a bundle file of this run. Git reads a bundle in process, so the hook's fetch starts
     no sh and no git-upload-pack, which a folder origin needs and the stub PATH cannot always supply (Git for Windows)."""
     bundles = tempfile.mkdtemp(prefix="origin-", dir=TMP)
