@@ -1221,7 +1221,11 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 }
 /* 521px is the first width past the page's 520px phone layout, so a phone keeps its own two button columns. */
 @media (max-height: 500px) and (min-width: 521px) {
-  /* The hint sits beside the buttons, so the row is one button high. Copy ask, when it shows, takes a row under them. */
+  /* The hint sits beside the buttons, so the row is one button high. Copy ask, when it shows, takes a row under them.
+     The row's gaps and the buttons' sides are 8px, as on the short bar's receipts, not 12px and 16px: in a wider font the hint wrapped so tall
+     beside the buttons that the stuck row covered the Ask box. Checked with DejaVu Sans at 667 by 300 and 568 by 320. */
+  .asksheet .askrow { column-gap: 8px; }
+  .asksheet .askrow .btn { padding-inline: 8px; }
   .asksheet .askrow .askhint { grid-column: 1 / 3; grid-row: 1; display: block; }
   .asksheet .askrow .btn.askadd { grid-column: 3; grid-row: 1; }
   .asksheet .askrow .btn.askgo { grid-column: 4; grid-row: 1; }
@@ -4555,6 +4559,8 @@ function renderStack() {
   const fa = document.activeElement, keep = fa && box.contains(fa) && fa.dataset.sk ? [fa.dataset.sk, fa.dataset.act] : null;
   const caret = keep && fa.tagName === "TEXTAREA" ? [fa.selectionStart, fa.selectionEnd] : null;
   const old = box.querySelector(".stack"), kept = old ? old.scrollTop : 0;
+  // A sheet that scrolls as one, at its end, stays at its end: a changed row can be taller (a removed one says so), and the old place would fall short.
+  const form = $("askForm"), atEnd = form.scrollTop > 0 && form.scrollTop >= form.scrollHeight - form.clientHeight - 1;
   box.replaceChildren(...(s.stack.length || s.copyBox ? [
     s.stack.length ? h("p", { class: "stackh", id: "stackH" }, h("span", {}, s.busy && s.busyAt === "box" ? "Sending" : "Not sent yet"), h("span", { class: "earlier", id: "stackEarlier" })) : null,
     s.stack.length ? h("ol", { class: "stack", "aria-labelledby": "stackH" }, s.stack.map(stackRow)) : null,
@@ -4568,6 +4574,7 @@ function renderStack() {
   showTray();
   // A new or removed ask changes what the form holds without changing the sheet's size, which the sheet's observer reads, so the fit is read here.
   if (!$("askSheet").hidden) fitSheet();
+  if (atEnd) form.scrollTop = form.scrollHeight;
   const list = box.querySelector(".stack");
   if (!list) return;
   list.addEventListener("scroll", paintStackEarlier, { passive: true });
