@@ -1,0 +1,1 @@
+- silent-undo-misses-note-sightings: an edit that raises a note's `Seen` count to two passes the commit-time and push-time guards. `lint/check_record_slugs.py` reads that history only in the cheap lints, which fail the branch after the push. A guard at commit time that reads a `docs/notes` diff for a changed `Seen` line would stop it before the push. Seen: 2026-12-20 x1

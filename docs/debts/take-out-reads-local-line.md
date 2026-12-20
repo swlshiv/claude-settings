@@ -6,6 +6,6 @@
 
 **Decision.** `session-tiers` (the batch runner's take-out of pull requests past the queue window).
 
-**Retire.** A case in `merge/test_merge_queue.py::TakeOut` fails while a local session holding a lease takes out a queued pull request whose body holds its own `Session: local_` line, past the window, and is refused.
+**Retire.** A case `merge/test_merge_queue.py::TakeOut.test_a_local_session_takes_out_its_own_queued_pull_request` (not written yet) fails while a local session holding a lease takes out a queued pull request whose body holds its own `Session: local_` line, past the window, and is refused.
 
 Seen: 2026-12-20 x2
