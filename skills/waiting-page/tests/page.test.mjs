@@ -2250,7 +2250,7 @@ async function openCopyBoxAfterDenied(page, it, key) {
 
 // The open copy box lifts the bar's floor, and the bar may not pass the approved cap, max(40dvh, 15rem). With an ask receipt and send receipts
 // showing, the bar's content is taller than the cap, so the cap is what holds the bar. A refused answer opens the box.
-for (const [width, height] of [[360, 300], [390, 500]]) test(`the bar with the copy box open after a refused Send stays within max(40dvh, 15rem) at ${width} by ${height}, with the box, the Send row and the status line in view`, async (t) => {
+for (const [width, height] of [[360, 300], [390, 500]]) test(`the bar with the copy box open after a refused Send stays within max(40dvh, 15rem) at ${width} by ${height}, with the box, the Send row, the status line and the ask receipt's first line in view`, async (t) => {
   const page = await askAndSendReceipts(t, width, height, null, { sends: 3, askFirst: true, spare: 0 }); if (!page) return;
   await page.evaluate(() => { window.__failAnswers = true; });
   await openCopyBoxAfterDenied(page, CARD_1130, "a");
@@ -2262,6 +2262,8 @@ for (const [width, height] of [[360, 300], [390, 500]]) test(`the bar with the c
     const shown = await page.evaluate((s) => window.__shown(s), sel);
     assert.ok(shown >= 0.9, `with the copy box open at ${width} by ${height}, ${sel} is ${Math.round(shown * 100)}% in view`);
   }
+  const line = await firstWordLineShown(page);
+  assert.ok(line >= 0.99, `with the copy box open at ${width} by ${height}, the ask receipt's first line is ${pctOf(line)} in view (99% or more needed)`);
 });
 
 test("an answer change closes the copy box that a refused Send opened", async (t) => {
@@ -7527,11 +7529,11 @@ test("ask sheet: six queued asks at 568 by 320: removing the last ask keeps the 
   assert.ok(shownResized >= 0.9, `after a resize, the focused Undo remove is ${Math.round(shownResized * 100)}% in view at 568 by 320`);
 });
 // Remove on the last of six queued asks leaves the focused Undo remove in view, with the sheet above its end. The first five asks are short.
-// The last is a 50-character ask or a 150-character one, whose row is taller, so only the longer one needs the reveal to move the sheet. The press goes through the element, so the click does not
+// The last is a 50-character ask or a 143-character one, whose row is taller, so only the longer one needs the reveal to move the sheet. The press goes through the element, so the click does not
 // move the sheet before the Remove runs.
 const LAST_ASK_50 = "Queued ask 6: the owner wants each lane to say wha";
-const LAST_ASK_150 = "Queued ask 6: the owner wants each lane to say what it is waiting on, before it moves on to the next item in the queue, and who can unblock it.";
-for (const [w, h, last] of [[667, 300, LAST_ASK_50], [640, 300, LAST_ASK_50], [667, 300, LAST_ASK_150], [640, 300, LAST_ASK_150]]) {
+const LAST_ASK_143 = "Queued ask 6: the owner wants each lane to say what it is waiting on, before it moves on to the next item in the queue, and who can unblock it.";
+for (const [w, h, last] of [[667, 300, LAST_ASK_50], [640, 300, LAST_ASK_50], [667, 300, LAST_ASK_143], [640, 300, LAST_ASK_143]]) {
   test(`ask sheet: six queued asks at ${w} by ${h}, the sheet at its end with a ${last.length}-character last ask: Remove on the last ask leaves the focused Undo remove in view`, async (t) => {
     const page = await open(t, { items: [mk("ask-remove-undo", 1)], viewport: { width: w, height: h } }); if (!page) return;
     for (let n = 1; n <= 5; n++) await queueAsk(page, `Short ask ${n}`);
@@ -7580,7 +7582,7 @@ const askFirstLineShown = (page, sel = "#askText") => page.evaluate((s) => {
   return all ? n / all : 0;
 }, sel);
 // Edit on a queued ask, pressed with the sheet at its end, leaves at least a quarter of the edit box's first line in view, the bar the suite uses for the
-// Ask box. The asks are about 150 characters, as the control's are. Only the Ask sheet's form is scrolled to its end, and the press goes through the
+// Ask box. The asks are 128 characters (LONG_ASK), as the control's are. Only the Ask sheet's form is scrolled to its end, and the press goes through the
 // element, so the click does not move the sheet before the Edit runs. The three sizes are at 320 px high or less, the screens the note covers.
 for (const [w, h] of [[568, 320], [667, 300], [640, 300]]) {
   test(`ask sheet: eight queued asks at ${w} by ${h}, the sheet at its end: Edit ask 7 leaves the edit box's first line in view`, async (t) => {
@@ -7838,11 +7840,12 @@ test("ask receipt: with a send receipt beside it and a long writer, at 568 by 32
 
 // A Send the page refuses, with an ask receipt and three send receipts showing (the known gap failed-send-short-320). One refused answer gives the
 // plain "Not saved (denied)." line. With two answers in the Send, the first saves and the second is refused, which gives the longer line "from No. N".
-// Both lines leave the Send row whole and the bar within its floor, as underLimitWithReceipts asks at rest.
-const REFUSED_SEND_CASES = [[360, 300, 0], [480, 320, 1]];
+// Each line leaves the Send row whole, the bar within its floor, and the ask receipt's first line whole, as underLimitWithReceipts and firstWordLineShown
+// ask at rest. At 480 by 320 the plain line cuts the ask receipt's first line, and only fitBarNote's cut test (page.html) makes the bar crowded enough to show it.
+const REFUSED_SEND_CASES = [[360, 300, 0], [480, 320, 0], [480, 320, 1]];
 for (const [width, height, spare] of REFUSED_SEND_CASES) {
   const line = spare ? "the longer line, from No. N" : "the plain line";
-  test(`ask receipt: after a refused Send with an ask receipt and 3 send receipts showing, ${line}, the Send row stays in view and the bar within its floor, at ${width} by ${height}`, async (t) => {
+  test(`ask receipt: after a refused Send with an ask receipt and 3 send receipts showing, ${line}, the Send row stays in view, the bar within its floor, and the ask receipt's first line whole, at ${width} by ${height}`, async (t) => {
     const page = await askAndSendReceipts(t, width, height, null, { sends: 3, askFirst: true, spare }); if (!page) return;
     if (spare) await page.evaluate((id) => { window.__failAnswerIds = [id]; }, SPARE_CARDS[0].id);
     else await page.evaluate(() => { window.__failAnswers = true; });
@@ -7854,6 +7857,9 @@ for (const [width, height, spare] of REFUSED_SEND_CASES) {
     assert.match(status, want, `after the refused Send at ${width} by ${height} the bar's line is ${JSON.stringify(status.slice(0, 80))}, not the ${spare ? "longer" : "plain"} line`);
     await installShown(page);
     await underLimitWithReceipts(page, width, height);
+    await waitFrames(page);
+    const first = await firstWordLineShown(page);
+    assert.ok(first >= 0.99, `after the refused Send with ${line} at ${width} by ${height}, the ask receipt's first line is ${pctOf(first)} in view (99% or more needed)`);
   });
 }
 
