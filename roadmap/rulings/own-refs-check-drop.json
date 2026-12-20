@@ -1,0 +1,12 @@
+{
+  "id": "own-refs-check-drop",
+  "at": "2026-12-20T12:36:00-06:00",
+  "title": "Drop the check that a message names only commits, pull requests and records that exist",
+  "ruling": "Owner, 12:36 CST Dec 20, typed in the send-guards lane's chat (relayed by that lane) on page item 1115: \"Drop it (a)\". The whole check is dropped from the revival and draft PR 4614 is closed. His \"Yeah raise it\" (ruling own-refs-check-raise-read-limit) now has no check to apply to.",
+  "quote": "Drop it (a)",
+  "source": "Message from the send-guards lane (local_c0530bb7) to triage, 12:36 CST Dec 20 2026, quoting the owner (relayed; triage did not read the lane's chat).",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": true,
+  "step": "send-message-refs-resolve"
+}
