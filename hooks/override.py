@@ -259,8 +259,6 @@ SERVICE_NAME = re.compile(r"[A-Za-z0-9][\w.-]*")  # a name that may be a file na
 SERVICE_LINE = re.compile(r"in\s+service(?:\s+(off|here))?(?:\s+(\S+))?", re.I)  # `in service [off|here] [<name>]`
 BRAKE_MODES = ("light", "normal", "turbo")  # the load brake's modes (decision machine-load-brake, the modes): the one list
 BRAKE_LINE = re.compile(r"brake\s+(light|normal|turbo)(?:\s+([1-9]\d*)([mh]))?", re.I)  # `brake <mode> [<n>h|<n>m]`
-STEP_REF = "refs/remotes/origin/roadmap"  # the record branch as the lane last fetched it; never fetched here
-STEP_DIR = "roadmap/data/steps/"
 LANE_ENV, LANE_ENV_PREFIX, LANE_PREFIX = "CLAUDE_CODE_REMOTE_SESSION_ID", "cse_", "session_"
 _step_read = None  # the step id the last take() read for its step decision, for the log line
 # What a refusal prints so the owner can copy the word that lifts it (step c80). The line names the
