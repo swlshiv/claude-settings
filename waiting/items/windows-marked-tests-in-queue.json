@@ -1,0 +1,61 @@
+{
+ "added": "2026-12-20T14:02:31-06:00",
+ "context": "Goal: catch Windows-only breaks before they reach main.\nProblem (rule): you kept any change to which Windows tests the merge queue runs for your word, and the queue runs none of the Windows-marked tests today.\nBased on (read): .github/workflows/checks.yml:3783 on origin/main (51626c4efeb) gates the Windows slice to pull_request runs, so the queue skips it.\nBased on (measured): the lane measured 8 queue runs on Dec 20 at a median of 30.3 minutes, 29.2 without Windows; the guard slice took 22 to 27 minutes (5 runs) and the merge slice 1.6 minutes (2 runs).\nDeparts from: main — the queue runs guard part 1 of 5 and merge part 1 of 10; options a and b add the Windows-marked guard and merge tests.\nYour \"yes do this too\" at 13:45 CST Dec 20 to \"look at the Windows queue jobs\" names no letter.\nWaiting on: only the Windows part of the CI lane's work; its slice B (pull request 5185) goes on.",
+ "home": "step pr-windows-slice-misses-merge",
+ "id": "windows-marked-tests-in-queue",
+ "kind": "decision",
+ "n": 1208,
+ "options": [
+  {
+   "key": "a",
+   "id": "slices-replace-parts",
+   "label": "Marked slices replace the two parts",
+   "how": "The queue runs the Windows-marked guard and merge tests in place of guard part 1 of 5 and merge part 1 of 10.",
+   "gain": "Marked tests run before merge, with no new job.",
+   "lose": "Unmarked tests in those two parts run only daily."
+  },
+  {
+   "key": "b",
+   "id": "slices-and-parts",
+   "label": "Marked slices and the two parts",
+   "how": "The queue runs the marked slices and keeps guard part 1 of 5 and merge part 1 of 10.",
+   "gain": "Nothing is dropped.",
+   "lose": "About 25 more Windows runner-minutes and one more job per queue run."
+  },
+  {
+   "key": "c",
+   "id": "keep-as-is",
+   "label": "Keep it as is",
+   "how": "The queue keeps running no Windows-marked tests.",
+   "gain": "No change.",
+   "lose": "Windows-marked tests reach main untested."
+  }
+ ],
+ "owner": "local_43479ee7-20c1-4ae2-a909-f7fd123778e8",
+ "port": false,
+ "rank": 40,
+ "rankWhy": "The CI lane's Windows work waits on it.",
+ "recommended": "a",
+ "repo": "swlshiv/claude-settings",
+ "short": "Windows tests in queue",
+ "shown": [
+  {
+   "key": "a",
+   "id": "slices-replace-parts",
+   "label": "Marked slices replace the two parts"
+  },
+  {
+   "key": "b",
+   "id": "slices-and-parts",
+   "label": "Marked slices and the two parts"
+  },
+  {
+   "key": "c",
+   "id": "keep-as-is",
+   "label": "Keep it as is"
+  }
+ ],
+ "status": "open",
+ "title": "Should the merge queue run the Windows-marked tests?",
+ "why": "The lane's pick, after a refuter read: marked tests run before merge with no new job."
+}
