@@ -6,6 +6,7 @@ guard or any sibling hook.
 
 import os
 import re
+import shlex
 import string
 from typing import Any, Optional
 
@@ -277,6 +278,14 @@ def lane_switch_line(slug: str) -> str:
             "in a worktree, go on). Then run `git switch -c lane/%s` (`git switch lane/%s` when that branch already exists), "
             "then run `git branch --show-current` so its output is in the session: this lane's checkout must sit on that branch, which proves the lane "
             "to the merge guard." % (slug, slug, slug))
+
+
+def lane_lease_line(lease_name: str, topic: str) -> str:
+    """The prompt line that follows the switch line: the lane takes its step lease, `lease_name` (step_lease_name), with its
+    topic (decision lease), and stops when the take fails. The topic goes as `--topic=<topic>`: the lease tool's parser reads
+    `--topic -x` as a flag with no value."""
+    return ("Then take your step's lease: `~/.claude/bin/lease take %s --topic=%s`. If the take prints anything but `taken` or `own`, "
+            "start no step work, put its line under Input Needed, and stop." % (lease_name, shlex.quote(topic)))
 
 
 def lane_head_refs(slug: str) -> tuple[str, str]:

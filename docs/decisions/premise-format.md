@@ -10,7 +10,7 @@ A premise is a statement, not a fact. It is one line: `- P<n> [<kind>] <statemen
 
 | Kind | Means | Strength |
 |---|---|---|
-| `ruling` | The owner said it. Names the date and its home: a record that resolves (a decision, debt, step or ruling slug, or a file path some branch holds). `NO HOME YET` stands only with the branch that writes the record. | Strong |
+| `ruling` | The owner said it. Quotes his words, with the date and time he said them, and names its home: a record that resolves (a decision, debt, step or ruling slug, or a file path some branch holds). `NO HOME YET` stands only with the branch that writes the record. | Strong |
 | `measured` | A command ran and showed it. Names the command, the time, the commit, and the log while one exists. | Strong while the commit is current for the files it covers |
 | `read` | Read in a file. Names `path:line` and the commit. | Strong while that file has not changed since the commit |
 | `notes` | From a handoff, a summary, a digest, memory, a brief, a roadmap note, or an agent report not yet checked. | Weak |

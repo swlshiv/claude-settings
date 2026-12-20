@@ -5011,8 +5011,8 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
         f"  {base} run: {verdict}" + ("" if verdict == "green" else f": {detail}. --confirm refuses it unless --base-red-ok \"<reason>\" is given." if refused
                                      else f": {detail}. {red_line(host)}. --confirm merges onto the red {base} (ruling Q5 v)."),
         "  base:   " + (current or f"holds {base}'s tip"),
-        "  claim:  " + (f"already claimed ({resumed}); " + ((f"run `merge {n} --confirm` on the draft first: it runs the ready checks (" + ", ".join(m["readyChecks"]) + "), then refuses this head, so mark it ready by hand after they pass (route pr-ready-mcp-cloud in cloud)"
-                         if m.get("readyChecks") else "--confirm on the draft refuses this head, so mark it ready by hand (route pr-ready-mcp-cloud in cloud)") if info["draft"] else "a run resumes at the wait")
+        "  claim:  " + (f"already claimed ({resumed}); " + ((f"run `merge {n} --confirm` on the draft first: it runs the ready checks (" + ", ".join(m["readyChecks"]) + f"), then refuses this head, so run `merge {n} --ready` after they pass: it names the ready mark (route pr-ready-mcp-cloud in cloud)"
+                         if m.get("readyChecks") else f"--confirm on the draft refuses this head, so run `merge {n} --ready`: it names the ready mark (route pr-ready-mcp-cloud in cloud)") if info["draft"] else "a run resumes at the wait")
                         if resumed and not trailer else trailer or "nothing to claim"),
         *([f"  records: {records}"] if records else []),
         *([] if base == cfg["defaultBranch"] else [f"  ids:    stay pending: {base} is not the default branch ({cfg['defaultBranch']}); they are claimed when it merges there."]),
@@ -5024,8 +5024,10 @@ def stale_page_remedy(n, claim=""):
     PR to draft by its own route (route pr-draft-mcp-cloud). `claim`: the Record-claim the head holds, if any.
     The draft step refuses a claim head, so the claim commit is reverted first or the remedy would loop."""
     steps = (f"Return #{n} to draft (in cloud: MCP update_pull_request draft=true; on a computer: gh pr ready {n} --undo, route pr-draft-gh-cli-local; "
-             f"route pr-draft-mcp-cloud), run merge {n} --confirm on the draft (the records step), "
-             f"then mark it ready after its draft run shows.")
+             f"route pr-draft-mcp-cloud), and after its draft run shows, run merge {n} --ready on the draft. On a stale page that first run pushes the rebuilt page and stays a draft. "
+             f"After the draft run of the new head shows, run merge {n} --ready again (the ready checks and the ready mark; "
+             f"in cloud, when it says #{n} stays a draft (, mark ready by MCP update_pull_request draft=false, route pr-ready-mcp-cloud), "
+             f"then run merge {n} --confirm to merge.")
     none = ' A base with merge.requiredChecks "none" heals a page on a head with no claim in --confirm itself: no draft step.'
     if not claim:
         return steps + none
@@ -5550,12 +5552,15 @@ def draft_run_verdict(root, host, info, base, head, exempt=waits_on_no_check):
     """-> (state, lines) of the draft run of lane-touched-tests on `head`, from one check-runs read (Host.draft_run_state). A batch integration PR has no draft run of its own
     (a lane's run is the proof), so it reads none. A base, or a setup head whose own stamp, has a merge.requiredChecks value that `exempt` accepts reads none either, and the
     local lint steps are the whole proof (decision private-repos-no-ci). Both are a pass with no lines. Lane lint exempts "none" and "first-proof" (the default); the ready pass
-    exempts "none" only, as CI is live under "first-proof"."""
+    exempts "none" only, as CI is live under "first-proof". An unknown run on a ready pull request adds the return-to-draft remedy to its lines: lane-touched-tests skips a ready one."""
     if is_integration_pr(info):
         return "pass", []
     with contextlib.redirect_stdout(io.StringIO()):  # load_config says its defaults; only requiredChecks is read here
         no_draft_run = exempt(load_config(root, base, DEFAULT_CONFIG, " " + LANE_LINT_CITE, head=head)["merge"].get("requiredChecks"))
-    return ("pass", []) if no_draft_run else host.draft_run_state(head)
+    state, lines = ("pass", []) if no_draft_run else host.draft_run_state(head)
+    if state == "unknown" and not info["draft"]:
+        lines = [*lines, f"The pull request is ready, and lane-touched-tests runs only on a draft. {DRAFT_ROUTES}. Mark it ready again with `merge <pr> --ready` after that run."]
+    return state, lines
 
 # Rows the draft run of `checks.yml` never stands for: {bare step name: reason}. Each reason cites an existing decision (lint/test_ready_rows_lockstep.py reads the shape).
 DRAFT_READY_NOT_READ = {

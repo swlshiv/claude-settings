@@ -24,6 +24,7 @@ import contextlib
 import copy
 import importlib.util
 import inspect
+import io
 import json
 import os
 import re
@@ -93,21 +94,32 @@ OTHER_UUID = "00000000-0000-4000-8000-000000000002"
 HEX_UUID = "0000abcd-0000-4000-8000-00000000000c"  # a fake UUID with letters, so its case can be tried both ways
 BARE_UUID = HEX_UUID.replace("-", "")  # the same UUID as 32 hex digits, no hyphens
 MISPLACED_UUID = "0000abcd0000-4000-8000-00000000000c"  # the same 32 hex digits, hyphens at other places
-# Spellings of one account UUID that the label rule (layout.py _links) must refuse: each form uuid.UUID(...) parses, and the
-# upper-case forms that Python does not parse (UUID:, URN:, URN:UUID:), which the rule refuses too. Each form is tried in
-# lower and upper case.
+# Spellings of one account UUID that the label rule (layout.py is_account_uuid) must refuse: each form uuid.UUID(...) parses,
+# and the upper-case forms that Python does not parse (UUID:, URN:, URN:UUID:), which the rule refuses too. Each form is tried
+# in lower and upper case. uuid.UUID passes the digits to int(), which also takes a 0x prefix, a sign, a space and an underscore
+# between two digits. The last six forms hold 30 or 31 hex digits (hyphens aside) plus one of those, and uuid.UUID parses each.
+# The two space forms are also refused by the whitespace check in layout.py _links, before the UUID rule runs.
 UUID_FORMS = (
     HEX_UUID, "{%s}" % HEX_UUID, "{%s" % HEX_UUID, "%s}" % HEX_UUID, "{{%s}}" % HEX_UUID, "-%s-" % HEX_UUID,
     "uuid:" + HEX_UUID, "urn:" + HEX_UUID, "urn:uuid:" + HEX_UUID, "urn:uuid:{%s}" % HEX_UUID, "uuid:urn:" + HEX_UUID,
     BARE_UUID, "{%s}" % BARE_UUID, "urn:uuid:" + BARE_UUID,
     MISPLACED_UUID,
+    "0x" + BARE_UUID[2:], "0x" + HEX_UUID[2:], "+" + BARE_UUID[1:], " " + BARE_UUID[1:], BARE_UUID[:31] + " ",
+    BARE_UUID[:16] + "_" + BARE_UUID[16:31],
 )
 UUID_SPELLINGS = tuple(spelling for form in UUID_FORMS for spelling in (form, form.upper()))
 # A label that holds an account UUID inside it is refused as well: the UUID would reach the tracked extras file in the label.
-UUID_INSIDE_LABELS = tuple(label % part for label in ("work-%s", "%s-x", "(%s)", "a_%s") for part in (HEX_UUID, HEX_UUID.upper()))
+# The hyphenated spellings hold the 8-4-4-4-12 shape. The bare and the misplaced-hyphen ones do not, so the rule must refuse
+# them by the 32 hex digits that are left once the hyphens go.
+EMBEDDED_TEMPLATES = (
+    ("work-%s", HEX_UUID), ("%s-x", HEX_UUID), ("(%s)", HEX_UUID), ("a_%s", HEX_UUID),
+    ("work-%s", BARE_UUID), ("%s-x", BARE_UUID), ("work-{%s}", BARE_UUID), ("work-urn:uuid:%s", BARE_UUID),
+    ("work-%s", MISPLACED_UUID),
+)
+UUID_INSIDE_LABELS = tuple(label % part for label, uuid_text in EMBEDDED_TEMPLATES for part in (uuid_text, uuid_text.upper()))
 NOT_HEX_32 = "0123456789abcdef0123456789abcdeg"  # 32 characters, 31 hex digits and a g: not a UUID in any spelling
 # Labels in use, and labels a fix must keep accepting: the hex-like ones, the short hyphenated ones, and the 32-character one.
-PLAIN_LABELS = ("gmail", "dec7", "outlook", "work", "a1b2c3d4", "deadbeef", "dec-7", "work-2", NOT_HEX_32)
+PLAIN_LABELS = ("gmail", "dec7", "outlook", "work", "a1b2c3d4", "deadbeef", "dec-7", "work-2", "1234-5678", NOT_HEX_32)
 
 
 class Tree(unittest.TestCase):
@@ -443,6 +455,63 @@ class WaitingPage(Tree):
         self.assertFalse(self.layout.is_waiting_page_url(self.tree, self.URL))
         self.roll_out()
         self.assertFalse(self.layout.is_waiting_page_url(self.tree, self.URL))
+
+    LINK_A = "https://claude.ai/artifact/probe-page-a"  # the page's link in account acct-a
+    LINK_B = "https://claude.ai/artifact/probe-page-b"  # the page's link in account acct-b
+    NEW_B = "https://claude.ai/artifact/probe-page-c"  # a new link for account acct-b
+
+    def two_links(self):
+        return [{"account": "acct-a", "url": self.LINK_A}, {"account": "acct-b", "url": self.LINK_B}]
+
+    def link_for(self, links, account):
+        """layout.link_for_account(links, account). While the function is absent, the case fails on this assert, which
+        names the absence, not on an AttributeError."""
+        self.assertTrue(hasattr(self.layout, "link_for_account"),
+                        "layout.link_for_account(links, account) is absent: no shared lookup of an account's link")
+        return self.layout.link_for_account(links, account)
+
+    def test_link_for_account_returns_the_url_of_the_matching_label(self):
+        self.assertEqual(self.link_for(self.two_links(), "acct-b"), self.LINK_B)
+        self.assertEqual(self.link_for(self.two_links(), "acct-a"), self.LINK_A)
+
+    def test_link_for_account_has_no_fallback_to_the_first_link(self):
+        """An account with no link gets None, never the first link: the caller decides what that means."""
+        self.assertIsNone(self.link_for(self.two_links(), "acct-c"))
+
+    def test_link_for_account_of_no_links_is_none(self):
+        self.assertIsNone(self.link_for([], "acct-a"))
+
+    def test_link_for_account_matches_the_label_exactly(self):
+        """A label that is a prefix of a label, another case of it, padded with a space, or empty matches no link."""
+        for account in ("acct", "acct-a2", "ACCT-A", "acct-a ", ""):
+            with self.subTest(account=account):
+                self.assertIsNone(self.link_for(self.two_links(), account))
+
+    def test_readers_of_one_account_agree_on_its_link(self):
+        """On one two-link registry, the three readers match acct-b the same way. waiting_page chooses acct-b's link,
+        set_waiting_page replaces that link and leaves acct-a's, and export_page --all takes the page for
+        acct-b, which is not skipped for want of a link."""
+        entry = {"id": "page01", "role": "waiting-page", "export": "waiting", "collections": ["items"],
+                 "links": self.two_links()}
+        self.put(EXTRAS, json.dumps({"kinds": {}, "artifacts": [entry]}))
+        self.assertEqual(self.layout.waiting_page(self.tree, account="acct-b"), self.LINK_B,
+                         "waiting_page did not choose acct-b's link")
+        self.assertTrue(self.layout.set_waiting_page(self.tree, self.NEW_B, "acct-b"),
+                        "set_waiting_page did not change acct-b's link")
+        self.assertEqual(self.layout.waiting_page(self.tree, account="acct-b"), self.NEW_B,
+                         "waiting_page does not read back the link set_waiting_page wrote")
+        with open(os.path.join(self.tree, *EXTRAS.split("/")), encoding="utf-8") as handle:
+            links = json.load(handle)["artifacts"][0]["links"]
+        self.assertEqual(links, [{"account": "acct-a", "url": self.LINK_A}, {"account": "acct-b", "url": self.NEW_B}],
+                         "set_waiting_page did not replace acct-b's link in place and leave acct-a's")
+        export_page = load("export_page_under_test", os.path.join(REPO, "skills", "waiting-page", "export_page.py"))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            export_page.export_all(self.tree, os.path.join(self.tree, "fetched"), self.tree, False,
+                                   account="acct-b", commit=False)
+        self.assertIn("page01:", printed.getvalue(), "export --account acct-b printed no line for the page")
+        self.assertNotIn("page01: skipped", printed.getvalue(),
+                         "export --account acct-b skipped the page that holds acct-b's link")
 
 
 # Each use of the string "roadmap" that is not the record branch's name, keyed by (file, the stripped source line), so an edit

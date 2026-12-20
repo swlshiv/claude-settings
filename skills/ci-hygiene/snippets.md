@@ -191,9 +191,10 @@ A new branch at the same commit does not help. It marks the same commit. Decisio
 `dispatch-not-on-pr-head` (a manual run stays off a PR head) holds this rule.
 
 `gh workflow run` needs a `workflow_dispatch` trigger in the workflow. A manual run skips
-`all-jobs-passed`, which runs only on a pull request. In a repo that requires it, run `gh pr ready`
-(in a cloud session, MCP `update_pull_request` with `draft: false`, since `gh` gets 403 there)
-or push anew instead.
+`all-jobs-passed`, which runs only on a pull request. In a repo that requires it, run
+`merge <pr> --ready` (a repo with no merge tool: `gh pr ready`), or push anew instead. In a cloud
+session, mark it with MCP `update_pull_request` and `draft: false` (`gh` gets 403 there): after
+`merge <pr> --ready` says it stays a draft, or at once with no merge tool.
 
 ## 6. Read every run after a merge
 
@@ -254,8 +255,9 @@ ZIZMOR_PATHS=".github/ actions/" bash actions/zizmor/run.sh
 ## 9. Wait without loops
 
 ```sh
-# cloud session: MCP update_pull_request with draft: false (gh gets 403 there)
-gh pr ready <pr-number>                               # the CI-wake hook waits and wakes you
+~/.claude/bin/merge <pr-number> --ready               # the CI-wake hook waits and wakes you
+# cloud session: when it says "stays a draft (", MCP update_pull_request with draft: false (gh gets 403 there)
+# a repo with no merge tool: gh pr ready <pr-number>
 gh run view <run-id> --json status,conclusion         # one read, after the notice
 ```
 

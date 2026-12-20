@@ -6828,6 +6828,22 @@ class GhHalf(Env):
             self.assertIn("route pr-draft-mcp-cloud", text)
             self.assertNotIn("owner's computer", text)
 
+    def test_the_stale_page_remedy_names_merge_ready_for_the_ready_mark_not_a_bare_mark(self):  # red on the old code: the remedy marks ready by hand
+        # The ready mark is `merge <pr> --ready`, which runs the ready checks and then marks the pull request (the lane draft PR grant). A remedy that
+        # says only "mark it ready" sends the session to a bare mark that skips those checks.
+        for claim in ("", "c1"):
+            text = merge.stale_page_remedy(7, claim)
+            self.assertIn("merge 7 --ready", text, "the stale-page remedy does not name `merge 7 --ready` for the ready mark: " + text)
+            self.assertNotIn("mark it ready", text, "the stale-page remedy says `mark it ready`, a bare mark that skips the ready checks: " + text)
+
+    def test_the_stale_page_remedy_runs_ready_twice_and_names_the_stays_a_draft_line(self):
+        # The first `merge <pr> --ready` pushes the rebuilt page and leaves the pull request a draft. The second runs after the new head's draft run. In cloud,
+        # the second run's "stays a draft (" line is the signal to mark the pull request ready by MCP, so the remedy names that line.
+        for claim in ("", "c1"):
+            text = merge.stale_page_remedy(7, claim)
+            self.assertEqual(text.count("merge 7 --ready"), 2, "the stale-page remedy does not run `merge 7 --ready` twice: " + text)
+            self.assertIn("stays a draft (", text, "the stale-page remedy does not name the stays-a-draft line: " + text)
+
     def test_a_draft_head_with_all_jobs_passed_required_stops_at_once_with_the_remedy(self):
         # The wait path. Every check and run skipped: red stops the wait on the first read, not at the 45 minute deadline.
         self.set(checks_seq=[[("all-jobs-passed", "skipping", ""), ("scope", "skipping", "")]], runs_seq=[[("checks", "completed", "skipped")]])
