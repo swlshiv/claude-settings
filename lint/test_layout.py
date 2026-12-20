@@ -12,10 +12,13 @@ and an unreadable branch is unknown. Cases run the child-repo probe on git fixtu
 Identity: check_layout.py reads the readers of claude-settings itself, so it gives no verdict
 elsewhere. A child repo's tree, an installed copy and a stray folder get one refusal line that points
 to `compliance_probes.py layout <root>`; a worktree, a subfolder and a symlinked path of a checkout pass.
+Record branch name: no tracked non-test Python file types the string "roadmap" outside lint/layout.py, except a listed
+use or a copy-of marker that names that home.
 
 LAYOUT_LINT_UNDER_TEST names the lint folder under test (default: the folder of this file), so the
 same cases run against another checkout to show them red there.
 """
+import ast
 import builtins
 import contextlib
 import copy
@@ -30,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -161,6 +165,7 @@ class LayoutFile(Tree):
     def test_core_scorecard_and_screen_kinds_sit_where_the_layout_says(self):
         kinds = self.layout.kinds()
         want = {"claude-md": "CLAUDE.md", "agents-md": "AGENTS.md", "rules": ".claude/rules",
+                "claude-agents": ".claude/agents", "claude-skills": ".claude/skills", "claude-output-styles": ".claude/output-styles",  # capability homes, never scored as missing
                 "decisions": "docs/decisions", "debts": "docs/debts", "debt-notes": "docs/debts/notes.md",
                 "notes": "docs/notes",
                 "plans": "docs/plans", "specs": "docs/specs", "records-index": "docs/records.md",
@@ -509,6 +514,37 @@ class WaitingPage(Tree):
                          "export --account acct-b skipped the page that holds acct-b's link")
 
 
+# Each use of the string "roadmap" that is not the record branch's name, keyed by (file, the stripped source line), so an edit
+# to the line makes its entry stale and the test names it. A copy that must stay carries `# copy-of: lint/layout.py: <reason>`
+# on the line above instead, and needs no entry here.
+RECORD_BRANCH_NAME_USES = {
+    ("hooks/feedback_guard.py", 'REPEAT_SHARES = {"roadmap": 200, "backlog": 100, "inbox": 100}  # per source, so one cannot crowd out the rest'):
+        "A dict key: the feedback source of roadmap items, a source name, not the branch.",
+    ("hooks/feedback_guard.py", 'REF_KINDS = ("roadmap", "debt", "todo", "note", "inbox")  # the candidate ref prefixes'):
+        "A ref prefix kind: the word that starts a roadmap ref, not the branch.",
+    ("hooks/feedback_guard.py", 'sources = [("roadmap", lambda: roadmap_candidates(root)), ("backlog", lambda: backlog_candidates(root)),'):
+        "A feedback source label: the roadmap items, not the branch.",
+    ("hooks/git_reads.py", 'extras = json.load(handle).get("roadmap")'):
+        "A JSON key: the roadmap entry the git read takes from the extras file, not the branch.",
+    ("hooks/guard_frozen.py", 'os.path.normcase("roadmap"),'):
+        "A skill folder name in a guard's list, not the branch.",
+    ("lint/layout.py", 'DEFAULT_RECORD_BRANCH = "roadmap"'):
+        "The home: the one place the branch name is typed, read through record_branch().",
+    ("lint/report_guard.py", 'ANSWERED_TOP_DIRS = {"docs", "hooks", "lint", "bin", "skills", "agents", "roadmap"}'):
+        "A top-level folder name in a guard's set, not the branch.",
+    ("lint/report_guard.py", 'path = os.path.join(HERE, "..", "skills", "roadmap", "build.py")'):
+        "A folder name: the path to the roadmap skill's build script, not the branch.",
+    ("lint/search_claims.py", 'saved = index.get("roadmap")'):
+        "An index key: the cached roadmap read, not the branch.",
+    ("lint/search_claims.py", 'index["roadmap"] = {"ref": ref, "sha": sha, "lines": rows}'):
+        "An index key: the roadmap read's cache entry, not the branch.",
+    ("skills/roadmap/build.py", 'SCANNED = ("roadmap", "briefs", "plans", "handoffs")'):
+        "A folder name the roadmap skill scans, not the branch.",
+    ("skills/roadmap/build.py", 'found = json.loads(path.read_text(encoding="utf-8")).get("roadmap")'):
+        "A JSON key: the roadmap entry the skill reads from the extras file, not the branch.",
+}
+
+
 class RecordBranch(Tree):
     """A fork worktree names its own record branch in its extras file (decision session-tiers).
     A repo with no key reads the main record branch, "roadmap"."""
@@ -538,6 +574,43 @@ class RecordBranch(Tree):
                 self.put(EXTRAS, json.dumps({"kinds": {}, "record-branch": bad}))
                 with self.assertRaises(self.layout.LayoutError):
                     self.layout.record_branch(self.tree)
+
+    def test_the_roadmap_name_is_typed_only_in_its_home(self):
+        copied = load("copied_lists_under_test", os.path.join(LINT, "check_copied_lists.py"))  # is_test and MARKER: the one home of each
+        if os.path.lexists(os.path.join(REPO, ".git")):
+            listed = subprocess.run(["git", "-C", REPO, "ls-files", "--", "*.py"], capture_output=True, text=True, check=True).stdout
+            names = listed.split("\n")
+        else:  # an exported copy (bin/red-run) has no .git: the manifest its export wrote lists the commit's files
+            with open(os.path.join(REPO, tracked_tree.tree_export.MANIFEST), encoding="utf-8") as handle:
+                names = handle.read().split("\n")
+        files = [rel for rel in names if rel.endswith(".py") and not copied.is_test(rel)]
+        seen, unlisted = set(), []
+        for rel in files:
+            with open(os.path.join(REPO, *rel.split("/")), encoding="utf-8") as handle:
+                text = handle.read()
+            lines = text.split("\n")
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # a file's own SyntaxWarning (an invalid escape) is not this test's output
+                tree = ast.parse(text, rel)
+            for node in ast.walk(tree):
+                if not (isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value == "roadmap"):
+                    continue
+                source = lines[node.lineno - 1].strip()
+                seen.add((rel, source))
+                above = copied.MARKER.match(lines[node.lineno - 2].strip()) if node.lineno > 1 else None
+                names_home = above is not None and above.group(1) == "lint/layout.py"
+                if (rel, source) not in RECORD_BRANCH_NAME_USES and not names_home:
+                    unlisted.append('%s:%d: the record-branch name "roadmap" is typed here. Fix: read it from lint/layout.py '
+                                    "(DEFAULT_RECORD_BRANCH, record_branch), or, for a use that is not the name, add an entry with "
+                                    "its reason, or a `# copy-of: lint/layout.py: <reason>` marker above it." % (rel, node.lineno))
+        stale = ['%s: no "roadmap" constant on this line, so the entry is stale: %s' % key
+                 for key in sorted(set(RECORD_BRANCH_NAME_USES) - seen)]
+        self.assertIn("lint/layout.py", files, "scope: the walk does not list the home's file")
+        self.assertIn(("lint/layout.py", 'DEFAULT_RECORD_BRANCH = "roadmap"'), seen, "scope: the walk does not reach the home")
+        with self.subTest(check="unlisted"):
+            self.assertEqual(unlisted, [], "\n".join(unlisted))
+        with self.subTest(check="stale"):
+            self.assertEqual(stale, [], "\n".join(stale))
 
 
 class GitTree(Tree):

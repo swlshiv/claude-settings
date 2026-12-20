@@ -636,6 +636,26 @@ def _parse_time(value):
         return None
 
 
+def last_compaction(transcript):
+    """The time of the last compact_boundary record in `transcript`, None when there is none or it cannot be read.
+    Reads only the lines that name the record type. Never raises."""
+    found = None
+    try:
+        with open(transcript, "r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if "compact_boundary" not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(rec, dict) and rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
+                    found = _parse_time(rec.get("timestamp"))
+    except (OSError, TypeError):
+        return None
+    return found
+
+
 def _scan_audit(transcript, by_path, start=0):
     """One pass over `transcript`: the facts about the session's newest audit spawn after the last compact_boundary.
     {tu, agent, texts, spawned, error, answered, noticed, lost, agents, stops, stopped}: the spawn's tool_use id, the
@@ -1137,6 +1157,7 @@ def rewrite_check(payload):
         base = found[0]
         path = payload.get("transcript_path")
         agent, reply, live, agent_id, opened = None, "", [], None, []
+        jobs = {}
         if isinstance(path, str) and path:
             agent, reply = _audit_read(path)
             try:
@@ -1144,8 +1165,19 @@ def rewrite_check(payload):
                 # this file never runs stall_watch (hooks/test_guard.py's macOS arm check follows import statements).
                 stall = importlib.import_module("stall_watch")
                 prs = stall.OpenedPRs()
-                agent_id, live = stall.AGENT_ID, list(stall.scan_jobs(path, prs=prs)[0])
+                agent_id, jobs = stall.AGENT_ID, stall.scan_jobs(path, prs=prs)[0]
+                live = list(jobs)
                 opened = [(number, repo) for (number, _), repo in prs.made.items()]
+                try:
+                    written = os.path.getmtime(ph.handoff_path(sid))
+                except OSError:
+                    written = None
+                # An agent that began after the rewrite was written was not there to keep. Only a write after the last
+                # compaction is a rewrite. The audit agent stays, so the quiet rule below still sees it.
+                compacted = last_compaction(path)
+                rewritten = written is not None and compacted is not None and written > compacted.timestamp()
+                live = [j for j, info in jobs.items()
+                        if j == agent or not info[4] or not rewritten or info[3] is None or info[3] <= written]
             except Exception as e:
                 sys.stderr.write("reread_check: cannot read the running jobs and opened pull requests: %s\n" % e)
         if agent and agent in live:
@@ -1154,7 +1186,8 @@ def rewrite_check(payload):
         audit_gone = {t for key in ("DONE", "STALE") for t in (parsed or {}).get(key, [])}
         need = [(t, "base") for t in judge_items(
             base, text, audit_gone, lambda absent: read_proofs(sid) | gone_plans(absent, payload.get("cwd")))]
-        need += [(t, "missing") for t in (parsed or {}).get("MISSING", [])]
+        later = set(jobs) - set(live)   # running agents that began after the handoff was written; an ended one is not here
+        need += [(t, "missing") for t in (parsed or {}).get("MISSING", []) if t not in later]
         need += [(t, "live") for t in live if t != agent]
         quotes, old_text = stored_quotes(sid)
         landed = done_landed(reply)

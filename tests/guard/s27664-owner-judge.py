@@ -21,6 +21,8 @@ from probe import crash_reason  # noqa: E402  the one reader of a guard-crash ro
 import shutil  # noqa: E402
 import tempfile  # noqa: E402
 import fake_claude  # noqa: E402  the one stub `claude` for a handoff write's model call (testing/fake_claude.py)
+sys.path.insert(0, os.path.join(REPO, "tests"))
+import lift_line  # noqa: E402,F401  the one reader of a guard's stdout line (tests/lift_line.py)
 
 PRIOR_WORK_RULE = "spawn-searches-existing-builds"
 # A named line, not a none. A named line passes only after a --prior-work run in the session (decision
@@ -232,6 +234,10 @@ def decide(case):
     # The runner's own lane id (CLAUDE_CODE_REMOTE_SESSION_ID) would bind every case to a lane, so it is
     # dropped here too. A step-grant case sets its own through `env`.
     env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+    # The desktop host's own id would resolve `self` in every case that names none, so it is dropped here too. A case that
+    # resolves self by the host id sets it through `env`.
+    # The session-link rule (pr-create-session-link) reads the same id, so a case that names one for it sets it the same way.
+    env.pop("CLAUDE_CODE_HOST_SESSION_ID", None)
     # The home clone that other-checkout's stranded-cwd act reads from CLAUDE_PROJECT_DIR. The runner's own
     # value would reach every case, so it is dropped here, and a case that names one sets it through `env`.
     env.pop("CLAUDE_PROJECT_DIR", None)
@@ -338,15 +344,19 @@ def _judged(case, command, payload, env):
 
 
 def read_decision(stdout):
-    """The (decision, reason) a guard run printed. Empty output is an allow."""
+    """The (decision, reason) a guard run printed. Empty output is an allow. A line that holds updatedInput and no
+    permissionDecision is an allow whose reason is the line itself: the spawn hook's fill of a call's model and effort
+    (decision agent-model-cap), so a case that must be silent still sees a rewrite, and a case that allows reads it as allowed."""
     out = stdout.strip()
-    if not out:
+    if not out or lift_line.rewrite_block(out) is not None:   # the rewrite of a spawn's input has no permissionDecision: an allow
         return "allow", ""
     try:
         parsed = json.loads(out)
         if parsed.get("decision") == "block":   # a SubagentStop block, not a PreToolUse answer
             return "deny", parsed["reason"]
         block = parsed["hookSpecificOutput"]
+        if "updatedInput" in block and "permissionDecision" not in block:
+            return "allow", out
         return block["permissionDecision"], block["permissionDecisionReason"]
     except Exception:
         return "unparsable", out[:200]

@@ -261,7 +261,7 @@ def saved_pass_write(root, head, merged, base, job, skipped, notes, pr_body, too
             except OSError:
                 pass
 
-MUTATE_JOB, MUTATE_STEP = "checks-mutate-guard", "Guard mutation test"  # the old one-job head: its job and step, whose run: line and timeout-minutes the lint reads. A sharded head names each step MUTATE_STEP + ", shard i/M", one job each
+MUTATE_JOB, MUTATE_STEP = "checks-mutate-guard", "Guard mutation test"  # the old one-job head: its job and step, whose run: line the lint reads. A sharded head names each step MUTATE_STEP + ", shard i/M", one job each
 MUTATE_TEST_FILE = _m.re.compile(r"hooks/mutate_[^/]*\.(?:py|mjs)")
 MUTATE_SKIPPED = "mutation test run skipped here: it runs at the lane's hand-off lint"  # printed wherever the lint skips the run: a pre-join lint whose hand-off PASS names the head
 
@@ -284,17 +284,11 @@ def mutate_report_counts(out):
         return int(line.group(1)), by_label.get("survived", 0), by_label.get("unknown", 0) + by_label.get("timeout", 0), unread, True, by_label.get("wrong cause", 0)
     return (0, 0, 0, unread, False, 0) if unread else None
 
-MUTATE_LOAD_MAX_FACTOR = 4.0  # most a shard's cap grows under load: a stuck run still ends in bounded time (unmeasured; a first value)
-
-def mutate_cap_factor(load):
-    """How many times a shard's cap stretches under `load` per CPU: 1 at or below one run per CPU, then the load itself, to MUTATE_LOAD_MAX_FACTOR."""
-    return 1.0 if load is None else min(MUTATE_LOAD_MAX_FACTOR, max(1.0, load))
-
 MUTATE_VERDICT_DIR_ENV = "MUTATE_VERDICT_DIR"  # the env name hooks/mutate_shared.py reads for the folder a leg saves its judged mutants in
 
 def mutate_verdict_dir():
     """The one folder every mutation leg of every lint run saves its verdicts in. It sits in the temp folder, outside the lint tree that
-    drop_worktree removes when the lint ends, and its path is the same on each call, so a rerun of a leg that timed out reads what the
+    drop_worktree removes when the lint ends, and its path is the same on each call, so a rerun of a leg that was cut off reads what the
     first run saved. Each saved verdict carries its own key (guarded file, suite file, tool version), so a run on another head reuses only
     what still holds. The mutation tool prunes the old files."""
     who = str(_m.os.getuid()) if hasattr(_m.os, "getuid") else "user"  # one folder per user: another user's folder is unwritable here
@@ -303,9 +297,10 @@ def mutate_verdict_dir():
 def mutate_run_check(wt):
     """Run the head's mutation test in the tree `wt`: each shard job of checks.yml one after another (step "Guard mutation test, shard i/M"), or the
     old one job (step "Guard mutation test") once when the head has no shard step. -> (summary, failures): one line of wall time and counts, and the
-    reasons the lint fails (empty on a pass). A shard that fails or times out ends the run, so no later shard starts, and its failures name its job.
-    The command, the MUTATE_SHARD env and the cap of each run come from the head's checks.yml, through the step parser and job_caps: no copy of any.
-    A workflow, step or cap that cannot be read, and a shard that is absent, stop the lint before the first run."""
+    reasons the lint fails (empty on a pass). A shard that fails or hangs ends the run, so no later shard starts, and its failures name its job.
+    No run has a time limit: the hang stop alone ends one early (decision time-limits-end-hangs-only). The command and the MUTATE_SHARD env of
+    each run come from the head's checks.yml, through the step parser: no copy of either. A workflow or step that cannot be read, and a shard
+    that is absent, stop the lint before the first run."""
     _m.sys.path.insert(0, _m.os.path.join(_m.os.path.dirname(_m.os.path.abspath(__file__)), "..", "lint"))
     from workflow_steps import job_block, run_body, step_blocks, step_env, step_key  # the one home of the step parser
     try:
@@ -334,20 +329,18 @@ def mutate_run_check(wt):
         steps = [(shards[n][0], shards[n][1], f"{n}/{total}") for n in range(1, total + 1)]
     else:
         steps = [(MUTATE_JOB, next((st for st in step_blocks(job_block(text, MUTATE_JOB)) if step_key(st, "name") == MUTATE_STEP), None), None)]  # shard None: its progress lines label it 1/1
-    caps = _m.job_caps([text])
-    plan = []  # every run is read before the first starts, so a job whose run or cap cannot be read stops the lint with no run made
+    plan = []  # every run is read before the first starts, so a job whose run cannot be read stops the lint with no run made
     for job, step, shard in steps:
         body = (run_body(step) or "").strip() if step else ""
-        cap = caps.get(job)
-        if not body or "\n" in body or not cap:
-            raise _m.Stop(f"the head's checks.yml has no one-line run: for CI step {(step_key(step, 'name') if step else MUTATE_STEP)!r} of job {job}, or no timeout-minutes on that job, so its mutation test run cannot start. {_m.LANE_LINT_REMEDY}")
+        if not body or "\n" in body:
+            raise _m.Stop(f"the head's checks.yml has no one-line run: for CI step {(step_key(step, 'name') if step else MUTATE_STEP)!r} of job {job}, so its mutation test run cannot start. {_m.LANE_LINT_REMEDY}")
         env = no_github_env()
         env[MUTATE_VERDICT_DIR_ENV] = mutate_verdict_dir()
         if shard:
             if step_env(step).get("MUTATE_SHARD") != shard:
                 raise _m.Stop(f"the step for shard {shard} of job {job} in the head's checks.yml does not set MUTATE_SHARD to {shard}, so its mutation test run cannot start. {_m.LANE_LINT_REMEDY}")
             env["MUTATE_SHARD"] = shard
-        plan.append((job, body, cap, env, shard or "1/1"))
+        plan.append((job, body, env, shard or "1/1"))
 
     def progress(line):  # a closed stdout raises ValueError and a broken pipe raises OSError; either must not end the shard, as a lost progress line never changes a verdict
         try:
@@ -355,17 +348,11 @@ def mutate_run_check(wt):
         except (OSError, ValueError):
             pass
 
-    # One read, before any shard starts: a later shard would read a load that holds the earlier shard's own workers (one per CPU), and so stretch a cap for load that is the lint's own.
-    load = _m.mutate_load_per_cpu()
-    factor = mutate_cap_factor(load)
-
-    def run_one(job, body, cap, env, label):
+    def run_one(body, job, env, label):
         start = _m.time.monotonic()
         start_error = ""
         tag = f"mutation test shard {label}"
-        seconds = cap * 60 * factor
-        load_text = f", load {load:.1f} per CPU, cap x{factor:.1f}" if factor > 1 else ""
-        progress(f"{tag}: start, job {job}, cap {cap} min{load_text}")
+        progress(f"{tag}: start, job {job}")
         stop, interval = _m.threading.Event(), _m.MUTATE_HEARTBEAT_SECONDS
         def heartbeat():  # the runner's stdout is captured, so these lines are the only sign a long shard is alive; no mutant id, as none is read here
             while not stop.wait(interval):
@@ -373,10 +360,7 @@ def mutate_run_check(wt):
         beat = _m.threading.Thread(target=heartbeat, name="mutate-heartbeat", daemon=True)
         try:
             beat.start()
-            c, out = _m.sh(_m.shlex.split(body), cwd=wt, env=env, timeout=seconds, live_stderr=True, tree=True)
-        except _m.subprocess.TimeoutExpired as e:  # the stdout read before the timeout is bytes on POSIX even under text=True, and None when nothing was read
-            partial = e.stdout if e.stdout is not None else e.output
-            c, out = None, (partial.decode("utf-8", errors="replace") if isinstance(partial, bytes) else partial or "").strip()
+            c, out = _m.sh(_m.shlex.split(body), cwd=wt, env=env, live_stderr=True, tree=True, hang=_m._nowindow.HANG_SECONDS_DEFAULT)
         except (OSError, ValueError) as e:  # the command could not start (no such program, not executable, a bad quote): a FAIL, never a traceback or a pass
             c, out, start_error = None, "", f"{type(e).__name__}: {e}"
         finally:  # every path ends the thread, so none outlives the call or prints after the end line
@@ -386,21 +370,19 @@ def mutate_run_check(wt):
         if start_error:
             progress(f"{tag}: did not start")
             return "mutation test run did not start", [f"the mutation test command could not start ({start_error}), so no mutation test run was made"]
-        wall = round(_m.time.monotonic() - start) if c is not None else round(seconds)
+        wall = round(_m.time.monotonic() - start)
         counts = mutate_report_counts(out)
         killed, survived, unknown, unread, tally, wrong = counts or (0, 0, 0, 0, False, 0)
         progress(f"{tag}: end, {wall} s, killed {killed}, survived {survived}, unknown {unknown}")
+        if c == _m._nowindow.HANG_EXIT:
+            # A shard the hang stop ended judged no mutant: it proves nothing either way. It still fails the lint, but as a hang, never as a failed mutant.
+            tail = out.splitlines()[-TOUCHED_TAIL_LINES:]  # the cause of a hang is the last lines printed
+            return (f"mutation test run {wall} s, hung", ["\n".join([f"the mutation test run hung: no new output and no CPU for {_m._nowindow.HANG_SECONDS_DEFAULT} s, so the hang stop ended it "
+                    f"(exit {c}) after {wall} s. The stop is no mutant verdict: the run was cut off" + ("; last stdout lines:" if tail else "; it printed no stdout"), *tail])])
         failures = []
-        if c is None or wall > seconds:
-            # A shard stopped at its cap judged no mutant survived: it proves nothing either way. It still fails the lint, but as a stop, never as a failed mutant.
-            if factor > 1:
-                failures.append(f"the mutation test run stopped at cap under load {load:.1f} per CPU: it took {wall} s, past the {cap}-minute cap of job {job}, stretched x{factor:.1f} for the load. "
-                                "The stop is no mutant verdict: the run was cut off, so rerun it when the load drops")
-            else:
-                failures.append(f"the mutation test run stopped at its cap: it took {wall} s, past the {cap}-minute cap of job {job}. The stop is no mutant verdict: the run was cut off")
         if counts is None:
             tail = out.splitlines()[-TOUCHED_TAIL_LINES:]  # the cause is the last stdout lines (mutate_guard prints `ERROR ...`); the whole stdout would bury it
-            failures.append("\n".join([f"the mutation test run exited {'at its timeout' if c is None else c} and printed no report that can be read"
+            failures.append("\n".join([f"the mutation test run exited {c} and printed no report that can be read"
                                        + ("; last stdout lines:" if tail else "; it printed no stdout"), *tail]))
         # A table is judged on its counts at any exit code. A tally is the command's own verdict, so CI is red on its nonzero exit, and run_mutants exits 1 on any survivor, wrong cause, unknown or timeout.
         if tally and c:
@@ -418,12 +400,12 @@ def mutate_run_check(wt):
         return f"mutation test run {wall} s, killed {killed}, survived {survived}, unknown {unknown}, {'fail' if failures else 'pass'}", failures
 
     summaries = []
-    for job, body, cap, env, label in plan:
-        summary, failures = run_one(job, body, cap, env, label)
+    for job, body, env, label in plan:
+        summary, failures = run_one(body, job, env, label)
         if not sharded:
             return summary, failures
         summaries.append(f"{job}: {summary}")
-        if failures:  # a failed or timed-out shard decides the lint: no later shard starts
+        if failures:  # a failed or hung shard decides the lint: no later shard starts
             return "; ".join(summaries), [f"job {job}: {f}" for f in failures]
     return "; ".join(summaries), []
 
@@ -431,27 +413,12 @@ TOUCHED_SELECTOR = ".github/scripts/touched-tests.py"  # the lint worktree's own
 TOUCHED_RUNNERS = {".py": _m.sys.executable, ".sh": "bash", ".mjs": "node", ".js": "node"}  # bash, not sh: the suites use bashisms
 TOUCHED_TAIL_LINES = 15  # last output lines a failing test shows; the whole log would bury the assertion
 
-def hang_default_skip():
-    """-> HANG_DEFAULT_SKIP, the word that keeps a mutation step from the hang stop, read with ast from the tool's own bin/ci-job (its one home; CI's
-    lane-touched-tests.yml reads it the same way). "" when the file or the assignment cannot be read: the caller treats that as unknown, never as a skip that matches every path."""
-    try:
-        with open(_m.TOOL_CI_JOB, encoding="utf-8") as f:
-            tree = _m.ast.parse(f.read())
-    except (OSError, SyntaxError, ValueError):
-        return ""
-    for node in tree.body:
-        if (isinstance(node, _m.ast.Assign) and any(isinstance(x, _m.ast.Name) and x.id == "HANG_DEFAULT_SKIP" for x in node.targets)
-                and isinstance(node.value, _m.ast.Constant) and isinstance(node.value.value, str)):
-            return node.value.value
-    return ""
-
 def run_touched_tests(wt, base, head):
     """Run the test files the diff base...head touches, inside the lint worktree `wt`, once the lint has passed. A test the selector keeps out (HEAVY, NEEDS_SETUP) or a .ps1 with no pwsh on the PATH is
     skipped with its reason, never run and never a pass. Each test runs through the tool's own bin/verdict with the hang stop's default (a test with no output and no CPU
     for that long is stopped: an unknown line holding verdict's HANG line, which no reason lifts); merge sets no time limit of its own, so a long test that keeps working is never cut.
-    A test whose path names HANG_DEFAULT_SKIP (a mutation suite, quiet by design) runs through verdict with no hang stop.
     A path the head's diff touches that the merge with the base dropped (the base deleted or renamed it) gets a skip line, so no pass reads as covering it.
-    -> (run count, skip lines, fail texts, unknown lines). An unreadable diff, an unloadable selector, an unreadable skip word, a hang and a disk stop are unknowns, not passes."""
+    -> (run count, skip lines, fail texts, unknown lines). An unreadable diff, an unloadable selector, a hang and a disk stop are unknowns, not passes."""
     skips = []
     c, diff = _m.git(wt, "diff", "--name-only", "--no-renames", "-z", f"origin/{base}...{head}")  # -z: git quotes a non-ASCII or spaced name otherwise
     if c:
@@ -482,9 +449,6 @@ def run_touched_tests(wt, base, head):
     except Exception as e:  # the lane's selector code: a bug in it must not read as a pass or a traceback
         return 0, [], [], [f"the selector's candidates() raised {type(e).__name__}: {e}"]
     env = {k: v for k, v in _m.os.environ.items() if not k.startswith("GITHUB_") and k != "VERDICT_LOG"}  # no VERDICT_LOG: a test's verdict writes its own log, never into the log of a verdict that runs this merge
-    skip_word = hang_default_skip() if tests else None
-    if tests and not skip_word:  # an empty word would match every path and run every test with no hang stop
-        return 0, skips, [], ["HANG_DEFAULT_SKIP could not be read from the tool's own bin/ci-job, so no touched test runs: it would run with no hang stop"]
     ran, fails, unknowns = 0, [], []
     for t in tests:
         try:
@@ -502,11 +466,7 @@ def run_touched_tests(wt, base, head):
         if cmd[0] is None:
             unknowns.append(f"{t}: no interpreter is known for this file type")
             continue
-        test_env = dict(env)
-        if skip_word in t:  # a mutation suite: no hang stop, as bin/ci-job and lane-touched-tests.yml run it
-            test_env.pop("VERDICT_HANG_SECONDS", None)
-        else:
-            test_env["VERDICT_HANG_SECONDS"] = str(_m._nowindow.HANG_SECONDS_DEFAULT)
+        test_env = dict(env, VERDICT_HANG_SECONDS=str(_m._nowindow.HANG_SECONDS_DEFAULT))
         try:
             c, out = _m.sh([_m.sys.executable, _m.VERDICT, *cmd], cwd=wt, env=test_env, tree=True)
         except OSError as e:  # the interpreter is gone or not executable: the test never ran, so it says nothing
@@ -758,7 +718,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         _m.say(f"PASS: lint of {short} against {base} passes{named}{counts}{'; ' + mutate if mutate else ''}. {tail}", *pin_notes, *report_lines)
         if target.isdigit():  # a ref or commit has no pull request to carry the comment
             n = int(target)
-            host.post_as = _m.GH_DEFAULT_LOGIN  # only the owner's login counts as a PASS; a fake host takes the attribute and ignores it
+            host.post_as = _m.GH_DEFAULT_LOGIN  # only the owner's logins count as a PASS; a 404 retries as the fallback login; a fake host takes the attribute and ignores it
             try:
                 host.post_comment(n, _m.lint_body(n, head))
             except _m.Stop as e:  # the lint stands; only the proof on the PR is missing, so say how to get it

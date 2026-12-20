@@ -1,0 +1,1 @@
+- gh-mint-failed-never-aged: no case ages the mint_failed file past MINT_FAILED_WINDOW (5 minutes), so the mint that follows the window is unproven (decision gh-api-budget). Seen: 2026-12-17 x1

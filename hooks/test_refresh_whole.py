@@ -457,7 +457,8 @@ class Fixture:
 
     def install_env(self, fail_cp=None, fail_switch=False, mv=False):
         env = {k: v for k, v in os.environ.items()
-               if not k.startswith(("CLAUDE_", "CS_", "STUB_", "GIT_SHIM")) and k not in GIT_LOCATORS}
+               if not k.startswith(("CLAUDE_", "CS_", "STUB_", "GIT_SHIM")) and k not in GIT_LOCATORS and k != "TMPDIR"}
+        # TMPDIR is left out: the fixture sits under the run folder, and a clone under a temp folder is skipped as a temp clone.
         path = [self.stub_dir]
         if fail_cp:
             path.insert(0, self.cp_dir)

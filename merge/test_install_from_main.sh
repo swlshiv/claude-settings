@@ -22,6 +22,9 @@ set -u
 
 # A git hook may export these. The fixtures must not inherit them.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+# The fetches of the helper and of its hook set GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never themselves. A caller's value of
+# either must not reach a case, or a case could pass with the product's own setting gone.
+unset GIT_TERMINAL_PROMPT GCM_INTERACTIVE
 # A cloud session exports this, and install.sh then writes settings.json as a file, not a link.
 # Case 24 sets it itself.
 unset CLAUDE_CODE_REMOTE
@@ -1109,11 +1112,14 @@ wait_pull_lock_gone() {
 
 # Puts a git shim first on the PATH run_hook gives the hook ($1/shim). It logs every git call to $HOME/git-all.txt,
 # then runs the real git, so the counts include the hook's own worktree list, its helper's calls and origin's fetches.
+# It also logs each call's prompt settings to $HOME/git-env.txt: GIT_TERMINAL_PROMPT and GCM_INTERACTIVE as the child sees
+# them ("unset" when absent), then the same arguments. git-all.txt keeps its format, since its cases count its lines.
 log_all_git() {
   real=$(command -v git)
   cat > "$1/shim/git" <<EOF
 #!/bin/sh
 echo "\$*" >> "\$HOME/git-all.txt"
+printf 'GIT_TERMINAL_PROMPT=%s GCM_INTERACTIVE=%s %s\n' "\${GIT_TERMINAL_PROMPT-unset}" "\${GCM_INTERACTIVE-unset}" "\$*" >> "\$HOME/git-env.txt"
 exec "$real" "\$@"
 EOF
   chmod +x "$1/shim/git"
@@ -2785,7 +2791,44 @@ case83() {
   fi
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81 case82 case83"
+# ---- Case 84: run directly, with no hook, the helper's fetches of main and of $REF each carry GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never ----
+# The helper sets both itself on each sync_main fetch. Without the hook's export, a missing GCM_INTERACTIVE there is not hidden.
+case84() {
+  name="case84: install_from_main.sh run directly: its fetches of main and of REF each carry GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never"
+  d="$work/case84"; hook_fixture "$d"
+  log_all_git "$d"
+  h="$d/home"
+  SHIM="$d/shim" run_live "$d/clone"
+  fetches=$(grep ' fetch ' "$h/git-env.txt" 2>/dev/null)
+  if [ -z "$(printf '%s\n' "$fetches" | grep 'refs/heads/main:')" ] || [ -z "$(printf '%s\n' "$fetches" | grep 'refs/heads/stable:')" ]; then
+    bad "$name" "scope: want a fetch of main and one of stable, got [$fetches], run exit $rc: $out"
+  elif [ -n "$(printf '%s\n' "$fetches" | grep -v '^GIT_TERMINAL_PROMPT=0 ')" ]; then
+    bad "$name" "scope: a fetch ran without GIT_TERMINAL_PROMPT=0: $(printf '%s\n' "$fetches" | grep -v '^GIT_TERMINAL_PROMPT=0 ' | head -n 1)"
+  elif [ -n "$(printf '%s\n' "$fetches" | grep -v ' GCM_INTERACTIVE=never ')" ]; then
+    bad "$name" "a fetch ran without GCM_INTERACTIVE=never: $(printf '%s\n' "$fetches" | grep -v ' GCM_INTERACTIVE=never ' | head -n 1)"
+  else ok "$name"
+  fi
+}
+
+# ---- Case 85: the SessionStart hook's own ls-remote and every fetch it makes carry GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never ----
+# settings.json's hook exports GIT_TERMINAL_PROMPT=0 and runs the ls-remote itself, so only the hook command can set GCM_INTERACTIVE for it.
+case85() {
+  name="case85: the SessionStart hook's own ls-remote and each fetch it makes carry GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never"
+  d="$work/case85"; hook_fixture "$d"
+  log_all_git "$d"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  net=$(grep -E ' (ls-remote|fetch) ' "$d/home/git-env.txt" 2>/dev/null)
+  if [ -z "$(printf '%s\n' "$net" | grep ' ls-remote ')" ]; then
+    bad "$name" "scope: the hook made no ls-remote, so the case proves nothing: $hout"
+  elif [ -n "$(printf '%s\n' "$net" | grep -v '^GIT_TERMINAL_PROMPT=0 ')" ]; then
+    bad "$name" "scope: a network call ran without GIT_TERMINAL_PROMPT=0: $(printf '%s\n' "$net" | grep -v '^GIT_TERMINAL_PROMPT=0 ' | head -n 1)"
+  elif [ -n "$(printf '%s\n' "$net" | grep -v ' GCM_INTERACTIVE=never ')" ]; then
+    bad "$name" "a network call ran without GCM_INTERACTIVE=never: $(printf '%s\n' "$net" | grep -v ' GCM_INTERACTIVE=never ' | head -n 1)"
+  else ok "$name"
+  fi
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81 case82 case83 case84 case85"
 # A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
 # list cannot pass as a smaller suite.
 is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }

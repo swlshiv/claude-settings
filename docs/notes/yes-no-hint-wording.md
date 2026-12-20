@@ -1,0 +1,1 @@
+- yes-no-hint-wording: The yes/no hint in `hooks/call_judge.py` and the texts beside it spell the form "yes or no", "yes-or-no" and "yes/no". Seen: 2026-12-20 x1

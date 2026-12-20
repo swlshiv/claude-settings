@@ -38,9 +38,8 @@ files only to its temp dir. The guard's own `git status` may refresh .git/index.
 in progress, the guard's merge-tree check writes git objects. Bad input exits 2 or 1, with a
 message on stderr and no verdict.
 
-If the guard refuses the probe call itself, the guard's deny line is the verdict. Report it, and
-do not encode the command another way. A harness refusal ("too complex", worktree isolation) is
-not a verdict. Report it as a need, and do not re-encode the call.
+How to read a refusal of the probe call itself, and what to do, is in agents/reviewer.md: that file is
+the one home.
 """
 
 import argparse
@@ -64,8 +63,9 @@ TIMEOUT_SECONDS = 120
 # The payload fields that tie a call to a session or an agent. The verdict is for a main-session call.
 SESSION_FIELDS = ("agent_id", "agent_type", "session_id")
 # The outer session's ids. guard_shared_tree.session_id_of reads the first when the payload has no
-# session_id. override.py reads the second for the Opus spawn step.
-SESSION_ENV = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID")
+# session_id. override.py reads the second for the Opus spawn step. The pick-cite guard reads the third, a local
+# session's roster id (own_session.local_session_id).
+SESSION_ENV = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID")
 
 
 class BadInput(Exception):
@@ -213,7 +213,7 @@ def probe(payload):
         env["CLAUDE_CONFIG_DIR"] = config_dir
         env["PYTHONDONTWRITEBYTECODE"] = "1"  # the guard's imports must not write __pycache__ beside hooks/
         # The outer session must not change the verdict. session_id_of falls back to CLAUDE_CODE_SESSION_ID,
-        # and override.py reads CLAUDE_CODE_REMOTE_SESSION_ID for the Opus spawn step. Drop both.
+        # and override.py reads CLAUDE_CODE_REMOTE_SESSION_ID for the Opus spawn step. Drop each.
         for name in SESSION_ENV:
             env.pop(name, None)
         try:

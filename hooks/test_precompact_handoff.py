@@ -188,10 +188,14 @@ class Case(object):
                    "cwd": self.repo, "hook_event_name": "PreCompact"}
         return self.run([], payload)
 
-    def run_reorient(self):
+    def reorient_payload(self, **extra):
         payload = {"session_id": self.session_id, "hook_event_name": "SessionStart",
                    "source": "compact", "cwd": self.repo}
-        return self.run(["--reorient"], payload)
+        payload.update(extra)
+        return payload
+
+    def run_reorient(self):
+        return self.run(["--reorient"], self.reorient_payload())
 
     def digest_path(self):
         return os.path.join(self.cfg, "state", "handoff", "%s.digest.md" % self.session_id)
@@ -256,8 +260,17 @@ def run_precompact_as(c, tpath, agent_id):
     return c.run([], payload)
 
 
-def run_after_parent_compaction(c, tpath, grown_text, agent_id):
-    """Pin the parent's state time, grow the parent's transcript, then run PreCompact as `agent_id`.
+def run_precompact_from_agent_file(c, tpath):
+    """A PreCompact run with no agent_id, whose transcript is an agent's own file under a subagents/ folder. The payload
+    names the parent's session, as a compaction inside an agent does; from_agent reads the folder segment alone."""
+    sub = os.path.join(os.path.dirname(tpath), "subagents", "agent-a7c133e7ebe87e487.jsonl")
+    put(sub, transcript_line("user", [{"type": "text", "text": "AGENTFILEMARK"}]) + "\n")
+    payload = {"session_id": c.session_id, "transcript_path": sub, "cwd": c.repo, "hook_event_name": "PreCompact"}
+    return c.run([], payload)
+
+
+def run_after_parent_compaction(c, tpath, grown_text, run):
+    """Pin the parent's state time, grow the parent's transcript, then `run()` a PreCompact run.
     Returns (proc, (digest, state) text before, (digest, state) text after)."""
     state = c.read_state() or {}
     state["time"] = PARENT_STATE_TIME
@@ -265,15 +278,17 @@ def run_after_parent_compaction(c, tpath, grown_text, agent_id):
     before = (c.read_digest(), read_text(c.state_path()))
     with open(tpath, "a", encoding="utf-8") as f:
         f.write(transcript_line("user", [{"type": "text", "text": grown_text}]) + "\n")
-    proc = run_precompact_as(c, tpath, agent_id)
+    proc = run()
     after = (c.read_digest(), read_text(c.state_path()))
     return proc, before, after
 
 
 def agent_rows(c, tpath):
     """Rows of the agent skip on the parent's files. An agent's PreCompact writes neither the digest nor
-    the state. An empty agent_id is no agent, so it still writes."""
-    proc, before, after = run_after_parent_compaction(c, tpath, "AGENTROWMARK", "a7c133e7ebe87e487")
+    the state, whether its payload carries an agent_id or only its own transcript under subagents/.
+    An empty agent_id is no agent, so it still writes."""
+    proc, before, after = run_after_parent_compaction(c, tpath, "AGENTROWMARK",
+                                                      lambda: run_precompact_as(c, tpath, "a7c133e7ebe87e487"))
     check("agent: PreCompact with an agent_id exits 0", proc.returncode == 0,
           "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
     check("agent: an agent's PreCompact leaves the parent's digest file as it was",
@@ -281,7 +296,17 @@ def agent_rows(c, tpath):
     check("agent: an agent's PreCompact leaves the parent's state file as it was",
           after[1] == before[1], "state now: %s" % short(after[1]))
 
-    proc, before, after = run_after_parent_compaction(c, tpath, "EMPTYAGENTROWMARK", "")
+    proc, before, after = run_after_parent_compaction(c, tpath, "AGENTFILEROWMARK",
+                                                      lambda: run_precompact_from_agent_file(c, tpath))
+    check("agent file: a PreCompact with no agent_id and a transcript under subagents/ exits 0", proc.returncode == 0,
+          "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
+    check("agent file: that PreCompact leaves the parent's digest file as it was",
+          after[0] == before[0], "digest now: %s" % short(after[0]))
+    check("agent file: that PreCompact leaves the parent's state file as it was",
+          after[1] == before[1], "state now: %s" % short(after[1]))
+
+    proc, before, after = run_after_parent_compaction(c, tpath, "EMPTYAGENTROWMARK",
+                                                      lambda: run_precompact_as(c, tpath, ""))
     check("no agent: an empty agent_id still writes the digest",
           after[0] is not None and "EMPTYAGENTROWMARK" in after[0],
           "digest now: %s" % short(after[0]))
@@ -686,6 +711,16 @@ def case_reorient_ok_names_prompt_and_digest():
         check("reorient-ok: names the digest path", c.digest_path() in out, "stdout: %r" % out)
         check("reorient-ok: names the per-session handoff path", c.handoff_path() in out,
               "stdout: %r" % out)
+
+        # An agent's SessionStart (source compact) carries its own agent_id and the parent's session_id and
+        # transcript_path. Only agent_id tells it apart, so it gets no compaction order: no prompt, no handoff path.
+        agent = c.reorient_payload(transcript_path=tpath, agent_id="a7c133e7ebe87e487", agent_type="probe:agent")
+        proc = c.run(["--reorient"], agent)
+        out = proc.stdout or ""
+        check("reorient-agent: an agent's SessionStart (compact) names no prompt file", c.prompt_path() not in out,
+              "stdout: %r" % out[:300])
+        check("reorient-agent: an agent's SessionStart (compact) names no per-session handoff path",
+              c.handoff_path() not in out, "stdout: %r" % out[:300])
     finally:
         c.cleanup()
 

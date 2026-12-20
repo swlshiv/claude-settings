@@ -4,7 +4,7 @@
   "merge": {
     "method": "merge",
     "requiredChecks": "first-proof",
-    "deadlineMinutes": 80,
+    "deadlineMinutes": 360,
     "afterMerge": ["bash merge/install_from_main.sh"],
     "deleteBranch": true,
     "readyChecks": [
@@ -29,7 +29,7 @@
       "Skill model rows fixture suite",
       "Project-ops roles fixture suite",
       "Code check",
-      "checks-rest:project-ops skill scaffold suite",
+      "checks-2:project-ops skill scaffold suite",
       "checks-3:Time-pinned new-finding check",
       "checks-2:Rule audit fixture suite",
       "Workflow supply-chain audit (zizmor)",
@@ -55,8 +55,8 @@
       "checks-3:Hook stub check",
       "checks-3:Cut list check",
       "checks-3:Hook dup-name check",
-      "checks-rest:Map check",
-      "checks-rest:Scanner trap suite"
+      "checks-2:Map check",
+      "checks-2:Scanner trap suite"
     ],
     "lintJobs": [
       "checks",
@@ -66,7 +66,7 @@
     ],
     "lintSuites": [
       "Opt-in CI template fixture suites",
-      "checks-rest:Scanner trap suite",
+      "checks-2:Scanner trap suite",
       "checks-rest:Record stamp engine fixture suite",
       "checks-rest:Record stamp action fixture suite",
       "shell-macos:Shell syntax check, install.sh",

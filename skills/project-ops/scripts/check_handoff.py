@@ -5,7 +5,7 @@
 
 A save of the waiting page wakes only a session that watches the page. A successor with no watch hears
 no answer on the items it inherits. Reason: measured incident, the owner's two test saves
-(rule building-guard-needs-incident). The check reads the `## Pages` section of the handoff
+(rule building-guard-needs-mistake-or-grant). The check reads the `## Pages` section of the handoff
 (templates/role-handoff.md). It needs an `Open items:` line: `none`, or the URL of the page's items
 collection. A handoff never carries item ids, which go stale after a compaction, so an id, a number or a
 placeholder is a problem, and so is a number beside the URL. It needs a `Watch:` line with a real page URL: the first http(s) URL in the value, with no `<` or `>`, and text may follow it.

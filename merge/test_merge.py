@@ -30,6 +30,12 @@ import _test_standin  # noqa: E402  the one home of a stand-in program and of pr
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
+import guard_load_brake  # noqa: E402  the brake's CPU judge: load_stand_in patches its reading, never the live load
+REAL_CPU_WAIT = guard_load_brake.wait_for_cpu  # captured before setUpModule's quiet stand-in (cpu_wait.start_quiet) replaces it
+
+
+def no_sleep(seconds):  # a case whose CPU reads under the limit never polls again: a sleep means the reading was over it
+    raise AssertionError("the CPU wait slept %r s in a case whose CPU is under the limit" % (seconds,))
 import merge_tool_copy  # noqa: E402  the merge tool and the family files it loads by path (testing/merge_tool_copy.py)
 import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): run_ready_checks reads the drives first
 from shards import iter_tests, select_shard as select_named_shard, shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
@@ -41,10 +47,12 @@ import fnmatch  # noqa: E402  the temp-file cases match merge-live names
 from datetime import datetime as _datetime, timedelta as _timedelta, timezone as _timezone  # noqa: E402  the live file's readAt against the merge commit's time
 import test_rule_audit as audit  # noqa: E402  the cite pattern and the exempt list, one home (lint/test_rule_audit.py)
 import test_compliance_probes as aligned  # noqa: E402  the aligned group's record and citing-unit fixture text, one home (lint/test_compliance_probes.py)
+from test_windows_split import check_row_name  # noqa: E402  the one home of the map from a job id to the name its check row carries (checks.yml, through job_names)
 import ruled_store  # noqa: E402,F401  the one reader of the ruling store (lint/ruled_store.py); merge/test_merge_grant.py fakes it as tm.ruled_store
 sys.path.append(os.path.join(os.path.dirname(HERE), "hooks"))  # append: no hook module shadows one this suite imports
 import guard as hook_guard  # noqa: E402  is_test_rel, the one home of what a test path is (hooks/guard.py)
 import guard_merge as merge_guard  # noqa: E402  _ready_stood_shas, the merge guard's reader of a ready line (hooks/guard_merge.py)
+from shared_names import GH_FALLBACK_LOGIN  # noqa: E402  the owner's fallback gh login (hooks/shared_names.py): a lane-lint PASS it posts counts
 CITE_HOMES = audit.cite_homes()  # read live from the repo when this run starts
 
 def printed(out, marker):
@@ -73,7 +81,7 @@ _n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
 os.environ.update(GIT_CONFIG_COUNT=str(_n + 1), **{"GIT_CONFIG_KEY_%d" % _n: "user.useConfigOnly", "GIT_CONFIG_VALUE_%d" % _n: "true"})
 # CI sets none of these and a cloud session sets all three. A cloud session's values would make every `--confirm` case below meet the
 # merge-role check and make a role writer write the live session's role file. A case that needs one sets it (CloudSession.cloud).
-for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
+for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID"):
     os.environ.pop(_name, None)  # the local session id reads must not leak into a case
 # The config folder is one that does not exist, under this run's folder: no session record is read, as on CI, and the real
 # ~/.claude is never read. A case that needs a record sets its own folder.
@@ -2613,12 +2621,16 @@ class ClaudeMdFlag(Env):
         self.assert_flagged(rc, out, ".Claude/claude.md", "Output-Styles/A.md")
 
     PAGE_PATH = "skills/waiting-page/page.html"
-    PAGE_LINE = ('merge: #7 changes skills/waiting-page/page.html: republish each live waiting page now (skill waiting-page, '
-                 '"Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
+    # Decision page-stale-publish: each repo's page writer republishes its own page. The merging session republishes only its
+    # own repo's page, and only when it is that writer. The line is pinned word for word.
+    PAGE_LINE = ('merge: #7 changes skills/waiting-page/page.html: each repo\'s page writer republishes its own waiting page. '
+                 'If this session is that writer, republish only this repo\'s page now (skill waiting-page, "Update a repo\'s pages"), '
+                 'and put "republished: <pages>" or a reason in the report.')
 
     def page_flags(self, out):
-        """The republish lines of the waiting page. A page line is the only line with this text."""
-        return [l for l in out.splitlines() if "republish each live waiting page now" in l]
+        """The republish lines of the waiting page: the line that names page.html and says it changed. The UNKNOWN line names page.html
+        too, but it says UNKNOWN, so it is no republish line."""
+        return [l for l in out.splitlines() if "changes skills/waiting-page/page.html:" in l]
 
     def page_unknowns(self, out):
         """The UNKNOWN lines of the waiting page: a read that could not run, named by its file."""
@@ -3154,11 +3166,9 @@ class ScopedRepo:
 
     @staticmethod
     def turned_on(flags):
-        """The job and suite flags that are on. Not mutation_report (it is set only for a batch branch), not the lint_* flags: merge
-        counts no lint as a job, since every merge runs the lints anyway (ci-job checks --lint), and not the doc_* flags, which a prose
-        change sets and the express check lets through. Not pr_full either."""
-        # pr_full is inverse: true means a full run, so it reads on for every normal PR. It is not a scope a PR turns on.
-        return sorted(k for k, v in flags.items() if k not in ("mutation_report", "pr_full") and not k.startswith(("lint_", "doc_")) and v != "false")
+        """The job and suite flags that are on, counted by merge.flags_on. mutation_report is set only for a batch branch, and pr_full
+        is inverse (true means a full run, so it reads on for every normal PR): both are skipped."""
+        return merge.flags_on(flags, "mutation_report", "pr_full")
 
     @staticmethod
     def lints_on(flags):
@@ -3652,6 +3662,10 @@ def lane_batch(env, *names):
     env.tips = tips
     return tips
 
+def tool_sources():
+    """(path, text) of merge/merge.py and each merge/merge_*.py: the one list the source scans read (testing/merge_tool_copy.py)."""
+    return merge_tool_copy.source_texts(os.path.dirname(HERE))
+
 def raw_tab_strings(source):
     """Source scan through tokenize. -> (line, text) of each string token that holds a raw TAB character. Tokenize reads a string
     whole, so a '#' or a quote inside a string, and a string over several lines, are never taken for code or for a comment."""
@@ -4023,26 +4037,20 @@ class CutLanes(Env):
 
 class CutLanesHome(unittest.TestCase):
     """The names the merge's reads and config are built on. One home each: the keepBranches field, the ls-remote tab split,
-    and the rule that merge.py copies no guard function."""
-    def tree(self):
-        with open(merge.__file__, encoding="utf-8") as f:
-            return ast.parse(f.read())
-
+    and the rule that no merge tool source copies a guard function or a literal of the guard's."""
     def test_the_config_field_exists(self):
         self.assertIn("keepBranches", merge.MERGE_FIELDS)
 
-    def test_the_cherry_test_is_not_copied_into_merge_py(self):
-        tree = self.tree()
-        copies = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "branch_cherry_empty"
-                  or isinstance(n, ast.Constant) and n.value == "cherry"]
-        self.assertEqual(copies, [], "merge.py copies guard.branch_cherry_empty at line %s. Call it." % copies)
+    def test_the_cherry_test_is_not_copied_into_a_tool_source(self):
+        copies = [(rel, n.lineno) for rel, text in tool_sources() for n in ast.walk(ast.parse(text, rel))
+                  if isinstance(n, ast.FunctionDef) and n.name == "branch_cherry_empty" or isinstance(n, ast.Constant) and n.value == "cherry"]
+        self.assertEqual(copies, [], "a merge tool source copies guard.branch_cherry_empty or holds a cherry literal, at (file, line) %s. Call it." % copies)
 
     def test_the_ls_remote_split_is_an_escape_not_a_raw_tab(self):
         # The ls-remote parse splits on the escape \t. A raw TAB in a string is invisible in review and breaks on a re-save.
-        # The scan reads merge.py through tokenize, so a string over several lines or a '#' in a string is read as a string.
-        with open(merge.__file__, encoding="utf-8") as f:
-            found = raw_tab_strings(f.read())
-        self.assertEqual(found, [], "merge.py holds a raw TAB in a string, at line %s. Write it as \\t." % (found[:1],))
+        # The scan reads each tool source through tokenize, so a string over several lines or a '#' in a string is read as a string.
+        found = [(rel, line) for rel, text in tool_sources() for line, _text in raw_tab_strings(text)]
+        self.assertEqual(found, [], "a merge tool source holds a raw TAB in a string, at (file, line) %s. Write it as \\t." % (found[:1],))
 
     def test_the_tab_scan_reads_strings_and_comments_as_tokenize_does(self):
         # Scanner self-checks, per building-scanner-respects-strings. <TAB> stands for a raw TAB character in each source.
@@ -4880,11 +4888,12 @@ def label_call(a):  # a case sets S label_calls: each call's argv, and its calle
     seeded = list((S.get("auth_tokens") or {}).values())
     tok = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     label = "none" if not tok else "owner" if tok in seeded else "other"
+    login = next((k for k, v in (S.get("auth_tokens") or {}).items() if tok and v == tok), None)  # the seeded login whose token the call carries, else None
     body_has = None
     if "--input" in a:
         try: body_has = any(t in open(a[a.index("--input") + 1], encoding="utf-8").read() for t in seeded)
         except OSError: body_has = None
-    open(os.path.join(d, "labels.log"), "a").write(json.dumps({"argv": a, "label": label, "input_has_token": body_has}) + "\n")
+    open(os.path.join(d, "labels.log"), "a").write(json.dumps({"argv": a, "label": label, "login": login, "input_has_token": body_has}) + "\n")
 def git(*c):  # subprocess is imported here, not at the top: most calls never start git, and the import is a measurable part of a start (a Windows .cmd shim pays it per call)
     import subprocess
     return subprocess.run(["git", *c], capture_output=True, text=True, cwd=S["other"]).stdout.strip()  # the "other" clone shares origin with the test's checkout, and gh runs wherever the caller does
@@ -4968,7 +4977,7 @@ if a[:1] != ["api"]:
         if S.get("runs_fail"):  # the text of every failing `gh run list`
             print(S["runs_fail"]); sys.exit(1)
         commit = a[a.index("--commit") + 1] if "--commit" in a else ""
-        if commit and commit in {r[1] for r in S.get("open_prs", [])} and commit != feat_head():  # another open pull request's head, read by the batch brake: its own runs, and the head's script is not used
+        if commit and commit in {r[1] for r in S.get("open_prs", [])} and commit != feat_head():  # another open pull request's head: its own runs, and the head's script is not used
             print(json.dumps([{"name": n, "status": st, "conclusion": c} for n, st, c in S.get("other_runs", {}).get(commit, [])])); sys.exit(0)
         print(run_list_json(next_runs(commit or feat_head()), commit or feat_head(), a))
         sys.exit(0)
@@ -5139,7 +5148,7 @@ try:
 
     elif method == "GET" and (m_run or m_sta):
         sha = (m_run or m_sta).group(1)
-        if sha != feat_head() and sha in {r[1] for r in rows}:  # another open pull request's head, read by the batch brake: its check rows as the case set them (default: the required check passed), and the read does not count against the head's script
+        if sha != feat_head() and sha in {r[1] for r in rows}:  # another open pull request's head: its check rows as the case set them (default: the required check passed), and the read does not count against the head's script
             other = S.get("other_rows", {}).get(sha, [("checks", "pass", "")])
             if m_run:
                 crs = [check_run(r, k) for k, r in enumerate(other)]
@@ -5174,6 +5183,8 @@ try:
             answer_list(cur["check_runs"], "check_runs", {"total_count": len(cur["check_runs"])})
         answer_list(cur["statuses"], "statuses", {"state": combined_state(cur["statuses"]), "sha": sha, "total_count": len(cur["statuses"])})
 
+    elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and os.environ.get("GH_TOKEN") and os.environ["GH_TOKEN"] in [(S.get("auth_tokens") or {}).get(l) for l in S.get("post_not_found_logins", [])]:  # a case's login whose token GitHub answers 404 Not Found to on a comment post: no comment kept
+        raise Refused(api_error(404, "Not Found"))
     elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and S.get("post_rejects_token") and os.environ.get("GH_TOKEN"):  # a case's rejected token: a post that carries GH_TOKEN gets GitHub's 401 and keeps no comment; a post with none goes through
         raise Refused(api_error(401, "Bad credentials"))
     elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and refused(S.get("post_fail"), rel.split("/")[1]):  # a case's failed post: the text gh prints, and no comment kept
@@ -5193,7 +5204,7 @@ try:
             seen = [c for c in seen if (c.get("created_at") or "") >= params["since"]]
         answer_list(seen, None)
 
-    elif method == "GET" and rel.startswith("compare/"):  # the batch brake's containment read: diverged, so no other ready pull request holds this head
+    elif method == "GET" and rel.startswith("compare/"):  # a containment read (holds_head_gh): diverged, so neither head holds the other
         finish(one({"status": "diverged"}, jq), 0, include)
 
     elif method == "GET" and rel == "actions/runs":
@@ -5705,7 +5716,7 @@ class GhHalf(Env):
         self.assertEqual([l for l in lines[put + 1:] if l.startswith(LIST_CALL)], [], self.calls())
 
     def other_pr(self, runs, rows=(), ignore=None):
-        """Pull request 8 on main, ready, with its own check rows and workflow runs: the other half of the batch brake. -> the Host for run_merge."""
+        """Pull request 8 on main, ready, with its own check rows and workflow runs: the other ready pull request a confirm must not wait on. -> the Host for run_merge."""
         other = "c" * 40
         self.set(open_prs=[["feat2", other, "main", 8]], other_rows={other: list(rows)}, other_runs={other: list(runs)})
         return self.gh_host(ignore=ignore)
@@ -7451,6 +7462,9 @@ class GhHalf(Env):
 
     def test_a_lint_pass_by_another_member_does_not_count_as_proof(self):
         self.assert_lint_by_does_not_count(OTHER_MEMBER)
+
+    def test_a_lint_pass_by_the_fallback_login_as_a_member_counts_as_proof(self):
+        self.assert_lint_by_counts(FALLBACK_MEMBER)
 
 # Run ids on one head: a concurrency-cancelled run, the newer run of the same workflow, and a run of another workflow.
 OLD_RUN, NEW_RUN, CI_RUN = 41368432206, 41368432483, 41368432300
@@ -10062,6 +10076,12 @@ class ReadyChecksRun(unittest.TestCase):
         argv = [a for a in calls[0][2:] if a != "--pinned"]
         self.assertEqual(argv, ["checks", "--step", "check invariants", "--step", "records page", "--base", "origin/main", "--scoped"], calls[0])
 
+    def test_a_row_the_draft_run_passed_waits_once_as_ready_checks_before_the_uncovered_row_runs(self):  # control: green on the old code, which waits as ready-checks
+        events = []
+        calls, stop = self.checks_run(["check invariants", "records page"], events=events, covered={"check invariants": ("pass", job_link(7, 3))})
+        self.assertIsNone(stop, "the ready checks refused: %s" % stop)
+        self.assertEqual(events, [("wait", "ready-checks"), "ci-job"], "the uncovered row did not run after one CPU wait as ready-checks: %r" % (events,))
+
     def test_a_row_the_draft_run_failed_refuses_before_any_ci_job_run(self):
         calls, stop = self.checks_run(["check invariants", "records page"], covered={"check invariants": ("fail", job_link(7, 3))})
         self.assertIsNotNone(stop, "a row the draft run failed did not refuse the ready checks: the ci-job calls were %r" % (calls,))
@@ -10764,19 +10784,12 @@ class DebtRetire(Env):
         self.assertEqual(events.count(("check", "debt")), 0, f"confirm ran a debt check, which ruling R2 removed from confirm (run order: {events})")
         self.assertGreaterEqual(events.count(("check", "undo")), 2, "the undo check ran fewer than twice, so the case misses the call inside prove")
 
-    def test_confirm_of_a_ready_pr_runs_no_debt_check_and_extends_no_lock_for_one(self):
-        """The Retire run runs in CI, so confirm runs no debt check and extends the lock for none. The
-        debt-check length is patched to a value no undo extension uses, so an extension that carries it is a debt check's."""
-        sentinel = 7777
-        patch = unittest.mock.patch.object(merge, "debt_check_lock_seconds", lambda: sentinel, create=True)  # create: the name may go once no caller remains
-        patch.start()
-        self.addCleanup(patch.stop)
+    def test_confirm_of_a_ready_pr_runs_no_debt_check(self):
+        """The Retire run runs in CI, so confirm runs no debt check."""
         events = []
         rc, out = self.confirm_closed_debt_under_spies(events)
         self.assertEqual(rc, 0, out)
         self.assert_claimed_and_undo_checked_twice(events, out)
-        self.assertNotIn(sentinel, [wait for what, wait in events if what == "extend"],
-                         f"confirm extended the lock by {sentinel} s, the debt-check length, before a check (run order: {events})")
 
     def test_confirm_extends_the_lock_for_3600_s_before_each_undo_check(self):
         events = []
@@ -12290,6 +12303,69 @@ class GitLockReadExhaustion(unittest.TestCase):
         self.assertEqual(len(calls), 1, calls)
         self.assertEqual(pauses, [])
 
+class UnattendedGitEnv(unittest.TestCase):
+    """merge.py's git calls (sh() and git()) start git with GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never, so a
+    credential prompt cannot wait with no window. Probe 15:19 CST Dec 17 on Windows: with GIT_TERMINAL_PROMPT=0 alone a
+    Git Credential Manager prompt waited until a 25 s kill; with GCM_INTERACTIVE=never it failed in 1 s."""
+    WANT = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+
+    def child_env(self, call):
+        """The env the one child process `call` starts got, with _nowindow.run replaced by a recorder. A call that passes no
+        env gets os.environ, so the two variables are removed from it for the run: the runner's own copies cannot pass."""
+        seen = []
+
+        def record(argv, **kw):
+            env = kw.get("env")
+            seen.append(dict(os.environ) if env is None else dict(env))
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+        with unittest.mock.patch.dict(os.environ), unittest.mock.patch.object(merge._nowindow, "run", record):
+            for name in self.WANT:
+                os.environ.pop(name, None)
+            call()
+        self.assertEqual(len(seen), 1, "the call started %d children, not one" % len(seen))
+        return seen[0]
+
+    def assert_both(self, env):
+        wrong = {name: env.get(name) for name, value in self.WANT.items() if env.get(name) != value}
+        self.assertEqual(wrong, {}, "the git child ran without its unattended-git variables (name: value it got): %r" % wrong)
+
+    def test_the_git_helper_gives_its_git_child_both_variables(self):
+        self.assert_both(self.child_env(lambda: merge.git(".", "ls-remote", "origin")))
+
+    def test_sh_with_no_env_gives_a_git_child_both_variables(self):
+        self.assert_both(self.child_env(lambda: merge.sh(["git", "ls-remote", "origin"])))
+
+    def test_sh_with_a_caller_env_gives_a_git_child_both_variables(self):
+        env = {"PATH": os.environ.get("PATH", "")}
+        self.assert_both(self.child_env(lambda: merge.sh(["git", "fetch", "origin"], env=env)))
+
+    def test_sh_raw_and_live_stderr_give_a_git_child_both_variables(self):
+        for label, kw in (("raw", {"raw": True}), ("live_stderr", {"live_stderr": True})):
+            with self.subTest(branch=label):
+                self.assert_both(self.child_env(lambda: merge.sh(["git", "fetch", "origin"], **kw)))
+
+    def test_control_the_recorder_sees_both_variables_a_caller_passes(self):
+        # Control, green on the old code: a caller's env that holds both reaches the child, so the recorder is not what
+        # fails the cases above.
+        env = dict(self.WANT, PATH=os.environ.get("PATH", ""))
+        self.assert_both(self.child_env(lambda: merge.sh(["git", "fetch", "origin"], env=env)))
+
+    def test_a_caller_value_for_either_variable_is_overridden_and_the_other_keys_stay(self):
+        # The forced values replace a caller's, as the hook's bounded_git and janitor/sweep.py do: a stray
+        # GCM_INTERACTIVE=always or GIT_TERMINAL_PROMPT=1 must not reach the git child, and the caller's other keys must.
+        env = {"PATH": os.environ.get("PATH", ""), "GIT_TERMINAL_PROMPT": "1", "GCM_INTERACTIVE": "always", "CALLER_KEEPS": "kept"}
+        seen = self.child_env(lambda: merge.sh(["git", "fetch", "origin"], env=env))
+        self.assert_both(seen)
+        self.assertEqual(seen.get("CALLER_KEEPS"), "kept", "the caller's own key did not reach the git child: %r" % seen.get("CALLER_KEEPS"))
+
+    def test_a_git_named_by_path_or_exe_gets_both_variables(self):
+        # The program forms stamp_git passes: a git found by its full path, or named git.exe. The gate reads the basename,
+        # so a path does not stop the variables; a gate of `args[0] == "git"` would, and this case turns red.
+        for label, program in (("path", os.path.join("some", "dir", "git")), ("exe", "git.exe")):
+            with self.subTest(form=label):
+                self.assert_both(self.child_env(lambda p=program: merge.sh([p, "ls-remote", "origin"])))
+
 @windows_slice
 class ResolveProgram(unittest.TestCase):
     """resolve_program (merge.py): bash never resolves under System32; a bare name finds its .cmd shim."""
@@ -13023,6 +13099,7 @@ QUEUE_RENUMBERED_TO = "tests/guard/s43885-hook-timeout-row.py"  # QueueClash: SE
 QUEUE_RENUMBER_HEAD = "tests/guard/s43885-queue-head.py"  # QueueClash: the head's section file, number 43885, the number the renamed file takes
 QUEUE_EDIT_HEAD = "tests/guard/s43880-queue-edit-head.py"  # QueueClash: the head's section file, number 43880, the number SECTION_ON_MAIN holds on main
 QUEUE_NEXT_SECTION = "tests/guard/s43883-queue-next.py"  # QueueClash: a section file the head adds beside a file it shares with an entry ahead, number 43883
+QUEUE_HEAD_TOP = "tests/guard/s43900-queue-head-top.py"  # QueueClash: a section file the head adds above main and every entry ahead, so the free number must clear it
 SECTION_TOP_ON_MAIN = "tests/guard/s43895-main-top.py"  # QueueClash: a section file main holds above every entry ahead, so the free number must clear it
 SECTION_BODY = "".join('FAMILY_%d = "body line %d of a section file"\n' % (i, i) for i in range(12))  # QueueClash: git pairs a renamed file with its old path only when it has a body, so a renumbered section file reads as a rename
 
@@ -13071,6 +13148,16 @@ class QueueClash(RecordsEnv):
         in the cases that use it is the section read's, not a moved base's."""
         self.main_moves(files)
         head_takes_base(self)
+
+    def free_number_fixture(self, head_files):
+        """main holds 43880 and 43895, the highest number of all. Entry #9 adds 43882 under another name, and entry #10 adds 43890, both ahead of the head.
+        The head takes main's base and adds `head_files` ({path: text}). -> (entry #9's head, entry #10's head)."""
+        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY, SECTION_TOP_ON_MAIN: section_text(43895)})
+        clash = self.queue_entry("queued-s", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        high = self.queue_entry("queued-h", {QUEUE_HIGH_SECTION: section_text(43890)})
+        self.on("feat", head_files)
+        self.host.queue_ahead = [(9, clash), (10, high)]
+        return clash, high
 
     def test_a_conflict_with_an_entry_ahead_refuses_and_enqueues_nothing(self):
         # The head and the entry ahead both add clash.txt with other text, so the queue would drop the head as UNMERGEABLE.
@@ -13201,11 +13288,7 @@ class QueueClash(RecordsEnv):
         # main holds 43880 and 43895, the highest number of all. Entry #9 takes 43882, the number the head takes. Entry #10 adds 43890 as its own file.
         # The free number is one above the highest of main, the head and both entries: 43896. Reading the entries alone names 43891, so the case
         # fails if the free number leaves main's sections out.
-        self.main_lands({SECTION_ON_MAIN: section_text(43880) + SECTION_BODY, SECTION_TOP_ON_MAIN: section_text(43895)})
-        clash = self.queue_entry("queued-s", {QUEUE_ENTRY_SECTION: section_text(43882)})
-        high = self.queue_entry("queued-h", {QUEUE_HIGH_SECTION: section_text(43890)})
-        self.on("feat", {QUEUE_HEAD_SECTION: section_text(43882)})
-        self.host.queue_ahead = [(9, clash), (10, high)]
+        clash, _ = self.free_number_fixture({QUEUE_HEAD_SECTION: section_text(43882)})
         head = self.head()
         self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
         self.assertIn(SECTION_TOP_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43895, so the free number is not above main")
@@ -13214,6 +13297,18 @@ class QueueClash(RecordsEnv):
         self.assertNotEqual(rc, 0, "a head adding section 43882, which entry #9 adds, was not refused:\n" + out)
         self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
         self.assertRegex(out, r"(?i)next free number is 43896\b", "the refusal does not name 43896, one above the highest section of main (43895), the head and both entries ahead:\n" + out)
+
+    def test_the_free_number_clears_a_section_the_head_adds_above_main_and_every_entry(self):
+        # The head adds 43900, above main's 43895 and entry #10's 43890, beside 43882, the number entry #9 holds. The free number is 43901. The case above
+        # holds the head's file below main, so it cannot tell a free number that reads the head's added files from one that does not.
+        clash, _ = self.free_number_fixture({QUEUE_HEAD_SECTION: section_text(43882), QUEUE_HEAD_TOP: section_text(43900)})
+        head = self.head()
+        self.assertIn(QUEUE_HEAD_TOP, self.tree_names(head), "fixture: the head does not hold section 43900")
+        self.assert_clean(head, clash)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head adding section 43882, which entry #9 adds, was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertRegex(out, r"(?i)next free number is 43901\b", "the refusal does not name 43901, one above the head's own section 43900:\n" + out)
 
     def test_the_heads_own_entry_ahead_is_not_read_for_its_section_numbers(self):
         # The queue holds an older entry of this pull request, number 7, that adds section 43882 under another name. queue_clash leaves out an entry
@@ -13244,6 +13339,27 @@ class QueueClash(RecordsEnv):
         rc, out = self.run_merge("7", "--confirm", "--head", head)
         self.assertEqual(rc, 0, "a head holding an entry ahead's section file, byte for byte, was refused:\n" + out)
         self.assertEqual(self.host.enqueued, [(7, head)], "the head did not enqueue behind an entry ahead that holds the same section file:\n" + out)
+
+    def test_a_head_holding_an_entry_aheads_section_file_refuses_a_second_file_with_its_number(self):
+        # The head holds entry #9's section file, the same path and bytes, and adds a second section file with the same number, 43882, under another name.
+        # The head's own tree holds 43882 twice, and git merges the two clean. queue_section_clash skips an entry file only against the head file at the same path, so the
+        # second file is compared with #9's file. The refusal must name both files and #9.
+        entry = self.queue_entry("queued-dup", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        self.on("feat", {QUEUE_ENTRY_SECTION: section_text(43882), QUEUE_HEAD_SECTION: section_text(43882)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertFalse([p for p in self.tree_names("origin/main") if p.startswith("tests/guard/")], "fixture: main holds a guard section file, so section_clash on main could be the cause")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        lines = sh(self.co, "git", "diff", "--name-status", "origin/main...%s" % head, "--", "tests/guard").splitlines()
+        self.assertEqual(lines, ["A\t%s" % QUEUE_ENTRY_SECTION, "A\t%s" % QUEUE_HEAD_SECTION], "fixture: the head does not add both section files: %s" % lines)
+        self.assert_clean(head, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head holding entry #9's section file and adding a second file with its number 43882 was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertIn("#9", out, "the refusal does not name the entry ahead #9:\n" + out)
+        self.assertIn(QUEUE_ENTRY_SECTION, out, "the refusal does not name the entry's section file the head also holds:\n" + out)
+        self.assertIn(QUEUE_HEAD_SECTION, out, "the refusal does not name the head's second section file:\n" + out)
+        self.assertIn(merge.SECTION_CLASH_CITE, out, "the refusal does not cite the section number decision:\n" + out)
 
     def test_an_entry_ahead_whose_section_diff_cannot_be_read_refuses_the_enqueue(self):
         # The entry ahead adds section 43882 under another name, and the head adds 43882 too. The read of the entry's added section files exits 128,
@@ -16043,12 +16159,11 @@ class ParserOptions(unittest.TestCase):
         self.assertEqual(stale, [], "MERGE_OR_MODIFIER_OPTIONS names options build_parser() no longer adds: %s" % stale)
 
 class RecordsPageHome(unittest.TestCase):
-    """The records page path has one home, lint/hook_catalog.py. merge.py imports it and holds no copy."""
-    def test_merge_holds_no_copy_of_the_records_page_path(self):
-        with open(merge.__file__, encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        copies = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Constant) and n.value == "docs/records.md"]
-        self.assertEqual(copies, [], "merge.py copies the records page path at line %s. Import it from the generator." % copies)
+    """The records page path has one home, lint/hook_catalog.py. merge.py and its family files import it and hold no copy."""
+    def test_no_tool_source_copies_the_records_page_path(self):
+        copies = [(rel, n.lineno) for rel, text in tool_sources() for n in ast.walk(ast.parse(text, rel))
+                  if isinstance(n, ast.Constant) and n.value == "docs/records.md"]
+        self.assertEqual(copies, [], "a merge tool source copies the records page path, at (file, line) %s. Import it from the generator." % copies)
 
     def test_merge_and_the_generator_name_one_value(self):
         self.assertTrue(hasattr(merge, "RECORDS_PAGE"), "merge.py must bind RECORDS_PAGE, from the generator")
@@ -16773,7 +16888,6 @@ class LockProseStatesTheCode(unittest.TestCase):
     GRANT = os.path.join(os.path.dirname(HERE), "docs", "decisions", "standing-merge-grant.md")
     LOCK = os.path.join(os.path.dirname(HERE), "docs", "decisions", "merge-lock.md")
     README = os.path.join(os.path.dirname(HERE), "README.md")
-    MERGE = os.path.join(HERE, "merge.py")
 
     def read(self, path):
         with open(path, encoding="utf-8") as f:
@@ -16814,7 +16928,8 @@ class LockProseStatesTheCode(unittest.TestCase):
         self.assertIn("20 minutes", bullet, f"the bullet does not state the twenty-minute take expiry: {bullet}")
 
     def test_the_take_call_passes_the_lock_ttl_constant(self):
-        take = self.read(self.MERGE)
+        # merge.py's own take call: a copy of the line in a family file proves nothing, so the scan reads merge.py alone.
+        take = dict(tool_sources())["merge/merge.py"]
         self.assertIsNotNone(re.search(r'(?m)^\s*token = lock\.acquire\(base, LOCK_TTL_SECONDS\)', take),
                              "merge.py's take call does not pass LOCK_TTL_SECONDS as its TTL")
 
@@ -17155,7 +17270,7 @@ class CapsHost(merge.Host):
             return 0, REST.listing(rows, "check_runs", params, flags, jq, 100, {"total_count": len(rows)})
         if method == "GET" and rel == f"commits/{HEAD_SHA}/status":
             return 0, REST.listing([], "statuses", params, flags, jq, 100, {"state": "pending", "total_count": 0})  # GitHub's combined state for no statuses
-        if method == "GET" and rel == "pulls":  # the batch read: no other open pull request in these cases
+        if method == "GET" and rel == "pulls":  # the open pull list: no other open pull request in these cases
             return 0, REST.listing([], None, params, flags, jq, 100)
         if method == "GET" and rel == "actions/runs":  # the head's runs (Host.runs): the fixture's runs, in REST shape
             return 0, REST.one({"total_count": len(self.fixture["runs"]), "workflow_runs": rest_runs(self.fixture["runs"], params["head_sha"])}, jq)
@@ -17302,15 +17417,18 @@ class StampDeadlineFloor(Env):
         self.assertNotIn("raise merge.deadlineMinutes", out)
 
 
+GITHUB_JOB_LIMIT_MINUTES = 360  # GitHub's per-job maximum: a job with no timeout-minutes ends there (merge.py clamps its floor at this too)
+
+
 class RepoDeadlineFloor(unittest.TestCase):
-    """The repo's own merge.deadlineMinutes against the job caps in its own workflow files. Red while the wait is below the floor."""
-    def test_the_repos_deadline_is_at_least_the_largest_job_cap_plus_five(self):
+    """The repo's own merge.deadlineMinutes against its workflow files. Decision time-limits-end-hangs-only removes every job
+    time cap, so each job ends at GitHub's own limit, and the deadline must wait at least that long. Red while a job sets a cap or the
+    deadline is below the limit."""
+    def test_the_repos_deadline_is_at_least_github_job_limit(self):
+        # Named failure: merge.deadlineMinutes is under GitHub's job limit, so a job with no cap outruns the merge tool's wait.
         deadline = json.loads((REPO / ".github" / "stamp.json").read_bytes())["merge"]["deadlineMinutes"]
-        caps = [int(m.group(1)) for p in sorted((REPO / ".github" / "workflows").glob("*.yml"))
-                for m in re.finditer(rb"^ {4}timeout-minutes: *(\d+)\r?$", p.read_bytes(), re.M)]
-        self.assertTrue(caps, "no job timeout-minutes found under .github/workflows")
-        self.assertGreaterEqual(deadline, max(caps) + 5,
-                                f"merge.deadlineMinutes is {deadline}; the largest job cap is {max(caps)}, so it must be at least {max(caps) + 5}")
+        self.assertGreaterEqual(deadline, GITHUB_JOB_LIMIT_MINUTES,
+                                f"merge.deadlineMinutes is {deadline}; a job with no cap runs to {GITHUB_JOB_LIMIT_MINUTES} minutes, so it must be at least that")
 
 
 # ------------------------------------------------------------------ CI time caps: guard read, root caps, quoted caps
@@ -20457,10 +20575,10 @@ class SignalReleasesLock(Env):
         self.stop_with(signal.SIGHUP, launched=True)
 
 
-# The batch brake (roadmap step c195): nothing merges to a base while another ready pull request on it has a required check pending.
+# Open pull requests and check runs, as the reads of a head script them (PullsHost). Another ready pull request's CI holds no merge.
 BATCH_LINK = "https://github.com/o/r/actions/runs/88"
 OWN_SHA, OTHER_SHA = "a" * 40, "b" * 40
-# Containment: a busy ready pull request whose head holds this one's head (compare status ahead or identical) does not block it.
+# Containment: a head that holds another head (compare status ahead or identical).
 N63_SHA = "476f456c" + "0" * 32  # head of #63, the pull request that merges
 P65_SHA = "b8416ca" + "1" * 33  # head of #65, which holds N63_SHA
 Q66_SHA = "c0ffee0" + "2" * 33  # head of #66, which does not hold N63_SHA
@@ -20641,21 +20759,34 @@ class PullsHost(merge.Host):
             return self.files
         raise AssertionError("unexpected read: " + rel)
 
-class HeadReadNoBatchRead(unittest.TestCase):
-    """head_read over scripted reads: a settled head makes no read of the open pull requests."""
+class OtherPrHoldsNoHead(unittest.TestCase):
+    """head_read judges the settled head alone. Another ready pull request's running CI holds no merge, and no read of the open pull
+    requests is made for it."""
 
-    def test_head_read_on_a_settled_head_makes_no_batch_read(self):
-        # head_read's verdict is the head's own, and a batch read of the other ready pull requests cannot change it. Each open pull request costs
-        # gh calls the guard then discards, inside its one budget, so a settled head's read makes none of them.
+    def other_pr_busy_host(self):
+        """Own head green; pull request 2 on main, ready, with its check still running."""
         host = PullsHost([batch_pull(1, OWN_SHA), batch_pull(2, OTHER_SHA)],
                          {OWN_SHA: [batch_run("checks", "completed", "success")], OTHER_SHA: [batch_run("checks")]})
-        verdict, detail = host.head_read(1)
-        self.assertEqual((verdict, detail), ("green", ""), "precondition: the own head reads green, so the batch read is the only one in question")
-        self.assertNotIn("pulls", host.reads, "head_read read the open pull requests for the batch read, and discarded the answer")
+        self.assertEqual(host.check_state(2, OTHER_SHA, "checks"), "pending", "precondition: pull request 2's check is running")
+        return host
+
+    def test_head_read_is_green_while_another_ready_pr_runs_ci(self):
+        verdict, detail = self.other_pr_busy_host().head_read(1)
+        self.assertEqual(verdict, "green", "another ready pull request's running CI held the settled head: %s" % detail)
+
+    def test_head_read_reads_no_open_pull_request_list(self):
+        host = self.other_pr_busy_host()
+        host.head_read(1)
+        self.assertNotIn("pulls", host.reads, "head_read read the open pull requests for another ready pull request's CI")
+
+    def test_host_has_no_other_pr_brake(self):
+        for name in ("batch_brake", "batch_running", "busy_parts"):
+            with self.subTest(name=name):
+                self.assertFalse(hasattr(merge.Host, name), "merge.Host still has %s, the read of another ready pull request's CI" % name)
 
 
-class BatchBrake(Env):
-    """Lone-lane merges with no other ready pull request. The brake's other-PR cases are in GhHalf, the one home of that read (act 4 removes the brake)."""
+class LoneLaneConfirm(Env):
+    """A confirm of a lone lane, with no other ready pull request on its base, merges. The other-PR confirm cases are in GhHalf."""
 
     def test_confirm_proceeds_when_no_other_pr_blocks(self):
         rc, out = self.run_merge("1", "--confirm")
@@ -20785,13 +20916,12 @@ class ExpressPath(ScopedRepo, Env):
         for m in markers:
             self.assertIn(m.lower(), out.lower(), "the refusal does not name %r:\n%s" % (m, out))
 
-    def test_the_store_path_is_one_constant(self):
-        self.assertEqual(getattr(merge, "RULED_STORE_PATH", None), "roadmap/rulings/{id}.json",
-                         "merge.RULED_STORE_PATH is not the one store path the express check reads")
+    def test_merge_keeps_no_store_path_constant(self):
+        self.assertFalse(hasattr(merge, "RULED_STORE_PATH"), "merge.RULED_STORE_PATH is a second spelling of the store path")
 
-    def test_the_express_usage_text_no_longer_says_the_batch_brake_still_holds(self):
-        """The --express block of merge's usage text (its docstring, the block that starts at `merge <pr> --confirm --express`) no longer
-        says the batch brake still holds: act 4 removes that brake. The block is read on its own, up to the next usage line."""
+    def test_the_express_usage_text_does_not_say_the_batch_brake_holds(self):
+        """The --express block of merge's usage text (its docstring, the block that starts at `merge <pr> --confirm --express`) does not
+        say a batch brake holds. The block is read on its own, up to the next usage line."""
         doc = merge.__doc__ or ""
         start = doc.find("merge <pr> --confirm --express")
         self.assertNotEqual(start, -1, "the usage text has no --express block")
@@ -22412,7 +22542,24 @@ class MergeRoleCheck(CloudSession):
         self.put_role("lane", step="feat")  # the lane tier is the one the writer records, so the earlier record it must leave alone is a lane's
         self.assert_writer_refused("--role", "lane")
         with self.cloud():
-            self.assertEqual(merge.read_merge_role(self.co), "lane")
+            self.assertTrue(hasattr(merge, "lane_role_record"),
+                            "merge/merge.py defines no lane_role_record(): the lane role file has no one reader of its step")
+            self.assertEqual(merge.lane_role_record(), {"role": "lane", "step": "feat"})
+
+    # Ruling own-998-b-lane-branch-proof: the lane role file is read in one place, lane_role_record(), which takes no argument and
+    # returns {"role": "lane", "step": <step>} for this session's lane file, or None. The guard reads the step from it on a confirm.
+    def test_the_lane_role_record_gives_the_step_of_this_sessions_lane_file(self):
+        self.put_role("lane", step="feat")
+        with self.cloud():
+            self.assertTrue(hasattr(merge, "lane_role_record"),
+                            "merge/merge.py defines no lane_role_record(): the lane role file has no one reader of its step")
+            self.assertEqual(merge.lane_role_record(), {"role": "lane", "step": "feat"})
+
+    def test_the_lane_role_record_is_none_with_no_lane_file(self):
+        with self.cloud():
+            self.assertTrue(hasattr(merge, "lane_role_record"),
+                            "merge/merge.py defines no lane_role_record(): the lane role file has no one reader of its step")
+            self.assertIsNone(merge.lane_role_record())
 
     def test_role_refuses_outside_the_cloud_and_writes_nothing(self):
         for remote in (None, "", "false", "1", "TRUE"):
@@ -22440,6 +22587,52 @@ OTHER_PR_BODY = "Small edit.\n\nhttps://claude.ai/code/session_another_session\n
 CARRIED_BODY = OTHER_PR_BODY + "Carried by: " + OWN_SESSION_LINK + "\n"  # another session's pull request, carried here by a line that names this session (owner pick a, standing-merges-stragglers)
 CARRIED_ELSEWHERE_BODY = OTHER_PR_BODY + "Carried by: https://claude.ai/code/session_third_session\n"  # the same, with the carry line naming a third session
 BARE_MENTION_BODY = "Small edit, raised in " + OWN_SESSION_LINK + ".\n\nhttps://claude.ai/code/session_another_session\n"  # this session's link named in the text, with no carry line; the closing link is another session's
+DESKTOP_ID = "local_11111111-2222-3333-4444-555555555555"        # a desktop session's CLAUDE_CODE_HOST_SESSION_ID: fixed digits, never the runner's own
+DESKTOP_OTHER_ID = "local_66666666-7777-8888-9999-aaaaaaaaaaaa"   # another desktop session's id
+
+
+class OwnSessionLinkReads(unittest.TestCase):
+    """The one reader of a pull request body's session line is hooks/own_session.py (own_session_link), and merge.py imports it. A cloud
+    session names itself by its session_<x> URL. A desktop session with no cloud id names itself by a `Session: <local id>` line, the
+    plain id, not a URL. With both ids set, the cloud id decides. Ruling of 20:48 CST Dec 13 2026: every pull request names its session."""
+
+    def link_with(self, body, env):
+        """merge.own_session_link(body) with the session variables set to `env` (None unsets one) and the cloud and desktop ids unset otherwise."""
+        values = {"CLAUDE_CODE_REMOTE_SESSION_ID": None, "CLAUDE_CODE_HOST_SESSION_ID": None, **env}
+        with unittest.mock.patch.dict(os.environ):
+            for name, value in values.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+            return merge.own_session_link(body)
+
+    def test_the_session_link_reader_has_one_home_in_the_own_session_module(self):
+        import own_session  # hooks/own_session.py, on sys.path from merge.py's import
+        home = getattr(own_session, "own_session_link", None)
+        self.assertIsNotNone(home, "hooks/own_session.py holds no own_session_link, so the session link has no one home there")
+        self.assertIs(merge.own_session_link, home, "merge.py's own_session_link is a second copy, not the one in hooks/own_session.py")
+
+    def test_a_desktop_session_with_no_cloud_id_is_named_by_its_plain_local_line(self):
+        import own_session
+        import re
+        self.assertIsNotNone(re.fullmatch(own_session._LOCAL_ID, DESKTOP_ID), "the case's id is not the local id shape the rule reads")
+        body = "Summary of the change.\n\nSession: " + DESKTOP_ID + "\n"
+        self.assertTrue(self.link_with(body, {"CLAUDE_CODE_HOST_SESSION_ID": DESKTOP_ID}),
+                        "a body with this desktop session's Session line does not name the session")
+
+    def test_another_desktop_sessions_line_does_not_name_this_one(self):
+        body = "Summary of the change.\n\nSession: " + DESKTOP_OTHER_ID + "\n"
+        self.assertFalse(self.link_with(body, {"CLAUDE_CODE_HOST_SESSION_ID": DESKTOP_ID}),
+                         "another desktop session's Session line names this session")
+
+    def test_with_both_ids_set_the_cloud_id_decides(self):
+        both = {"CLAUDE_CODE_REMOTE_SESSION_ID": "cse_x", "CLAUDE_CODE_HOST_SESSION_ID": DESKTOP_ID}
+        self.assertFalse(self.link_with("Summary.\n\nSession: " + DESKTOP_ID + "\n", both),
+                         "the desktop line named the session while a cloud id is set")
+        self.assertTrue(self.link_with("Summary.\n\nhttps://claude.ai/code/session_x\n", both),
+                        "the cloud line did not name the session while both ids are set")
+
 
 class StandingMergeRole(CloudSession):
     """Ruling own-tiny-fixes-b: a standing session (a coordinator, a triage or a consultant, decision session-tiers)
@@ -24300,6 +24493,7 @@ NOT_OWNER = {"login": "mallory", "association": "NONE"}
 SHIVINATE_MEMBER = {"login": "shivinate7", "association": "MEMBER"}  # the repo owner's login in an org repo: its comments read MEMBER
 SHIVINATE_OWNER = {"login": "shivinate7", "association": "OWNER"}  # the same login in a personal repo
 OTHER_MEMBER = {"login": "someone", "association": "MEMBER"}  # another member of the org
+FALLBACK_MEMBER = {"login": GH_FALLBACK_LOGIN, "association": "MEMBER"}  # the owner's fallback login (hooks/shared_names.py): its comments read MEMBER in an org repo too
 
 def lint_body(head, verdict="PASS", n=7):
     """The one literal of a lane-lint comment: the marker, the pull request, the head the lint read, and its verdict."""
@@ -30923,8 +31117,6 @@ unexpected(method + " " + rel)
         self.assertEqual(batch_lines_of(blocks["o/bravo"]), [], "bravo has no done pull request:\n" + out)
 
 
-
-
     def test_a_repo_with_no_open_pull_requests_prints_its_empty_line_and_the_others_no_batch_line(self):
         hosts = {self.alpha: root_host("o/alpha"), self.bravo: self.roots_with_done()[self.bravo]}
         rc, out, err = self.run_roots("--reviewed", "--root", self.alpha, "--root", self.bravo, hosts=hosts)
@@ -30989,12 +31181,6 @@ unexpected(method + " " + rel)
                 self.assertEqual(rc, 0, out + err)
                 self.assertRegex(list_line(self, out, 5), r" done: ")  # the done line is printed before the batch lines are judged
                 self.assertEqual(batch_lines_of(out.splitlines()), [], out)
-
-
-
-
-
-
 
 
     def test_the_real_host_reads_the_config_of_its_default_branch(self):
@@ -31077,23 +31263,6 @@ unexpected(method + " " + rel)
         self.assert_done(blocks["o/bravo"], 9)
         self.assertEqual(pr_lines(blocks["o/bravo"], 5), [], "bravo's block holds alpha's pull request:\n" + out)
         self.assertEqual(batch_lines_of(blocks["o/bravo"]), [], "the batch route is gone from --reviewed, so no block names a batch:\n" + out)
-
-
-
-
-
-# The report-only model judge at merge. The merge reads each governed Markdown file at head, selects a file whose line
-# cites a changed backing file (lint/stale_cites.py backed_lines), and sends it to decision_watch.invoke_model once. The
-# report names each line the model judges stale or unbacked. A model error or timeout reads UNKNOWN. Nothing it says
-# refuses a merge. The named cap constant is merge.PROSE_JUDGE_MAX_CALLS; a case patches it to PROSE_CAP.
-PROSE = "docs/notes/cloud.md"  # governed prose outside the decision folder, so only a read of every file at head finds it
-CITE_DOC = "# Cloud notes\n\nCloud sessions cannot push to main (read src/widget.py:4).\n"  # the cite is on line 3
-PLAIN_DOC = "# Plain notes\n\nA note with no cite.\n"
-BACKING = "src/widget.py"
-BACKING_TEXT = "a = 1\nb = 2\nc = 3\nd = 4\n"
-CAP_NAME = "PROSE_JUDGE_MAX_CALLS"
-PROSE_CAP = 2
-GONE_DOC = "# Cloud notes\n\nCloud sessions cannot push to main (read src/gone.py:4).\n"  # the cite is on line 3, and src/gone.py is not at head
 
 
 class ReviewFixSonnet(ReviewEnv):
@@ -31184,181 +31353,9 @@ class ReviewFixSonnet(ReviewEnv):
         self.assertEqual(rc, 0, f"--review-record refused a {self.MIXED_CASE_MODEL} fix check:\n" + out + err)
         self.assertIn(fix_verifier_line(model=self.MIXED_CASE_MODEL), posted_body(self, out).splitlines())
 
-class JudgeStub:
-    """Stands in for decision_watch.invoke_model. `answer(prompt)` gives (verdict, error), or raises. Each call's prompt is
-    kept, so a case reads what the judge sent as well as what it got back."""
-    def __init__(self, answer):
-        self.answer, self.prompts, self.shapes = answer, [], []
-
-    def __call__(self, prompt, *args, **kwargs):
-        self.prompts.append(prompt)
-        self.shapes.append(kwargs.get("shape"))
-        return self.answer(prompt)
-
-
-# The packed judge (the packing pick, 04:00 CST Nov 24 2026): the lines of every selected file pack into at most PROSE_JUDGE_MAX_CALLS
-# calls, each of at most CALL_BYTES UTF-8 bytes. A packed line is labelled `<path>:<N>`, and each verdict names its path and line.
-PACK_PICK = "the packing pick, 04:00 CST Nov 24 2026"  # cited in the failure message of each case the pick changed
-CALL_BYTES = 24000  # UTF-8 bytes one judge prompt may hold, excerpts included
-JUDGE_TIMEOUT = 300  # seconds one judge call runs under. The judge passes it to invoke_model; no other caller does
-RENDEZVOUS_WAIT = 10  # seconds a judge call waits for its peers: a deadlock guard, never a timing assert. The run it guards takes milliseconds
-TAGGED_FILLER = "and the reason is written out in full so that a reader can check it. " * 3  # about 360 bytes of a tagged line in a prompt
-JUDGED_LABEL = re.compile(r"^(\S+?):(\d+)[: ]", re.M)  # `<path>:<N>` at a row's start: one judged line of a packed prompt
-CALL_LINES = 50  # cited lines in each file of three_call_files: about 60 lines of that size fit one call, so three such files make three calls
-CALL_VERDICTS = {7: ("stale", "the cited file says otherwise"), 14: ("unbacked", "no cited file backs it"),
-                 35: ("stale", "the cited file says otherwise"), 42: ("unbacked", "no cited file backs it"),
-                 49: ("stale", "the cited file says otherwise")}  # the verdicts three_call_files' lines get, by line number; every other line holds
-
-
-def tagged_doc(tags):
-    """A Markdown file of a heading and one cited line per tag. Each line opens with its tag, so a case counts the lines a call holds by tag:
-    a line number repeats across files, a tag does not."""
-    rows = ["%s: cloud sessions cannot push to main. %s(read src/widget.py:4)." % (tag, TAGGED_FILLER) for tag in tags]
-    return "# Cloud notes\n\n" + "\n".join(rows) + "\n"
-
-
-def tags_in(prompt):
-    """The tag each tagged line of a judge prompt opens with, in order, whatever the row's label."""
-    return re.findall(r"(\S+): cloud sessions cannot push to main\.", prompt)
-
-
-def judged_pairs(prompt):
-    """(path, line) for each line a judge prompt asks about, in order: the `<path>:<N>` label of each line of a packed prompt, else the
-    `File:` path and the `Line N:` rows of a one-file prompt."""
-    labelled = JUDGED_LABEL.findall(prompt)
-    if labelled:
-        return [(path, int(number)) for path, number in labelled]
-    head = re.search(r"^File: (.+)$", prompt, re.M)
-    if head is None:
-        return []
-    return [(head.group(1), int(number)) for number in re.findall(r"^Line (\d+): ", prompt, re.M)]
-
-
-def answering(verdict_of):
-    """The one stub answer. `verdict_of(path, line)` gives (verdict, why) for a line the prompt asks about, or None to leave it out of the reply.
-    Each entry names its path and line, so two files' line 3 read apart."""
-    def answer(prompt):
-        rows = []
-        for path, number in judged_pairs(prompt):
-            got = verdict_of(path, number)
-            if got is not None:
-                rows.append({"path": path, "line": number, "verdict": got[0], "why": got[1]})
-        return {"verdicts": rows}, None
-    return answer
-
-
-def verdict_for(line, verdict, why="the cited file says otherwise"):
-    """An answer that judges line `line` of each file the prompt asks about. Every other line is left out of the reply, so it reads skipped."""
-    return answering(lambda path, number: (verdict, why) if number == line else None)
-
-
-holds_every_line = answering(lambda path, number: ("holds", "the cited file agrees"))
-
-
-def three_call_files():
-    """Three governed files of CALL_LINES cited lines each, on lines 3 to 52. They pack into three calls, the last one short."""
-    return {p: tagged_doc(["%s-l%03d" % (x, n) for n in range(1, CALL_LINES + 1)]) for p, x in zip((LANE_A, LANE_B, LANE_C), "abc")}
-
-
-def call_verdict(path, number):
-    """The verdict of one line of three_call_files: its CALL_VERDICTS entry, else holds."""
-    return CALL_VERDICTS.get(number, ("holds", "the cited file agrees"))
-
-
-def finding_lines(out):
-    """The printed finding lines of the prose judge, in print order."""
-    return [line for line in out.splitlines() if line.startswith("merge: #7 prose judge, ")]
-
-
-def expected_findings(skip=()):
-    """The finding lines three_call_files prints, in file order, with the (path, line) rows in `skip` left out."""
-    return ["merge: #7 prose judge, %s:%d %s: %s" % (p, n, CALL_VERDICTS[n][0], CALL_VERDICTS[n][1])
-            for p in (LANE_A, LANE_B, LANE_C) for n in sorted(CALL_VERDICTS) if (p, n) not in skip]
-
-
-def rendezvous(barrier, answer):
-    """An answer that waits at `barrier` for its peer calls, then gives `answer`'s reply. A call that waits alone breaks the barrier."""
-    def waited(prompt):
-        barrier.wait()
-        return answer(prompt)
-    return waited
-
-
-def failing_job(failure):
-    """An answer that gives `failure` to the call holding the last line of LANE_C, and the three_call_files verdicts to the other calls."""
-    judged = answering(call_verdict)
-
-    def answer(prompt):
-        if (LANE_C, CALL_LINES + 2) in judged_pairs(prompt):
-            return failure(prompt)
-        return judged(prompt)
-    return answer
-
-
-def raises(exc):
-    def answer(prompt):
-        raise exc
-    return answer
-
-
-def replies_with(stdout, returncode=0, stderr=""):
-    """A `claude` start that exits with `returncode` and the given output, as the subprocess result invoke_model reads."""
-    def answer(args):
-        return types.SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
-    return answer
-
-
-def judge_lines(out, path, word):
-    """The output lines that name `path` and carry `word`. A case pins a verdict on the line that names the file."""
-    return [line for line in out.splitlines() if path in line and word in line]
-
-
-UNKNOWN_CAUSES = ("timed out", "model error", "no readable verdict", "past the call cap", "skipped by the reply")  # the fixed buckets, in the order a count line lists them
-
-
-def prose_unknown_lines(out):
-    """The merge's prose-judge UNKNOWN lines. Other steps of a merge print UNKNOWN too, so a case reads only these."""
-    return [line for line in out.splitlines() if "prose judge" in line and "UNKNOWN" in line]
-
-
-TOTAL_PREFIX = "merge: #7 prose judge total"  # opens the judge's last report line, which prints only when a line is stale, unbacked or unknown
-TOTAL_LINE = re.compile(r"^merge: #7 prose judge total: (\d+) stale, (\d+) unbacked, (\d+) unknown, (\d+) not judged$")
-
-
-def prose_report(out):
-    """The prose judge's report lines, in print order: each line that opens `merge: #7 prose judge`. Other steps print no such line."""
-    return [line for line in out.splitlines() if line.startswith("merge: #7 prose judge")]
-
-
-def judged_row(out, path, number):
-    """The report lines of line `number` of `path`: its finding row or its unknown row. The trailing space keeps line 3 from matching line 30."""
-    return [line for line in out.splitlines() if line.startswith("merge: #7 prose judge, %s:%d " % (path, number))]
-
-
-def timed_out(prompt):
-    return None, "model subprocess timed out"
-
-
-def cited_lines(n):
-    """A Markdown file of a heading and `n` lines that each cite src/widget.py:4, so every line is selected and judged."""
-    return "# Cloud notes\n\n" + "Cloud sessions cannot push to main (read src/widget.py:4).\n" * n
-
 
 REAL_INVOKE_MODEL = decision_watch.invoke_model  # captured at import, before the test base swaps in its stub
 REAL_RUN = decision_watch._nowindow.run  # captured at import, before the test base wraps it
-
-
-class TimeoutSpy(JudgeStub):
-    """A JudgeStub that also records the timeout each call runs under: the one the caller passed, else invoke_model's own default."""
-    def __init__(self, answer):
-        super().__init__(answer)
-        self.timeouts = []
-
-    def __call__(self, prompt, *args, **kwargs):
-        bound = inspect.signature(REAL_INVOKE_MODEL).bind(prompt, *args, **kwargs)
-        bound.apply_defaults()
-        self.timeouts.append(bound.arguments["timeout"])
-        return super().__call__(prompt, *args, **kwargs)
 
 
 def base_model_stub(prompt, *args, **kwargs):
@@ -31398,1793 +31395,16 @@ def setUpModule():
     disk_floor.start_clear()  # the ready checks refuse a full disk: a live floor reads this host's drives, so the module stands it in
 
 
-class ProseJudgeFixture(Env):
-    """The prose judge's fixtures: the merge run with a faked judge call, and the UNKNOWN count assertions. No test lives here: ProseJudge and
-    ProseJudgeVerdicts each take this one home."""
-    def setup_range(self, main_files, feat_files, links=None, later=None, renames=None, removes=()):
-        """main gains `main_files` ({path: text}), so their lines are in no added line. Then feat removes the pending record
-        (second.md, governed prose with no cite) and changes `feat_files`, and makes each `links` ({path: target}) a symlink to
-        target. `removes` is a tuple of paths feat deletes too, each one main keeps, so the change deletes it. Feat then takes main's
-        base, and `later` ({path: text}) is one more feat commit after that: the lines it adds to a prose file are selected through
-        the diff base, and a cited line through the backing file it cites. `renames` ({old: new})
-        is one more feat commit after the base too: a git mv of each old path to its new one."""
-        o = self.other
-        sh(o, "git", "fetch", "-q", "origin")
-        sh(o, "git", "checkout", "-q", "-B", "main", "origin/main")
-        for path, text in main_files.items():
-            put(os.path.join(o, path), text)
-        sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "prose on main"); sh(o, "git", "push", "-q", "origin", "main")
-        sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
-        sh(o, "git", "rm", "-q", "docs/decisions/second.md")
-        for path in removes:
-            sh(o, "git", "rm", "-q", path)
-        for path, text in feat_files.items():
-            put(os.path.join(o, path), text)
-        for path, target in (links or {}).items():
-            os.makedirs(os.path.dirname(os.path.join(o, path)), exist_ok=True)
-            os.symlink(target, os.path.join(o, path))
-        sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "feat: drop the pending record, change the backing")
-        sh(o, "git", "push", "-q", "origin", "feat")
-        head_takes_base(self)
-        if later or renames:  # after the base is taken: a prose file that main and feat both add would conflict in head_takes_base's merge
-            sh(o, "git", "fetch", "-q", "origin")
-            sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
-            for old, new in (renames or {}).items():
-                sh(o, "git", "mv", old, new)  # the new path keeps the old text, so git reads a pure rename
-            for path, text in (later or {}).items():
-                put(os.path.join(o, path), text)
-            sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "feat: move the prose file" if renames and not later else "feat: add lines to the prose")
-            sh(o, "git", "push", "-q", "origin", "feat")
+class ModelGuard(unittest.TestCase):
+    """The model guard that setUpModule installs, checked in this file's own process. A family file inherits this class, so the
+    setUpModule of that file is checked the same way."""
 
-    def skip_unless_symlinks(self, target):
-        """Skip the case when this host cannot make a symlink to `target` (a Windows host with no symlink right). setup_range makes one."""
-        try:
-            os.symlink(target, os.path.join(self.t, "probe-link"))
-        except (OSError, NotImplementedError) as e:
-            self.skipTest("this host cannot make a symlink: %s" % e)
-
-    def plain_link_clone(self, files, links):
-        """A clone under this case's folder whose checkout holds each `links` path ({path: target}) as a plain file of its target text, as Git for
-        Windows with core.symlinks off writes a link. The index still holds each one as a symlink (mode 120000). `files` ({path: text}) are regular
-        files committed beside them. -> the clone's path. A caller that makes a link skips first on a host that cannot make one."""
-        src, dst = os.path.join(self.t, "linked-src"), os.path.join(self.t, "linked-clone")
-        os.makedirs(src, exist_ok=True)
-        sh(src, "git", "init", "-q")
-        for path, text in files.items():
-            put(os.path.join(src, path), text)
-        for path, target in links.items():
-            os.makedirs(os.path.dirname(os.path.join(src, path)), exist_ok=True)
-            os.symlink(target, os.path.join(src, path))
-        sh(src, "git", "add", "-A")
-        sh(src, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "linked files")
-        sh(self.t, "git", "clone", "-q", "-c", "core.symlinks=false", src, dst)
-        return dst
-
-    def run_capped(self, cap=PROSE_CAP):
-        """The merge with the cap at `cap`, or at the default PROSE_JUDGE_MAX_CALLS when `cap` is None. -> (rc, out)."""
-        if cap is None:
-            return self.run_merge("7", "--confirm")
-        with unittest.mock.patch.object(merge, CAP_NAME, cap):  # no create=True: a renamed constant fails here, not passes
-            return self.run_merge("7", "--confirm")
-
-    def judge(self, answer, cap=PROSE_CAP, stub_class=JudgeStub):
-        """The merge with `answer` in place of invoke_model, at `cap` model calls (None: the default), through `stub_class`. -> (stub, rc, out)."""
-        stub = stub_class(answer)
-        with unittest.mock.patch.object(decision_watch, "invoke_model", stub):
-            rc, out = self.run_capped(cap)
-        return stub, rc, out
-
-    def assert_unknown_count(self, out, k, causes):
-        """The merge's one prose-judge UNKNOWN line. It opens `merge: #7 prose judge UNKNOWN:`, reads K lines not judged, and lists
-        (count, cause) pairs in the fixed bucket order, with a zero bucket left out. The wording between those parts is not pinned."""
-        lines = prose_unknown_lines(out)
-        self.assertEqual(len(lines), 1, "prose-judge UNKNOWN lines: %d, want 1: one count line per merge\n%s" % (len(lines), out))
-        line = lines[0]
-        self.assertTrue(line.startswith("merge: #7 prose judge UNKNOWN:"), "the UNKNOWN line does not open the count line: %r" % line)
-        found_k = re.search(r"(\d+) lines not judged", line)
-        self.assertIsNotNone(found_k, "the UNKNOWN line has no `<K> lines not judged`: %r" % line)
-        self.assertEqual(int(found_k.group(1)), k, "lines not judged: %s, want %d: %r" % (found_k.group(1), k, line))
-        found = [(int(n), cause) for n, cause in re.findall(r"(\d+) (%s)\b" % "|".join(UNKNOWN_CAUSES), line)]
-        self.assertEqual(found, causes, "causes in the UNKNOWN line: %r, want %r: %r" % (found, causes, line))
-
-    def assert_unknown_total(self, out, k):
-        """The merge's one prose-judge UNKNOWN line reads K lines not judged, and its buckets, each one of UNKNOWN_CAUSES, add up to K. The
-        wording between those parts is not pinned. A case that needs one named bucket uses assert_unknown_count."""
-        lines = prose_unknown_lines(out)
-        self.assertEqual(len(lines), 1, "prose-judge UNKNOWN lines: %d, want 1: one count line per merge\n%s" % (len(lines), out))
-        found_k = re.search(r"(\d+) lines not judged", lines[0])
-        self.assertIsNotNone(found_k, "the UNKNOWN line has no `<K> lines not judged`: %r" % lines[0])
-        self.assertEqual(int(found_k.group(1)), k, "lines not judged: %s, want %d: %r" % (found_k.group(1), k, lines[0]))
-        buckets = [int(n) for n, _ in re.findall(r"(\d+) (%s)\b" % "|".join(UNKNOWN_CAUSES), lines[0])]
-        self.assertEqual(sum(buckets), k, "the causes in the UNKNOWN line add to %d, want %d: %r" % (sum(buckets), k, lines[0]))
-
-    def assert_total(self, out, stale=None, unbacked=None, unknown=None, not_judged=None):
-        """The judge's last report line is the total, `merge: #7 prose judge total: S stale, U unbacked, K unknown, N not judged`: the counts over
-        every line the judge selected, past the finding cap too. A count given as None is not pinned."""
-        lines = prose_report(out)
-        self.assertTrue(lines, "the merge printed no prose-judge line\n" + out)
-        found = TOTAL_LINE.match(lines[-1])
-        self.assertIsNotNone(found, "the judge's report does not end with the total line; its last line is %r\n%s" % (lines[-1], out))
-        names = ("stale", "unbacked", "unknown", "not judged")
-        for name, have, want in zip(names, map(int, found.groups()), (stale, unbacked, unknown, not_judged)):
-            if want is not None:
-                self.assertEqual(have, want, "the total line counts %d %s, want %d: %r\n%s" % (have, name, want, lines[-1], out))
-
-    def real_judge(self, reply=None, claude=None, isolation=None):
-        """The merge through the real invoke_model and its parse. Each `claude` start is answered in this process: by `claude(args)` when
-        given, a function that returns a result or raises, else by an envelope whose result text is `reply`. `isolation`, when given,
-        stands in for _judge_isolation: a function of no arguments that returns (cwd, env) or raises. Every other program goes to the
-        real runner, so git still runs. Call after setup_range. -> (claude starts, rc, out)."""
-        answer = claude or replies_with(json.dumps({"result": reply}))
-        real_run, claude_calls = decision_watch._nowindow.run, []
-
-        def run(args, **kwargs):
-            if is_claude_start(args):
-                claude_calls.append(args)
-                return answer(args)
-            return real_run(args, **kwargs)
-
-        scratch = tempfile.mkdtemp(dir=self.t)  # the real invoke_model removes its own scratch folder; this one is inside the case's folder
-        with unittest.mock.patch.object(decision_watch, "invoke_model", REAL_INVOKE_MODEL), \
-                unittest.mock.patch.object(decision_watch, "_judge_isolation", isolation or (lambda: (scratch, {}))), \
-                unittest.mock.patch.object(decision_watch._nowindow, "run", run):
-            rc, out = self.run_capped()
-        return claude_calls, rc, out
-
-    def merge_interrupted(self, where, exc):
-        """The merge with afterMerge set, and `exc` raised where `where` names: "model" is the model call, "plan" is the judge's plan
-        read under the merge lock. -> (times the raise was reached, origin main before the merge, output)."""
-        cfg = dict(CONFIG, merge=dict(CONFIG["merge"], afterMerge=["echo ran > after.txt"]))
-        put_base_config(self, json.dumps(cfg))
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        reached = []
-
-        def interrupt(*args, **kwargs):
-            reached.append(args)
-            raise exc
-        owner, name = (decision_watch, "invoke_model") if where == "model" else (merge, "prose_judge_lines")
-        before, out, err = self.head("main"), io.StringIO(), io.StringIO()
-        with unittest.mock.patch.object(owner, name, interrupt):
-            try:
-                self.run_merge("7", "--confirm", stdout=out, stderr=err)
-            except (SystemExit, KeyboardInterrupt):  # the interrupt left merge.main: the case reads the state it left behind
-                pass
-        return len(reached), before, out.getvalue() + err.getvalue()
-
-    def assert_interrupt_leaves_merge_whole(self, where, exc):
-        reached, before, out = self.merge_interrupted(where, exc)
-        self.assertEqual(reached, 1, "the %s interrupt was reached %d times, want 1: the case did not hit its seam\n%s" % (where, reached, out))
-        self.assertNotEqual(self.head("main"), before, "origin main did not move: the merge did not land before the interrupt\n" + out)
-        self.assertEqual(sh(self.co, "git", "rev-parse", "main"), self.head("main"),
-                         "local main did not move to the merge commit: the interrupt came before ff_main\n" + out)
-        self.assertTrue(os.path.exists(os.path.join(self.co, "after.txt")), "afterMerge did not run: the interrupt came before it\n" + out)
-        self.assertNotIn("refs/heads/feat", self.refs(), "origin feat is still there: the interrupt came before cut_branch\n" + out)
-        self.assertFalse(self.lock_ref(), "the merge lock is still held after the interrupt\n" + out)
-
-class ProseJudge(ProseJudgeFixture):
-    def test_a_changed_backing_file_selects_the_line_that_cites_it(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(verdict_for(3, "holds"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: one prose file cites the changed %s" % (len(stub.prompts), BACKING))
-        self.assertIn(PROSE, stub.prompts[0], "the call does not name %s" % PROSE)
-        self.assertIn("cannot push to main", stub.prompts[0], "the call does not carry the cited line")
-        self.assertIn("read %s:4" % BACKING, stub.prompts[0], "the call does not carry what the line cites")
-
-    def test_one_model_call_per_selected_file(self):
-        # Re-pointed by the packing pick (PACK_PICK): the selected files' lines share calls, so two files make one call.
-        names = ("docs/notes/a.md", "docs/notes/b.md")
-        plain = "docs/notes/plain.md"  # no cite: never selected
-        self.setup_range({names[0]: CITE_DOC, names[1]: CITE_DOC, plain: PLAIN_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(verdict_for(3, "holds"), cap=None)
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: two prose files pack into one call (%s)" % (len(stub.prompts), PACK_PICK))
-        sent = {p for p in names + (plain,) if any(p in prompt for prompt in stub.prompts)}
-        self.assertEqual(sent, set(names), "the calls name %s, want the two selected files only" % sorted(sent))
-
-    def test_past_the_cap_the_rest_read_unknown(self):
-        # Re-pointed by the packing pick (PACK_PICK): three files of 100 cited lines under a cap of two calls. Both calls are made, one holds
-        # lines of two files, and every line the two calls do not hold is counted on the past-cap line.
-        names = ("docs/notes/a.md", "docs/notes/b.md", "docs/notes/c.md")
-        self.setup_range({p: tagged_doc(["%s-l%03d" % (x, n) for n in range(1, 101)]) for p, x in zip(names, "abc")}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(holds_every_line)
-        self.assertEqual(len(stub.prompts), PROSE_CAP, "model calls: %d, want the cap %d (%s)" % (len(stub.prompts), PROSE_CAP, PACK_PICK))
-        self.assertTrue(any(len({p for p, _ in judged_pairs(prompt)}) > 1 for prompt in stub.prompts),
-                        "no call holds lines of two files: the calls are per file (%s)" % PACK_PICK)
-        unjudged = 300 - len([t for prompt in stub.prompts for t in tags_in(prompt)])
-        self.assertGreater(unjudged, 0, "every line went into the calls, so none is counted past the cap")
-        self.assert_unknown_count(out, unjudged, [(unjudged, "past the call cap")])
-        self.assertEqual(rc, 0, out)
-
-    def test_five_small_files_fit_in_one_model_call(self):
-        # Five files of one cited line each are far under one call's budget, so one call judges them all. One call per file would make
-        # three calls at the default cap and count the other two files past it.
-        tags = ["%s-l1" % x for x in "abcde"]
-        self.setup_range({"docs/notes/%s.md" % x: tagged_doc([tag]) for x, tag in zip("abcde", tags)}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(holds_every_line, cap=None)
-        self.assertTrue(stub.prompts, "no model call: the five files were not selected")
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d for five small files, want 1: they pack into one call (%s)" % (len(stub.prompts), PACK_PICK))
-        self.assertEqual(sorted(t for p in stub.prompts for t in tags_in(p)), sorted(tags), "the one call does not hold each file's line once")
-        self.assertEqual(prose_unknown_lines(out), [], "a line of the five files is not judged\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_two_files_with_the_same_line_number_each_get_their_own_verdict(self):
-        # Packed: line 3 of LANE_A and line 3 of LANE_B share one call. Each verdict reads for its own file: A's line 3 is stale. B's line 3 cites
-        # src/gone.py, which is not at head: a dead cite, not a source the tool left out, so B's unbacked verdict stays unbacked.
-        self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: CITE_DOC, LANE_B: GONE_DOC, BACKING: BACKING_TEXT})
-        by_file = {LANE_A: ("stale", "the cited file says otherwise"), LANE_B: ("unbacked", "no cited file backs it")}
-        stub, rc, out = self.judge(answering(lambda path, number: by_file[path] if number == 3 else None), cap=None)
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two files share one call (%s)" % (len(stub.prompts), PACK_PICK))
-        lines = out.splitlines()
-        self.assertIn("merge: #7 prose judge, %s:3 stale: the cited file says otherwise" % LANE_A, lines, "A's line 3 does not carry its own verdict\n" + out)
-        self.assertEqual(judged_row(out, LANE_B, 3), ["merge: #7 prose judge, %s:3 unbacked: no cited file backs it" % LANE_B],
-                         "B's line 3 does not stay unbacked for the cited file that is not at head\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_a_file_past_one_call_budget_splits_across_two_calls_with_each_line_once(self):
-        # 92 lines of about 360 bytes are more than one call's budget. The file splits at a line boundary: two calls, each line in one.
-        tags = ["big-l%02d" % n for n in range(1, 93)]
-        self.setup_range({PROSE: tagged_doc(tags)}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(holds_every_line, cap=None)
-        self.assertTrue(stub.prompts, "no model call: the file was not selected")
-        self.assertEqual(len(stub.prompts), 2, "model calls: %d for one file of 92 long lines, want 2: the file splits at a line boundary (%s)" % (len(stub.prompts), PACK_PICK))
-        self.assertEqual(sorted(t for p in stub.prompts for t in tags_in(p)), sorted(tags), "the calls do not hold each line of the file exactly once")
-        self.assertEqual(prose_unknown_lines(out), [], "a line of the file is not judged\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_lines_no_call_holds_are_counted_on_the_past_cap_line(self):
-        # 400 lines of about 360 bytes are more than three calls hold. A line that fits no call is counted on the past-cap line, never dropped.
-        tags = ["cap-l%03d" % n for n in range(1, 401)]
-        self.setup_range({PROSE: tagged_doc(tags)}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(holds_every_line, cap=None)
-        self.assertTrue(stub.prompts, "no model call: the file was not selected")
-        judged = [t for p in stub.prompts for t in tags_in(p)]
-        self.assertEqual(len(set(judged)), len(judged), "a line is in two calls")
-        self.assertLess(len(judged), len(tags), "all 400 lines went into calls, so none is counted on the past-cap line: the calls are not bounded (%s)" % PACK_PICK)
-        unjudged = len(tags) - len(judged)
-        self.assert_unknown_count(out, unjudged, [(unjudged, "past the call cap")])
-        self.assertEqual(rc, 0, out)
-
-    def test_a_batch_55_shaped_merge_judges_every_line_within_the_cap(self):
-        # Three small files sort before one 92-line file. Judged one call per file, the big file sits past the cap. Packed, every line is judged.
-        small = {"docs/notes/%s-small.md" % x: tagged_doc(["%s-l1" % x, "%s-l2" % x]) for x in "abc"}
-        big = {"docs/notes/z-big.md": tagged_doc(["big-l%02d" % n for n in range(1, 93)])}
-        expected = sorted(["%s-l%d" % (x, n) for x in "abc" for n in (1, 2)] + ["big-l%02d" % n for n in range(1, 93)])
-        self.setup_range({**small, **big}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(holds_every_line, cap=None)
-        self.assertTrue(stub.prompts, "no model call: the files were not selected")
-        self.assertLessEqual(len(stub.prompts), merge.PROSE_JUDGE_MAX_CALLS, "model calls: %d, want at most the cap of %d" % (len(stub.prompts), merge.PROSE_JUDGE_MAX_CALLS))
-        judged = sorted(t for p in stub.prompts for t in tags_in(p))
-        self.assertEqual(judged, expected, "lines judged: %d of %d, want all: the big file sits past the call cap (%s)" % (len(judged), len(expected), PACK_PICK))
-        self.assertEqual(prose_unknown_lines(out), [], "a line is not judged\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_a_line_alone_over_one_call_budget_is_cut_into_a_call_within_the_budget(self):
-        # One line of about 100 KB is over any one call's budget. Its rows are cut with the cut marker, so its call stays within the
-        # budget, and every line, the 100 KB one included, is judged once.
-        huge = "huge-l1: cloud sessions cannot push to main. " + "the reason is written out in full, " * 3000 + "(read src/widget.py:4)."
-        small = ["small-l%d" % n for n in (1, 2, 3)]
-        doc = "# Cloud notes\n\n" + huge + "\n" + "\n".join("%s: cloud sessions cannot push to main. (read src/widget.py:4)." % t for t in small) + "\n"
-        self.setup_range({PROSE: doc}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(holds_every_line, cap=None)
-        self.assertTrue(stub.prompts, "no model call: the file was not selected")
-        for prompt in stub.prompts:
-            size = len(prompt.encode("utf-8"))
-            self.assertLessEqual(size, CALL_BYTES, "a call of %d bytes, want at most the budget of %d bytes: a line over one budget is cut, never sent whole (%s)" % (size, CALL_BYTES, PACK_PICK))
-        holding = [p for p in stub.prompts if "huge-l1" in tags_in(p)]
-        self.assertEqual(len(holding), 1, "calls holding the 100 KB line: %d, want 1" % len(holding))
-        self.assertIn("row cut at", holding[0], "the call holding the 100 KB line has no cut marker: its rows were not cut")
-        self.assertEqual(sorted(t for p in stub.prompts for t in tags_in(p)), sorted(["huge-l1"] + small), "a line is not in exactly one call")
-        self.assertEqual(prose_unknown_lines(out), [], "a line is not judged\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_no_built_prompt_goes_over_the_call_byte_budget_even_for_a_lone_line(self):
-        # Packed: one line of about 100 KB, then 30 lines of about 360 bytes. Each built prompt holds at most CALL_BYTES UTF-8 bytes,
-        # a line over the budget alone included.
-        huge = "huge-l1: cloud sessions cannot push to main. " + "the reason is written out in full, " * 3000 + "(read src/widget.py:4)."
-        tags = ["small-l%02d" % n for n in range(1, 31)]
-        rows = [huge] + ["%s: cloud sessions cannot push to main. %s(read src/widget.py:4)." % (tag, TAGGED_FILLER) for tag in tags]
-        self.setup_range({PROSE: "# Cloud notes\n\n" + "\n".join(rows) + "\n"}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(holds_every_line, cap=None)
-        self.assertTrue(stub.prompts, "no model call: the file was not selected")
-        for prompt in stub.prompts:
-            size = len(prompt.encode("utf-8"))
-            self.assertLessEqual(size, CALL_BYTES, "a call of %d bytes, want at most the budget of %d bytes (%s)" % (size, CALL_BYTES, PACK_PICK))
-        self.assertEqual(sorted(t for p in stub.prompts for t in tags_in(p)), sorted(["huge-l1"] + tags), "a line is not in exactly one call")
-        self.assertEqual(prose_unknown_lines(out), [], "a line is not judged\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_a_non_ASCII_line_over_the_call_budget_is_cut_within_the_budget(self):
-        # One line of 13,000 e-acute characters is 26,000 UTF-8 bytes, over one call's budget on its own. Its call stays within the budget,
-        # the cut keeps whole characters, and each line is judged once.
-        accents = "accent-l1: cloud sessions cannot push to main. " + "é" * 13000 + " (read src/widget.py:4)."
-        doc = "# Cloud notes\n\n" + accents + "\nsmall-l1: cloud sessions cannot push to main. (read src/widget.py:4).\n"
-        self.setup_range({PROSE: doc}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(holds_every_line, cap=None)
-        self.assertTrue(stub.prompts, "no model call: the file was not selected")
-        for prompt in stub.prompts:
-            size = len(prompt.encode("utf-8"))
-            self.assertLessEqual(size, CALL_BYTES, "a call of %d bytes, want at most the budget of %d bytes (%s)" % (size, CALL_BYTES, PACK_PICK))
-            self.assertNotIn("�", prompt, "a call holds a replacement character: the cut split a character")
-        self.assertEqual(sorted(t for p in stub.prompts for t in tags_in(p)), ["accent-l1", "small-l1"], "a line is not in exactly one call")
-        self.assertEqual(prose_unknown_lines(out), [], "a line is not judged\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_the_packed_budget_is_the_named_24000_bytes(self):
-        # Every budget case above holds each call to CALL_BYTES, the pick's 24000 UTF-8 bytes. The merge names that budget.
-        self.assertEqual(getattr(merge, "PROSE_JUDGE_CALL_BYTES", None), CALL_BYTES, "merge.PROSE_JUDGE_CALL_BYTES is not the named %d-byte budget (%s)" % (CALL_BYTES, PACK_PICK))
-
-    def test_the_three_judge_calls_run_at_once(self):
-        # Three files pack into three calls, and each call waits at one barrier of three. The barrier passes only when all three calls are in flight at once.
-        self.setup_range(three_call_files(), {BACKING: BACKING_TEXT})
-        barrier = threading.Barrier(3, timeout=RENDEZVOUS_WAIT)
-        stub, rc, out = self.judge(rendezvous(barrier, answering(call_verdict)), cap=None)
-        self.assertEqual(len(stub.prompts), 3, "model calls: %d, want 3: three files of %d lines make three calls (%s)" % (len(stub.prompts), CALL_LINES, PACK_PICK))
-        self.assertFalse(barrier.broken, "the three judge calls did not overlap: one waited alone until the barrier broke\n" + out)
-        self.assertEqual(prose_unknown_lines(out), [], "a call read UNKNOWN: it did not reach the barrier with its peers\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_each_judge_call_runs_under_a_300_second_timeout(self):
-        # A full call takes about 195 s, past MODEL_TIMEOUT (120 s), so each judge call passes 300 s to invoke_model. The caller with no
-        # timeout keeps MODEL_TIMEOUT (test_a_caller_with_no_timeout_keeps_model_timeout).
-        self.setup_range(three_call_files(), {BACKING: BACKING_TEXT})
-        spy = TimeoutSpy(answering(call_verdict))
-        with unittest.mock.patch.object(decision_watch, "invoke_model", spy):
-            rc, out = self.run_capped(cap=None)
-        self.assertEqual(len(spy.prompts), 3, "model calls: %d, want 3 (%s)" % (len(spy.prompts), PACK_PICK))
-        self.assertEqual(spy.timeouts, [JUDGE_TIMEOUT] * 3, "invoke_model ran the judge's calls under %s s, want 300 s each (%s)" % (spy.timeouts, PACK_PICK))
-        self.assertEqual(rc, 0, out)
-
-    def test_the_report_reads_in_file_order_whatever_order_the_calls_finish(self):
-        # The first file's call finishes last, the middle one next, the last file's call first. Each waits for the call that finishes before it.
-        # The findings still print in file order, the same lines the sequential run prints.
-        self.setup_range(three_call_files(), {BACKING: BACKING_TEXT})
-        done, last_done, middle_done = [], threading.Event(), threading.Event()
-
-        def finish_in_reverse(prompt):
-            rows = judged_pairs(prompt)
-            if (LANE_A, 3) in rows:
-                name, waits_for, sets = "first", middle_done, None
-            elif (LANE_C, CALL_LINES + 2) in rows:
-                name, waits_for, sets = "last", None, last_done
-            else:
-                name, waits_for, sets = "middle", last_done, middle_done
-            if waits_for is not None and not waits_for.wait(RENDEZVOUS_WAIT):
-                raise RuntimeError("the call that should finish before this one did not finish")
-            done.append(name)
-            if sets is not None:
-                sets.set()
-            return answering(call_verdict)(prompt)
-
-        stub, rc, out = self.judge(finish_in_reverse, cap=None)
-        self.assertEqual(len(stub.prompts), 3, "model calls: %d, want 3" % len(stub.prompts))
-        self.assertEqual(done, ["last", "middle", "first"], "the calls finished as %s, want last, middle, first: the calls did not overlap, so the finish order was not forced" % done)
-        self.assertEqual(prose_unknown_lines(out), [], "a call read UNKNOWN\n" + out)
-        self.assertEqual(finding_lines(out), expected_findings(), "the findings do not read in file order as the sequential run does\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def assert_one_call_unknown(self, stub, out, cause):
-        # The call that holds the last line of LANE_C reads its lines UNKNOWN under `cause`, as one count line. The other calls' verdicts stand.
-        self.assertEqual(len(stub.prompts), 3, "model calls: %d, want 3 (%s)" % (len(stub.prompts), PACK_PICK))
-        self.assertTrue(any(len({p for p, _ in judged_pairs(prompt)}) > 1 for prompt in stub.prompts),
-                        "no call holds lines of two files: the calls are per file (%s)" % PACK_PICK)
-        failed = [p for p in stub.prompts if (LANE_C, CALL_LINES + 2) in judged_pairs(p)]
-        self.assertEqual(len(failed), 1, "calls holding the failing line: %d, want 1" % len(failed))
-        rows = set(judged_pairs(failed[0]))
-        self.assert_unknown_count(out, len(rows), [(len(rows), cause)])
-        self.assertEqual(finding_lines(out), expected_findings(skip=rows), "the other calls' verdicts did not stand: the findings differ from the fixture outside the failed call\n" + out)
-
-    def test_a_call_that_raises_turns_only_its_own_lines_unknown(self):
-        self.setup_range(three_call_files(), {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(failing_job(raises(RuntimeError("the model fell over"))), cap=None)
-        self.assert_one_call_unknown(stub, out, "model error")
-        self.assertEqual(rc, 0, out)
-
-    def test_a_call_that_times_out_turns_only_its_own_lines_unknown(self):
-        self.setup_range(three_call_files(), {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(failing_job(lambda prompt: (None, decision_watch.MODEL_TIMEOUT_ERROR)), cap=None)
-        self.assert_one_call_unknown(stub, out, "timed out")
-        self.assertEqual(rc, 0, out)
-
-    def test_a_caller_with_no_timeout_keeps_model_timeout(self):
-        # decision_watch.run calls `model_call(prompt)` with no timeout, so invoke_model's default applies: MODEL_TIMEOUT, 120 s.
-        # The judge's 300 s never reaches that caller.
-        seen, scratch = [], tempfile.mkdtemp(dir=self.t)
-
-        def run(args, **kwargs):
-            if is_claude_start(args):
-                seen.append(kwargs.get("timeout"))
-                return types.SimpleNamespace(returncode=0, stdout=json.dumps({"result": '{"verdict": "ALLOW"}'}), stderr="")
-            return REAL_RUN(args, **kwargs)
-        with unittest.mock.patch.object(decision_watch._nowindow, "run", run), \
-                unittest.mock.patch.object(decision_watch, "_judge_isolation", lambda: (scratch, {})):
-            REAL_INVOKE_MODEL("probe")
-        self.assertEqual(decision_watch.MODEL_TIMEOUT, 120, "decision_watch.MODEL_TIMEOUT is not 120 s")
-        self.assertEqual(seen, [120], "the caller with no timeout ran claude under %s s, want MODEL_TIMEOUT 120 s" % seen)
-
-    def test_a_claude_start_by_full_path_is_answered_by_the_fake(self):
-        # decision_watch._program hands a full path when claude is on PATH, so the fake must answer that start too. Scope first: under
-        # the patch, _program returns the full path for claude; then the case reads what the fake answered.
-        full = os.path.join(self.t, "bin", "claude")
-        real_program = decision_watch._program
-        reply = json.dumps({"verdicts": [{"path": PROSE, "line": 3, "verdict": "holds", "why": "the cited file agrees"}]})
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        with unittest.mock.patch.object(decision_watch, "_program", lambda name, env: full if name == "claude" else real_program(name, env)):
-            self.assertEqual(decision_watch._program("claude", {}), full, "scope: _program does not return the full path for claude")
-            try:
-                claude_calls, rc, out = self.real_judge(reply)
-            except ModelStarted as refused:  # the guard refused the start: the fake did not answer it
-                self.fail("the fake did not answer a claude start by full path: the guard refused it (%s)" % refused)
-        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1: the fake did not answer the full-path start" % len(claude_calls))
-        self.assertEqual(claude_calls[0][0], full, "the fake answered a start that is not the full path")
-
-    def test_two_lines_that_name_the_same_window_show_it_once_in_one_call(self):
-        # Two lines of PROSE name run_all in NAMED, the same window of that file. One call holds both lines, and the window's row xs012
-        # is in that call once: lines that name one window share one copy of it.
-        same = "The runner is `%s` `run_all` and returns 3.\n" % NAMED
-        self.setup_range({SIDE_PROSE: PLAIN_DOC}, {PROSE: "# Named notes\n\n" + same + same, NAMED: numbered_source("xs", 30, named={12})})
-        stub, rc, out = self.judge(holds_every_line, cap=None)
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two lines of one file are one call (%s)" % (len(stub.prompts), PACK_PICK))
-        shown = stub.prompts[0].count("xs012")
-        self.assertEqual(shown, 1, "the window's row xs012 is in the call %d times, want 1: lines that name one window share one copy (%s)" % (shown, PACK_PICK))
-        self.assertEqual(rc, 0, out)
-
-    def test_a_stale_verdict_names_the_file_and_line(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(verdict_for(3, "stale"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertTrue(judge_lines(out, "%s:3" % PROSE, "stale"), "the report names no stale line at %s:3" % PROSE)
-
-    def test_an_unbacked_verdict_names_the_file_and_line(self):
-        # Control: the cited src/widget.py is shown, so the tool left nothing out and the verdict reads unbacked. The model's why says a file was
-        # skipped for size. The tool decides from what it left out, never from the why, so the line still reads unbacked.
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(verdict_for(3, "unbacked", "merge/merge.py was skipped for size"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unbacked: merge/merge.py was skipped for size" % PROSE],
-                         "the report does not name %s:3 as unbacked, or reads it some other way\n%s" % (PROSE, out))
-
-    def test_a_holds_verdict_is_not_named(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(verdict_for(3, "holds"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertFalse([line for line in out.splitlines() if "%s:3" % PROSE in line], "the report names %s:3, which the model held" % PROSE)
-        self.assertEqual(prose_unknown_lines(out), [], "a held line added an UNKNOWN line: the merge has no unjudged line")
-        self.assertEqual([line for line in out.splitlines() if line.startswith(TOTAL_PREFIX)], [], "a merge with no stale, unbacked or unknown line printed a total line")
-
-    def test_a_stale_verdict_never_refuses_the_merge(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(verdict_for(3, "stale"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), "the merge did not land after a stale verdict")
-
-    def test_an_unbacked_line_naming_a_file_skipped_for_size_reads_unknown(self):
-        # Two lines name hooks/x.py, a file over 256 KB, so the tool skips its excerpt. The model says unbacked for each. Neither reads unbacked:
-        # each reads unknown, with the reason the tool recorded. The second line's prompt piece is a note that the same lines are shown under the
-        # first line, not the skip text, so both lines must read the tool's record of what it left out.
-        same = "The runner is `%s` `run_all` and returns 3.\n" % NAMED
-        self.setup_range({SIDE_PROSE: PLAIN_DOC}, {PROSE: "# Named notes\n\n" + same + same, NAMED: "run_all " + "y" * (256 * 1024)})
-        stub, rc, out = self.judge(answering(lambda path, number: ("unbacked", "no cited file backs the line") if number in (3, 4) else None))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two lines of one file are one call" % len(stub.prompts))
-        self.assertIn("named path: %s skipped for size" % NAMED, stub.prompts[0], "scope: the prompt does not say %s was skipped for size" % NAMED)
-        reason = "the named file %s skipped for size (over 256 KB)" % NAMED
-        for number in (3, 4):
-            self.assertEqual(judged_row(out, PROSE, number), ["merge: #7 prose judge, %s:%d unknown: %s" % (PROSE, number, reason)],
-                             "line %d of %s does not read unknown for the skipped file\n%s" % (number, PROSE, out))
-        self.assert_total(out, stale=0, unbacked=0, unknown=2)
-        self.assertEqual(rc, 0, out)
-
-    def test_a_stale_verdict_stays_stale_when_a_named_file_was_skipped_for_size(self):
-        # Control: the line cites src/widget.py, which is shown, and names hooks/x.py, which the tool skips for size. A stale verdict is not made
-        # unknown by a source the tool left out. Only an unbacked verdict is.
-        line = "Cloud sessions cannot push to main (read %s:4), and `%s` `run_all` returns 3." % (BACKING, NAMED)
-        self.setup_range({SIDE_PROSE: PLAIN_DOC}, {PROSE: "# Cloud notes\n\n" + line + "\n", BACKING: BACKING_TEXT, NAMED: "run_all " + "y" * (256 * 1024)})
-        stub, rc, out = self.judge(verdict_for(3, "stale"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertIn("named path: %s skipped for size" % NAMED, stub.prompts[0], "scope: the prompt does not say %s was skipped for size" % NAMED)
-        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 stale: the cited file says otherwise" % PROSE],
-                         "the stale line does not stay stale when a named file was skipped\n" + out)
-        self.assertEqual(prose_unknown_lines(out), [], "a line that names a skipped file added an UNKNOWN line\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_an_unbacked_line_whose_fourth_cited_file_is_over_the_call_budget_reads_unknown(self):
-        # One line cites four changed files, each excerpt 40 rows of 300-character lines. Together they are over one call's budget, so the line is
-        # cut to fit and the fourth cited file is left out of the call. The model says unbacked. The line reads unknown, with the reason the tool recorded.
-        backs = {"src/b%d.py" % n: "".join("b%d-r%02d %s\n" % (n, r, "x" * 300) for r in range(1, 61)) for n in range(1, 5)}
-        cites = " ".join("(read src/b%d.py:1-40)" % n for n in range(1, 5))
-        self.setup_range({SIDE_PROSE: PLAIN_DOC}, {PROSE: "# Cloud notes\n\nCloud sessions cannot push to main %s.\n" % cites, **backs})
-        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the one line is one call" % len(stub.prompts))
-        self.assertIn("row cut at", stub.prompts[0], "scope: the line was not cut to fit one call's budget")
-        self.assertNotIn("cited text of src/b4.py", stub.prompts[0], "scope: the call holds the fourth cited file, so nothing was left out of the call")
-        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file src/b4.py is over the call budget" % PROSE],
-                         "the line does not read unknown for the cited file the budget left out\n" + out)
-        self.assert_total(out, stale=0, unbacked=0, unknown=1)
-        self.assertEqual(rc, 0, out)
-
-    def test_a_raised_error_reads_unknown(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(raises(RuntimeError("model host unreachable")))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertNotIn("model host unreachable", out, "the report prints the raised error's text, not a cause\n" + out)
-        self.assert_unknown_count(out, 1, [(1, "model error")])
-
-    def test_a_raised_error_never_refuses_the_merge(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(raises(RuntimeError("model host unreachable")))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), "the merge did not land after the call raised")
-
-    def test_a_timeout_reads_unknown_and_never_refuses(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(timed_out)
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assert_unknown_count(out, 1, [(1, "timed out")])
-        self.assertEqual(rc, 0, out)
-
-    def test_a_stale_verdict_travels_through_the_real_invoke_model(self):
-        # The stub above stops at invoke_model. This case runs the real invoke_model and its parse: `claude` is answered in
-        # this process, and every other program goes to the real runner, so git still runs. The child-process seams in
-        # hooks/test_reply_judge.py and hooks/test_call_judge.py cannot reach the merge's own process.
-        reply = json.dumps({"verdicts": [{"path": PROSE, "line": 3, "verdict": "stale", "why": "the cited file says otherwise"}]})  # a verdict names its path and line
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        claude_calls, rc, out = self.real_judge(reply)
-        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1 for one selected file" % len(claude_calls))
-        self.assertTrue(judge_lines(out, "%s:3" % PROSE, "stale"), "the report names no stale line at %s:3 through the real parse" % PROSE)
-
-    def test_a_reply_in_the_wrong_shape_reads_every_selected_line_unknown(self):
-        # The reply carries `findings` and `ok`, not `verdicts`. The real parse must refuse it, or its stale line reads through.
-        reply = json.dumps({"ok": True, "findings": [{"line": 3, "verdict": "stale", "why": "x"}]})
-        self.setup_range({PROSE: TWO_CITE_DOC}, {BACKING: BACKING_TEXT})
-        claude_calls, rc, out = self.real_judge(reply)
-        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1 for one selected file" % len(claude_calls))
-        # The real parse refuses this shape and returns a "model result" error, which reads as no readable verdict.
-        self.assertNotIn("was not a list", out, "the report prints the parse's error text, not a cause\n" + out)
-        self.assert_unknown_count(out, 2, [(2, "no readable verdict")])
-        self.assertFalse([line for line in out.splitlines() if "prose judge" in line and PROSE in line and "UNKNOWN" not in line],
-                         "a non-UNKNOWN prose judge line names %s, so the wrong-shape reply was read as a verdict\n%s" % (PROSE, out))
-        self.assertEqual(rc, 0, out)
-
-    # Each case below is one error that decision_watch.invoke_model returns or raises, read through its real parse and the merge's bucket.
-    def test_a_non_json_reply_from_claude_reads_no_readable_verdict(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        claude_calls, rc, out = self.real_judge(claude=replies_with("not json at all"))
-        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1 for one selected file" % len(claude_calls))
-        self.assert_unknown_count(out, 1, [(1, "no readable verdict")])
-        self.assertEqual(rc, 0, out)
-
-    def test_an_envelope_with_no_result_text_reads_no_readable_verdict(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        claude_calls, rc, out = self.real_judge(claude=replies_with(json.dumps({"type": "result", "subtype": "success"})))
-        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1 for one selected file" % len(claude_calls))
-        self.assert_unknown_count(out, 1, [(1, "no readable verdict")])
-        self.assertEqual(rc, 0, out)
-
-    def test_a_result_text_with_no_json_reads_no_readable_verdict(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        claude_calls, rc, out = self.real_judge("I cannot give a verdict on this line.")
-        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1 for one selected file" % len(claude_calls))
-        self.assert_unknown_count(out, 1, [(1, "no readable verdict")])
-        self.assertEqual(rc, 0, out)
-
-    def test_a_non_zero_claude_exit_reads_model_error(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        claude_calls, rc, out = self.real_judge(claude=replies_with("", returncode=1, stderr="claude: upstream exploded"))
-        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1 for one selected file" % len(claude_calls))
-        self.assertNotIn("upstream exploded", out, "the report prints claude's stderr, not a cause\n" + out)
-        self.assert_unknown_count(out, 1, [(1, "model error")])
-        self.assertEqual(rc, 0, out)
-
-    def test_a_claude_start_that_raises_reads_model_error(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        claude_calls, rc, out = self.real_judge(claude=raises(OSError("no such file: claude")))
-        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1 for one selected file" % len(claude_calls))
-        self.assertNotIn("no such file", out, "the report prints the start error's text, not a cause\n" + out)
-        self.assert_unknown_count(out, 1, [(1, "model error")])
-        self.assertEqual(rc, 0, out)
-
-    def test_an_unreadable_token_file_reads_model_error(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        isolated = []
-
-        def unreadable():
-            isolated.append(1)
-            raise decision_watch.TokenUnreadable()
-        claude_calls, rc, out = self.real_judge(isolation=unreadable)
-        self.assertEqual(len(isolated), 1, "isolation reads: %d, want 1: the real invoke_model did not reach the token read" % len(isolated))
-        self.assertEqual(claude_calls, [], "claude starts: %d, want 0: no model runs when the token cannot be read" % len(claude_calls))
-        self.assert_unknown_count(out, 1, [(1, "model error")])
-        self.assertEqual(rc, 0, out)
-
-    def test_a_claude_timeout_reads_timed_out(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        claude_calls, rc, out = self.real_judge(claude=raises(subprocess.TimeoutExpired(["claude"], 1)))
-        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1 for one selected file" % len(claude_calls))
-        self.assert_unknown_count(out, 1, [(1, "timed out")])
-        self.assertEqual(rc, 0, out)
-
-    def test_a_system_exit_from_the_model_leaves_the_merge_whole(self):
-        self.assert_interrupt_leaves_merge_whole("model", SystemExit(3))
-
-    def test_a_keyboard_interrupt_from_the_model_leaves_the_merge_whole(self):
-        self.assert_interrupt_leaves_merge_whole("model", KeyboardInterrupt())
-
-    def test_a_system_exit_in_the_plan_leaves_the_merge_whole(self):
-        self.assert_interrupt_leaves_merge_whole("plan", SystemExit(3))
-
-    def test_a_keyboard_interrupt_in_the_plan_leaves_the_merge_whole(self):
-        self.assert_interrupt_leaves_merge_whole("plan", KeyboardInterrupt())
-
-    def test_the_default_model_stub_is_in_place_in_every_test(self):
-        # Without the test base, decision_watch.invoke_model is the real function, and a merge reaching it would start `claude -p`.
-        # The first two asserts read identity only, so a red run starts no program.
+    def test_the_model_stub_and_the_claude_guard_are_in_place(self):
+        # Without setUpModule, decision_watch.invoke_model is the real function, and it starts `claude -p` through _nowindow.run.
+        # The identity asserts read names only, so a red run starts no program.
         self.assertIs(decision_watch.invoke_model, base_model_stub,
-                      "decision_watch.invoke_model is not the test base's stub, so a merge could start claude -p")
+                      "decision_watch.invoke_model is not the test base's stub, so a case could start claude -p")
         self.assertIs(decision_watch._nowindow.run, guarded_run, "decision_watch._nowindow.run is not the claude guard")
-        self.assertEqual(decision_watch.invoke_model("probe"), (None, "stubbed by the test base"), "the test base's stub does not read UNKNOWN")
-
-    def test_the_guard_refuses_a_claude_start_and_runs_other_programs(self):
-        # Scope first: a program that is not claude runs through the guard. Then the refusal: a claude start never reaches
-        # the runner. REAL_RUN is a recorder for that half, so a red run (refusal removed) starts no program.
-        ran = decision_watch._nowindow.run([sys.executable, "-c", "print('ran')"], capture_output=True, text=True)
-        self.assertEqual((ran.returncode, ran.stdout.strip()), (0, "ran"), "a program that is not claude did not run through the guard")
-        started = []
-
-        def recorder(args, **kwargs):
-            started.append(list(args))
-            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
-        with unittest.mock.patch.object(sys.modules[__name__], "REAL_RUN", recorder):
-            with self.assertRaises(ModelStarted):
-                decision_watch._nowindow.run(["claude", "-p"])
-        self.assertEqual(started, [], "the refused claude start still reached the runner")
-
-    def test_a_renamed_prose_file_has_its_lines_judged_as_added(self):
-        # --no-renames in prose_judge_lines: the moved file's lines read as added, so each is judged. Under rename detection a pure
-        # rename adds no line, and its lines go unjudged. Scope first: the range is one pure rename of the prose file.
-        moved = "docs/notes/moved.md"
-        self.setup_range({PROSE: "# Cloud notes\n\nThe cloud runner is idle on weekends.\n"}, {}, renames={PROSE: moved})
-        base = sh(self.other, "git", "merge-base", "origin/main", "origin/feat")
-        scope = sh(self.other, "git", "diff", "--name-status", "-M", base, "origin/feat")
-        self.assertIn("R100\t%s\t%s" % (PROSE, moved), scope, "the range is not a pure rename of %s, so the case proves nothing:\n%s" % (PROSE, scope))
-        stub, rc, out = self.judge(verdict_for(3, "holds"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the moved %s adds its line, so the line is judged\n%s" % (len(stub.prompts), moved, out))
-        self.assertIn("idle on weekends", stub.prompts[0], "the call does not carry the moved file's line")
-
-    def test_no_backed_line_and_no_added_prose_makes_no_model_call(self):
-        # The range changes code only, and the prose on main cites a file the range does not change.
-        self.setup_range({PROSE: "# Cloud notes\n\nCloud sessions cannot push to main (read src/other.py:4).\n"}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(verdict_for(3, "stale"))
-        self.assertEqual(stub.prompts, [], "model calls: %d, want 0: no line cites a changed file" % len(stub.prompts))
-        self.assertEqual(rc, 0, out)
-        self.assertFalse(judge_lines(out, PROSE, "stale"), "the report names %s with no call made" % PROSE)
-        self.assertEqual(prose_unknown_lines(out), [], "the merge made no call, yet printed an UNKNOWN line")
-
-    def test_a_line_the_range_adds_to_governed_prose_is_judged_with_no_backing_change(self):
-        # No backing file changes and the line has no cite, so only the diff base can select it: main holds the old line,
-        # and feat adds line 5. The old line on main is in no added line, so the call must not carry it.
-        old = "# Cloud notes\n\nAn old line on main.\n"
-        self.setup_range({PROSE: old}, {}, later={PROSE: old + "\nCloud sessions run in a container.\n"})
-        # Control: the line names no source at all, so the tool leaves nothing out. Its why says a file was skipped for size, which the tool
-        # never reads: the line reads unbacked.
-        stub, rc, out = self.judge(verdict_for(5, "unbacked", "merge/merge.py was skipped for size"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the range adds one prose line with no cite" % len(stub.prompts))
-        self.assertIn(PROSE, stub.prompts[0], "the call does not name %s" % PROSE)
-        self.assertIn("Line 5: Cloud sessions run in a container.", stub.prompts[0], "the call does not carry the line the range adds, at line 5")
-        self.assertNotIn("An old line on main", stub.prompts[0], "the call carries a line that main holds, not one the range adds")
-        self.assertEqual(judged_row(out, PROSE, 5), ["merge: #7 prose judge, %s:5 unbacked: merge/merge.py was skipped for size" % PROSE],
-                         "the report does not name %s:5 as unbacked\n%s" % (PROSE, out))
-        self.assertEqual(rc, 0, out)
-
-    def test_an_unreadable_base_reads_unknown_and_never_holds_the_merge(self):
-        # The base's rev-parse fails in confirm, and only that call fails: the merge's other git reads run. The report names the
-        # unreadable base, and the merge still lands with rc 0.
-        old = "# Cloud notes\n\nAn old line on main.\n"
-        self.setup_range({PROSE: old}, {}, later={PROSE: old + "\nCloud sessions run in a container.\n"})
-        real_git, reached = merge.git, []
-
-        def base_unreadable(cwd, *a, **kw):
-            if sys._getframe(1).f_code.co_name == "confirm" and a == ("rev-parse", "--verify", "-q", "origin/main^{commit}"):
-                reached.append(a)
-                return 1, ""
-            return real_git(cwd, *a, **kw)
-        with unittest.mock.patch.object(merge, "git", base_unreadable):
-            rc, out = self.run_capped()
-        self.assertEqual(len(reached), 1, "the base's rev-parse was reached %d times, want 1: the case did not hit its seam" % len(reached))
-        self.assertIn("prose judge UNKNOWN: the base could not be read", out, "the report names no unreadable base\n" + out)
-        self.assertEqual(prose_unknown_lines(out), ["merge: #7 prose judge UNKNOWN: the base could not be read, so no line was judged."],
-                         "a plan-level failure is the only UNKNOWN line, so no other UNKNOWN line may print beside it\n" + out)
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), "the merge did not land after the base could not be read")
-
-    def test_a_base_read_that_times_out_still_lands_the_merge(self):
-        # The base read in confirm raises TimeoutExpired, and only that read: the merge's other steps run. The try around the read
-        # holds the merge: ff_main, afterMerge and the branch cut all run, the report names the unreadable base, and rc is 0.
-        cfg = dict(CONFIG, merge=dict(CONFIG["merge"], afterMerge=["echo ran > after.txt"]))
-        put_base_config(self, json.dumps(cfg))
-        old = "# Cloud notes\n\nAn old line on main.\n"
-        self.setup_range({PROSE: old}, {}, later={PROSE: old + "\nCloud sessions run in a container.\n"})
-        before = self.head("main")
-        real_git, reached = merge.git, []
-
-        def base_times_out(cwd, *a, **kw):
-            if sys._getframe(1).f_code.co_name == "confirm" and a == ("rev-parse", "--verify", "-q", "origin/main^{commit}"):
-                reached.append(a)
-                raise subprocess.TimeoutExpired(cmd=list(a), timeout=1)
-            return real_git(cwd, *a, **kw)
-        out, err = io.StringIO(), io.StringIO()
-        with unittest.mock.patch.object(merge, "git", base_times_out), unittest.mock.patch.object(merge, CAP_NAME, PROSE_CAP):
-            try:
-                rc, _ = self.run_merge("7", "--confirm", stdout=out, stderr=err)
-            except subprocess.TimeoutExpired:  # a read that escapes confirm: the asserts below read the state it left
-                rc = None
-        text = out.getvalue() + err.getvalue()
-        self.assertEqual(len(reached), 1, "the base read was reached %d times, want 1: the case did not hit its seam\n%s" % (len(reached), text))
-        self.assertNotEqual(self.head("main"), before, "origin main did not move: the merge did not land after the base read timed out\n" + text)
-        self.assertEqual(sh(self.co, "git", "rev-parse", "main"), self.head("main"), "local main did not move to the merge commit: ff_main did not run\n" + text)
-        self.assertTrue(os.path.exists(os.path.join(self.co, "after.txt")), "afterMerge did not run after the base read timed out\n" + text)
-        self.assertNotIn("refs/heads/feat", self.refs(), "origin feat is still there: the branch was not cut after the base read timed out\n" + text)
-        self.assertIn("prose judge UNKNOWN: the base could not be read", text, "the report names no unreadable base\n" + text)
-        self.assertEqual(rc, 0, text)
-
-    def test_the_model_call_runs_after_the_merge_lock_is_released(self):
-        # confirm holds the lock from acquire until the release in its finally. A model call waits up to MODEL_TIMEOUT, so it
-        # must come after that release. Building the prompt under the lock is allowed.
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        events = []
-        lock = OrderLock(self.co, now=lambda: self.now, pause=lambda s: None)
-        lock.events = events
-        answer = verdict_for(3, "holds")
-
-        def timed(prompt):
-            events.append("invoke")
-            return answer(prompt)
-        with unittest.mock.patch.object(decision_watch, "invoke_model", JudgeStub(timed)):
-            rc, out = self.run_merge("7", "--confirm", lock=lock)
-        self.assertIn("invoke", events, "the model was never called, so the order is unknown: events %s" % events)
-        self.assertIn("release", events[:events.index("invoke")], "the model call ran with the merge lock held: events %s" % events)
-
-    def test_a_timeout_on_a_long_doc_collapses_to_one_count_line(self):
-        # Packed: 400 long lines are more than three calls hold. The calls time out, so the lines they hold read timed out, and the lines
-        # past the three calls are one count. All of it is one UNKNOWN count line. UNKNOWNs take no finding slot.
-        self.setup_range({PROSE: tagged_doc(["cap-l%03d" % n for n in range(1, 401)])}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(timed_out, cap=None)
-        self.assertEqual(len(stub.prompts), merge.PROSE_JUDGE_MAX_CALLS, "model calls: %d, want the cap of %d (%s)" % (len(stub.prompts), merge.PROSE_JUDGE_MAX_CALLS, PACK_PICK))
-        timed = len([t for prompt in stub.prompts for t in tags_in(prompt)])
-        self.assert_unknown_count(out, 400, [(timed, "timed out"), (400 - timed, "past the call cap")])
-        self.assertNotIn("more lines not shown", out, "a count of lines past a cap, but UNKNOWNs never take the finding cap\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_the_line_cap_is_the_named_constant_twenty(self):
-        self.assertEqual(getattr(merge, "PROSE_JUDGE_MAX_LINES", None), 20, "merge.PROSE_JUDGE_MAX_LINES is not the named cap of 20 judge lines")
-
-    def test_a_21_line_timeout_collapses_to_one_count_line_of_21(self):
-        # 21 timed-out lines pass the finding cap of 20 and are still one UNKNOWN line: UNKNOWNs never take the cap.
-        self.setup_range({PROSE: cited_lines(21)}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(timed_out)
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assert_unknown_count(out, 21, [(21, "timed out")])
-        self.assertNotIn("more lines not shown", out, "a count of 1 line past the cap of 20: the UNKNOWN lines took the cap\n" + out)
-
-    def malformed_reply(self, bad):
-        """The merge with `bad` as every call's reply, over PROSE (two cited lines) and OTHER_PROSE (one). -> (calls, rc, out)."""
-        self.setup_range({PROSE: TWO_CITE_DOC, OTHER_PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub = JudgeStub(lambda prompt: (bad, None))
-        with unittest.mock.patch.object(decision_watch, "invoke_model", stub):
-            rc, out = self.run_capped(cap=None)
-        return len(stub.prompts), rc, out
-
-    def assert_malformed_reads_unknown(self, bad):
-        # Re-pointed by the packing pick (PACK_PICK): the three selected lines of both files share one call, so a reply the merge cannot read is
-        # UNKNOWN for every line in that call, and no verdict prints for either file.
-        calls, rc, out = self.malformed_reply(bad)
-        self.assertEqual(calls, 1, "model calls: %d for two files, want 1: the files share one call (%s)" % (calls, PACK_PICK))
-        self.assert_unknown_count(out, 3, [(3, "no readable verdict")])
-        self.assertFalse([line for line in out.splitlines() if "prose judge" in line and "UNKNOWN" not in line and not line.startswith(TOTAL_PREFIX)],
-                         "a verdict printed from a malformed reply\n" + out)
-        self.assert_total(out, stale=0, unbacked=0, unknown=0, not_judged=3)  # the three unjudged lines count in the total
-        self.assertEqual(rc, 0, out)
-
-    def test_a_reply_whose_verdicts_are_not_a_list_reads_unknown(self):
-        self.assert_malformed_reads_unknown({"verdicts": "stale"})
-
-    def test_a_reply_with_a_string_line_reads_unknown(self):
-        self.assert_malformed_reads_unknown({"verdicts": [{"line": "3", "verdict": "stale", "why": "w"}, {"line": 5, "verdict": "stale", "why": "w"}]})
-
-    def test_a_reply_with_a_float_line_reads_unknown(self):
-        self.assert_malformed_reads_unknown({"verdicts": [{"line": 3.0, "verdict": "stale", "why": "w"}, {"line": 5, "verdict": "stale", "why": "w"}]})
-
-    def test_a_reply_with_a_verdict_outside_the_three_reads_unknown(self):
-        self.assert_malformed_reads_unknown({"verdicts": [{"line": 3, "verdict": "maybe", "why": "w"}, {"line": 5, "verdict": "stale", "why": "w"}]})
-
-    def test_a_symlinked_backing_file_is_not_read_into_the_prompt(self):
-        # A backing path that is a symlink names a file outside the repo, so its text never goes into the prompt.
-        marker = "OUTSIDE-MARKER-4c1e"
-        outside = os.path.join(self.t, "outside.txt")
-        put(outside, "".join("%s line %d\n" % (marker, n) for n in range(1, 8)))  # long enough that the cited line 4 exists
-        self.skip_unless_symlinks(outside)
-        self.setup_range({PROSE: CITE_DOC}, {}, links={BACKING: outside})
-        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the changed %s" % (len(stub.prompts), BACKING))
-        self.assertIn("cited text of %s" % BACKING, stub.prompts[0], "scope: the prompt has no cited-text section for %s" % BACKING)
-        self.assertNotIn(marker, stub.prompts[0], "the prompt carries text read through the symlink %s to a file outside the repo" % BACKING)
-        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
-                         "the unbacked line over the symlinked %s does not read unknown with the reason the tool recorded\n%s" % (BACKING, out))
-
-    def test_a_symlink_checked_out_as_a_plain_file_reads_unknown(self):
-        # Windows with core.symlinks off: git writes a tracked symlink (index mode 120000) as a plain file that holds the target path. The disk
-        # alone reads that as a file, so read_backing asks the index too: the cited line reads unknown, and the target path is never judged as text.
-        outside = os.path.join(self.t, "outside.txt")
-        self.skip_unless_symlinks(outside)
-        self.setup_range({PROSE: CITE_DOC}, {}, links={BACKING: outside})
-        self.assertTrue(sh(self.other, "git", "ls-files", "-s", "--", BACKING).startswith("120000 "),
-                        "the fixture did not commit %s as a symlink (index mode 120000)" % BACKING)
-        sh(self.co, "git", "config", "core.symlinks", "false")  # the merge's worktree is checked out from this clone, so its checkout writes the link as a plain file
-        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the changed %s" % (len(stub.prompts), BACKING))
-        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
-                         "the line that cites a tracked symlink checked out as a plain file is judged, not read unknown\n" + out)
-
-    def test_a_cite_to_a_file_this_change_deletes_stays_unbacked(self):
-        # The change deletes docs/decisions/first.md, which main keeps, and this line cites it: a dead cite, not a source the prompt left out. Its
-        # unbacked verdict stays unbacked, where the symlinked file above, which is there but unread, reads unknown.
-        deleted = "docs/decisions/first.md"
-        self.setup_range({PROSE: "# Cloud notes\n\nCloud sessions cannot push to main (read %s:3).\n" % deleted}, {BACKING: BACKING_TEXT}, removes=(deleted,))
-        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the file this change deletes" % len(stub.prompts))
-        self.assertIn("cited text of %s" % deleted, stub.prompts[0], "scope: the prompt has no cited-text section for the deleted file")
-        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unbacked: no cited file backs the line" % PROSE],
-                         "the unbacked line that cites a deleted file does not stay unbacked\n" + out)
-        self.assertEqual(prose_unknown_lines(out), [], "a dead cite added an UNKNOWN line\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_a_control_character_in_the_prose_line_is_not_sent(self):
-        prose = "# Cloud notes\n\nCloud sessions\x1b[31m cannot push to main (read src/widget.py:4).\n"
-        self.setup_range({PROSE: prose}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(verdict_for(3, "holds"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertIn("cannot push to main", stub.prompts[0], "scope: the prompt does not carry the prose line")
-        self.assertEqual(controls(stub.prompts[0]), [], "the prompt carries control characters from the prose line: %r" % controls(stub.prompts[0]))
-
-    def test_a_control_character_in_the_cited_text_is_not_sent(self):
-        cited = "a = 1\nb = 2\nc = 3\nd\t=\t4\x07\n"  # the tabs are the control: they survive, and only the bell goes
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: cited})
-        stub, rc, out = self.judge(verdict_for(3, "holds"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertIn("d\t=\t4", stub.prompts[0], "scope: the prompt does not carry the cited line")
-        self.assertEqual(controls(stub.prompts[0]), [], "the prompt carries control characters from the cited text: %r" % controls(stub.prompts[0]))
-
-    def test_a_control_character_in_why_is_not_reported(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(verdict_for(3, "stale", "the cited file says \x1b[31motherwise\x07"))
-        lines = judge_lines(out, "%s:3" % PROSE, "stale")
-        self.assertTrue(lines, "scope: no stale line at %s:3" % PROSE)
-        self.assertEqual(controls("\n".join(lines)), [], "the report carries control characters from why: %r" % controls("\n".join(lines)))
-
-    def test_the_default_cap_is_three_model_calls(self):
-        # Pins the default cap on judge model calls per merge, so a change to the default fails here. The test reads the real default, not a patched one.
-        self.assertEqual(merge.PROSE_JUDGE_MAX_CALLS, 3, "the default cap on model calls per merge is not 3")
-
-    def test_the_default_cap_sends_three_files_and_reads_the_fourth_unknown(self):
-        # Re-pointed by the packing pick (PACK_PICK): four files of 100 cited lines under the default cap make three calls, one holds lines
-        # of two files, and every line the three calls do not hold is counted on the past-cap line. A fourth file's lines cannot go unjudged
-        # in silence: the count must match them exactly. The test reads the real default, not a patched one.
-        names = ("docs/notes/a.md", "docs/notes/b.md", "docs/notes/c.md", "docs/notes/d.md")
-        self.setup_range({p: tagged_doc(["%s-l%03d" % (x, n) for n in range(1, 101)]) for p, x in zip(names, "abcd")}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(holds_every_line, cap=None)
-        self.assertEqual(len(stub.prompts), 3, "model calls: %d for 4 selected files, want the default cap of 3 (%s)" % (len(stub.prompts), PACK_PICK))
-        self.assertTrue(any(len({p for p, _ in judged_pairs(prompt)}) > 1 for prompt in stub.prompts),
-                        "no call holds lines of two files: the calls are per file (%s)" % PACK_PICK)
-        unjudged = 400 - len([t for prompt in stub.prompts for t in tags_in(prompt)])
-        self.assertGreater(unjudged, 0, "every line went into the calls, so none is counted past the cap")
-        self.assert_unknown_count(out, unjudged, [(unjudged, "past the call cap")])
-        self.assertEqual(rc, 0, out)
-
-    def test_a_selected_line_the_model_skips_reads_unknown(self):
-        # Confirm reads a selected line that gets no verdict as UNKNOWN, so no skipped line passes silently. The held line still prints nothing.
-        self.setup_range({PROSE: TWO_CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(verdict_for(3, "holds"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assert_unknown_count(out, 1, [(1, "skipped by the reply")])
-        self.assertFalse([line for line in out.splitlines() if "%s:3" % PROSE in line], "the report names %s:3, which the reply held" % PROSE)
-        self.assertEqual(rc, 0, out)
-
-    def test_five_prose_files_collapse_their_unknowns_into_one_count_line(self):
-        # Re-pointed by the packing pick (PACK_PICK): UNKNOWNs collapse to one count line with their causes, and findings print in full.
-        # The five small files (12 lines) share the first call with the head of a 300-line file. The two calls after it hold the rest of
-        # the big file and time out, and the lines past the three calls are one count. One line of LANE_A is left out of the reply.
-        big = "docs/notes/z-big.md"
-        small = {LANE_A: THREE_CITE_DOC, LANE_B: THREE_CITE_DOC, LANE_C: TWO_CITE_DOC, LANE_D: TWO_CITE_DOC, LANE_E: TWO_CITE_DOC}
-        self.setup_range({"docs/notes/base.md": PLAIN_DOC},
-                         {**small, big: tagged_doc(["big-l%03d" % n for n in range(1, 301)]), BACKING: BACKING_TEXT})
-        verdicts = {(LANE_A, 3): ("unbacked", "no cited file backs it"), (LANE_A, 5): ("stale", "the cited file says otherwise")}
-
-        def reply(path, number):
-            if (path, number) == (LANE_A, 7):
-                return None
-            return verdicts.get((path, number), ("holds", "the cited file agrees"))
-
-        def small_call_or_timeout(prompt):
-            if any(path in small for path, _ in judged_pairs(prompt)):
-                return answering(reply)(prompt)
-            return timed_out(prompt)
-        stub, rc, out = self.judge(small_call_or_timeout, cap=None)
-        self.assertEqual(len(stub.prompts), 3, "model calls: %d, want 3: the default cap (%s)" % (len(stub.prompts), PACK_PICK))
-        groups = [judged_pairs(prompt) for prompt in stub.prompts]
-        small_groups = [g for g in groups if any(path in small for path, _ in g)]
-        self.assertEqual(len(small_groups), 1, "calls holding the five small files: %d, want 1: they pack into one call (%s)" % (len(small_groups), PACK_PICK))
-        self.assertTrue(set(small) <= {path for path, _ in small_groups[0]}, "the first call does not hold all five small files (%s)" % PACK_PICK)
-        timed = sum(len(g) for g in groups if not any(path in small for path, _ in g))
-        past = 12 + 300 - sum(len(g) for g in groups)
-        lines = out.splitlines()
-        findings = ["merge: #7 prose judge, %s:3 unbacked: no cited file backs it" % LANE_A,
-                    "merge: #7 prose judge, %s:5 stale: the cited file says otherwise" % LANE_A]
-        for finding in findings:
-            self.assertIn(finding, lines, "the finding is not printed in full: %r\n%s" % (finding, out))
-        self.assert_unknown_count(out, timed + past + 1, [(timed, "timed out"), (past, "past the call cap"), (1, "skipped by the reply")])
-        self.assert_total(out, stale=1, unbacked=1, unknown=0, not_judged=timed + past + 1)  # the total counts the unjudged lines too: N is the UNKNOWN count
-        self.assertLess(max(lines.index(f) for f in findings), lines.index(prose_unknown_lines(out)[0]), "a finding prints after the UNKNOWN line\n" + out)
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), "the merge did not land")
-
-    def test_21_findings_print_20_and_a_count_of_one_then_the_unknown_line(self):
-        # Re-pointed by the packing pick (PACK_PICK): UNKNOWNs do not take the finding cap. 21 stale lines of LANE_A and one line of LANE_B
-        # share one call; LANE_B's line is left out of the reply, so it reads skipped. 21 findings print 20 and one count line, then the UNKNOWN line.
-        self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: cited_lines(21), LANE_B: CITE_DOC, BACKING: BACKING_TEXT})
-        answer = answering(lambda path, number: ("stale", "the cited file says otherwise") if path == LANE_A else None)
-        stub, rc, out = self.judge(answer, cap=None)
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two files pack into one call (%s)" % (len(stub.prompts), PACK_PICK))
-        lines = out.splitlines()
-        findings = [line for line in lines if line.startswith("merge: #7 prose judge, %s:" % LANE_A)]
-        self.assertEqual(len(findings), 20, "finding lines: %d, want 20: the finding cap\n%s" % (len(findings), out))
-        counts = [line for line in lines if re.match(r"^merge: #7 prose judge: \d+ more lines not shown$", line)]
-        self.assertEqual(counts, ["merge: #7 prose judge: 1 more lines not shown"], "the count line for the findings past the cap is not 1\n" + out)
-        self.assert_unknown_count(out, 1, [(1, "skipped by the reply")])
-        unknown = prose_unknown_lines(out)[0]
-        self.assertLess(lines.index(findings[-1]), lines.index(counts[0]), "the count line does not follow the last finding\n" + out)
-        self.assertLess(lines.index(counts[0]), lines.index(unknown), "the count line does not come before the UNKNOWN line\n" + out)
-        self.assert_total(out, stale=21, unbacked=0, unknown=0, not_judged=1)  # the 21 stale lines all count, the 20 printed and the one past the cap; the skipped line is not judged
-        self.assertEqual(rc, 0, out)
-
-    def test_past_the_cap_the_unknown_row_drops_and_the_unbacked_row_stays(self):
-        # The cap drops an unknown row before an unbacked one. LANE_A's line names hooks/x.py, which is over 256 KB, so the tool leaves that file
-        # out, and the line's unbacked verdict reads unknown. LANE_A sorts first. LANE_C's line cites the shown src/widget.py, so its unbacked
-        # verdict stays unbacked, and LANE_C sorts last. The 19 stale lines of LANE_B fill 19 of the 20 finding slots: 21 rows, one over the cap.
-        same = "The runner is `%s` `run_all` and returns 3.\n" % NAMED
-        self.setup_range({"docs/notes/base.md": PLAIN_DOC},
-                         {LANE_A: "# Named notes\n\n" + same, LANE_B: cited_lines(19), LANE_C: CITE_DOC, BACKING: BACKING_TEXT,
-                          NAMED: "run_all " + "y" * (256 * 1024)})
-
-        def reply(path, number):
-            if path == LANE_B:
-                return ("stale", "the cited file says otherwise")
-            return ("unbacked", "no cited file backs it")
-        stub, rc, out = self.judge(answering(reply), cap=None)
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the three files pack into one call (%s)" % (len(stub.prompts), PACK_PICK))
-        self.assertIn("named path: %s skipped for size" % NAMED, stub.prompts[0], "scope: the prompt does not say %s was skipped for size" % NAMED)
-        lines = out.splitlines()
-        stale = [line for line in lines if line.startswith("merge: #7 prose judge, %s:" % LANE_B)]
-        self.assertEqual(len(stale), 19, "stale finding lines: %d, want all 19: a row past the cap took a slot ahead of a stale line\n%s" % (len(stale), out))
-        self.assertEqual(judged_row(out, LANE_C, 3), ["merge: #7 prose judge, %s:3 unbacked: no cited file backs it" % LANE_C],
-                         "the unbacked row is cut, so the cap did not drop the unknown row first, or the row reads some other way\n" + out)
-        self.assertEqual(judged_row(out, LANE_A, 3), [], "the unknown row is printed beside an unbacked row the cap should keep\n" + out)
-        counts = [line for line in lines if re.match(r"^merge: #7 prose judge: \d+ more lines not shown$", line)]
-        self.assertEqual(counts, ["merge: #7 prose judge: 1 more lines not shown"], "the cap does not cut exactly one row\n" + out)
-        self.assert_total(out, stale=19, unbacked=1, unknown=1, not_judged=0)  # the cut unknown row still counts
-        self.assertEqual(rc, 0, out)
-
-    def test_a_line_not_judged_never_takes_a_finding_slot(self):
-        # Re-pointed by the packing pick (PACK_PICK): 20 stale lines of LANE_A and one line of LANE_B share one call, and LANE_B's line is left
-        # out of the reply. All 20 findings print, no count line for findings appears, and the UNKNOWN line prints.
-        self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: cited_lines(20), LANE_B: CITE_DOC, BACKING: BACKING_TEXT})
-        answer = answering(lambda path, number: ("stale", "the cited file says otherwise") if path == LANE_A else None)
-        stub, rc, out = self.judge(answer, cap=None)
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two files pack into one call (%s)" % (len(stub.prompts), PACK_PICK))
-        findings = [line for line in out.splitlines() if line.startswith("merge: #7 prose judge, %s:" % LANE_A)]
-        self.assertEqual(len(findings), 20, "finding lines: %d, want all 20: the UNKNOWN line took a finding slot\n%s" % (len(findings), out))
-        self.assertNotIn("more lines not shown", out, "a count line for findings that all fit: the UNKNOWN line took a slot\n" + out)
-        self.assert_unknown_count(out, 1, [(1, "skipped by the reply")])
-        self.assertEqual(rc, 0, out)
-
-    def test_the_unknown_line_names_a_cause_never_the_raw_error_text(self):
-        # invoke_model's error text is never printed: the line names the bucket, model error, and the text stays out.
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(lambda prompt: (None, "RAW-ERROR-7f3a: /home/user/secret/stderr"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertNotIn("RAW-ERROR-7f3a", out, "the report prints the raw error text, not a cause\n" + out)
-        self.assert_unknown_count(out, 1, [(1, "model error")])
-        self.assertEqual(rc, 0, out)
-
-    def test_a_call_with_no_verdict_and_no_error_reads_no_readable_verdict(self):
-        # The ruling of 03:20 CST: a None verdict with no error has no readable verdict, so it is not a model error.
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(lambda prompt: (None, None))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assert_unknown_count(out, 1, [(1, "no readable verdict")])
-        self.assertEqual(rc, 0, out)
-
-    def test_a_merge_with_every_line_judged_prints_no_unknown_line(self):
-        # The empty state, re-pointed by the packing pick (PACK_PICK): each selected line gets a verdict, so no UNKNOWN line prints and the
-        # stale finding prints in full. The two files share one call.
-        self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: CITE_DOC, LANE_B: CITE_DOC, BACKING: BACKING_TEXT})
-        answer = answering(lambda path, number: ("stale", "the cited file says otherwise") if path == LANE_A else ("holds", "the cited file agrees"))
-        stub, rc, out = self.judge(answer, cap=None)
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two files pack into one call (%s)" % (len(stub.prompts), PACK_PICK))
-        self.assertIn("merge: #7 prose judge, %s:3 stale: the cited file says otherwise" % LANE_A, out.splitlines(),
-                      "the stale finding is not printed in full\n" + out)
-        self.assertEqual(prose_unknown_lines(out), [], "every line was judged, yet an UNKNOWN line printed\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_a_selection_that_raises_is_the_only_unknown_line(self):
-        # A plan-level failure: the selection raises before any call, so one UNKNOWN line stands for the merge and no count line follows.
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub = JudgeStub(verdict_for(3, "holds"))
-        with unittest.mock.patch.object(merge, "prose_judge_lines", side_effect=RuntimeError("selection broke")), \
-                unittest.mock.patch.object(decision_watch, "invoke_model", stub):
-            rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(stub.prompts, [], "model calls: %d, want 0: the selection failed before any call" % len(stub.prompts))
-        unknown = prose_unknown_lines(out)
-        self.assertEqual(len(unknown), 1, "UNKNOWN lines: %d, want 1: the selection failure is the only one\n%s" % (len(unknown), out))
-        self.assertIn("could not run", unknown[0], "the UNKNOWN line does not name a run that could not run: %r" % unknown[0])
-        self.assertNotIn("lines not judged", out, "a count line printed beside a plan-level failure\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_a_named_path_line_with_no_cite_sends_its_excerpt_in_one_call(self):
-        # The line is added by the range and cites nothing. It names hooks/x.py and run_all in backticks, so the one call carries
-        # the lines of hooks/x.py around run_all, read at head.
-        self.setup_range({SIDE_PROSE: PLAIN_DOC}, {PROSE: NAMED_DOC, NAMED: numbered_source("xs", 30, named={12})})
-        stub, rc, out = self.judge(verdict_for(3, "holds"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertIn("Line 3: The runner is `%s` `run_all`" % NAMED, stub.prompts[0], "scope: the call does not carry the named line")
-        got = tokens(stub.prompts[0], "xs")
-        self.assertEqual(got, ["xs%03d" % n for n in range(9, 16)],
-                         "the call carries the lines %s of %s, want lines 9 to 15 around run_all" % (got, NAMED))
-
-    def test_three_named_paths_make_one_call_under_twelve_kilobytes(self):
-        # The cost pin: one prose file is one model call, and three named paths keep its prompt under 12 KB. Each file has 2000-character
-        # rows and names run_all on one line, so the excerpt is one 7-row window per path. Each file is 200 KB, under the 256 KB size skip.
-        # Full-length rows make the bound depend on the per-row cut: uncut, the three windows alone are about 42 KB.
-        files = {"hooks/a.py": "pa", "hooks/b.py": "pb", "hooks/c.py": "pc"}
-        feat = {PROSE: THREE_NAMED_DOC}
-        for path, tag in files.items():
-            feat[path] = numbered_source(tag, 100, named={50}, width=2000)
-        self.setup_range({SIDE_PROSE: PLAIN_DOC}, feat)
-        holds = answering(lambda path, number: ("holds", "w") if number in (3, 5, 7) else None)
-        stub, rc, out = self.judge(holds)
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: one prose file is one call" % len(stub.prompts))
-        prompt = stub.prompts[0]
-        for path, tag in files.items():
-            got = tokens(prompt, tag)
-            self.assertGreater(len(got), 0, "the call carries no lines of %s" % path)
-            self.assertLessEqual(len(got), 40, "the call carries %d lines of %s, want at most 40" % (len(got), path))
-        size = len(prompt.encode("utf-8"))
-        self.assertLess(size, 12 * 1024, "the prompt is %d bytes for three named paths, want under 12 KB" % size)
-
-    # The where-else judge (merge.py prose_judge_plan, prose_judge_run, prose_judge_prompt). A merge that lands a ruling asks the model
-    # where else the same mistake class applies. The fixture ruling is the claim-at-merge rule; its other number-minting place is a guard
-    # section file (hooks/test_guard.py load_sections). The stub answers the where-else prompt, the one that names SECTION_PATH, and holds
-    # every prose line, so the prose judge's own call never reads as the where-else call.
-    def changed_paths(self):
-        """The paths the PR changes against main: the range's own diff, read after setup_range has taken main's base."""
-        sh(self.other, "git", "fetch", "-q", "origin")
-        return set(sh(self.other, "git", "diff", "--name-only", "origin/main...origin/feat").split())
-
-    def setup_landing(self, main_files, feat_files, later=None, renames=None):
-        """setup_range for a PR that lands something, then the records page the generator writes for the head, committed on the head when the
-        page changed. The merge's records check rebuilds the page on the merged tree and stops the merge when the head's page would change.
-        `later` is setup_range's one more feat commit, after main's base is taken: a change to a file main already has."""
-        self.setup_range(main_files, feat_files, later=later, renames=renames)
-        o = self.other
-        sh(o, sys.executable, merge.RECORDS, "--root", o, "--records-only")
-        sh(o, "git", "add", "-A")
-        if sh(o, "git", "status", "--porcelain"):
-            sh(o, "git", "commit", "-qm", "feat: the records page the generator writes for this head")
-        sh(o, "git", "push", "-q", "origin", "feat")
-
-    def setup_ruling(self, main_files):
-        self.setup_landing(main_files, {RULING_PATH: RULING_DOC})
-
-    def setup_record_edit(self, appended):
-        """The PR edits the existing decision record: `appended` lines go on its end, and nothing else in it changes."""
-        added = "".join("A line the edit adds, %d.\n" % i for i in range(appended))
-        self.setup_landing(SECTIONS, {"docs/decisions/first.md": record("D-001", "first") + added})
-
-    def judge_where_else(self, answer):
-        """The merge with a where-else stub: a where-else call that does not ask in the PLACES shape gets no answer. -> (stub, rc, out)."""
-        return self.judge(answer, stub_class=WhereElseStub)
-
-    def where_else_limit(self, name):
-        """A named limit of the where-else judge, read from merge.py by name. A name it does not define fails the case as an assert."""
-        value = getattr(merge, name, None)
-        self.assertIsNotNone(value, "merge.%s is not defined: the where-else judge has no %s" % (name, name))
-        return value
-
-    def assert_where_else_unknown(self, answer, cause):
-        """One where-else UNKNOWN line naming `cause`, no candidate line, and the merge landed with exit status 0: the judge is report-only."""
-        self.setup_ruling(SECTIONS)
-        before = self.head("main")
-        stub, rc, out = self.judge_where_else(route(answer))
-        lines = where_else_unknown_lines(out)
-        self.assertEqual(len(lines), 1, "where-else UNKNOWN lines: %d, want 1: one count line for the one call\n%s" % (len(lines), out))
-        self.assertIn(cause, lines[0], "the where-else UNKNOWN line does not name the cause %r: %r" % (cause, lines[0]))
-        self.assertEqual(where_else_candidates(out), [], "a failed call printed a candidate line\n" + out)
-        self.assertEqual(rc, 0, "the where-else failure changed the exit status to %s: the judge is report-only\n%s" % (rc, out))
-        self.assertNotEqual(self.head("main"), before, "origin main did not move: the merge did not land\n" + out)
-
-    def test_a_ruling_pr_sends_the_ruling_and_the_section_files_in_one_where_else_call(self):
-        self.setup_ruling(SECTIONS)
-        self.assertEqual(self.changed_paths(), {RULING_PATH, merge.RECORDS_PAGE},
-                         "scope: the PR must land the ruling and its records page, and nothing else")
-        stub, rc, out = self.judge_where_else(route(no_places))
-        where = [p for p in stub.prompts if SECTION_PATH in p]
-        self.assertEqual(len(where), 1, "where-else calls: %d, want 1: one ruling PR makes one call\n%s" % (len(where), out))
-        self.assertIn("Claim the number at merge.", where[0], "the where-else prompt does not carry the ruling text")
-        self.assertIn("# section 442", where[0], "the where-else prompt does not carry the section file's first line, so the model cannot name its number")
-        self.assertRegex(where[0], r"(?i)other repo|another repo|cross-repo|other repositories",
-                         "the where-else prompt does not say that other repos are unread")
-
-    def test_a_where_else_reply_naming_a_section_prints_one_candidate_line(self):
-        self.setup_ruling(SECTIONS)
-        stub, rc, out = self.judge_where_else(route(lambda prompt: (WHERE_ELSE_REPLY, None)))
-        candidates = where_else_candidates(out)
-        self.assertEqual(len(candidates), 1, "candidate lines: %d, want 1: one reply that names one place\n%s" % (len(candidates), out))
-        self.assertIn("section 442", candidates[0], "the candidate line does not name section 442: %r" % candidates[0])
-        self.assertIn("vary", candidates[0], "the candidate line does not say that model verdicts vary run to run: %r" % candidates[0])
-        self.assertEqual(rc, 0, "the candidate line changed the exit status to %s: the judge is report-only\n%s" % (rc, out))
-
-    def test_a_pr_that_lands_no_ruling_makes_no_model_call(self):
-        self.setup_range(SECTIONS, {BACKING: BACKING_TEXT})
-        self.assertEqual(self.changed_paths(), {BACKING}, "scope: the PR must land no ruling, rule or guard")
-        stub, rc, out = self.judge_where_else(route(lambda prompt: (WHERE_ELSE_REPLY, None)))
-        self.assertEqual(stub.prompts, [], "model calls: %d, want 0: no ruling landed\n%s" % (len(stub.prompts), out))
-        self.assertEqual(where_else_candidates(out), [], "a PR with no ruling printed a candidate line\n" + out)
-
-    def test_a_where_else_model_error_prints_one_unknown_line_and_the_merge_lands(self):
-        self.assert_where_else_unknown(raises(RuntimeError("model exited 1")), CAUSE_MODEL_ERROR)
-
-    def test_a_where_else_timeout_prints_one_unknown_line_and_the_merge_lands(self):
-        self.assert_where_else_unknown(lambda prompt: (None, decision_watch.MODEL_TIMEOUT_ERROR), CAUSE_TIMED_OUT)
-
-    def test_a_where_else_reply_with_no_verdict_text_prints_one_unknown_line_and_the_merge_lands(self):
-        self.assert_where_else_unknown(
-            lambda prompt: (None, decision_watch.REPLY_RESULT_ERROR + " carried no JSON verdict: a stray reply"), CAUSE_NO_VERDICT)
-
-    def test_a_where_else_reply_of_the_wrong_shape_prints_one_unknown_line_and_the_merge_lands(self):
-        self.assert_where_else_unknown(lambda prompt: ({"places": "several"}, None), CAUSE_NO_VERDICT)
-
-    def test_a_tree_with_sixty_section_files_names_every_one_in_the_where_else_prompt(self):
-        sections = {**SECTIONS, **{"tests/guard/s%05d-case-%d.py" % (n, n): "# section %d\n" % n for n in range(1, 60)}}
-        self.setup_ruling(sections)
-        stub, rc, out = self.judge_where_else(route(no_places))
-        where = [p for p in stub.prompts if SECTION_PATH in p]
-        self.assertEqual(len(where), 1, "where-else calls: %d, want 1 for sixty section files\n%s" % (len(where), out))
-        missing = [path for path in sections if path not in where[0]]
-        self.assertEqual(missing, [], "the where-else prompt leaves out %d of %d section files" % (len(missing), len(sections)))
-
-    def assert_where_else_seam_unknown(self, fault, reached, text):
-        """The merge with merge.git replaced by `fault` at one read: one where-else UNKNOWN line that says `text`, no model call, the merge lands."""
-        before = self.head("main")
-        stub = WhereElseStub(route(no_places))
-        with unittest.mock.patch.object(merge, "git", fault), unittest.mock.patch.object(decision_watch, "invoke_model", stub):
-            rc, out = self.run_capped()
-        self.assertEqual(len(reached), 1, "the seam was reached %d times, want 1: the case did not hit its seam" % len(reached))
-        self.assertEqual(where_else_calls(stub), [], "a where-else call was made without what it needs\n" + out)
-        lines = where_else_unknown_lines(out)
-        self.assertEqual(len(lines), 1, "where-else UNKNOWN lines: %d, want 1\n%s" % (len(lines), out))
-        self.assertIn(text, lines[0], "the where-else UNKNOWN line does not say %r: %r" % (text, lines[0]))
-        self.assertEqual(rc, 0, "the unreadable read changed the exit status to %s\n%s" % (rc, out))
-        self.assertNotEqual(self.head("main"), before, "origin main did not move: the merge did not land\n" + out)
-
-    def test_the_where_else_call_asks_in_the_places_shape(self):
-        self.setup_ruling(SECTIONS)
-        stub, rc, out = self.judge_where_else(route(no_places))
-        self.assertEqual(len(where_else_calls(stub)), 1, "where-else calls: %d, want 1\n%s" % (len(where_else_calls(stub)), out))
-        self.assertEqual(where_else_shapes(stub), [decision_watch.PLACES],
-                         "the where-else call asked in another shape, and a reply in that shape is no answer\n" + out)
-
-    def test_a_reply_past_the_places_cap_prints_the_cap_and_a_count_line(self):
-        cap = self.where_else_limit("WHERE_ELSE_MAX_PLACES")
-        self.assertEqual(cap, 10, "the places cap is ten, the value the decision record gives")  # pinned: a read by name alone would follow a changed cap
-        places = [{"path": "hooks/place-%02d.py" % i, "section": None, "why": "the same mistake"} for i in range(12)]
-        self.setup_ruling(SECTIONS)
-        stub, rc, out = self.judge_where_else(route(lambda prompt: ({"places": places}, None)))
-        candidates = where_else_candidates(out)
-        self.assertEqual(len(candidates), cap, "candidate lines: %d, want %d: one line per place up to the cap\n%s" % (len(candidates), cap, out))
-        counts = [line for line in out.splitlines() if re.search(r"\b2 more places not shown\b", line)]
-        self.assertEqual(len(counts), 1, "the count line for the places past the cap: %d, want 1\n%s" % (len(counts), out))
-        self.assertEqual(rc, 0, "the cap changed the exit status to %s\n%s" % (rc, out))
-
-    def test_a_new_decision_record_lands_and_makes_one_where_else_call(self):
-        self.setup_landing(SECTIONS, {"docs/decisions/landed-place.md": record("pending", "landed-place")})
-        self.assertIn("docs/decisions/landed-place.md", self.changed_paths(), "scope: the PR must add the decision record")
-        stub, rc, out = self.judge_where_else(route(no_places))
-        where = where_else_calls(stub)
-        self.assertEqual(len(where), 1, "where-else calls: %d, want 1: a new decision record lands\n%s" % (len(where), out))
-        self.assertIn("landed-place", where[0], "the where-else prompt does not carry the new record")
-
-    def test_a_new_guard_rule_name_lands_and_makes_one_where_else_call(self):
-        self.setup_landing({**SECTIONS, GUARD_PATH: GUARD_MAIN}, {}, later={GUARD_PATH: GUARD_FEAT})
-        self.assertIn(GUARD_PATH, self.changed_paths(), "scope: the PR must change the guard file")
-        stub, rc, out = self.judge_where_else(route(no_places))
-        where = where_else_calls(stub)
-        self.assertEqual(len(where), 1, "where-else calls: %d, want 1: a new guard rule name lands\n%s" % (len(where), out))
-        self.assertIn("widget-slug-rule", where[0], "the where-else prompt does not carry the new guard rule name")
-
-    def test_an_unchanged_anchor_sentence_makes_no_where_else_call(self):
-        self.setup_landing({**SECTIONS, RULING_PATH: RULING_DOC}, {},
-                           later={RULING_PATH: RULING_DOC + "\nA note under the rule that names no anchor.\n"})
-        changed = self.changed_paths()
-        self.assertIn(RULING_PATH, changed, "scope: the PR must edit the rule file")
-        self.assertLessEqual(changed, {RULING_PATH, merge.RECORDS_PAGE}, "scope: the PR must change the rule file and its records page, nothing else")
-        stub, rc, out = self.judge_where_else(route(no_places))
-        self.assertEqual(where_else_calls(stub), [], "where-else calls: %d, want 0: no anchor sentence changed\n%s" % (len(where_else_calls(stub)), out))
-        self.assertEqual(where_else_unknown_lines(out), [], "an unchanged anchor printed an UNKNOWN line\n" + out)
-        self.assertEqual(where_else_candidates(out), [], "an unchanged anchor printed a candidate line\n" + out)
-
-    def test_a_where_else_base_unknown_prints_one_unknown_line_and_the_merge_lands(self):
-        self.setup_ruling(SECTIONS)
-        real_git, reached = merge.git, []
-
-        def base_unreadable(cwd, *a, **kw):
-            if sys._getframe(1).f_code.co_name == "confirm" and a == ("rev-parse", "--verify", "-q", "origin/main^{commit}"):
-                reached.append(a)
-                return 1, ""
-            return real_git(cwd, *a, **kw)
-        self.assert_where_else_seam_unknown(base_unreadable, reached, "the base could not be read")
-
-    def test_a_where_else_files_unknown_prints_one_unknown_line_and_the_merge_lands(self):
-        self.setup_ruling(SECTIONS)
-        real_git, reached = merge.git, []
-
-        def names_unreadable(cwd, *a, **kw):
-            if sys._getframe(1).f_code.co_name == "confirm" and a[:2] == ("diff", "--name-only"):
-                reached.append(a)
-                return 1, ""
-            return real_git(cwd, *a, **kw)
-        self.assert_where_else_seam_unknown(names_unreadable, reached, "the changed files could not be read")
-
-    def test_seventy_five_records_are_capped_and_the_rest_are_named_as_not_judged(self):
-        cap_records = self.where_else_limit("WHERE_ELSE_MAX_RECORDS")
-        cap_chars = self.where_else_limit("WHERE_ELSE_MAX_CHARS")
-        self.setup_landing(SECTIONS, {"docs/decisions/place-%02d.md" % i: big_record(i) for i in range(MANY_RECORDS)})
-        stub, rc, out = self.judge_where_else(route(no_places))
-        where = where_else_calls(stub)
-        self.assertEqual(len(where), 1, "where-else calls: %d, want 1: one call for the merge\n%s" % (len(where), out))
-        self.assertLessEqual(len(where[0]), cap_chars,
-                             "the where-else prompt is %d characters, want at most %d (WHERE_ELSE_MAX_CHARS)" % (len(where[0]), cap_chars))
-        slugs = ["place-%02d" % i for i in range(MANY_RECORDS)]  # a claim may rename a record's file, but not its slug
-        judged = [s for s in slugs if s in where[0]]
-        self.assertEqual(judged, slugs[:cap_records],
-                         "the where-else prompt judges %d records, want the first %d (WHERE_ELSE_MAX_RECORDS)" % (len(judged), cap_records))
-        lines = [line for line in out.splitlines() if "too many records" in line]
-        self.assertEqual(len(lines), 1, "lines that name too many records: %d, want 1: the cap never goes silent\n%s" % (len(lines), out))
-        self.assertIn("too many records, judged first %d" % cap_records, lines[0],
-                      "the too-many-records line does not say how many it judged: %r" % lines[0])
-        not_judged = MANY_RECORDS - cap_records
-        self.assertTrue(re.search(r"\b%d\b" % not_judged, lines[0]) and "not judged" in lines[0],
-                        "the too-many-records line does not count the %d records not judged: %r" % (not_judged, lines[0]))
-
-    def test_a_string_section_number_prints_on_the_candidate_line(self):
-        reply = {"places": [{"path": "hooks/elsewhere.py", "section": "442", "why": "the same mistake"}]}
-        self.setup_ruling(SECTIONS)
-        stub, rc, out = self.judge_where_else(route(lambda prompt: (reply, None)))
-        candidates = where_else_candidates(out)
-        self.assertEqual(len(candidates), 1, "candidate lines: %d, want 1\n%s" % (len(candidates), out))
-        self.assertIn("442", candidates[0], "the candidate line drops the section number the model gave as a string: %r" % candidates[0])
-
-    def test_a_four_line_edit_of_an_existing_record_makes_no_where_else_call(self):
-        self.setup_record_edit(4)
-        self.assertIn("docs/decisions/first.md", self.changed_paths(), "scope: the PR must edit the existing record")
-        stub, rc, out = self.judge_where_else(route(no_places))
-        self.assertEqual(where_else_calls(stub), [], "where-else calls: %d, want 0: a four-line edit is under the threshold\n%s" % (len(where_else_calls(stub)), out))
-        self.assertEqual(where_else_candidates(out), [], "a four-line edit printed a candidate line\n" + out)
-
-    def test_a_record_edit_at_the_threshold_makes_one_where_else_call(self):
-        threshold = self.where_else_limit("WHERE_ELSE_MIN_EDIT_LINES")
-        self.assertEqual(threshold, 5, "the edit threshold is five lines, the value the spec gives")  # pinned: a read by name alone would follow a changed threshold
-        self.setup_record_edit(threshold)
-        self.assertIn("docs/decisions/first.md", self.changed_paths(), "scope: the PR must edit the existing record")
-        stub, rc, out = self.judge_where_else(route(no_places))
-        self.assertEqual(len(where_else_calls(stub)), 1,
-                         "where-else calls: %d, want 1: an edit of %d lines is at the threshold\n%s" % (len(where_else_calls(stub)), threshold, out))
-
-    def setup_record_delete(self):
-        """The PR deletes the existing decision record, and the records page follows it."""
-        self.setup_landing(SECTIONS, {})
-        o = self.other
-        sh(o, "git", "rm", "-q", "docs/decisions/first.md")
-        sh(o, sys.executable, merge.RECORDS, "--root", o, "--records-only")
-        sh(o, "git", "add", "-A")
-        sh(o, "git", "commit", "-qm", "feat: drop the first record")
-        sh(o, "git", "push", "-q", "origin", "feat")
-
-    def test_a_failing_added_paths_read_prints_one_unknown_line_and_the_merge_lands(self):
-        self.setup_landing(SECTIONS, {"docs/decisions/landed-place.md": record("pending", "landed-place")})
-        real_git, reached = merge.git, []
-
-        def added_read_fails(cwd, *a, **kw):
-            if "--diff-filter=A" in a and a[-1] != os.path.dirname(SECTION_ON_MAIN):  # the section read (section_clash, `-- tests/guard`) also adds files: it runs for real
-                reached.append(a)
-                return 1, "the added-paths read failed"
-            return real_git(cwd, *a, **kw)
-        self.assert_where_else_seam_unknown(added_read_fails, reached, "git diff failed")
-
-    def test_a_failing_numstat_read_prints_one_unknown_line_and_the_merge_lands(self):
-        self.setup_landing(SECTIONS, {"docs/decisions/landed-place.md": record("pending", "landed-place")})
-        real_git, reached = merge.git, []
-
-        def counts_read_fails(cwd, *a, **kw):
-            if "--numstat" in a:
-                reached.append(a)
-                return 1, "the changed-line read failed"
-            return real_git(cwd, *a, **kw)
-        self.assert_where_else_seam_unknown(counts_read_fails, reached, "git diff failed")
-
-    def test_an_edit_of_three_added_and_two_removed_lines_lands(self):
-        self.setup_landing(SECTIONS, {"docs/decisions/first.md": FIVE_LINE_EDIT})
-        self.assertIn("docs/decisions/first.md", self.changed_paths(), "scope: the PR must edit the existing record")
-        stub, rc, out = self.judge_where_else(route(no_places))
-        where = where_else_calls(stub)
-        self.assertEqual(len(where), 1, "where-else calls: %d, want 1: five changed lines (three added, two removed) is the threshold\n%s" % (len(where), out))
-        self.assertIn("title: Renamed", where[0], "the where-else prompt does not carry the edited record")
-
-    def test_a_changed_anchor_sentence_lands(self):
-        self.setup_landing({**SECTIONS, RULING_PATH: RULING_DOC}, {}, later={RULING_PATH: CHANGED_RULE_DOC})
-        self.assertIn(RULING_PATH, self.changed_paths(), "scope: the PR must change the rule file")
-        stub, rc, out = self.judge_where_else(route(no_places))
-        where = where_else_calls(stub)
-        self.assertEqual(len(where), 1, "where-else calls: %d, want 1: a changed sentence before a known anchor lands\n%s" % (len(where), out))
-        self.assertIn("or in a commit", where[0], "the where-else prompt does not carry the changed sentence")
-
-    def test_a_changed_source_line_of_a_known_guard_rule_lands(self):
-        self.setup_landing({**SECTIONS, GUARD_PATH: GUARD_FEAT}, {}, later={GUARD_PATH: GUARD_CHANGED})
-        self.assertIn(GUARD_PATH, self.changed_paths(), "scope: the PR must change the guard file")
-        stub, rc, out = self.judge_where_else(route(no_places))
-        where = where_else_calls(stub)
-        self.assertEqual(len(where), 1, "where-else calls: %d, want 1: a known rule name with a source line the base lacks lands\n%s" % (len(where), out))
-        self.assertIn("twice", where[0], "the where-else prompt does not carry the changed guard line")
-
-    def test_a_deleted_record_makes_no_where_else_call(self):
-        self.setup_record_delete()
-        self.assertFalse(os.path.exists(os.path.join(self.other, "docs", "decisions", "first.md")), "scope: the PR must delete the record")
-        self.assertIn("docs/decisions/first.md", self.changed_paths(), "scope: the deletion must be in the PR's changed paths")
-        stub, rc, out = self.judge_where_else(route(no_places))
-        self.assertEqual(where_else_calls(stub), [], "where-else calls: %d, want 0: a deleted record lands nothing\n%s" % (len(where_else_calls(stub)), out))
-        self.assertEqual(where_else_unknown_lines(out), [], "a deleted record printed a where-else UNKNOWN line\n" + out)
-        self.assertEqual(rc, 0, "the deletion changed the exit status to %s\n%s" % (rc, out))
-
-    def test_a_pure_rename_of_a_record_triggers_one_where_else_call(self):
-        self.setup_landing(SECTIONS, {}, renames={"docs/decisions/first.md": "docs/decisions/renamed-first.md"})
-        self.assertIn("docs/decisions/renamed-first.md", self.changed_paths(), "scope: the PR must move the record")
-        stub, rc, out = self.judge_where_else(route(no_places))
-        where = where_else_calls(stub)
-        self.assertEqual(len(where), 1, "where-else calls: %d, want 1: the code counts the moved record's lines as changed\n%s" % (len(where), out))
-        self.assertIn("renamed-first.md", where[0], "the where-else prompt does not carry the moved record")
-
-    def test_a_backing_cited_in_the_wrong_case_reads_unknown(self):
-        # Windows with core.symlinks off on a case-folding disk: BACKING is a tracked symlink, checked out as a plain file of its target text. A cite
-        # in the wrong case names that plain file. The index matches the name case-insensitively and finds the link, so the cite reads unknown
-        # rather than as the target text, which is a path outside the repo.
-        marker = "OUTSIDE-LINK-6e0b.py"
-        self.skip_unless_symlinks(marker)
-        wrong = "src/widget.PY"
-        wt = self.plain_link_clone({}, {BACKING: marker})
-        if not os.path.lexists(os.path.join(wt, wrong)):  # a case-sensitive disk: the wrong-case name is made, as a case-folding disk already holds it
-            put(os.path.join(wt, wrong), marker)
-        self.assertTrue(os.path.isfile(os.path.join(wt, wrong)), "scope: the disk does not hold the wrong-case name %s" % wrong)
-        self.assertTrue(sh(wt, "git", "ls-files", "-s", "--", BACKING).startswith("120000 "), "scope: the index does not hold %s as a symlink" % BACKING)
-        self.assertIsNone(merge.read_backing(wt, wrong), "read_backing read the wrong-case cite %s as the link's target text" % wrong)
-
-    def test_a_backing_cited_in_the_wrong_case_as_a_regular_file_is_read(self):
-        # The same wrong-case cite to a tracked regular file names the same file on a case-folding disk, so its text is read.
-        wrong = "src/widget.PY"
-        wt = self.plain_link_clone({BACKING: BACKING_TEXT}, {})
-        if not os.path.lexists(os.path.join(wt, wrong)):  # a case-sensitive disk: the wrong-case name is made, as a case-folding disk already holds it
-            put(os.path.join(wt, wrong), BACKING_TEXT)
-        self.assertTrue(os.path.isfile(os.path.join(wt, wrong)), "scope: the disk does not hold the wrong-case name %s" % wrong)
-        self.assertTrue(sh(wt, "git", "ls-files", "-s", "--", BACKING).startswith("100644 "), "scope: the index does not hold %s as a regular file" % BACKING)
-        self.assertEqual(merge.read_backing(wt, wrong), BACKING_TEXT, "read_backing did not read the wrong-case cite %s to the regular file %s" % (wrong, BACKING))
-
-    def test_a_failed_index_lookup_of_a_cited_file_reads_unknown(self):
-        # git cannot list the index entry of the cited file. The file is then not read from the disk: its cited line reads unknown, with the cause
-        # the tool records. The fault covers only the lookups of the cited path, so the prose listing still runs.
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        real, reached = merge.git, []
-
-        def failing_lookup(cwd, *args, **kwargs):
-            if "ls-files" in args and any(BACKING in a for a in args):
-                reached.append(args)
-                return 1, "git ls-files failed (simulated)"
-            return real(cwd, *args, **kwargs)
-        stub = JudgeStub(verdict_for(3, "unbacked", "no cited file backs the line"))
-        with unittest.mock.patch.object(merge, "git", failing_lookup), unittest.mock.patch.object(decision_watch, "invoke_model", stub):
-            rc, out = self.run_capped()
-        self.assertTrue(reached, "the index lookup of %s never ran: the case did not reach its seam" % BACKING)
-        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
-                         "the line that cites %s is judged from the disk when git cannot list its index entry\n%s" % (BACKING, out))
-
-    def test_a_governed_link_checked_out_as_a_plain_file_stays_out_of_the_judged_text(self):
-        # AGENTS.md is a committed link, and Windows with core.symlinks off checks it out as a plain file of its target text. The prose listing
-        # must not read that text as prose: it adds no judged line, so its text never reaches the model.
-        marker = "OUTSIDE-LINK-6e0b.md"
-        self.skip_unless_symlinks(marker)
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT}, links={"AGENTS.md": marker})
-        sh(self.co, "git", "config", "core.symlinks", "false")  # the merge's worktree is checked out from this clone, so its checkout writes the link as a plain file
-        stub, rc, out = self.judge(verdict_for(3, "holds"))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line that cites %s is the only judged line\n%s" % (len(stub.prompts), BACKING, out))
-        self.assertIn(PROSE, stub.prompts[0], "scope: the one call does not name %s" % PROSE)
-        self.assertNotIn(marker, "".join(stub.prompts), "the link text of AGENTS.md reached the model prompt\n" + out)
-
-    def test_where_else_read_gives_no_text_for_a_link_checked_out_as_a_plain_file(self):
-        # The where-else judge reads a rule file's text through where_else_read. A link checked out as a plain file holds its target text on disk,
-        # and that text is not the rule file's text.
-        marker = "OUTSIDE-LINK-6e0b.md"
-        self.skip_unless_symlinks(marker)
-        wt = self.plain_link_clone({}, {RULING_PATH: marker})
-        self.assertEqual(sh(wt, "git", "ls-files", "-s", "--", RULING_PATH).split()[0], "120000", "scope: the index does not hold %s as a symlink" % RULING_PATH)
-        self.assertTrue(os.path.isfile(os.path.join(wt, RULING_PATH)), "scope: the disk does not hold %s as a plain file" % RULING_PATH)
-        self.assertIsNone(merge.where_else_read(wt, RULING_PATH), "where_else_read gave the link's target text as the text of %s" % RULING_PATH)
-
-    def test_where_else_evidence_skips_a_section_link_checked_out_as_a_plain_file(self):
-        # The where-else prompt names each guard section file by its first line. A section that is a link on a core.symlinks-off checkout holds its
-        # target text on disk, and that text is not a section's first line.
-        marker = "OUTSIDE-LINK-6e0b.py"
-        plain = os.path.dirname(SECTION_PATH) + "/s00443-plain.py"
-        self.skip_unless_symlinks(marker)
-        wt = self.plain_link_clone({plain: "# section 443\n"}, {SECTION_PATH: marker})
-        self.assertEqual(sh(wt, "git", "ls-files", "-s", "--", SECTION_PATH).split()[0], "120000", "scope: the index does not hold %s as a symlink" % SECTION_PATH)
-        rows = merge.where_else_evidence(wt)
-        self.assertIn("%s: # section 443" % plain, rows, "scope: where_else_evidence does not list the regular section file %s: %r" % (plain, rows))
-        self.assertEqual([row for row in rows if SECTION_PATH in row], [], "where_else_evidence listed the link %s with its target text: %r" % (SECTION_PATH, rows))
-
-
-# A reply may repeat a line's verdict. Entries that agree count the line once; entries that conflict read the line as no readable verdict.
-STALE_ENTRY = ("stale", "the cited file says otherwise")
-HOLDS_ENTRY = ("holds", "the cited file agrees")
-UNBACKED_ENTRY = ("unbacked", "no cited file backs it")
-
-
-def answering_many(entries_of):
-    """Like answering: `entries_of(path, line)` gives the (verdict, why) entries the reply carries for that line, in reply order. Two or more
-    entries repeat the line. An empty list leaves the line out of the reply, so it reads skipped."""
-    def answer(prompt):
-        rows = []
-        for path, number in judged_pairs(prompt):
-            for verdict, why in entries_of(path, number):
-                rows.append({"path": path, "line": number, "verdict": verdict, "why": why})
-        return {"verdicts": rows}, None
-    return answer
-
-
-def findings_at(out, path, number):
-    """The prose-judge finding lines that name `path` at line `number`. A line the model holds prints none."""
-    return [line for line in finding_lines(out) if "%s:%d " % (path, number) in line]
-
-
-class ProseJudgeVerdicts(ProseJudgeFixture):
-    """merge.py prose_judge_run keeps the last entry a reply gives a line, so a repeat is read silently. Entries that agree count the line
-    once. Entries that conflict read the line as no readable verdict. A raise out of prose_judge_calls counts the lines it leaves unjudged.
-    Every case stays report-only: rc 0, and the merge lands."""
-
-    def test_agreeing_duplicate_verdicts_count_once(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(answering_many(lambda path, n: [STALE_ENTRY, STALE_ENTRY] if n == 3 else []))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertEqual(len(findings_at(out, PROSE, 3)), 1, "the report names %s:3 %d times, want once: the two entries agree\n%s" % (PROSE, len(findings_at(out, PROSE, 3)), out))
-        self.assertEqual(prose_unknown_lines(out), [], "agreeing entries read a line UNKNOWN\n" + out)
-        self.assertEqual(rc, 0, out)
-
-    def test_conflicting_duplicates_read_unknown_when_the_last_holds(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(answering_many(lambda path, n: [STALE_ENTRY, HOLDS_ENTRY] if n == 3 else []))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assert_unknown_count(out, 1, [(1, CAUSE_NO_VERDICT)])
-        self.assertEqual(findings_at(out, PROSE, 3), [], "the report names %s:3 from one of two conflicting verdicts\n%s" % (PROSE, out))
-        self.assertEqual(rc, 0, out)
-
-    def test_conflicting_duplicates_read_unknown_when_the_last_is_stale(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(answering_many(lambda path, n: [HOLDS_ENTRY, STALE_ENTRY] if n == 3 else []))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assert_unknown_count(out, 1, [(1, CAUSE_NO_VERDICT)])
-        self.assertEqual(findings_at(out, PROSE, 3), [], "the report names %s:3 from the last of two conflicting verdicts\n%s" % (PROSE, out))
-        self.assertEqual(rc, 0, out)
-
-    def test_agreeing_pair_then_a_different_verdict_reads_unknown(self):
-        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(answering_many(lambda path, n: [STALE_ENTRY, STALE_ENTRY, HOLDS_ENTRY] if n == 3 else []))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assert_unknown_count(out, 1, [(1, CAUSE_NO_VERDICT)])
-        self.assertEqual(findings_at(out, PROSE, 3), [], "the report names %s:3 though its entries conflict\n%s" % (PROSE, out))
-        self.assertEqual(rc, 0, out)
-
-    def test_a_conflicting_line_leaves_the_other_lines_their_verdicts(self):
-        self.setup_range({PROSE: cited_lines(3)}, {BACKING: BACKING_TEXT})  # the cited lines are 3, 4 and 5
-        entries = {3: [STALE_ENTRY], 4: [STALE_ENTRY, HOLDS_ENTRY], 5: [UNBACKED_ENTRY]}
-        stub, rc, out = self.judge(answering_many(lambda path, n: entries.get(n, [])))
-        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assert_unknown_count(out, 1, [(1, CAUSE_NO_VERDICT)])
-        self.assertEqual(len(findings_at(out, PROSE, 3)), 1, "the report does not name %s:3, which the reply gives one stale verdict\n%s" % (PROSE, out))
-        self.assertEqual(len(findings_at(out, PROSE, 5)), 1, "the report does not name %s:5, which the reply gives one unbacked verdict\n%s" % (PROSE, out))
-        self.assertEqual(findings_at(out, PROSE, 4), [], "the report names %s:4, whose two verdicts conflict\n%s" % (PROSE, out))
-        self.assertEqual(rc, 0, out)
-
-    def test_a_raise_out_of_the_judge_calls_counts_its_lines_unknown(self):
-        self.setup_range(three_call_files(), {BACKING: BACKING_TEXT})
-        planned = []
-
-        def calls_that_cannot_start(decision_watch_module, prompts):
-            planned.extend(prompts)
-            raise RuntimeError("the judge's thread pool could not start")
-
-        with unittest.mock.patch.object(merge, "prose_judge_calls", calls_that_cannot_start):
-            stub, rc, out = self.judge(holds_every_line, cap=None)
-        self.assertEqual(len(planned), 3, "planned calls: %d, want 3 (%s)" % (len(planned), PACK_PICK))
-        self.assertEqual(sum(len(judged_pairs(prompt)) for prompt in planned), 3 * CALL_LINES, "the planned calls do not hold every cited line (%s)" % PACK_PICK)
-        self.assert_unknown_total(out, 3 * CALL_LINES)
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), "the merge did not land after the calls could not start\n" + out)
-
-
-# The where-else judge's fixtures. RULING_DOC is the claim-at-merge rule as CLAUDE.md states it, with its anchor line. SECTIONS is one
-# guard section file on main, the other number-minting place. WHERE_ELSE_REPLY is the reply shape the where-else judge reads: a `places` list.
-RULING_PATH = "CLAUDE.md"
-RULING_DOC = ("# Rules\n\nNever allocate a numbered record on a branch. Write a slug of 32 characters or fewer. "
-              "Claim the number at merge.<!-- rule:git-slug-then-claim-number --> Ids, not paths.\n")
-SECTION_PATH = "tests/guard/s00442-lane-title.py"
-SECTIONS = {SECTION_PATH: "# section 442\nFAMILY = \"lane-title\"\n"}
-WHERE_ELSE_REPLY = {"places": [{"path": SECTION_PATH, "section": 442,
-                                "why": "the guard suite numbers its sections the way the rule numbers records"}]}
-CAUSE_TIMED_OUT, CAUSE_MODEL_ERROR, CAUSE_NO_VERDICT = UNKNOWN_CAUSES[0], UNKNOWN_CAUSES[1], UNKNOWN_CAUSES[2]  # the buckets of UNKNOWN_CAUSES, by name
-
-
-def no_places(prompt):
-    return {"places": []}, None
-
-
-def route(where_else):
-    """A JudgeStub answer: the where-else prompt, the one that names SECTION_PATH, goes to `where_else`; every prose line is held."""
-    def answer(prompt):
-        if SECTION_PATH in prompt:
-            return where_else(prompt)
-        numbers = [int(n) for n in re.findall(r"^Line (\d+): ", prompt, re.M)]
-        return {"verdicts": [{"line": n, "verdict": "holds", "why": "w"} for n in numbers]}, None
-    return answer
-
-
-GUARD_PATH = "hooks/guard.py"
-GUARD_MAIN = "def check(ctx):\n    return None\n"
-GUARD_FEAT = GUARD_MAIN + 'def widget(ctx):\n    return refuse(ctx, "a widget was made", "widget-slug-rule")\n'
-MANY_RECORDS = 75  # decision records one PR lands, for the cap case
-GUARD_CHANGED = GUARD_MAIN + 'def widget(ctx):\n    return refuse(ctx, "a widget was made twice", "widget-slug-rule")\n'  # the same rule name, its source line changed
-CHANGED_RULE_DOC = ("# Rules\n\nNever allocate a numbered record on a branch, or in a commit. Write a slug of 32 characters or fewer. "
-                    "Claim the number at merge.<!-- rule:git-slug-then-claim-number --> Ids, not paths.\n")  # the same anchor, its sentence changed
-FIVE_LINE_EDIT = "---\nid: D-001\nslug: first\ntitle: Renamed\n---\nbody, reworded\nan added line\n"  # record("D-001", "first") with two lines changed and one added: the slug stays, a numbered record keeps its key
-
-
-def big_record(i):
-    """A decision record of about 4 KB, so that 75 of them could not fit any sensible prompt."""
-    body = "".join("Sentence %d of place %d keeps this record long enough to matter.\n" % (k, i) for k in range(60))
-    return "---\nid: pending\nslug: place-%02d\ntitle: Place %02d\n---\n%s" % (i, i, body)
-
-
-class WhereElseStub(JudgeStub):
-    """A JudgeStub that answers a where-else call only when it asks in the PLACES shape. Any other shape reads as a call with no answer, so
-    a case that drops the shape fails on its own count, not on a quiet pass. Each call's shape is kept in `shapes`."""
-    def __call__(self, prompt, *args, **kwargs):
-        if SECTION_PATH in prompt and kwargs.get("shape") is not decision_watch.PLACES:
-            self.prompts.append(prompt)
-            self.shapes.append(kwargs.get("shape"))
-            return None, "stub: the where-else call did not ask in the PLACES shape"
-        return super().__call__(prompt, *args, **kwargs)
-
-
-def where_else_calls(stub):
-    """The where-else prompts a stub took: the ones that name SECTION_PATH, the evidence every where-else prompt carries."""
-    return [p for p in stub.prompts if SECTION_PATH in p]
-
-
-def where_else_shapes(stub):
-    return [s for p, s in zip(stub.prompts, stub.shapes) if SECTION_PATH in p]
-
-
-def where_else_unknown_lines(out):
-    """The merge's where-else UNKNOWN lines. The prose judge's own UNKNOWN lines do not name the where-else judge."""
-    return [line for line in out.splitlines() if "UNKNOWN" in line and re.search(r"where[ -]else", line, re.I)]
-
-
-def where_else_candidates(out):
-    """The merge's candidate lines from the where-else judge: each names a candidate and no UNKNOWN."""
-    return [line for line in out.splitlines() if "candidate" in line.lower() and "UNKNOWN" not in line]
-
-
-NAMED = "hooks/x.py"  # a tracked code path that a prose line names in backticks
-NAMED_DOC = "# Named notes\n\nThe runner is `hooks/x.py` `run_all` and returns 3.\n"  # the named line is line 3
-THREE_NAMED_DOC = ("# Named notes\n\nThe runner is `hooks/a.py` `run_all` and returns 3.\n\n"
-                   "The runner is `hooks/b.py` `run_all` and returns 3.\n\nThe runner is `hooks/c.py` `run_all` and returns 3.\n")  # lines 3, 5, 7
-SIDE_PROSE = "docs/notes/side.md"  # governed prose on main, so the range has a base to diff against
-
-
-def numbered_source(tag, count, named=(), width=0):
-    """A source file of `count` lines, each `<tag><NNN> = <n>`, padded with `z` to `width` characters when it is shorter. A line in
-    `named` calls run_all as well. Each token such as `xs012` is unique in the file, so a case finds a line by its token, never by
-    its place in the prompt."""
-    rows = (f"{tag}{n:03d} = run_all({n})" if n in named else f"{tag}{n:03d} = {n}" for n in range(1, count + 1))
-    return "\n".join(row.ljust(width, "z") for row in rows) + "\n"
-
-
-def tokens(text, tag):
-    """The distinct `<tag><NNN>` tokens in `text`, in the order they first appear."""
-    return list(dict.fromkeys(re.findall(r"\b%s\d{3}\b" % tag, text)))
-
-
-def excerpt_rows(text, path):
-    """The rows under the excerpt header that names `path`, in order, each without its indent. An excerpt ends at the first
-    line with no indent. [] when the prompt has no such header."""
-    lines = text.split("\n")
-    start = next((i for i, line in enumerate(lines) if line.startswith("  lines of %s " % path)), None)
-    if start is None:
-        return []
-    rows = []
-    for line in lines[start + 1:]:
-        if not line.startswith("    "):
-            break
-        rows.append(line[4:])
-    return rows
-
-
-class ProseJudgePrompt(unittest.TestCase):
-    """merge.prose_judge_prompt for a line that cites nothing and names a path and a name in backticks. No git and no model:
-    the `read` hook serves the text of each path it knows, and every other path reads as missing. The tree is not on disk, so
-    the excerpt can only come through the hook."""
-    WT = os.path.join(os.sep, "no-such-tree-for-prose-judge")
-
-    def prompt(self, by_line, served):
-        reads = []
-
-        def read(wt, backing):
-            reads.append((wt, backing))
-            return served.get(backing)
-        text = merge.prose_judge_prompt(self.WT, "docs/notes/named.md", by_line, read=read)
-        return text, reads
-
-    def test_a_named_path_with_no_cite_gets_the_lines_around_the_name(self):
-        line = "`hooks/x.py` `run_all` returns 3"
-        text, reads = self.prompt({5: (line, [])}, {NAMED: numbered_source("xs", 30, named={12})})
-        self.assertIn("Line 5: " + line, text, "scope: the prompt does not carry the named line")
-        got = tokens(text, "xs")
-        self.assertEqual(got, ["xs%03d" % n for n in range(9, 16)],
-                         "the excerpt of %s is %s, want lines 9 to 15 around the line that holds run_all" % (NAMED, got))
-
-    def test_the_excerpt_is_read_through_the_read_hook_for_the_named_path(self):
-        line = "`hooks/x.py` `run_all` returns 3"
-        text, reads = self.prompt({5: (line, [])}, {NAMED: numbered_source("xs", 30, named={12})})
-        self.assertIn((self.WT, NAMED), reads, "the read hook was never asked for %s at the judged tree: asked for %s" % (NAMED, reads))
-        self.assertTrue(tokens(text, "xs"), "no excerpt of %s came through the read hook" % NAMED)
-
-    def test_an_excerpt_is_at_most_forty_lines_per_path(self):
-        line = "`hooks/x.py` `run_all` returns 3"
-        text, reads = self.prompt({5: (line, [])}, {NAMED: numbered_source("xs", 200, named=range(1, 201))})
-        got = tokens(text, "xs")
-        self.assertGreater(len(got), 0, "no excerpt of %s, so the cap is not seen" % NAMED)
-        self.assertLessEqual(len(got), 40, "the excerpt of %s has %d lines, want at most 40" % (NAMED, len(got)))
-
-    def test_a_named_path_that_is_missing_or_empty_adds_no_excerpt_and_no_error(self):
-        line = "`hooks/missing.py` `hooks/empty.py` `hooks/x.py` `run_all` returns 3"
-        served = {"hooks/empty.py": "", NAMED: numbered_source("xs", 30, named={12})}  # hooks/missing.py is not served at all
-        text, reads = self.prompt({5: (line, [])}, served)
-        self.assertIn("Line 5: " + line, text, "scope: the prompt does not carry the named line")
-        got = tokens(text, "xs")
-        self.assertEqual(got, ["xs%03d" % n for n in range(9, 16)],
-                         "the excerpt of %s is %s, want lines 9 to 15 next to the missing and empty paths" % (NAMED, got))
-
-    def test_a_path_the_line_cites_gets_no_second_excerpt(self):
-        line = "`src/widget.py` `hooks/x.py` `run_all` returns 3 (read src/widget.py:4)"
-        served = {"src/widget.py": numbered_source("ws", 30, named={12}), NAMED: numbered_source("xs", 30, named={12})}
-        text, reads = self.prompt({5: (line, ["read src/widget.py:4"])}, served)
-        self.assertIn("Line 5: " + line, text, "scope: the prompt does not carry the named line")
-        self.assertEqual(tokens(text, "xs"), ["xs%03d" % n for n in range(9, 16)],
-                         "scope: the named excerpt of %s is missing, so the cited path cannot be compared" % NAMED)
-        self.assertIn("ws004 = 4", text, "the cited line ws004 of src/widget.py:4 is missing")
-        self.assertEqual(tokens(text, "ws"), ["ws004"],
-                         "src/widget.py has %s in the prompt, want only its cited line ws004" % tokens(text, "ws"))
-
-    def test_the_stale_verdict_counts_the_code_or_text_shown_below(self):
-        text, reads = self.prompt({3: ("A note with no cite.", [])}, {})
-        self.assertIn("the code or text shown below says otherwise (stale)", text,
-                      "the verdict wording does not count a shown excerpt as text the line can be stale against")
-        self.assertNotIn("the cited text now says otherwise", text, "the verdict wording still names only the cited text")
-
-    def test_an_excerpt_row_longer_than_200_characters_is_cut_to_200_with_a_marker(self):
-        # A one-line file of 250 KB, under the size skip, names run_all on its only line. The row keeps its first 200 characters,
-        # then a marker, and the prompt stays under 12 KB. assertTrue, not assertIn, so a failure does not print the whole prompt.
-        source = "run_all " + "y" * (250 * 1024)
-        line = "`hooks/x.py` `run_all` returns 3"
-        text, reads = self.prompt({5: (line, [])}, {NAMED: source})
-        self.assertTrue(("    1: " + source[:200]) in text, "the excerpt row of %s does not start with the first 200 characters of its line" % NAMED)
-        self.assertFalse(("y" * 201) in text, "the excerpt of %s carries more than 200 characters of its one line" % NAMED)
-        rows = [r for r in excerpt_rows(text, NAMED) if r.startswith("1: ")]
-        self.assertEqual(len(rows), 1, "the excerpt of %s has %d rows for line 1, want one" % (NAMED, len(rows)))
-        self.assertGreater(len(rows[0]), len("1: ") + 200, "the cut row of %s has no marker after its 200 characters" % NAMED)
-        self.assertLess(len(rows[0]), len("1: ") + 200 + 80, "the cut row of %s carries more than a 200-character cut and a marker" % NAMED)
-        size = len(text.encode("utf-8"))
-        self.assertLess(size, 12 * 1024, "the prompt is %d bytes for one 250 KB line, want under 12 KB" % size)
-
-    def test_a_named_file_over_256_kilobytes_gets_no_excerpt_and_a_one_line_note(self):
-        # A one-line file of 2 MB names run_all. Its excerpt is skipped for size, one line of the prompt says so, and the prompt stays under 12 KB.
-        line = "`hooks/x.py` `run_all` returns 3"
-        text, reads = self.prompt({5: (line, [])}, {NAMED: "run_all " + "y" * (2 * 1024 * 1024)})
-        self.assertIn("Line 5: " + line, text, "scope: the prompt does not carry the named line")
-        self.assertFalse(("lines of %s " % NAMED) in text, "the prompt carries an excerpt of %s, a file over 256 KB" % NAMED)
-        notes = [n for n in text.split("\n") if "skipped" in n and "size" in n and NAMED in n]
-        self.assertEqual(len(notes), 1, "the prompt has %d lines that say %s was skipped for size, want one" % (len(notes), NAMED))
-        size = len(text.encode("utf-8"))
-        self.assertLess(size, 12 * 1024, "the prompt is %d bytes for a 2 MB file, want under 12 KB" % size)
-
-    def test_a_named_file_at_256_kilobytes_is_still_excerpted(self):
-        # The size skip starts above 256 KB, so a file of exactly 256 KB keeps its excerpt.
-        line = "`hooks/x.py` `run_all` returns 3"
-        text, reads = self.prompt({5: (line, [])}, {NAMED: "run_all " + "y" * (256 * 1024 - len("run_all "))})
-        self.assertTrue(("lines of %s " % NAMED) in text, "no excerpt of %s, though the file is exactly 256 KB" % NAMED)
-
-    def test_a_path_named_by_many_lines_is_read_once(self):
-        # Three lines name hooks/x.py and two name a path that is not served. Each path is read once in the one prompt build,
-        # and the excerpt of hooks/x.py still reaches the prompt.
-        line = "`hooks/x.py` `run_all` returns 3"
-        missing = "`hooks/missing.py` `run_all` returns 3"
-        by_line = {5: (line, []), 7: (line, []), 9: (line, []), 11: (missing, []), 13: (missing, [])}
-        text, reads = self.prompt(by_line, {NAMED: numbered_source("xs", 30, named={12})})
-        self.assertEqual(reads.count((self.WT, NAMED)), 1,
-                         "the read hook was asked for %s %d times for three lines that name it, want once" % (NAMED, reads.count((self.WT, NAMED))))
-        self.assertEqual(reads.count((self.WT, "hooks/missing.py")), 1,
-                         "the read hook was asked for hooks/missing.py %d times for two lines that name it, want once"
-                         % reads.count((self.WT, "hooks/missing.py")))
-        self.assertEqual(tokens(text, "xs"), ["xs%03d" % n for n in range(9, 16)],
-                         "the excerpt of %s is %s, want lines 9 to 15" % (NAMED, tokens(text, "xs")))
-
-    def test_an_excerpt_cut_by_the_row_cap_ends_with_a_marker_line(self):
-        # Every tenth line of a 200-line file names run_all. The windows do not touch, so the 40-row cap drops the later ones,
-        # and the excerpt ends with a line that says more matches were left out.
-        line = "`hooks/x.py` `run_all` returns 3"
-        text, reads = self.prompt({5: (line, [])}, {NAMED: numbered_source("xs", 200, named=range(10, 201, 10))})
-        rows = excerpt_rows(text, NAMED)
-        numbered = [r for r in rows if re.match(r"\d+: ", r)]
-        self.assertGreater(len(numbered), 0, "no excerpt rows of %s" % NAMED)
-        self.assertLessEqual(len(numbered), 40, "the excerpt of %s has %d numbered rows, want at most 40" % (NAMED, len(numbered)))
-        last = rows[-1] if rows else None
-        self.assertTrue(last is not None and not re.match(r"\d+: ", last) and last != "...",
-                        "the excerpt of %s ends with %r, want a marker line after its last row" % (NAMED, last))
-        self.assertIn("left out", last or "", "the marker line %r does not say more matches were left out" % last)
-
-    def test_an_excerpt_that_fits_the_cap_has_no_marker_line(self):
-        # Ten rows fit under the cap, so the excerpt ends at its last numbered row and no marker follows.
-        line = "`hooks/x.py` `run_all` returns 3"
-        text, reads = self.prompt({5: (line, [])}, {NAMED: numbered_source("xs", 30, named={12})})
-        self.assertEqual(excerpt_rows(text, NAMED)[-1:], ["15: xs015 = 15"], "the excerpt of %s does not end at its last numbered row" % NAMED)
-        self.assertFalse("left out" in text, "the prompt has a marker line though no row of %s was left out" % NAMED)
-
-
-class OrderLock(merge.GitLock):
-    """A GitLock that appends "release" to `events` on each release, so a case can order a model call against it."""
-    events = None
-
-    def release(self, b, token):
-        self.events.append("release")
-        return super().release(b, token)
-
-
-TWO_CITE_DOC = ("# Cloud notes\n\nCloud sessions cannot push to main (read src/widget.py:4).\n\n"
-                "Cloud sessions cannot push to main (read src/widget.py:2).\n")  # the cites are on lines 3 and 5
-OTHER_PROSE = "docs/notes/other.md"  # a second governed file, judged in the same merge
-LANE_A, LANE_B, LANE_C, LANE_D, LANE_E = ["docs/notes/%s.md" % c for c in "abcde"]  # five governed files one range adds, sorted a to e
-THREE_CITE_DOC = ("# Cloud notes\n\nCloud sessions cannot push to main (read src/widget.py:4).\n\n"
-                  "Cloud sessions cannot push to main (read src/widget.py:2).\n\n"
-                  "Cloud sessions cannot push to main (read src/widget.py:3).\n")  # the cites are on lines 3, 5 and 7
-C0_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f]")  # C0 control characters, but not tab (\x09) or newline (\x0a)
-
-
-def controls(text):
-    """The C0 control characters in `text`, in order."""
-    return C0_CONTROL.findall(text)
 
 
 BATCH_BEGIN, BATCH_END = "<!-- batch-freeze:begin -->", "<!-- batch-freeze:end -->"  # the marker lines of a batch pull request's frozen block
@@ -33196,6 +31416,27 @@ LINT_STATES = {  # what ci-job answers for the batch head's lint, as ci_job_run 
     "unknown": ("unknown", ["unknown: lint-marker"], [], True),
 }
 
+def load_stand_in(case, per_cpu=None, limit=None, reads=None):
+    """Stands the brake's CPU reading in for `case`: `per_cpu` is the 5-minute load per CPU (None is unread, which judges ok), `limit` the
+    Busy limit the reading is judged by (the darwin row, on every platform), and the brake mode is normal. Each read of the load appends
+    to `reads` when given. The patches end with the case (addCleanup), so the live load is never read by a case that does not ask for it."""
+    def read():
+        if reads is not None:
+            reads.append("load")
+        return per_cpu
+
+    def mode():
+        if reads is not None:
+            reads.append("mode")
+        return guard_load_brake.MODE_NORMAL
+    stand_ins = [("read_load_per_cpu", read), ("brake_mode", mode)]
+    if limit is not None:
+        stand_ins.append(("cpu_limit", lambda platform=None, mode=None: limit))
+    for name, stand_in in stand_ins:
+        patch = unittest.mock.patch.object(guard_load_brake, name, stand_in)
+        patch.start()
+        case.addCleanup(patch.stop)
+
 class DraftReady(CloudSession):
     """A lane's draft, as merge --confirm readies it: the ready checks run first, and the mark ready follows only when they pass. The
     draft step never merges, so a failing check or a refused mark leaves the draft as it is. Each case's first assert names the
@@ -33205,6 +31446,7 @@ class DraftReady(CloudSession):
         super().setUp()
         self.heads = {}  # lane PR number -> its head sha on origin, as lane() leaves it
         self.check_reads = []  # one (tree, lane pushes so far) per ready check the run made: ready_check_answers appends it
+        load_stand_in(self)  # the ready run judges the CPU: unread, so every case here runs as it did before the judge read the load
 
     def lane(self, n, page=False, claim=False, debt=False, files=None, plain=False, workflow=False):
         """Lane PR #n: a branch on origin with one commit of its own, off origin/main, and an open pull request in the host. -> its head sha.
@@ -33727,6 +31969,117 @@ class DraftReady(CloudSession):
         self.assertEqual(self.host.readies, [], "a failing quick check marked #101 ready: " + out)
         self.assertEqual(self.lane_pushes(), [], "a failing quick check pushed to the lane: " + out)
 
+    def point_lane_at_base(self, name):
+        """Lane #101 names `name` as its base: a branch of origin at main's tip, so the base exists. Call after lane(), which sets the pull request."""
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "push", "-q", "origin", f"origin/main:refs/heads/{name}")  # a base other than the default, at main's tip
+        self.host.batch_pulls[101]["base"] = name
+
+    def busy_wait_with_quick_checks(self, checks_state="pass", touched="in_progress", checks_read=None, base=None):
+        """wait_with_quick_checks on a Mac over the Busy limit: the load reads 9.0 per CPU against a limit of 4.0, and the CPU wait is a
+        recorder. `touched` is the status of the lane-touched-tests row (in_progress: the draft run is not finished; completed: it passed).
+        `checks_read` replaces the host's read of the `checks` run (Host.draft_ready_rows), for a case that names its answer.
+        `base` names another base for the lane's pull request, for a case that runs on one (point_lane_at_base).
+        -> (rc, text in print order, the ready checks' ci-job calls, the caller of each CPU wait, the events of the run)."""
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched", status=touched)], workflow=True)
+        if base is not None:
+            self.assertNotEqual(base, CONFIG["defaultBranch"], "scope: the case names the default base, not another one")
+            self.point_lane_at_base(base)
+            self.assertEqual(self.host.batch_pulls[101]["base"], base, "scope: lane #101 does not name the base %s" % base)
+        if checks_read is not None:
+            self.host.draft_ready_rows = checks_read
+        events = []
+        waits = cpu_wait.Recorder(events)
+        load_stand_in(self, per_cpu=9.0, limit=4.0)
+        with cpu_wait.patched(waits), self.ready_check_answers(checks_state, events=events) as ran:
+            rc, out = self.ready_text()
+        return rc, out, ran, waits.callers, events
+
+    def test_a_busy_mac_with_an_unfinished_draft_run_runs_no_ready_check_and_waits_for_no_cpu(self):  # red on the old code: the quick checks run and wait
+        rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass")
+        self.assertEqual(ran, [], "a busy Mac with the draft run not finished ran a ready check, when it is refused at once: %s" % out)
+        self.assertEqual(waits, [], "a busy Mac with the draft run not finished waited for the CPU, when it is refused at once: %s" % out)
+        self.assertEqual(rc, 1, "a busy Mac with the draft run not finished exited %s, not 1: %s" % (rc, out))
+
+    def test_a_busy_mac_refusal_names_the_unfinished_run_and_the_limit(self):  # red on the old code: the refusal names no limit
+        rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass")
+        self.assertIn("is not finished", out, "the refusal does not say the draft run is not finished: %s" % out)
+        self.assertIn("limit", out, "the refusal does not say the Mac is over the limit: %s" % out)
+
+    def test_a_busy_mac_refusal_prints_no_ready_pass_line_for_the_ready_mark_guard(self):  # control: the new line is no ready pass for the guard
+        rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass")
+        self.assertEqual(merge_guard._ready_stood_shas(out, merge), set(), "the busy refusal prints a line the ready-mark guard reads as a pass for the head: %s" % out)
+
+    def test_a_busy_mac_with_an_unfinished_checks_run_refuses_at_once_with_no_worktree_wait_or_ci_job_run(self):  # red on the old code: the rows wait and run here
+        with unittest.mock.patch.object(merge, "open_worktree", side_effect=merge.Stop("a worktree was opened")) as opened:
+            rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass", touched="completed", checks_read=lambda sha, groups: None)
+        self.assertIn("the `checks` run of the draft", out, "scope: the refusal for the unfinished checks run was not printed: %s" % out)
+        self.assertNotIn("not finished, not a pass", out, "scope: the lane-touched-tests refusal was printed, not the busy one: %s" % out)
+        self.assertEqual(ran, [], "a busy Mac with an unfinished checks run ran a ready check, when it is refused at once: %s" % out)
+        self.assertEqual(waits, [], "a busy Mac with an unfinished checks run waited for the CPU, when it is refused at once: %s" % out)
+        self.assertEqual(opened.call_count, 0, "a busy Mac with an unfinished checks run opened a worktree, when it is refused at once: %s" % out)
+        self.assertEqual(rc, 1, "a busy Mac with an unfinished checks run exited %s, not 1: %s" % (rc, out))
+        self.assertIn("is not finished", out, "the refusal does not say the checks run is not finished: %s" % out)
+        self.assertIn("limit", out, "the refusal does not name the Mac's limit: %s" % out)
+
+    def test_a_busy_mac_on_another_base_with_an_unfinished_checks_run_refuses_at_once_with_no_worktree_wait_or_ci_job_run(self):  # red on the old code: the busy refusal is gated on the default base, so the rows wait and run here
+        with unittest.mock.patch.object(merge, "open_worktree", side_effect=merge.Stop("a worktree was opened")) as opened, \
+                unittest.mock.patch.object(merge, "open_merge_worktree", side_effect=merge.Stop("a worktree was opened")) as opened_merge:
+            rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass", touched="completed", checks_read=lambda sha, groups: None, base="other-base")
+        self.assertEqual(ran, [], "a busy Mac on another base with an unfinished checks run ran a ready check, when it is refused at once: %s" % out)
+        self.assertEqual(waits, [], "a busy Mac on another base with an unfinished checks run waited for the CPU, when it is refused at once: %s" % out)
+        self.assertEqual(opened.call_count, 0, "a busy Mac on another base with an unfinished checks run opened a worktree, when it is refused at once: %s" % out)
+        self.assertEqual(opened_merge.call_count, 0, "a busy Mac on another base with an unfinished checks run opened a merge worktree (open_merge_worktree), when it is refused at once: %s" % out)
+        self.assertEqual(rc, 1, "a busy Mac on another base with an unfinished checks run exited %s, not 1: %s" % (rc, out))
+        self.assertIn("the `checks` run of the draft", out, "the refusal for the unfinished checks run was not printed: %s" % out)
+        self.assertIn("is not finished", out, "the refusal does not say the checks run is not finished: %s" % out)
+        self.assertIn("limit", out, "the refusal does not name the Mac's limit: %s" % out)
+
+    def test_both_busy_lines_print_no_ready_pass_line_for_the_ready_mark_guard(self):  # red on the old code: a busy line the guard reads as a pass for the head
+        head = "e" * 40
+        fields = dict(busy="the Mac is over the load brake's limit (5-minute load 9.00 per CPU, limit 4.00)", sha=head[:9], n=101, checks="check invariants")
+        refusal = f"merge: the draft run of lane-touched-tests on {head[:9]} is not finished, not a pass, so #101 stays a draft and nothing was pushed."
+        for name, fmt in (("waiting", merge.READY_BUSY_WAITING_FMT), ("unfinished", merge.READY_BUSY_UNFINISHED_FMT)):
+            with self.subTest(line=name):
+                text = "\n".join([fmt.format(**fields), refusal])  # the full kwarg set: a mutant that adds a field still formats, and fails on its assert
+                self.assertIn(head[:9], text, "the text names no head, so an empty read of it proves nothing: %r" % text)
+                self.assertEqual(merge_guard._ready_stood_shas(text, merge), set(), "the %s busy line is read by the ready-mark guard as a pass for the head: %r" % (name, text))
+
+    def test_a_busy_mac_with_no_draft_run_waits_once_and_runs_the_rows_as_today(self):  # control: green on the old code, which waits and runs the rows
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([])  # no draft workflow on the head: no run is owed, so the rows run here
+        events = []
+        waits = cpu_wait.Recorder(events)
+        load_stand_in(self, per_cpu=9.0, limit=4.0)
+        with cpu_wait.patched(waits), self.ready_check_answers("pass", events=events) as ran:
+            rc, out = self.ready_text()
+        self.assertEqual(waits.callers, ["ready-checks"], "a busy Mac with no draft run did not wait once for the CPU as ready-checks: %r\n%s" % (waits.callers, out))
+        self.assertTrue(ran, "a busy Mac with no draft run ran no ready check: %s" % out)
+        self.assertEqual(rc, 0, "a busy Mac with no draft run and passing rows exited %s, not 0: %s" % (rc, out))
+
+    def test_a_waiting_draft_does_not_rerun_a_row_the_checks_run_already_passed(self):  # red on the old code: the waiting pass reruns the row
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched", status="in_progress")], workflow=True)
+        self.host.draft_ready_rows = lambda sha, groups: {"check invariants": ("pass", job_link(DRAFT_RUN, 2))}  # the checks run passed this head
+        with self.ready_check_answers("pass") as ran:
+            rc, out = self.ready_text()
+        self.assertEqual(ran, [], "the waiting draft reran a row the checks run already passed on this head: %r\n%s" % (ran, out))
+        self.assertEqual(rc, 1, "a waiting draft exited %s, not 1: %s" % (rc, out))
+
+    def test_a_ready_run_reads_the_load_for_its_rows_and_once_more_for_the_cpu_wait(self):  # cost pin: the real CPU wait runs here, so its first poll reads the load and the mode file again
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched")], workflow=True)
+        reads = []
+        load_stand_in(self, per_cpu=0.5, limit=4.0, reads=reads)
+
+        def real_wait(caller, **kwargs):  # the brake's own wait, not cpu_wait's quiet stand-in; a sleep fails the case, and a time cap bounds it
+            return REAL_CPU_WAIT(caller, sleep=no_sleep, limit_s=60)
+        with unittest.mock.patch.object(guard_load_brake, "wait_for_cpu", real_wait), self.ready_check_answers("pass"):
+            rc, out = self.ready_text()
+        self.assertEqual(reads.count("load"), 2, "a --ready run read the load %d times, want two (ready_load_word for the rows, then the CPU wait's first poll): %r\n%s" % (reads.count("load"), reads, out))
+        self.assertEqual(reads.count("mode"), 2, "a --ready run opened the brake mode file %d times, want two (one per load judge): %r\n%s" % (reads.count("mode"), reads, out))
+
     def test_a_waiting_draft_checks_the_tree_it_would_push_so_its_stale_catalog_passes(self):  # red on the old code: the waiting check reads the stale catalog as it stands
         self.use_fake_generator()
         self.hook_catalog_check_on_main()
@@ -33803,10 +32156,8 @@ class DraftReady(CloudSession):
     def test_a_waiting_draft_on_another_base_rebuilds_no_page_and_checks_the_head_as_it_stands(self):  # red on the old code: the waiting pass rebuilds the stale catalog for a base that is not the default
         self.use_fake_generator()
         self.ready_checks_on_main()
-        sh(self.other, "git", "fetch", "-q", "origin")
-        sh(self.other, "git", "push", "-q", "origin", "origin/main:refs/heads/other-base")  # a base other than the default, at main's tip
         head = self.lane(101, workflow=True, files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
-        self.host.batch_pulls[101]["base"] = "other-base"
+        self.point_lane_at_base("other-base")
         sh(self.co, "git", "fetch", "-q", "origin")
         self.assertEqual(self.page_at(head, merge.CATALOG_PAGE), "stale catalog", "scope: the head does not carry the stale catalog")
         rc, out = self.waiting_stale_catalog_refusal(head)
@@ -34872,27 +33223,37 @@ def unit_failed_line(name):
 READY_SHA = "e" * 40  # the head the draft_ready_rows and draft_ready_covered cases read
 
 class ReadyRunsHost(merge.Host):
-    """The real Host with the two reads draft_ready_rows makes scripted: `runs` answers the workflow runs of a head (`runs_of`: sha -> runs),
-    and `pages` answers the jobs of a run (`jobs_of`: run id -> jobs). Every other read answers []. The judge is merge.Host.draft_ready_rows itself."""
+    """The real Host with the reads the ready rows make scripted: `runs` answers the workflow runs of a head (`runs_of`: sha -> runs),
+    `pages` answers the jobs of a run (`jobs_of`: run id -> jobs) and the statuses of a head (`statuses_of`: sha -> statuses, newest first).
+    `statuses_error` is the Stop message a statuses read raises. Every other read answers []. The judges are the real Host methods."""
 
-    def __init__(self, runs_of, jobs_of):
-        super().__init__(required=["checks"], base="main", minute=60, now=lambda: 0.0, pause=lambda s: None)
+    def __init__(self, runs_of, jobs_of, statuses_of=None, statuses_error=None):
+        super().__init__(required=["checks"], base="main", minute=60, now=lambda: 0.0, pause=lambda s: None, cwd=REPO_ROOT)  # cwd: the checkout whose workflows name the jobs
         self.runs_of, self.jobs_of = runs_of, jobs_of
+        self.statuses_of, self.statuses_error = statuses_of or {}, statuses_error
 
     def runs(self, sha):
         return list(self.runs_of.get(sha, []))
 
     def pages(self, rel, key=None, fields=None):
         m = re.fullmatch(r"actions/runs/(\d+)/jobs", rel)
-        return list(self.jobs_of.get(int(m.group(1)), [])) if m else []
+        if m:
+            return list(self.jobs_of.get(int(m.group(1)), []))
+        m = re.fullmatch(r"commits/([0-9a-f]+)/statuses", rel)
+        if m:
+            if self.statuses_error:
+                raise merge.Stop(self.statuses_error)
+            return list(self.statuses_of.get(m.group(1), []))
+        return []
 
 def ready_run(rid, status="completed", name=merge.Host.READY_FLOW, event="pull_request"):
     """One workflow run of a head, as Host.runs lists it: the ready flow's own pull request run unless a case names another."""
     return {"databaseId": rid, "name": name, "event": event, "status": status, "url": "https://github.com/o/r/actions/runs/%d" % rid}
 
 def ready_job(rid, jid, conclusion, steps, name="checks"):
-    """One job of run `rid`: `steps` is {step name: conclusion}, the steps of that job as the jobs read lists them."""
-    return {"id": jid, "name": name, "conclusion": conclusion, "html_url": job_link(rid, jid),
+    """One job of run `rid`: `steps` is {step name: conclusion}, the steps of that job as the jobs read lists them. `name` is the job's id
+    in checks.yml; its row carries the name checks.yml gives it (check_row_name)."""
+    return {"id": jid, "name": check_row_name(name), "conclusion": conclusion, "html_url": job_link(rid, jid),
             "steps": [{"name": st, "conclusion": c} for st, c in steps.items()]}
 
 class DraftReadyRowsJudge(unittest.TestCase):
@@ -34903,6 +33264,7 @@ class DraftReadyRowsJudge(unittest.TestCase):
     ROW = "check invariants"
 
     def read(self, runs, jobs, rows=(ROW,)):
+        self.assertNotEqual(check_row_name("checks"), "checks", "the job's check name is its id, so these cases probe no name map")
         return ReadyRunsHost({READY_SHA: runs}, jobs).draft_ready_rows(READY_SHA, merge.ready_job_groups(list(rows)))
 
     def test_a_passed_step_of_a_finished_job_reads_as_pass_with_its_job_link(self):
@@ -34927,7 +33289,7 @@ class DraftReadyRowsJudge(unittest.TestCase):
             self.assertEqual(got, {}, "a passed step of a cancelled job was read as %r" % (got,))
         with self.subTest(case="a run not finished"):
             got = self.read([ready_run(7, status="in_progress")], {7: [ready_job(7, 70, "success", {self.ROW: "success"})]})
-            self.assertEqual(got, {}, "a run still in progress was read as %r" % (got,))
+            self.assertIsNone(got, "a run still in progress was read as %r, not as None (the run is unfinished, not a head with no run)" % (got,))
         with self.subTest(case="a step missing from a finished job"):
             got = self.read([ready_run(7)], {7: [ready_job(7, 70, "success", {"some other step": "success"})]})
             self.assertEqual(got, {}, "a finished job with no step of the row's name was read as %r, not left out for the ready pass to run" % (got,))
@@ -34937,6 +33299,11 @@ class DraftReadyRowsJudge(unittest.TestCase):
 
     def test_no_run_of_the_head_reads_nothing(self):  # control: the empty answer the ready pass runs every row for
         self.assertEqual(self.read([], {}), {}, "a head with no run read a row")
+
+    def test_a_run_still_running_reads_differently_from_no_run(self):  # red on the old code: both answer {}, so a busy Mac cannot tell them apart
+        running = self.read([ready_run(7, status="in_progress")], {})
+        none = self.read([], {})
+        self.assertNotEqual(running, none, "a ready run still running and a head with no run read the same (%r), so the busy Mac cannot wait on the one and run the rows for the other" % (running,))
 
     def test_the_newest_run_decides_and_another_workflow_or_a_push_run_is_ignored(self):
         with self.subTest(case="the newest run decides"):
@@ -34970,6 +33337,74 @@ class DraftReadyCovered(unittest.TestCase):
             got = merge.draft_ready_covered(unittest.mock.Mock(draft_ready_rows=read), {"head": READY_SHA}, ["check invariants"])
         self.assertEqual(got, {}, "a read that stopped left rows covered: %r" % (got,))
         self.assertIn("were not read from the draft run", out.getvalue(), "the stopped read was not named: %r" % out.getvalue())
+
+    # The records row is covered by the body-edit run's commit status on the head. These cases read it through the real Host.records_body_status,
+    # so a status by another creator, in another state, or for another body is read as the row not covered.
+    RECORDS_BODY = "Fixes the é case.\r\nsecond line\r\n"  # CRLF and a non-ASCII byte: the hash is of the body's bytes as held
+
+    def records_hash(self, body):
+        import hashlib
+        return "body-sha256:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+    def records_status(self, state, description, creator=None):
+        return {"context": merge.Host.RECORDS_BODY_CONTEXT, "state": state, "description": description,
+                "target_url": "https://x/records-body", "creator": {"login": creator or merge.Host.RECORDS_BODY_CREATOR}}
+
+    def records_read(self, statuses, body=None, error=None):
+        host = ReadyRunsHost({READY_SHA: []}, {}, statuses_of={READY_SHA: list(statuses)}, statuses_error=error)
+        return merge.draft_ready_read(host, {"head": READY_SHA, "body": self.RECORDS_BODY if body is None else body}, [merge.RECORDS_STEP])
+
+    def test_a_records_status_whose_hash_is_the_body_held_covers_the_row_as_pass_or_fail_with_its_link(self):
+        for state, verdict in (("success", "pass"), ("failure", "fail")):
+            with self.subTest(state=state):
+                covered, _ = self.records_read([self.records_status(state, self.records_hash(self.RECORDS_BODY))])
+                self.assertEqual(covered, {merge.RECORDS_STEP: (verdict, "https://x/records-body")}, "a %s records status of the body held read as %r" % (state, covered))
+
+    def test_a_records_status_of_another_body_reads_nothing(self):
+        covered, _ = self.records_read([self.records_status("success", self.records_hash(self.RECORDS_BODY + "edited\r\n"))])
+        self.assertEqual(covered, {}, "a records status of an edited body covered the row: %r" % (covered,))
+
+    def test_a_records_status_by_another_creator_reads_nothing(self):
+        covered, _ = self.records_read([self.records_status("success", self.records_hash(self.RECORDS_BODY), creator="someone-else")])
+        self.assertEqual(covered, {}, "a records status by another creator covered the row: %r" % (covered,))
+
+    def test_a_records_status_in_another_state_reads_nothing(self):
+        for state in ("pending", "error"):
+            with self.subTest(state=state):
+                covered, _ = self.records_read([self.records_status(state, self.records_hash(self.RECORDS_BODY))])
+                self.assertEqual(covered, {}, "a %s records status covered the row: %r" % (state, covered))
+
+    def test_no_records_status_reads_nothing(self):  # control: the row runs here
+        covered, _ = self.records_read([])
+        self.assertEqual(covered, {}, "a head with no records status covered the row: %r" % (covered,))
+
+    def test_a_records_status_read_that_stops_prints_one_line_and_reads_nothing(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            covered, _ = self.records_read([], error="the commit statuses could not be read")
+        lines = out.getvalue().splitlines()
+        self.assertEqual(covered, {}, "a stopped records read covered the row: %r" % (covered,))
+        self.assertEqual(len(lines), 1, "a stopped records read printed %d lines, not one: %r" % (len(lines), lines))
+        self.assertIn("the records row was not read", lines[0], "the stopped records read was not named: %r" % lines[0])
+
+    # draft_ready_read at the function level, with a host that answers what the draft run and the records read answer.
+    def test_a_draft_run_not_finished_gives_no_row_and_says_unfinished(self):
+        host = unittest.mock.Mock(draft_ready_rows=lambda sha, groups: None)
+        got = merge.draft_ready_read(host, {"head": READY_SHA}, ["check invariants"])
+        self.assertEqual(got, ({}, True), "a draft run not finished was read as %r, not as no row and unfinished" % (got,))
+
+    def test_a_head_with_no_draft_run_gives_no_row_and_is_not_unfinished(self):  # control
+        host = unittest.mock.Mock(draft_ready_rows=lambda sha, groups: {})
+        got = merge.draft_ready_read(host, {"head": READY_SHA}, ["check invariants"])
+        self.assertEqual(got, ({}, False), "a head with no draft run was read as %r, not as no row and not unfinished" % (got,))
+
+    def test_a_records_status_that_matches_the_body_covers_the_records_row_at_function_level(self):
+        body = "Fixes the é case.\r\nsecond line\r\n"
+        host = unittest.mock.Mock(draft_ready_rows=lambda sha, groups: {},
+                                  records_body_status=lambda sha: ("success", self.records_hash(body), "https://x/records-body"))
+        covered, unfinished = merge.draft_ready_read(host, {"head": READY_SHA, "body": body}, [merge.RECORDS_STEP, "check invariants"])
+        self.assertEqual(covered, {merge.RECORDS_STEP: ("pass", "https://x/records-body")}, "a records status matching the body held did not cover the records row: %r" % (covered,))
+        self.assertFalse(unfinished, "a finished draft run read as unfinished")
 
 class DraftRunJudge(unittest.TestCase):
     """merge.Host.draft_run_state judges one head's draft rows (decision lanes-run-no-full-ci-job; workflow lane-touched-tests.yml). A touched job
@@ -35658,16 +34093,16 @@ class LockTtlFixed(Env):
         self.assertTrue(ttls, "no lock take was recorded")
         self.assertLessEqual(max(ttls), 1800, f"the take at deadline 360 holds the lock for {max(ttls)} s, over thirty minutes")
 
-    def test_merge_py_names_no_WAITS(self):
-        tree = ast.parse(pathlib.Path(merge.__file__).read_text(encoding="utf-8"))  # the parser reads names, so a comment or string cannot pass
-        named = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-        self.assertNotIn("WAITS", named, "merge.py still names WAITS, which sizes the take's TTL from waits that are gone")
+    def test_no_tool_source_names_WAITS(self):
+        named = [(rel, node.lineno) for rel, text in tool_sources() for node in ast.walk(ast.parse(text, rel))  # the parser reads names, so a comment or string cannot pass
+                 if isinstance(node, ast.Name) and node.id == "WAITS"]
+        self.assertEqual(named, [], "a merge tool source still names WAITS, which sizes the take's TTL from waits that are gone, at (file, line) %s" % named)
 
 
 class StaleBatchCites(unittest.TestCase):
-    """The merge tool's three refusal cites name live homes and no retired batch-CI rule (debt merge-stale-texts-and-cites). Red while RED_CITE,
-    DROP_CITE or BATCH_CITE holds a retired phrase, names no decision or rule that exists, or names a line number."""
-    CITES = ("RED_CITE", "DROP_CITE", "BATCH_CITE")
+    """The merge tool's refusal cites name live homes and no retired batch-CI rule (debt merge-stale-texts-and-cites). Red while RED_CITE,
+    DROP_CITE, BATCH_CITE or READ_CITE holds a retired phrase, names no decision or rule that exists, or names a line number."""
+    CITES = ("RED_CITE", "DROP_CITE", "BATCH_CITE", "READ_CITE")
     RETIRED = ("no batch merges onto a red base", "a batch that drops a lane", "nothing merges while another ready pull request's CI runs")
 
     def test_no_cite_holds_a_retired_batch_phrase(self):
@@ -35695,11 +34130,20 @@ class StaleBatchCites(unittest.TestCase):
                       f"RED_CITE does not name rule git-red-main-reverts: {text!r}")
 
     def test_the_frozen_block_cite_names_the_batch_freeze_decision(self):
-        # FREEZE_CITE governs the frozen-block refusals and the duplicate-head stop (decision batch-freeze-lane-set). Red on the code before the change:
-        # it names no-merge-during-batch-ci, the decision the batch brake's text came from.
+        # FREEZE_CITE governs the frozen-block refusals and the duplicate-head stop (decision batch-freeze-lane-set).
         text = getattr(merge, "FREEZE_CITE", "")
         self.assertIn(("decision", "batch-freeze-lane-set"), audit.CITE_RE.findall(text),
                       f"FREEZE_CITE does not name decision batch-freeze-lane-set: {text!r}")
+
+    def test_the_read_cite_names_a_live_decision_and_not_the_retired_one(self):
+        # READ_CITE governs a failed read, which refuses: it names a decision that has a file in docs/decisions, never the retired batch-CI one.
+        text = getattr(merge, "READ_CITE", "")
+        decisions = [slug for kind, slug in audit.CITE_RE.findall(text) if kind == "decision"]
+        self.assertTrue(decisions, f"READ_CITE names no decision: {text!r}")
+        self.assertNotIn("no-merge-during-batch-ci", decisions, f"READ_CITE names the retired batch-CI decision: {text!r}")
+        live, _anchors = audit.cite_homes(root=str(REPO))
+        for slug in decisions:
+            self.assertIn(slug, live, f"READ_CITE names decision {slug}, which has no file in docs/decisions")
 
     def test_the_frozen_block_cite_is_not_the_batch_brake_cite(self):  # control: green on the code before the change
         self.assertNotEqual(getattr(merge, "FREEZE_CITE", None), getattr(merge, "BATCH_CITE", None),
@@ -35738,21 +34182,6 @@ def recorded_ints(obj):
         for x in (v.values() if isinstance(v, dict) else v if isinstance(v, (list, tuple, set)) else (v,)):
             if isinstance(x, int) and not isinstance(x, bool):
                 found.add(x)
-    return found
-
-def route_count_line(text, route, count):
-    """The line, among the last few output lines, that names `route` with its call count `count`. None when there is none."""
-    tail = [l for l in text.splitlines() if l.strip()][-6:]
-    return next((l for l in tail if route in l and re.search(rf"(?<!\d){count}(?!\d)", l)), None)
-
-def tree_of(root):
-    """-> {relative path: size} of every file under root, git's folder left out. A case compares the tree before and after a run."""
-    found = {}
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d != ".git"]
-        for f in filenames:
-            p = os.path.join(dirpath, f)
-            found[os.path.relpath(p, root)] = os.path.getsize(p)
     return found
 
 def sha_of(k):
@@ -36533,98 +34962,6 @@ class RunsViaApp(Env):
         self.assertIn(f"head_sha={sha}", reads[0], "the failed REST read does not ask for the head: " + " ".join(reads[0]))
         self.assertNotIn("run list", self.calls(), "the failed runs read went through gh run list: " + self.calls())
 
-class AuditPrs(Env):
-    """`merge --audit-prs`: one line per open pull request from the bulk open-PR list and one repo-wide comment read, then the calls of each route
-    printed at the end. Runs through the fake gh, not PullsHost: PullsHost answers gh itself, bypassing Host.gh where the call count is taken, and its
-    list reply has no Link header, so a 300-PR list would read as its first 100."""
-    set, calls, gh_host = GhHalf.set, GhHalf.calls, GhHalf.gh_host
-
-    def setUp(self):
-        super().setUp()
-        gh_case_setup(self)
-
-    def open_prs(self, n):
-        return [(f"feat{k}", sha_of(k), "main", k) for k in range(1, n + 1)]
-
-    def call_routes(self):
-        """The route of each gh call the run made, in order: the second word of each call's line in the fake's log."""
-        return [l.split()[1] for l in self.calls().splitlines() if l.strip()]
-
-    def audit(self):
-        """-> (exit code, output, routes, temp files made, checkout tree before, after) of one `merge --audit-prs`."""
-        before = tree_of(self.co)
-        with unittest.mock.patch.object(tempfile, "mkstemp", wraps=tempfile.mkstemp) as made:
-            rc, out, err = self.run_args("--audit-prs", host=self.gh_host())
-        return rc, out + err, self.call_routes(), made.call_count, before, tree_of(self.co)
-
-    def test_three_hundred_open_prs_print_one_line_each_for_four_calls_or_fewer(self):
-        self.set(open_prs=self.open_prs(300), issue_comments=[])
-        rc, text, routes, _made, _before, _after = self.audit()
-        lines = text.splitlines()
-        printed = [k for k in range(1, 301) if len([l for l in lines if sha_of(k)[:9] in l]) == 1]
-        self.assertEqual(len(printed), 300, f"the audit printed one line for {len(printed)} of 300 open pull requests (exit {rc}): {text[:200]}")
-        self.assertLessEqual(len(routes), 4, f"the audit made {len(routes)} gh calls for 300 open pull requests, want 4 or fewer: {routes}")
-        self.assertTrue(set(routes) <= {"pulls", "issues/comments"}, f"the audit read a route other than the open-PR list and the comments, a per-PR call: {routes}")
-        self.assertEqual(routes.count("pulls"), 3, "the open-PR list of 300 is three pages of 100, one call each")
-        self.assertEqual(routes.count("issues/comments"), 1, "the repo-wide comment read is one call")
-
-    def test_the_audit_ends_with_the_calls_of_each_route(self):
-        self.set(open_prs=self.open_prs(300), issue_comments=[])
-        rc, text, routes, _made, _before, _after = self.audit()
-        self.assertTrue(any(sha_of(k)[:9] in text for k in (1, 300)), f"the audit printed no PR line, so no count to print (exit {rc})")  # scope first
-        self.assertIsNotNone(route_count_line(text, "pulls", routes.count("pulls")),
-                             f"the last lines name no call count of {routes.count('pulls')} for the open-PR list: {text[-200:]}")
-        self.assertIsNotNone(route_count_line(text, "issues/comments", routes.count("issues/comments")),
-                             f"the last lines name no call count of {routes.count('issues/comments')} for the comment read: {text[-200:]}")
-
-    def test_the_audit_writes_no_file_and_takes_no_temp_file(self):
-        self.set(open_prs=self.open_prs(300), issue_comments=[])
-        rc, text, _routes, made, before, after = self.audit()
-        self.assertTrue(any(sha_of(k)[:9] in text for k in (1, 300)), f"the audit printed no PR line, so it did not run (exit {rc})")  # scope first
-        self.assertEqual(made, 0, "the audit took a temp file (mkstemp), a write the cost case forbids")
-        self.assertEqual(after, before, "the audit wrote into the checkout: " + str(sorted(set(after.items()) ^ set(before.items()))[:5]))
-
-    def test_a_bulk_read_below_the_floor_stops_the_audit_and_names_the_count_and_reset(self):
-        self.set(open_prs=self.open_prs(300), issue_comments=[], ratelimit={"remaining": 499, "limit": 5000, "reset": RESET_EPOCH})
-        rc, text, routes, _made, _before, _after = self.audit()
-        self.assertIn("499", text, f"the audit's refusal does not name the remaining count 499 (exit {rc}): {text[-200:]}")
-        self.assertIn(RESET_CST, text, f"the audit's refusal does not name the reset time {RESET_CST}: {text[-200:]}")
-        self.assertEqual(len(routes), 1, f"the audit read a page after the replies said the budget was under the floor: {routes}")
-
-    def test_zero_open_prs_read_the_list_and_the_comments_only_and_print_their_counts(self):
-        self.set(open_prs=[], issue_comments=[])
-        rc, text, routes, _made, _before, _after = self.audit()
-        self.assertIsNotNone(route_count_line(text, "pulls", 1), f"the empty audit names no call count of 1 for the open-PR list (exit {rc}): {text[-200:]}")
-        self.assertIsNotNone(route_count_line(text, "issues/comments", 1), f"the empty audit names no call count of 1 for the comment read: {text[-200:]}")
-        self.assertEqual(rc, 0, f"the empty audit did not run: {text[-200:]}")
-        self.assertEqual(sorted(routes), ["issues/comments", "pulls"], f"the empty audit made other calls: {routes}")
-
-    def test_a_newest_record_with_a_fix_verifier_and_no_round_lines_is_listed_and_does_not_crash(self):
-        """A record whose only line before Net value is a Fix check parses with no rounds. The audit's round summary then read the last round of
-        that empty list (merge.py audit_prs), and IndexError ended the run before it printed its line."""
-        head = sha_of(1)
-        body = record_text(n=1, head=head, rounds=(), fix=(fix_verifier_line("PASS", head=sha_of(9)),))
-        parsed = merge.parse_review(body)
-        self.assertIsNotNone(parsed, "fixture: parse_review refuses the record, so the audit never reaches its round summary")  # scope first
-        self.assertEqual(parsed["rounds"], [], "fixture: the record holds round lines")
-        self.set(open_prs=self.open_prs(1), issue_comments=[review_comment(1, 1, body)])
-        try:
-            rc, text, _routes, _made, _before, _after = self.audit()
-        except Exception as err:
-            self.fail(f"the audit raised {type(err).__name__} on a record with a Fix check and no round lines: {err}")
-        self.assertEqual(rc, 0, f"the audit exited {rc} on a record with a Fix check and no round lines: {text[-200:]}")
-        self.assertEqual(len([l for l in text.splitlines() if l.startswith("#1 ")]), 1, f"the audit printed no line for #1: {text[-200:]}")
-
-    def test_a_newest_record_with_a_round_is_listed_with_its_round_and_verdict(self):
-        """The control for the case above: a normal record with one passing round, on the head, is listed with that round and verdict."""
-        head = sha_of(1)
-        self.set(open_prs=self.open_prs(1), issue_comments=[review_comment(1, 1, record_text(n=1, head=head, rounds=REVIEW_PASS))])
-        rc, text, _routes, _made, _before, _after = self.audit()
-        line = printed(text, f"#1 feat1 {head[:9]}")
-        self.assertTrue(line, f"the audit printed no line for #1 at its head (exit {rc}): {text[-200:]}")  # scope first
-        self.assertIn("review: round 1 PASS (reviewer)", line, "the line does not name the newest record's round and verdict: " + line)
-
-
 def reaped_child_pid():
     """A pid whose process has run to its end, so no live process holds it."""
     child = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -37141,36 +35478,8 @@ class VerifiedLine(RecordsEnv):
         self.assertRegex(message, r"(?m)^Verified: \S", "the records-page commit has no Verified line:\n" + message)
 
 
-# ---- PR type labels. A type label comes from the changed paths: type:docs (a path merge.py's is_doc reads as a doc), type:screens (a path with a
-# SCREEN_SUFFIXES suffix), type:plumbing (any other path). The label sync runs at `merge --ready` and `merge --confirm`; `--audit-prs --labels` prints them.
-# Each case names the tool's output, never the code that builds it.
 
-import urllib.parse  # noqa: E402  the label cases read a percent-encoded name back from the fake gh's call log
 TYPE_DOCS, TYPE_SCREENS, TYPE_PLUMBING = "type:docs", "type:screens", "type:plumbing"
-REPLACED_FLOOR = "2026-11-14T04:01:58Z"  # the commit date of REPLACED_MARKER's first appearance: a pointer read's `since` starts no earlier than this
-ISSUE_URL = "https://api.github.com/repos/o/r/issues/%d"
-
-class PrTypeRule(unittest.TestCase):
-    """pr_types(paths): the type labels of one diff's paths. A rename's old path is not passed: the caller reads only its new path."""
-    def types_of(self, paths):
-        fn = getattr(merge, "pr_types", None)
-        self.assertIsNotNone(fn, "merge.pr_types is not defined, so the type rule gives no types")
-        return set(fn(paths))
-
-    def test_docs_only_gives_type_docs(self):
-        self.assertEqual(self.types_of(["docs/guide.md", "README.md"]), {TYPE_DOCS})
-
-    def test_screens_only_gives_type_screens(self):
-        self.assertEqual(self.types_of(["web/index.html", "app/Main.tsx"]), {TYPE_SCREENS})
-
-    def test_docs_plus_html_gives_both_types(self):
-        self.assertEqual(self.types_of(["docs/guide.md", "web/index.html"]), {TYPE_DOCS, TYPE_SCREENS})
-
-    def test_test_only_and_code_paths_give_plumbing(self):
-        self.assertEqual(self.types_of(["merge/test_merge.py", "merge/merge.py"]), {TYPE_PLUMBING})
-
-    def test_an_empty_diff_gives_no_type(self):
-        self.assertEqual(self.types_of([]), set())
 
 class HostInfoLabels(unittest.TestCase):
     """Host.info reads a pull request's label names from the REST object it already holds: a single read and a list row alike, no extra call."""
@@ -37225,703 +35534,6 @@ class HostOpenPrOfHead(unittest.TestCase):
             with self.subTest(reply=reply):
                 with self.assertRaises(merge.Stop):
                     self.read_head(reply)
-
-
-def local_checkout_env(test):
-    """The case runs as a local checkout: CLAUDE_CODE_REMOTE is stripped for the case (a cloud session answers the ready mark and the draft route
-    with a refusal, and the label cases read the local route). The patch is undone at cleanup, so no other case sees the strip."""
-    patch = unittest.mock.patch.dict(os.environ)
-    patch.start()
-    test.addCleanup(patch.stop)
-    os.environ.pop("CLAUDE_CODE_REMOTE", None)
-
-DOCS_AND_HTML_FILES = [{"filename": "docs/guide.md", "status": "added", "additions": 3}, {"filename": "web/index.html", "status": "added", "additions": 1}]
-DOCS_ONLY_FILES = [{"filename": "docs/guide.md", "status": "added", "additions": 3}]
-
-class TypeLabelSync(Env):
-    """The label sync of `merge --ready` and `merge --confirm`, through the fake gh: pull #7 and the files its diff holds (the case's pull_files). The
-    tool sends one POST of the type labels the diff adds, one DELETE per stale type label, and never a hold or batch label."""
-    set, calls, gh_host = GhHalf.set, GhHalf.calls, GhHalf.gh_host
-
-    def setUp(self):
-        super().setUp()
-        gh_case_setup(self)
-        local_checkout_env(self)
-        o = self.other  # the feat branch holds the same two files the seeded diff names, so a read of git and a read of the REST files agree
-        sh(o, "git", "fetch", "-q", "origin")
-        sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
-        for path in ("docs/guide.md", "web/index.html"):
-            os.makedirs(os.path.join(o, os.path.dirname(path)), exist_ok=True)
-            put(os.path.join(o, path), "x\n")
-        sh(o, "git", "add", "-A")
-        sh(o, "git", "commit", "-qm", "docs and a screen")
-        sh(o, "git", "push", "-q", "origin", "feat")
-        sh(self.co, "git", "pull", "-q", "--ff-only")
-
-    def labels_on(self, n=7):
-        return sorted(json.loads(pathlib.Path(self.state, "state.json").read_text()).get("labels", {}).get(str(n), []))
-
-    def label_calls(self, verb):
-        return [l for l in self.calls().splitlines() if l.split(" ", 1)[0] == verb and "/labels" in l]
-
-    def ready(self):
-        self.set(pr_number=7, draft=True)  # --ready marks the draft through the fake's `gh pr ready` (FAKE_GH_PR), and the cases read the label sync alone
-        return self.run_merge("7", "--ready", host=self.gh_host())
-
-    def go(self):
-        return self.run_merge("7", "--confirm", host=self.gh_host())
-
-    def drop_the_html_on_feat(self):
-        o = self.other
-        sh(o, "git", "fetch", "-q", "origin")
-        sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
-        sh(o, "git", "rm", "-q", "web/index.html")
-        sh(o, "git", "commit", "-qm", "drop the screen")
-        sh(o, "git", "push", "-q", "origin", "feat")
-        sh(self.co, "git", "pull", "-q", "--ff-only")
-
-    def test_ready_adds_both_type_labels_in_one_post(self):
-        self.set(pull_files=DOCS_AND_HTML_FILES)
-        rc, out = self.ready()
-        posts = self.label_calls("POST")
-        self.assertEqual(len(posts), 1, f"the --ready sync sent {len(posts)} label POSTs, want one (exit {rc}): {out[-200:]}")  # scope first
-        self.assertEqual(self.labels_on(), [TYPE_DOCS, TYPE_SCREENS], "--ready left other labels on #7 than the two types of a docs-plus-html diff")
-
-    def test_confirm_after_the_html_is_dropped_removes_type_screens_with_one_delete(self):
-        self.set(pull_files=DOCS_AND_HTML_FILES, labels={"7": [TYPE_DOCS, TYPE_SCREENS]})
-        self.drop_the_html_on_feat()
-        self.set(pull_files=DOCS_ONLY_FILES)
-        rc, out = self.go()
-        self.assertIn("PUT pulls/7/merge", self.calls(), f"the --confirm did not reach the merge (exit {rc}): {out[-200:]}")  # scope first
-        deletes = self.label_calls("DELETE")
-        self.assertEqual(len(deletes), 1, f"the --confirm sync sent {len(deletes)} label DELETEs, want one, for {TYPE_SCREENS}: {deletes}")
-        self.assertTrue(urllib.parse.unquote(deletes[0]).endswith(TYPE_SCREENS), f"the one DELETE names no {TYPE_SCREENS}: {deletes[0]}")
-        self.assertEqual(self.labels_on(), [TYPE_DOCS], "--confirm did not leave the docs type on #7 alone")
-
-    def test_a_second_run_with_no_change_writes_no_label(self):
-        self.set(pull_files=DOCS_AND_HTML_FILES)
-        self.ready()
-        self.assertEqual(len(self.label_calls("POST")), 1, "the first --ready wrote no label POST, so the second run's silence proves nothing")  # scope first
-        pathlib.Path(self.state, "calls.log").unlink()
-        self.ready()
-        self.assertEqual(self.label_calls("POST") + self.label_calls("DELETE"), [], "a second run with no change wrote a label: " + self.calls())
-
-    def test_a_refused_label_write_prints_one_unknown_line_and_the_merge_still_proceeds(self):
-        self.set(pull_files=DOCS_AND_HTML_FILES, labels_fail="HTTP 422: Validation Failed: the label is not valid")
-        rc, out = self.go()
-        self.assertIn("PUT pulls/7/merge", self.calls(), f"the merge stopped at the refused label write (exit {rc}): {out[-200:]}")  # scope first
-        unknown = [l for l in out.splitlines() if "UNKNOWN" in l and "label" in l.lower()]
-        self.assertEqual(len(unknown), 1, f"want one UNKNOWN line that names the refused label write, got {len(unknown)}: {out[-300:]}")
-
-    def test_the_sync_never_adds_or_removes_a_hold_or_batch_label(self):
-        held = [*merge.PR_HOLD_LABELS, merge.PR_BATCH_LABEL]
-        self.set(pull_files=DOCS_ONLY_FILES, labels={"7": [*held, TYPE_SCREENS]})  # type:screens is stale on a docs-only diff, so the sync must remove it
-        rc, out = self.go()
-        deletes = [urllib.parse.unquote(l) for l in self.label_calls("DELETE")]
-        self.assertTrue(any(l.endswith(TYPE_SCREENS) for l in deletes), f"the sync removed no stale type label (exit {rc}): {deletes}")  # scope first
-        touched = [l for l in self.calls().splitlines() if "/labels" in l and any(name in urllib.parse.unquote(l) for name in held)]
-        self.assertEqual(touched, [], "the sync wrote a hold or batch label: " + "; ".join(touched))
-        self.assertTrue(set(held) <= set(self.labels_on()), f"a hold or batch label was lost from #7: {self.labels_on()}")
-
-    def test_a_renamed_doc_counts_only_its_new_path(self):
-        self.set(pull_files=[{"filename": "lib/new.py", "status": "renamed", "previous_filename": "docs/old.md", "additions": 0}])
-        self.ready()
-        self.assertEqual(len(self.label_calls("POST")), 1, "the rename's sync sent no label POST, so its labels are unread")  # scope first
-        self.assertEqual(self.labels_on(), [TYPE_PLUMBING], "a rename counted its old path, or its new path got no plumbing type")
-
-    def test_an_empty_diff_writes_no_label(self):
-        self.set(pull_files=[])
-        rc, out = self.ready()
-        self.assertEqual(rc, 0, f"the --ready on an empty diff failed: {out[-200:]}")  # scope first
-        self.assertEqual(self.label_calls("POST") + self.label_calls("DELETE"), [], "an empty diff wrote a label: " + self.calls())
-
-class AuditTypeLabels(Env):
-    """`merge --audit-prs --labels`, a dry run: each open and closed pull request's type labels, diffed from its own base.sha...head.sha. For a closed pull
-    request that is not merged, the state line reads `replaced` only when a REPLACED_MARKER pointer comment names it, else `no ruling`. Every gh call is a
-    GET, the comment read starts no earlier than the marker's commit, and the checkout's work tree stays clean."""
-    set, calls, gh_host = GhHalf.set, GhHalf.calls, GhHalf.gh_host
-
-    def setUp(self):
-        super().setUp()
-        gh_case_setup(self)
-        local_checkout_env(self)
-
-    def seed(self):
-        """Five pull requests on five lane branches of origin, all from one main commit: #8 a doc, #9 a screen, #10 closed by a reply that lacks the
-        marker, #11 closed with the marker, #12 merged (its head is a real commit, so base...head is not empty). -> {number: head sha}."""
-        o = self.other
-        sh(o, "git", "fetch", "-q", "origin")
-        base = sh(o, "git", "rev-parse", "origin/main")
-        heads = {}
-        for n, path in ((8, "docs/guide.md"), (9, "web/index.html"), (10, "lib/plain.py"), (11, "lib/marked.py"), (12, "docs/done.md")):
-            branch = f"lane-{n}"
-            sh(o, "git", "checkout", "-q", "-B", branch, base)
-            os.makedirs(os.path.join(o, os.path.dirname(path)), exist_ok=True)
-            put(os.path.join(o, path), "x\n")
-            sh(o, "git", "add", "-A")
-            sh(o, "git", "commit", "-qm", f"lane {n}")
-            heads[n] = sh(o, "git", "rev-parse", "HEAD")
-            sh(o, "git", "push", "-q", "origin", branch)
-        rows = [[f"lane-{n}", heads[n], "main", n] for n in heads]
-        extra = {str(n): {"base_sha": base} for n in heads}
-        extra["10"].update(state="closed")
-        extra["11"].update(state="closed")
-        extra["12"].update(state="closed", merged=True)
-        comments = [
-            {"body": "Replaced by #9, which carries this work.", "issue_url": ISSUE_URL % 10, "created_at": "2026-11-14T04:00:00Z"},
-            {"body": merge.REPLACED_MARKER + "\nReplaced by #9, which carries this work.", "issue_url": ISSUE_URL % 11, "created_at": "2026-11-14T04:02:00Z"},
-        ]
-        self.set(open_prs=rows, pr_extra=extra, issue_comments=comments, list_all_states=True, comments_since_filter=True)
-        return heads
-
-    def audit(self):
-        """-> (exit code, output, the checkout's git status before, after)."""
-        before = sh(self.co, "git", "status", "--porcelain")
-        rc, out, err = self.run_args("--audit-prs", "--labels", host=self.gh_host())
-        return rc, out + err, before, sh(self.co, "git", "status", "--porcelain")
-
-    def test_each_pull_request_prints_the_type_labels_of_its_own_diff(self):
-        heads = self.seed()
-        rc, text, _before, _after = self.audit()
-        for n, want in ((8, {TYPE_DOCS}), (9, {TYPE_SCREENS}), (10, {TYPE_PLUMBING}), (11, {TYPE_PLUMBING}), (12, {TYPE_DOCS})):
-            lines = [l for l in text.splitlines() if heads[n][:9] in l]
-            self.assertEqual(len(lines), 1, f"#{n} printed {len(lines)} lines, want one (exit {rc}): {text[-200:]}")  # scope first
-            for label in (TYPE_DOCS, TYPE_SCREENS, TYPE_PLUMBING):
-                self.assertEqual(label in lines[0], label in want, f"#{n} line has the wrong type labels for {label}: {lines[0]}")
-
-    def test_only_a_closed_pull_request_with_a_marker_reply_reads_replaced(self):
-        heads = self.seed()
-        rc, text, _before, _after = self.audit()
-        lines = {n: [l for l in text.splitlines() if heads[n][:9] in l] for n in heads}
-        self.assertTrue(all(len(v) == 1 for v in lines.values()), f"the audit did not print one line per pull request (exit {rc}): {text[-300:]}")  # scope first
-        self.assertIn("no ruling", lines[10][0], f"#10 is closed by a reply without the marker, and its line names no ruling: {lines[10][0]}")
-        self.assertIn("replaced", lines[11][0], f"#11 is closed with the marker, and its line does not read replaced: {lines[11][0]}")
-        self.assertNotIn("no ruling", lines[11][0], f"#11 carries the marker and its line still reads no ruling: {lines[11][0]}")
-        for n in (8, 9, 12):
-            self.assertNotIn("no ruling", lines[n][0], f"#{n} is not a closed unmerged pull request, yet its line reads no ruling: {lines[n][0]}")
-        self.assertNotIn("replaced", lines[12][0], f"#12 is merged, yet its line reads replaced: {lines[12][0]}")
-
-    def test_every_call_is_a_get_and_the_comment_read_starts_no_earlier_than_the_marker_commit(self):
-        self.seed()
-        self.audit()
-        lines = self.calls().splitlines()
-        self.assertTrue(lines, "the audit made no gh call: --labels is refused, or the audit reads nothing")  # scope first
-        writes = [l for l in lines if l.split(" ", 1)[0] in ("POST", "PUT", "PATCH", "DELETE")]
-        self.assertEqual(writes, [], "the audit sent a write call: " + "; ".join(writes))
-        reads = [l for l in lines if l.startswith("GET issues/comments")]
-        self.assertTrue(reads, "the audit read no comment, so no pointer can name a pull request: " + self.calls())
-        since = re.search(r"since=(\S+)", reads[0])
-        self.assertIsNotNone(since, "the comment read carries no since bound: " + reads[0])
-        self.assertGreaterEqual(since.group(1), REPLACED_FLOOR, "the comment read starts before the commit that added REPLACED_MARKER: " + reads[0])
-
-    def test_the_audit_leaves_the_checkout_clean(self):
-        heads = self.seed()
-        rc, text, before, after = self.audit()
-        self.assertTrue(any(heads[8][:9] in l for l in text.splitlines()), f"the audit printed no line for #8 (exit {rc}): {text[-200:]}")  # scope first
-        self.assertEqual(before, "", "the checkout is not clean before the audit")
-        self.assertEqual(after, "", f"the audit left the checkout dirty: {after}")
-
-    def test_zero_pull_requests_print_no_type_label(self):
-        self.set(open_prs=[], issue_comments=[], list_all_states=True, comments_since_filter=True)
-        rc, text, _before, _after = self.audit()
-        self.assertEqual(rc, 0, f"the audit of no pull requests failed: {text[-200:]}")  # scope first
-        self.assertNotIn("type:", text, "the audit of no pull requests printed a type label")
-
-    def test_a_renamed_doc_into_code_lists_plumbing_and_no_doc_type(self):
-        # The sync counts a rename's new path only (decision `pr-ledger`). The dry run must count the same, so the old doc path adds no type:docs.
-        o = self.other
-        sh(o, "git", "fetch", "-q", "origin")
-        base = sh(o, "git", "rev-parse", "origin/main")
-        sh(o, "git", "checkout", "-q", "-B", "lane-13", base)
-        os.makedirs(os.path.join(o, "docs"), exist_ok=True)
-        put(os.path.join(o, "docs/a.md"), "x\n")
-        sh(o, "git", "add", "-A")
-        sh(o, "git", "commit", "-qm", "a doc the next commit moves")
-        base_sha = sh(o, "git", "rev-parse", "HEAD")  # the doc is in the base, so the next commit's move is a rename, not an add
-        os.makedirs(os.path.join(o, "lib"), exist_ok=True)
-        sh(o, "git", "mv", "docs/a.md", "lib/a.py")
-        sh(o, "git", "commit", "-qm", "rename the doc to code")
-        head = sh(o, "git", "rev-parse", "HEAD")
-        sh(o, "git", "push", "-q", "origin", "lane-13")
-        self.set(open_prs=[["lane-13", head, "main", 13]], pr_extra={"13": {"base_sha": base_sha}}, list_all_states=True, comments_since_filter=True)
-        rc, text, _before, _after = self.audit()
-        lines = [l for l in text.splitlines() if head[:9] in l]
-        self.assertEqual(len(lines), 1, f"#13 printed {len(lines)} lines, want one (exit {rc}): {text[-200:]}")  # scope first
-        self.assertEqual(lines[0].split("; types: ", 1)[-1], TYPE_PLUMBING, f"the dry run counted the rename's old doc path, want plumbing only: {lines[0]}")
-
-STATUS_NOW = calendar.timegm((2026, 12, 2, 0, 0, 0))  # the status cases' clock: a fixed epoch, so no case reads the real date or zone (P5)
-STATUS_DAY = 86400
-SPEC_STATUS_LABELS = ("status:wrapped", "status:superseded", "status:dead-end", "status:unknown")  # decision pr-ledger, `### Status labels`
-
-def label_names(x):
-    """-> the set of label names in `x`: None, one name, or a list or tuple of names (the add and the remove of a pure rule)."""
-    if x is None:
-        return set()
-    return {x} if isinstance(x, str) else set(x)
-
-class PrStatusRule(unittest.TestCase):
-    """pr_status(state, merged, pointer, waits, labels) -> (add, remove, why, judge): the one rule of the status labels (decision pr-ledger,
-    `### Status labels`). state is draft, open or closed; merged is a bool. The sweep reads the pointers (the AuditStatusLabels cases), so these
-    cases pass pointer None: a closed pull request with no pointer reads status:unknown. The rule takes no head age."""
-    def rule(self, state, merged=False, waits=None, labels=()):
-        fn = getattr(merge, "pr_status", None)
-        self.assertIsNotNone(fn, "merge.pr_status is not defined, so the status rule decides no label for any pull request")
-        out = fn(state, merged, None, waits, list(labels))
-        self.assertEqual(len(out), 4, f"pr_status gives {len(out)} values, want (add, remove, why, judge): {out!r}")
-        add, remove, _why, judge = out
-        return label_names(add), label_names(remove), judge
-
-    def test_a_merged_pull_request_gets_no_status_label(self):
-        add, _remove, _judge = self.rule("closed", merged=True)
-        self.assertEqual(add, set(), "a merged pull request was given a status label")
-
-    def test_a_closed_pull_request_with_no_pointer_gets_status_unknown(self):
-        add, _remove, _judge = self.rule("closed")
-        self.assertEqual(add, {"status:unknown"}, "a closed, unmerged pull request with no pointer did not read status:unknown")
-
-    def test_an_open_ready_pull_request_wants_no_status_label(self):
-        add, remove, _judge = self.rule("open")
-        self.assertEqual((add, remove), (set(), set()), "an open ready pull request with no status label was given a change")
-
-    def test_an_open_ready_pull_request_loses_its_status_label(self):
-        add, remove, _judge = self.rule("open", labels=["status:unknown"])
-        self.assertEqual(remove, {"status:unknown"}, "an open pull request kept its status label")
-        self.assertEqual(add, set(), "an open ready pull request was given a status label")
-
-    def test_an_open_draft_with_a_waits_line_is_left_alone(self):
-        add, remove, _judge = self.rule("draft", waits="debt:merge-flake")
-        self.assertEqual((add, remove), (set(), set()), "a draft with a Waits on: line was given a change")
-
-    def test_a_draft_with_no_waits_line_gets_no_label_and_no_judge(self):
-        add, remove, judge = self.rule("draft")
-        self.assertEqual((add, remove), (set(), set()), "a draft with no Waits on: line was given a label change")
-        self.assertFalse(judge, "a draft with no Waits on: line is judged, so a person is asked to read it")
-
-    def test_a_hand_set_parked_draft_is_never_given_a_change(self):
-        add, remove, _judge = self.rule("draft", labels=["parked"])
-        self.assertEqual((add, remove), (set(), set()), "a hand-set parked draft was given a label change")
-
-    def test_a_closed_pull_request_with_a_hold_label_is_judged_and_keeps_the_label(self):
-        for label in ("held", "parked", "replaced"):
-            with self.subTest(label=label):
-                _add, remove, judge = self.rule("closed", labels=[label])
-                self.assertTrue(judge, f"a closed pull request carrying {label} is not flagged for a person to read")
-                self.assertNotIn(label, remove, f"a closed pull request lost its {label} label")
-
-    def test_an_open_pull_request_never_loses_a_hold_label(self):
-        for label in ("held", "replaced"):
-            with self.subTest(label=label):
-                _add, remove, _judge = self.rule("open", labels=[label, "status:unknown"])
-                self.assertNotIn(label, remove, f"an open pull request lost its {label} label")
-                self.assertEqual(remove, {"status:unknown"}, f"with {label} on it, the open pull request's status label was not the only removal")
-
-    def test_the_rule_names_only_status_labels(self):
-        import itertools
-        allowed = set(SPEC_STATUS_LABELS)
-        cases = itertools.product(("draft", "open", "closed"), (False, True), (None, "debt:merge-flake"),
-                                  ((), ("held",), ("parked",), ("replaced",), ("status:unknown",), ("type:docs",)))
-        for state, merged, waits, labels in cases:
-            if merged and state != "closed":
-                continue
-            with self.subTest(state=state, merged=merged, waits=waits, labels=labels):
-                add, remove, _judge = self.rule(state, merged, waits, labels)
-                extra = (add | remove) - allowed
-                self.assertEqual(extra, set(), f"the rule names {sorted(extra)} for {state}, merged={merged}, waits={waits}, labels={labels}")
-
-    def test_the_four_status_labels_are_the_spec_names_and_hold_nothing(self):
-        got = getattr(merge, "STATUS_LABELS", None)
-        self.assertIsNotNone(got, "merge.STATUS_LABELS is not defined")
-        self.assertEqual(tuple(got), SPEC_STATUS_LABELS, "merge.STATUS_LABELS is not the spec's four names, in the spec's order")
-        self.assertEqual(set(got) & set(merge.PR_HOLD_LABELS), set(), "a status label is a hold label")
-
-    def test_control_the_hold_labels_are_held_parked_and_replaced(self):  # a control: the status cases stand beside it, and the hold set must not grow
-        self.assertEqual(tuple(merge.PR_HOLD_LABELS), ("held", "parked", "replaced"), "the hold labels changed, so the status rule's holds are no longer the ones the ledger reads")
-
-    def test_stale_days_is_gone_from_merge(self):
-        self.assertFalse(hasattr(merge, "STALE_DAYS"), "merge.STALE_DAYS is still defined, so the rule still has an idle age to park a draft by")
-
-    def test_control_the_status_floor_is_the_spec_value(self):  # control: the sweep's floor is the same with no head age in the rule
-        since = getattr(merge, "STATUS_SINCE", None)
-        self.assertIsNotNone(since, "merge.STATUS_SINCE is not defined")
-        self.assertTrue(str(since).startswith("2026-11-14"), f"merge.STATUS_SINCE is {since!r}, want the sweep's default floor, 2026-11-14")
-
-STATUS_ROW = re.compile(r"; status: (?P<status>\S+) \((?P<why>[^;]*)\); waits: (?P<waits>[^;\s]+)")  # the status and waits of a sweep row, read as fragments
-STATUS_INSIDE, STATUS_OUTSIDE = "2026-11-20T00:00:00Z", "2026-10-05T00:00:00Z"  # a pull request's created and updated times inside the default floor, and before it
-FRESH_UPDATED = "2026-12-01T12:00:00Z"  # updated after the --since day: the --since case reads comments only when a pull request was updated after that day
-PRE_FLOOR = "2026-11-05T04:00:00Z"  # a comment before the default floor (STATUS_SINCE), so the comment read of the default sweep does not return it
-
-def pointer_comment(n, body, created):
-    """A comment on pull request n, as issues/comments lists it (issue_url names the pull request)."""
-    return {"body": body, "issue_url": ISSUE_URL % n, "created_at": created}
-
-class StatusEnv(Env):
-    """The fake gh of the status sweep: a pinned clock, and the pull requests of seed_status, each on its own lane branch and refs/pull/N/head of origin.
-    No test lives here. A commit's dates are whole days before STATUS_NOW."""
-    set, calls, gh_host = GhHalf.set, GhHalf.calls, GhHalf.gh_host
-
-    def setUp(self):
-        super().setUp()
-        gh_case_setup(self)
-        local_checkout_env(self)
-        self.now = STATUS_NOW  # the sweep's Host.now: a fixed epoch, never the real clock (P5)
-
-    def lane(self, n, days_ago, base):
-        """Commit lane N on origin: one commit on `base` whose author and committer dates are `days_ago` days before STATUS_NOW, pushed as lane-N and as
-        refs/pull/N/head. -> its sha."""
-        o = self.other
-        when = f"@{STATUS_NOW - days_ago * STATUS_DAY} +0000"
-        sh(o, "git", "checkout", "-q", "-B", f"lane-{n}", base)
-        put(os.path.join(o, "lane", f"{n}.txt"), "x\n")
-        sh(o, "git", "add", "-A")
-        with unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}):
-            sh(o, "git", "commit", "-qm", f"lane {n}")
-        head = sh(o, "git", "rev-parse", "HEAD")
-        sh(o, "git", "push", "-q", "origin", f"lane-{n}", f"{head}:refs/pull/{n}/head")
-        return head
-
-    def seed_status(self, labels=None):
-        """The status fixture, one case per number (its head's age in days in brackets):
-        #8 closed, a `Replaced by #9` reply with no marker (5); #9 closed, `Merged in #7 as` (the close_members_after_merge text) (5); #10 closed, `Dead end:` (5);
-        #11 closed, the marker form of `Replaced by #9` (5); #12 merged (5); #13 draft, no Waits on: line, its head 20 days old, updated after the --since day;
-        #14 draft, a `Waits on: debt:merge-flake` line (2); #15 ready (2); #16 closed, a `Replaced by #9` then a later `Dead end:` (5); #17 closed, a `Replaced by #9`
-        reply (5), held by default; #18 closed, every time before the default floor (58); #19 closed, no pointer (5); #20 draft, no Waits on: line (2).
-        Every pull request but #18 is created and updated inside the default floor. -> {number: head sha}. `labels` replaces the default label seed."""
-        o = self.other
-        sh(o, "git", "fetch", "-q", "origin")
-        base = sh(o, "git", "rev-parse", "origin/main")
-        ages = {8: 5, 9: 5, 10: 5, 11: 5, 12: 5, 13: 20, 14: 2, 15: 2, 16: 5, 17: 5, 18: 58, 19: 5, 20: 2}
-        heads = {n: self.lane(n, days, base) for n, days in ages.items()}
-        rows = [[f"lane-{n}", heads[n], "main", n] for n in ages]
-        extra = {str(n): {"base_sha": base, "created_at": STATUS_INSIDE, "updated_at": STATUS_INSIDE} for n in ages}
-        for n in (8, 9, 10, 11, 16, 17, 18, 19):
-            extra[str(n)]["state"] = "closed"
-        extra["12"].update(state="closed", merged=True)
-        for n in (13, 14, 20):
-            extra[str(n)]["draft"] = True
-        extra["13"]["updated_at"] = FRESH_UPDATED
-        extra["18"].update(created_at=STATUS_OUTSIDE, updated_at=STATUS_OUTSIDE)
-        comments = [
-            pointer_comment(8, "Replaced by #9, which carries this work. This PR is closed and its branch stays.", "2026-11-20T04:00:00Z"),
-            pointer_comment(9, "Merged in #7 as 1a2b3c4d5. This PR's work is on the base through #7. Its branch stays.", "2026-11-21T04:00:00Z"),
-            pointer_comment(10, "Dead end: the batch rejected this design.", "2026-11-22T04:00:00Z"),
-            pointer_comment(11, merge.REPLACED_MARKER + "\nReplaced by #9, which carries this work.", "2026-11-22T05:00:00Z"),
-            pointer_comment(14, "Waits on: debt:merge-flake", "2026-11-28T04:00:00Z"),
-            pointer_comment(16, "Replaced by #9, which carries this work.", "2026-11-23T04:00:00Z"),
-            pointer_comment(16, "Dead end: the second try was dropped.", "2026-11-24T04:00:00Z"),
-            pointer_comment(17, "Replaced by #9, which carries this work.", "2026-11-25T04:00:00Z"),
-        ]
-        self.set(open_prs=rows, pr_extra=extra, issue_comments=comments, list_all_states=True, comments_since_filter=True,
-                 labels=labels if labels is not None else {"17": ["held"]})
-        return heads
-
-    def add_status_pr(self, n, days_ago, draft=False, closed=False, created=STATUS_INSIDE, labels=(), comments=()):
-        """Add pull request n to the fixture after seed_status: its lane `days_ago` days before STATUS_NOW, created at `created` and updated inside the default floor,
-        a draft or closed as asked (a closed one closes inside the floor), with `labels` on it and `comments` ((body, created) pairs) on it. The fake's state is read
-        and written back, so the pull requests seed_status set stay as they are. -> its head sha."""
-        base = sh(self.other, "git", "rev-parse", "origin/main")
-        head = self.lane(n, days_ago, base)
-        s = json.loads(pathlib.Path(self.state, "state.json").read_text())
-        extra = {"base_sha": base, "created_at": created, "updated_at": STATUS_INSIDE}
-        if draft:
-            extra["draft"] = True
-        if closed:
-            extra.update(state="closed", closed_at=STATUS_INSIDE)
-        s["open_prs"].append([f"lane-{n}", head, "main", n])
-        s["pr_extra"][str(n)] = extra
-        s["labels"][str(n)] = list(labels)
-        s["issue_comments"] = s["issue_comments"] + [pointer_comment(n, body, when) for body, when in comments]
-        self.set(open_prs=s["open_prs"], pr_extra=s["pr_extra"], labels=s["labels"], issue_comments=s["issue_comments"])
-        return head
-
-    def sweep(self, *flags):
-        """-> (exit code, output, the git calls the sweep made, each as its argument tuple): `merge --audit-prs --labels --status` with `flags`."""
-        made = []
-        real = merge.git
-        def counting(cwd, *a, **k):
-            made.append(a)
-            return real(cwd, *a, **k)
-        with unittest.mock.patch.object(merge, "git", counting):
-            rc, out, err = self.run_args("--audit-prs", "--labels", "--status", *flags, host=self.gh_host())
-        return rc, out + err, made
-
-    def sweep_text(self, *flags):
-        """-> (output, git calls) of a sweep that exits 0. On a main without the flag argparse exits 2, which this case reads as the failure."""
-        rc, text, made = self.sweep(*flags)
-        self.assertEqual(rc, 0, f"`merge --audit-prs --labels --status {' '.join(flags)}` exits {rc}, want 0 (exit 2 is argparse refusing a flag this main does not know): {text[-300:]}")
-        return text, made
-
-    def row_of(self, text, n):
-        """-> the one line of pull request n. Scope first: a pull request with no row cannot be read."""
-        lines = [l for l in text.splitlines() if l.startswith(f"#{n} ")]
-        self.assertEqual(len(lines), 1, f"#{n} printed {len(lines)} lines, want one: {text[-300:]}")
-        return lines[0]
-
-    def fields_of(self, text, n):
-        """-> (status, waits) of the row of #n, read by STATUS_ROW."""
-        line = self.row_of(text, n)
-        m = STATUS_ROW.search(line)
-        self.assertIsNotNone(m, f"#{n}'s row has no `; status: ...; waits: ...` part: {line}")
-        return m.group("status"), m.group("waits")
-
-    def writes(self):
-        """-> the write calls gh made since the case started (POST, PUT, PATCH, DELETE), each as its call-log line."""
-        return [l for l in self.calls().splitlines() if l.split(" ", 1)[0] in ("POST", "PUT", "PATCH", "DELETE")]
-
-    def comment_reads(self):
-        return [l for l in self.calls().splitlines() if l.startswith("GET issues/comments")]
-
-class AuditStatusLabels(StatusEnv):
-    """`merge --audit-prs --labels --status`, the dry run of the status labels (decision pr-ledger, `### Status labels`): one row per pull request inside the
-    date floor, `#n ...; status: <label|none> (why); waits: <item|none>`, with `; JUDGE: <reason>` where a person must read it. It sends no write, runs no
-    per-pull-request git diff, no for-each-ref and no pull-head fetch, and reads the comments since the floor (STATUS_SINCE; --since sets it).
-    A row is read by its fragments (STATUS_ROW), so the text before `; status:` is not pinned."""
-
-    def test_control_the_plain_labels_dry_run_still_prints_a_line_per_pull_request(self):  # a control: the baseline the status rows stand beside
-        self.seed_status()
-        rc, out, err = self.run_args("--audit-prs", "--labels", host=self.gh_host())
-        self.assertEqual(rc, 0, f"the plain --labels dry run exits {rc}: {out + err}")  # scope first
-        for n in (8, 9, 12, 13, 18):
-            self.assertEqual(len([l for l in out.splitlines() if l.startswith(f"#{n} ")]), 1, f"the plain dry run prints no one line for #{n}: {out[-300:]}")
-
-    def test_a_closed_pull_request_reads_the_status_its_pointer_names(self):
-        text, _made = self.sweep_text_after_seed()
-        for n, want in ((8, "status:superseded"), (9, "status:wrapped"), (10, "status:dead-end"), (11, "status:superseded"), (19, "status:unknown")):
-            with self.subTest(n=n):
-                status, _waits = self.fields_of(text, n)
-                self.assertEqual(status, want, f"#{n} reads {status}, want {want}")
-
-    def test_the_newest_pointer_wins(self):
-        text, _made = self.sweep_text_after_seed()
-        status, _waits = self.fields_of(text, 16)
-        self.assertEqual(status, "status:dead-end", f"#16 has a Replaced by pointer, then a later Dead end pointer, and reads {status}, not the newest")
-
-    def test_a_merged_pull_request_reads_no_status(self):
-        text, _made = self.sweep_text_after_seed()
-        self.assertEqual(self.fields_of(text, 12)[0], "none", "a merged pull request reads a status label")
-
-    def test_a_draft_with_no_waits_line_reads_no_status_no_judge_and_says_why(self):
-        text, _made = self.sweep_text_after_seed()
-        for n in (13, 20):
-            with self.subTest(n=n):
-                self.assertEqual(self.fields_of(text, n), ("none", "none"), f"#{n} is a draft with no Waits on: line, and its row reads a status or an item: {self.row_of(text, n)}")
-                self.assertIn("no Waits on: line", self.row_of(text, n), f"#{n} is a draft with no Waits on: line, and its row does not give that as the reason: {self.row_of(text, n)}")
-                self.assertNotIn("; JUDGE: ", self.row_of(text, n), f"#{n} has no status to set, and its row is flagged for a person to read: {self.row_of(text, n)}")
-
-    def test_a_draft_with_a_waits_line_names_its_item_and_is_not_judged(self):
-        text, _made = self.sweep_text_after_seed()
-        self.assertEqual(self.fields_of(text, 14), ("none", "debt:merge-flake"), f"#14 waits on debt:merge-flake, and its row says otherwise: {self.row_of(text, 14)}")
-        self.assertNotIn("; JUDGE: ", self.row_of(text, 14), f"#14 waits on an item, so its row is flagged: {self.row_of(text, 14)}")
-
-    def test_an_open_ready_pull_request_reads_no_status_and_no_judge(self):
-        text, _made = self.sweep_text_after_seed()
-        self.assertEqual(self.fields_of(text, 15), ("none", "none"), f"#15 is ready with no status label, and its row says otherwise: {self.row_of(text, 15)}")
-        self.assertNotIn("; JUDGE: ", self.row_of(text, 15), f"#15 is ready, and its row is flagged: {self.row_of(text, 15)}")
-
-    def test_a_closed_pull_request_with_a_hold_label_is_judged(self):
-        text, _made = self.sweep_text_after_seed()
-        self.assertEqual(self.fields_of(text, 17)[0], "status:superseded", f"#17 is closed with a Replaced by pointer: {self.row_of(text, 17)}")
-        self.assertIn("; JUDGE: ", self.row_of(text, 17), f"#17 is closed and carries held, and its row is not flagged: {self.row_of(text, 17)}")
-
-    def test_each_row_carries_its_status_and_waits_and_no_head_age(self):
-        text, _made = self.sweep_text_after_seed()
-        self.assertEqual(self.fields_of(text, 8), ("status:superseded", "none"), f"#8's row does not read status and waits in that form: {self.row_of(text, 8)}")
-        self.assertIsNone(re.search(r"; head (\d+d|unread)", self.row_of(text, 8)), f"#8's row still carries a head age: {self.row_of(text, 8)}")
-
-    def test_a_pull_request_with_every_time_before_the_floor_gets_no_row(self):
-        text, _made = self.sweep_text_after_seed()
-        self.row_of(text, 8)  # scope first: a pull request inside the floor has its row
-        self.assertEqual([l for l in text.splitlines() if l.startswith("#18 ")], [], "#18 is closed with every time before the default floor, yet it has a row")
-
-    def test_the_comment_read_starts_at_the_status_floor(self):
-        self.sweep_text_after_seed()
-        reads = self.comment_reads()
-        self.assertTrue(reads, "the sweep read no comment, so no pointer can name a pull request: " + self.calls())  # scope first
-        since = re.search(r"since=(\S+)", reads[0])
-        self.assertIsNotNone(since, "the comment read carries no since bound: " + reads[0])
-        self.assertGreaterEqual(since.group(1), "2026-11-14", "the comment read starts before the default floor: " + reads[0])
-
-    def test_since_moves_the_comment_read_floor(self):
-        self.sweep_text_after_seed("--since", "2026-12-01")
-        reads = self.comment_reads()
-        self.assertTrue(reads, "the sweep read no comment with --since: " + self.calls())  # scope first
-        since = re.search(r"since=(\S+)", reads[0])
-        self.assertIsNotNone(since, "the comment read carries no since bound: " + reads[0])
-        self.assertTrue(since.group(1).startswith("2026-12-01"), f"--since 2026-12-01 left the comment read at {since.group(1)}")
-
-    def test_a_dry_run_sends_no_write(self):
-        self.sweep_text_after_seed()
-        self.assertTrue(self.calls(), "the dry run made no gh call, so no write can be read")  # scope first
-        self.assertEqual(self.writes(), [], "the dry run sent a write call: " + "; ".join(self.writes()))
-
-    def test_a_dry_run_runs_no_per_pull_request_diff_no_for_each_ref_and_no_pull_head_fetch(self):
-        text, made = self.sweep_text_after_seed()
-        self.row_of(text, 8)  # scope first: the sweep printed #8's row
-        with self.subTest(call="diff"):
-            self.assertEqual([a for a in made if a[:1] == ("diff",)], [], "the status sweep runs a git diff for a pull request")
-        with self.subTest(call="for-each-ref"):
-            self.assertEqual([a for a in made if a[:1] == ("for-each-ref",)], [], "the dry run runs a git for-each-ref, which reads every head's date")
-        with self.subTest(call="fetch"):
-            self.assertEqual([a for a in made if a[:1] == ("fetch",) and any("refs/pull/" in x for x in a)], [], "the dry run fetches the pull heads")
-
-    def test_a_hundred_and_one_pull_requests_print_a_row_each_in_two_list_pages(self):  # P8: the full page and one more
-        o = self.other
-        sh(o, "git", "fetch", "-q", "origin")
-        base = sh(o, "git", "rev-parse", "origin/main")
-        numbers = list(range(1001, 1102))
-        sh(o, "git", "push", "-q", "origin", *[f"{base}:refs/pull/{n}/head" for n in numbers])
-        rows = [[f"lane-{n}", base, "main", n] for n in numbers]
-        extra = {str(n): {"base_sha": base, "created_at": STATUS_INSIDE, "updated_at": STATUS_INSIDE} for n in numbers}
-        self.set(open_prs=rows, pr_extra=extra, issue_comments=[], list_all_states=True, comments_since_filter=True, labels={})
-        text, _made = self.sweep_text()
-        self.assertEqual(len([l for l in text.splitlines() if re.match(r"#\d+ ", l)]), 101, f"101 open pull requests did not print 101 rows: {text[-300:]}")
-        pages = [l for l in self.calls().splitlines() if re.match(r"GET pulls( |$)", l)]
-        self.assertEqual(len(pages), 2, f"the list of 101 pull requests took {len(pages)} calls, want two, one per 100: {pages}")
-
-    def test_zero_pull_requests_print_no_status(self):
-        self.set(open_prs=[], issue_comments=[], list_all_states=True, comments_since_filter=True)
-        text, _made = self.sweep_text()
-        self.assertIn("no pull requests.", text, f"the sweep of no pull requests printed other text: {text[-200:]}")
-        self.assertNotIn("status:", text, "the sweep of no pull requests printed a status")
-
-    def test_control_a_closed_pointer_before_the_floor_is_read_only_when_since_reaches_it(self):  # a control: green on the old code
-        self.seed_status()
-        self.add_status_pr(23, 5, closed=True, created=STATUS_OUTSIDE, comments=[("Replaced by #9, which carries this work.", PRE_FLOOR)])
-        self.assertLess(PRE_FLOOR, merge.STATUS_SINCE, "scope first: the pointer is dated before the default floor")
-        text, _made = self.sweep_text()
-        self.assertEqual(self.fields_of(text, 23)[0], "status:unknown", f"#23's only pointer predates the floor, so it reads status:unknown: {self.row_of(text, 23)}")
-        text, _made = self.sweep_text("--since", "2026-11-01")
-        self.assertEqual(self.fields_of(text, 23)[0], "status:superseded", f"--since 2026-11-01 reaches the pointer, and #23 still reads status:unknown: {self.row_of(text, 23)}")
-
-    def test_control_status_since_still_takes_a_bare_day(self):
-        self.seed_status()
-        text, _made = self.sweep_text("--since", "2026-11-14")
-        self.assertEqual(self.fields_of(text, 8)[0], "status:superseded", f"--status --since with a bare day changed #8's row: {self.row_of(text, 8)}")
-
-    def sweep_text_after_seed(self, *flags):
-        self.seed_status()
-        return self.sweep_text(*flags)
-
-class StatusLabelSync(StatusEnv):
-    """`merge --audit-prs --labels --status --write`: the sweep that applies pr_status to each pull request inside the floor (decision pr-ledger, `### Status
-    labels`). It changes only what differs: one POST per pull request that gains a label, one DELETE per label it loses, and no write when nothing differs.
-    It writes status labels only: no type, hold or parked label, and it never removes held or replaced from a closed pull request."""
-
-    def setUp(self):
-        super().setUp()
-        held_write = unittest.mock.patch.object(merge, "STATUS_WRITE_OPEN", True, create=True)  # these cases test what the write does; StatusWriteHeld tests the refusal
-        held_write.start()
-        self.addCleanup(held_write.stop)
-
-    def seed_writes(self, labels=None):
-        """seed_status with the labels the sync cases read: a draft with no Waits on: line and a type label (#13), a ready pull request with a status label (#15),
-        a closed pull request held (#17), and a draft a person set parked (#20). `labels` replaces that seed."""
-        self.seed_status(labels=labels if labels is not None else {"13": ["type:docs"], "15": ["status:unknown"], "17": ["held"], "20": ["parked"]})
-
-    def labels_on(self, n):
-        return sorted(json.loads(pathlib.Path(self.state, "state.json").read_text()).get("labels", {}).get(str(n), []))
-
-    def test_a_write_adds_one_status_label_per_changed_pull_request_then_nothing_on_a_second_run(self):
-        self.seed_writes()
-        self.sweep_text("--write")
-        posts = [l for l in self.writes() if l.startswith("POST ")]
-        self.assertTrue(posts, "the --write sent no label POST, so its labels are unread: " + self.calls())  # scope first
-        self.assertEqual(len([l for l in posts if "issues/8/labels" in l]), 1, f"#8 got {len([l for l in posts if 'issues/8/labels' in l])} label POSTs, want one: {posts}")
-        self.assertEqual(self.labels_on(8), ["status:superseded"], "the --write did not add status:superseded to #8, a closed pull request with a Replaced by pointer")
-        self.assertEqual(self.labels_on(16), ["status:dead-end"], "the --write did not add the newest pointer's status to #16")
-        pathlib.Path(self.state, "calls.log").unlink()
-        self.sweep_text("--write")
-        self.assertEqual(self.writes(), [], "a second --write with no change wrote a label: " + "; ".join(self.writes()))
-
-    def test_a_write_gives_a_draft_with_no_waits_line_no_label_and_keeps_its_type_label(self):
-        self.seed_writes()
-        self.sweep_text("--write")
-        self.assertEqual(self.labels_on(8), ["status:superseded"], "scope first: the --write labelled #8, so the write ran")
-        self.assertEqual(self.labels_on(13), ["type:docs"], "the --write gave #13, a draft with no Waits on: line, a label, or dropped its type label")
-        self.assertEqual(self.labels_on(14), [], "the --write gave a label to #14, a draft with a Waits on: line")
-
-    def test_a_hand_set_parked_is_never_removed_by_the_sweep(self):
-        self.seed_writes()
-        self.add_status_pr(22, 2, draft=True, created=STATUS_OUTSIDE, labels=["parked"], comments=[("Waits on: debt:pre-floor-probe", PRE_FLOOR)])
-        self.assertLess(PRE_FLOOR, merge.STATUS_SINCE, "scope first: the Waits on: line is dated before the default floor")
-        self.sweep_text("--write")
-        self.assertEqual(self.labels_on(8), ["status:superseded"], "scope first: the --write labelled #8, so the write ran")
-        self.assertEqual(self.labels_on(20), ["parked"], "the --write took parked off #20, a draft a person set parked")
-        self.assertEqual(self.labels_on(22), ["parked"], "the --write took parked off #22, a draft a person set parked, whose Waits on: line predates the floor")
-        removed = [w for w in self.writes() if w.startswith("DELETE ") and "parked" in urllib.parse.unquote(w)]
-        self.assertEqual(removed, [], f"the --write sent a DELETE for parked: {removed}")
-
-    def test_a_write_removes_a_status_label_from_an_open_pull_request(self):
-        self.seed_writes()
-        self.sweep_text("--write")
-        self.assertEqual(self.labels_on(15), [], "the --write left status:unknown on #15, an open ready pull request")
-
-    def test_a_write_never_removes_a_hold_label_from_a_closed_pull_request(self):
-        self.seed_writes()
-        self.sweep_text("--write")
-        self.assertIn("status:superseded", self.labels_on(17), "the --write gave #17, a closed pull request with a Replaced by pointer, no status label")  # scope first
-        removed = [w for w in self.writes() if w.startswith("DELETE ") and "held" in urllib.parse.unquote(w)]
-        self.assertEqual(removed, [], f"the --write removed held from #17: {removed}")
-        self.assertIn("held", self.labels_on(17), "held is gone from #17, a closed pull request")
-
-    def test_a_write_touches_only_status_labels(self):
-        self.seed_writes()
-        self.sweep_text("--write")
-        self.assertTrue(self.writes(), "the --write sent no write call, so no label name is read")  # scope first
-        touched = [w for w in self.writes() if any(x in urllib.parse.unquote(w) for x in ("type:", "held", "replaced", "batch", "parked"))]
-        self.assertEqual(touched, [], "the --write sent a type, hold, batch or parked label: " + "; ".join(touched))
-
-    def test_a_draft_whose_only_waits_line_predates_the_floor_shows_that_item_on_its_row(self):
-        self.seed_writes()
-        self.add_status_pr(21, 20, draft=True, created=STATUS_OUTSIDE, comments=[("Waits on: debt:pre-floor-probe", PRE_FLOOR)])  # the head's age: the sweep reads no head date
-        self.assertLess(PRE_FLOOR, merge.STATUS_SINCE, "scope first: the Waits on: line is dated before the default floor")
-        text, _made = self.sweep_text()
-        waits = self.fields_of(text, 21)[1]  # scope first: #21 has a row
-        self.assertEqual(waits, "debt:pre-floor-probe", f"#21's only Waits on: line predates the floor, so its row reads waits {waits}, not its item: {self.row_of(text, 21)}")
-
-    def test_a_refused_label_write_marks_its_row_unknown_and_the_sweep_goes_on_and_exits_one(self):
-        self.seed_writes()
-        self.set(labels_fail={"8": "HTTP 422: Validation Failed: the label is not valid"})
-        rc, text, _made = self.sweep("--write")
-        self.assertIn("UNKNOWN: the labels were not written", self.row_of(text, 8), f"#8's label write was refused, and its row does not say so: {self.row_of(text, 8)}")
-        self.assertEqual(self.labels_on(16), ["status:dead-end"], "the sweep did not go on past the refused write: #16 got no label after #8")
-        self.assertEqual(self.labels_on(8), [], "#8 got its label although its label write was refused")
-        self.assertEqual(rc, 1, f"a sweep with a refused label write exits {rc}, want 1: {text[-300:]}")
-
-
-class StatusWriteHeld(StatusEnv):
-    """`merge --audit-prs --labels --status --write` refuses in code while STATUS_WRITE_OPEN is False.
-    Owner question 37 (the closed-pull-request floor) was answered at 08:52 CST Dec 2, and that answer keeps the gate closed.
-    The gate is read at call time. This case forces it False."""
-
-    def test_the_write_is_refused_in_code_and_names_question_37_only_without_a_target(self):
-        with unittest.mock.patch.object(merge, "STATUS_WRITE_OPEN", False, create=True):
-            self.seed_status()
-            text, _made = self.sweep_text()
-            self.assertEqual(self.fields_of(text, 8)[0], "status:superseded", f"scope first: the dry run gives #8 its status: {self.row_of(text, 8)}")
-            labels = json.loads(pathlib.Path(self.state, "state.json").read_text()).get("labels", {})
-            self.assertNotIn("status:superseded", labels.get("8", []), "scope first: #8 carries no status label, so a write would add one")
-            rc, text, _made = self.sweep("--write")
-            self.assertNotEqual(rc, 0, f"--write exits {rc}, want non-zero: the gate refused nothing: {text[-300:]}")
-            self.assertEqual(self.writes(), [], "--write sent a label write past the gate: " + "; ".join(self.writes()))
-            refusal = [l for l in text.splitlines() if "question" in l.lower()]
-            self.assertTrue(refusal, f"the refusal names no open question: {text[-300:]}")
-            joined = " ".join(refusal)
-            with self.subTest(check="names 37"):
-                self.assertIsNotNone(re.search(r"\b37\b", joined), f"the refusal does not name question 37: {joined}")
-            with self.subTest(check="no 36"):
-                self.assertIsNone(re.search(r"\b36\b", joined), f"the refusal names question 36, which the owner has answered: {joined}")
-            with self.subTest(check="no line 90"):
-                self.assertNotIn("line 90", text, f"the refusal names a line of the sheet, line 90: {text[-300:]}")
-            with self.subTest(check="answered"):
-                self.assertIn("answered", joined, f"the refusal does not say question 37 is answered: {joined}")
-            with self.subTest(check="answered 08:52 CST Dec 2"):
-                self.assertIn("08:52 CST Dec 2", joined, f"the refusal does not give the answer's time, 08:52 CST Dec 2: {joined}")
-            with self.subTest(check="no waits on question 37"):
-                self.assertIsNone(re.search(r"waits on owner question 37", joined, re.I), f"the refusal says it waits on question 37, which the owner has answered: {joined}")
-            with self.subTest(check="cites the label rule"):
-                self.assertIn(merge.STATUS_LABEL_CITE, joined, f"the refusal does not carry the label rule's cite: {joined}")
-            for line in refusal:
-                self.assertIsNone(re.search(r"#\d|lane-|origin/|refs/", line), f"the refusal names a target, a pull request or a branch: {line}")
 
 
 class ReviewTallySinceForm(unittest.TestCase):

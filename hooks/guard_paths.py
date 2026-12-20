@@ -18,7 +18,7 @@ from guard_checkout import drive_form_cwd
 from guard_cite import RECORD_LAYOUT_FILE
 from guard_core import (
     AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, MARK_START, MARK_STOP, POWERSHELL_CALL, REPLAY_MARKS, ROLE_MARK,
-    WRITER_ROLE, _expanded, agent_role, basename, is_worktree, mark_role, norm, record, refuse,
+    WRITER_ROLE, _expanded, agent_role, basename, is_worktree, layout_module, mark_role, norm, record, refuse,
 )
 from guard_frozen import _shell_write_hit, interpreter_write_hit
 from guard_merge import settings_roots
@@ -97,6 +97,12 @@ WRITER_SCOPE_REASON = (
     "A record-writer changes only Markdown (*.md) files. Report the needed change to any other "
     "file in your report. The orchestrator assigns it to a builder."
 )
+# A record-writer's spawn carries no prior-work line (decision spawn-searches-existing-builds), so it creates no new capability
+# file: a builder writes it, and a builder's spawn names what it searched. Edits to a file that exists stay allowed.
+WRITER_NEW_CAPABILITY_REASON = (
+    "A record-writer creates no new skill, agent file, output style, rule, concept page or instruction file. Report it. The orchestrator assigns the new file to a builder, whose spawn names the prior work it searched."
+)
+CAPABILITY_FILE_NAMES = frozenset(("CLAUDE.md", "AGENTS.md", "SKILL.md"))  # in any folder, in this case only: a record slug is lower case
 DESIGNER_SCOPE_REASON = (
     "A designer changes only files in the repo's design folder. Report the needed change to any "
     "other file in your report. The orchestrator assigns it to a builder."
@@ -478,27 +484,51 @@ def workflow_builder_refused(old_text: str, new_text: str) -> bool:
             or workflow_drops_tests(old_text, new_text))
 
 
-def without_conflict_hunks(text: str) -> str:
+def without_conflict_hunks(text: str, keep_bodies: bool = False) -> str:
     """`text` with each conflict hunk, from its `<<<<<<<` line to its `>>>>>>>` line, cut out; an unclosed hunk
-    runs to the end. The lines left are the ones git merged clean: both sides agree on them, or only one side changed them."""
-    kept, inside = [], False
+    runs to the end. The lines left are the ones git merged clean: both sides agree on them, or only one side changed them.
+    With `keep_bodies`, every marker line at column 0 goes, wherever it sits (`<<<<<<<`, `=======`, `>>>>>>>` or `|||||||`,
+    as git writes them: none is workflow content, and a stray one kept would end a step read), and the base section of a
+    diff3 hunk goes (its `|||||||` line down to the `=======` line: it is neither side). Each side's other lines stay, so a
+    step that a hunk boundary splits reads as one step."""
+    kept, inside, base = [], False, False
     for line in lf_text(text).splitlines(keepends=True):
         if not inside and line.startswith("<<<<<<<"):
             inside = True
         elif inside and line.startswith(">>>>>>>"):
-            inside = False
-        elif not inside:
+            inside = base = False
+        elif keep_bodies and inside and line.rstrip("\n") == "=======":
+            base = False
+        elif keep_bodies and inside and line.startswith("|||||||"):
+            base = True
+        elif keep_bodies and inside and base:
+            pass
+        elif keep_bodies and inside and line.startswith("<<<<<<<"):
+            pass  # a stray opener inside a hunk
+        elif keep_bodies and not inside and (line.rstrip("\n") == "=======" or line.startswith((">>>>>>>", "|||||||"))):
+            pass  # a stray marker line outside every hunk
+        elif keep_bodies or not inside:
             kept.append(line)
     return "".join(kept)
+
+
+def without_comment_lines(text: str) -> str:
+    """`text` without each line whose first non-blank character is `#`, at any indent, in a hunk or not. A comment
+    between a step's keys must not end the step read (`workflow_step_lines` stops at a line shallower than the keys)."""
+    return "".join(line for line in text.splitlines(keepends=True) if not line.lstrip().startswith("#"))
 
 
 def workflow_result_refused(before: str, after: str) -> bool:
     """The merge route's verdict on a conflicted workflow `before` (git's markers still in it) resolved to `after`:
     the builder's check on the change, and on the lines the resolution takes from a conflict hunk, so a disabling
     line that one side already held and the resolution keeps is refused too. A line outside every hunk is one git
-    merged clean, so it counts as unchanged. Builders use `workflow_builder_refused` only."""
-    before, after = lf_text(before), lf_text(after)
-    return workflow_builder_refused(before, after) or workflow_builder_refused(without_conflict_hunks(before), after)
+    merged clean, so it counts as unchanged. Each text is read without its marker lines, diff3 base sections and
+    comment-only lines: a step whose run line sits in a hunk that is still open is read whole, so resolving hunk 1
+    to a disabler is refused before hunk 2 is.
+    Builders use `workflow_builder_refused` only."""
+    before_read, after = without_comment_lines(without_conflict_hunks(before, keep_bodies=True)), without_comment_lines(without_conflict_hunks(after, keep_bodies=True))
+    baseline = without_comment_lines(without_conflict_hunks(before))
+    return workflow_builder_refused(before_read, after) or workflow_builder_refused(baseline, after)
 
 
 def workflow_pairs(tool_input, full: str):
@@ -812,6 +842,26 @@ def builder_rename_diff(root: str, top: str, rel: str, names, old: str, new=None
     return before != after and same_test_shape(before, after)
 
 
+def new_capability_file(rel: str, full: str, cwd: str) -> bool:
+    """True when the write creates a file in a capability home: a name in CAPABILITY_FILE_NAMES, or a path under a layout
+    kind flagged `capability`. A file in no repository (a scratchpad, say) is not judged. A layout
+    that cannot be read leaves the names only, with a note on stderr."""
+    if repo_rel(full, cwd, outside=False) is None or os.path.exists(full):
+        return False
+    path = norm(rel).strip("/").lower()
+    if norm(rel).rsplit("/", 1)[-1] in CAPABILITY_FILE_NAMES:
+        return True
+    where = norm(os.path.normpath(full))
+    if not where.lower().endswith(path):
+        return False
+    try:
+        homes = layout_module().folders(where[:len(where) - len(path)] or ".", "capability")
+    except Exception as error:
+        print("record-writer capability check failed open (folders unknown): %s" % type(error).__name__, file=sys.stderr)
+        return False
+    return any(path == home.lower() or path.startswith(home.lower() + "/") for home in homes)
+
+
 def role_write_hit(role: str, tool_input, target: str, cwd: str, session_id: str = "") -> str:
     """The early warning for a write tool call: the target path a role may not change, else ''.
 
@@ -853,7 +903,9 @@ def role_write_hit(role: str, tool_input, target: str, cwd: str, session_id: str
                     return ""
         return target
     if role == WRITER_ROLE:
-        return "" if rel.lower().endswith(".md") else target
+        if not rel.lower().endswith(".md") or new_capability_file(rel, _expanded(target, cwd), cwd):
+            return target
+        return ""
     if (builder_test_path(target, cwd) and not builder_merge_write_ok(target, cwd, rel)
             and not builder_rename_only(rel, tool_input, target, cwd)):
         return target
@@ -949,21 +1001,26 @@ def merge_tree(root: str, ours: str, theirs: str):
     return tree.strip(), sorted(conflicts)
 
 
+def has_test_conflict(conflicts) -> bool:
+    """True when a test path or a mutation test is among `conflicts`: the test-author's merge route is open."""
+    return any(is_builder_test_rel(path) for path in conflicts)
+
+
 def merge_route_paths(conflicts):
     """The paths a test-author owns in a merge that left `conflicts` (decision builders-cannot-edit-tests).
     The route needs a test path or a mutation test (`AUTHOR_MUTATION_TESTS`) among the conflicts, and covers
     product paths only: a workflow, test config or manifest is no product path. Test config and manifests pass by
     path, and only package.json and pyproject.toml have a content check (`role_offences`). A conflicted workflow of such a merge is `merge_workflow_paths`'s."""
-    if not any(is_test_rel(path) or is_mutation_test_rel(path) for path in conflicts):
+    if not has_test_conflict(conflicts):
         return []
     return [path for path in conflicts if not (is_workflow_rel(path) or author_path_ok(path))]
 
 
 def merge_workflow_paths(conflicts):
     """The conflicted workflow paths a test-author may write in a merge that left `conflicts` (decision
-    builders-cannot-edit-tests, ruling B). Like `merge_route_paths`, it needs a test path or a mutation test among
-    the conflicts. A workflow git merged clean is no conflict, so it is none of these."""
-    if not [path for path in conflicts if is_test_rel(path) or is_mutation_test_rel(path)]:
+    builders-cannot-edit-tests, ruling B). Like `merge_route_paths`, it needs `has_test_conflict`. A workflow git merged
+    clean is no conflict, so it is none of these."""
+    if not has_test_conflict(conflicts):
         return []
     return [path for path in conflicts if is_workflow_rel(path)]
 

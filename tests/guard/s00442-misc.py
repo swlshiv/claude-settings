@@ -117,7 +117,7 @@ GHRUNIGNORED = os.path.join(ROOT, "ghrunignored")  # pull request 2's only runni
 
 
 def batch_other(*checks, runs=None):
-    """Pull request 2 on main, ready, with (name, bucket) check rows and workflow runs on its head: the other half of the batch brake."""
+    """Pull request 2 on main, ready, with (name, bucket) check rows and workflow runs on its head: the other ready pull request a merge of pull request 1 must not wait on."""
     return [{"number": 2, "head": "pr-two-head", "draft": False,
              "checks": [{"name": name, "bucket": bucket, "link": "https://github.com/y/x/actions/runs/88"} for name, bucket in checks],
              "runs": list(runs or [])}]
@@ -569,6 +569,7 @@ def _require_conflict(where, path):
 
 
 IDENT = ["-c", "user.email=cases@example.invalid", "-c", "user.name=cases"]
+DETACHED_HEAD = "(detached)"  # a `heads` value of _build_origins (s29666): the checkout is built with a detached HEAD
 
 
 def _porcelain(where):
@@ -1071,7 +1072,7 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
         "checks": checks if checks is not None else [{"name": "checks", "bucket": "pass", "link": ""}],
         "statuses": statuses if statuses is not None else [],
         "page_cap": page_cap,
-        "others": [dict(o) for o in others],  # more pull requests on the base, each {number, head, draft, checks, ref, state, merged}: the batch brake and the archive guard read them; ref defaults to feat<number>, state to open
+        "others": [dict(o) for o in others],  # more pull requests on the base, each {number, head, draft, checks, ref, state, merged}: the archive guard and the open-PR clash check read them; ref defaults to feat<number>, state to open
         "required": list(required),  # the names the base's protection requires
         "protection": protection,  # None: the read answers `required`; "absent": 404; "server": 500; "network": a refused connection
         "compares": dict(compares or {}),  # "<base sha>...<head sha>" -> the status of the containment read; a pair not listed is "diverged"

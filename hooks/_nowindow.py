@@ -26,6 +26,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 
 CREATE_NO_WINDOW = 0x08000000  # subprocess has no such name on a non-Windows runner
@@ -41,6 +42,18 @@ HANG_LINE = re.compile(r"HANG .+ rc=%d %s \d+s, stopped \(\d+(?:\.\d+)?s\) log="
 def hang_line(shown, rc, seconds, took, log):
     """The one HANG line bin/verdict prints when it stops a step. HANG_LINE reads it; `rc` is HANG_EXIT, `took` is the run's time as text, such as 61.2s."""
     return f"HANG {shown} rc={rc} {HANG_WORDS} {seconds}s, stopped ({took}) log={log}"
+
+
+def load_verdict():
+    """bin/verdict as a module, loaded by path since it has no .py name: the one home of the hang check, for a caller that watches
+    its own child under it (bin/hang-shell, merge/merge.py)."""
+    import importlib.machinery
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "bin", "verdict")
+    loader = importlib.machinery.SourceFileLoader("verdict", path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("verdict", loader))
+    loader.exec_module(module)
+    return module
 
 
 # The disk stop's one home (decision machine-load-brake, a running job stops on a full disk): the words of the DISK line, the pattern
@@ -160,14 +173,19 @@ def _flags(kwargs):
     return kwargs
 
 
-_REAL_RUN = subprocess.run
+def _run_is_patched():
+    """True when `subprocess.run` is not the standard library's own function. The real run's globals are the subprocess module's dict. A wrapper
+    made with functools.wraps copies `__module__` but keeps the globals of the module that defined it, and a Mock or partial has none. Read when
+    the call runs, not against a copy taken at import: a stand-in in place before this module loads would otherwise be taken for the real run, and
+    the tree path would start the real program past it."""
+    return getattr(subprocess.run, "__globals__", None) is not vars(subprocess)
 
 
 def run(*args, tree=False, **kwargs):
     """subprocess.run through the wrappers. `tree=True`, on Windows and with a timeout, ends the child's whole process tree when the timeout
     fires: subprocess.run kills the child alone, and its own children then point at a dead parent that taskkill /T can no longer walk from.
     Elsewhere, with no timeout, and while `subprocess.run` is patched, `tree` changes nothing: a faked run sees every call."""
-    if tree and os.name == "nt" and kwargs.get("timeout") is not None and subprocess.run is _REAL_RUN:
+    if tree and os.name == "nt" and kwargs.get("timeout") is not None and not _run_is_patched():
         return _run_tree(*args, **kwargs)
     return subprocess.run(*args, **_flags(kwargs))
 
@@ -746,6 +764,36 @@ def forward_signals(proc, names=("SIGTERM", "SIGHUP"), grace=5):
             signal.signal(n, handler)
         for timer in timers:
             timer.cancel()
+
+
+def hang_seconds_default():
+    """N for a caller that watches its own child: $VERDICT_HANG_SECONDS when it is set (0 turns the stop off, a value that is no
+    whole number turns it off and says so), else HANG_SECONDS_DEFAULT."""
+    if "VERDICT_HANG_SECONDS" in os.environ:
+        return load_verdict().hang_seconds()
+    return HANG_SECONDS_DEFAULT
+
+
+def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None):
+    """Run `args` with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds (bin/verdict hang_wait, the
+    one home of the check). `hang` None reads hang_seconds_default; 0 is no stop. stdout is read back from a temp file; `stderr` is a file, None
+    (ours) or subprocess.STDOUT (into the same file, in order). -> (exit code, stdout text, True when the stop ended the run). A hang ends the tree
+    with exit HANG_EXIT."""
+    hang = hang_seconds_default() if hang is None else hang
+    watcher = load_verdict()
+    with tempfile.TemporaryFile() as out:
+        warm_job_api()
+        proc = Popen(args, cwd=cwd, env=env, stdin=stdin, stdout=out, stderr=stderr)
+        put_in_job(proc)
+        try:
+            with forward_signals(proc):
+                code, stopped = watcher.hang_wait(proc, out, hang)
+        except BaseException:  # Ctrl-C to the caller alone leaves the child's tree running
+            kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
+            proc.kill()
+            raise
+        out.seek(0)
+        return code, out.read().decode("utf-8", errors="replace"), stopped is not None
 
 
 if __name__ == "__main__":

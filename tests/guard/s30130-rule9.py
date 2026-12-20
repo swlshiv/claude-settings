@@ -323,6 +323,9 @@ REASON_MAY_NAME = {
     # The refusal names the premises it refuses and their Source tokens, and may name the handoff it judges, under the
     # config folder, as handoff-sections does.
     "handoff-checked-stamp": (ROOT, slash(ROOT), ".claude"),
+    # The refusal names the handoff an agent may not write, under the config folder, as handoff-sections does. That path
+    # is the diagnosis, not the remedy: the remedy sentence names no target.
+    "agent-handoff-brief": (ROOT, slash(ROOT), ".claude"),
     # The refusal names the output file of a background `merge <pr> --ready` run the session never read. That file is
     # the remedy, and it sits under the run folder, which is ROOT here, as the handoff sits under ROOT for handoff-unread.
     "ready-mcp-mark-guard": (ROOT, slash(ROOT)),

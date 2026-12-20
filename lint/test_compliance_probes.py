@@ -5058,6 +5058,95 @@ class ScreenSuffixesOneHome(unittest.TestCase):
         self.assertIs(compliance_probes.SCREEN_SUFFIXES, home, "compliance_probes builds its own SCREEN_SUFFIXES instead of reading lint/ui_suffixes.py")
 
 
+class PrBodyHash(unittest.TestCase):
+    """.github/scripts/pr_body_sha.py prints `body-sha256:<hex>` for the PR description the records step reads: the SHA-256 of the
+    description's UTF-8 bytes, a null description as the empty string, and `unread` when no description can be read. The merge tool
+    compares that hash with the description it holds, so the bytes must reach the hash with no change."""
+
+    SCRIPT = os.path.join(CHECKOUT, ".github", "scripts", "pr_body_sha.py")
+    LINE = re.compile(r"body-sha256:[0-9a-f]{64}\n")  # one line of lowercase hex; print into a StringIO writes \n on every platform
+    NORMAL_BODY = "Fixes the é case.\n"  # a non-ASCII character, so the encoding is part of the claim
+    NORMAL_SHA = "8a173e9dbf1f4a441befa9dcaa057c13435579e7ca1a48b0d67f618b2619b64d"
+    CRLF_BODY = "first line\r\nsecond line\r\n"
+    CRLF_SHA = "a6ad0f6d0647ff79b6c9fbce44e1f9955b395b563f661705a691949bf6e0a75e"
+    NULL_SHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"  # SHA-256 of the empty string
+    FULL_BODY = "0123456789abcdef" * 4096  # 65536 characters, GitHub's cap on a description
+    FULL_SHA = "d8b2af1c85cdb4588e978aed5875e12cbfd20f68009823cf914b40cf41d8e4ce"
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("pr_body_sha_under_test", cls.SCRIPT)
+        cls.script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.script)
+
+    def event_file(self, body):
+        """A GITHUB_EVENT_PATH file whose pull_request.body is `body`; None writes a null body. It is made in this run's folder."""
+        folder = tempfile.mkdtemp(prefix="pr-body-sha-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "event.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"pull_request": {"body": body}}, handle)
+        return path
+
+    @contextlib.contextmanager
+    def reader_env(self, pr_body=None, event=None):
+        """The reader's inputs for one case: PR_BODY when `pr_body` is given, the event file when `event` is. Both variables are
+        removed first, so a PR_BODY or event file of the caller's environment is never read."""
+        with mock.patch.dict(os.environ):
+            os.environ.pop("PR_BODY", None)
+            os.environ.pop("GITHUB_EVENT_PATH", None)
+            if pr_body is not None:
+                os.environ["PR_BODY"] = pr_body
+            if event is not None:
+                os.environ["GITHUB_EVENT_PATH"] = event
+            yield
+
+    def printed(self, **inputs):
+        """(exit code, stdout) of the script's main() run with the reader's inputs as `inputs` says."""
+        with self.reader_env(**inputs):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = self.script.main()
+        return code, out.getvalue()
+
+    def test_a_normal_body_prints_the_sha256_of_its_utf8_bytes(self):
+        code, out = self.printed(pr_body=self.NORMAL_BODY)
+        self.assertEqual((code, out.strip()), (0, "body-sha256:" + self.NORMAL_SHA),
+                         "the printed hash is not the SHA-256 of the description's UTF-8 bytes: %r" % out)
+
+    def test_a_null_body_hashes_as_the_empty_string(self):
+        code, out = self.printed(event=self.event_file(None))
+        self.assertEqual((code, out.strip()), (0, "body-sha256:" + self.NULL_SHA),
+                         "a null description did not hash as the empty string: %r" % out)
+
+    def test_a_crlf_body_hashes_its_bytes_with_the_newlines_kept(self):
+        with self.reader_env(pr_body=self.CRLF_BODY):
+            self.assertIn("\r\n", self.script.compliance_probes.pr_body(),
+                          "the reader dropped the CRLF pairs, so a failure here would name the reader, not the script")
+        code, out = self.printed(pr_body=self.CRLF_BODY)
+        self.assertEqual((code, out.strip()), (0, "body-sha256:" + self.CRLF_SHA),
+                         "the printed hash is not the SHA-256 of the CRLF bytes, so the newlines were changed: %r" % out)
+
+    def test_an_unreadable_body_prints_unread(self):
+        with mock.patch.object(self.script.compliance_probes, "pr_body", return_value=None):
+            code, out = self.printed()
+        self.assertEqual((code, out.strip()), (0, "body-sha256:unread"), "an unreadable description did not print unread: %r" % out)
+
+    def test_the_printed_output_is_exactly_one_body_sha256_line_of_64_lowercase_hex(self):
+        code, out = self.printed(pr_body="abc\n")
+        self.assertEqual(code, 0, "the script exited %d" % code)
+        self.assertIsNotNone(self.LINE.fullmatch(out), "the output is not exactly one body-sha256 line of 64 lowercase hex digits: %r" % out)
+
+    def test_a_full_size_body_hashes_every_byte(self):
+        path = self.event_file(self.FULL_BODY)
+        with self.reader_env(event=path):
+            self.assertEqual(len(self.script.compliance_probes.pr_body()), len(self.FULL_BODY),
+                             "the reader did not return the whole description, so a failure here would name the reader")
+        code, out = self.printed(event=path)
+        self.assertEqual((code, out.strip()), (0, "body-sha256:" + self.FULL_SHA),
+                         "the printed hash does not cover the whole 65536-character description: %r" % out[:80])
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 

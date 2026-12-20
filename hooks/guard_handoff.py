@@ -33,6 +33,16 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        reads on a call with no flag; one transcript read per call while the flag reads `sent`;
                        one small file written at compaction (reread_check --post-compact); no log line, hook,
                        timer or process start on an allowed call. (precompact-handoff, items 16 and 21)
+  agent-handoff-brief  deny. An agent's write of its parent session's handoff (the payload carries `agent_id` and the parent's
+                       session_id; the target is `handoffs/<that id>.md`) unless the agent's own brief names that file as
+                       `<session id>.md`, in any spelling of the folder. The brief is the first user record of the agent's
+                       transcript (own_session.agent_transcript_path, or a workflow run's folder), else the prompt of the
+                       Agent or Task spawn that the parent transcript ties to the agent id. No brief can be read: allow,
+                       and one `noted` log line. A later SendMessage is no part of the brief. A Write, Edit or MultiEdit,
+                       and a Bash write whose text the guard can read, are judged; an override lifts it. Cost: nothing for
+                       the main session; for an agent's handoff write, one read of its transcript up to the first user
+                       record, and the parent transcript only when that gives none.
+                       (precompact-handoff, an agent writes the handoff only when its brief names it)
   handoff-sections     deny. A Write, Edit or MultiEdit to a session handoff (a `.md` file in
                        `<config dir>/handoffs/`) whose resulting text lacks a section that step 4 of the
                        installed `precompact_handoff_prompt.md` lists on its `handoff-sections` marker
@@ -127,6 +137,7 @@ timer or gh call.
 (precompact-handoff, item 22)
 """
 import fnmatch
+import glob
 import importlib
 import json
 import os
@@ -136,11 +147,14 @@ import time
 
 import cut_list  # the one home of a cut list's total line
 import guard_core
+import guard_inject  # the prior-work block the allow path writes into a spawn's prompt
+import own_session  # the one home of an agent transcript's place
 import reread_check
 from guard_core import (
     basename, cap_safe, command_indexes, dir_before_segment, heredoc_heads, record, refuse, segment_tokens, shell_abs,
     split_segments, strip_redirections, _split_heredocs,
 )
+from guard_checkout import AGENT_ID
 from guard_frozen import _resolve_vars, interpreter_scripts, interpreter_write_hit, shell_write_hit
 from guard_push_delete import SUBST_OPEN, _in_group
 from guard_readonly import _redirect_writes, _verb_written_paths
@@ -438,6 +452,93 @@ def handoff_item_desc_hit(result, cwd):
             if old in after:
                 after.remove(old)
     return after[0] if after else ""
+
+
+# `%s`: the handoff path.
+AGENT_HANDOFF_REASON = (
+    "Rule (agent-handoff-brief): you are an agent, and your brief does not name this session handoff, which belongs to "
+    "the session that sent you: %s. Remedy: put what the handoff should say in your report, and let that session write "
+    "it. (decision precompact-handoff, an agent writes the handoff only when its brief names it)"
+)
+
+
+def _record_text(entry):
+    """The text of a transcript record's message: its string, or its text blocks."""
+    content = entry["message"]["content"]
+    if isinstance(content, str):
+        return content
+    return "\n".join(block.get("text", "") for block in content if isinstance(block, dict) and block.get("type") == "text")
+
+
+def _first_user_text(path):
+    """The first user record's text in an agent's transcript, which is its brief; None when it cannot be read."""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                entry = json.loads(line)
+                if entry.get("type") == "user":
+                    return _record_text(entry)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def _spawn_prompt(transcript, agent_id):
+    """The prompt of the Agent or Task spawn in the parent `transcript` whose launch result names `agent_id`; None when
+    none does or the file cannot be read."""
+    prompts = {}
+    try:
+        with open(transcript, "r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if '"tool_use"' not in line and agent_id not in line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                    content = entry["message"]["content"]
+                    blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+                    launched = entry.get("toolUseResult")
+                    if isinstance(launched, dict) and launched.get("agentId") == agent_id:
+                        return next((prompts[b["tool_use_id"]] for b in blocks
+                                     if b.get("type") == "tool_result" and b.get("tool_use_id") in prompts), None)
+                    for b in blocks:
+                        if b.get("type") == "tool_use" and b.get("name") in reread_check.SPAWN_NAMES:
+                            prompts[b.get("id")] = b["input"]["prompt"]
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except OSError:
+        pass
+    return None
+
+
+def agent_brief_text(payload):
+    """The brief of the agent this payload comes from, or None when it cannot be read. `transcript_path` is the
+    parent's; the agent's own file sits in own_session.agent_transcript_dir, a workflow agent's one run folder deeper."""
+    agent, transcript = payload.get("agent_id"), payload.get("transcript_path")
+    if not isinstance(agent, str) or not isinstance(transcript, str) or not transcript:
+        return None
+    if AGENT_ID.match(agent):
+        own = own_session.agent_transcript_path(transcript, agent)
+        if not os.path.isfile(own):
+            runs = os.path.join(glob.escape(own_session.agent_transcript_dir(transcript)), "workflows", "*")
+            own = next(iter(glob.glob(os.path.join(runs, os.path.basename(own)))), own)
+        text = _first_user_text(own)
+        if text is not None:
+            return text
+    return _spawn_prompt(transcript, agent)
+
+
+def agent_handoff_judge(payload, tool, path):
+    """Refuse an agent's write of its parent session's handoff at `path` (a session_handoff_path, else "") unless the
+    agent's brief names the file (rule agent-handoff-brief). A brief that cannot be read allows and is logged."""
+    sid = payload.get("session_id") if payload and payload.get("agent_id") else None   # only an agent's write is judged
+    if not path or not isinstance(sid, str) or os.path.basename(path).lower() != sid.lower() + ".md":
+        return
+    brief = agent_brief_text(payload)
+    if brief is None:
+        record(tool, "noted", "agent-handoff-brief", "unknown: no brief read")
+    elif not re.search(r"(?<![\w.-])%s\.md(?![\w-])" % re.escape(sid), brief, re.IGNORECASE):
+        # The shell reader hands over a Windows path with forward slashes (`_shell_text_paths`); the reason names it as the OS spells it.
+        refuse(tool, "deny", "agent-handoff-brief", AGENT_HANDOFF_REASON % os.path.normpath(path), path)
 
 
 HANDOFF_RULING_REASON = (
@@ -988,8 +1089,8 @@ def handoff_shell_writes(raw, cwd, tool="Bash"):
         return None
 
 
-def handoff_shell_judge(tool, raw, cwd, transcript, session_id=""):
-    """Judge a shell call that writes a session handoff as the three handoff rules judge a Write of the same text. A
+def handoff_shell_judge(tool, raw, cwd, transcript, session_id="", payload=None):
+    """Judge a shell call that writes a session handoff as the handoff rules judge a Write of the same text. A
     `>>` or `tee -a` leaves the handoff on disk with the text added. A write whose text is not known before the command
     runs is refused under handoff-shell-write. The audit helper's remedy call (reread_check.audit_helper_allows) names
     the handoff only to read it, so it is no write, whatever path spells its script."""
@@ -1004,6 +1105,7 @@ def handoff_shell_judge(tool, raw, cwd, transcript, session_id=""):
             refuse(tool, "deny", "handoff-shell-write", HANDOFF_SHELL_WRITE_REASON, path or "shell write")
         before = _read_text(path) if append else None
         result = (None, text) if before is None else (before, before + text)
+        agent_handoff_judge(payload, tool, session_handoff_path(path, cwd))   # rule agent-handoff-brief, first
         judge_handoff_write(tool, {}, path, cwd, transcript, result, session_id)
 
 
@@ -1096,13 +1198,15 @@ def scratchpad_command_words(tokens):
 AUDIT_SPAWN_PASSED: list = []
 
 
-def audit_flag_clear_after_allow(payload) -> None:
+def audit_flag_clear_after_allow(payload, allowed=True) -> None:
     """Two acts once judge() returned, or main() failed open on a crash in it, so no rule refused the call (a refusal,
     an ask or an override lift all end judge() in sys.exit). When the call was the Audit: spawn, mark the audit flag
     sent: the hold keeps the session until the audit agent ends (audit_hold_judge). A bare `git show` of a
     pointed plan counts as its read here, so a refused one counts for nothing (reread_check.note_plan_show). Then
     print the write's warnings (HANDOFF_WARNINGS) as one systemMessage, with the rules' context lines
-    (guard_core.CALL_CONTEXT) in the same JSON object.
+    (guard_core.CALL_CONTEXT) and a spawn's rewritten input (guard_core.CALL_REWRITE) in the same JSON object.
+    When judge() let the call through (`allowed`), it first runs guard_inject.inject, which may put a block on the
+    prompt in CALL_REWRITE; an error there is one stderr line and leaves CALL_REWRITE as it was.
     The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
@@ -1110,13 +1214,25 @@ def audit_flag_clear_after_allow(payload) -> None:
         reread_check.note_plan_show(payload)
     except Exception:
         pass
+    if allowed:
+        try:
+            guard_inject.inject(payload)
+        except Exception as error:
+            print("prior-work hits not added: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+                  file=sys.stderr)
     out = {}
     if HANDOFF_WARNINGS:
         out["systemMessage"] = "Handoff: " + " ".join(HANDOFF_WARNINGS)
         del HANDOFF_WARNINGS[:]
+    block = {}
     if guard_core.CALL_CONTEXT:
-        out["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "additionalContext": " ".join(guard_core.CALL_CONTEXT)}
+        block["additionalContext"] = " ".join(guard_core.CALL_CONTEXT)
         del guard_core.CALL_CONTEXT[:]
+    if guard_core.CALL_REWRITE:
+        block["updatedInput"] = guard_core.CALL_REWRITE.pop()
+    if block:
+        out["hookSpecificOutput"] = dict(block, hookEventName="PreToolUse")
+    out = guard_core.with_judge_alert(out)  # a lost-ask judge that timed out or failed: its alert joins the one object
     if out:
         try:
             print(json.dumps(out))

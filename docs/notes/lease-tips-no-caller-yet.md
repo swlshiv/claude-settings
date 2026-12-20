@@ -1,0 +1,1 @@
+- lease-tips-no-caller-yet: `tips` (`hooks/lease.py`) and `step_lease_name` (`hooks/shared_names.py`) have no production caller until the step lease readers land (decision `lease`). Seen: 2026-12-13 x1

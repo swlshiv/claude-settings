@@ -90,7 +90,7 @@ import route_match  # noqa: E402  the rows-file reader; the task-why cases count
 import test_refusal_note as hook_base  # noqa: E402  the route-row fixture (one home), with its own run folder
 atexit.register(shutil.rmtree, hook_base.RUN, ignore_errors=True)  # that folder is not this module's, so it goes here
 from precompact_handoff import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
-from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
+from shared_names import SETTINGS_REPO, WIDENING_DEFINITION  # noqa: E402  the one home of the settings repo's name and of the widening definition (hooks/shared_names.py)
 
 try:
     import question_form
@@ -3766,12 +3766,12 @@ class _BrokenPipeGit:
 def _unknown_after_broken_pipe(name, stderr):
     """The unknown lines of past_rulings for a folder with a .git entry, where git's stdin write raises a broken pipe."""
     from unittest import mock
-    import _nowindow  # the one home of a no-window child start, which _read_steps calls through
+    import ruled_store  # the one home of the step folder read, which the question form's step reader calls through
     import question_form  # the one form check (hooks/question_form.py)
     folder = os.path.join(RUN_FOLDER, name)
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, ".git"), "w", encoding="utf-8").close()
-    with mock.patch.object(_nowindow, "Popen", return_value=_BrokenPipeGit(stderr)):
+    with mock.patch.object(ruled_store._nowindow, "Popen", return_value=_BrokenPipeGit(stderr)):
         _candidates, unknown = question_form.past_rulings(tcj.APPS_GOAL, folder)
     return unknown
 
@@ -5235,6 +5235,34 @@ def case_home_step_no_roadmap_takes_the_record_forms():
         page("no roadmap: the record %s passes" % label, "set", entry_of(home_item(home)), None, cwd=repo)
 
 
+def add_raw_step(repo, name, text):
+    """Commits `text` as the step file `<name>.json` on the record branch `roadmap` of a repo that tcj.make_repo built with
+    steps, and points origin/roadmap at that commit. A step file that no step-note writer would make is the only use."""
+    tcj.git(repo, "checkout", "-q", "roadmap")
+    with open(os.path.join(repo, "roadmap", "data", "steps", name + ".json"), "w", encoding="utf-8") as f:
+        f.write(text)
+    tcj.git(repo, "add", "roadmap")
+    tcj.git(repo, "commit", "-q", "-m", "a raw step file")
+    tcj.git(repo, "update-ref", "refs/remotes/origin/roadmap", "refs/heads/roadmap")
+    tcj.git(repo, "checkout", "-q", "-")
+
+
+def case_home_step_unreadable_when_a_step_file_is_no_json_object():
+    """_read_steps answers "unreadable" and names the file when a step file on the record branch is valid JSON that is
+    no object, so the folder's steps are not read. The fixture is the home steps plus that one file."""
+    repo = tcj.make_repo("home-step-not-object", steps=HOME_STEPS)
+    add_raw_step(repo, "list", "[1, 2]\n")
+    read = getattr(question_form, "_read_steps", None)
+    check("scope: question_form holds _read_steps", callable(read), "question_form has no _read_steps")
+    if not callable(read):
+        return
+    _steps, state = read(repo)
+    check("a step file that is no JSON object: the state starts unreadable", state.startswith("unreadable"),
+          "state %r for a step file holding a JSON list" % (state,))
+    check("a step file that is no JSON object: the state names the file", "list.json" in state,
+          "state %r names no file" % (state,))
+
+
 def case_home_step_reason_names_the_remedy():
     """The refusal's remedy says to file the step first, or to name the record where the repo has no roadmap. It names no step file
     path: roadmap/data/steps is a guarded write (rule git-remedy-never-names-target). guard.py prints the table's text."""
@@ -5576,24 +5604,18 @@ def case_widens_reasons_name_the_settings_repo_as_other_than_widening():
               not missing, "missing words: %s" % ", ".join(repr(word) for word in missing))
 
 
-def case_widens_reasons_bound_the_settings_repo_never_widens():
-    # A change that names only the settings repo does not widen, unless it lets the differing form of a repo other than
-    # the settings repo pass. Each refusal reason says so in one sentence: 'does not widen', the repo value, 'unless'
-    # and 'other than'.
+def case_widens_reasons_hold_the_widening_definition():
+    # Each refusal reason holds the widening definition verbatim, so it cannot drift from the judges' copy. The home is
+    # shared_names.WIDENING_DEFINITION. Whitespace is collapsed on both sides, since a wrapped line may split the text.
+    definition = " ".join(WIDENING_DEFINITION.split())
     for name in ("WIDENS_REASON", "CHAT_WIDENS_REASON"):
         text = getattr(question_form, name, None)
         if text is None:
-            check("widens bounds: question_form.%s is there" % name, False, MISSING)
+            check("widens definition: question_form.%s is there" % name, False, MISSING)
             continue
-        sentences = [s for s in re.split(r"[.]", re.sub(r"\s+", " ", text).lower()) if s.strip()]
-        holds = [s for s in sentences if "does not widen" in s and SETTINGS_REPO.lower() in s]
-        closest = max(holds or [""], key=lambda s: sum(w in s for w in ("unless", "other than")))
-        missing = [word for word in ("unless", "other than") if word not in closest]
-        cause = ("no sentence holds 'does not widen' and the settings repo value" if not holds else
-                 "missing words in the 'does not widen' sentence: %s"
-                 % (", ".join(repr(word) for word in missing) or "none, the words are in two sentences"))
-        check("widens bounds: question_form.%s has one sentence with 'does not widen', the settings repo value, "
-              "'unless' and 'other than'" % name, bool(holds) and not missing, cause)
+        check("widens definition: question_form.%s holds shared_names.WIDENING_DEFINITION verbatim" % name,
+              definition in " ".join(text.split()),
+              "the definition is not in question_form.%s as one run of its sentences" % name)
 
 
 # ------------------------------------------------------------------ the named rulings of a Based on (ruling) line
@@ -6221,7 +6243,7 @@ def main():
                  case_recommend_applies_to_a_port_and_a_set_without_kind, case_five_real_forms,
                  case_five_real_forms_as_written, case_widens_reason_no_longer_leaves_recommended_out,
                  case_widens_reasons_name_the_settings_repo_as_other_than_widening,
-                 case_widens_reasons_bound_the_settings_repo_never_widens,
+                 case_widens_reasons_hold_the_widening_definition,
                  case_item_92, case_item_51_stray_field, case_item_n_text_is_refused,
                  case_item_n_other_non_numbers_are_refused, case_item_n_number_passes, case_item_n_absent,
                  case_item_n_batch_and_file_path, case_item_n_posted_text_names_the_item,
@@ -6332,7 +6354,7 @@ def main():
 
                  case_home_step_refused_when_the_home_names_no_step, case_home_step_passes_when_the_home_names_a_step,
                  case_home_step_judges_only_items_added_after_the_cutoff, case_home_step_no_roadmap_takes_the_record_forms,
-                 case_home_step_reason_names_the_remedy,
+                 case_home_step_reason_names_the_remedy, case_home_step_unreadable_when_a_step_file_is_no_json_object,
                  case_git_read_makes_one_git_call_with_a_timeout, case_git_read_ends_the_whole_tree_on_timeout,
                  case_fetch_remote_makes_one_fetch_with_a_timeout, case_fetch_remote_ends_the_whole_tree_on_timeout,
                  case_git_read_on_the_fallback_passes_no_tree_key,

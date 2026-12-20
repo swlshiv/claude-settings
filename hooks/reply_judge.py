@@ -112,7 +112,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_REPO  # noqa: E402  stdlib only; the one home of the gh logins
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, WIDENING_DEFINITION  # noqa: E402  stdlib only; the one home of the gh logins and the widening definition
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 # The widening words come from question_form.WIDENS_TEXT, the one home. If the import fails, the prompt
@@ -321,11 +321,7 @@ INSTRUCTIONS_OLDER = (
     "Flag only a limit or rule named as a note on the session's own conduct. "
     "style-question-form: flag a reply whose recommended option widens what a shared tool accepts, "
     "such as a second accepted form, an allow-list entry or a per-repo exception. "
-    + WIDENS_LABEL_SENTENCE +
-    "Widening means a shared tool is made so that the differing form of a repo other than " + SETTINGS_REPO + " passes. "
-    "Never flag a change to the shared tool that every repo gets alike, with no repo named as its reason. "
-    "Also never flag a change that names only " + SETTINGS_REPO + ", the tool's home, as where it applies, "
-    "unless it lets the differing form of a repo other than " + SETTINGS_REPO + " pass. "
+    + WIDENS_LABEL_SENTENCE + WIDENING_DEFINITION + " "
     "Never flag an option where the repo changes to match the shared format. "
     "Judge only options the reply offers the owner to pick; never flag a reply that describes the rule itself. "
     "verification-counts-from-rest: flag a reply that names a search's total, such as total_count or a search result total, "
@@ -838,6 +834,9 @@ def main():
         error, verdict = "%s: %s" % (type(exc).__name__, exc), None
     if error:
         print("reply judge failed open: %s" % " ".join(error.split()), file=sys.stderr)
+        home = sys.modules.get("decision_watch")  # loaded by the model call, when one ran
+        if home:
+            home.emit_judge_alert()
         return 0
     session_id = hook.get("session_id")
     reason = verdict.get("reason")
