@@ -4027,5 +4027,35 @@ class SectionDirTests(unittest.TestCase):
         self.assertIsNone(rule_audit.section_dir(root), "section_dir named a folder for a root with no runner")
 
 
+class CaseLabelsTests(unittest.TestCase):
+    """case_labels(tree): (line, literal pieces) of each guard case label that a registrar or a label wrapper call registers.
+    The glossary check reads the pieces for a "not" name. A slot (a name, a call) is no literal and is dropped."""
+
+    def labels(self, src):
+        fn = getattr(rule_audit, "case_labels", None)
+        self.assertIsNotNone(fn, "scope: rule_audit.case_labels is not built")
+        return sorted(fn(ast.parse(src)))
+
+    def test_a_literal_label_of_each_registrar_is_read(self):
+        src = 'add("one", f)\nsh("two", f)\ncheck("three", f)\nlb_add("four", f)\n'
+        self.assertEqual(self.labels(src), [(1, ["one"]), (2, ["two"]), (3, ["three"]), (4, ["four"])])
+
+    def test_an_f_string_a_percent_template_and_a_concat_drop_their_slots(self):
+        src = 'add(f"a {x} b", f)\nadd("c %s d" % x, f)\nadd("e " + name, f)\n'
+        self.assertEqual(self.labels(src), [(1, ["a ", " b"]), (2, ["c ", " d"]), (3, ["e "])])
+
+    def test_a_label_that_is_no_literal_or_template_gives_nothing(self):
+        src = 'add(name, f)\nadd(make(), f)\nadd()\nother("a literal", f)\nx = ["a literal"]\n'
+        self.assertEqual(self.labels(src), [])
+
+    def test_a_call_of_a_label_wrapper_is_read_and_the_wrapper_def_is_not(self):
+        src = 'def tgt(name):\n    add(name, f)\n\n\ntgt("a wrapped case")\ntgt(f"b {x}")\n'
+        self.assertEqual(self.labels(src), [(5, ["a wrapped case"]), (6, ["b "])])
+
+    def test_a_registrar_call_inside_a_def_or_loop_is_read(self):
+        src = 'def build():\n    for x in y:\n        add("deep case", f)\n'
+        self.assertEqual(self.labels(src), [(3, ["deep case"])])
+
+
 if __name__ == "__main__":
     unittest.main()
