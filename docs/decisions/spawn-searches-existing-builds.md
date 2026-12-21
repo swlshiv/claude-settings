@@ -78,6 +78,7 @@ Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by
 - No block on an overridden spawn, or on a spawn that failed open after a crash in `judge()`.
 - No block on an exempt role, `record-writer` included.
 - A spawn whose brief opens with a pointer to a file gets the words of that pointer, not of the task in the file.
+- A search that read only some sources is saved like a full one. Later spawns on the same words in that session reuse it, `list incomplete` lines and all, and do not retry.
 
 ## Open
 
