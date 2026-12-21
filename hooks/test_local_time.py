@@ -4450,6 +4450,27 @@ def case_relay_scheduled_prompt_grants_nothing():
               relay_granted_timed(cfg), "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
 
 
+def case_relay_copies_union_scheduled_prompt_in_the_newer_copy_grants_nothing():
+    """a chat in two project folders: the quote is a whole owner record in the older copy, and the scheduled call for the
+    whole relayed prompt sits only in the newer copy: grants nothing and is logged relay-scheduled. A scheduled prompt of
+    other text in the newer copy still grants"""
+    for tool in DESKTOP_CHECKIN_TOOLS:
+        cfg = ov_cfg()
+        relay_copies(cfg, [owner_turn("override 15m")],
+                     [owner_turn("continue"), scheduled_call(tool, relay_text("override 15m"))])
+        relay_run(cfg, relay_text("override 15m"))
+        check("relay: a %s prompt the sender scheduled, only in the newer of two copies, grants nothing" % tool,
+              not ov_pass_files(cfg), "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
+        check("relay: a %s prompt only in the newer of two copies is logged relay-scheduled" % tool,
+              relay_logged(cfg, "relay-scheduled"), "log %r" % (ov_log(cfg),))
+        cfg = ov_cfg()
+        relay_copies(cfg, [owner_turn("override 15m")],
+                     [owner_turn("continue"), scheduled_call(tool, "check the batch and report back")])
+        relay_run(cfg, relay_text("override 15m"))
+        check("relay: a %s prompt of other text in the newer of two copies still grants" % tool,
+              relay_granted_timed(cfg), "got %r; log %r" % (ov_pass(cfg), ov_log(cfg)))
+
+
 def case_relay_judge_no_keeps_the_record_spent():
     """a judge no on a matched relayed `use opus for builders` refuses once, with one guard.log line under the relay rule and
     one line to the session that receives, and keeps the record spent: the same record with a judge yes grants nothing, is not asked
@@ -6096,6 +6117,7 @@ def suite_cases():
         case_relay_unwritable_key_store_grants_nothing,
         case_relay_app_block_before_the_frame_grants,
         case_relay_scheduled_prompt_grants_nothing,
+        case_relay_copies_union_scheduled_prompt_in_the_newer_copy_grants_nothing,
         case_relay_judge_no_keeps_the_record_spent,
         case_relay_grant_not_on_its_own_line_is_refused_and_logged,
         case_relay_record_without_prior_chats_grants,
