@@ -1,0 +1,12 @@
+{
+ "id": "test-map-design",
+ "title": "A design for a derived test map: a pull request runs only the test classes its changed product code reaches",
+ "status": "todo",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-21T15:02:16-06:00",
+ "why": "Lane ready-stage-in-ci, 15:01 CST Dec 21, relayed from the Windows-sharding session local_d8ecd140; its reads are its report, not checked by triage. Today hooks/mutate_guard.py --lint-suites picks suites per file, and classes come only from a test file's own changed lines (debt merge-only-no-class-units). A derived map would add the tests whose product code changed, which would change what draft runs run (the owner's Dec 13 ruling: draft runs take edited tests only). The session reports he said it is probably worth more than shard tuning. Whole-file suites such as test_merge_main_run.py (1932 s on Windows) stay unsplit without it. Pick taken by triage (15:01 CST Dec 21, a reversible pick, no card): start the DESIGN now. Nothing changes what draft runs run until the design comes back to him with its own review; adopting it is his call, since it changes his Dec 13 ruling.",
+ "note": "Unclaimed; the lane ready-stage-in-ci or the Windows-sharding session starts the design. Related: step q44-test-map-and-the-ready-mark.",
+ "source": "lane ready-stage message to triage, 15:01 CST Dec 21"
+}
