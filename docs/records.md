@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit edceeeb84c06a5c633d4f319d8d69bd517a8c909
+Built from commit b0c3f91c5854a07a1f55af411ffdbefa3baab212
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -653,7 +653,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `lane-ack-skips-every-reply` | In `last_incoming_index`, a send's first reply from its target is its ack, so a new question in that reply passes with no send. | [`docs/debts/lane-ack-skips-every-reply.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-ack-skips-every-reply.md) |
 | `lane-confirm-flags-unguarded` | A lane's `merge --confirm` runs only on its own ready pull request, but nothing refuses it the flags `--base-red-ok`, `--undo-check-unknown-ok` and `--express`. | [`docs/debts/lane-confirm-flags-unguarded.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-confirm-flags-unguarded.md) |
 | `lane-cycle-delete-order` | A cycle of lanes (A based on B, and B based on A) had no first lane to delete, so a failed delete could close a pull request whose base was gone. | [`docs/debts/lane-cycle-delete-order.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-cycle-delete-order.md) |
-| `lane-lease-never-given-back` | The `bin/lane-start` prompt takes the step lease, but only the brief template asks for the give back. | [`docs/debts/lane-lease-never-given-back.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-lease-never-given-back.md) |
+| `lane-lease-never-given-back` | The `bin/lane-start` prompt takes the step lease (`lane_lease_line`, `hooks/shared_names.py`), but only the brief template (`skills/project-ops/templates/brief.md`, the `[lane]` give-back line) and the operating model's Lane bullet (`skills/project-ops/templates/operating-model.md`) ask for the give back. | [`docs/debts/lane-lease-never-given-back.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-lease-never-given-back.md) |
 | `lane-lint-hint-no-role-read` | `lane_lint` calls `combine_hint(root, host)` with no exclude and no trigger. | [`docs/debts/lane-lint-hint-no-role-read.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-lint-hint-no-role-read.md) |
 | `lane-lint-hub-cost` | A change to a widely imported module makes lane lint pick most of the suites, and each picked CI step runs whole. | [`docs/debts/lane-lint-hub-cost.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-lint-hub-cost.md) |
 | `lane-model-recheck` | Lane sessions run Sonnet for now. | [`docs/debts/lane-model-recheck.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-model-recheck.md) |
