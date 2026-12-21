@@ -2110,11 +2110,6 @@ def _on_page(layout, root, url):
     return layout.is_waiting_page_url(root, url)  # glossary-ok: layout's function name, a code name the glossary keeps
 
 
-def _page_url(layout, root):
-    """The repo's page URL, read through layout."""
-    return layout.waiting_page(root)  # glossary-ok: layout's function name, a code name the glossary keeps
-
-
 def _last_text(records):
     """The text of the last non-sidechain assistant record that has text, "" when none does."""
     for rec in reversed(records):
@@ -2133,7 +2128,8 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
     "Print the page link"). `reason` is the block text when this session is the page writer, this turn (the
     records after the last owner or peer message) holds a successful ArtifactData write of an exported
     collection to the repo's waiting page, and the last reply names no claude.ai artifact URL (either form) whose
-    id is the page's id, compared whole by layout.artifact_id. The last reply is `last_message`, the hook's own
+    id is the id of the link the newest write went to, compared whole by layout.artifact_id: another account's link
+    of the page does not answer the write, and the refusal names the written link. The last reply is `last_message`, the hook's own
     field, else the last assistant text of the turn. A repo with no waiting page, a session that is not the
     writer and a transcript that cannot be read pass with no note. A write to meta alone owes no link, and a write
     is covered by a reply after it that names the link when a notice (a wake) comes after that reply. `note` is the systemMessage text only after a
@@ -2160,10 +2156,12 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
         writes = [w for w in writes if _on_page(layout, root, w[2])]
         if not writes:
             return None, None
-        page_id = layout.artifact_id(_page_url(layout, root))
+        # the refusal names the link the newest write went to, whichever account's link of the page that is
+        page_id = layout.artifact_id(writes[-1][2])
 
+        # ruling own-page-link-require-written: only the written link answers; another account's link of the page does not
         def names_page(text):
-            return any(_on_page(layout, root, m.group(0)) for m in ARTIFACT_URL.finditer(text))
+            return any(layout.artifact_id(m.group(0)) == page_id for m in ARTIFACT_URL.finditer(text))
 
         # A write is covered when a reply after it names the link and a notice came after that reply: the owner
         # got the link, and a later wake brings no new write.

@@ -738,14 +738,17 @@ def end_on_signals():
 
 
 @contextlib.contextmanager
-def forward_signals(proc, names=("SIGTERM", "SIGHUP"), grace=5):
+def forward_signals(proc, names=("SIGTERM", "SIGHUP"), grace=5, received=None):
     """While the block runs, each signal in `names` that reaches this process goes to `proc` and the processes below it (kill_tree).
     A caller killed alone would leave them running. The block keeps waiting on `proc`, so its own clean-up runs once it ends; a process
     still alive `grace` seconds after the signal is killed. Handlers are restored on exit.
+    `received` is a list: each signal that arrived is appended to it, so a caller can take it itself once the handlers are back.
     A non-main thread and Windows keep the default handling."""
     nums = [getattr(signal, n) for n in names if hasattr(signal, n)]
     timers = []
     def forward(sig, frame):
+        if received is not None:
+            received.append(sig)
         if proc.returncode is not None:
             return  # reaped: its pid may be reused
         reached = kill_tree(proc, sig)
@@ -778,20 +781,23 @@ def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None)
     """Run `args` with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds (bin/verdict hang_wait, the
     one home of the check). `hang` None reads hang_seconds_default; 0 is no stop. stdout is read back from a temp file; `stderr` is a file, None
     (ours) or subprocess.STDOUT (into the same file, in order). -> (exit code, stdout text, True when the stop ended the run). A hang ends the tree
-    with exit HANG_EXIT."""
+    with exit HANG_EXIT. A SIGTERM or SIGHUP sent to the caller ends the child's tree first and then reaches the caller."""
     hang = hang_seconds_default() if hang is None else hang
     watcher = load_verdict()
     with tempfile.TemporaryFile() as out:
         warm_job_api()
         proc = Popen(args, cwd=cwd, env=env, stdin=stdin, stdout=out, stderr=stderr)
         put_in_job(proc)
+        received = []
         try:
-            with forward_signals(proc):
+            with forward_signals(proc, received=received):
                 code, stopped = watcher.hang_wait(proc, out, hang)
         except BaseException:  # Ctrl-C to the caller alone leaves the child's tree running
             kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
             proc.kill()
             raise
+        if received:
+            signal.raise_signal(received[0])
         out.seek(0)
         return code, out.read().decode("utf-8", errors="replace"), stopped is not None
 

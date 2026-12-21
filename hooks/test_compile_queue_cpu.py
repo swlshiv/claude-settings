@@ -10,9 +10,11 @@ grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run 
 Each run is bin/compile-queue in a child process, with CLAUDE_CONFIG_DIR at a folder under this run's folder, so the log and the
 state never reach the real ~/.claude. The granted path runs on a Mac, and on Windows when COMPILE_SLOTS is set: its one case runs on both.
 """
+import argparse
 import collections
 import contextlib
 import datetime
+import functools
 import glob
 import importlib.util
 import json
@@ -1000,6 +1002,45 @@ class CompileQueueWaitHomeTest(unittest.TestCase):
             queue.wait_for_cpu(1.0)
         self.assertEqual(recorder.callers, ["compile-queue"],
                          "the queue's CPU wait did not go through the brake's wait as compile-queue: %s" % (recorder.callers,))
+
+
+class CompileQueueDefaultWaitTest(unittest.TestCase):
+    """The default wait of `compile-queue run` is no cap, on the CPU wait too (decision machine-load-brake, the bullet "The compile
+    queue is required, and its wait has no cap"). With no --wait and no COMPILE_QUEUE_WAIT_S, a run waits while the CPU is over its
+    row, past the old 540 s. The brake's wait takes a fake sleep and the reading is a function of the fake clock, so no case waits on
+    the host's load or on real time."""
+
+    def test_a_run_with_no_wait_waits_past_fake_second_540_and_runs_once_the_cpu_falls(self):
+        import guard_load_brake
+        queue = load_queue_module()
+        clock = [0.0]
+        falls_at = 600  # fake second the CPU falls: past the old default of 540 s
+        real_wait = guard_load_brake.wait_for_cpu
+
+        def read():
+            return 9.0 if clock[0] < falls_at else 0.5
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        config = tempfile.mkdtemp(prefix="config-", dir=RUN_FOLDER)
+        marker = os.path.join(config, "ran")
+        cmd = [sys.executable, "-c", "import sys; open(sys.argv[1], 'w').close()", marker]
+        args = argparse.Namespace(cmd=cmd, wait=None, work="compile")
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.dict(os.environ))
+            for key in CALLER_VARS:
+                os.environ.pop(key, None)
+            os.environ.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM)
+            stack.enter_context(mock.patch.object(queue, "queue_off", lambda: True))  # the no-store path: the CPU wait is all that runs
+            stack.enter_context(mock.patch.object(time, "monotonic", lambda: clock[0]))
+            stack.enter_context(mock.patch.object(guard_load_brake, "read_load_per_cpu", read))
+            stack.enter_context(mock.patch.object(guard_load_brake, "wait_for_cpu", functools.partial(real_wait, sleep=sleep)))
+            rc = queue.cmd_run(args)
+        self.assertEqual(rc, 0, "the run with no --wait gave up at fake second %d with exit %s, and its command did not run: the "
+                                "default wait is capped" % (clock[0], rc))
+        self.assertTrue(os.path.exists(marker), "the command did not run once the CPU fell")
+        self.assertGreaterEqual(clock[0], falls_at, "the run ran at fake second %d, before the CPU fell at %d" % (clock[0], falls_at))
 
 
 # The brake mode (decision machine-load-brake, the modes): the mode file is <config dir>/state/brake-mode.json. The opens of it are

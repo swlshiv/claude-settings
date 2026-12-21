@@ -66,7 +66,7 @@ SPLIT_RULE = ("- When worktree isolation refuses a shell call as too complex, sp
               "with literal absolute paths, and put each git command in its own shell call. "
               "Never hide git in a string. A step that none of these can do is a need to report.")
 
-# Each line carries a flag: True = every type, False = only types that commit and push.
+# Each line carries a flag: True = every type, False = only writing types (every type not in READ_ONLY).
 COMMON = [
     (True, "Standing rules for this agent:"),
     (True, "- Never run git stash."),

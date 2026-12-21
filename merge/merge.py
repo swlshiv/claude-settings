@@ -431,11 +431,6 @@ STAMP_CFG_CITE = "(decision one-shared-record-stamp, each repo keeps its config 
 HTTP_DENIED = re.compile(r"\bHTTP 40[13]\b")  # GitHub answered a read with a refusal: gh prints "(HTTP 403)" or "HTTP 403:". A proven refusal; any other failed read is unknown
 QUEUE_CITE = "(decision merge-needs-current-base, section The queue (on, standing): delete the ruleset and the tool falls back to its PUT)"
 QUEUE_DEFERRED_JOB = "queue-deferred"  # the marker job of the fast-PR run (build D): it runs only when the scope flag pr_full is false, and the suite jobs are skipped with it
-QUEUED_LINE = ("merge: enqueued, not merged. The merge queue merges the pull request when its group run is green. Run `merge N --confirm` again once it reads MERGED: "
-               "that run does the after-merge steps. Nothing waits for the group run.")
-AUTO_MERGE_LINE = ("merge: the checks are done and this cloud session has no GraphQL. Arm the queue with the MCP call {call} for pull request {n} of {repo} at head {sha}. "
-                   "Once it reads MERGED, run `merge {n} --confirm` again for the after-merge steps.")
-AUTO_MERGE_CALL = "mcp__github__enable_pr_auto_merge"
 FAST_ONLY_STOP = ("the green proof of {sha} is fast-only: its run skipped the suite jobs (the {job} job ran), and only a merge group runs them. The PUT would merge it with no suite proof. "
                   "Merge it through the merge queue, or push a head whose run is full. Nothing was claimed or pushed " + QUEUE_CITE)
 UNFINISHED_STATUSES = ("requested", "waiting", "pending", "queued", "in_progress")  # every GitHub run status short of completed, in the order a run moves; GitHub's status filter takes one a call
@@ -571,13 +566,13 @@ def branch_refspec(branch):
 def ancestry(cwd, tip, base):
     """(answer, cause): `ancestor`'s answer with the cause of a None, for a text that names it. The one home is hooks/git_reads.branch_ancestry."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.branch_ancestry(cwd, base, tip)
+    return git_reads.branch_ancestry(cwd, base, tip, hang=_nowindow.hang_seconds_default())
 
 def ancestor(cwd, tip, base):
     """True when `tip` is reachable from `base`, False when it is not, None when git could not tell. A shallow clone
     that cut the history reads None, never False. The one home is hooks/git_reads.branch_is_ancestor."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.branch_is_ancestor(cwd, base, tip)
+    return git_reads.branch_is_ancestor(cwd, base, tip, hang=_nowindow.hang_seconds_default())
 
 RULE_FILES = ("claude.md", ".claude/claude.md")  # lower case: the match ignores case. Plus each file under RULE_PREFIX (decision claude-md-change-is-flagged)
 RULE_PREFIX = "output-styles/"
@@ -4392,26 +4387,6 @@ def combine_hint(root, host, trigger=None, exclude=None):
         say(f"merge: {who}. Combine the {len(ready)} ready PRs with passing records ({names}) instead of linting one by one ({verdict.reason}): "
             f"python3 {tool} --root {root} --build --name <name>{clash}")
 
-def queue_hint(root, host, n, info):
-    """Print one line, before the lock, on `merge N --confirm` for a ready pull request (not on `--ready` or `--review-record`: each run of this costs the queue reads below, the REST hour's biggest spend, decision gh-api-budget): how deep the CI queue is and whether N goes alone or a train
-    is worth building. One read of the queued run count (Host.queued_runs). An empty queue says N goes alone and reads no ready list; any other depth goes through
-    combine_hint with N as `exclude`: N stays in the ready set when it is in the batch set, a ready head with no lane lint yet (only the front PR is left out), and N is read against the others for a clash. A failed read prints one unknown line. A hint only: no verdict, no exit code. A batch integration PR gets none, and a host that
-    reads no queue (a scripted one) gets none. Under the stamp value "none" no CI is read, so none (decision private-repos-no-ci). Cost: one `actions/runs` GET, then on a queue that is not empty one ready-list read (reviewed_read, whose comment read starts at most QUEUE_COMMENT_DAYS days back) and combine_hint's reads."""
-    if is_integration_pr(info) or not hasattr(host, "queued_runs"):
-        return
-    if getattr(host, "required", None) == "none":
-        return  # no CI run is read under the stamp value none (decision private-repos-no-ci)
-    try:
-        depth = host.queued_runs()
-    except Exception as e:
-        say(f"merge: the CI queue depth is unknown: the read failed ({type(e).__name__}), so no batch hint for #{n}.")
-        return
-    if depth <= 0:
-        say(f"merge: the CI queue is empty (0 queued runs), so #{n} goes alone.")
-        return
-    combine_hint(root, host, trigger=f"the CI queue holds {depth} queued run{'s' if depth != 1 else ''}", exclude={"number": n, "head": info["head"]})
-
-
 def drop_worktree(root, tmp, wt, debt=None):
     """Remove the tree WT and its folder TMP. -> True when the folder is gone. False, after one line naming the tree, git's exit code and the first
     line of its output, when git refused the removal of a tree that was there or the folder stays: a caller must not read that tree as swept.
@@ -5011,8 +4986,8 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
         f"  {base} run: {verdict}" + ("" if verdict == "green" else f": {detail}. --confirm refuses it unless --base-red-ok \"<reason>\" is given." if refused
                                      else f": {detail}. {red_line(host)}. --confirm merges onto the red {base} (ruling Q5 v)."),
         "  base:   " + (current or f"holds {base}'s tip"),
-        "  claim:  " + (f"already claimed ({resumed}); " + ((f"run `merge {n} --confirm` on the draft first: it runs the ready checks (" + ", ".join(m["readyChecks"]) + "), then refuses this head, so mark it ready by hand after they pass (route pr-ready-mcp-cloud in cloud)"
-                         if m.get("readyChecks") else "--confirm on the draft refuses this head, so mark it ready by hand (route pr-ready-mcp-cloud in cloud)") if info["draft"] else "a run resumes at the wait")
+        "  claim:  " + (f"already claimed ({resumed}); " + ((f"run `merge {n} --confirm` on the draft first: it runs the ready checks (" + ", ".join(m["readyChecks"]) + f"), then refuses this head, so run `merge {n} --ready` after they pass: it names the ready mark (route pr-ready-mcp-cloud in cloud)"
+                         if m.get("readyChecks") else f"--confirm on the draft refuses this head, so run `merge {n} --ready`: it names the ready mark (route pr-ready-mcp-cloud in cloud)") if info["draft"] else "a run resumes at the wait")
                         if resumed and not trailer else trailer or "nothing to claim"),
         *([f"  records: {records}"] if records else []),
         *([] if base == cfg["defaultBranch"] else [f"  ids:    stay pending: {base} is not the default branch ({cfg['defaultBranch']}); they are claimed when it merges there."]),
@@ -5024,8 +4999,10 @@ def stale_page_remedy(n, claim=""):
     PR to draft by its own route (route pr-draft-mcp-cloud). `claim`: the Record-claim the head holds, if any.
     The draft step refuses a claim head, so the claim commit is reverted first or the remedy would loop."""
     steps = (f"Return #{n} to draft (in cloud: MCP update_pull_request draft=true; on a computer: gh pr ready {n} --undo, route pr-draft-gh-cli-local; "
-             f"route pr-draft-mcp-cloud), run merge {n} --confirm on the draft (the records step), "
-             f"then mark it ready after its draft run shows.")
+             f"route pr-draft-mcp-cloud), and after its draft run shows, run merge {n} --ready on the draft. On a stale page that first run pushes the rebuilt page and stays a draft. "
+             f"After the draft run of the new head shows, run merge {n} --ready again (the ready checks and the ready mark; "
+             f"in cloud, when it says #{n} stays a draft (, mark ready by MCP update_pull_request draft=false, route pr-ready-mcp-cloud), "
+             f"then run merge {n} --confirm to merge.")
     none = ' A base with merge.requiredChecks "none" heals a page on a head with no claim in --confirm itself: no draft step.'
     if not claim:
         return steps + none
@@ -5550,12 +5527,15 @@ def draft_run_verdict(root, host, info, base, head, exempt=waits_on_no_check):
     """-> (state, lines) of the draft run of lane-touched-tests on `head`, from one check-runs read (Host.draft_run_state). A batch integration PR has no draft run of its own
     (a lane's run is the proof), so it reads none. A base, or a setup head whose own stamp, has a merge.requiredChecks value that `exempt` accepts reads none either, and the
     local lint steps are the whole proof (decision private-repos-no-ci). Both are a pass with no lines. Lane lint exempts "none" and "first-proof" (the default); the ready pass
-    exempts "none" only, as CI is live under "first-proof"."""
+    exempts "none" only, as CI is live under "first-proof". An unknown run on a ready pull request adds the return-to-draft remedy to its lines: lane-touched-tests skips a ready one."""
     if is_integration_pr(info):
         return "pass", []
     with contextlib.redirect_stdout(io.StringIO()):  # load_config says its defaults; only requiredChecks is read here
         no_draft_run = exempt(load_config(root, base, DEFAULT_CONFIG, " " + LANE_LINT_CITE, head=head)["merge"].get("requiredChecks"))
-    return ("pass", []) if no_draft_run else host.draft_run_state(head)
+    state, lines = ("pass", []) if no_draft_run else host.draft_run_state(head)
+    if state == "unknown" and not info["draft"]:
+        lines = [*lines, f"The pull request is ready, and lane-touched-tests runs only on a draft. {DRAFT_ROUTES}. Mark it ready again with `merge <pr> --ready` after that run."]
+    return state, lines
 
 # Rows the draft run of `checks.yml` never stands for: {bare step name: reason}. Each reason cites an existing decision (lint/test_ready_rows_lockstep.py reads the shape).
 DRAFT_READY_NOT_READ = {
@@ -6109,153 +6089,6 @@ def wait_head_green(host, n, sha, minutes, needs_proof):
             said = True
         host.pause(host.minute)
 
-def take_out_refusal(info, h, repo_dir=None):
-    """-> why this session may not take `info`'s pull request out of the queue (it is not its own), or None. A lane: lane_own_pr_refusal. A session with a hat lease or a cloud
-    session id: the body holds its own link (own_session_link). A local session with neither is unjudged, as --confirm and --ready leave it."""
-    from override import remote_session_id
-    record = read_merge_record(repo_dir)
-    if record and record["role"] == LANE_ROLE:
-        return lane_own_pr_refusal(info, h, marking_ready=True, repo_dir=repo_dir)
-    if (record or remote_session_id()) and not own_session_link(info.get("body")):
-        return "this session did not open this pull request, so it may not take it out of the queue."
-    return None
-
-def take_out(n, host, lock, info, session="", repo_dir=None):
-    """`merge <pr> --take-out`: take this session's own pull request out of its base's merge queue. -> 0, or Stop with nothing taken out.
-    The queue read and the removal run under the merge lock, as an enqueue does, so no enqueue of this tool slips between them.
-    The first max_entries_to_build entries of the queue are being built and stay in; the number is the base's merge_queue rule's, never one of this code's."""
-    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-        raise Stop(f"a cloud session has no GraphQL, so it can neither read the merge queue nor take #{n} out of it. Run it on a computer. Nothing was taken out {QUEUE_CITE}")
-    if info["state"] != "OPEN":
-        raise Stop(f"the pull request is {info['state']}. Nothing was taken out {QUEUE_CITE}")
-    why = take_out_refusal(info, host, repo_dir)
-    if why:
-        raise Stop(f"{why} {ROLE_CITE}")
-    if is_integration_pr(info):
-        raise Stop(f"#{n} is a batch integration pull request, and its frozen block holds its lanes. Nothing was taken out {FREEZE_CITE}")
-    base = info["base"]
-    host.use_memo = False  # each read is fresh (Host.use_memo)
-    rule = host.queue_rule()
-    if not rule:
-        raise Stop(f"{base} has no merge queue, so #{n} is in none. Nothing was taken out {QUEUE_CITE}")
-    window = (rule.get("parameters") or {}).get("max_entries_to_build")
-    if not isinstance(window, int):
-        raise Stop(f"the merge_queue rule of {base} holds no max_entries_to_build, so which entries are being built is unknown. Nothing was taken out {QUEUE_CITE}")
-    lock.holder = {"pr": n, "branch": info["branch"], "session": session}
-    with release_on_signals():
-        token = take_merge_lock(lock, base, patient=True, span="removal from the queue (the queue read and the dequeue call)")
-        try:
-            host.before_wait = getattr(lock, "extend_for", None)
-            queued = [m for m, _ in host.queue_entries()]  # an UNMERGEABLE entry is left out, which only moves a later one nearer the front
-            if n not in queued:
-                raise Stop(f"#{n} is not an entry of the merge queue of {base}, or GitHub marks it {QUEUE_ENTRY_GONE} and drops it itself. Nothing was taken out {QUEUE_CITE}")
-            position = queued.index(n) + 1
-            if position <= window:
-                raise Stop(f"#{n} is entry {position} of the queue, and the first {window} entries are being built (max_entries_to_build). Nothing was taken out {QUEUE_CITE}")
-            ok, why = host.dequeue(n)
-            if not ok:
-                raise Stop(f"#{n} was not taken out of the merge queue: {why} {QUEUE_CITE}")
-        finally:
-            host.before_wait = None
-            lock.release(base, token)
-    say(f"merge: #{n} is out of the merge queue of {base}. No pull request was merged.")
-    return 0
-
-def queue_section_clash(wt, base_ref, n, sha, entries):
-    """-> the refusal text when the head `sha` of #n adds a guard test section file whose number a file that an entry ahead (`entries`, [(number, head sha)], without #n) adds also holds, else "".
-    A queue run builds the head onto those entries, and git merges two section files under one number clean, so only a read of the numbers sees the clash. Added files only, read as
-    section_names_changed reads them: a renumbering rename is an add of the new name. The head adds no section file: nothing more is read. A read that cannot run (a diff or blob read, an entry head
-    the clone lacks, a missing runner) raises UnknownStop, never clear. The free number in the text is one above the highest header among main's section files at `base_ref`, the head's added files and
-    every entry's added files. An entry file is skipped only against the head file of the same path: that is the same file, which the head holds because it merged that entry's branch. A different head file with the entry file's number clashes.
-    Cost: one `git diff` for the head. Only when the head adds a section file: one `git diff` per entry, one batch blob read for the head's added files and one per entry that adds a section file. Only when a clash is found: one ls-tree and one batch blob read of main's folder. No fetch."""
-    import _guard_sections, rule_audit
-
-    def unknown(why, remedy="Run again."):
-        return UnknownStop(f"UNKNOWN: the guard test section numbers of the head {sha[:9]} of #{n} and of the merge-queue entries ahead could not be read ({why}), so a clash of section numbers cannot be ruled out {READ_CITE}. "
-                           f"{remedy} Nothing was enqueued. {UNKNOWN_CITE}")
-    folder = rule_audit.section_dir()
-    if not folder:
-        raise unknown("the guard runner is missing, does not parse or names no section folder",
-                      "Update the merge tool's own install so its guard runner is present and parses, then run again.")
-    try:
-        mine = section_names_changed(wt, base_ref, sha, folder, "A")
-        if not mine:
-            return ""
-        added = _guard_sections.from_texts(git_blobs(wt, sha, sorted(mine)))
-        ahead = []  # (entry number, entry head, [(name, header number, text)])
-        for m, head in entries:
-            files = section_names_changed(wt, base_ref, head, folder, "A")
-            ahead.append((m, head, _guard_sections.from_texts(git_blobs(wt, head, sorted(files))) if files else []))
-        clashes = [(name, num, m, head, other) for name, num, _ in added if num is not None  # the same path is the one file (the head took the entry's branch): no clash, and a same-path conflict of bytes is merge-tree's; a different head file with the entry file's number clashes
-                   for m, head, files in ahead for other, o, _ in files if o == num and other != name]
-        if not clashes:
-            return ""
-        held = main_sections(wt, base_ref, folder)
-    except (OSError, subprocess.TimeoutExpired, ValueError) as e:
-        raise unknown(" ".join(str(e).split())[:200])
-    free = _guard_sections.next_free(held + added + [f for _, _, files in ahead for f in files])
-    lines = [f"section number {num} is on {name}, which the head adds, and on {other}, which #{m} (head {head[:9]}) adds" for name, num, m, head, other in clashes]
-    return (f"the head {sha[:9]} of #{n} adds a guard test section file whose number a merge-queue entry ahead of it adds too {SECTION_CLASH_CITE}: " + "; ".join(lines)
-            + f". The next free number is {free}. {section_rename_remedy(folder, free)} Nothing was enqueued.")
-
-def queue_clash(host, wt, n, sha, base_ref):
-    """-> the refusal text when the head `sha` of #n conflicts, by `git merge-tree`, with the head of a merge-queue entry ahead of it (Host.queue_entries), or adds a guard test section number that
-    an entry ahead adds (queue_section_clash, read against `base_ref`), else "". The text names each entry
-    and its files; a conflict only in generated pages (is_generated_page) is said to be so, because those pages are rebuilt, not merged by hand. A read that could not run (the queue, a head the
-    checkout lacks (the caller fetched the branch heads before the lock), a merge-tree that gave no answer, a section read) refuses (READ_CITE, a failed read refuses): it raises Stop, and nothing is enqueued. A clash found by another entry's read is reported first, with the unreadable entries named.
-    Cost: one GraphQL read and one merge-tree per entry; for the section read, one `git diff` for the head; only when the head adds a section file, one `git diff` per entry, one blob read for the head's added section files and one per entry that adds a section file; only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
-    try:
-        entries = [(m, head) for m, head in getattr(host, "queue_entries", lambda: [])() if m != n]
-    except Stop as e:  # an unreadable queue refuses: a clash with an entry ahead cannot be ruled out (READ_CITE)
-        raise type(e)(f"cannot read the merge queue, so a clash of #{n} with an entry ahead cannot be ruled out {READ_CITE}. Nothing was enqueued. Run again.\n{e}") from e
-    if not entries:
-        return ""
-    clashes, unread = [], []
-    for m, head in entries:
-        state, files = conflicting_files(wt, sha, head)
-        if state == "conflict":
-            clashes.append((m, head, files))
-        elif state != "clean":
-            unread.append(f"#{m}: {(files[:1] or ['no reason'])[0][:160]}")
-    unread_text = f" The clash read is unknown for {'; '.join(unread)}." if unread else ""
-    if unread and not clashes:
-        raise Stop(f"cannot test-merge the head {sha[:9]} of #{n} with every merge-queue entry ahead, so a clash cannot be ruled out {READ_CITE}.{unread_text} Nothing was enqueued. Run again.")
-    lines = []
-    for m, head, files in clashes:
-        pages = bool(files) and all(is_generated_page(f) for f in files)
-        shown = ", ".join(files[:5]) + (" and more" if len(files) > 5 else "") if files else "no path named"
-        lines.append(f"#{m} (head {head[:9]}) in {shown}" + (": only generated pages, which are rebuilt, not merged by hand" if pages else ""))
-    section = queue_section_clash(wt, base_ref, n, sha, entries)
-    if not lines:
-        return section
-    text = (f"the head {sha[:9]} of #{n} conflicts with a merge-queue entry ahead of it, so the queue would drop it as UNMERGEABLE: " + "; ".join(lines)
-            + f".{unread_text} Nothing was enqueued. Run again once the entry has merged, and merge the base into the branch first if a conflict is in code {QUEUE_CITE}")
-    return f"{text}\n{section}" if section else text
-
-def enqueue_step(host, n, sha, info, lifts, fail, unlock=lambda: None):
-    """The merge call under a merge_queue rule: enqueue `sha`, post the lift reasons in one comment, print QUEUED_LINE. -> 0. It never waits for the group run. The caller has read
-    the clash with the entries ahead (queue_clash), and `unlock` releases its merge lock before the sweep of replaced runs. A cloud session has no
-    GraphQL (HTTP 403, route graphql-gh-api-cloud), so it prints the MCP call that arms the queue and enqueues nothing. A refused enqueue goes to `fail`, which reverts a claim this run pushed."""
-    def note_lifts():  # no merge commit message carries the reasons: the queue writes it
-        body = lift_message(lifts)
-        if body:
-            try:
-                host.post_comment(n, "Checks lifted for the enqueue of this pull request (merge tool):\n\n" + "\n".join(f"- {line}" for line in body.splitlines()))
-            except Stop as e:
-                say(f"merge: #{n} UNKNOWN: the comment that names the lifted checks was not posted: {e}")
-    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-        note_lifts()
-        say(AUTO_MERGE_LINE.format(call=AUTO_MERGE_CALL, n=n, repo=info.get("base_repo") or getattr(host, "repo", None) or "this repo", sha=sha))
-        return 0
-    ok, why = host.enqueue(n, sha)
-    if not ok:
-        fail("the enqueue was refused " + REFUSED_CITE + ":\n" + why)
-    note_lifts()
-    say(f"merge: #{n} enqueued at {sha[:9]}.", QUEUED_LINE)
-    unlock()  # the sweep reads and cancels runs, so no other enqueue waits on it
-    cancel_replaced_runs(host)
-    return 0
-
 FIRST_PROOF_REMEDY = " Run `merge --lane-lint {n}` to prove the head, or wait for its run to finish, then run again."  # a pending proof under "first-proof": the two ways to a proof
 QUEUE_PROOF_REMEDY = " A merge queue takes a green run of the live head {sha}, and a lane-lint PASS is no proof there: wait for its run to finish, then run again."  # a pending proof under "first-proof" and a queue: the one way to a proof
 
@@ -6599,11 +6432,6 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         if token is not None:  # None: the late-draft path released it before the draft step
             lock.release(base, token)
     return after_lock(root, cfg, n, host, info, commit, plan_base, judge, where_else, code)
-
-def queue_merged(host, info):
-    """True when the pull request reads MERGED with a merge commit and its base has a merge_queue rule: the queue merged it, and a confirm owes the after-merge steps only. With no queue rule a
-    MERGED pull request still refuses (refuse_bad_pr). A host that reads no queue rule is False."""
-    return bool(info["state"] == "MERGED" and info.get("merge_commit") and getattr(host, "queue_rule", lambda: None)())
 
 def confirm_merged(root, cfg, n, host, info):
     """`merge N --confirm` on a pull request the merge queue already merged (merge_commit is the queue's commit): the after-merge steps and nothing else, through after_landed and
@@ -9250,6 +9078,17 @@ read_subsumed = _lw.read_subsumed
 LOST_WORK_UNKNOWN_LINE = _lw.LOST_WORK_UNKNOWN_LINE
 reviewed_ledger = _lw.reviewed_ledger
 reviewed_block = _lw.reviewed_block
+_q = load_family("merge_queue.py")  # the queue family: the enqueue, the clash read, the take-out and the queue hint; each name stays readable as merge.<name>
+QUEUED_LINE = _q.QUEUED_LINE
+AUTO_MERGE_LINE = _q.AUTO_MERGE_LINE
+AUTO_MERGE_CALL = _q.AUTO_MERGE_CALL
+queue_hint = _q.queue_hint
+take_out_refusal = _q.take_out_refusal
+take_out = _q.take_out
+queue_section_clash = _q.queue_section_clash
+queue_clash = _q.queue_clash
+enqueue_step = _q.enqueue_step
+queue_merged = _q.queue_merged
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

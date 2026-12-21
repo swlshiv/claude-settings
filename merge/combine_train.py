@@ -5,7 +5,7 @@
   python3 merge/combine_train.py --queue FILE --root DIR --build --name NAME
   python3 merge/combine_train.py --root DIR --build --name NAME
 
-Standalone, but for one lazy import: merge.py's combine_hint and queue_hint import `batch_verdict` and `read_measures` when they print a hint, so the verdict that
+Standalone, but for one lazy import: merge.py's combine_hint, which queue_hint of merge/merge_queue.py calls, imports `batch_verdict` and `read_measures` when it prints a hint, so the verdict that
 decides a backlog has one home here. A hint is no merge verdict. It never runs `git push`, `gh pr ready`, `gh pr merge` or creates a pull request.
 Its writes are git objects (`git merge-tree`, `git commit-tree`) in the checkout DIR and one temporary worktree per batch, removed at the end.
 --build also writes one local branch ref, and the fetches it needs (below).

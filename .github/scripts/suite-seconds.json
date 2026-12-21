@@ -42,7 +42,29 @@
   "lint/test_report_guard_handoff.py": {"s": 65, "leg": "linux", "n": 3, "src": "queue", "draft": true},
   "lint/test_check_silent_undo.py": {"s": 62, "leg": "linux", "n": 5, "src": "draft", "draft": true}
  },
- "windows_units_how": "Seconds one class of merge/test_merge.py takes on the Windows leg of a draft run, keyed `path::Class`, and in `parts` how many shards of it that leg runs. Read by the selector's Windows split alone (.github/scripts/touched-tests.py `windows_items`), which takes a `files` row's Linux or macOS `s` for a whole file and `windows_unlisted_s` for an entry neither names (the one-minute cut of the `files` list, not a measure). Measured once, on the Windows job of PR 4830: RedMainBrake about 27 min, GhHalf about 15 min.",
+ "windows_units_how": "Seconds one class of merge/test_merge.py (`path::Class`) or one whole file (`path`) takes on the Windows leg of a draft run, and in `parts` how many shards of it that leg runs. Read by the selector's Windows split alone (.github/scripts/touched-tests.py `windows_items`), which takes a `files` row's Linux or macOS `s` for a file with no row here and `windows_unlisted_s` for an entry neither names. Each `s` is the median of the runs that printed a PASS or FAIL time for it, in draft run jobs 156008727489 and 156059306988 and the Windows jobs of the 60 newest draft runs on 2026-12-20; the rows are those of 90 s or more, a cut the session picked. RedMainBrake is the one older measure (about 27 min, PR 4830).",
  "windows_unlisted_s": 60,
- "windows_units": {"merge/test_merge.py::RedMainBrake": {"s": 1620, "parts": 2}, "merge/test_merge.py::GhHalf": {"s": 900, "parts": 2}}
+ "windows_units": {
+  "merge/test_merge_main_run.py": {"s": 1932},
+  "merge/test_merge.py::RedMainBrake": {"s": 1620, "parts": 2},
+  "merge/test_merge.py::GhHalf": {"s": 1061, "parts": 2},
+  "lint/test_report_guard.py": {"s": 1031},
+  "merge/test_merge_prose_judge.py": {"s": 738},
+  "merge/test_merge.py::RecordsRebuild": {"s": 668},
+  "hooks/test_feedback_inbox.py": {"s": 352},
+  "merge/test_merge.py::DraftReady": {"s": 314},
+  "merge/test_merge_audit_prs.py": {"s": 244},
+  "hooks/test_handoff_wave2.py": {"s": 201},
+  "merge/test_merge.py::CloseReplaced": {"s": 191},
+  "merge/test_merge.py::CancelledProofReadsLiveHead": {"s": 157},
+  "merge/test_merge.py::LocalConfirmNeedsProof": {"s": 155},
+  "merge/test_merge.py::PageOnlyRecordCarry": {"s": 142},
+  "merge/test_merge.py::RestRoutes": {"s": 138},
+  "hooks/test_reply_judge.py": {"s": 127},
+  "merge/test_merge.py::SupersededRuns": {"s": 115},
+  "merge/test_merge.py::LintCleanMainMergeCarry": {"s": 111},
+  "merge/test_merge.py::ReleaseCheck": {"s": 110},
+  "merge/test_merge.py::NoneRequiredChecks": {"s": 98},
+  "hooks/test_call_judge.py": {"s": 96}
+ }
 }

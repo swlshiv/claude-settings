@@ -70,10 +70,14 @@ SCOPE_INPUTS = ("hooks/guard-set.txt", "landed-dirs.txt", "lint/layout.json", GU
 # A file the block loads through an import, not by a name in its code: NOWINDOW's load_verdict loads bin/verdict when
 # VERDICT_HANG_SECONDS is in the environment (hang_seconds_default). Each entry names the module that loads it.
 LOADED_BY_IMPORT = {"bin/verdict": NOWINDOW}
+# The deriver the script runs for a draft or queue pick (`python3 -I "$deriver" "$root/.github/workflows/checks.yml" ...`), and the workflow
+# it reads, which set the derived flags of each picked suite.
+DERIVER = "lint/workflow_steps.py"
+CHECKS_WORKFLOW = ".github/workflows/checks.yml"
 # The skip list: the script, the files it runs, its inputs, the selector F3 runs, the files its inline block imports or loads, and this
 # file. A change to any of them runs the differential. The selector's own imports are not listed: ci-scope.sh sets suites=all for any
 # diff that touches them and never runs the block then (its selector_changed arm).
-SKIP_LIST = (SCRIPT, GREEN_HEAD, COMMENT_ONLY) + SCOPE_INPUTS + (SELECTOR, NOWINDOW, THIS_FILE) + tuple(LOADED_BY_IMPORT)
+SKIP_LIST = (SCRIPT, GREEN_HEAD, COMMENT_ONLY, DERIVER, CHECKS_WORKFLOW) + SCOPE_INPUTS + (SELECTOR, NOWINDOW, THIS_FILE) + tuple(LOADED_BY_IMPORT)
 # Names the script reads or names that the skip list leaves out, each with its reason (ScopeInputs.test_skip_list_names_each_file_the_script_reads).
 NOT_TAKEN = {
     "hooks/precompact_handoff.py": "named in a comparison (`$f != hooks/precompact_handoff.py`), never read",
@@ -563,6 +567,15 @@ class ScopeInputs(unittest.TestCase):
         self.assertEqual(script_reads(text), {".github/scripts/green-head.sh", "landed-dirs.txt"},
                          "a `$(` inside double quotes is code: the script it runs is read, and so is the read after the test")
 
+    def test_scanner_reads_a_root_prefixed_file_from_the_repo_root(self):
+        # Named failure: the script's deriver and checks.yml are named as "$root/<path>", so a scanner that reads only `$(dirname ...)/` and
+        # bare words loses both, and a change to either would not run the differential. Control: a `$root/` directory is no file read.
+        self.assertEqual(script_reads('deriver="$root/lint/workflow_steps.py"\n'), {"lint/workflow_steps.py"},
+                         "a `$root/` word names a file from the repo root, quoted or not")
+        self.assertEqual(script_reads('python3 -I "$deriver" "$root/.github/workflows/checks.yml" "$root/hooks"\n'),
+                         {".github/workflows/checks.yml"},
+                         "a `$root/` yml file is read, and a `$root/` directory with no file extension is no read")
+
     def test_scanner_reads_a_path_named_in_a_substitution_in_quotes(self):
         self.assertEqual(script_reads('x="$(cat lint/layout.json)"\n'), {"lint/layout.json"},
                          "the path a substitution reads is read even when the substitution sits in double quotes")
@@ -625,23 +638,27 @@ class ScopeInputs(unittest.TestCase):
 def script_reads(text):
     """The repo paths a shell script names as words it may read or run, from its code. Comments are skipped, quoted text is text (a
     quote may span lines), and a `$(...)` is code even inside double quotes: its words are read as code of their own. A word that a
-    top-level `)` closes (a case pattern) is left out; a `$(dirname ...)/` prefix makes the word relative to .github/scripts, and a bare
-    word is relative to the repo root (the script's working directory)."""
+    top-level `)` closes (a case pattern) is left out; a `$(dirname ...)/` prefix makes the word relative to .github/scripts, a `$root/`
+    prefix (the script's repo root) makes it relative to the repo root, and a bare word is relative to the repo root too (the script's
+    working directory)."""
     words = []
     _code(text, 0, False, words)
     found = set()
     for word, closed_by_paren in words:
         if closed_by_paren and "$(" not in word:
             continue
-        prefix = re.search(r"\$\(dirname[^)]*\)/", word)
+        dirname = re.search(r"\$\(dirname[^)]*\)/", word)
+        prefix = dirname or re.search(r"\$root/", word)
         rest = word[prefix.end():] if prefix else word
-        if not re.fullmatch(r"[A-Za-z0-9_./-]+\.(?:txt|json|py|sh)", rest):
+        if not re.fullmatch(r"[A-Za-z0-9_./-]+\.(?:txt|json|py|sh|yml)", rest):
             continue
-        found.add(posixpath.normpath(posixpath.join(".github/scripts" if prefix else ".", rest)))
+        found.add(posixpath.normpath(posixpath.join(".github/scripts" if dirname else ".", rest)))
     return found
 
 
-INLINE_PYTHON = re.compile(r"python3 -I -c '(.*?)'[ \t]+\"\$\(dirname", re.S)  # the script's inline program: its single-quoted argument
+# Each inline program: its single-quoted argument, which ends at the quote before the next argument (`"$...`) or a redirect (`2>`).
+# A later quote would take the shell words after the program into it.
+INLINE_PYTHON = re.compile(r"python3 -I -c '(.*?)'(?=[ \t]+(?:\"\$|2>))", re.S)
 
 
 def block_reads(text):
