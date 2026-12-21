@@ -2265,6 +2265,33 @@ class AddedFileSuites(unittest.TestCase):
         self.assertNotIn(self.UNRELATED, self.diff_picks(repo, base),
                          "--lint-suites picks %s for the added %s, though it reads no scope list" % (self.UNRELATED, self.NEW))
 
+    DOC = "docs/notes/x.md"
+    README = "README.md"
+
+    def test_lint_suites_picks_no_scope_reader_for_an_added_md_under_docs(self):
+        # Named failure: an added docs note picks the suite that reads the scope script, though ci-scope.sh reads a docs/*.md path as mapped.
+        repo, base = self.base_repo()
+        put(repo, {self.DOC: "a note\n"})
+        commit(repo, "head")
+        self.assertNotIn(self.READER, self.diff_picks(repo, base),
+                         "--lint-suites picks %s for the added %s, a .md under docs/ that %s maps" % (self.READER, self.DOC, self.SCRIPT))
+
+    def test_lint_suites_still_picks_the_reader_for_an_added_readme_outside_docs(self):  # the control
+        repo, base = self.base_repo()
+        put(repo, {self.README: "readme\n"})
+        commit(repo, "head")
+        self.assertIn(self.READER, self.diff_picks(repo, base),
+                      "--lint-suites does not pick %s for the added %s, which is not under docs/" % (self.READER, self.README))
+
+    def test_the_scope_script_reads_an_added_md_under_docs_as_mapped(self):
+        # The selector's docs test copies the script's `docs/*.md` arm. Named failure: the script reads the path as unmapped (suites=all),
+        # so the selector skips readers for a path the script runs everything for. Control: an unmapped path reads as `all`.
+        import test_ci_scope
+        got = test_ci_scope.run([self.DOC], event="merge_group", base="auto")
+        self.assertNotEqual(got.get("suites"), "all", "%s reads the added %s as unmapped: suites=all" % (self.SCRIPT, self.DOC))
+        control = test_ci_scope.run(["zz-unmapped/blob.bin"], event="merge_group", base="auto")
+        self.assertEqual(control.get("suites"), "all", "control: an unmapped path must read as suites=all, got %r" % control.get("suites"))
+
 
 # GUARD_MODULE_FAMILIES (hooks/mutate_guard.py) gives a guard module its family suites, hooks/test_guard.py::<family>,
 # and the import walk's suites come with them. row_walk_suites reads those walk suites for a row from walk_suites (the one
