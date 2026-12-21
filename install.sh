@@ -34,6 +34,11 @@ case "$(uname -s)" in
   *) IS_WINDOWS=0 ;;
 esac
 
+# Every git call below reads the source checkout, a mirror or a fresh clone, never the caller's repo. A caller's
+# GIT_DIR or GIT_WORK_TREE would override `git -C`, so --git-dir and --git-common-dir would both name the caller's
+# repo and a linked worktree would read as unlinked (decision install-refuses-linked-tree).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+
 REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
 RAW_BASE="https://raw.githubusercontent.com/${REPO}"
