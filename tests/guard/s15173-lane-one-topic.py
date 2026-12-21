@@ -232,6 +232,10 @@ step_refuse("a brief for topic colors to a lane whose step lease cannot be read 
 step_refuse("a brief for topic colors to a lane, judged from a checkout that git gives no origin for, is refused",
             role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_HELD,
             carries=("could not be read from this checkout's origin",), lacks=("lease lift",), env_path=LEASE_BRIEF_NOGIT_PATH)
+# Passes, the green control beside that refusal: a checkout with no origin remote at all is no lease's repo, so the record decides.
+step_allow("a brief for topic colors to a lane in a checkout with no origin remote is allowed: the record decides",
+           role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=PUSHNOREMOTE,
+           env_path=LEASE_BRIEF_PATH)
 
 
 # =========================================================================== a header stamp matches the clock
